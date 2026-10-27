@@ -85,6 +85,7 @@ const Field kFields[] = {
     BOOL_FIELD("display.auto_main_screen", layout.auto_main),
     BOOL_FIELD("display.dungeon_inset", layout.dungeon_inset),
     BOOL_FIELD("display.inset_in_margin", layout.pip_in_margin),
+    BOOL_FIELD("display.fill_bars", layout.fill_bars),
     Field{"display.pip_size", [](const Settings& s) { return std::to_string(int(s.layout.pip_size * 100 + 0.5f)); },
           [](Settings& s, const std::string& v) {
               int n;

@@ -50,6 +50,7 @@ struct LayoutSettings {
     float pip_opacity = 1.0f;
     bool dungeon_inset = false;  // Single: keep the picture-in-picture in dungeons (its top screen is only the help text)
     bool pip_in_margin = true;   // Single: with room beside the main screen, the picture-in-picture goes there
+    bool fill_bars = true;       // Single: the bars beside/above the main screen show a dim, blurred copy of it instead of black
     bool auto_main = true;       // Single: the main screen follows the content; a blank screen is hidden (see track())
     Align side_align = Align::Bottom;  // MainSide: the side screen's vertical position
 };
@@ -192,6 +193,8 @@ private:
     int pending_count_[2] = {0, 0};
     unsigned track_tick_ = 0;
     bool dungeon_ = false;
+    bool fill_bars_ = false, in_fill_ = false;
+    unsigned fill_fbo_ = 0, fill_tex_ = 0;
     int layout_w_ = 0, layout_h_ = 0;
     LayoutSettings layout_settings_;
     int u_uv_x_ = -1;

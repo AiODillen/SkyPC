@@ -270,6 +270,9 @@ void Presenter::shutdown() {
         picture_w_ = picture_h_ = 0;
     }
     if (t) glDeleteTextures(1, &t);
+    if (fill_fbo_) glDeleteFramebuffers(1, &fill_fbo_);
+    if (fill_tex_) glDeleteTextures(1, &fill_tex_);
+    fill_fbo_ = fill_tex_ = 0;
     if (probe_fbo_) glDeleteFramebuffers(1, &probe_fbo_);
     if (probe_tex_) glDeleteTextures(1, &probe_tex_);
     probe_fbo_ = probe_tex_ = 0;
@@ -286,6 +289,7 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
     layout_w_ = w;
     layout_h_ = h;
     layout_settings_ = s;
+    fill_bars_ = s.fill_bars && s.layout == Layout::Single;
     int first = s.swap ? 1 : 0, second = 1 - first;
     bool show_second = s.second_screen;
     if (dungeon_ && !s.dungeon_inset) show_second = false;
@@ -433,6 +437,31 @@ void Presenter::draw(const ntr::Frame* frame, Filter filter) {
 
 void Presenter::draw_views(unsigned target, int width, int height, const ScreenView* views, int count,
                            const ntr::Frame* frame, Filter filter) {
+    // Bars beside or above the main screen: fill them with a dim, blurred copy of it (the screen drawn small is the blur).
+    const bool bars = fill_bars_ && !in_fill_ && frame && count > 0 && !views[0].framed &&
+                      (views[0].rect.w < width - 1 || views[0].rect.h < height - 1);
+    if (bars) {
+        constexpr int kBlurW = 64, kBlurH = 48;
+        if (!fill_fbo_) {
+            GLuint t, f;
+            glGenTextures(1, &t);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, t);
+            glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, kBlurW, kBlurH, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glGenFramebuffers(1, &f);
+            glBindFramebuffer(GL_FRAMEBUFFER, f);
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t, 0, 0);
+            fill_tex_ = t;
+            fill_fbo_ = f;
+        }
+        const ScreenView small{views[0].screen, {0, 0, kBlurW, kBlurH}, 1.0f, false};
+        in_fill_ = true;
+        draw_views(fill_fbo_, kBlurW, kBlurH, &small, 1, frame, Filter::Linear);
+        in_fill_ = false;
+    }
     // melonDS's GL renderers share this context: put back the state the screen pass relies on.
     glBindFramebuffer(GL_FRAMEBUFFER, target);
     glDisable(GL_DEPTH_TEST);
@@ -467,6 +496,25 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
         glUniform1i(u_sharp_, filter == Filter::Sharp);
         glBindVertexArray(vao_);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        if (bars) {
+            const Rect& m = views[0].rect;
+            const float a = m.w / m.h;  // the blurred copy covers the whole window with the main screen's aspect ratio
+            const float cw = std::max(float(width), height * a), ch = cw / a;
+            const Rect c{(width - cw) / 2, (height - ch) / 2, cw, ch};
+            glBindTexture(GL_TEXTURE_2D_ARRAY, fill_tex_);
+            glUniform1i(u_sharp_, 0);
+            glUniform2f(u_uv_x_, 0.0f, 1.0f);
+            glUniform4f(u_dest_, c.x / width * 2 - 1, 1 - c.y / height * 2, (c.x + c.w) / width * 2 - 1,
+                        1 - (c.y + c.h) / height * 2);
+            glUniform1f(u_layer_, 0.0f);
+            glUniform2f(u_out_size_, c.w, c.h);
+            glUniform1f(u_opacity_, 0.4f);
+            glEnable(GL_BLEND);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glDisable(GL_BLEND);
+            glUniform1i(u_sharp_, filter == Filter::Sharp);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, frame->top ? soft_tex_ : frame->gl_texture);
+        }
         for (int i = 0; i < count; i++) {
             const ScreenView& v = views[i];
             const Rect& r = v.rect;

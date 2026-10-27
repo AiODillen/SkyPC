@@ -1,5 +1,16 @@
 # Explorers of Sky port status
 
+## 2026-10-27: blurred fill for the bars
+- **Done:** In the Single layout the free bars/pillars beside the main screen show a dim (40%) blurred copy of it instead of
+  black (`display.fill_bars`, default on): the main screen is drawn into a 64x48 texture each frame and stretched over the
+  window (`Presenter::draw_views` pre-pass, `video.cpp`). 1600x900 shots `/tmp/sl-w/frame_003000.png` (title demo) and
+  `frame_006000.png` (Beach Cave B1F): pillars carry the scene, inset in the right pillar. `decode`, `stack_context`,
+  `settings`, `layout` tests pass; resume replay has 0 interpreter calls.
+- **Broken / open:** The 64x48 downsample shimmers slightly on moving scenes (bilinear aliasing; a 2-pass blur would
+  fix it). One extra tiny draw per frame (not timed). No real mouse test yet. Stacked/MainSide presets untouched.
+- **Next:** (1) Real mouse-as-touch test (needs input injection on Wayland, e.g. `ydotool`/umbriel msg). (2) Time the
+  fill pass with `--perf`. (3) Stacked/MainSide presets at 16:9. (4) Keyboard/gamepad rebinding (GOALS P1).
+
 ## 2026-10-27: fixed-size smoke window (Umbriel rule)
 - **Done:** `tools/eos_smoke.sh` exports `SDL_APP_ID=skypc-smoke`; a window rule in the user's Umbriel config
   (`~/dev/personal/umbriel/config.toml`, `match.app_id = "^skypc-smoke$"`, floating, 1600x900) gives the run a 16:9 window.
