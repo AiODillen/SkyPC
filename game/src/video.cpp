@@ -301,7 +301,8 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
     }
     // Width over height of each screen: the top one is wider with widescreen.
     const float standard = float(kScreenW) / kScreenH;
-    const float aspect[2] = {wide_extra_ ? float(kScreenW + 2 * wide_extra_) / kScreenH : standard, standard};
+    const float wide_aspect = float(kScreenW + 2 * wide_extra_) / kScreenH;
+    const float aspect[2] = {wide_extra_ ? wide_aspect : standard, wide_both_ ? wide_aspect : standard};
     if (s.layout == Layout::Single || s.layout == Layout::Windows) {
         // The main screen as large as fits; the other in the bottom right corner, over the main one if it must.
         const float sh = std::min(float(h), w / aspect[first]), sw = sh * aspect[first];
@@ -416,7 +417,9 @@ int Presenter::screen_at(float px, float py, float* local_x, float* local_y) con
     for (int i = view_count_ - 1; i >= 0; i--) {
         const Rect& r = views_[i].rect;
         if (!r.contains(px, py)) continue;
-        *local_x = (px - r.x) / r.w * kScreenW;
+        // (a wide view shows the DS screen's 256 pixels in its middle: x runs from -extra to 256 + extra)
+        const float span = wide_view(views_[i].screen) ? float(kScreenW + 2 * wide_extra_) : float(kScreenW);
+        *local_x = (px - r.x) / r.w * span - (span - kScreenW) / 2;
         *local_y = (py - r.y) / r.h * kScreenH;
         return views_[i].screen;
     }
@@ -466,7 +469,7 @@ void Presenter::draw_items(const ntr::Frame* frame) {
         glUniform4f(u_dest_, d.x / width_ * 2 - 1, 1 - d.y / height_ * 2, (d.x + d.w) / width_ * 2 - 1,
                     1 - (d.y + d.h) / height_ * 2);
         // (the bottom screen is the middle of a widescreen output; the top screen fills it)
-        const bool wide = frame->wide_extra > 0 && !frame->top && it.screen == 1;
+        const bool wide = frame->wide_extra > 0 && !frame->top;  // (the DS screen's 256 pixels are the middle of either screen)
         const float inner = wide ? float(kScreenW) / (kScreenW + 2 * frame->wide_extra) : 1.0f, off = (1 - inner) / 2;
         glUniform2f(u_uv_x_, off + inner * it.src.x / kScreenW, off + inner * (it.src.x + it.src.w) / kScreenW);
         glUniform2f(u_uv_y_, it.src.y / kScreenH, (it.src.y + it.src.h) / kScreenH);
@@ -483,7 +486,8 @@ void Presenter::draw_stylus() {
     for (int i = view_count_ - 1; i >= 0; i--) {
         if (views_[i].screen != 1) continue;
         const Rect& r = views_[i].rect;
-        const float cx = r.x + stylus_x_ / kScreenW * r.w, cy = r.y + stylus_y_ / kScreenH * r.h;
+        const float span = wide_view(1) ? float(kScreenW + 2 * wide_extra_) : float(kScreenW), pad = (span - kScreenW) / 2;
+        const float cx = r.x + (stylus_x_ + pad) / span * r.w, cy = r.y + stylus_y_ / kScreenH * r.h;
         const int u = std::max(2, height_ / 200);  // unit: half the white square's side
         glBindFramebuffer(GL_FRAMEBUFFER, target_);
         glEnable(GL_SCISSOR_TEST);
@@ -596,7 +600,7 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
             }
             if (v.opacity < 1.0f) glEnable(GL_BLEND);
             // The renderer's output is wider with widescreen: the bottom screen is its middle part.
-            const bool wide = frame->wide_extra > 0 && !frame->top;
+            const bool wide = frame->wide_extra > 0 && !frame->top && !frame->wide_2d;
             const float inner = wide ? float(kScreenW) / (kScreenW + 2 * frame->wide_extra) : 1.0f;
             const float u0 = v.screen == 1 ? (1 - inner) / 2 : 0.0f, u1 = v.screen == 1 ? 1 - u0 : 1.0f;
             glUniform2f(u_uv_x_, u0, u1);
@@ -617,7 +621,7 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
 // The set_picture picture over the part of the top screen (drawn into `r`) that it covers.
 void Presenter::draw_picture(const Rect& r, float opacity, Filter filter, int width, int height, const ntr::Frame* frame) {
     // The widescreen renderer's output is wider than the DS screen: its middle part is the 256 pixels the game draws.
-    const bool wide = frame->wide_extra > 0 && !frame->top;
+    const bool wide = frame->wide_extra > 0 && !frame->top && !frame->wide_2d;
     const float inner = wide ? float(kScreenW) / (kScreenW + 2 * frame->wide_extra) : 1.0f;
     const float fx0 = (1 - inner) / 2 + inner * picture_ds_.x / kScreenW, fx1 = (1 - inner) / 2 + inner * (picture_ds_.x + picture_ds_.w) / kScreenW;
     const float fy0 = picture_ds_.y / kScreenH, fy1 = (picture_ds_.y + picture_ds_.h) / kScreenH;

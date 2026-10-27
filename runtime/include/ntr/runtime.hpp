@@ -55,6 +55,8 @@ struct VideoSettings {
     bool interpolate = false;        // 3D at 60 fps: blend the game's 30 Hz scenes (one frame of latency)
     bool display_rate = false;       // with interpolate and a GL renderer: blend for each displayed frame instead,
                                      // through render_between() (3D at the display's refresh rate)
+    bool wide_2d = false;            // with wide_extra: both 2D engines are wide and their backgrounds continue past the DS
+                                     // screen's sides (Explorers of Sky); else only engine A is, with 3D (Echoes of Time)
     int wide_extra = 0;              // GL renderers: extra 3D pixels on each side of the 256-wide picture, at 1x (widescreen);
                                      // the game's projection must be widened to match (cfie::aspect)
     bool hud_edges = false;          // OpenGL: the HUD's sprite clusters sit at the edges of the wide picture, not in the middle
@@ -73,6 +75,7 @@ struct Frame {
     // Widescreen: the array texture is (256 + 2 * wide_extra) * scale texels wide (0: 256 * scale). The top screen's
     // picture fills it; the bottom screen's 256 pixels are in the middle.
     int wide_extra = 0;
+    bool wide_2d = false;  // both screens' pictures fill the wide texture (else the bottom screen's 256 pixels are in the middle)
     // Measurements of the emulation up to this frame (testing, see docs/TESTING.md).
     double emu_ms = 0;               // host time spent emulating this frame (not the frontend's pacing or presenting)
     uint64_t interp_steps = 0;       // instructions the interpreter ran for the frames' functions this frame

@@ -195,6 +195,7 @@ public:
         v.texture_smoothing = settings.texture_smoothing;
         v.interpolate = settings.interpolate;
         v.wide_extra = wanted_extra();
+        v.wide_2d = true;  // Explorers of Sky is 2D: both screens, backgrounds included, are wide
         v.hud_edges = settings.hud_edges;
         v.hud_scale = settings.hud_scale;
         // (the software renderer can't draw extra frames: it stays at 60)
@@ -261,11 +262,18 @@ public:
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
+        cfie::wide_extra = runtime_->video().wide_extra;
+        if (log_touch && frames_ % 600 == 0) std::fprintf(stderr, "camera hook: %d calls, extra %d\n", cfie::camera_hook_calls, cfie::wide_extra);
         if (frames_ % 6 == 0) {  // (EoS: overlay 29 is the dungeon)
             const bool dungeon = runtime_->overlay_loaded(29);
             if (dungeon != presenter_.dungeon()) std::fprintf(stderr, "layout: %s (frame %llu)\n", dungeon ? "dungeon" : "ground/menus", (unsigned long long)frames_);
+            const bool was_dungeon = presenter_.dungeon();
             presenter_.set_dungeon(dungeon);
             team_update(dungeon);
+            if (dungeon != was_dungeon) {  // (the picture's width follows: the renderer is made again)
+                sync_video();
+                update_layout();
+            }
         } else if (frames_ % 3 == 0 && presenter_.dungeon() && settings.team_overlay) {
             team_update(true);
         }
@@ -822,6 +830,7 @@ private:
     int wanted_extra() const {
         if (settings.aspect != Aspect::Auto) return aspect_extra(settings.aspect);
         if (!window_ || settings.layout.layout != video::Layout::Single) return 0;
+        if (presenter_.dungeon()) return 0;  // (dungeons are not drawn by the ground map code: 4:3 there, for now)
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(window_, &pw, &ph);
         return window_extra(pw, ph);
@@ -962,7 +971,7 @@ private:
         // (the runtime's choice: the software and compute renderers stay 4:3)
         const int extra = runtime_ ? runtime_->video().wide_extra : 0;
         if (extra != presenter_.wide_extra()) std::fprintf(stderr, "layout: picture is %d px wider on each side\n", extra);
-        presenter_.set_wide(extra);
+        presenter_.set_wide(extra, runtime_ && runtime_->video().wide_2d);
         cfie::aspect = extra ? uint16_t(((256 + 2 * extra) * 4096 + 96) / 192) : uint16_t(0x1555);
         presenter_.layout(pw, ph, settings.layout);
         pixel_ratio_ = w > 0 ? float(pw) / w : 1.0f;

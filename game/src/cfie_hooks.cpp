@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -17,6 +18,8 @@ OnlineBuffer online_buffer = OnlineBuffer::Low;
 bool fast_saving = true;
 AnalogMovement analog_movement = AnalogMovement::SinglePlayer;
 uint16_t aspect = 0x1555;
+int wide_extra = 0;
+int camera_hook_calls = 0;
 Stick stick;
 bool log_sounds = false;
 bool log_movies = false;
@@ -47,6 +50,94 @@ void dungeon_resume_task(NtrCpu* c, uint32_t task, uint32_t state) {
 }  // namespace
 
 extern "C" void eos_os_irq_handler(NtrCpu* c) { ntr::nitro::irq_handler(c, kOsIrqTable, kReturnFromInterrupt); }
+
+// Ground mode: ov11_022EE9B0(map_render*, camera*) turns one map layer's camera position into the numbers the tilemap
+// renderer works from (map_render + 0x34: x, 0x38: y, 0x3C/0x40: in tiles, 0x44/0x48: the first chunk column/row of the
+// window drawn into the 512 x 256 background tilemap, 0x4C/0x50: the background's scroll within it). It is replaced by
+// this version, the same except for a wide picture (cfie::wide_extra pixels more on each side of the 256-pixel screen):
+//  - the camera is clamped to [extra, max - extra] (the map's width less the screen's is at map_render + 0x10; a map
+//    narrower than the picture is centred), so the picture stays inside the map;
+//  - the window starts early enough that the tilemap holds `extra` pixels of map left of the screen too (the game starts
+//    it at the camera's chunk, which leaves 16 to 40 pixels), and the scroll is moved to match.
+extern "C" void eos_ground_camera(NtrCpu* c) {
+    const uint32_t mr = c->r[0], pos = c->r[1];
+    int32_t x = int32_t(ntr_rd32(c, pos)), y = int32_t(ntr_rd32(c, pos + 4));
+    const int mode = int16_t(ntr_rd32(c, mr) & 0xFFFF);  // map_render::chunk_dimensions
+    if (std::getenv("EOS_LOG_MAP")) {
+        static uint32_t last_fn[2] = {};
+        const uint32_t fn = ntr_rd32(c, mr + 0x18), slot = (mr & 0x10) ? 1 : 0;
+        if (fn != last_fn[slot]) {
+            last_fn[slot] = fn;
+            std::fprintf(stderr, "map: render %08x fn %08x mode %d num_bgs %d wrap %d w %d h %d max %d,%d\n", mr, fn, mode, int(ntr_rd32(c, mr + 4) & 0xFFFF), int(ntr_rd32(c, mr + 4) >> 16 & 0xFF), int(ntr_rd32(c, mr + 8)), int(ntr_rd32(c, mr + 12)), int(ntr_rd32(c, mr + 0x10)), int(ntr_rd32(c, mr + 0x14)));
+        }
+    }
+    int extra = std::min(cfie::wide_extra, 96);  // (the 512-pixel tilemap holds at most about 96 pixels more on each side)
+    if (extra > 0 && mode == 1) {
+        const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
+        if (max_x >= 0 && max_x <= 4096) {
+            x = max_x < 2 * extra ? max_x / 2 : std::clamp(x, extra, max_x - extra);
+            ntr_wr32(c, pos, uint32_t(x));
+            cfie::camera_hook_calls++;
+        } else extra = 0;
+    } else extra = 0;
+    auto tiles = [](int32_t v) { return (v + ((v >> 2) >> 29 & 7)) >> 3; };  // the game's signed divide by 8
+    ntr_wr32(c, mr + 0x34, uint32_t(x));
+    ntr_wr32(c, mr + 0x3C, uint32_t(tiles(x)));
+    ntr_wr32(c, mr + 0x38, uint32_t(y));
+    ntr_wr32(c, mr + 0x40, uint32_t(tiles(y)));
+    if (mode == 0) {
+        for (uint32_t o = 0x44; o <= 0x50; o += 4) ntr_wr32(c, mr + o, 0);
+    } else if (mode == 1) {
+        int32_t col = tiles(x) / 3, scroll = x % 24 + 16;
+        if (extra > 0) {
+            col = std::max(0, (x - extra) / 24);
+            scroll = x - col * 24 + 16;
+        }
+        ntr_wr32(c, mr + 0x44, uint32_t(col));
+        ntr_wr32(c, mr + 0x48, uint32_t(tiles(y) / 3));
+        ntr_wr32(c, mr + 0x4C, uint32_t(scroll));
+        ntr_wr32(c, mr + 0x50, uint32_t(y % 24));
+    }
+}
+
+// Ground mode: four functions draw a map layer's tilemap window into the shadow tilemaps (map_render + 0x2C and, with a
+// second background, + 0x30: two 32 x 32 blocks of 16-bit entries each, the second block holding tile columns 32-63):
+//   ov11_022EEAAC (one background), ov11_022EEBF8 (one, wrapping around the map), ov11_022EED98 (two), ov11_022EEFC0
+//   (two, wrapping). Each copies 12 chunks of 3 x 3 tiles per chunk row, from tile column 2, for 9 chunk rows: just the
+// 256-pixel screen (map_render + 0x44/0x48: the first chunk column and row, + 0x24/0x28: the chunk maps, 64 entries per
+// row, + 0x1C/0x20: the chunks' tiles, nine 16-bit entries each). This draws as many chunks per row as the picture's
+// right edge needs (see eos_ground_camera), at most 20 (the tilemap's 64 columns); with no widening, the game's 12.
+static void draw_map_window(NtrCpu* c, uint32_t mr, int layers, bool wrap) {
+    const int32_t col = int32_t(ntr_rd32(c, mr + 0x44)), row = int32_t(ntr_rd32(c, mr + 0x48));
+    const int32_t width = int32_t(ntr_rd32(c, mr + 8)), height = int32_t(ntr_rd32(c, mr + 12));
+    int chunks = 12;
+    if (cfie::wide_extra > 0) {
+        const int32_t scroll = int32_t(ntr_rd32(c, mr + 0x4C));  // where the screen's left edge is in the tilemap
+        chunks = std::clamp((scroll - 16 + 256 + std::min(cfie::wide_extra, 96) + 23) / 24 + 1, 12, 20);
+    }
+    if (wrap && (width <= 0 || height <= 0)) return;
+    for (int layer = 0; layer < layers; layer++) {
+        const uint32_t chunk_map = ntr_rd32(c, mr + 0x24 + 4u * layer), tileset = ntr_rd32(c, mr + 0x1C + 4u * layer),
+                       tilemap = ntr_rd32(c, mr + 0x2C + 4u * layer);
+        for (int r = 0; r < 9; r++) {
+            const int32_t cy = wrap ? (row + r) % height : row + r;
+            for (int i = 0; i < chunks; i++) {
+                const int32_t cx = wrap ? (col + i) % width : col + i;
+                const uint32_t src = tileset + 18u * ntr_rd16(c, chunk_map + 2u * uint32_t(cx + cy * 64));
+                const int tile_col = 2 + 3 * i;
+                for (int k = 0; k < 3; k++) {
+                    const int tile_row = 3 * r + k;
+                    const uint32_t dst = tilemap + 2u * uint32_t((tile_col / 32) * 1024 + tile_row * 32 + tile_col % 32);
+                    for (int t = 0; t < 3; t++) ntr_wr16(c, dst + 2u * t, ntr_rd16(c, src + 6u * k + 2u * t));
+                }
+            }
+        }
+    }
+}
+extern "C" void eos_map_render_1(NtrCpu* c) { draw_map_window(c, c->r[0], 1, false); }
+extern "C" void eos_map_render_1w(NtrCpu* c) { draw_map_window(c, c->r[0], 1, true); }
+extern "C" void eos_map_render_2(NtrCpu* c) { draw_map_window(c, c->r[0], 2, false); }
+extern "C" void eos_map_render_2w(NtrCpu* c) { draw_map_window(c, c->r[0], 2, true); }
 
 extern "C" void eos_dungeon_tasks_reset(NtrCpu* c) {
     // Overlay reload has already zeroed the task descriptors on some ground -> dungeon transitions.
@@ -118,6 +209,11 @@ void* find_hook(const char* name) {
         void* fn;
     } kHooks[] = {
         {"eos_os_irq_handler", reinterpret_cast<void*>(&eos_os_irq_handler)},
+        {"eos_ground_camera", reinterpret_cast<void*>(&eos_ground_camera)},
+        {"eos_map_render_1", reinterpret_cast<void*>(&eos_map_render_1)},
+        {"eos_map_render_1w", reinterpret_cast<void*>(&eos_map_render_1w)},
+        {"eos_map_render_2", reinterpret_cast<void*>(&eos_map_render_2)},
+        {"eos_map_render_2w", reinterpret_cast<void*>(&eos_map_render_2w)},
         {"eos_dungeon_tasks_reset", reinterpret_cast<void*>(&eos_dungeon_tasks_reset)},
         {"eos_dungeon_task_init", reinterpret_cast<void*>(&eos_dungeon_task_init)},
         {"eos_dungeon_tasks_dispatch", reinterpret_cast<void*>(&eos_dungeon_tasks_dispatch)},

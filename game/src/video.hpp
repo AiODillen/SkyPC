@@ -91,7 +91,8 @@ public:
 
     // Widescreen: the top screen is (256 + 2 * extra) pixels wide (0 = 4:3), like the renderer's output texture, in
     // which the bottom screen is in the middle. Takes effect with the next layout().
-    void set_wide(int extra) { wide_extra_ = extra; }
+    // `both`: the bottom screen's picture is wide too (the 2D engines draw past the DS screen's sides), not centred.
+    void set_wide(int extra, bool both = false) { wide_extra_ = extra, wide_both_ = both && extra > 0; }
     int wide_extra() const { return wide_extra_; }
     // Lays the screens out for the window's current size.
     void layout(int window_px_w, int window_px_h, const LayoutSettings& settings);
@@ -205,6 +206,8 @@ private:
     bool picture_on_ = false;
     Rect picture_ds_;
     int wide_extra_ = 0;
+    bool wide_both_ = false;
+    bool wide_view(int screen) const { return wide_extra_ > 0 && (screen == 0 || wide_both_); }  // a screen whose view spans the wide picture
     // track(): a 2 x (128 x 96) probe target, the debounced and the pending blank states, and the last layout() call.
     unsigned probe_fbo_ = 0, probe_tex_ = 0;
     bool blank_[2] = {false, false}, pending_blank_[2] = {false, false};

@@ -12,6 +12,14 @@ main 0207a01c replace ntr_nitro_init_context   # OS_InitContext
 # IRQ dispatch: HardwareInterrupt (ITCM) enters ReturnFromInterrupt explicitly.
 itcm 01ff95e8 replace eos_os_irq_handler       # HardwareInterrupt
 
+# Ground maps: keep a widened picture inside the map (the camera of each map layer is re-clamped).
+ov011 022ef2f0 replace eos_ground_camera      # ov11_022EE9B0(map_render*, camera*)
+# The tilemap window drawn for a map layer, as wide as the picture needs (map_render*): one/two backgrounds, wrapping or not.
+ov011 022ef3ec replace eos_map_render_1       # ov11_022EEAAC
+ov011 022ef538 replace eos_map_render_1w      # ov11_022EEBF8
+ov011 022ef6d8 replace eos_map_render_2       # ov11_022EED98
+ov011 022ef900 replace eos_map_render_2w      # ov11_022EEFC0
+
 # Dungeon cooperative tasks have guest stacks independent of NitroSDK threads.
 ov029 022de540 before eos_dungeon_tasks_reset
 ov029 022de5e4 before eos_dungeon_task_init

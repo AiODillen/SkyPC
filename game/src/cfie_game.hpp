@@ -24,6 +24,11 @@ extern bool fast_saving;
 // this build moves a character by the stick its records carry, whatever its own setting, so all stay in step.
 // The 3D projection's aspect ratio (width over height, 4.12 fixed point): 0x1555 is the DS's 4:3.
 extern uint16_t aspect;
+// Explorers of Sky: the picture's extra pixels on each side (0 = 4:3), so the ground map's camera stays inside the map (see
+// eos_ground_camera in cfie_hooks.cpp). Set by the frontend from what the renderer is using.
+extern int wide_extra;
+// Set by the hook when it moves a ground camera (testing).
+extern int camera_hook_calls;
 enum class AnalogMovement { Off, SinglePlayer, Multiplayer };
 extern AnalogMovement analog_movement;
 

@@ -1,5 +1,31 @@
 # Explorers of Sky port status
 
+## 2026-10-27: ground maps and story scenes in a wide picture (16:9+ from the window)
+- **Done:** The 2D picture is now really wider, not just the texture. Pieces (all configure-time patches in
+  `third_party/CMakeLists.txt`, plus game hooks):
+  1. `FfccWideBG` / `VideoSettings::wide_2d` (always on in `wanted_video`): both 2D engines are `(256 + 2*extra)` wide (engine B
+     draws the bottom/gameplay screen in EoS), the compositor no longer blanks backgrounds outside 0-255 (`uWideBG`), the final
+     pass doesn't centre engine B, text backgrounds with a 256-px tilemap (windows, text boxes) show nothing past the screen
+     (they repeated at the sides). `Frame::wide_2d` tells the presenter both screens span the wide picture; `screen_at`,
+     the stylus cursor and the overlay crops map DS x into its middle.
+  2. Game hooks (`game/src/cfie_hooks.cpp`, `game/config/eosEU/hooks.txt`, ov11): `eos_ground_camera` replaces
+     `ov11_022EE9B0(map_render*, camera*)`: clamps the camera to `[extra, max-extra]` so the wide view stays inside the map and
+     starts the tilemap window `extra` px earlier with the scroll moved to match (the game leaves only 16-40 px left of the
+     screen). `eos_map_render_1/1w/2/2w` replace the four tilemap window renderers (`022ef3ec/538/6d8/900`: one or two
+     backgrounds, wrapping or not) with a C version that draws as many 3x3-tile chunks per row as the picture needs
+     (12 = the game's own when not wide, up to 20 = 64 tile columns, so extra <= ~96 px).
+  3. Dungeons stay 4:3 (they're not drawn by the ground map code): `wanted_extra()` is 0 while overlay 29 is loaded; the renderer
+     is remade at the transition (log `layout: picture is N px wider`).
+- **Evidence (1280x720 window, 40 px per side):** `/tmp/w3/frame_006000.png` Crew Room, `/tmp/w4/frame_007400.png` Guild cheer
+  scene (full-width room, dialogue box at its 4:3 place, no repeated text), `/tmp/sheet_w7.png` the whole opening (title demo,
+  quiz, story, Guild entrance, beach, name entry) in wide; 0 interpreter calls over 64001 frames; tests pass.
+- **Broken / open:** (a) Treasure Town and other big scrolling maps are not yet looked at (no save near it; expect the same
+  renderers). (b) Sprites/NPCs outside the DS 256 px are only drawn if the game places them (culling not hooked yet).
+  (c) Where the map is narrower than the picture the sides are the backdrop colour (black/brown), not a fill. (d) Some scenes
+  (chapter title card) show dark bands at the sides; unchecked. (e) US/JP addresses.
+- **Next:** (1) Get to Treasure Town (walk out of the guild with a script or make a checkpoint) and check streaming while walking.
+  (2) OAM culling hook if NPCs pop at the 4:3 edge. (3) Dungeon wide view (separate renderer). (4) Map-edge fill.
+
 ## 2026-10-27: dynamic picture width (Aspect::Auto)
 - **Done:** `display.aspect = auto` (new default, "Match the window" in the settings window): the picture's extra width per
   side is `window_extra(w, h)` = (192*w/h - 256)/2 floored to a multiple of 8 (whole tiles, so a drag-resize does not
