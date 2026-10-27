@@ -1,5 +1,13 @@
 # Explorers of Sky port status
 
+## 2026-10-27: handover audit
+- **Done:** Functional changes committed as `996a8a8`; working tree was clean. Verified all three local baseline saves
+  exist and their SHA-256 values match the recorded values. Build/test commands, replay scripts and regeneration recipes are documented.
+- **Broken / open:** No handover blocker in this workspace. ROMs, checkpoints and screenshots are intentionally untracked;
+  a fresh clone will not contain them. Functional limits are listed in the completion entry below.
+- **Next:** Continue the EoS single-screen layout in `game/src/video.cpp` / `video.hpp`, `settings.hpp` and `main.cpp`;
+  use the Crew Room normal save and Beach Cave quicksave commands in HANDOFF.md for fast verification.
+
 ## 2026-10-27: Beach Cave cleared; normal save/reload verified
 - **Done:** `tests/eos_beach_cave_smoke.txt` traverses B1F-B4F, defeats Koffing/Zubat and returns to ground mode.
   Inspected `/tmp/skypc-bc-boss-fixed/frame_025800.png` (combat), `frame_029400.png` (victory dialogue),

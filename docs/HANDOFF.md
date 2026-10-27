@@ -103,6 +103,10 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements
+- Handover: use this same workspace to retain the git-ignored ROM/checkpoints. All three baseline save hashes are
+  recorded in TESTING.md / EOS_STATUS.md; they were verified intact at handover. A fresh clone needs local game data regenerated.
+- Next implementation starts in `game/src/video.cpp`, `game/src/video.hpp`, `game/src/settings.hpp` and the presentation
+  setup in `game/src/main.cpp`: promote EoS gameplay for single-screen play. Use Crew Room and Beach Cave checkpoints above.
 - Update `docs/EOS_STATUS.md` (new dated section on top: done, broken, next) before ending a session; commit in `port/`
   (this repo only; never commit in pmd-sky unless the user asks).
 - Keep `docs/LICENSING.md` accurate; GPL-3-compatible dependencies only.
