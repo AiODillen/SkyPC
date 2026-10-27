@@ -97,8 +97,10 @@ bool load(const std::filesystem::path& path, Script& script, std::string& error)
         else if (cmd == "rstick") s.rstick = ok = std::sscanf(arg.c_str(), "%d,%d", &s.rstick_x, &s.rstick_y) == 2;
         else if (cmd == "shot") s.shot = arg, ok = !arg.empty();
         else if (cmd == "quit") s.quit = true;
+        else if (cmd == "warp") s.warp = true;
+        else if (cmd == "go") s.go = true;
         else ok = false;
-        if (cmd == "press" || cmd == "touch" || cmd == "stick" || cmd == "analog" || cmd == "rstick") {
+        if (cmd == "press" || cmd == "touch" || cmd == "stick" || cmd == "analog" || cmd == "rstick" || cmd == "go") {
             std::uint64_t n = 0;
             if (in >> n) s.frames = std::max<std::uint64_t>(n, 1);
         }

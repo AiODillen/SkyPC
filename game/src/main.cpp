@@ -1147,6 +1147,12 @@ private:
         for (const ScriptStep& s : script) {
             if (s.frame > f) break;
             if (s.quit && !script_quit_) script_quit_ = s.frame;
+            if (s.warp && s.frame == f) cfie::request_warp = true;
+            if (s.go) {
+                const bool active = f >= s.frame && f < s.frame + s.frames;
+                cfie::track_stairs = active;
+                if (active) b |= steer_to_stairs();
+            }
             if (!s.shot.empty()) screenshots.emplace(s.frame, s.shot);
             if (f >= s.frame + s.frames) continue;
             b |= s.buttons;
@@ -1158,6 +1164,22 @@ private:
             }
         }
     }
+
+    // Testing (script `go`): the D-pad button that takes the dungeon leader a step toward the stairs: the larger gap first, the other
+    // axis when the leader has not moved for a while (a wall).
+    uint32_t steer_to_stairs() {
+        const int lx = cfie::leader_x, ly = cfie::leader_y, sx = cfie::stairs_x, sy = cfie::stairs_y;
+        if (lx < 0 || sx < 0) return 0;
+        if (lx != go_last_x_ || ly != go_last_y_) go_last_x_ = lx, go_last_y_ = ly, go_still_ = 0;
+        else go_still_++;
+        const int dx = sx - lx, dy = sy - ly;
+        if (!dx && !dy) return 0;
+        bool horizontal = dx != 0 && (dy == 0 || std::abs(dx) >= std::abs(dy));
+        if (go_still_ > 40 && dx != 0 && dy != 0) horizontal = (go_still_ / 40) % 2 == 0 ? horizontal : !horizontal;
+        if (horizontal) return dx > 0 ? ntr::KeyRight : ntr::KeyLeft;
+        return dy > 0 ? ntr::KeyDown : ntr::KeyUp;
+    }
+    int go_last_x_ = -1, go_last_y_ = -1, go_still_ = 0;
 
     // The display's refresh rate (with --unpaced, the virtual display's).
     double display_hz() const {

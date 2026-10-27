@@ -21,6 +21,9 @@ AnalogMovement analog_movement = AnalogMovement::SinglePlayer;
 uint16_t aspect = 0x1555;
 int wide_extra = 0;
 int map_extra_limit = kMaxWideExtra;
+std::atomic<bool> request_warp{false};
+std::atomic<bool> track_stairs{false};
+std::atomic<int> leader_x{-1}, leader_y{-1}, stairs_x{-1}, stairs_y{-1};
 int camera_hook_calls = 0;
 int map_layer_calls = 0;
 Stick stick;
@@ -164,6 +167,55 @@ extern "C" void eos_dungeon_task_init(NtrCpu* c) {
     }
 }
 
+// Testing: called from the dungeon task yield (every frame the dungeon waits), the leader is warped onto the stairs with the
+// game's own TryWarp(user, target, WARP_POSITION_EXACT, &stairs), so a script can reach the next floor without exploring.
+static void debug_warp(NtrCpu* c) {
+    constexpr uint32_t kDungeonPtr = 0x02354138, kGetLeader = 0x022E9F30, kTryWarp = 0x02321770, kGetStairsPos = 0x02336F90;
+    if (ntr_rd32(c, kDungeonPtr) == 0) return;
+    if (cfie::track_stairs.load(std::memory_order_relaxed)) {  // (the `go` step: where the leader and the stairs are)
+        uint32_t saved_regs[16];
+        std::memcpy(saved_regs, c->r, sizeof saved_regs);
+        c->r[13] -= 32;
+        const uint32_t slot = c->r[13];
+        ntr_call(c, kGetLeader);
+        if (const uint32_t leader = c->r[0]) {
+            const uint32_t pos = ntr_rd32(c, leader + 4);
+            cfie::leader_x = int16_t(pos & 0xFFFF);
+            cfie::leader_y = int16_t(pos >> 16);
+            c->r[0] = slot;
+            c->r[1] = slot + 4;
+            ntr_call(c, kGetStairsPos);
+            cfie::stairs_x = int(ntr_rd32(c, slot));
+            cfie::stairs_y = int(ntr_rd32(c, slot + 4));
+        }
+        std::memcpy(c->r, saved_regs, sizeof saved_regs);
+    }
+    if (!cfie::request_warp.load(std::memory_order_relaxed)) return;
+    cfie::request_warp = false;
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    c->r[13] -= 32;  // (a scratch frame: what the callees push goes below it)
+    const uint32_t scratch = c->r[13];
+    ntr_call(c, kGetLeader);
+    if (const uint32_t leader = c->r[0]) {
+        // WARP_POSITION_EXACT to the stairs spawn position: TryWarp reads a struct position through r3.
+        c->r[0] = scratch + 8;  // x, y out
+        c->r[1] = scratch + 12;
+        ntr_call(c, kGetStairsPos);
+        ntr_wr16(c, scratch, uint16_t(ntr_rd32(c, scratch + 8)));
+        ntr_wr16(c, scratch + 2, uint16_t(ntr_rd32(c, scratch + 12)));
+        c->r[0] = leader;
+        c->r[1] = leader;
+        c->r[2] = std::getenv("EOS_WARP_EXACT") ? 3 : 1;  // WARP_POSITION_EXACT, or (default) WARP_STAIRS_2: within 2 tiles of the stairs
+        c->r[3] = scratch;
+        ntr_call(c, kTryWarp);
+        const uint32_t now = ntr_rd32(c, leader + 4);
+        std::fprintf(stderr, "debug warp: leader %08x, stairs (%d,%d), now at (%d,%d)\n", leader, int(ntr_rd32(c, scratch + 8)), int(ntr_rd32(c, scratch + 12)),
+                     int16_t(now & 0xFFFF), int16_t(now >> 16));
+    }
+    std::memcpy(c->r, saved, sizeof saved);
+}
+
 extern "C" void eos_dungeon_tasks_dispatch(NtrCpu* c) {
     ntr::nitro::save_stack_context(c);
     ntr_wr32(c, kDungeonCallerSp, c->r[13]);
@@ -182,6 +234,7 @@ extern "C" void eos_dungeon_tasks_dispatch(NtrCpu* c) {
 }
 
 extern "C" void eos_dungeon_task_yield(NtrCpu* c) {
+    debug_warp(c);
     ntr::nitro::save_stack_context(c);
     const uint32_t sp = c->r[13], index = ntr_rd32(c, kDungeonTaskIndex);
     const uint32_t task = kDungeonTasks + index * 32;

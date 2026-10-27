@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-10-27: dungeon test aids `warp` / `go` (Treasure Town still not reached)
+
+- **Done:** Two input-script steps for dungeon tests (no cheating of saves; they only move the leader): `<frame> warp` makes the game's own `TryWarp`
+  (ov29 `0x02321770`, called from `debug_warp()` at the top of `eos_dungeon_task_yield` in `cfie_hooks.cpp`) put the leader within 2 tiles of the stairs
+  (`WARP_STAIRS_2`; `EOS_WARP_EXACT=1` uses `WARP_POSITION_EXACT` with the position from `GetStairsSpawnPosition`, verified to land on the stairs tile).
+  Traps found: `TryWarp`'s 4th arg is a **pointer to a `struct position`** (not packed), and the scratch slot must be below a lowered `sp`; `GetLeader`/`GetLeaderAction`
+  are hardly called while the game waits for input, so the task yield is the per-frame place for a hook. `<frame> go [frames]` steers the D-pad toward the stairs from the game's
+  own leader/stairs positions (`cfie::leader_*`, `stairs_*`). Verified: a warp + A presses + step off/on + A takes B1F -> B2F -> ... -> B6F (Drenched Bluff) in one
+  replay (`/tmp/db8`, `/tmp/dbs/*.txt` generators, not committed). ctest 12/12.
+- **Broken / open:** Not reliable end to end: after B6F (Piplup's dialogue, fights) the scripted chain stalls - a stray direction press lands in the Stairs menu (cursor on Info),
+  and the `go` + A variant never opened the prompt on B1F. The warp message ("warped!") needs an A press before the leader can move. Boss/story end of the job
+  is not scripted, so **Treasure Town is still untested**.
+- **Next:** make the descent prompt-aware (read the menu state, or call the game's stairs handler), then script B6F onwards and the job's end; or supply a save
+  at `scenarios/eos-town/start/game.sav`.
+
 ## 2026-10-27: widescreen edge defects fixed (cap, per-map width, gate for fixed aspects)
 
 - **Done:** (1) `kMaxWideExtra = 96` (`cfie_game.hpp`): the picture is never wider than the 512-px ground tilemap holds, so 32:9 no longer wraps a sliver of

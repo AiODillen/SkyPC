@@ -10,6 +10,8 @@
 //   analog x,y [frames]    the stick as the game gets it (-1 to 1, after the deadzone; what --record-input writes)
 //   rstick x,y [frames]    push the right stick (percent, -100 to 100, y down)
 //   shot file.png          save the window
+//   go [frames]            testing: in a dungeon, steer the leader toward the stairs (D-pad, from the game's own positions)
+//   warp                   testing: in a dungeon, warp the leader to within 2 tiles of the stairs (the game's own TryWarp)
 //   quit                   exit
 // Blank lines and lines starting with # are ignored, except these comments, which carry what a recording needs:
 //   # require key=value ...   the emulation settings it was made with (a replay with others would drift)
@@ -41,6 +43,8 @@ struct Step {
     int rstick_x = 0, rstick_y = 0;
     std::string shot;
     bool quit = false;
+    bool go = false;    // testing: for `frames` frames the D-pad steers the dungeon leader toward the stairs
+    bool warp = false;  // testing: the dungeon leader (and its team) is warped next to the stairs
 };
 
 struct Mark {
