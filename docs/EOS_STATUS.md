@@ -1,5 +1,17 @@
 # Explorers of Sky port status
 
+## 2026-10-27: bottom-screen-main default layout
+- **Done:** EoS draws the playable view (ground map, dungeon) on the bottom screen and info/help on the top one, but the
+  FFCC default made the top screen main (gameplay in a 30% inset). `Settings::layout` now defaults to `swap = true`
+  (`default_layout()` in `game/src/settings.hpp`). Resume replays (Crew Room + Beach Cave saves, 6001 frames, zero interpreter
+  calls) show the dungeon/map full-window with the top screen as inset: `/tmp/sl-bc/frame_006000.png`, `/tmp/sl-guild/frame_006000.png`.
+- **Broken / open:** Still two screens in one window (inset). Info on the top screen (dialogue/help/status) is not yet merged
+  into a true single-screen layout; a saved `settings.ini` with `display.swap_screens` overrides the default. Widescreen
+  `aspect` only widens 3D, EoS is 2D, so it needs a 2D background extension or pillar/letterbox policy.
+- **Next:** (1) Decide per-state which screen is "main" (top-screen dialogue vs bottom gameplay) and auto-swap or hide the
+  inset when the top is blank; start in `game/src/video.cpp` (`Presenter::layout`). (2) Stacked/MainSide presets for
+  16:9. (3) Input mapping (keyboard/gamepad/mouse-as-touch) check.
+
 ## 2026-10-27: handover audit
 - **Done:** Functional changes committed as `996a8a8`; working tree was clean. Verified all three local baseline saves
   exist and their SHA-256 values match the recorded values. Build/test commands, replay scripts and regeneration recipes are documented.

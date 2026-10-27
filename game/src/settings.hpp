@@ -28,9 +28,17 @@ enum class Pacing { Vsync, Variable };
 // has English, French and Spanish; the European adds German (a language a release lacks plays in English).
 enum class GameLanguage { English, French, German, Spanish };
 
+// Explorers of Sky draws the playable view (ground map, dungeon, menus) on the bottom screen; the top screen carries
+// information (help text, dialogue, minimap-less status). Default: bottom screen main, top screen as the inset.
+inline video::LayoutSettings default_layout() {
+    video::LayoutSettings l;
+    l.swap = true;
+    return l;
+}
+
 struct Settings {
     // Display
-    video::LayoutSettings layout;
+    video::LayoutSettings layout = default_layout();
     bool fullscreen = false;
     Aspect aspect = Aspect::Original;  // a wider top screen (OpenGL renderer)
     bool hud_edges = false;   // wider than 4:3: the HUD at the edges of the picture rather than the middle
