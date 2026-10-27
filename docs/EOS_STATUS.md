@@ -10,13 +10,18 @@ Build: `cmake -S . -B build -DSDL_X11_XSCRNSAVER=OFF -DFFCC_ROM=<eu rom>`; `cmak
 - Hooks: OS_SaveContext/LoadContext/InitContext (fibers), HardwareInterrupt -> ReturnFromInterrupt (IRQ).
 - Boots on melonDS runtime, runs ~213 frames (4x CPU, GL renderer).
 
-## Blocker (frame 213, overlay 11 loading)
-`ov11_022E2A78` (EU 022e33b8) ends with `pop {..., pc}` returning to 022ddb74, which differs from the entry LR
-(022e4c64), so the runtime treats it as a jump, finds no function at 022ddb74 (a mid-function return point in
-FuncThatCallsRunNextOpcode) and falls into the interpreter, which dies in OS_SaveContext.
-Next: find why entry LR != saved LR (suspect: a tail call through a function the recompiler treats as returning
-normally, or a jump-table case the analysis mis-sizes), then make returns to a mid-function address valid
-(resume at a recompiled return point / treat as longjmp-like unwind).
+## Milestone 2026-10-27: intro + title screen run natively
+Frames 0-3000 run (opening cutscene, "Pokemon Mystery Dungeon" title, demo dungeon on the PiP second screen) with the
+recompiled ARM9/overlays. Fix that got there: pmd-sky labels some switch bodies in the middle of a function as
+functions (e.g. `ov11_022E2A78`, which falls through from `ov11_022E2480`); seeding them gave them their own frame.
+`tools/import_pmdsky.py` now drops such fragments (falls through from the previous function, or is only reached by `b`,
+no `bl` target, no `push {..., lr}` prologue).
+
+## Open
+- 1 interpreter fallback left: entry 022e3ac0 returns to 022ddb74 (another fragment/jump-table case in overlay 11).
+- Input, sound, saves, menus not yet tested; no custom EoS layout/widescreen yet (FFCC code is inert).
+- Rename binary/module/config keys from ffcc/cfie; strip Wii-disc, spell-ring, movie, WFC code; own UI art.
+- US and JP configs (importer works per region ELF; ROM entries needed).
 
 ## Notes
 - Addresses in pmd-sky `asm/*.s` comments are US addresses; the EU ELF/ROM differ per overlay (ov11 EU = US + 0x940).
