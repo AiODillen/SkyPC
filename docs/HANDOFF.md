@@ -38,6 +38,10 @@ bash tools/eos_smoke.sh tests/eos_opening_smoke.txt 64001 /tmp/skypc-opening 300
 # Fast dungeon testing: local cartridge quicksave (git-ignored), always loaded read-only:
 EOS_SAVE=scenarios/eos-beach-cave/start/game.sav bash tools/eos_smoke.sh tests/eos_resume_smoke.txt 9001 /tmp/skypc-resume 600 --scale 1
 # Reaches Beach Cave B1F by frame 4800; extend this replay for further dungeon tests. See docs/TESTING.md.
+# Beach Cave clear: all floors, final encounter and return to ground mode:
+EOS_SAVE=scenarios/eos-beach-cave/start/game.sav bash tools/eos_smoke.sh tests/eos_beach_cave_smoke.txt 45001 /tmp/skypc-beach-clear 1200 --scale 1
+# Fast ground-mode/layout testing: normal Crew Room save, team registered:
+EOS_SAVE=scenarios/eos-guild/start/game.sav bash tools/eos_smoke.sh tests/eos_resume_smoke.txt 9001 /tmp/skypc-guild 600 --scale 1
 # Decoder regression (enable tests once if this build was configured with them off):
 cmake -S . -B build -DFFCC_BUILD_TESTS=ON
 cmake --build build --target test_decode test_stack_context -j12
@@ -70,6 +74,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
   Partner/hero name confirmation defaults to No: press Up before A. Start moves the keyboard cursor to END.
 - ov29 0x022de770/0x022de838 switch cooperative task stacks inside a NitroSDK thread; plain C calls cannot resume
   their saved interior PCs. EoS hooks use runtime stack contexts (guest r0-r12/lr frame -> host fiber), discarded on task init/reset.
+- Reloading ov29 erases its task descriptors before init (e.g. Beach Cave pit dialogue -> boss battle). Discard contexts
+  by stack allocation ranges, not just saved-SP fields, or the next task can collide with an abandoned host fiber.
 - melonDS savestates omit the native host fiber stacks: use the local in-game quicksave for restart checkpoints.
   Loading consumes quicksave data in game memory; `--read-only-save` keeps the baseline file reusable.
 - ARM9 IRQ handler is `HardwareInterrupt` (ITCM 0x01FF95E8) -> `ReturnFromInterrupt` (0x01FF9650); IRQ table `OS_IRQTable` 0x027E0000.
@@ -85,7 +91,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Dungeon cooperative task hooks; Beach Cave B1F renders and combat/experience runs
 - [x] Scripted dungeon walking and X/B menu open/close (`tests/eos_opening_smoke.txt`, 64001 frames)
 - [x] Local Beach Cave quicksave checkpoint + read-only resume replay (`tests/eos_resume_smoke.txt`, 9001 frames)
-- [ ] Complete Beach Cave from checkpoint: stairs/floor changes, final encounter, return to ground mode, normal save/reload
+- [x] Complete Beach Cave from checkpoint: stairs/floor changes, final encounter, return to ground mode
+- [x] Normal bed save -> return to title -> fresh-process Crew Room reload (see TESTING.md; hardware compatibility still untested)
 - [ ] Input (keyboard/gamepad/mouse-as-touch), then ground mode, menus, dungeon smoke tests; fix crashes
 - [ ] Sound check; saves (card backup hook for fast saving: `Cardi_RequestStreamCommand` 0x02083db0)
 - [ ] Single-screen layout + widescreen for EoS (video code exists from FFCC; needs EoS-specific 2D/3D handling)

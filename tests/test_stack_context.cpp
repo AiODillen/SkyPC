@@ -71,8 +71,22 @@ void main_task(NtrCpu* c) {
         }
         for (unsigned id = 0; id < 2; ++id) {
             CHECK(starts[id] == generation + 1);
-            CHECK(resumes[id] == 19);
-            ntr::nitro::discard_stack_context(c, task_sp[id]);
+            CHECK(resumes[id] == (generation == 1 && id == 1 ? 20u : 19u));
+            if (generation == 1) {
+                // An overlay reload erases its saved-SP descriptor before scheduler reinitialisation.
+                task_sp[id] = 0;
+                const uint32_t top = 0x02210000 + id * 0x10000;
+                ntr::nitro::discard_stack_contexts(c, top - 0x1000, top);
+                if (id == 0) {
+                    // Discarding one allocation must leave a task on another allocation resumable.
+                    fill(c, 0x40000000);
+                    ntr::nitro::save_stack_context(c);
+                    caller_sp = c->r[13];
+                    c->r[13] = task_sp[1];
+                    ntr::nitro::restore_stack_context(c);
+                    check_regs(c, 0x40000000, 0x02200000);
+                }
+            } else ntr::nitro::discard_stack_context(c, task_sp[id]);
             resumes[id] = 0;
         }
     }
@@ -102,5 +116,5 @@ int main(int argc, char** argv) {
     Host host;
     auto runtime = ntr::Runtime::create(std::move(rom), code, host);
     CHECK(runtime->run() == 0 && completed);
-    std::puts("stack contexts: 120 task visits, 3 generations, registers and host locals preserved");
+    std::puts("stack contexts: 121 task visits, 3 generations, range isolation and host locals preserved");
 }

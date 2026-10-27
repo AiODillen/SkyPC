@@ -49,13 +49,19 @@ void dungeon_resume_task(NtrCpu* c, uint32_t task, uint32_t state) {
 extern "C" void eos_os_irq_handler(NtrCpu* c) { ntr::nitro::irq_handler(c, kOsIrqTable, kReturnFromInterrupt); }
 
 extern "C" void eos_dungeon_tasks_reset(NtrCpu* c) {
-    for (uint32_t i = 0; i < 4; ++i)
-        ntr::nitro::discard_stack_context(c, ntr_rd32(c, kDungeonTasks + i * 32 + 12));
+    // Overlay reload has already zeroed the task descriptors on some ground -> dungeon transitions.
+    // Match the allocations used by the guest initializer, not its possibly erased saved-SP fields.
+    ntr::nitro::discard_stack_contexts(c, 0x027E0068, 0x027E2068);
+    ntr::nitro::discard_stack_contexts(c, 0x02374290, 0x0237D290);
 }
 
 extern "C" void eos_dungeon_task_init(NtrCpu* c) {
-    if (c->r[0] < 4)
-        ntr::nitro::discard_stack_context(c, ntr_rd32(c, kDungeonTasks + c->r[0] * 32 + 12));
+    const uint32_t slot = c->r[0];
+    if (slot == 0) ntr::nitro::discard_stack_contexts(c, 0x027E0068, 0x027E2068);
+    else if (slot < 4) {
+        const uint32_t base = 0x02374290 + (slot - 1) * 0x3000;
+        ntr::nitro::discard_stack_contexts(c, base, base + 0x3000);
+    }
 }
 
 extern "C" void eos_dungeon_tasks_dispatch(NtrCpu* c) {

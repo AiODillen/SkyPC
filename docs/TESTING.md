@@ -38,6 +38,33 @@ build/game/ffcc "../Pokemon Mystery Dungeon - Explorers of Sky (Europe) (En,Fr,D
 This selects Rest → Quicksave → Yes after the opening replay. Let the run exit normally to flush the save to disk.
 The tested save is 131072 bytes. Save files, screenshots and extracted state stay local; commit only scripts and docs.
 
+## Beach Cave completion and normal-save tests
+
+`tests/eos_beach_cave_smoke.txt` starts from the Beach Cave checkpoint, traverses B1F-B4F, defeats Koffing/Zubat,
+and returns to ground mode. Run it for 45001 frames with the helper. Useful shots: B2F at 7800, B3F at 10200,
+B4F at 17400, boss combat at 25800, post-victory dialogue at 29400, beach at 39000.
+
+Two more local checkpoints now exist (all are 131072-byte cartridge saves, not emulator savestates):
+
+| Scenario | State | SHA-256 |
+|---|---|---|
+| `eos-drenched-bluff` | First guild job, B1F quicksave | `8ad5eb47e8de7bc456cd12dcd7ea397cf4925e0539ae75be17032afe4c9e506f` |
+| `eos-guild` | Crew Room normal save; Beach Cave cleared, team registered | `c39d9e9b342b99a8c18f891bf9c1cd7af6114f027a414be44a0a680e59d1c79c` |
+
+Use `EOS_SAVE=scenarios/eos-guild/start/game.sav` with `tests/eos_resume_smoke.txt` for ground-mode or layout tests.
+The tested fresh-process reload reaches the Crew Room by frame 6000 and completes 9001 frames without modifying the file.
+
+To regenerate the Drenched Bluff checkpoint, concatenate `tests/eos_beach_cave_smoke.txt` and
+`tests/eos_guild_checkpoint_tail.txt`, start with a **copy** of the Beach Cave save, and run the concatenated script
+for 100001 frames with a writable `--save-file`. It registers the team, follows Chatot's introduction and quicksaves
+in Drenched Bluff. That job is not cleared by this setup.
+
+`tests/eos_ground_save_smoke.txt` tests normal saving from a **writable disposable copy** of that Drenched Bluff save:
+intentionally retreat, return to the bedroom, step off/on the bed, select Save and Return to Top Menu. Run for 24001
+frames, then quit normally to flush the save. Shots at 17400 (Save completed) and 24000 (Crew Room record) verify it.
+The normal save menu defaults to Don't Save; one Up selects Save and Return to Top Menu. Loading the resulting file
+in a fresh process verifies persistence. The read-only helper can exercise the UI, but cannot persist the new save.
+
 ## A scenario
 
 `tools/scenario.py` keeps scenarios in `scenarios/` (git-ignored):

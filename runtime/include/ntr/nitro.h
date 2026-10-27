@@ -29,6 +29,8 @@ void save_stack_context(NtrCpu* c);
 void restore_stack_context(NtrCpu* c);
 void start_stack_context(NtrCpu* c, uint32_t pc);
 void discard_stack_context(NtrCpu* c, uint32_t sp);
+/* Invalidate contexts in [begin, end) when task descriptors have been cleared or an overlay reloaded. */
+void discard_stack_contexts(NtrCpu* c, uint32_t begin, uint32_t end);
 
 /* OS_IrqHandler, given the addresses of OS_IRQTable and OS_IrqHandler_ThreadSwitch. */
 void irq_handler(NtrCpu* c, uint32_t irq_table, uint32_t thread_switch);

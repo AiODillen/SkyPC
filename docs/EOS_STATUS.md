@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-10-27: Beach Cave cleared; normal save/reload verified
+- **Done:** `tests/eos_beach_cave_smoke.txt` traverses B1F-B4F, defeats Koffing/Zubat and returns to ground mode.
+  Inspected `/tmp/skypc-bc-boss-fixed/frame_025800.png` (combat), `frame_029400.png` (victory dialogue),
+  `/tmp/skypc-bc-completion1/frame_039000.png` (beach) and `frame_045000.png` (guild introduction).
+- **Done:** Fixed boss-transition fatal at frame 23734: `overwriting suspended task stack 027e2004
+  (owner ee000034, current ee000038, lr 0234c8b0)`. Reloading ov29 clears task descriptors before cleanup;
+  init/reset hooks now invalidate host continuations by guest stack allocation range. Extended `stack_context`
+  regression covers erased descriptors, recreation and range isolation (121 task visits, three generations).
+  Full build and CTest `decode`/`stack_context` pass. Corrected replays have zero ARM9 interpreter calls.
+- **Done:** Guild registration and entry to the first guild job run through 100001 frames without crashes/fallbacks
+  (`/tmp/skypc-drenched-checkpoint.log`). Local Drenched Bluff B1F checkpoint and creation tail retained; job not cleared.
+- **Done:** A disposable copy intentionally retreats to the guild bed. `tests/eos_ground_save_smoke.txt` completes
+  Save and Return to Top Menu in 24001 frames: `/tmp/skypc-ground-save/frame_017400.png` says Save completed;
+  `frame_024000.png` lists Crew Room. Normal save retained at `scenarios/eos-guild/start/game.sav` (git-ignored).
+  Fresh-process 9001-frame reload passes with zero fallbacks; inspected `/tmp/skypc-guild-reload/frame_006000.png`.
+  Its SHA-256 stays `c39d9e9b342b99a8c18f891bf9c1cd7af6114f027a414be44a0a680e59d1c79c` under read-only testing.
+- **Broken / open:** No crash in these paths. Original hardware/other-emulator save compatibility, later missions,
+  physical controls and sound remain unverified. Current layout still puts gameplay in a small inset.
+- **Next:** EoS single-screen layout: use the normal Crew Room save command in HANDOFF.md for fast ground tests,
+  plus the Beach Cave checkpoint for dungeon tests; promote gameplay and keep useful upper-screen content accessible.
+
 ## 2026-10-27: next milestone reviewed
 - **Done:** Reviewed handoff, status and product goals; the reusable B1F checkpoint is the starting point.
 - **Broken / open:** Only the first dungeon floor has been exercised; later transitions and normal saves remain unverified.

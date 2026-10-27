@@ -1,4 +1,4 @@
-# EU EoS: load a dungeon quicksave; use EOS_SAVE with tools/eos_smoke.sh.
+# EU EoS: load a normal save or dungeon quicksave; use EOS_SAVE with tools/eos_smoke.sh.
 # require cpu_speed=4 fast_loading=1
 3100 press A 2
 3400 press Start 2

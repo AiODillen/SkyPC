@@ -845,7 +845,11 @@ void RuntimeImpl::discard_token(u32 pc) {
 
 void RuntimeImpl::save_stack_context() {
     const u32 sp = cpu.r[13] - 14 * 4;
-    if (stack_contexts_.count(sp)) fatal("overwriting suspended task stack %08x", sp);
+    if (const auto it = stack_contexts_.find(sp); it != stack_contexts_.end()) {
+        dump_state();
+        fatal("overwriting suspended task stack %08x (owner %08x, current %08x, lr %08x)",
+              sp, it->second, current_token(), cpu.r[14]);
+    }
     for (u32 i = 0; i < 13; ++i) ntr_wr32(&cpu, sp + i * 4, cpu.r[i]);
     ntr_wr32(&cpu, sp + 13 * 4, cpu.r[14]);
     cpu.r[13] = sp;
@@ -872,6 +876,19 @@ void RuntimeImpl::discard_stack_context(u32 sp) {
     const u32 token = it->second;
     stack_contexts_.erase(it);
     discard_token(token);
+}
+
+void RuntimeImpl::discard_stack_contexts(u32 begin, u32 end) {
+    // Overlay reloads can clear task descriptors before the game's init hook runs. The stack allocation
+    // still identifies the abandoned host continuations even when the saved SP field is already gone.
+    std::vector<u32> tokens;
+    for (auto it = stack_contexts_.begin(); it != stack_contexts_.end();) {
+        if (it->first >= begin && it->first < end) {
+            tokens.push_back(it->second);
+            it = stack_contexts_.erase(it);
+        } else ++it;
+    }
+    for (u32 token : tokens) discard_token(token);
 }
 
 void RuntimeImpl::cleanup_dead_fibers() {

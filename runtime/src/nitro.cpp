@@ -104,6 +104,7 @@ void save_stack_context(NtrCpu* c) { rt(c).save_stack_context(); }
 void restore_stack_context(NtrCpu* c) { rt(c).restore_stack_context(); }
 void start_stack_context(NtrCpu* c, uint32_t pc) { rt(c).resume_at(pc); }
 void discard_stack_context(NtrCpu* c, uint32_t sp) { rt(c).discard_stack_context(sp); }
+void discard_stack_contexts(NtrCpu* c, uint32_t begin, uint32_t end) { rt(c).discard_stack_contexts(begin, end); }
 
 // CARDi_RequestStreamCommand(src, dst, len, callback, arg, is_async, req, retry, mode). The ARM9 hands each backup
 // request to the ARM7's card code, one page (256 bytes of EEPROM) at a time, each taking about a tick:

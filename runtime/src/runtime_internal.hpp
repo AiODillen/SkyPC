@@ -118,6 +118,7 @@ public:
     void save_stack_context();
     void restore_stack_context();
     void discard_stack_context(u32 sp);
+    void discard_stack_contexts(u32 begin, u32 end);
 
     NtrCpu cpu{};
     std::unique_ptr<RecompNDS> nds;
