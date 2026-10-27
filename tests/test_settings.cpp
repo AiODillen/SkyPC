@@ -23,6 +23,7 @@ std::filesystem::path temp_ini() {
 void test_eos_layout_defaults() {
     Settings d;
     CHECK(d.layout.swap);      // Explorers of Sky: gameplay is on the bottom screen
+    CHECK(d.controls.pad_stylus);  // right stick = stylus cursor
     CHECK(d.layout.fill_bars);  // bars beside the main screen show a blurred copy
     CHECK(d.layout.auto_main);  // a blank screen is hidden, the other becomes main
     Settings a, b;

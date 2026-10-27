@@ -107,6 +107,10 @@ public:
     void layout_second(int window_px_w, int window_px_h, const LayoutSettings& settings);
     // The screen under a position in the second window (see screen_at).
     int screen_at_second(float px, float py, float* local_x, float* local_y) const;
+    // The gamepad's stylus cursor: drawn over the bottom screen wherever the layout puts it (DS pixels, x 0-255, y 0-191).
+    void set_stylus(bool visible, float x, float y, bool pressed) {
+        stylus_on_ = visible, stylus_x_ = x, stylus_y_ = y, stylus_down_ = pressed;
+    }
     // The visible screens in drawing order (later ones are on top).
     int view_count() const { return view_count_; }
     const ScreenView& view(int i) const { return views_[i]; }
@@ -171,6 +175,7 @@ private:
     void draw_views(unsigned target, int width, int height, const ScreenView* views, int count, const ntr::Frame* frame,
                     Filter filter);
     void show_second(const ntr::Frame* frame, Filter filter, const char* screenshot);
+    void draw_stylus();
     void draw_picture(const Rect& r, float opacity, Filter filter, int width, int height, const ntr::Frame* frame);
 
     SDL_Window* window_ = nullptr;
@@ -193,6 +198,8 @@ private:
     int pending_count_[2] = {0, 0};
     unsigned track_tick_ = 0;
     bool dungeon_ = false;
+    bool stylus_on_ = false, stylus_down_ = false;
+    float stylus_x_ = 0, stylus_y_ = 0;
     bool fill_bars_ = false, in_fill_ = false;
     unsigned fill_fbo_ = 0, fill_tex_ = 0;
     int layout_w_ = 0, layout_h_ = 0;

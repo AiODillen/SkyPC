@@ -1,5 +1,19 @@
 # Explorers of Sky port status
 
+## 2026-10-27: gamepad stylus, fill cost
+- **Done:** Bar fill costs ~0.08 ms GPU per frame (median 0.425 vs 0.347 ms, `--perf-log`, 3000 frames, Beach Cave).
+- **Done:** Gamepad-only stylus (GOALS P1): the right stick moves a cursor over the bottom screen (1-5 DS px/frame, squared
+  response), the right trigger touches (cursor turns red). Drawn by `Presenter::draw_stylus` on whichever view shows the
+  bottom screen; hides after 5 idle seconds or when the mouse is used. Setting `controls.pad_stylus` (default on); a replay's
+  `rstick x,y frames` drives it (`/tmp/stylus.txt`, shot `/tmp/sl-s/frame_004000.png`: cursor at the bottom-right edge).
+- **Broken / open:** Not tried with a physical gamepad (trigger threshold 16000 of 32767, stick deadzone from the
+  controls setting). Right stick click is still bound to "Show other screen". The spell ring (FFCC) still exists but is
+  inert in EoS. Keyboard has no stylus emulation yet.
+- **Trap fixed:** a `--set-at-frame display.fill_bars=false` perf run had persisted into the shared settings.ini and made later
+  shots black-barred; restored (HANDOFF trap added).
+- **Next:** (1) Keyboard stylus (e.g. IJKL + Space) and a stylus hint toast. (2) Stacked/MainSide presets at 16:9.
+  (3) Remove the spell ring and other FFCC-only settings from the UI. (4) Real mouse test with another injector.
+
 ## 2026-10-27: pillar fill orientation fix, window rule size, mouse test attempt
 - **Done:** The blurred pillar/bar fill was drawn upside down (the offscreen texture's rows run bottom to top). Fixed by
   swapping the dest rect's y edges in `Presenter::draw_views`. Checked numerically with `/tmp/fliptest.py` (row-brightness

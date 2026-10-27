@@ -82,6 +82,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - melonDS savestates omit the native host fiber stacks: use the local in-game quicksave for restart checkpoints.
   Loading consumes quicksave data in game memory; `--read-only-save` keeps the baseline file reusable.
 - ARM9 IRQ handler is `HardwareInterrupt` (ITCM 0x01FF95E8) -> `ReturnFromInterrupt` (0x01FF9650); IRQ table `OS_IRQTable` 0x027E0000.
+- `--set-at-frame` (and any settings change) persists into the shared user `~/.local/share/FFCCEOT-Recomp/EchoesOfTime/settings.ini`; undo it after a test run or later screenshots silently change.
 - Never commit ROMs, generated C, saves, screenshots of game art into the repo (`tools/check_no_game_data.py`).
 - pret rejects AI-written PRs: keep port code out of pmd-sky.
 

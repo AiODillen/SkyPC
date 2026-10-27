@@ -433,6 +433,29 @@ void Presenter::draw(const ntr::Frame* frame, Filter filter) {
     target_ = flip_ ? flip_->begin(width_, height_) : 0;
 #endif
     draw_views(target_, width_, height_, views_, view_count_, frame, filter);
+    if (stylus_on_ && frame) draw_stylus();
+}
+
+// A small square cursor (white, black outline; red while pressed) where the stylus is on the bottom screen's view.
+void Presenter::draw_stylus() {
+    for (int i = view_count_ - 1; i >= 0; i--) {
+        if (views_[i].screen != 1) continue;
+        const Rect& r = views_[i].rect;
+        const float cx = r.x + stylus_x_ / kScreenW * r.w, cy = r.y + stylus_y_ / kScreenH * r.h;
+        const int u = std::max(2, height_ / 200);  // unit: half the white square's side
+        glBindFramebuffer(GL_FRAMEBUFFER, target_);
+        glEnable(GL_SCISSOR_TEST);
+        auto square = [&](int half, float rr, float gg, float bb) {
+            glScissor(int(cx) - half, height_ - int(cy) - half, 2 * half, 2 * half);
+            glClearColor(rr, gg, bb, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+        };
+        square(u * 2, 0, 0, 0);
+        if (stylus_down_) square(u, 1, 0.15f, 0.15f);
+        else square(u, 1, 1, 1);
+        glDisable(GL_SCISSOR_TEST);
+        return;
+    }
 }
 
 void Presenter::draw_views(unsigned target, int width, int height, const ScreenView* views, int count,

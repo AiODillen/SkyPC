@@ -37,6 +37,7 @@ struct Bindings {
     SDL_Scancode key[kActionCount]{};  // SDL_SCANCODE_UNKNOWN = unbound
     PadInput pad[kActionCount]{};
     bool stick_moves = true;  // the left stick also works as the D-pad
+    bool pad_stylus = true;   // the right stick moves a stylus cursor on the bottom screen, the right trigger touches
     bool spell_ring = true;   // the right stick picks the spell element in a radial (see spell_ring.hpp)
     ring::Orientation spell_ring_orientation = ring::Orientation::Sides;  // ... which way round (see spell_ring.hpp)
     int spell_ring_size = 70;  // its size, percent of the screen's height (the radial is that big across)

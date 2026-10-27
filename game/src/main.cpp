@@ -974,6 +974,42 @@ private:
         bool touching = !exclusive && (mb & SDL_BUTTON_LMASK) &&
                         (in_second ? presenter_.screen_at_second(mx * pixel_ratio2_, my * pixel_ratio2_, &sx, &sy)
                                    : presenter_.screen_at(mx * pixel_ratio_, my * pixel_ratio_, &sx, &sy)) == 1;
+        // Gamepad stylus: the right stick (or a script's `rstick`) moves a cursor over the bottom screen, the right trigger
+        // touches. The mouse wins while it is touching; the cursor hides after five idle seconds.
+        {
+            float rx = 0, ry = 0;
+            bool scripted = false;
+            const uint64_t f = frames_ + 1;
+            for (const ScriptStep& s : script) {
+                if (s.frame > f) break;
+                if (s.rstick && f < s.frame + s.frames) rx = s.rstick_x / 100.0f, ry = s.rstick_y / 100.0f, scripted = true;
+            }
+            const bool pad = gamepad_ && !exclusive;
+            if (!scripted && pad) {
+                rx = SDL_GetGamepadAxis(gamepad_, SDL_GAMEPAD_AXIS_RIGHTX) / 32767.0f;
+                ry = SDL_GetGamepadAxis(gamepad_, SDL_GAMEPAD_AXIS_RIGHTY) / 32767.0f;
+            }
+            bool pad_touch = false;
+            if (c.pad_stylus && !input_hold_) {
+                if (const float len = std::hypot(rx, ry); len > dead) {
+                    const float pushed = std::min((len - dead) / (1 - dead), 1.0f);
+                    const float speed = 1.0f + 4.0f * pushed * pushed;  // DS pixels per frame
+                    stylus_x_ = std::clamp(stylus_x_ + rx / len * speed, 0.0f, float(kScreenW - 1));
+                    stylus_y_ = std::clamp(stylus_y_ + ry / len * speed, 0.0f, float(kScreenH - 1));
+                    stylus_idle_ = 0;
+                    stylus_on_ = true;
+                }
+                if (pad && SDL_GetGamepadAxis(gamepad_, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) {
+                    pad_touch = true;
+                    stylus_idle_ = 0;
+                    stylus_on_ = true;
+                }
+            }
+            if (touching || (mb & SDL_BUTTON_LMASK)) stylus_on_ = false;  // (the mouse is in use)
+            if (stylus_on_ && ++stylus_idle_ > 300) stylus_on_ = false;
+            if (pad_touch && !touching) touching = true, sx = stylus_x_, sy = stylus_y_;
+            presenter_.set_stylus(stylus_on_ && c.pad_stylus, stylus_x_, stylus_y_, pad_touch);
+        }
         if (!exclusive && (mb & SDL_BUTTON_LMASK)) b |= 1u << 31;  // (only for the hold below: any click)
 
         // Around the menu, input is ignored until everything is let go.
@@ -1376,6 +1412,9 @@ public:
     setup::Status status;
     std::multimap<uint64_t, std::string> set_at;           // debugging: --set-at-frame: "key=value" settings
     std::multimap<uint64_t, std::pair<int, int>> resize_at;  // debugging: --resize-at-frame: window sizes
+    float stylus_x_ = 128, stylus_y_ = 96;  // the gamepad stylus (DS pixels on the bottom screen)
+    int stylus_idle_ = 0;
+    bool stylus_on_ = false;
     bool log_touch = false;  // debugging: --log-touch: print the stylus position the game gets
     bool allow_flip_model = true;    // Windows: present through DXGI when possible
     double virtual_display_hz = 144; // testing: with --unpaced, the refresh rate display-rate 3D assumes
