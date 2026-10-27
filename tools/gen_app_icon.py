@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the program's built-in icon: our own art (no game assets), a faceted crystal on a night-blue tile with a gold
+"""Draws the program's built-in icon: our own art (no game assets), a gold four-point sky star on a night-blue tile with a gold
 rim, in the colours of the interface. Writes game/res/skypc.ico (16, 32, 48, 64, 128 and 256 pixels, a PNG each), which
 game/skypc.rc puts into skypc.exe. Once the player's game is set up, the program swaps in the game's own icon
 (game/src/app_icon.hpp). Pure Python: python tools/gen_app_icon.py"""
@@ -15,23 +15,16 @@ SS = 3
 
 NIGHT = (11, 20, 48)
 GOLD = (230, 199, 127)
-# The crystal: a ring of six points around a centre, one shade for each of the six facets (bright at the top left).
-POINTS = [(0.0, -0.80), (0.46, -0.40), (0.46, 0.38), (0.0, 0.80), (-0.46, 0.38), (-0.46, -0.40)]
-CENTRE = (0.04, -0.06)
-FACETS = [(235, 250, 255), (160, 215, 255), (70, 135, 215), (36, 78, 160), (95, 165, 235), (200, 235, 255)]
+# The star: four long points (up, right, down, left) around a bright core, one shade for each quadrant of it (bright at the top left).
+STAR_SHADES = [(255, 244, 190), (255, 214, 102), (230, 150, 60), (255, 190, 90)]  # top-left, top-right, bottom-right, bottom-left
 
 
 def lerp(a, b, t):
     return a + (b - a) * t
 
 
-def inside(p, a, b, c):
-    def side(p1, p2, p3):
-        return (p1[0] - p3[0]) * (p2[1] - p3[1]) - (p2[0] - p3[0]) * (p1[1] - p3[1])
-    d1, d2, d3 = side(p, a, b), side(p, b, c), side(p, c, a)
-    neg = d1 < 0 or d2 < 0 or d3 < 0
-    pos = d1 > 0 or d2 > 0 or d3 > 0
-    return not (neg and pos)
+def star_radius(angle):
+    return 0.10 + 0.74 * abs(math.cos(2 * angle)) ** 7
 
 
 def sample(x, y):
@@ -44,15 +37,16 @@ def sample(x, y):
         return (0, 0, 0, 0)
     if dist > -0.075:
         return GOLD + (255,)
-    # the night with a glow behind the crystal
-    glow = max(0.0, 1 - math.hypot(x - 0.04, y + 0.05) / 1.0) ** 2
-    base = tuple(lerp(NIGHT[i], (40, 90, 170)[i], glow * 0.8) for i in range(3))
-    p = (x, y)
-    for i in range(6):
-        a, b = POINTS[i], POINTS[(i + 1) % 6]
-        if inside(p, a, b, CENTRE):
-            shade = FACETS[i]
-            return tuple(int(c) for c in shade) + (255,)
+    # the night with a rising-sun glow behind the star
+    glow = max(0.0, 1 - math.hypot(x, y - 0.1) / 1.1) ** 2
+    base = tuple(lerp(NIGHT[i], (255, 150, 80)[i], glow * 0.55) for i in range(3))
+    d = math.hypot(x, y)
+    if d < star_radius(math.atan2(y, x)):
+        quadrant = (0 if y < 0 else 3) if x < 0 else (1 if y < 0 else 2)
+        shade = STAR_SHADES[quadrant]
+        if d < 0.11:
+            shade = (255, 252, 230)
+        return tuple(int(c) for c in shade) + (255,)
     return tuple(int(c) for c in base) + (255,)
 
 
