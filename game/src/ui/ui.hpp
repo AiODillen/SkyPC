@@ -117,6 +117,22 @@ std::deque<Toast>& get_toasts() noexcept;
 void show_menu_notification() noexcept;
 bool consume_menu_notification_request() noexcept;
 
+// The dungeon team panel (drawn by the overlay from the game's memory, see team_overlay.hpp): up to four cards over the left of
+// the main picture, whose rectangle (window pixels) it is placed and sized by. count 0 hides it.
+struct TeamCardView {
+    char name[11] = {};
+    int level = 0, hp = 0, max_hp = 0;
+    float xp = -1;  // 0-1 through this level, or -1 when not known
+    bool leader = false;
+};
+struct TeamPanelView {
+    int count = 0;
+    TeamCardView cards[4];
+    float x = 0, y = 0, w = 0, h = 0;
+};
+void set_team_panel(const TeamPanelView& view) noexcept;
+const TeamPanelView& get_team_panel() noexcept;
+
 // The UI's size from the settings (Auto, or 50-200%).
 void apply_scale() noexcept;
 

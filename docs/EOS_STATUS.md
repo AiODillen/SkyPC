@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-10-27: native dungeon team panel (no DS screen involved); Drenched Bluff clear script re-tuned
+
+- **Done:** The dungeon team list is now the UI's own panel, not crops of the game's "Team stats" top screen. `eos::read_team` (`team_overlay.cpp`) reads each
+  member's nickname (team table: `TEAM_MEMBER_TABLE_PTR` 0x020B138C -> `active_team_rosters` +0x936C, 104 bytes per member, `name[10]` at +0x5E), level, HP, max HP
+  and exp from guest memory; `main.cpp` `team_update()` fills `ui::TeamPanelView` (`ui.hpp`), and `Overlay::update_team_panel()` (RmlUi, styled in `overlay.rcss`) draws a card
+  per member (name, Lv, HP numbers, HP bar green/amber/red, exp bar) over the left of the main picture, sized by the picture's height; hidden outside dungeons (the empty
+  boxes in guild scenes are gone). The poke of the "Top screen" option (and `kTopScreenOption`, `team_items`, the `Region` crops) is no longer used for this: neither DS screen is read.
+  Verified in B1F/B5F/B6F shots (names, levels, HP change in fights), ctest 12/12.
+- **Also:** Dropping the option poke changed timing slightly, so `tests/eos_drenched_bluff_clear.txt` was re-tuned (B+A before the warp, warp sent twice, 7 blocks of 5600 frames, no A presses
+  after the last Proceed). It ends on the first scene of the ending ("Piplup: Oh! Look at that!") at about frame 43000 in both layouts, 0 interpreter calls. Run it with
+  43300 frames. The script is still blind-timed (fights can shift a block), so if a floor is ever missed add another block.
+- **Open:** The panel has no portraits/sprites (the sprites came from the other screen): names only; species icons would need the game's sprite/portrait data drawn natively.
+  Ending after "Oh! Look at that!" is unscripted (user will look). `video.cpp` still has the unused `OverlayItem` Bar/Region drawing. Treasure Town still untested.
+- **Next:** script the ending to the Crew Room and save at Treasure Town (`scenarios/eos-town/start/game.sav`); decide about portraits (read the game's portrait/sprite data and draw it natively).
+
 ## 2026-10-27: Drenched Bluff cleared by script (stairs via the Ground menu); ending left for the user
 
 - **Done:** `tests/eos_drenched_bluff_clear.txt` clears Drenched Bluff from its B1F quicksave in 6 blocks and stops at the start of the ending (Spoink's

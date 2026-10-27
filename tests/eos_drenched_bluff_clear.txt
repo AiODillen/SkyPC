@@ -1,111 +1,144 @@
-# EU EoS: clear Drenched Bluff (the first guild job) from its B1F quicksave and stop at the guild after the job.
-# Run with: EOS_SAVE=scenarios/eos-drenched-bluff/start/game.sav bash tools/eos_smoke.sh tests/eos_drenched_bluff_clear.txt 36200 /tmp/db-clear 1000 --scale 1
-# Each block: `warp` puts the leader on the stairs (the game's own TryWarp), then the main menu's Ground entry opens the stairs menu and
-# Proceed goes down; the A presses after it skip the floor's dialogue. (The main menu remembers its cursor: only the first block moves down to Ground.)
-# The ending after the job (guild scenes) is NOT scripted: the script stops where it starts.
+# EU EoS: clear Drenched Bluff (the first guild job) from its B1F quicksave and stop right after the last stairs (the ending is not scripted).
+# Run with: EOS_SAVE=scenarios/eos-drenched-bluff/start/game.sav bash tools/eos_smoke.sh tests/eos_drenched_bluff_clear.txt 43300 /tmp/db-clear 1000 --scale 1
+# Each block: B and A clear any message, `warp` puts the leader on the stairs (the game's own TryWarp; sent twice in case the first met a fight
+# animation), A skips "warped!", then X opens the main menu, its Ground entry opens the stairs menu and A on Proceed goes down; A presses skip the
+# floor's dialogue. The main menu remembers its cursor: only the first block moves down (4x) to Ground. A block that finds the party already on a
+# new floor just does the same again, so seven blocks clear the six floors with one spare. No A presses follow the last Proceed: the script
+# ends where the ending starts.
 # require cpu_speed=4 fast_loading=1
 3100 press A 2
 3400 press Start 2
 3800 press A 2
 4200 press A 2
 4500 press A 2
-5000 warp
-5500 press A 2
-5700 press A 2
+5000 press B 2
+5200 press A 2
+5400 warp
 5900 press A 2
-6300 press X 2
-6600 press Down 2
-6700 press Down 2
-6800 press Down 2
-6900 press Down 2
+6100 press A 2
+6300 press A 2
+6500 press A 2
+6700 warp
 7100 press A 2
-7600 press A 2
-8300 press A 2
-8500 press A 2
-8700 press A 2
+7300 press A 2
+7600 press X 2
+7900 press Down 2
+8000 press Down 2
+8100 press Down 2
+8200 press Down 2
+8400 press A 2
 8900 press A 2
-9100 press A 2
-9300 press A 2
-9500 press A 2
-9700 press A 2
-9900 press A 2
-10200 warp
-10700 press A 2
-10900 press A 2
-11100 press A 2
-11500 press X 2
-12300 press A 2
-12800 press A 2
-13500 press A 2
-13700 press A 2
-13900 press A 2
-14100 press A 2
-14300 press A 2
+9400 press A 2
+9600 press A 2
+9800 press A 2
+10000 press A 2
+10200 press A 2
+10400 press A 2
+10600 press B 2
+10800 press A 2
+11000 warp
+11500 press A 2
+11700 press A 2
+11900 press A 2
+12100 press A 2
+12300 warp
+12700 press A 2
+12900 press A 2
+13200 press X 2
+14000 press A 2
 14500 press A 2
-14700 press A 2
-14900 press A 2
-15100 press A 2
-15400 warp
-15900 press A 2
-16100 press A 2
-16300 press A 2
-16700 press X 2
+15000 press A 2
+15200 press A 2
+15400 press A 2
+15600 press A 2
+15800 press A 2
+16000 press A 2
+16200 press B 2
+16400 press A 2
+16600 warp
+17100 press A 2
+17300 press A 2
 17500 press A 2
-18000 press A 2
-18700 press A 2
-18900 press A 2
-19100 press A 2
-19300 press A 2
-19500 press A 2
-19700 press A 2
-19900 press A 2
+17700 press A 2
+17900 warp
+18300 press A 2
+18500 press A 2
+18800 press X 2
+19600 press A 2
 20100 press A 2
-20300 press A 2
-20600 warp
-21100 press A 2
-21300 press A 2
-21500 press A 2
-21900 press X 2
+20600 press A 2
+20800 press A 2
+21000 press A 2
+21200 press A 2
+21400 press A 2
+21600 press A 2
+21800 press B 2
+22000 press A 2
+22200 warp
 22700 press A 2
-23200 press A 2
+22900 press A 2
+23100 press A 2
+23300 press A 2
+23500 warp
 23900 press A 2
 24100 press A 2
-24300 press A 2
-24500 press A 2
-24700 press A 2
-24900 press A 2
-25100 press A 2
-25300 press A 2
-25500 press A 2
-25800 warp
-26300 press A 2
-26500 press A 2
-26700 press A 2
-27100 press X 2
-27900 press A 2
-28400 press A 2
-29100 press A 2
-29300 press A 2
+24400 press X 2
+25200 press A 2
+25700 press A 2
+26200 press A 2
+26400 press A 2
+26600 press A 2
+26800 press A 2
+27000 press A 2
+27200 press A 2
+27400 press B 2
+27600 press A 2
+27800 warp
+28300 press A 2
+28500 press A 2
+28700 press A 2
+28900 press A 2
+29100 warp
 29500 press A 2
 29700 press A 2
-29900 press A 2
-30100 press A 2
-30300 press A 2
-30500 press A 2
-30700 press A 2
-31000 warp
-31500 press A 2
-31700 press A 2
-31900 press A 2
-32300 press X 2
-33100 press A 2
-33600 press A 2
+30000 press X 2
+30800 press A 2
+31300 press A 2
+31800 press A 2
+32000 press A 2
+32200 press A 2
+32400 press A 2
+32600 press A 2
+32800 press A 2
+33000 press B 2
+33200 press A 2
+33400 warp
+33900 press A 2
+34100 press A 2
 34300 press A 2
 34500 press A 2
-34700 press A 2
-34900 press A 2
+34700 warp
 35100 press A 2
 35300 press A 2
-35500 press A 2
-35700 press A 2
-35900 press A 2
+35600 press X 2
+36400 press A 2
+36900 press A 2
+37400 press A 2
+37600 press A 2
+37800 press A 2
+38000 press A 2
+38200 press A 2
+38400 press A 2
+38600 press B 2
+38800 press A 2
+39000 warp
+39500 press A 2
+39700 press A 2
+39900 press A 2
+40100 press A 2
+40300 warp
+40700 press A 2
+40900 press A 2
+41200 press X 2
+42000 press A 2
+42500 press A 2

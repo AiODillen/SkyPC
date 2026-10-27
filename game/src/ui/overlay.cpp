@@ -123,11 +123,83 @@ void Overlay::show() {
     }
 }
 
+// The dungeon team panel: a card per member (nickname, level, HP numbers, an HP bar and an experience bar), from the game's memory.
+// Sized by the main picture's height so it scales with the window; the colours and the look are in overlay.rcss.
+void Overlay::update_team_panel() {
+    const TeamPanelView& view = get_team_panel();
+    if (mTeamPanel == nullptr) {
+        if (view.count <= 0) {
+            return;
+        }
+        mTeamPanel = append(mDocument, "div");
+        mTeamPanel->SetClass("team-panel", true);
+        for (TeamCard& c : mTeamCards) {
+            c.root = append(mTeamPanel, "div");
+            c.root->SetClass("team-card", true);
+            auto* top = append(c.root, "div");
+            top->SetClass("card-top", true);
+            c.name = append(top, "div");
+            c.name->SetClass("card-name", true);
+            c.level = append(top, "div");
+            c.level->SetClass("card-level", true);
+            c.hp_text = append(c.root, "div");
+            c.hp_text->SetClass("card-hp", true);
+            auto* hp = append(c.root, "div");
+            hp->SetClass("bar", true);
+            c.hp_fill = append(hp, "div");
+            c.hp_fill->SetClass("fill", true);
+            c.xp_bar = append(c.root, "div");
+            c.xp_bar->SetClass("bar", true);
+            c.xp_bar->SetClass("xp", true);
+            c.xp_fill = append(c.xp_bar, "div");
+            c.xp_fill->SetClass("fill", true);
+        }
+    }
+    if (view.count <= 0 || view.h <= 0) {
+        mTeamPanel->SetProperty("display", "none");
+        return;
+    }
+    mTeamPanel->SetProperty("display", "block");
+    const auto px = [](float v) { return std::to_string(std::lround(v)) + "px"; };
+    const float card_h = view.h * 0.155f, gap = view.h * 0.014f, card_w = std::min(view.w * 0.28f, view.h * 0.75f);
+    const float font = view.h * 0.032f;
+    const float total = card_h * view.count + gap * (view.count - 1);
+    mTeamPanel->SetProperty("left", px(view.x + view.w * 0.012f));
+    mTeamPanel->SetProperty("top", px(view.y + (view.h - total) / 2));
+    mTeamPanel->SetProperty("width", px(card_w));
+    mTeamPanel->SetProperty("font-size", px(font));
+    for (int i = 0; i < 4; i++) {
+        TeamCard& c = mTeamCards[i];
+        if (i >= view.count) {
+            c.root->SetProperty("display", "none");
+            continue;
+        }
+        const TeamCardView& m = view.cards[i];
+        c.root->SetProperty("display", "block");
+        c.root->SetProperty("height", px(card_h));
+        c.root->SetProperty("margin-bottom", i + 1 < view.count ? px(gap) : "0px");
+        c.root->SetClass("leader", m.leader);
+        set_text_content(c.name, m.name);
+        set_text_content(c.level, "Lv. " + std::to_string(m.level));
+        set_text_content(c.hp_text, "HP " + std::to_string(m.hp) + " / " + std::to_string(m.max_hp));
+        const float f = m.max_hp > 0 ? std::clamp(float(m.hp) / float(m.max_hp), 0.0f, 1.0f) : 0.0f;
+        c.hp_fill->SetProperty("width", std::to_string(std::lround(f * 100)) + "%");
+        c.hp_fill->SetClass("high", f > 0.5f);
+        c.hp_fill->SetClass("mid", f <= 0.5f && f > 0.25f);
+        c.hp_fill->SetClass("low", f <= 0.25f);
+        c.xp_bar->SetProperty("display", m.xp >= 0 ? "block" : "none");
+        if (m.xp >= 0) {
+            c.xp_fill->SetProperty("width", std::to_string(std::lround(std::clamp(m.xp, 0.0f, 1.0f) * 100)) + "%");
+        }
+    }
+}
+
 void Overlay::update() {
     Document::update();
     if (mDocument == nullptr) {
         return;
     }
+    update_team_panel();
     // Without transitions (tests) nothing would mark an element done; treat it as done once closed.
     const bool animated = host::animations_enabled();
 

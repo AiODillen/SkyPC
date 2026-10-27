@@ -19,6 +19,12 @@ protected:
     bool handle_nav_command(Rml::Event& event, NavCommand cmd) override;
 
 private:
+    void update_team_panel();
+
+    Rml::Element* mTeamPanel = nullptr;  // the dungeon team panel (see TeamPanelView), made when first needed
+    struct TeamCard {
+        Rml::Element *root, *name, *level, *hp_text, *hp_fill, *xp_bar, *xp_fill;
+    } mTeamCards[4] = {};
     Rml::Element* mCurrentToast = nullptr;
     Rml::Element* mMenuNotification = nullptr;
     clock::time_point mCurrentToastStartTime;

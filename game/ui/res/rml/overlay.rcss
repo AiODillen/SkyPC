@@ -126,3 +126,80 @@ toast icon {
         top: 20dp;
     }
 }
+
+/* The dungeon team panel (see Overlay::update_team_panel): placed and sized by the code, over the left of the picture. */
+.team-panel {
+    position: absolute;
+    display: none;
+    pointer-events: none;
+}
+
+.team-card {
+    box-sizing: border-box;
+    padding: 0.25em 0.6em;
+    border-radius: 0.4em;
+    border: 1dp rgba(var(--color-border-rgb), 55%);
+    background-color: rgba(var(--color-surface-rgb), 78%);
+    font-family: var(--font-family-body);
+    color: var(--color-text);
+    overflow: hidden;
+}
+
+.team-card.leader {
+    border-color: rgba(var(--color-accent-rgb), 90%);
+}
+
+.card-top {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: baseline;
+}
+
+.card-name {
+    font-family: var(--font-family-heading);
+    color: var(--color-accent);
+    white-space: nowrap;
+}
+
+.card-level {
+    font-size: 0.85em;
+    opacity: 0.9;
+}
+
+.card-hp {
+    font-size: 0.85em;
+    margin-top: 0.1em;
+    margin-bottom: 0.2em;
+}
+
+.team-card .bar {
+    display: block;
+    height: 0.34em;
+    margin-top: 0.15em;
+    border-radius: 0.17em;
+    background-color: rgba(0, 0, 0, 55%);
+    overflow: hidden;
+}
+
+.team-card .bar.xp {
+    height: 0.2em;
+}
+
+.team-card .bar .fill {
+    display: block;
+    height: 100%;
+    background-color: #44cc55;
+}
+
+.team-card .bar .fill.mid {
+    background-color: #ffa826;
+}
+
+.team-card .bar .fill.low {
+    background-color: #cc4444;
+}
+
+.team-card .bar.xp .fill {
+    background-color: #7fd0ff;
+}

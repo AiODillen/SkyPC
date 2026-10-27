@@ -233,28 +233,38 @@ public:
         return true;
     }
 
-    // Dungeons: the game's own "Team stats" top screen is the source of the sprites and text for the port's team list (the
-    // top screen itself is never shown), so the "Top screen" option is forced to it while in a dungeon and put back after.
+    // Dungeons: the team's names and numbers are read from the game's memory (eos::read_team) for the UI's own team panel
+    // (ui::TeamPanelView): nothing is taken from either DS screen.
     void team_update(bool dungeon) {
-        if (!dungeon || !settings.team_overlay) {
-            if (team_option_saved_) {
-                runtime_->poke8(eos::kTopScreenOption, team_option_);
-                team_option_saved_ = false;
+        ui::TeamPanelView view;
+        if (dungeon && settings.team_overlay) {
+            team_count_ = eos::read_team(*runtime_, team_);
+            for (int i = 0; i < team_count_; i++) {  // experience: the bar spans this level's range of the species' table
+                team_[i].exp_level_start = levels.total_exp(team_[i].species, team_[i].level);
+                team_[i].exp_next = levels.total_exp(team_[i].species, team_[i].level + 1);
             }
-            if (team_count_ > 0 || dungeon != presenter_.dungeon()) presenter_.set_items({});
+        } else {
             team_count_ = 0;
-            return;
         }
-        if (!team_option_saved_) {
-            team_option_ = runtime_->peek8(eos::kTopScreenOption);
-            team_option_saved_ = team_option_ != 1;  // (already team stats: nothing to restore)
+        view.count = std::min(team_count_, 4);
+        for (int i = 0; i < view.count; i++) {
+            const eos::TeamMember& m = team_[i];
+            ui::TeamCardView& c = view.cards[i];
+            std::memcpy(c.name, m.name, sizeof c.name);
+            c.level = m.level;
+            c.hp = m.hp;
+            c.max_hp = m.max_hp;
+            c.leader = m.leader;
+            if (m.exp_next > m.exp_level_start && m.exp_level_start >= 0)
+                c.xp = std::clamp(float(m.exp - m.exp_level_start) / float(m.exp_next - m.exp_level_start), 0.0f, 1.0f);
         }
-        if (runtime_->peek8(eos::kTopScreenOption) != 1) runtime_->poke8(eos::kTopScreenOption, 1);
-        team_count_ = eos::read_team(*runtime_, team_);
-        for (int i = 0; i < team_count_; i++) {  // experience: the bar spans this level's range of the species' table
-            team_[i].exp_level_start = levels.total_exp(team_[i].species, team_[i].level);
-            team_[i].exp_next = levels.total_exp(team_[i].species, team_[i].level + 1);
+        if (view.count > 0 && presenter_.view_count() > 0) {
+            const auto& r = presenter_.main_rect();
+            view.x = r.x, view.y = r.y, view.w = r.w, view.h = r.h;
+        } else {
+            view.count = 0;
         }
+        ui::set_team_panel(view);
     }
 
     bool show_frame(const ntr::Frame& frame) {
@@ -293,8 +303,6 @@ public:
         } else if (frames_ % 3 == 0 && presenter_.dungeon() && settings.team_overlay) {
             team_update(true);
         }
-        if (team_count_ > 0 && presenter_.dungeon() && settings.team_overlay)
-            presenter_.set_items(eos::team_items(team_, team_count_, presenter_.main_rect()));
         if (exit_after_frames && frames_ >= exit_after_frames) return false;
         if (crash_at_frame && frames_ == crash_at_frame) *static_cast<volatile int*>(nullptr) = 1;  // (--crash-at-frame)
         if (abort_at_frame && frames_ == abort_at_frame) {
@@ -1439,8 +1447,6 @@ public:
     eos::LevelTable levels;  // loaded from the ROM before the game starts
     eos::TeamMember team_[4];
     int team_count_ = 0;
-    uint32_t team_option_ = 0;
-    bool team_option_saved_ = false;
     float stylus_x_ = 128, stylus_y_ = 96;  // the gamepad stylus (DS pixels on the bottom screen)
     int stylus_idle_ = 0;
     bool stylus_on_ = false;

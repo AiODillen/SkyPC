@@ -23,6 +23,8 @@
 namespace ui {
 namespace {
 
+TeamPanelView sTeamPanel;
+
 bool sInitialized = false;
 std::vector<std::unique_ptr<Document>> sDocumentStack;
 // Documents that don't participate in the focus stack
@@ -451,6 +453,14 @@ void apply_scale() noexcept {
         scale = static_cast<float>(userScale) / 100.0f * (displayScale > 0.0f ? displayScale : 1.0f);
     }
     host::set_ui_scale(scale);
+}
+
+void set_team_panel(const TeamPanelView& view) noexcept {
+    sTeamPanel = view;
+}
+
+const TeamPanelView& get_team_panel() noexcept {
+    return sTeamPanel;
 }
 
 }  // namespace ui
