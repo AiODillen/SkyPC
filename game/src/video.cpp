@@ -288,6 +288,7 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
     layout_settings_ = s;
     int first = s.swap ? 1 : 0, second = 1 - first;
     bool show_second = s.second_screen;
+    if (dungeon_ && !s.dungeon_inset) show_second = false;
     if (s.auto_main && s.layout == Layout::Single) {
         if (blank_[first] && !blank_[second]) std::swap(first, second);  // the preferred screen is blank: show the other
         if (blank_[second] || blank_[first]) show_second = false;        // a blank screen is not worth an inset

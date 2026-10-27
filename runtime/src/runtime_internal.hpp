@@ -58,6 +58,7 @@ public:
     void set_buttons(uint32_t held, uint32_t pressed) override;
     void touch(int x, int y) override;
     void release_touch() override;
+    bool overlay_loaded(u32 id) override;
     void set_video(const VideoSettings& settings) override;
     VideoSettings video() const override { return video_; }
     void set_fast_cart(bool on) override;

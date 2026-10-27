@@ -48,6 +48,7 @@ struct LayoutSettings {
     bool second_screen = true;   // Single: show the other screen as a picture-in-picture
     float pip_size = 0.3f;       // picture-in-picture height, as a fraction of the window height
     float pip_opacity = 1.0f;
+    bool dungeon_inset = false;  // Single: keep the picture-in-picture in dungeons (its top screen is only the help text)
     bool auto_main = true;       // Single: the main screen follows the content; a blank screen is hidden (see track())
     Align side_align = Align::Bottom;  // MainSide: the side screen's vertical position
 };
@@ -88,6 +89,13 @@ public:
     // the main one, and the picture-in-picture only shows while both have content. Returns true if the layout changed.
     bool track(const ntr::Frame* frame);
     bool screen_blank(int screen) const { return blank_[screen]; }
+    bool dungeon() const { return dungeon_; }
+    // The game is in a dungeon: the picture-in-picture is hidden unless LayoutSettings::dungeon_inset. Relays out.
+    void set_dungeon(bool on) {
+        if (on == dungeon_) return;
+        dungeon_ = on;
+        if (layout_w_) layout(layout_w_, layout_h_, layout_settings_);
+    }
 
     // The Windows layout: the other screen is shown in a window of its own (opened and closed by the frontend, which
     // owns it), drawn and shown with every frame that present() shows. It has no menu or screenshots.
@@ -182,6 +190,7 @@ private:
     bool blank_[2] = {false, false}, pending_blank_[2] = {false, false};
     int pending_count_[2] = {0, 0};
     unsigned track_tick_ = 0;
+    bool dungeon_ = false;
     int layout_w_ = 0, layout_h_ = 0;
     LayoutSettings layout_settings_;
     int u_uv_x_ = -1;

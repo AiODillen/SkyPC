@@ -235,6 +235,11 @@ public:
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
+        if (frames_ % 6 == 0) {  // (EoS: overlay 29 is the dungeon)
+            const bool dungeon = runtime_->overlay_loaded(29);
+            if (dungeon != presenter_.dungeon()) std::fprintf(stderr, "layout: %s\n", dungeon ? "dungeon" : "ground/menus");
+            presenter_.set_dungeon(dungeon);
+        }
         if (exit_after_frames && frames_ >= exit_after_frames) return false;
         if (crash_at_frame && frames_ == crash_at_frame) *static_cast<volatile int*>(nullptr) = 1;  // (--crash-at-frame)
         if (abort_at_frame && frames_ == abort_at_frame) {

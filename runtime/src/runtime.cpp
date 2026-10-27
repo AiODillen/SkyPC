@@ -1011,6 +1011,10 @@ void RuntimeImpl::touch(int x, int y) {
     touch_x_ = std::clamp(x, 0, 255);
     touch_y_ = std::clamp(y, 0, 191);
 }
+bool RuntimeImpl::overlay_loaded(u32 id) {
+    return id < overlays_by_id_.size() && overlays_by_id_[id] && overlay_resident(*overlays_by_id_[id]);
+}
+
 void RuntimeImpl::release_touch() { touch_x_ = touch_y_ = -1; }
 
 // ---------------------------------------------------------------------------------------------------------------

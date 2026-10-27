@@ -1,5 +1,17 @@
 # Explorers of Sky port status
 
+## 2026-10-27: no inset in dungeons
+- **Done:** "Static top screen" by pixel diff was rejected (a dialogue waiting for a button is static too and would be
+  hidden). Instead `Runtime::overlay_loaded(id)` (new, `runtime/`) tells the frontend whether overlay 29 (the dungeon) is
+  resident; `show_frame` checks every 6th frame and calls `Presenter::set_dungeon()`; the inset is hidden in dungeons unless
+  `display.dungeon_inset = true`. Replays: opening (`/tmp/sl-f`, enters dungeon once) and Beach Cave clear
+  (`/tmp/sl-g`, dungeon/ground toggles, 0 interpreter calls); `/tmp/sl-f/frame_063000.png` is full-window dungeon.
+- **Broken / open:** Ground mode: the inset (bottom-right, 30% height) covers the lower right of the main screen, e.g. the
+  bottom-screen dialogue box (`/tmp/sl-f/frame_048000.png`). ov29 is hard-coded in `main.cpp` (EU id; check US/JP).
+  Real mouse test still not done.
+- **Next:** (1) Ground-mode inset placement: move it to the top/centre or shrink while a dialogue box is up, or use
+  MainSide with the top screen on the right for 16:9. (2) Real mouse test with `xdotool`. (3) Stacked/MainSide presets.
+
 ## 2026-10-27: probe cost, top-screen audit
 - **Done:** Timed `Presenter::track()`: 0.75 ms per probe (2500 probes, Beach Cave resume, Radeon 740M). Now every 6th
   present with 3-probe debounce (same ~18 frame reaction), ~0.12 ms/frame; no PBO needed. `test_settings` covers the EoS

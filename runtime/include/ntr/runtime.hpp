@@ -133,6 +133,9 @@ public:
     // Boots the game and runs until the host asks to quit. Returns a process exit code.
     virtual int run() = 0;
 
+    // Whether overlay `id` is loaded in guest memory right now (all its probe words match). Call from Host::on_frame.
+    virtual bool overlay_loaded(uint32_t id) = 0;
+
     // Input (thread-safe to call from Host::on_frame).
     // Key bits that are held, and those that went down since the last call even if already released (input events
     // see taps shorter than a frame).
