@@ -269,7 +269,7 @@ public:
         if (log_touch && frames_ % 300 == 0) {  // debugging: which overlays are loaded
             std::string o;
             for (int i = 0; i < 36; i++) if (runtime_->overlay_loaded(i)) o += " " + std::to_string(i);
-            std::fprintf(stderr, "overlays at frame %llu:%s\n", (unsigned long long)frames_, o.c_str());
+            std::fprintf(stderr, "overlays at frame %llu:%s (map layer calls %d)\n", (unsigned long long)frames_, o.c_str(), cfie::map_layer_calls);
         }
         if (frames_ % 6 == 0) {  // (EoS: overlay 29 is the dungeon)
             const bool dungeon = runtime_->overlay_loaded(29);
@@ -277,8 +277,11 @@ public:
             const bool was_dungeon = presenter_.dungeon();
             presenter_.set_dungeon(dungeon);
             team_update(dungeon);
-            bool ground = !dungeon && runtime_->overlay_loaded(11) && runtime_->overlay_loaded(13);
-            if (const char* at = std::getenv("EOS_GROUND_AT")) ground = !dungeon && frames_ >= std::strtoull(at, nullptr, 10);  // (testing: widen from this frame on)  // (EoS: overlay 11 is ground mode; 13 comes with the game proper, not the intro movie and title)
+            if (!title_seen_ && runtime_->overlay_loaded(0) && runtime_->overlay_loaded(1)) title_seen_ = true;  // (EoS: the title menu's overlays)
+            // (EoS: overlay 11 is ground mode. The intro movie and the title demo, before the title menu, slide pictures in from
+            // beyond the 4:3 edges: they stay 4:3.)
+            bool ground = !dungeon && title_seen_ && runtime_->overlay_loaded(11);
+            if (const char* at = std::getenv("EOS_GROUND_AT")) ground = !dungeon && frames_ >= std::strtoull(at, nullptr, 10);  // (testing: widen from this frame on)
             const bool ground_changed = ground != ground_;
             if (ground_changed) std::fprintf(stderr, "layout: %s (frame %llu)\n", ground ? "ground mode" : "not ground mode", (unsigned long long)frames_);
             ground_ = ground;
@@ -1505,6 +1508,7 @@ public:
     std::multimap<uint64_t, std::pair<uint32_t, uint32_t>> poke_at;  // debugging: --poke-at-frame: guest byte writes
     std::multimap<uint64_t, std::string> set_at;           // debugging: --set-at-frame: "key=value" settings
     std::multimap<uint64_t, std::pair<int, int>> resize_at;  // debugging: --resize-at-frame: window sizes
+    bool title_seen_ = false;  // the title menu has been up: the intro movie is over
     bool ground_ = false;  // overlay 11 (ground mode) is loaded
     eos::LevelTable levels;  // loaded from the ROM before the game starts
     eos::TeamMember team_[4];

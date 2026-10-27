@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-10-27: gate fix, Crew Room scrolling check, Treasure Town blocked on a save
+- **Done:** The overlay-13 gate was wrong (a resumed Crew Room has no overlay 13, so ordinary ground play stayed 4:3). The picture
+  is now wide once the title menu has been up (`title_seen_`: overlays 0 and 1 loaded) and overlay 11 (ground mode) is loaded and
+  no dungeon: the intro movie and title demo stay 4:3; the quiz, story, Crew Room and guild are wide. Evidence: opening replay
+  `/tmp/g1` (64001 frames, 0 interpreter calls), `/tmp/sheet_g.png`; resumed Crew Room `/tmp/t3`.
+- **Done:** Scrolling check in the Crew Room (map 384 px wide, camera range 0-128): walking right/left/down across chunk boundaries
+  (`/tmp/tt4.txt`, `/tmp/sheet_t5.png`) keeps the extended map consistent, no black gaps, no stale columns, the tilemap window
+  redraw (`eos_map_render_*`) works while the camera moves. Added `map_layer_calls` counter (mode-1 map layer updates).
+- **Blocked:** Treasure Town. After the guild's morning cheer the story forces the first job (Drenched Bluff, scripted B1F
+  tutorial), so Treasure Town only opens after that dungeon is cleared. No save here is past it. **Needs:** either a save from the real
+  game in Treasure Town (put it at `scenarios/eos-town/start/game.sav`, run `EOS_SAVE=scenarios/eos-town/start/game.sav bash
+  tools/eos_smoke.sh tests/eos_resume_smoke.txt 9001 /tmp/town 600 --scale 1`) or a scripted Drenched Bluff clear
+  (`tests/eos_beach_cave_smoke.txt` is the pattern; floors need walking routes).
+- **Next:** Treasure Town with a save (streaming over a map much larger than 512 px, many NPC sprites, shop menus), map-edge fill.
+
 ## 2026-10-27: the wide picture no longer breaks the intro (user report); 3D-drawn UI follows the width
 - **Reported:** "the widening breaks the intro cutscene". Cause 1: the intro movie slides bitmap/rotation backgrounds in from beyond
   the 256-pixel edges (designed for 4:3); a wide picture shows them early and wraps others. Cause 2 (found while fixing):

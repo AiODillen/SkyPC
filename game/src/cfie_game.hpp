@@ -29,6 +29,8 @@ extern uint16_t aspect;
 extern int wide_extra;
 // Set by the hook when it moves a ground camera (testing).
 extern int camera_hook_calls;
+// Ground map layers updated (mode-1 map_render calls), counted whether or not the picture is wide: where a ground map is running.
+extern int map_layer_calls;
 enum class AnalogMovement { Off, SinglePlayer, Multiplayer };
 extern AnalogMovement analog_movement;
 

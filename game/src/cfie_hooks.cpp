@@ -22,6 +22,7 @@ AnalogMovement analog_movement = AnalogMovement::SinglePlayer;
 uint16_t aspect = 0x1555;
 int wide_extra = 0;
 int camera_hook_calls = 0;
+int map_layer_calls = 0;
 Stick stick;
 bool log_sounds = false;
 bool log_movies = false;
@@ -73,6 +74,7 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
             std::fprintf(stderr, "map: render %08x fn %08x mode %d num_bgs %d wrap %d w %d h %d max %d,%d\n", mr, fn, mode, int(ntr_rd32(c, mr + 4) & 0xFFFF), int(ntr_rd32(c, mr + 4) >> 16 & 0xFF), int(ntr_rd32(c, mr + 8)), int(ntr_rd32(c, mr + 12)), int(ntr_rd32(c, mr + 0x10)), int(ntr_rd32(c, mr + 0x14)));
         }
     }
+    if (mode == 1) cfie::map_layer_calls++;
     int extra = std::min(cfie::wide_extra, 96);  // (the 512-pixel tilemap holds at most about 96 pixels more on each side)
     if (extra > 0 && mode == 1) {
         const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
