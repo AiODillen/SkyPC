@@ -48,6 +48,7 @@ struct LayoutSettings {
     bool second_screen = true;   // Single: show the other screen as a picture-in-picture
     float pip_size = 0.3f;       // picture-in-picture height, as a fraction of the window height
     float pip_opacity = 1.0f;
+    bool auto_main = true;       // Single: the main screen follows the content; a blank screen is hidden (see track())
     Align side_align = Align::Bottom;  // MainSide: the side screen's vertical position
 };
 
@@ -82,6 +83,11 @@ public:
     int wide_extra() const { return wide_extra_; }
     // Lays the screens out for the window's current size.
     void layout(int window_px_w, int window_px_h, const LayoutSettings& settings);
+    // Single layout with auto_main: looks at the frame (every few presents) for a screen that has gone blank (a story
+    // scene or the quiz leaves one black) and relays out when that has lasted a moment: the screen with content becomes
+    // the main one, and the picture-in-picture only shows while both have content. Returns true if the layout changed.
+    bool track(const ntr::Frame* frame);
+    bool screen_blank(int screen) const { return blank_[screen]; }
 
     // The Windows layout: the other screen is shown in a window of its own (opened and closed by the frontend, which
     // owns it), drawn and shown with every frame that present() shows. It has no menu or screenshots.
@@ -124,6 +130,7 @@ public:
     std::function<void()> overlay;
     void present(const ntr::Frame* frame, Filter filter, const char* screenshot = nullptr) {
         gpu_begin();
+        track(frame);
         draw(frame, filter);
         if (overlay) overlay();
         gpu_end();
@@ -170,6 +177,13 @@ private:
     bool picture_on_ = false;
     Rect picture_ds_;
     int wide_extra_ = 0;
+    // track(): a 2 x (128 x 96) probe target, the debounced and the pending blank states, and the last layout() call.
+    unsigned probe_fbo_ = 0, probe_tex_ = 0;
+    bool blank_[2] = {false, false}, pending_blank_[2] = {false, false};
+    int pending_count_[2] = {0, 0};
+    unsigned track_tick_ = 0;
+    int layout_w_ = 0, layout_h_ = 0;
+    LayoutSettings layout_settings_;
     int u_uv_x_ = -1;
     int u_dest_ = -1, u_layer_ = -1, u_sharp_ = -1, u_out_size_ = -1, u_tex_ = -1, u_opacity_ = -1;
     int width_ = 0, height_ = 0;

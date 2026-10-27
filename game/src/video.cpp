@@ -270,6 +270,9 @@ void Presenter::shutdown() {
         picture_w_ = picture_h_ = 0;
     }
     if (t) glDeleteTextures(1, &t);
+    if (probe_fbo_) glDeleteFramebuffers(1, &probe_fbo_);
+    if (probe_tex_) glDeleteTextures(1, &probe_tex_);
+    probe_fbo_ = probe_tex_ = 0;
     if (b) glDeleteBuffers(1, &b);
     if (a) glDeleteVertexArrays(1, &a);
     if (program_) glDeleteProgram(program_);
@@ -280,7 +283,15 @@ void Presenter::shutdown() {
 void Presenter::layout(int w, int h, const LayoutSettings& s) {
     width_ = w;
     height_ = h;
-    const int first = s.swap ? 1 : 0, second = 1 - first;
+    layout_w_ = w;
+    layout_h_ = h;
+    layout_settings_ = s;
+    int first = s.swap ? 1 : 0, second = 1 - first;
+    bool show_second = s.second_screen;
+    if (s.auto_main && s.layout == Layout::Single) {
+        if (blank_[first] && !blank_[second]) std::swap(first, second);  // the preferred screen is blank: show the other
+        if (blank_[second] || blank_[first]) show_second = false;        // a blank screen is not worth an inset
+    }
     // Width over height of each screen: the top one is wider with widescreen.
     const float standard = float(kScreenW) / kScreenH;
     const float aspect[2] = {wide_extra_ ? float(kScreenW + 2 * wide_extra_) / kScreenH : standard, standard};
@@ -289,7 +300,7 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
         const float sh = std::min(float(h), w / aspect[first]), sw = sh * aspect[first];
         views_[0] = {first, {(w - sw) / 2, (h - sh) / 2, sw, sh}, 1.0f, false};
         view_count_ = 1;
-        if (s.second_screen && s.layout == Layout::Single) {
+        if (show_second && s.layout == Layout::Single) {
             const float ph = std::min(h * std::clamp(s.pip_size, 0.1f, 0.5f), w / aspect[second] / 2);
             const float pw = ph * aspect[second], margin = std::round(h * 0.015f);
             views_[1] = {second, {w - pw - margin, h - ph - margin, pw, ph}, std::clamp(s.pip_opacity, 0.2f, 1.0f), true};
@@ -331,6 +342,52 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
         views_[1] = {second, {x + wa_px, y, wb_px, sh}, 1.0f, false};
     }
     view_count_ = 2;
+}
+
+bool Presenter::track(const ntr::Frame* frame) {
+    if (!frame || !context_ || !layout_settings_.auto_main || layout_settings_.layout != Layout::Single) return false;
+    if (++track_tick_ % 3) return false;
+    constexpr int kW = 128, kH = 96;
+    if (!probe_fbo_) {
+        glGenTextures(1, &probe_tex_);
+        glBindTexture(GL_TEXTURE_2D, probe_tex_);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kW * 2, kH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glGenFramebuffers(1, &probe_fbo_);
+        glBindFramebuffer(GL_FRAMEBUFFER, probe_fbo_);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, probe_tex_, 0);
+    }
+    const ScreenView views[2] = {{0, {0, 0, kW, kH}, 1.0f, false}, {1, {kW, 0, kW, kH}, 1.0f, false}};
+    draw_views(probe_fbo_, kW * 2, kH, views, 2, frame, Filter::Linear);
+    static std::vector<std::uint8_t> px;
+    px.resize(size_t(kW) * 2 * kH * 4);
+    glBindFramebuffer(GL_FRAMEBUFFER, probe_fbo_);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, kW * 2, kH, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    bool changed = false;
+    for (int screen = 0; screen < 2; screen++) {
+        int lit = 0;  // pixels with any visible content
+        for (int y = 0; y < kH; y++)
+            for (int x = 0; x < kW; x++) {
+                const std::uint8_t* p = &px[(size_t(y) * kW * 2 + size_t(screen) * kW + x) * 4];
+                if (std::max({p[0], p[1], p[2]}) > 16) lit++;
+            }
+        const bool blank = lit < 8;
+        if (blank == blank_[screen]) {
+            pending_count_[screen] = 0;
+        } else if (blank == pending_blank_[screen] && pending_count_[screen] > 0) {
+            if (++pending_count_[screen] >= 6) {  // ~18 frames of the same state
+                blank_[screen] = blank;
+                pending_count_[screen] = 0;
+                changed = true;
+                std::fprintf(stderr, "layout: %s screen is %s\n", screen ? "bottom" : "top", blank ? "blank" : "in use");
+            }
+        } else {
+            pending_blank_[screen] = blank;
+            pending_count_[screen] = 1;
+        }
+    }
+    if (changed) layout(layout_w_, layout_h_, layout_settings_);
+    return changed;
 }
 
 int Presenter::screen_at(float px, float py, float* local_x, float* local_y) const {

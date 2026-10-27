@@ -25,6 +25,9 @@ else
     fi
 fi
 cd "$root"
+# Screens side by side (top left, bottom right) by default, to see both. EOS_LAYOUT=default uses the player's layout.
+layout_args=(--layout side --no-swap-screens)
+[[ ${EOS_LAYOUT:-side} == default ]] && layout_args=()
 exec build/game/ffcc "$rom" --input-script "$script" --save-file "$save" --read-only-save \
     --unpaced --exit-after-frames "$frames" --shots "$output" 3000 "$((frames - 1))" "$step" \
-    --perf "$@" > "$output/run.log" 2>&1
+    "${layout_args[@]}" --perf "$@" > "$output/run.log" 2>&1

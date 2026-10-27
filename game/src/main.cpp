@@ -1805,6 +1805,8 @@ int main(int argc, char** argv) {
             settings.fullscreen = true;
         else if (a == "--swap-screens")
             settings.layout.swap = true;
+        else if (a == "--no-swap-screens")
+            settings.layout.swap = false;
         else if (a == "--no-second-screen")
             settings.layout.second_screen = false;
         else if (a == "--better-polygons")

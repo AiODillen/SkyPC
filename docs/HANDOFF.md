@@ -34,6 +34,7 @@ build/game/ffcc "$R" --exit-after-frames 600 --trace-calls --trace-threads      
 build/game/ffcc "$R" --input-script tests/eos_new_game_smoke.txt --save-file /tmp/skypc-fresh-smoke.sav --read-only-save --unpaced --exit-after-frames 5201 --shots /tmp/skypc-new-game 3000 5200 200 --perf
 # Longer fresh-save replay; helper writes screenshots + run.log and never writes a save:
 bash tools/eos_smoke.sh tests/eos_opening_smoke.txt 64001 /tmp/skypc-opening 3000 --scale 1 --screenshot-at-frame 60450 /tmp/skypc-walk.png --screenshot-at-frame 60900 /tmp/skypc-menu.png
+# Screenshots default to side-by-side (top|bottom) so both screens are visible; EOS_LAYOUT=default uses the player's layout.
 # Optional arguments after SHOT_STEP are passed through (e.g. --dump-ram-at-frame N /tmp/ram.bin).
 # Fast dungeon testing: local cartridge quicksave (git-ignored), always loaded read-only:
 EOS_SAVE=scenarios/eos-beach-cave/start/game.sav bash tools/eos_smoke.sh tests/eos_resume_smoke.txt 9001 /tmp/skypc-resume 600 --scale 1

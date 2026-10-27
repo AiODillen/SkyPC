@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-10-27: auto main screen + side-by-side test default
+- **Done:** `tools/eos_smoke.sh` now captures screens side by side (top left, bottom right) by default; `EOS_LAYOUT=default`
+  uses the player's layout. New `--no-swap-screens` flag. Contact sheets of the 64001-frame opening replay were reviewed in
+  both modes (`/tmp/sl-a` side by side, `/tmp/sl-c` default).
+- **Done:** `Presenter::track()` (`game/src/video.cpp`, called from `present()`) probes both screens every 3rd present
+  (2 x 128x96 offscreen draw + readback, <8 lit pixels = blank, 6 probes of debounce) and re-lays out. `LayoutSettings::auto_main`
+  (default on, `display.auto_main_screen`): in the Single layout a blank preferred screen hands "main" to the other one, and
+  the inset shows only while both screens have content. Logs `layout: <screen> screen is blank|in use` on stderr.
+  Replay `/tmp/sl-c`: bottom main during story/dungeon, quiz/aura text full-window without a black inset, 0 interpreter calls.
+- **Broken / open:** Dialogue boxes on the top screen over a bottom-screen scene (and the dungeon help text) still use the
+  inset; no merging of top-screen content into the main view. Probe uses a sync readback every 3 presents (untimed; check
+  `--perf` on slower GPUs). Touch hit-testing follows the views but was not exercised with a swapped/auto layout.
+- **Next:** (1) Time the probe, move to a PBO if it shows. (2) Dungeon: place the top-screen info (floor/HP/log) as HUD
+  strips around the bottom view instead of the inset. (3) Mouse-as-touch test in Single/auto layout. (4) Stacked/MainSide presets at 16:9.
+
 ## 2026-10-27: bottom-screen-main default layout
 - **Done:** EoS draws the playable view (ground map, dungeon) on the bottom screen and info/help on the top one, but the
   FFCC default made the top screen main (gameplay in a 30% inset). `Settings::layout` now defaults to `swap = true`
