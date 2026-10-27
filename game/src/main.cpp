@@ -49,7 +49,6 @@
 #include "ui/overlay.hpp"
 #include "ui/prelaunch.hpp"
 #include "update_check.hpp"
-#include "wii_cutscenes.hpp"
 #include "ui/preset.hpp"
 #include "ui/rom_setup.hpp"
 #include "ui/sound.hpp"
@@ -207,7 +206,6 @@ public:
 
     void attach(ntr::Runtime* rt) {
         runtime_ = rt;
-        wii_cutscenes_.set_dir(wii::movie_dir(data_dir));
         sent_video_ = rt->video();
         sync_video();
         update_title();
@@ -334,7 +332,7 @@ public:
             next_frame_ = std::chrono::steady_clock::now();
         }
         dump_movie_frame(frame);
-        update_wii_cutscene();
+        presenter_.clear_picture();
         // Debugging: a screenshot asked for at this frame.
         const char* shot_path = nullptr;
         {
@@ -398,20 +396,6 @@ public:
             dump_pending_ = true;
         }
         if (!m.playing) dump_id_ = dump_frame_ = -1;
-    }
-
-    // The Wii cutscene's picture for the frame of the DS's movie that the game is on, over the DS's own (which keeps
-    // playing: the sound and the timing are its).
-    void update_wii_cutscene() {
-        const cfie::MovieState m = cfie::movie();
-        if (wii::kEnabled && settings.wii_cutscenes && m.playing && wii_cutscenes_.any()) {
-            const wii::Picture p = wii_cutscenes_.picture(m.id, m.frame);
-            if (p.rgb) {
-                presenter_.set_picture(p.rgb, p.width, p.height, p.serial, {0, 16, 256, 128});
-                return;
-            }
-        }
-        presenter_.clear_picture();
     }
 
     // Presents a picture; with --perf-log, times it (the k-th of the emulated frame).
@@ -1437,7 +1421,6 @@ private:
     double emu_time_ = 0;          // display-rate 3D: when the current emulated frame went on screen (seconds)
     double virtual_clock_ = 0;     // display-rate 3D with --unpaced: the virtual display's time
     int dump_id_ = -1, dump_frame_ = -1;  // --dump-movie-frames: the cutscene frame last seen
-    wii::Cutscenes wii_cutscenes_;        // the Wii version's cutscenes, if set up
     bool dump_pending_ = false;
     bool refresh_waited_ = false;  // display-rate 3D: waited for a refresh not yet drawn for
     double last_refresh_ = 0;      // display-rate 3D: when that refresh was (seconds)

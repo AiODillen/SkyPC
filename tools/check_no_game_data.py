@@ -24,7 +24,7 @@ FORBIDDEN_EXTS = {
     ".rsb", ".mods", ".sdat", ".sseq", ".sbnk", ".swar", ".strm",
     ".nsbmd", ".nsbtx", ".nsbca", ".nsbta", ".nsbtp", ".nsbma", ".narc",
     ".iso", ".wbfs", ".rvz", ".wad",
-    ".thp",  # Wii cutscenes (docs/WII_ASSETS.md)
+    ".thp",  # movie data
 }
 
 # Magic numbers at offset 0 of DS game file formats.

@@ -13,11 +13,9 @@
 #include "rom_setup.hpp"
 #include "string_button.hpp"
 #include "ui.hpp"
-#include "wii_setup.hpp"
 
 #include "../report.hpp"
 #include "../settings.hpp"
-#include "../wii_cutscenes.hpp"
 #include "../setup.hpp"
 #include "../update_check.hpp"
 
@@ -618,7 +616,6 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
 void SettingsWindow::update() {
     if (mPrelaunch && top_document() == this) {
         rom_setup::update_modals(*this);
-        wii_setup::update_modals(*this);
     }
 
     Window::update();

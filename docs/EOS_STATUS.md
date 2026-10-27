@@ -1,5 +1,16 @@
 # Explorers of Sky port status
 
+## 2026-10-27: cleanup - Wii cutscenes, AES/Wii disc reader, FFCC website removed
+
+- **Done:** Deleted `site/` (FFCC web page), `tools/publish_site.py`, `tools/wii_disc.py`, `docs/WII_ASSETS.md`, `game/src/{wii_cutscenes,thp}.*`,
+  `game/src/ui/wii_setup.*`, `common` AES + Wii disc reader and `tests/test_wii_disc.cpp`, the `wii_cutscenes` setting, stb include;
+  removed stale `build-rc/`. Full `ninja` in `build/` links and `ctest` passes 13/13.
+- **Left (deliberately, each touches input scripts/hooks):** spell radial (`spell_ring.*`, `main.cpp` `spell_ring()`, overlay, sounds,
+  `cfie::request_spell`, `spell` script steps), online/WFC settings and `--online-server`, HUD/stable-texture settings fields, `.recomp.json`
+  still names FFCC, `dist/` holds the old FFCC-named AppImage (213 MB, git-ignored). `tools/` was not regrouped: every script finds the
+  repo via `parent.parent` and is named in CI, docs and the skypc-port skill.
+- **Next:** remove the spell radial + online code in one pass (run `tests/eos_*_smoke.txt` after), fix `.recomp.json`, then the renames.
+
 ## 2026-10-27: start screen and settings rebranded to Explorers of Sky (build ok, not looked at)
 
 - **Done:** Start screen title is now "Pokémon Mystery Dungeon / Explorers of Sky" (`game/src/ui/prelaunch.cpp`); theme colours
