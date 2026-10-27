@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-10-27: version 0.4.0, update check off, stale FFCC AppImage removed
+
+- **Done:** CMake `project(SkyPC VERSION 0.4.0)`. `report::kRepositoryUrl` and the update check's `kReleasesUrl` are now empty (SkyPC has no repo yet):
+  no update check runs, `open_url("")` and `issue_url` do nothing, the "Check for updates" row and "Open the project page" button are gone. Leftover
+  "Echoes of Time" strings in setup messages, crash dialog and settings header changed. Old root-owned FFCC AppImage deleted via `docker run alpine rm`.
+  Full build + ctest 12/12 pass.
+- **Unverified:** the AppImage was being rebuilt with these changes (log `/tmp/appimage-build.log`, smoke log `/tmp/smoke.log`) when this was written;
+  the existing `dist/SkyPC-0.4.0-alpha-x86_64.AppImage` may still be the previous build until that finishes. Re-run
+  `python3 tools/package.py linux --version 0.4.0-alpha` then `--smoke "<EU ROM>"` if unsure.
+- **Open:** Crash/setup "report an issue" buttons now open nothing (no repo). `--update-check-as` flag still in `--help`. When a repo exists set
+  `kRepositoryUrl` (`game/src/report.hpp`) and `kReleasesUrl` (`game/src/update_check.cpp`) and restore the settings row.
+- **Next:** Treasure Town (needs a save), dungeon wide view, Windows zip test, US/JP.
+
 ## 2026-10-27: SkyPC AppImage built and verified; start screen has real art and icon
 
 - **Done:** `python3 tools/package.py linux --version 0.4.0-alpha` -> `dist/SkyPC-0.4.0-alpha-x86_64.AppImage` (213 MB).

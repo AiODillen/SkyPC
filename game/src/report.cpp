@@ -362,10 +362,12 @@ std::string issue_url(const std::string& title, const std::string& body) {
         text.resize(text.size() * 9 / 10);
         text += "\n[...cut: the attached report has the rest]";
     }
+    if (!*kRepositoryUrl) return {};
     return std::string(kRepositoryUrl) + "/issues/new?title=" + url_encode(title) + "&body=" + url_encode(text);
 }
 
 void open_url(const std::string& url) {
+    if (url.empty() || url[0] == '/') return;  // (no repository to point to)
 #ifdef _WIN32
     ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 #else

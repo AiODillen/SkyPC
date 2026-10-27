@@ -536,10 +536,6 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                 "Scales this interface relative to the display's DPI scale. Auto follows the display. Has no effect "
                 "on the game's own screens.");
         }
-        bool_row(leftPane, rightPane, "Check for updates", SETTING(check_updates),
-            "Looks on GitHub for a newer release when the program starts, and says so on the main menu. It sends "
-            "nothing but the program's name and version, and never downloads or replaces anything: the button opens "
-            "the release's page. Takes effect the next time the program starts.");
         bool_row(leftPane, rightPane, "Skip the main menu at start", SETTING(skip_prelaunch),
             "Starts the game right away when it is set up, without the main menu. The menu is still available in "
             "the game: press F1 or R+Start.");
@@ -568,10 +564,12 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                         report::open_url(url);
                     });
                 }
-                pane.add_button("Open the project page").on_pressed([] {
-                    play_sound(kSoundClick);
-                    report::open_url(report::kRepositoryUrl);
-                });
+                if (*report::kRepositoryUrl) {
+                    pane.add_button("Open the project page").on_pressed([] {
+                        play_sound(kSoundClick);
+                        report::open_url(report::kRepositoryUrl);
+                    });
+                }
             });
         leftPane.register_control(
             leftPane.add_select_button({
