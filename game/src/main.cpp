@@ -59,6 +59,8 @@
 #include "team_overlay.hpp"
 #include "video.hpp"
 
+extern "C" int ffcc_map_scroll[2];  // melonDS (patched): the ground map layers' scroll
+
 namespace {
 
 constexpr int kScreenW = 256, kScreenH = 192;
@@ -264,13 +266,27 @@ public:
         ++frames_;
         cfie::wide_extra = runtime_->video().wide_extra;
         if (log_touch && frames_ % 600 == 0) std::fprintf(stderr, "camera hook: %d calls, extra %d\n", cfie::camera_hook_calls, cfie::wide_extra);
+        if (log_touch && frames_ % 300 == 0) {  // debugging: which overlays are loaded
+            std::string o;
+            for (int i = 0; i < 36; i++) if (runtime_->overlay_loaded(i)) o += " " + std::to_string(i);
+            std::fprintf(stderr, "overlays at frame %llu:%s\n", (unsigned long long)frames_, o.c_str());
+        }
         if (frames_ % 6 == 0) {  // (EoS: overlay 29 is the dungeon)
             const bool dungeon = runtime_->overlay_loaded(29);
             if (dungeon != presenter_.dungeon()) std::fprintf(stderr, "layout: %s (frame %llu)\n", dungeon ? "dungeon" : "ground/menus", (unsigned long long)frames_);
             const bool was_dungeon = presenter_.dungeon();
             presenter_.set_dungeon(dungeon);
             team_update(dungeon);
-            if (dungeon != was_dungeon) {  // (the picture's width follows: the renderer is made again)
+            bool ground = !dungeon && runtime_->overlay_loaded(11) && runtime_->overlay_loaded(13);
+            if (const char* at = std::getenv("EOS_GROUND_AT")) ground = !dungeon && frames_ >= std::strtoull(at, nullptr, 10);  // (testing: widen from this frame on)  // (EoS: overlay 11 is ground mode; 13 comes with the game proper, not the intro movie and title)
+            const bool ground_changed = ground != ground_;
+            if (ground_changed) std::fprintf(stderr, "layout: %s (frame %llu)\n", ground ? "ground mode" : "not ground mode", (unsigned long long)frames_);
+            ground_ = ground;
+            if (!ground) ffcc_map_scroll[0] = ffcc_map_scroll[1] = -1;
+            if (wanted_extra() != runtime_->video().wide_extra) {  // (the picture's width follows what is on screen)
+                sync_video();
+                update_layout();
+            } else if (dungeon != was_dungeon || ground_changed) {  // (the picture's width follows: the renderer is made again)
                 sync_video();
                 update_layout();
             }
@@ -829,8 +845,19 @@ private:
     // main screen has the whole window.
     int wanted_extra() const {
         if (settings.aspect != Aspect::Auto) return aspect_extra(settings.aspect);
+        if (const char* force = std::getenv("EOS_FORCE_EXTRA")) {  // testing: a fixed width in any layout, from the frame EOS_GROUND_AT (0 = always)
+            const char* at = std::getenv("EOS_GROUND_AT");
+            if (const char* dip = std::getenv("EOS_WIDE_DIP")) {
+                unsigned long long a = 0, b = 0;
+                if (std::sscanf(dip, "%llu:%llu", &a, &b) == 2 && frames_ >= a && frames_ < b) return 0;
+            }
+            return !at || frames_ >= std::strtoull(at, nullptr, 10) ? std::atoi(force) : 0;
+        }
         if (!window_ || settings.layout.layout != video::Layout::Single) return 0;
-        if (presenter_.dungeon()) return 0;  // (dungeons are not drawn by the ground map code: 4:3 there, for now)
+        if (const char* dip = std::getenv("EOS_WIDE_DIP")) {  // testing: "from:to": 4:3 for those frames, wide otherwise
+            unsigned long long a = 0, b = 0;
+            if (std::sscanf(dip, "%llu:%llu", &a, &b) == 2 && frames_ >= a && frames_ < b) return 0;
+        } else if (!ground_ && !std::getenv("EOS_NO_GROUND_GATE")) return 0;  // (only ground mode is drawn by the code that fills a wide picture; the rest stays 4:3)
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(window_, &pw, &ph);
         return window_extra(pw, ph);
@@ -1478,6 +1505,7 @@ public:
     std::multimap<uint64_t, std::pair<uint32_t, uint32_t>> poke_at;  // debugging: --poke-at-frame: guest byte writes
     std::multimap<uint64_t, std::string> set_at;           // debugging: --set-at-frame: "key=value" settings
     std::multimap<uint64_t, std::pair<int, int>> resize_at;  // debugging: --resize-at-frame: window sizes
+    bool ground_ = false;  // overlay 11 (ground mode) is loaded
     eos::LevelTable levels;  // loaded from the ROM before the game starts
     eos::TeamMember team_[4];
     int team_count_ = 0;

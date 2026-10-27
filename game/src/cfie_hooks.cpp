@@ -12,6 +12,8 @@
 #include "ntr/nitro.h"
 #include "ntr/recomp.h"
 
+extern "C" int ffcc_map_scroll[2];  // melonDS (patched): the ground map layers' horizontal scroll, for the wide picture
+
 namespace cfie {
 GameEvents events;
 OnlineBuffer online_buffer = OnlineBuffer::Low;
@@ -96,6 +98,7 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
         ntr_wr32(c, mr + 0x44, uint32_t(col));
         ntr_wr32(c, mr + 0x48, uint32_t(tiles(y) / 3));
         ntr_wr32(c, mr + 0x4C, uint32_t(scroll));
+        ffcc_map_scroll[(mr >> 2) & 1] = scroll;  // (the two layers' structs are an odd number of words apart)
         ntr_wr32(c, mr + 0x50, uint32_t(y % 24));
     }
 }

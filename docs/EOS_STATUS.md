@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-10-27: the wide picture no longer breaks the intro (user report); 3D-drawn UI follows the width
+- **Reported:** "the widening breaks the intro cutscene". Cause 1: the intro movie slides bitmap/rotation backgrounds in from beyond
+  the 256-pixel edges (designed for 4:3); a wide picture shows them early and wraps others. Cause 2 (found while fixing):
+  the dialogue boxes, portrait frames and totems are **3D polygons** (engine A's BG0 is the 3D layer), and the viewport
+  shift into the middle of the wide picture was applied when the game sent the VIEWPORT command, so a width that changed after
+  boot (the game sends it once) left them 40 px off. Now `ffcc_viewport_x()` applies it where a vertex is placed
+  (`third_party/CMakeLists.txt`, GPU3D patches), so it follows the width in use, window resizes included.
+- **Done:** (1) Widening is on only while overlays 11 and 13 are both loaded (`ground_` in `main.cpp`; the intro movie, title and
+  the first quiz screens have 10/11/12 only, the game proper has 13): intro/title/quiz stay 4:3 with the blurred bar fill.
+  Dungeons stay 4:3 too. (2) Only the ground map's own background layers continue past the DS edges: the hook publishes their
+  scroll (`ffcc_map_scroll`), the compositor blanks every other layer outside 0-255 (`uMapScroll`), so windows, text boxes and
+  bitmaps neither wrap nor overflow. (3) The frame loop re-syncs the video when the wanted width differs from the one in use.
+- **Evidence:** 64001-frame opening replay `/tmp/f1/*` (0 interpreter calls), guild walk `/tmp/f2/*`, intro movie `/tmp/f3/*`;
+  contact sheet `/tmp/sheet_final.png`; `/tmp/in21/frame_031800.png` (Guild entrance: portrait, dialogue box, totems aligned).
+- **Debug aids added:** `EOS_FORCE_EXTRA=<px>` (fixed width in any layout, from frame `EOS_GROUND_AT`), `EOS_WIDE_DIP=<a>:<b>`,
+  `EOS_NO_GROUND_GATE=1`, `EOS_LOG_MAP=1`, `--log-touch` also logs loaded overlays every 300 frames.
+- **Broken / open:** Treasure Town not yet looked at. Quiz/title/intro could be widened later with per-scene work.
+  Sprites/NPCs outside the DS 256 px are only drawn if the game places them. Map edges narrower than the picture show backdrop
+  colour. US/JP addresses. 32:9 is capped at about +96 px (512-px tilemap).
+- **Next:** Treasure Town (walk out of the guild; check streaming and sprite culling), map-edge fill, dungeon wide view.
+
 ## 2026-10-27: ground maps and story scenes in a wide picture (16:9+ from the window)
 - **Done:** The 2D picture is now really wider, not just the texture. Pieces (all configure-time patches in
   `third_party/CMakeLists.txt`, plus game hooks):
