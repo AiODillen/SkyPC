@@ -36,8 +36,8 @@ target_link_libraries(test_settings PRIVATE ntr_runtime ntr_common SDL3::SDL3-st
 add_test(NAME settings COMMAND test_settings)
 
 # The UI on its own: first run, prelaunch and the settings tabs; any "ui:" warning fails it (tests/ui_smoke.cmake).
-if(TARGET ffcc)
-  add_test(NAME ui_smoke COMMAND ${CMAKE_COMMAND} -DFFCC=$<TARGET_FILE:ffcc> -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/ui_smoke.txt
+if(TARGET skypc)
+  add_test(NAME ui_smoke COMMAND ${CMAKE_COMMAND} -DFFCC=$<TARGET_FILE:skypc> -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/ui_smoke.txt
                   -P ${CMAKE_CURRENT_SOURCE_DIR}/ui_smoke.cmake)
 endif()
 

@@ -3,8 +3,8 @@
 // The game's own icon: the 32x32 picture a DS shows for the game, kept in the ROM's banner. It is Square Enix artwork, so it
 // is never shipped or committed: it is read from the player's ROM (the copy setup keeps) when the program starts and used
 //   - as the icon of the program's windows (and so the taskbar's), and
-//   - on Windows, written into the player's own copy of ffcc.exe, so that Explorer and a pinned taskbar entry show it.
-// Until then the program carries an original icon (game/res/ffcc.ico, drawn by tools/gen_app_icon.py).
+//   - on Windows, written into the player's own copy of skypc.exe, so that Explorer and a pinned taskbar entry show it.
+// Until then the program carries an original icon (game/res/skypc.ico, drawn by tools/gen_app_icon.py).
 
 #include <array>
 #include <cstdint>
@@ -19,7 +19,7 @@ struct SDL_Window;
 namespace app_icon {
 
 inline constexpr int kBannerSize = 32;
-// The sizes of the icon in an .ico (the order is the icon ids 1..6 of the exe's resource, game/ffcc.rc).
+// The sizes of the icon in an .ico (the order is the icon ids 1..6 of the exe's resource, game/skypc.rc).
 inline constexpr int kSizes[] = {16, 32, 48, 64, 128, 256};
 
 struct Icon {
@@ -45,7 +45,7 @@ std::vector<std::uint8_t> ico_file(const Icon& icon);
 // but not written). Does nothing when the exe already has it. Returns false and says why in `error` when it could not
 // (a folder that is not writable, say). Slow (copies the exe): call it from a thread of its own.
 bool patch_exe(const Icon& icon, std::string& error);
-// Deletes what a patch left behind (ffcc.exe.old, ffcc.exe.new); ignores a file that is still in use.
+// Deletes what a patch left behind (skypc.exe.old, skypc.exe.new); ignores a file that is still in use.
 void clean_up_exe();
 #endif
 

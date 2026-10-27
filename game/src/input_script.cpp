@@ -127,7 +127,7 @@ bool check_require(const Script& script, const std::map<std::string, std::string
 bool Recorder::open(const std::filesystem::path& path) {
     f_ = std::fopen(path.string().c_str(), "w");
     if (!f_) return false;
-    std::fprintf(f_, "# ffcc-recording 1\n# recorded with --record-input\n");
+    std::fprintf(f_, "# skypc-recording 1\n# recorded with --record-input\n");
     flushed_ = std::chrono::steady_clock::now();
     return true;
 }

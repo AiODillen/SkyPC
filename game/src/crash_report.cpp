@@ -26,7 +26,7 @@ namespace crash_report {
 
 namespace {
 
-HMODULE g_module = nullptr;  // ffcc.exe: crashes outside it (e.g. inside a GPU driver) may be handled there
+HMODULE g_module = nullptr;  // skypc.exe: crashes outside it (e.g. inside a GPU driver) may be handled there
 wchar_t g_dir[MAX_PATH];     // where the reports go (with a trailing backslash; empty: the working directory)
 char g_stem[64];
 char g_what[256];            // what the report says happened
@@ -267,7 +267,7 @@ std::string what_happened(const Dialog& d, const std::string& txt) {
         const size_t b = txt.find(" ===", a);
         if (b != std::string::npos) what = txt.substr(a + 11, b - a - 11);
     }
-    const std::string log = "\n" + read_text(d.data / "logs" / "ffcc.log");
+    const std::string log = "\n" + read_text(d.data / "logs" / "skypc.log");
     const size_t f = log.rfind("\nfatal: ");  // (at the start of a line: the report quotes it too)
     if (f != std::string::npos && what.rfind("abort", 0) == 0) {
         const size_t end = log.find('\n', f + 1);
@@ -300,7 +300,7 @@ std::string make_report(Dialog& d) {
     files.push_back({"system.txt", report::bytes(report::redact(report::system_info()))});
     if (auto ini = report::read_file(d.data / "settings.ini"); !ini.empty())  // (their game settings)
         files.push_back({"settings.ini", report::bytes(report::redact(std::string(ini.begin(), ini.end())))});
-    files.push_back({"ffcc.log", report::bytes(report::redact(report::read_lines(d.data / "logs" / "ffcc.log", 80, 600)))});
+    files.push_back({"skypc.log", report::bytes(report::redact(report::read_lines(d.data / "logs" / "skypc.log", 80, 600)))});
     d.zip = report::write_bundle(d.txt.stem().string(), files);
 
     std::string body = "## What happened\n(Please say what you were doing when the game crashed.)\n\n## Crash\n" + d.what +

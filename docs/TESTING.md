@@ -32,7 +32,7 @@ To regenerate the checkpoint with your own EU ROM and no existing save at the ta
 ```sh
 cat tests/eos_opening_smoke.txt tests/eos_quicksave_tail.txt > /tmp/eos-create-checkpoint.txt
 mkdir -p scenarios/eos-beach-cave/start
-build/game/ffcc "../Pokemon Mystery Dungeon - Explorers of Sky (Europe) (En,Fr,De,Es,It).nds" --input-script /tmp/eos-create-checkpoint.txt --save-file scenarios/eos-beach-cave/start/game.sav --unpaced --scale 1 --exit-after-frames 76001
+build/game/skypc "../Pokemon Mystery Dungeon - Explorers of Sky (Europe) (En,Fr,De,Es,It).nds" --input-script /tmp/eos-create-checkpoint.txt --save-file scenarios/eos-beach-cave/start/game.sav --unpaced --scale 1 --exit-after-frames 76001
 ```
 
 This selects Rest → Quicksave → Yes after the opening replay. Let the run exit normally to flush the save to disk.
@@ -97,7 +97,7 @@ The recording is a text file (the format is described in `game/src/input_script.
 what it needs, and a replay refuses to run with other emulation settings (`--ignore-require` overrides):
 
 ```
-# ffcc-recording 1
+# skypc-recording 1
 # rev 0.1.0 (e25b912)
 # save cfie.sav 524288 bytes, crc32 1a2b3c4d
 # require analog_movement=multiplayer aspect=0 cpu_speed=4 fast_loading=1 fast_saving=1 skip_logos=1
@@ -120,7 +120,7 @@ emulation setting (CPU speed, fast loading, ...) in the menu while recording is 
 
 ```
 python tools/scenario.py replay water-lag --label before          # unpaced, perf log and hashes
-python tools/scenario.py replay water-lag --label after --exe other/ffcc.exe
+python tools/scenario.py replay water-lag --label after --exe other/skypc.exe
 python tools/scenario.py replay water-lag --shots-at marks        # screenshots around the marks
 python tools/scenario.py replay water-lag --paced                 # in real time, to see it
 python tools/scenario.py replay water-lag --display-hz 144 --extra --display-rate
@@ -179,10 +179,10 @@ files; runs at different `--display-hz` must give identical `state_hash` columns
 
 ## By hand
 
-The scenario tool is a thin wrapper; the options are all on `ffcc.exe` (`ffcc --help`, "testing"):
+The scenario tool is a thin wrapper; the options are all on `skypc.exe` (`skypc --help`, "testing"):
 
 ```
-ffcc.exe <rom.nds> --data-dir run --input-script rec.txt --read-only-save --unpaced --exit-after-frames 20000 \
+skypc.exe <rom.nds> --data-dir run --input-script rec.txt --read-only-save --unpaced --exit-after-frames 20000 \
          --perf-log perf.csv --frame-hash hashes.txt
 ```
 

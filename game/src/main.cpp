@@ -1,6 +1,6 @@
 // SkyPC: Pokémon Mystery Dungeon: Explorers of Sky recomp -- game executable (development frontend).
 //
-//   ffcc <your dump.nds>
+//   skypc <your dump.nds>
 //
 // Shows the screens in a choice of layouts (by default the top screen with the bottom one as a picture-in-picture),
 // with keyboard/gamepad input, touch via the mouse and audio output. Video goes through OpenGL, which also lets
@@ -744,7 +744,7 @@ private:
             files.push_back({"settings.ini", report::bytes(report::redact(text))});
         }
         if (!report::log_path().empty())
-            files.push_back({"ffcc.log", report::bytes(report::redact(report::read_lines(report::log_path(), 80, 600)))});
+            files.push_back({"skypc.log", report::bytes(report::redact(report::read_lines(report::log_path(), 80, 600)))});
         const auto zip = report::write_bundle("issue-" + report_stamp_, files);
         std::string body = "## What happened\n(Please describe the problem and what you were doing.)\n\n## What you expected\n\n"
                            "## System\n```\n" + report::redact(system) + game + "```\n\n## Attachments\n";
@@ -1400,7 +1400,7 @@ public:
     std::filesystem::path data_dir, toolchain_dir, ui_shot_dir;
     std::optional<app_icon::Icon> icon_;  // the game's icon, once it is set up
     std::thread exe_icon_thread_;
-    bool patch_exe_icon = false;          // write it into ffcc.exe (not in tests: --data-dir, nor with --no-exe-icon)
+    bool patch_exe_icon = false;          // write it into skypc.exe (not in tests: --data-dir, nor with --no-exe-icon)
     setup::Status status;
     std::multimap<uint64_t, std::pair<uint32_t, uint32_t>> poke_at;  // debugging: --poke-at-frame: guest byte writes
     std::multimap<uint64_t, std::string> set_at;           // debugging: --set-at-frame: "key=value" settings
@@ -1549,7 +1549,7 @@ int main(int argc, char** argv) {
         } else if (base && std::filesystem::exists(std::filesystem::path(base) / "portable.txt", ec)) {
             data_dir = std::filesystem::path(base) / "data";
             std::filesystem::create_directories(data_dir, ec);
-        } else if (char* pref = SDL_GetPrefPath("FFCCEOT-Recomp", "EchoesOfTime")) {
+        } else if (char* pref = SDL_GetPrefPath("SkyPC", "ExplorersOfSky")) {
             data_dir = pref;
             SDL_free(pref);
         }
@@ -1636,7 +1636,7 @@ int main(int argc, char** argv) {
                      "  --save-file <file>                   use this save file instead of the usual one\n"
                      "  --read-only-save                     never write the save file\n"
                      "  --no-settings                        ignore settings.ini (neither read nor written)\n"
-                     "  --no-exe-icon                        do not write the game's icon into ffcc.exe (Windows)\n"
+                     "  --no-exe-icon                        do not write the game's icon into skypc.exe (Windows)\n"
                      "  --unpaced                            run as fast as possible\n"
                      "  --log-sounds                         log the id of every sound effect the game starts\n"
                      "  --log-movies                         log each cutscene frame the game decodes\n"

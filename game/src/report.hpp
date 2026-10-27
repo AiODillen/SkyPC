@@ -32,8 +32,8 @@ std::string redact(std::string text);
 // ties its output to that terminal again, so the options and messages still show there. Windows only; call first.
 void attach_parent_console();
 
-// Sends this process's standard output and error to ffcc.log in the data dir as well as where they went (the previous
-// run's log is kept as ffcc.prev.log). Windows only.
+// Sends this process's standard output and error to skypc.log in the data dir as well as where they went (the previous
+// run's log is kept as skypc.prev.log). Windows only.
 void start_log();
 std::filesystem::path log_path();
 // The head (`head` lines) and tail (`tail` lines) of a text file, with a note where lines were left out.

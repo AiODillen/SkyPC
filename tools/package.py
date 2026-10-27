@@ -65,14 +65,12 @@ LICENSES = [
     ("font-MaterialSymbols-Apache-2.0.txt", "game/ui/res/fonts/LICENSE-Apache-2.0.txt"),
 ]
 
-README_TXT = """Final Fantasy Crystal Chronicles: Echoes of Time, PC port ({version}, alpha)
+README_TXT = """Pokemon Mystery Dungeon: Explorers of Sky, PC port ({version}, alpha)
 
 1. {start}
-2. Choose your own copy of the game. Two versions are supported (checked by SHA-1):
-   - USA: Final Fantasy Crystal Chronicles - Echoes of Time (USA) (En,Fr,Es).nds
-     1df23d5a3a655bdd587c360b581202931d0f66e1
-   - Europe: Final Fantasy Crystal Chronicles - Echoes of Time (Europe) (En,Fr,De,Es).nds
-     18f7004f74c83feba40f003641ec00571e52a301
+2. Choose your own copy of the game. One version is supported so far (checked by SHA-1):
+   - Europe: Pokemon Mystery Dungeon - Explorers of Sky (Europe) (En,Fr,De,Es,It).nds
+     c838a5adf1ed32d2da8454976e5b1a1aa189c139
    It is checked and built into a game for your PC (about a minute, once). Nothing else has to be installed.
 
 This package contains no game data. It is an early alpha: report problems from the in-game menu (Report an issue).
@@ -115,7 +113,7 @@ def llvm_source(target: str, llvm_dir: str | None) -> Path:
     name, digest, inner = LLVM_ARCHIVES[target]
     # On Windows the compiler's own path ends up in the PDB, so the download is kept in a folder that says nothing about who
     # built the package (not in the repo, whose folder name is the builder's choice).
-    cache = Path(os.environ["ProgramData"]) / "ffcc-pkgcache" if platform.system() == "Windows" and "ProgramData" in os.environ else ROOT / "build" / "pkgcache"
+    cache = Path(os.environ["ProgramData"]) / "skypc-pkgcache" if platform.system() == "Windows" and "ProgramData" in os.environ else ROOT / "build" / "pkgcache"
     unpacked = cache / inner
     if (unpacked / "bin").is_dir():
         return unpacked
@@ -255,44 +253,44 @@ def package_windows(args):
             except ValueError:
                 tools = llvm
             build("windows", root, root / "build" / "pkg-windows", tools)
-    exe = build_dir / "game" / "ffcc.exe"
+    exe = build_dir / "game" / "skypc.exe"
     if not exe.exists():
         sys.exit(f"{exe} was not built")
 
-    stage = ROOT / "dist" / f"FFCCEOT-Recomp-{version}-windows-x64"
+    stage = ROOT / "dist" / f"SkyPC-{version}-windows-x64"
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
-    shutil.copy2(exe, stage / "ffcc.exe")
-    pdb = build_dir / "game" / "ffcc.pdb"
+    shutil.copy2(exe, stage / "skypc.exe")
+    pdb = build_dir / "game" / "skypc.pdb"
     if pdb.exists():
-        shutil.copy2(pdb, stage / "ffcc.pdb")  # (crash reports show source lines with it)
+        shutil.copy2(pdb, stage / "skypc.pdb")  # (crash reports show source lines with it)
     check_no_build_paths(stage)
     copy_llvm(llvm, "windows", stage)
     copy_licenses(build_dir, stage)
     (stage / "README.txt").write_text(README_TXT.format(
         version=version,
-        start="Extract this folder somewhere you can write to (not Program Files) and run ffcc.exe.",
+        start="Extract this folder somewhere you can write to (not Program Files) and run skypc.exe.",
         unsigned="\nThe program is not signed: Windows SmartScreen or your antivirus may warn about it the first time\n(choose More info, then Run anyway).\n",
-        data="%APPDATA%\\FFCCEOT-Recomp\\EchoesOfTime"), encoding="utf-8")
+        data="%APPDATA%\\SkyPC\\ExplorersOfSky"), encoding="utf-8")
     scan(stage)
-    out = ROOT / "dist" / f"FFCCEOT-Recomp-{version}-windows-x64.zip"
+    out = ROOT / "dist" / f"SkyPC-{version}-windows-x64.zip"
     zip_dir(stage, out)
     print(f"\n{out} ({out.stat().st_size / 1e6:.1f} MB)")
 
 
-IMAGE = "ffcc-linux-build"
+IMAGE = "skypc-linux-build"
 DESKTOP = """[Desktop Entry]
 Type=Application
-Name=FFCC Echoes of Time (PC port)
-Comment=Final Fantasy Crystal Chronicles: Echoes of Time, built from your own copy of the game
-Exec=ffcc
-Icon=ffcc
+Name=Pokemon Mystery Dungeon: Explorers of Sky (PC port)
+Comment=Pokemon Mystery Dungeon: Explorers of Sky, built from your own copy of the game
+Exec=skypc
+Icon=skypc
 Categories=Game;
 Terminal=false
 """
 APPRUN = """#!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
-exec "$HERE/usr/bin/ffcc" "$@"
+exec "$HERE/usr/bin/skypc" "$@"
 """
 
 
@@ -335,18 +333,18 @@ def package_linux(args):
         run(["cmake", "--build", build_dir], cwd="/src")
         env = dict(os.environ, LIBGL_ALWAYS_SOFTWARE="1")
         run(["xvfb-run", "-a", "-s", "-screen 0 1280x720x24", "ctest", "--test-dir", build_dir, "--output-on-failure"], cwd="/src", env=env)
-    exe = build_dir / "game" / "ffcc"
+    exe = build_dir / "game" / "skypc"
     if not exe.exists():
         sys.exit(f"{exe} was not built")
     llvm = Path("/opt/llvm")
     check_llvm(llvm, "linux")
 
-    name = f"FFCCEOT-Recomp-{version}-x86_64"
+    name = f"SkyPC-{version}-x86_64"
     appdir = Path("/build") / "AppDir"
     shutil.rmtree(appdir, ignore_errors=True)
     bin_dir = appdir / "usr" / "bin"
     bin_dir.mkdir(parents=True)
-    shutil.copy2(exe, bin_dir / "ffcc")
+    shutil.copy2(exe, bin_dir / "skypc")
     # The compiler: the binaries (clang-22 and lld, with their usual names as links), their shared libraries and clang's headers.
     tc = bin_dir / "toolchain"
     (tc / "bin").mkdir(parents=True)
@@ -385,12 +383,12 @@ def package_linux(args):
         out = subprocess.run(["ldd", str(tc / "bin" / real)], capture_output=True, text=True).stdout
         if "not found" in out:
             sys.exit(f"{real} needs a library that is not in the package:\n{out}")
-    docs = appdir / "usr" / "share" / "doc" / "ffcc"
+    docs = appdir / "usr" / "share" / "doc" / "skypc"
     docs.mkdir(parents=True)
     copy_licenses(build_dir, docs)
     shutil.copy2(llvm / "LICENSE.TXT", docs / "licenses" / "LLVM-Apache-2.0-with-LLVM-exception.txt")
-    (appdir / "ffcc.desktop").write_text(DESKTOP, encoding="utf-8")
-    (appdir / "ffcc.png").write_bytes(ico_png(ROOT / "game" / "res" / "ffcc.ico"))
+    (appdir / "skypc.desktop").write_text(DESKTOP, encoding="utf-8")
+    (appdir / "skypc.png").write_bytes(ico_png(ROOT / "game" / "res" / "skypc.ico"))
     apprun = appdir / "AppRun"
     apprun.write_text(APPRUN, encoding="utf-8")
     apprun.chmod(0o755)
@@ -409,17 +407,17 @@ def smoke_linux(args, version):
     if not args.smoke or not Path(args.smoke).is_file():
         sys.exit("--smoke needs the path of your ROM (it is mounted read-only, never copied into an image)")
     rom = Path(args.smoke).resolve()
-    appimage = ROOT / "dist" / f"FFCCEOT-Recomp-{version}-x86_64.AppImage"
+    appimage = ROOT / "dist" / f"SkyPC-{version}-x86_64.AppImage"
     if not appimage.exists():
         sys.exit(f"{appimage} does not exist: run `package.py linux` first")
     script = (
         "set -e; export PATH=/usr/bin:/bin; export LIBGL_ALWAYS_SOFTWARE=1; cd /tmp; "
-        f"cp /src/dist/{appimage.name} /tmp/ffcc.AppImage; chmod +x /tmp/ffcc.AppImage; "
+        f"cp /src/dist/{appimage.name} /tmp/skypc.AppImage; chmod +x /tmp/skypc.AppImage; "
         "! command -v clang; "
-        "/tmp/ffcc.AppImage --appimage-extract-and-run --data-dir /tmp/data --setup-rom /rom/game.nds --setup-only; "
+        "/tmp/skypc.AppImage --appimage-extract-and-run --data-dir /tmp/data --setup-rom /rom/game.nds --setup-only; "
         "ls -la /tmp/data/game; "
         "printf '900 shot smoke.png\\n910 quit\\n' > /tmp/smoke.txt; "
-        "xvfb-run -a -s '-screen 0 1280x720x24' /tmp/ffcc.AppImage --appimage-extract-and-run --data-dir /tmp/data "
+        "xvfb-run -a -s '-screen 0 1280x720x24' /tmp/skypc.AppImage --appimage-extract-and-run --data-dir /tmp/data "
         "--first-run --unpaced --input-script /tmp/smoke.txt; "
         "cp /tmp/smoke.png /src/dist/smoke-linux.png; echo SMOKE OK"
     )

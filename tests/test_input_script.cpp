@@ -84,7 +84,7 @@ void test_parse() {
 
 void test_comments() {
     const auto path = temp_file("ffcc_test_comments.txt");
-    write(path, "# ffcc-recording 1\n"
+    write(path, "# skypc-recording 1\n"
                 "# require cpu_speed=4 analog_movement=multiplayer\n"
                 "# mark 120 the water looks wrong\n"
                 "# mark 300\n"

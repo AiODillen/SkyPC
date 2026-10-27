@@ -54,7 +54,7 @@ European one adds German.
 ## Install and play
 
 1. Download the package for your system from the Releases page.
-   - **Windows:** unzip it to a folder you can write to (not Program Files) and run `ffcc.exe`.
+   - **Windows:** unzip it to a folder you can write to (not Program Files) and run `skypc.exe`.
    - **Linux:** make the `.AppImage` executable (`chmod +x`) and run it. It needs glibc 2.35 or newer (Steam Deck: run it
      from desktop mode).
 2. Choose your ROM (or drop it on the window). It is checked, a copy is kept in the data folder, and the game is built
@@ -67,8 +67,8 @@ name and version; turn it off in Settings, Interface). It never downloads anythi
 release page.
 
 The program is **unsigned**, so Windows SmartScreen or your antivirus may warn about it the first time, and about the
-game module it builds. Saves and settings live in `%APPDATA%\FFCCEOT-Recomp\EchoesOfTime` (Linux:
-`~/.local/share/FFCCEOT-Recomp/EchoesOfTime`); put a file named `portable.txt` next to the program (next to the
+game module it builds. Saves and settings live in `%APPDATA%\SkyPC\ExplorersOfSky` (Linux:
+`~/.local/share/SkyPC/ExplorersOfSky`); put a file named `portable.txt` next to the program (next to the
 `.AppImage` on Linux) to keep them in a `data` folder beside it instead.
 
 ## Controls
@@ -108,7 +108,7 @@ This is an early build: please report problems from the in-game menu or on the i
 
 ## Command line
 
-Everything in the settings can also be set for one run. Run `ffcc --help` for the list; the main options are
+Everything in the settings can also be set for one run. Run `skypc --help` for the list; the main options are
 `--layout single|main-side|stacked|side|windows`, `--side-align top|middle|bottom`, `--swap-screens`,
 `--no-second-screen`, `--renderer software|opengl`, `--scale auto|1..16`, `--filter nearest|linear|sharp`,
 `--texture-smoothing off|smooth|sharp`, `--stable-textures`, `--better-polygons`, `--display-rate`, `--no-interpolate`,
@@ -119,7 +119,7 @@ of its own: started from a terminal it prints there, but the terminal does not w
 
 ## Problems?
 
-- **Where are the logs and settings?** In the data folder (see above): `settings.ini`, the save, `logs/ffcc.log`. On the start screen,
+- **Where are the logs and settings?** In the data folder (see above): `settings.ini`, the save, `logs/skypc.log`. On the start screen,
   Settings → Game files → *Open data folder* opens it.
 - **The game fails to build or the ROM is rejected.** The ROM has to be exactly the dump in the table above (the start
   screen shows the expected SHA-1). On the start screen, Settings → Game files → *Set up again* rebuilds the game from the kept copy.
@@ -148,7 +148,7 @@ cd FFCCEOT-Recomp                      # in an existing clone: git submodule upd
 cmake --preset release                 # Linux: cmake --preset linux-release
 cmake --build --preset release         # Linux: cmake --build --preset linux-release
 ctest --preset release                 # the unit tests (8)
-build/release/game/ffcc.exe            # Linux: build/linux-release/game/ffcc
+build/release/game/skypc.exe            # Linux: build/linux-release/game/skypc
 ```
 
 Run it and the start screen asks for your ROM, then builds the game on your PC exactly as a player's copy does. It needs
@@ -161,7 +161,7 @@ build)
 ```sh
 cmake --preset release -DFFCC_ROM="path/to/your/dump.nds"
 cmake --build --preset release
-build/release/game/ffcc.exe "path/to/your/dump.nds"
+build/release/game/skypc.exe "path/to/your/dump.nds"
 ```
 
 The recompiler (`ntr-recomp`) turns the ROM into C in `build/` (never committed) and the game is compiled from it as

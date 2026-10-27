@@ -1,5 +1,19 @@
 # Explorers of Sky port status
 
+## 2026-10-27: executable renamed ffcc -> skypc
+
+- **Done:** CMake target/binary `skypc` (`game/CMakeLists.txt`, `tests/CMakeLists.txt`), `game/skypc.rc`, `game/res/skypc.ico`, log `logs/skypc.log`,
+  `tools/*` and docs/skill paths (`build/game/skypc`). Data dir is now `SkyPC/ExplorersOfSky` (SDL pref path; `~/.local/share/SkyPC/ExplorersOfSky`)
+  - **the old `FFCCEOT-Recomp/EchoesOfTime` data dir is orphaned**, so the game is set up again on first run. AppImage/zip are `SkyPC-<version>-*`,
+  README_TXT and desktop entry say Explorers of Sky (EU hash only). Verified: full build, ctest 12/12, `tests/eos_opening_smoke.txt` 64001
+  frames with 0 interpreter calls (`/tmp/skypc-opening`). The AppImage itself was NOT rebuilt (old `dist/FFCCEOT-Recomp-*` file is stale).
+- **Left on purpose:** `ffcc_*` C symbols and `FfccWide*` melonDS patches in `third_party/`, `FFCC_*` CMake vars/env vars, `cfie` namespace
+  (internal). Still FFCC: `kRepositoryUrl` and the update-check URL (`game/src/report.hpp`, `update_check.cpp`) point at the upstream FFCCEOT-Recomp
+  repo, so "Check for updates" would offer FFCC releases - needs a SkyPC repo URL or `check_updates` off; icon art; start-screen background;
+  CMake `project(FFCCEOTRecomp)`; `LICENSE`/`NOTICE` keep upstream credit on purpose.
+- **Next:** decide the repo URL (then fix update check + Report issue), rebuild the AppImage (`python3 tools/package.py linux --version 0.4.0-alpha --smoke "<EU ROM>"`),
+  new icon + start-screen art, leftover settings fields.
+
 ## 2026-10-27: spell radial and online/WFC code removed; .recomp.json and window title are Explorers of Sky
 
 - **Done:** Removed the spell radial everywhere (`spell_ring.*`, overlay drawing + rcss + `ring-*.png`, sounds, `controls.spell_ring*`

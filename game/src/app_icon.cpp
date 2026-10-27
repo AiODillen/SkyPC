@@ -181,7 +181,7 @@ std::filesystem::path exe_path() {
 const wchar_t* const kRtIcon = MAKEINTRESOURCEW(3);
 const wchar_t* const kRtGroupIcon = MAKEINTRESOURCEW(14);
 
-// The icon resource id (1..) of a size: the order of kSizes, as game/ffcc.rc's icon has them.
+// The icon resource id (1..) of a size: the order of kSizes, as game/skypc.rc's icon has them.
 const wchar_t* icon_id(int index) { return MAKEINTRESOURCEW(index + 1); }
 
 // True when the running exe already holds this very picture at 32 pixels.

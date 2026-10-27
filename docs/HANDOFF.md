@@ -27,11 +27,11 @@ cd port
 R="../Pokemon Mystery Dungeon - Explorers of Sky (Europe) (En,Fr,De,Es,It).nds"
 cmake -S . -B build -G Ninja -DSDL_X11_XSCRNSAVER=OFF -DFFCC_ROM="$R" -DFFCC_BUILD_TESTS=OFF   # first time
 cmake --build build -j12                      # ~2 min full, ~30 s after a functions.txt change
-build/game/ffcc "$R" --exit-after-frames 3000 --perf                       # headless-ish smoke run
-build/game/ffcc "$R" --shots /tmp/shots 600 3000 600 --exit-after-frames 3001   # PNGs at frames 600,1200,...
-build/game/ffcc "$R" --exit-after-frames 600 --trace-calls --trace-threads       # very verbose
+build/game/skypc "$R" --exit-after-frames 3000 --perf                       # headless-ish smoke run
+build/game/skypc "$R" --shots /tmp/shots 600 3000 600 --exit-after-frames 3001   # PNGs at frames 600,1200,...
+build/game/skypc "$R" --exit-after-frames 600 --trace-calls --trace-threads       # very verbose
 # Repeatable New Game smoke (use a nonexistent save path; leaves saves untouched):
-build/game/ffcc "$R" --input-script tests/eos_new_game_smoke.txt --save-file /tmp/skypc-fresh-smoke.sav --read-only-save --unpaced --exit-after-frames 5201 --shots /tmp/skypc-new-game 3000 5200 200 --perf
+build/game/skypc "$R" --input-script tests/eos_new_game_smoke.txt --save-file /tmp/skypc-fresh-smoke.sav --read-only-save --unpaced --exit-after-frames 5201 --shots /tmp/skypc-new-game 3000 5200 200 --perf
 # Longer fresh-save replay; helper writes screenshots + run.log and never writes a save:
 bash tools/eos_smoke.sh tests/eos_opening_smoke.txt 64001 /tmp/skypc-opening 3000 --scale 1 --screenshot-at-frame 60450 /tmp/skypc-walk.png --screenshot-at-frame 60900 /tmp/skypc-menu.png
 # Screenshots default to side-by-side (top|bottom) so both screens are visible; EOS_LAYOUT=default uses the player's layout.
@@ -51,7 +51,7 @@ cmake --build build --target test_decode test_stack_context -j12
 ctest --test-dir build -R '^(decode|stack_context)$' --output-on-failure
 # stack_context uses the local FFCC_ROM, synthetic task functions and software rendering (no display needed).
 ```
-Never run `build/game/ffcc` without a ROM argument in automation: it opens the GUI and blocks.
+Never run `build/game/skypc` without a ROM argument in automation: it opens the GUI and blocks.
 `-DFFCC_TRACE_ENTRY=ON` (already on in `build/`) prints the last 64 function entries (addr, lr, sp) on a fatal error.
 Recompiler alone: `cmake -S . -B build-rc -DFFCC_BUILD_GAME=OFF`; `build-rc/recompiler/ntr-recomp --rom R --config game/config/eosEU --out /tmp/gen --report /tmp/r.txt`.
 Regenerate the function list after a pmd-sky rebuild:
@@ -82,7 +82,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - melonDS savestates omit the native host fiber stacks: use the local in-game quicksave for restart checkpoints.
   Loading consumes quicksave data in game memory; `--read-only-save` keeps the baseline file reusable.
 - ARM9 IRQ handler is `HardwareInterrupt` (ITCM 0x01FF95E8) -> `ReturnFromInterrupt` (0x01FF9650); IRQ table `OS_IRQTable` 0x027E0000.
-- `--set-at-frame` (and any settings change) persists into the shared user `~/.local/share/FFCCEOT-Recomp/EchoesOfTime/settings.ini`; undo it after a test run or later screenshots silently change.
+- `--set-at-frame` (and any settings change) persists into the shared user `~/.local/share/SkyPC/ExplorersOfSky/settings.ini`; undo it after a test run or later screenshots silently change.
 - Never commit ROMs, generated C, saves, screenshots of game art into the repo (`tools/check_no_game_data.py`).
 - pret rejects AI-written PRs: keep port code out of pmd-sky.
 
@@ -105,7 +105,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Wide picture checked in Treasure Town (BLOCKED: needs a save past Drenched Bluff at `scenarios/eos-town/start/game.sav`), map-edge fill, dungeon wide view
 - [x] Dungeon team overlay (sprite/name/Lv/HP cut from the game's Team stats screen + HP and XP bars); [ ] ground-mode custom layouts
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
-- [ ] Rename ffcc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
+- [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
   (2026-10-27: start-screen title/colours + FFCC-only settings rows removed from the UI only; underlying code, window title, binary names, art still open)
 - [ ] US + JP (ROM hashes, ELFs per region, per-region hooks)
 - [ ] Packaging: AppImage (`tools/package.py linux`, Docker; builds, EoS rename + smoke pending), Windows exe, macOS dmg (see docs/PACKAGING.md); CI check for no game data

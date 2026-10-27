@@ -23,10 +23,10 @@ python tools/package.py linux --smoke "<path of your ROM>"
 
 The Linux package is built in Docker (needs only Docker; `tools/docker/linux.Dockerfile`): Ubuntu 22.04, so the program
 needs glibc 2.35 or newer (Steam Deck included), with libstdc++ 13 from the toolchain PPA for C++20 `<format>` (linked
-statically, so players do not need it) and the same pinned LLVM 22.1.8. The image builds `ffcc` with `-DFFCC_PACKAGE=ON`,
-runs the tests under Xvfb, assembles the AppDir (`usr/bin/ffcc`, `usr/bin/toolchain` with clang, lld and their shared
+statically, so players do not need it) and the same pinned LLVM 22.1.8. The image builds `skypc` with `-DFFCC_PACKAGE=ON`,
+runs the tests under Xvfb, assembles the AppDir (`usr/bin/skypc`, `usr/bin/toolchain` with clang, lld and their shared
 libraries and clang's headers, licences, icon, `AppRun`), scans it for game data and runs the pinned `appimagetool` with the
-pinned type2 runtime. The build folder lives in a Docker volume (`ffcc-linux-build-cache`), so later runs only rebuild what
+pinned type2 runtime. The build folder lives in a Docker volume (`skypc-linux-build-cache`), so later runs only rebuild what
 changed. `--smoke` runs the AppImage in a container with no compiler on its PATH: it sets the game up from your ROM
 (mounted read-only, never copied into an image) with the bundled toolchain, boots it under Xvfb and saves
 `dist/smoke-linux.png`. The AppImage is about 210 MB (the LLVM libraries are most of it). When it runs from the read-only
@@ -56,7 +56,7 @@ build the game. The player gives it their own ROM once, on the start screen, and
 from it and cached. Later launches go straight to the game. An update that does not change the generated code does not
 ask for setup again.
 
-Today the recompiled game code is linked into `ffcc.exe` at build time (`game/CMakeLists.txt`), so a built exe contains
+Today the recompiled game code is linked into `skypc.exe` at build time (`game/CMakeLists.txt`), so a built exe contains
 game code and can never be published ([LEGAL.md](LEGAL.md)). The release flow has to move that step to the player's PC.
 
 ## 2. Decisions so far
@@ -66,7 +66,7 @@ game code and can never be published ([LEGAL.md](LEGAL.md)). The release flow ha
 | Platforms | *Decided:* Windows and Linux (Steam Deck included) together for the first release. macOS afterwards. |
 | Compile step | *Decided:* bundle clang (plus lld) and compile the generated C on the player's PC at `/O1`. Game performance comes before setup time and download size, so libtcc is dropped (§4). |
 | ROM | *Decided:* setup copies the player's ROM into the data folder, so a moved or deleted original does not break the game. |
-| Executable | *Decided:* one `ffcc` executable: the recompiler is linked into it (no separate `ntr-recomp` to confuse players). |
+| Executable | *Decided:* one `skypc` executable: the recompiler is linked into it (no separate `ntr-recomp` to confuse players). |
 | Setup UI | *Decided:* the start screen of the game window (a port of Dusklight's), fully controller-navigable. |
 | ROM check | *Decided:* the USA (CFIE) and European (CFIP) dumps, SHA-1 verified, with clear messages for other regions, bad dumps and archives. |
 | Regeneration | *Decided:* automatic, with a progress screen, when a new release changes the generated game. The old build is kept until the new one succeeds. |
@@ -79,7 +79,7 @@ game code and can never be published ([LEGAL.md](LEGAL.md)). The release flow ha
 
 ```
 release download (no game code)          player's data folder
-├── ffcc(.exe)  host: window, runtime,   ├── settings.ini, saves/, logs/, crashes/, reports/
+├── skypc(.exe)  host: window, runtime,   ├── settings.ini, saves/, logs/, crashes/, reports/
 │               melonDS, UI, setup     └── game/<key>/
 │               + recompiler               ├── manifest.json, rom/cfie.nds (copy)
 ├── compiler    clang + lld                  └── cfie_game.dll | .so   (generated, never shipped)
@@ -202,7 +202,7 @@ named official site; and an automated tag-driven release, which most of these pr
 
 | Platform | Package | Notes |
 |---|---|---|
-| Windows x64 | zip (`ffcc.exe`, compiler, headers, `LICENSE`/`NOTICE`) | `ffcc.exe` carries an original icon; once the player's game is set up it writes the game's own icon into its own copy (extract the zip to a folder that is writable, not Program Files; `--no-exe-icon` turns it off). Unsigned binaries trigger SmartScreen and antivirus heuristics, and our setup builds a new DLL on the player's PC: document it in the README. Code signing is a later decision. |
+| Windows x64 | zip (`skypc.exe`, compiler, headers, `LICENSE`/`NOTICE`) | `skypc.exe` carries an original icon; once the player's game is set up it writes the game's own icon into its own copy (extract the zip to a folder that is writable, not Program Files; `--no-exe-icon` turns it off). Unsigned binaries trigger SmartScreen and antivirus heuristics, and our setup builds a new DLL on the player's PC: document it in the README. Code signing is a later decision. |
 | Linux x64 | AppImage (*decided*, no Flatpak) | Steam Deck runs the AppImage or the zip with "Add to Steam". |
 | macOS | later | Needs signing and notarisation. |
 

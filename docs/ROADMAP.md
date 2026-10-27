@@ -115,7 +115,7 @@ Milestones are ordered by dependency. Each ends with a demonstrable result. Desi
 - [x] Start screen and setup: the ROM is verified, copied and built into the game on first run (and rebuilt when an update
       changes the build), see [PACKAGING.md](PACKAGING.md)
 - [ ] Setup: an in-app file browser for gamepads, and "Run setup again" in the menu while a game runs
-- [x] App icon: original artwork for the exe until a game is set up, then the game's own DS icon (read from the player's ROM, never shipped) as the window icon and written into the player's `ffcc.exe` (Windows), see ARCHITECTURE.md
+- [x] App icon: original artwork for the exe until a game is set up, then the game's own DS icon (read from the player's ROM, never shipped) as the window icon and written into the player's `skypc.exe` (Windows), see ARCHITECTURE.md
 - [ ] ImGui dev tools (`--dev`)
 
 ## M7: Online and LAN multiplayer
@@ -155,7 +155,7 @@ Milestones are ordered by dependency. Each ends with a demonstrable result. Desi
 - [ ] Packaging (Windows and Linux/Steam Deck first, then macOS), update check on by default
 - [ ] Release workflow: pushing a `v*` tag builds the game-code-free packages (runtime, recompiler, clang; the
       game is recompiled from the user's ROM on first run) and publishes a GitHub Release. Until then CI only builds,
-      because a built `ffcc.exe` contains recompiled game code and must never be published
+      because a built `skypc.exe` contains recompiled game code and must never be published
 - [ ] Mod / texture-pack loader
 
 ## Later

@@ -157,7 +157,7 @@ emulated hardware state as the source of truth.
 | Speed-ups | When an attack lands, the game reads data from the cartridge with the CPU waiting on every word (at the card's speed, about 26 KB a frame) and then sets it up: one or two frames of ARM9 time on top of the tick's work. Ticks then run late and the picture hitches, 3-5 frames at a time (on the DS as well). Two settings (Game page, both on by default) remove this: **fast loading** (a configure-time patch to melonDS's `NDSCart.cpp` drops the card's gaps and takes 4 cycles a word) and **CPU speed** (the ARM9 at 1, 2 or 4 times its clock through melonDS's `ARM9ClockShift`, as the DSi changes it; the game is paced by VBlank, so a faster CPU only idles longer). Measured over a combat run: 11-20 late ticks at the DS's speed, none at 4x (5 remain at 2x). The short freeze on a combo's last hit is the game's own hit-stop (idle, not loading) and stays. **Fast saving** (on by default): the game's save thread reads and writes the save 1 KB at a time through the card library's `CARDi_RequestStreamCommand`, which hands each 256-byte page to the ARM7's card code, so a 25 KB save takes 3.2 s (the save chip itself is not the limit; melonDS never reports it busy). An `instead` hook does each synchronous read, write or verify on melonDS's save memory at once (`ntr::nitro::card_backup_request`) and reports the save to the frontend: 45 ms, while the game runs on as usual (also in multiplayer). Off, the requests go to the ARM7 as on the DS. |
 | Frontend | `game/src/main.cpp` (SDL3): stacked screens, keyboard/gamepad/mouse-touch, 48 kHz audio stream, save file in the SDL pref path, frame pacing at 59.83 Hz. |
 
-**Debugging.** `ffcc.exe <rom> --trace-calls --trace-threads` logs indirect calls, interpreter entries and thread
+**Debugging.** `skypc.exe <rom> --trace-calls --trace-threads` logs indirect calls, interpreter entries and thread
 switches. `--trace-files` logs which ROM file (or overlay) each cartridge read hits, by frame. `--perf` reports emulation
 cost per frame and logs hitches: frames that took over 10 ms to emulate, late frames, and missed display refreshes.
 `--fps-probe` shows, per frame, whether a new 3D scene came and how busy the ARM9 was (tenths of the frame not halted):
@@ -575,11 +575,11 @@ confirmation (`ui::request_quit_confirm`); only a script's `quit` and a crash di
 has a slider in the right pane (`ui/slider.cpp`) besides the typed value: dragging applies each value, and the settings file
 is written once on release.
 
-**The icon** (`game/src/app_icon.cpp`). `ffcc.exe` carries an original icon (`game/ffcc.rc`, drawn by `tools/gen_app_icon.py`). Once the
+**The icon** (`game/src/app_icon.cpp`). `skypc.exe` carries an original icon (`game/skypc.rc`, drawn by `tools/gen_app_icon.py`). Once the
 game is set up, `SdlHost::load_icon` decodes the 32x32 icon of the ROM's banner (header 0x68; version and CRC-16 checked) from the
 kept `game/cfie.nds`, sets it as the icon of the windows (`SDL_SetWindowIcon`, larger copies for high DPI) and, on Windows, a
 thread patches it into the exe: a copy is written with `UpdateResource` (icon resources 1..6 and group 1), the running exe is
-renamed to `ffcc.exe.old` and the copy takes its name (deleted at the next start; nothing is done when the exe already holds
+renamed to `skypc.exe.old` and the copy takes its name (deleted at the next start; nothing is done when the exe already holds
 it). It is skipped with `--data-dir` (tests) and `--no-exe-icon`, and logs and carries on when the folder is not writable. The
 icon is Square Enix artwork: it only ever exists on the player's machine.
 
@@ -614,7 +614,7 @@ into the program; the game's configuration and the module header are embedded in
 parallel with the bundled clang (`<program>/toolchain/bin`, or a clang on PATH while developing) and links with lld, then
 writes the manifest and removes older builds. When it finishes the game boots behind the start screen. An update that
 only needs a rebuild uses the kept copy and asks for nothing. A failure keeps the log for a problem report; a cancel
-kills the compilers. `ffcc --setup-only --setup-rom <file>` does it without a window.
+kills the compilers. `skypc --setup-only --setup-rom <file>` does it without a window.
 
 **Update check.** `game/src/update_check.cpp` asks GitHub's releases API once at start (a detached thread; WinHTTP, or
 `curl` on Linux), `release_info.cpp` (no platform code, covered by `test_release_info`) reads the JSON, compares versions
@@ -630,7 +630,7 @@ crashed one. The dialog (`crash_dialog.cpp`) is a UI modal (`ui::Modal`, the sam
 with its own GL context. It offers *Restart game* (relaunches the saved command line once the crashed process
 has ended), *Report issue*, *Show details* (the top of the stack) and *Close*. Reporting (`game/src/report.cpp`) zips
 the crash text, the system information (OS, CPU, RAM, GPUs and drivers, monitors), `settings.ini` and the log's start and
-end (`<data>/logs/ffcc.log`, a tee of stdout and stderr) (both streams unbuffered: the Windows C runtime treats line buffering as full buffering, which once left the log empty; and a program started from the desktop has no stdout at all, so its streams are reopened on NUL first) into `<data>/reports`, opens the repository's new-issue form
+end (`<data>/logs/skypc.log`, a tee of stdout and stderr) (both streams unbuffered: the Windows C runtime treats line buffering as full buffering, which once left the log empty; and a program started from the desktop has no stdout at all, so its streams are reopened on NUL first) into `<data>/reports`, opens the repository's new-issue form
 with the title and a body filled in (the encoded URL stays under about 6.5 KB), and opens the folder with the zip to be
 dragged into the issue. The menu strip's *Report an issue* tab does the same without a crash, adding a screenshot
 of the game taken a few frames after the menu closes. The user's name, profile folder and computer name are redacted

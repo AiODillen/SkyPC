@@ -50,7 +50,7 @@ def config():
         cfg = json.loads(path.read_text())
     exe = cfg.get("exe") or os.environ.get("FFCC_EXE")
     if not exe:
-        for candidate in (ROOT / "build/release/game/ffcc.exe", ROOT / "build/release/game/ffcc"):
+        for candidate in (ROOT / "build/release/game/skypc.exe", ROOT / "build/release/game/skypc"):
             if candidate.exists():
                 exe = str(candidate)
                 break
@@ -61,14 +61,14 @@ def config():
         if appdata:
             data_dir = str(Path(appdata) / "FFCCEOT-Recomp" / "EchoesOfTime")
         else:
-            data_dir = str(Path.home() / ".local/share/FFCCEOT-Recomp/EchoesOfTime")
+            data_dir = str(Path.home() / ".local/share/SkyPC/ExplorersOfSky")
     return {"exe": exe, "rom": rom, "data_dir": data_dir}
 
 
 def pick(args, cfg):
     exe = getattr(args, "exe", None) or cfg["exe"]
     if not exe or not Path(exe).exists():
-        die("no ffcc executable: build it, or pass --exe (or set exe in scenarios/config.json)")
+        die("no skypc executable: build it, or pass --exe (or set exe in scenarios/config.json)")
     rom = getattr(args, "rom", None) or cfg["rom"]
     game_dir = Path(getattr(args, "data_dir", None) or cfg["data_dir"])
     if not rom and not (game_dir / "game").exists():
@@ -489,10 +489,10 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(p):
-        p.add_argument("--exe", help="the ffcc executable (default: the build tree's)")
+        p.add_argument("--exe", help="the skypc executable (default: the build tree's)")
         p.add_argument("--rom", help="a development build: your .nds dump (otherwise the game set up in --data-dir is used)")
         p.add_argument("--data-dir", help="where the game was set up, and your real save and settings live")
-        p.add_argument("--extra", nargs=argparse.REMAINDER, default=[], help="the rest of the line goes to ffcc as it is")
+        p.add_argument("--extra", nargs=argparse.REMAINDER, default=[], help="the rest of the line goes to skypc as it is")
 
     p = sub.add_parser("record", help="play from a save and record the input")
     p.add_argument("name")

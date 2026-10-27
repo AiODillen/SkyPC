@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the program's built-in icon: our own art (no game assets), a faceted crystal on a night-blue tile with a gold
-rim, in the colours of the interface. Writes game/res/ffcc.ico (16, 32, 48, 64, 128 and 256 pixels, a PNG each), which
-game/ffcc.rc puts into ffcc.exe. Once the player's game is set up, the program swaps in the game's own icon
+rim, in the colours of the interface. Writes game/res/skypc.ico (16, 32, 48, 64, 128 and 256 pixels, a PNG each), which
+game/skypc.rc puts into skypc.exe. Once the player's game is set up, the program swaps in the game's own icon
 (game/src/app_icon.hpp). Pure Python: python tools/gen_app_icon.py"""
 import math
 import os
@@ -9,7 +9,7 @@ import struct
 import zlib
 
 SIZES = [16, 32, 48, 64, 128, 256]
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'game', 'res', 'ffcc.ico')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'game', 'res', 'skypc.ico')
 BASE = 256          # drawn at this size (with 3 x 3 samples a pixel), the others are averaged down from it
 SS = 3
 

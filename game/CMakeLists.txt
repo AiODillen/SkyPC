@@ -99,28 +99,28 @@ add_custom_command(
 file(GLOB FFCC_UI_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/*.cpp)
 
 # The game executable: takes the user's ROM on the command line.
-add_executable(ffcc src/main.cpp src/game_module.cpp src/process.cpp src/setup.cpp src/crash_report.cpp src/crash_dialog.cpp src/report.cpp src/video.cpp src/team_overlay.cpp src/level_table.cpp src/cfie_hooks.cpp src/settings.cpp src/input.cpp src/app_icon.cpp src/input_script.cpp src/release_info.cpp src/update_check.cpp ${FFCC_UI_SOURCES} ${FFCC_UI_ASSETS})
-target_include_directories(ffcc PRIVATE src)
+add_executable(skypc src/main.cpp src/game_module.cpp src/process.cpp src/setup.cpp src/crash_report.cpp src/crash_dialog.cpp src/report.cpp src/video.cpp src/team_overlay.cpp src/level_table.cpp src/cfie_hooks.cpp src/settings.cpp src/input.cpp src/app_icon.cpp src/input_script.cpp src/release_info.cpp src/update_check.cpp ${FFCC_UI_SOURCES} ${FFCC_UI_ASSETS})
+target_include_directories(skypc PRIVATE src)
 if(FFCC_ROM)
-  add_dependencies(ffcc cfie_game)  # (built together, next to the executable)
+  add_dependencies(skypc cfie_game)  # (built together, next to the executable)
 endif()
-target_link_libraries(ffcc PRIVATE ntr_recomp ntr_runtime ntr_common SDL3::SDL3-static rmlui_backend)
+target_link_libraries(skypc PRIVATE ntr_recomp ntr_runtime ntr_common SDL3::SDL3-static rmlui_backend)
 if(NOT MSVC)
   # melonDS calls the Platform:: functions that ntr_runtime defines, and ntr_runtime calls melonDS: GNU ld reads each static
   # library once, so those libraries are rescanned until nothing is left undefined (link.exe does not care about the order).
-  target_link_libraries(ffcc PRIVATE "$<LINK_GROUP:RESCAN,ntr_runtime,melonds_core,melonds_net>")
+  target_link_libraries(skypc PRIVATE "$<LINK_GROUP:RESCAN,ntr_runtime,melonds_core,melonds_net>")
 endif()
 if(WIN32)
   # Flip-model presentation: OpenGL drawn into a Direct3D 11 swapchain.
-  target_sources(ffcc PRIVATE src/flip_present.cpp)
-  # The built-in icon (game/res/ffcc.ico).
+  target_sources(skypc PRIVATE src/flip_present.cpp)
+  # The built-in icon (game/res/skypc.ico).
   enable_language(RC)
-  target_sources(ffcc PRIVATE ffcc.rc)
-  set_source_files_properties(ffcc.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/ffcc.ico)
-  target_link_libraries(ffcc PRIVATE d3d11 dxgi opengl32 dbghelp user32 advapi32 shell32 winhttp)
+  target_sources(skypc PRIVATE skypc.rc)
+  set_source_files_properties(skypc.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/skypc.ico)
+  target_link_libraries(skypc PRIVATE d3d11 dxgi opengl32 dbghelp user32 advapi32 shell32 winhttp)
   # A windowed program: started from the desktop it has no console window behind it. Started from a terminal it
   # attaches to that terminal (report::attach_parent_console), so command line output still shows.
-  target_link_options(ffcc PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+  target_link_options(skypc PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
 endif()
 
 # The version in problem reports.
@@ -141,4 +141,4 @@ endif()
 if(FFCC_GIT_REV STREQUAL "v${PROJECT_VERSION}-alpha")
   set(FFCC_GIT_REV "")
 endif()
-target_compile_definitions(ffcc PRIVATE FFCC_VERSION="${PROJECT_VERSION}-alpha" FFCC_GIT_REV="${FFCC_GIT_REV}")
+target_compile_definitions(skypc PRIVATE FFCC_VERSION="${PROJECT_VERSION}-alpha" FFCC_GIT_REV="${FFCC_GIT_REV}")
