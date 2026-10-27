@@ -43,6 +43,7 @@ EOS_SAVE=scenarios/eos-beach-cave/start/game.sav bash tools/eos_smoke.sh tests/e
 EOS_SAVE=scenarios/eos-beach-cave/start/game.sav bash tools/eos_smoke.sh tests/eos_beach_cave_smoke.txt 45001 /tmp/skypc-beach-clear 1200 --scale 1
 # Fast ground-mode/layout testing: normal Crew Room save, team registered:
 EOS_SAVE=scenarios/eos-guild/start/game.sav bash tools/eos_smoke.sh tests/eos_resume_smoke.txt 9001 /tmp/skypc-guild 600 --scale 1
+# Layout geometry test: ctest -R layout (no GL context; wide windows cannot be forced on Wayland screenshot runs).
 # Decoder regression (enable tests once if this build was configured with them off):
 cmake -S . -B build -DFFCC_BUILD_TESTS=ON
 cmake --build build --target test_decode test_stack_context -j12

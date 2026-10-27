@@ -304,7 +304,22 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
         if (show_second && s.layout == Layout::Single) {
             const float ph = std::min(h * std::clamp(s.pip_size, 0.1f, 0.5f), w / aspect[second] / 2);
             const float pw = ph * aspect[second], margin = std::round(h * 0.015f);
-            views_[1] = {second, {w - pw - margin, h - ph - margin, pw, ph}, std::clamp(s.pip_opacity, 0.2f, 1.0f), true};
+            Rect r{margin, margin, pw, ph};  // top left: the bottom screen's dialogue boxes sit low and to the right
+            if (s.pip_in_margin) {
+                // The window is not 4:3: the bars beside or above/below the main screen are free. Use the larger one if the
+                // picture fits there at a useful size (at least 14% of the window height).
+                const float side = (w - sw) / 2, bar = (h - sh) / 2;
+                const float side_h = std::min(h * 0.5f, (side - 2 * margin) / aspect[second]);
+                const float bar_h = std::min(h * 0.5f, bar - 2 * margin);
+                const bool use_side = side_h >= h * 0.14f && side_h >= bar_h, use_bar = bar_h >= h * 0.14f;
+                if (use_side) {
+                    const float mw = side_h * aspect[second];
+                    r = {w - side + (side - mw) / 2, h - side_h - margin, mw, side_h};
+                } else if (use_bar) {
+                    r = {w - bar_h * aspect[second] - margin, margin, bar_h * aspect[second], bar_h};
+                }
+            }
+            views_[1] = {second, r, std::clamp(s.pip_opacity, 0.2f, 1.0f), true};
             view_count_ = 2;
         }
         return;

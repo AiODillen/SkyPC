@@ -70,3 +70,12 @@ add_test(NAME spell_ring COMMAND test_spell_ring)
 add_executable(test_release_info test_release_info.cpp ${PROJECT_SOURCE_DIR}/game/src/release_info.cpp)
 target_include_directories(test_release_info PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
 add_test(NAME release_info COMMAND test_release_info)
+
+# Presenter::layout geometry (EoS main screen, inset placement, touch hit testing); no GL context needed.
+add_executable(test_layout test_layout.cpp ${PROJECT_SOURCE_DIR}/game/src/video.cpp)
+target_include_directories(test_layout PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+target_link_libraries(test_layout PRIVATE ntr_recomp ntr_runtime ntr_common SDL3::SDL3-static)
+if(NOT MSVC)
+  target_link_libraries(test_layout PRIVATE "$<LINK_GROUP:RESCAN,ntr_runtime,ntr_common,melonds_core,melonds_net>")
+endif()
+add_test(NAME layout COMMAND test_layout)

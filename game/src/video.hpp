@@ -49,6 +49,7 @@ struct LayoutSettings {
     float pip_size = 0.3f;       // picture-in-picture height, as a fraction of the window height
     float pip_opacity = 1.0f;
     bool dungeon_inset = false;  // Single: keep the picture-in-picture in dungeons (its top screen is only the help text)
+    bool pip_in_margin = true;   // Single: with room beside the main screen, the picture-in-picture goes there
     bool auto_main = true;       // Single: the main screen follows the content; a blank screen is hidden (see track())
     Align side_align = Align::Bottom;  // MainSide: the side screen's vertical position
 };

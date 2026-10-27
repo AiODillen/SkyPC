@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-10-27: inset placement, layout tests
+- **Done:** The picture-in-picture no longer covers gameplay when the window has free space: in the Single layout it goes
+  into the larger of the side pillars or top/bottom bars if it fits at >= 14% of window height (`display.inset_in_margin`,
+  default on), else the top-left corner (dialogue boxes sit low/right). Tall window `/tmp/sl-i/frame_004000.png`: inset in
+  the top bar, Adventure Record text fully visible.
+- **Done:** New `tests/test_layout.cpp` (ctest `layout`): bottom screen main, pillar placement at 1920x1080, bar placement at
+  752x906, corner fallback, dungeon hides inset, touch hit test follows the views. With `decode`, `stack_context`, `settings`: all pass.
+- **Broken / open:** The Wayland compositor ignores `--resize-at-frame`, so wide windows are only covered by the unit test,
+  not a screenshot. Real mouse test still not done (needs a visible window plus `ydotool`/compositor input; no `xdotool`
+  on Wayland). ov29 id is EU-only knowledge.
+- **Next:** (1) Real mouse-as-touch test. (2) Widescreen: fill the pillars of the 4:3 main view with a blurred/extended
+  background instead of black. (3) Stacked/MainSide presets. (4) Keyboard/gamepad rebinding sanity (GOALS P1).
+
 ## 2026-10-27: no inset in dungeons
 - **Done:** "Static top screen" by pixel diff was rejected (a dialogue waiting for a button is static too and would be
   hidden). Instead `Runtime::overlay_loaded(id)` (new, `runtime/`) tells the frontend whether overlay 29 (the dungeon) is

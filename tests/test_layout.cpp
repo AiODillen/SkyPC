@@ -1,0 +1,100 @@
+// Presenter::layout (pure geometry, no GL context): which screen is main, where the picture-in-picture goes.
+#include <cstdio>
+
+#include "video.hpp"
+
+static int failures = 0;
+#define CHECK(cond)                                                                       \
+    do {                                                                                  \
+        if (!(cond)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            failures++;                                                                   \
+        }                                                                                 \
+    } while (0)
+
+namespace {
+
+bool overlaps(const video::Rect& a, const video::Rect& b) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+video::LayoutSettings eos() {
+    video::LayoutSettings l;
+    l.swap = true;
+    return l;
+}
+
+void test_wide_window_uses_the_pillar() {
+    video::Presenter p;
+    p.layout(1920, 1080, eos());
+    CHECK(p.view_count() == 2);
+    CHECK(p.view(0).screen == 1);  // bottom screen main
+    CHECK(p.view(1).screen == 0);
+    CHECK(!overlaps(p.view(0).rect, p.view(1).rect));  // the inset is beside the main screen, not over it
+    CHECK(p.view(1).rect.x >= p.view(0).rect.x + p.view(0).rect.w);
+    CHECK(p.view(1).rect.x + p.view(1).rect.w <= 1920);
+    CHECK(p.view(1).rect.h >= 1080 * 0.14f);
+}
+
+void test_tall_window_uses_the_bar() {
+    video::Presenter p;
+    p.layout(752, 906, eos());
+    CHECK(p.view_count() == 2);
+    CHECK(!overlaps(p.view(0).rect, p.view(1).rect));
+    CHECK(p.view(1).rect.y + p.view(1).rect.h <= p.view(0).rect.y);  // in the bar above
+}
+
+void test_square_window_falls_back_to_the_corner() {
+    video::Presenter p;
+    p.layout(800, 600, eos());  // exactly 4:3: no free bars
+    CHECK(p.view_count() == 2);
+    CHECK(overlaps(p.view(0).rect, p.view(1).rect));
+    CHECK(p.view(1).rect.x < 100 && p.view(1).rect.y < 100);  // top left
+}
+
+void test_margin_off_keeps_the_corner() {
+    video::Presenter p;
+    video::LayoutSettings l = eos();
+    l.pip_in_margin = false;
+    p.layout(1920, 1080, l);
+    CHECK(overlaps(p.view(0).rect, p.view(1).rect));
+}
+
+void test_dungeon_hides_the_inset() {
+    video::Presenter p;
+    p.layout(1920, 1080, eos());
+    p.set_dungeon(true);
+    CHECK(p.view_count() == 1);
+    CHECK(p.view(0).screen == 1);
+    p.set_dungeon(false);
+    CHECK(p.view_count() == 2);
+    video::LayoutSettings l = eos();
+    l.dungeon_inset = true;
+    p.layout(1920, 1080, l);
+    p.set_dungeon(true);
+    CHECK(p.view_count() == 2);
+}
+
+void test_touch_follows_the_layout() {
+    video::Presenter p;
+    p.layout(1920, 1080, eos());
+    const video::Rect& r = p.view(0).rect;  // bottom screen in the middle
+    float lx = 0, ly = 0;
+    CHECK(p.screen_at(r.x + r.w / 2, r.y + r.h / 2, &lx, &ly) == 1);
+    CHECK(lx > 120 && lx < 136 && ly > 90 && ly < 102);
+    const video::Rect& i = p.view(1).rect;
+    CHECK(p.screen_at(i.x + 1, i.y + 1, &lx, &ly) == 0);
+}
+
+}  // namespace
+
+int main() {
+    test_wide_window_uses_the_pillar();
+    test_tall_window_uses_the_bar();
+    test_square_window_falls_back_to_the_corner();
+    test_margin_off_keeps_the_corner();
+    test_dungeon_hides_the_inset();
+    test_touch_follows_the_layout();
+    if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
+    return failures ? 1 : 0;
+}
