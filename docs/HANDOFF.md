@@ -87,6 +87,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - pret rejects AI-written PRs: keep port code out of pmd-sky.
 
 ## Roadmap (tick as you go; details in GOALS.md)
+- [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
 - [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ
 - [x] Boots, intro + title screen render (frames 0-3000)
 - [x] Remove recorded ov11 interpreter fallback (022e3ac0); zero ARM9 fallback calls through frame 5201 on New Game smoke

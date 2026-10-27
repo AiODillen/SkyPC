@@ -1,5 +1,13 @@
 # Explorers of Sky port status
 
+## 2026-10-27: disk full -> CodeGraph index rebuilt for port/ only
+
+- **Done:** Root disk hit 100% (the old `SkyPC/.codegraph` was 61 GB: 21 GB db + 40 GB WAL from a hung `codegraph sync`). User freed ~120 GB
+  (index, Docker prune, Trash, /tmp scratch). Re-indexed with `codegraph init -i` inside `port/` (22k nodes, 52 MB, 6 s); `/.codegraph/` is now git-ignored.
+- **Broken / open:** Two old `codegraph serve --mcp` processes predate the delete; restart Claude Code. pmd-sky is no longer indexed
+  (index it separately in `pmd-sky/` if wanted, not at the SkyPC top level). Never run `codegraph sync` in a wait loop with `pgrep -f` (matches itself).
+- **Next:** unchanged from the cleanup section below (spell radial + online code removal, `.recomp.json`, renames).
+
 ## 2026-10-27: cleanup - Wii cutscenes, AES/Wii disc reader, FFCC website removed
 
 - **Done:** Deleted `site/` (FFCC web page), `tools/publish_site.py`, `tools/wii_disc.py`, `docs/WII_ASSETS.md`, `game/src/{wii_cutscenes,thp}.*`,
