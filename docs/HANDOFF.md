@@ -101,6 +101,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Input: keyboard/gamepad on real hardware, mouse-as-touch real test; more ground/menu/dungeon smoke tests
 - [x] Sound produced (`--audio-stats`, levels sane); [ ] listening test by the user; [ ] saves (card backup hook for fast saving: `Cardi_RequestStreamCommand` 0x02083db0)
 - [ ] Single-screen layout + widescreen for EoS (video code exists from FFCC; needs EoS-specific 2D/3D handling)
+- [x] Dungeon team overlay (sprite/name/Lv/HP cut from the game's Team stats screen + HP and XP bars); [ ] ground-mode custom layouts
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename ffcc/cfie -> SkyPC; remove Wii disc, spell ring, movies, WFC, DS-protect code; new UI art; neutral app name
 - [ ] US + JP (ROM hashes, ELFs per region, per-region hooks)

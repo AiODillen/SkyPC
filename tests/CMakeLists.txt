@@ -79,3 +79,12 @@ if(NOT MSVC)
   target_link_libraries(test_layout PRIVATE "$<LINK_GROUP:RESCAN,ntr_runtime,ntr_common,melonds_core,melonds_net>")
 endif()
 add_test(NAME layout COMMAND test_layout)
+
+# The level-up experience tables of every species decode (needs the local ROM, like stack_context).
+if(FFCC_ROM)
+  add_executable(test_level_table test_level_table.cpp ${PROJECT_SOURCE_DIR}/game/src/level_table.cpp)
+  target_include_directories(test_level_table PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+  target_link_libraries(test_level_table PRIVATE ntr_common)
+  get_filename_component(LEVEL_TEST_ROM "${FFCC_ROM}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
+  add_test(NAME level_table COMMAND test_level_table "${LEVEL_TEST_ROM}")
+endif()

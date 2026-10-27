@@ -59,6 +59,10 @@ public:
     void touch(int x, int y) override;
     void release_touch() override;
     bool overlay_loaded(u32 id) override;
+    u32 peek32(u32 a) override;
+    u32 peek16(u32 a) override;
+    u32 peek8(u32 a) override;
+    void poke8(u32 a, u32 v) override;
     void set_video(const VideoSettings& settings) override;
     VideoSettings video() const override { return video_; }
     void set_fast_cart(bool on) override;

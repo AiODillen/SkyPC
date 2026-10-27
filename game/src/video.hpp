@@ -55,6 +55,15 @@ struct LayoutSettings {
     Align side_align = Align::Bottom;  // MainSide: the side screen's vertical position
 };
 
+// The port's own drawing over the main view (the dungeon team list): flat bars, and regions cut out of a DS screen.
+struct OverlayItem {
+    enum Kind { Bar, Region } kind = Bar;
+    Rect dst;             // window pixels
+    float r = 0, g = 0, b = 0;  // Bar: colour
+    int screen = 0;       // Region: the DS screen cut from, and the piece of it in DS pixels
+    Rect src;
+};
+
 // One DS screen's place on the window.
 struct ScreenView {
     int screen = 0;  // 0 = top, 1 = bottom
@@ -107,6 +116,9 @@ public:
     void layout_second(int window_px_w, int window_px_h, const LayoutSettings& settings);
     // The screen under a position in the second window (see screen_at).
     int screen_at_second(float px, float py, float* local_x, float* local_y) const;
+    // Set the overlay items for the next frames' draw (kept until replaced; empty clears).
+    void set_items(std::vector<OverlayItem> items) { items_ = std::move(items); }
+    const Rect& main_rect() const { return views_[0].rect; }
     // The gamepad's stylus cursor: drawn over the bottom screen wherever the layout puts it (DS pixels, x 0-255, y 0-191).
     void set_stylus(bool visible, float x, float y, bool pressed) {
         stylus_on_ = visible, stylus_x_ = x, stylus_y_ = y, stylus_down_ = pressed;
@@ -176,6 +188,7 @@ private:
                     Filter filter);
     void show_second(const ntr::Frame* frame, Filter filter, const char* screenshot);
     void draw_stylus();
+    void draw_items(const ntr::Frame* frame);
     void draw_picture(const Rect& r, float opacity, Filter filter, int width, int height, const ntr::Frame* frame);
 
     SDL_Window* window_ = nullptr;
@@ -198,6 +211,8 @@ private:
     int pending_count_[2] = {0, 0};
     unsigned track_tick_ = 0;
     bool dungeon_ = false;
+    std::vector<OverlayItem> items_;
+    int u_uv_y_ = -1;
     bool stylus_on_ = false, stylus_down_ = false;
     float stylus_x_ = 0, stylus_y_ = 0;
     bool fill_bars_ = false, in_fill_ = false;

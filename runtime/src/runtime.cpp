@@ -1011,6 +1011,11 @@ void RuntimeImpl::touch(int x, int y) {
     touch_x_ = std::clamp(x, 0, 255);
     touch_y_ = std::clamp(y, 0, 191);
 }
+u32 RuntimeImpl::peek32(u32 a) { return ntr_rd32(&cpu, a); }
+u32 RuntimeImpl::peek16(u32 a) { return ntr_rd16(&cpu, a); }
+u32 RuntimeImpl::peek8(u32 a) { return ntr_rd8(&cpu, a); }
+void RuntimeImpl::poke8(u32 a, u32 v) { ntr_wr8(&cpu, a, v); }
+
 bool RuntimeImpl::overlay_loaded(u32 id) {
     return id < overlays_by_id_.size() && overlays_by_id_[id] && overlay_resident(*overlays_by_id_[id]);
 }

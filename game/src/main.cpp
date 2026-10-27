@@ -55,6 +55,8 @@
 #include "ui/sound.hpp"
 #include "ui/ui.hpp"
 #include "ui/ui_script.hpp"
+#include "level_table.hpp"
+#include "team_overlay.hpp"
 #include "video.hpp"
 
 namespace {
@@ -231,15 +233,44 @@ public:
         return true;
     }
 
+    // Dungeons: the game's own "Team stats" top screen is the source of the sprites and text for the port's team list (the
+    // top screen itself is never shown), so the "Top screen" option is forced to it while in a dungeon and put back after.
+    void team_update(bool dungeon) {
+        if (!dungeon || !settings.team_overlay) {
+            if (team_option_saved_) {
+                runtime_->poke8(eos::kTopScreenOption, team_option_);
+                team_option_saved_ = false;
+            }
+            if (team_count_ > 0 || dungeon != presenter_.dungeon()) presenter_.set_items({});
+            team_count_ = 0;
+            return;
+        }
+        if (!team_option_saved_) {
+            team_option_ = runtime_->peek8(eos::kTopScreenOption);
+            team_option_saved_ = team_option_ != 1;  // (already team stats: nothing to restore)
+        }
+        if (runtime_->peek8(eos::kTopScreenOption) != 1) runtime_->poke8(eos::kTopScreenOption, 1);
+        team_count_ = eos::read_team(*runtime_, team_);
+        for (int i = 0; i < team_count_; i++) {  // experience: the bar spans this level's range of the species' table
+            team_[i].exp_level_start = levels.total_exp(team_[i].species, team_[i].level);
+            team_[i].exp_next = levels.total_exp(team_[i].species, team_[i].level + 1);
+        }
+    }
+
     bool show_frame(const ntr::Frame& frame) {
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
         if (frames_ % 6 == 0) {  // (EoS: overlay 29 is the dungeon)
             const bool dungeon = runtime_->overlay_loaded(29);
-            if (dungeon != presenter_.dungeon()) std::fprintf(stderr, "layout: %s\n", dungeon ? "dungeon" : "ground/menus");
+            if (dungeon != presenter_.dungeon()) std::fprintf(stderr, "layout: %s (frame %llu)\n", dungeon ? "dungeon" : "ground/menus", (unsigned long long)frames_);
             presenter_.set_dungeon(dungeon);
+            team_update(dungeon);
+        } else if (frames_ % 3 == 0 && presenter_.dungeon() && settings.team_overlay) {
+            team_update(true);
         }
+        if (team_count_ > 0 && presenter_.dungeon() && settings.team_overlay)
+            presenter_.set_items(eos::team_items(team_, team_count_, presenter_.main_rect()));
         if (exit_after_frames && frames_ >= exit_after_frames) return false;
         if (crash_at_frame && frames_ == crash_at_frame) *static_cast<volatile int*>(nullptr) = 1;  // (--crash-at-frame)
         if (abort_at_frame && frames_ == abort_at_frame) {
@@ -247,6 +278,7 @@ public:
             std::abort();
         }
         if (report_at_frame && frames_ == report_at_frame) begin_report();  // (--report-at-frame)
+        for (auto [it, end] = poke_at.equal_range(frames_); it != end; ++it) runtime_->poke8(it->second.first, it->second.second);
         for (auto [it, end] = set_at.equal_range(frames_); it != end; ++it) {
             const size_t eq = it->second.find('=');
             if (eq != std::string::npos && set_setting(settings, it->second.substr(0, eq), it->second.substr(eq + 1)))
@@ -1423,8 +1455,14 @@ public:
     std::thread exe_icon_thread_;
     bool patch_exe_icon = false;          // write it into ffcc.exe (not in tests: --data-dir, nor with --no-exe-icon)
     setup::Status status;
+    std::multimap<uint64_t, std::pair<uint32_t, uint32_t>> poke_at;  // debugging: --poke-at-frame: guest byte writes
     std::multimap<uint64_t, std::string> set_at;           // debugging: --set-at-frame: "key=value" settings
     std::multimap<uint64_t, std::pair<int, int>> resize_at;  // debugging: --resize-at-frame: window sizes
+    eos::LevelTable levels;  // loaded from the ROM before the game starts
+    eos::TeamMember team_[4];
+    int team_count_ = 0;
+    uint32_t team_option_ = 0;
+    bool team_option_saved_ = false;
     float stylus_x_ = 128, stylus_y_ = 96;  // the gamepad stylus (DS pixels on the bottom screen)
     int stylus_idle_ = 0;
     bool stylus_on_ = false;
@@ -1681,6 +1719,7 @@ int main(int argc, char** argv) {
     ntr::RuntimeOptions options;
     uint64_t exit_after_frames = 0, crash_at_frame = 0, abort_at_frame = 0, report_at_frame = 0;
     std::multimap<uint64_t, std::string> set_at;
+    std::multimap<uint64_t, std::pair<uint32_t, uint32_t>> poke_at;
     std::multimap<uint64_t, std::pair<int, int>> resize_at;
     bool log_touch = false;
     bool audio_stats = false;
@@ -1856,6 +1895,10 @@ int main(int argc, char** argv) {
         else if (a == "--set-at-frame" && i + 2 < argc) {
             const uint64_t f = std::strtoull(argv[++i], nullptr, 10);
             set_at.emplace(f, argv[++i]);
+        } else if (a == "--poke-at-frame" && i + 3 < argc) {  // <frame> <hex addr> <value>: write one guest byte
+            const uint64_t f = std::strtoull(argv[++i], nullptr, 10);
+            const uint32_t addr = uint32_t(std::strtoul(argv[++i], nullptr, 16));
+            poke_at.emplace(f, std::make_pair(addr, uint32_t(std::strtoul(argv[++i], nullptr, 0))));
         } else if (a == "--resize-at-frame" && i + 2 < argc) {
             const uint64_t f = std::strtoull(argv[++i], nullptr, 10);
             int w = 0, h = 0;
@@ -2035,6 +2078,7 @@ int main(int argc, char** argv) {
     host.virtual_display_hz = virtual_display_hz;
     host.perf = options.perf;
     host.set_at = set_at;
+    host.poke_at = poke_at;
     host.resize_at = resize_at;
     host.log_touch = log_touch;
     host.audio_stats = audio_stats;
@@ -2090,6 +2134,7 @@ int main(int argc, char** argv) {
                 cfie::online_buffer = host.settings.online_buffer;
                 cfie::fast_saving = host.settings.fast_saving;
 
+                host.levels.load(g.rom);
                 auto runtime = ntr::Runtime::create(std::move(g.rom), g.module.code(), host, std::move(g.options));
                 host.attach(runtime.get());
                 g.rc = runtime->run();

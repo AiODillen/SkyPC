@@ -23,12 +23,13 @@ constexpr int kScreenW = 256, kScreenH = 192;
 const char* kVS = R"(#version 140
 uniform vec4 uDest;  // x0, y0, x1, y1 in clip space (y0 = top edge)
 uniform vec2 uUvX;   // the part of the texture's width the screen shows
+uniform vec2 uUvY;   // ... and of its height (0 to 1: all of it)
 uniform float uLayer;
 in vec2 vPos;        // unit quad, (0,0) = top left
 out vec3 fTex;
 void main() {
     gl_Position = vec4(mix(uDest.xy, uDest.zw, vPos), 0.0, 1.0);
-    fTex = vec3(mix(uUvX.x, uUvX.y, vPos.x), vPos.y, uLayer);
+    fTex = vec3(mix(uUvX.x, uUvX.y, vPos.x), mix(uUvY.x, uUvY.y, vPos.y), uLayer);
 }
 )";
 
@@ -190,6 +191,7 @@ bool Presenter::init(SDL_Window* window, bool allow_flip_model) {
     u_tex_ = glGetUniformLocation(prog, "uTex");
     u_opacity_ = glGetUniformLocation(prog, "uOpacity");
     u_uv_x_ = glGetUniformLocation(prog, "uUvX");
+    u_uv_y_ = glGetUniformLocation(prog, "uUvY");
 
     const float quad[] = {0, 0, 1, 0, 0, 1, 1, 1};  // triangle strip
     GLuint b, a, t;
@@ -433,7 +435,47 @@ void Presenter::draw(const ntr::Frame* frame, Filter filter) {
     target_ = flip_ ? flip_->begin(width_, height_) : 0;
 #endif
     draw_views(target_, width_, height_, views_, view_count_, frame, filter);
+    if (frame) draw_items(frame);
     if (stylus_on_ && frame) draw_stylus();
+}
+
+// The overlay's bars (flat rectangles) and regions (a piece of a DS screen drawn at another size and place).
+void Presenter::draw_items(const ntr::Frame* frame) {
+    if (items_.empty()) return;
+    glBindFramebuffer(GL_FRAMEBUFFER, target_);
+    glViewport(0, 0, width_, height_);
+    glEnable(GL_SCISSOR_TEST);
+    for (const OverlayItem& it : items_) {
+        if (it.kind != OverlayItem::Bar) continue;
+        glScissor(int(it.dst.x), height_ - int(it.dst.y + it.dst.h), std::max(1, int(it.dst.w)), std::max(1, int(it.dst.h)));
+        glClearColor(it.r, it.g, it.b, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+    glDisable(GL_SCISSOR_TEST);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, frame->top ? soft_tex_ : frame->gl_texture);
+    glUseProgram(program_);
+    glUniform1i(u_tex_, 0);
+    glUniform1i(u_sharp_, 0);
+    glUniform1f(u_opacity_, 1.0f);
+    glBindVertexArray(vao_);
+    glDisable(GL_BLEND);
+    for (const OverlayItem& it : items_) {
+        if (it.kind != OverlayItem::Region) continue;
+        const Rect& d = it.dst;
+        glUniform4f(u_dest_, d.x / width_ * 2 - 1, 1 - d.y / height_ * 2, (d.x + d.w) / width_ * 2 - 1,
+                    1 - (d.y + d.h) / height_ * 2);
+        // (the bottom screen is the middle of a widescreen output; the top screen fills it)
+        const bool wide = frame->wide_extra > 0 && !frame->top && it.screen == 1;
+        const float inner = wide ? float(kScreenW) / (kScreenW + 2 * frame->wide_extra) : 1.0f, off = (1 - inner) / 2;
+        glUniform2f(u_uv_x_, off + inner * it.src.x / kScreenW, off + inner * (it.src.x + it.src.w) / kScreenW);
+        glUniform2f(u_uv_y_, it.src.y / kScreenH, (it.src.y + it.src.h) / kScreenH);
+        glUniform1f(u_layer_, float(it.screen));
+        glUniform2f(u_out_size_, d.w, d.h);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    glUniform2f(u_uv_y_, 0.0f, 1.0f);
+    glUseProgram(0);
 }
 
 // A small square cursor (white, black outline; red while pressed) where the stylus is on the bottom screen's view.
@@ -515,6 +557,7 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, f);
 
         glUseProgram(program_);
+        glUniform2f(u_uv_y_, 0.0f, 1.0f);
         glUniform1i(u_tex_, 0);
         glUniform1i(u_sharp_, filter == Filter::Sharp);
         glBindVertexArray(vao_);

@@ -136,6 +136,12 @@ public:
     // Whether overlay `id` is loaded in guest memory right now (all its probe words match). Call from Host::on_frame.
     virtual bool overlay_loaded(uint32_t id) = 0;
 
+    // Guest (ARM9) memory access for the frontend's overlays and tests. Call from Host::on_frame (the emulation thread).
+    virtual uint32_t peek32(uint32_t addr) = 0;
+    virtual uint32_t peek16(uint32_t addr) = 0;
+    virtual uint32_t peek8(uint32_t addr) = 0;
+    virtual void poke8(uint32_t addr, uint32_t v) = 0;
+
     // Input (thread-safe to call from Host::on_frame).
     // Key bits that are held, and those that went down since the last call even if already released (input events
     // see taps shorter than a frame).

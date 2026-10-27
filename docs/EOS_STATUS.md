@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-10-27: dungeon team overlay (left-centred list with sprite, HP bar, XP bar)
+- **Done:** In dungeons the port draws the team list over the single screen (`display.team_overlay`, default on; code in
+  `game/src/team_overlay.cpp`, `level_table.cpp`, `Presenter::set_items/draw_items` in `video.cpp`). Each row: the member's
+  sprite, name/gender and "Lv / HP" text cut out of the game's own Team stats top screen (so the game's font and sprite
+  animation are kept), plus the port's own HP bar (green/yellow/red) and XP bar (blue). Shots: `/tmp/to/frame_006000.png`
+  (Beach Cave B1F, 2 members; Piplup Lv 5 exp 118 in 89..196 = 27%).
+- **How:** the top screen is never shown, but it must render the team stats, so while `overlay 29` is loaded the port pokes the
+  "Top screen" option (guest byte `0x022AB9E2` = 1) and restores it after (checked: 0 in ground, 1 in dungeon, 0 after
+  returning, RAM dumps `/tmp/d_in.bin`, `/tmp/d_out.bin`). Team data is read from guest memory: `DUNGEON_PTR` 0x02354138 ->
+  entity table +0x12B28 -> entity +0xB4 info (level 0xA, hp 0x10, max hp 0x12+0x16, exp 0x20, species 0x2).
+- **Done:** XP table: `BALANCE/m_level.bin` is read from the player's ROM at start (`eos::LevelTable`); each species has its own
+  PKDPX-compressed table (they differ per species). The PKDPX nibble-pattern rule was worked out against the game's own
+  decompressed buffers (byte-exact for species 428/462/41; all 571 files decode to strictly rising tables). New ctest
+  `level_table` (needs the ROM). New debugging: `--poke-at-frame <n> <hexaddr> <value>`, `--audio-stats`, `--log-touch`;
+  `Runtime::peek8/16/32`, `poke8`, `overlay_loaded`.
+- **Broken / open:** The list overlaps the in-game minimap rectangle (left side); no setting for position/size yet. A
+  quicksave made inside a dungeon stores "Top screen = Team stats" (option is only restored on leaving). Exp bar uses the
+  species table of the member's current form; EU addresses only. Enemy HP/ally NPCs are not listed (team slots 0-3 only).
+- **Next:** (1) Ground maps / Treasure Town widescreen (2D BG widening, `GPU2D_Soft.cpp`), as agreed. (2) Overlay options
+  (scale, position) and a status icon row if wanted. (3) US/JP addresses for the overlay.
+
 ## 2026-10-27: product change - one screen at all times
 - **User decision (now in `../GOALS.md`):** one screen only, always, no inset/second window. When both DS screens show one
   continuous scene, extend the viewport sideways to 16:9 or wider (more world, not bars). In dungeons the team stats (the
