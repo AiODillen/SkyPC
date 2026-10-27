@@ -38,12 +38,12 @@ constexpr int kManifestFormat = 1;
 constexpr uint64_t kMinFreeBytes = 700ull << 20;  // the ROM copy, the generated C and the objects, with room to spare
 
 // The files embedded from the source tree (game/CMakeLists.txt): the game's configuration for each release it supports
-// (game/config/cfie: USA, cfip: Europe; see tools/port_region.py) and the module's header.
+// (game/config/eosEU: Europe, C2SP) and the module's header.
 const char* const kConfigFiles[] = {"functions.txt", "hooks.txt", "regions.txt"};
 std::string config_dir(const std::string& game_code) {
-    std::string d = game_code;
-    for (char& c : d) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return d;
+    // (game/config/eosEU is the only release so far; add US/JP folders here)
+    (void)game_code;
+    return "eosEU";
 }
 std::string config_asset(const std::string& game_code, const char* name) {
     return "../config/" + config_dir(game_code) + "/" + name;
@@ -410,7 +410,7 @@ Status check(const fs::path& data_dir) {
         return it == m.end() ? std::string() : it->second;
     };
     // (A manifest from before the Europe release has no rom_code: it was the USA one.)
-    const std::string code = get("rom_code").empty() ? std::string("CFIE") : get("rom_code");
+    const std::string code = get("rom_code").empty() ? std::string("C2SP") : get("rom_code");
     for (const ntr::KnownRom& k : ntr::known_roms())
         if (get("rom_sha1") == k.sha1_hex) s.rom_name = k.description;
     if (to_u64(get("format")) != kManifestFormat || to_u64(get("abi")) != NTR_ABI_VERSION || get("generator") != generator_id(code)) {

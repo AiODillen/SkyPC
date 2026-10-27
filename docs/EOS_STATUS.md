@@ -1,6 +1,11 @@
 # Explorers of Sky port status
 
 ## 2026-10-27: AppImage build prepared (build running, not yet verified)
+
+- **Update (user report "ROM lacks its own functions"):** `setup.cpp` `config_dir()` looked up embedded `../config/c2sp/*` but the build
+  embeds `../config/eosEU/*` -> "This program lacks its own file functions.txt". Fixed (maps to eosEU; manifest default code now C2SP).
+  Verified: AppImage rebuilt, `tools/package.py linux --smoke <EU ROM>` -> setup builds the game with the bundled clang, "ROM ready",
+  boots, `SMOKE OK`, `dist/smoke-linux.png`. The start screen still shows the FFCC title/art/"Version 0.3.1-alpha": rebranding is the next job.
 - **Done:** `python3 tools/package.py linux --version 0.4.0-alpha` (Docker, Ubuntu 22.04) compiles the whole program and runs ctest.
   First run failed only at ctest `common`: `tests/test_common.cpp` still expected the FFCC USA/EU hashes; rewritten for the EoS EU
   ROM (`c838a5ad...`, code C2SP, CRC `5d2537e9`). Second run started in the background, log `/tmp/appimage-build.log`;
