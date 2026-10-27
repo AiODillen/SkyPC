@@ -346,7 +346,7 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
 
 bool Presenter::track(const ntr::Frame* frame) {
     if (!frame || !context_ || !layout_settings_.auto_main || layout_settings_.layout != Layout::Single) return false;
-    if (++track_tick_ % 3) return false;
+    if (++track_tick_ % 6) return false;
     constexpr int kW = 128, kH = 96;
     if (!probe_fbo_) {
         glGenTextures(1, &probe_tex_);
@@ -375,7 +375,7 @@ bool Presenter::track(const ntr::Frame* frame) {
         if (blank == blank_[screen]) {
             pending_count_[screen] = 0;
         } else if (blank == pending_blank_[screen] && pending_count_[screen] > 0) {
-            if (++pending_count_[screen] >= 6) {  // ~18 frames of the same state
+            if (++pending_count_[screen] >= 3) {  // ~18 frames of the same state
                 blank_[screen] = blank;
                 pending_count_[screen] = 0;
                 changed = true;

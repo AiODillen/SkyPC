@@ -20,6 +20,17 @@ std::filesystem::path temp_ini() {
     return std::filesystem::temp_directory_path() / "ffcc_test_settings.ini";
 }
 
+void test_eos_layout_defaults() {
+    Settings d;
+    CHECK(d.layout.swap);      // Explorers of Sky: gameplay is on the bottom screen
+    CHECK(d.layout.auto_main);  // a blank screen is hidden, the other becomes main
+    Settings a, b;
+    a.layout.auto_main = false;
+    CHECK(save_settings(temp_ini(), a));
+    CHECK(load_settings(temp_ini(), b));
+    CHECK(!b.layout.auto_main);
+}
+
 void test_round_trip() {
     Settings a;
     a.ui_scale = 125;
@@ -151,6 +162,7 @@ void test_assign_pad_swaps() {
 }  // namespace
 
 int main() {
+    test_eos_layout_defaults();
     test_round_trip();
     test_defaults_survive();
     test_set_setting();

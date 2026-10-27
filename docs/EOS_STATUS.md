@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-10-27: probe cost, top-screen audit
+- **Done:** Timed `Presenter::track()`: 0.75 ms per probe (2500 probes, Beach Cave resume, Radeon 740M). Now every 6th
+  present with 3-probe debounce (same ~18 frame reaction), ~0.12 ms/frame; no PBO needed. `test_settings` covers the EoS
+  defaults (`swap`, `auto_main`) and the `auto_main` round trip; ctest `settings` passes.
+- **Done:** Audited what the top screen carries in a dungeon (`/tmp/probe_top.txt`, shots `/tmp/sl-e`): only the static
+  "Controls" help (a game option); the message log (L+B) and HP/floor HUD render on the **bottom** screen. So no HUD strips
+  are needed for the dungeon; the inset there is optional clutter. Ground mode top screen = story art/portraits/dialogue.
+- **Broken / open:** Mouse-as-touch in the auto layout is reasoned (it hits `screen_at()` on the live views) but not
+  exercised: scripted `touch` bypasses it. Inset still shows static Controls help in dungeons.
+- **Next:** (1) Hide the inset when the top screen is static help (e.g. frame-diff: unchanged for N probes) or add a
+  per-mode default. (2) Check ground-mode dialogue: does bottom-main hide story text? (3) Real mouse test with
+  `xdotool` against a visible window. (4) Stacked/MainSide presets at 16:9.
+
 ## 2026-10-27: auto main screen + side-by-side test default
 - **Done:** `tools/eos_smoke.sh` now captures screens side by side (top left, bottom right) by default; `EOS_LAYOUT=default`
   uses the player's layout. New `--no-swap-screens` flag. Contact sheets of the 64001-frame opening replay were reviewed in

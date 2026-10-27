@@ -83,7 +83,7 @@ public:
     int wide_extra() const { return wide_extra_; }
     // Lays the screens out for the window's current size.
     void layout(int window_px_w, int window_px_h, const LayoutSettings& settings);
-    // Single layout with auto_main: looks at the frame (every few presents) for a screen that has gone blank (a story
+    // Single layout with auto_main: looks at the frame (every 6th present) for a screen that has gone blank (a story
     // scene or the quiz leaves one black) and relays out when that has lasted a moment: the screen with content becomes
     // the main one, and the picture-in-picture only shows while both have content. Returns true if the layout changed.
     bool track(const ntr::Frame* frame);
