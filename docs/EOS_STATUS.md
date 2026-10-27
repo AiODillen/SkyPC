@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-10-27: quiz completed, Beach Cave playable in scripted smoke
+- **Done:** Added `tests/eos_opening_smoke.txt` and `tools/eos_smoke.sh`: fresh read-only save, quiz answers,
+  aura stylus hold/release, partner/hero name confirmations, Chapter 1 beach story, then Beach Cave B1F.
+- **Done:** Fixed dungeon-entry crash at frame 52201: `interpreter left guest code at 0207a0c8 (cpsr 800000d3),
+  started at 0234cdfc`. Overlay 29's cooperative scheduler switches guest stacks, so a plain C return reached the
+  wrong host call frame. Hooks at 022de770/022de838 now save/restore host fibers alongside guest r0-r12/lr frames;
+  hooks before 022de540/022de5e4 discard suspended frames on scheduler/task reinitialisation. No generated edits.
+- **Done:** Full build passes. CTest `decode` and `stack_context` pass; the latter uses synthetic tasks with the local
+  ROM and checks registers, C stack locals, self-restore and task recreation across 120 task visits / three generations.
+  `/tmp/skypc-dungeon-fixed/run.log`: 72001 frames, no ARM9 interpreter calls. Final replay
+  `/tmp/skypc-dungeon-input/run.log`: 64001 frames, no ARM9 interpreter calls. Inspected screenshots in that directory:
+  `frame_054000.png` (combat, experience gain), `frame_057000.png` (before walking); `/tmp/skypc-walk-after.png`
+  (movement), `/tmp/skypc-dungeon-menu.png` (menu), `/tmp/skypc-dungeon-menu-closed.png` (dismissed menu).
+- **Broken / open:** No crash in the tested opening/B1F path. Physical keyboard/gamepad/mouse input, sound,
+  save/reload compatibility, stairs/later floors and returning to ground mode remain unverified. Timed scripts require
+  the documented CPU/cart settings and screenshot inspection. Existing picture-in-picture layout makes gameplay tiny.
+- **Next:** (1) Extend the opening script beyond frame 63920 to test stairs/floor transitions and dungeon exit, including
+  reinitialising the task scheduler in actual gameplay. (2) Verify save/reload with a separate disposable save.
+  (3) EoS single-screen layout: promote the gameplay/bottom screen and integrate useful upper-screen content.
+
 ## 2026-10-27: native switch cases and New Game smoke
 - **Done:** `recompiler/src/decode.cpp` recognizes biased ARM switch indices (`subs rY,rX,#lo; addpl pc,pc,rY,lsl #2`
   after an upper-bound check). This fixes the ov11 jump at 0x022e3aa4 to 0x022e3ac0 without importer/generated-code edits.

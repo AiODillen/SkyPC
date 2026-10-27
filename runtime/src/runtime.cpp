@@ -843,6 +843,37 @@ void RuntimeImpl::discard_token(u32 pc) {
     cleanup_dead_fibers();
 }
 
+void RuntimeImpl::save_stack_context() {
+    const u32 sp = cpu.r[13] - 14 * 4;
+    if (stack_contexts_.count(sp)) fatal("overwriting suspended task stack %08x", sp);
+    for (u32 i = 0; i < 13; ++i) ntr_wr32(&cpu, sp + i * 4, cpu.r[i]);
+    ntr_wr32(&cpu, sp + 13 * 4, cpu.r[14]);
+    cpu.r[13] = sp;
+    stack_contexts_[sp] = current_token();
+    mark_saved();
+}
+
+void RuntimeImpl::restore_stack_context() {
+    const u32 sp = cpu.r[13];
+    const auto it = stack_contexts_.find(sp);
+    if (it == stack_contexts_.end()) fatal("no suspended task stack at %08x", sp);
+    const u32 token = it->second;
+    stack_contexts_.erase(it);
+    for (u32 i = 0; i < 13; ++i) cpu.r[i] = ntr_rd32(&cpu, sp + i * 4);
+    // LR is the guest continuation; the host fiber already holds the matching C return site.
+    cpu.r[14] = ntr_rd32(&cpu, sp + 13 * 4);
+    cpu.r[13] = sp + 14 * 4;
+    resume_at(token);
+}
+
+void RuntimeImpl::discard_stack_context(u32 sp) {
+    const auto it = stack_contexts_.find(sp);
+    if (it == stack_contexts_.end()) return;
+    const u32 token = it->second;
+    stack_contexts_.erase(it);
+    discard_token(token);
+}
+
 void RuntimeImpl::cleanup_dead_fibers() {
     for (u32 i = 0; i < fibers_.size(); i++) {
         GuestFiber& f = fibers_[i];

@@ -22,6 +22,14 @@ void ntr_dsprot_not_detected(NtrCpu* c);
 }
 
 namespace ntr::nitro {
+/* Cooperative tasks with guest frames containing r0-r12/lr (14 words). Save preserves the host continuation;
+   restore resumes it with the guest frame restored. Start enters a task which must yield rather than return.
+   Discard a suspended frame before a task slot/stack is reinitialised. */
+void save_stack_context(NtrCpu* c);
+void restore_stack_context(NtrCpu* c);
+void start_stack_context(NtrCpu* c, uint32_t pc);
+void discard_stack_context(NtrCpu* c, uint32_t sp);
+
 /* OS_IrqHandler, given the addresses of OS_IRQTable and OS_IrqHandler_ThreadSwitch. */
 void irq_handler(NtrCpu* c, uint32_t irq_table, uint32_t thread_switch);
 

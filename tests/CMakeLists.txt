@@ -7,6 +7,18 @@ add_executable(test_decode test_decode.cpp)
 target_link_libraries(test_decode PRIVATE ntr_recomp)
 add_test(NAME decode COMMAND test_decode)
 
+if(TARGET ntr_runtime)
+  add_executable(test_stack_context test_stack_context.cpp)
+  target_link_libraries(test_stack_context PRIVATE ntr_runtime)
+  if(NOT MSVC)
+    target_link_libraries(test_stack_context PRIVATE "$<LINK_GROUP:RESCAN,ntr_runtime,melonds_core,melonds_net>")
+  endif()
+  if(FFCC_ROM)
+    get_filename_component(STACK_TEST_ROM "${FFCC_ROM}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
+    add_test(NAME stack_context COMMAND test_stack_context "${STACK_TEST_ROM}")
+  endif()
+endif()
+
 # AES and the Wii disc reader, against the published test vectors and a disc made up in the test (no game data).
 add_executable(test_wii_disc test_wii_disc.cpp)
 target_link_libraries(test_wii_disc PRIVATE ntr_common)

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Developer-only EU smoke run. Captures stay outside git; saves are read-only.
+set -euo pipefail
+if (( $# < 3 )); then
+    echo "usage: $0 INPUT_SCRIPT FRAMES OUTPUT_DIR [SHOT_STEP [GAME_ARGS...]]" >&2
+    exit 2
+fi
+script=$(realpath "$1")
+frames=$2
+output=$(realpath -m "$3")
+step=${4:-600}
+if (( $# >= 4 )); then shift 4; else shift 3; fi
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+rom=${EOS_ROM:-"$root/../Pokemon Mystery Dungeon - Explorers of Sky (Europe) (En,Fr,De,Es,It).nds"}
+[[ $frames =~ ^[1-9][0-9]*$ && $step =~ ^[1-9][0-9]*$ ]] || exit 2
+mkdir -p "$output"
+if [[ -e "$output/fresh.sav" ]]; then
+    echo "Expected nonexistent save: $output/fresh.sav" >&2
+    exit 2
+fi
+cd "$root"
+exec build/game/ffcc "$rom" --input-script "$script" --save-file "$output/fresh.sav" --read-only-save \
+    --unpaced --exit-after-frames "$frames" --shots "$output" 3000 "$((frames - 1))" "$step" \
+    --perf "$@" > "$output/run.log" 2>&1

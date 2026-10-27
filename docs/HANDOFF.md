@@ -32,10 +32,14 @@ build/game/ffcc "$R" --shots /tmp/shots 600 3000 600 --exit-after-frames 3001   
 build/game/ffcc "$R" --exit-after-frames 600 --trace-calls --trace-threads       # very verbose
 # Repeatable New Game smoke (use a nonexistent save path; leaves saves untouched):
 build/game/ffcc "$R" --input-script tests/eos_new_game_smoke.txt --save-file /tmp/skypc-fresh-smoke.sav --read-only-save --unpaced --exit-after-frames 5201 --shots /tmp/skypc-new-game 3000 5200 200 --perf
+# Longer fresh-save replay; helper writes screenshots + run.log and never writes a save:
+bash tools/eos_smoke.sh tests/eos_opening_smoke.txt 64001 /tmp/skypc-opening 3000 --scale 1 --screenshot-at-frame 60450 /tmp/skypc-walk.png --screenshot-at-frame 60900 /tmp/skypc-menu.png
+# Optional arguments after SHOT_STEP are passed through (e.g. --dump-ram-at-frame N /tmp/ram.bin).
 # Decoder regression (enable tests once if this build was configured with them off):
 cmake -S . -B build -DFFCC_BUILD_TESTS=ON
-cmake --build build --target test_decode -j12
-ctest --test-dir build -R '^decode$' --output-on-failure
+cmake --build build --target test_decode test_stack_context -j12
+ctest --test-dir build -R '^(decode|stack_context)$' --output-on-failure
+# stack_context uses the local FFCC_ROM, synthetic task functions and software rendering (no display needed).
 ```
 Never run `build/game/ffcc` without a ROM argument in automation: it opens the GUI and blocks.
 `-DFFCC_TRACE_ENTRY=ON` (already on in `build/`) prints the last 64 function entries (addr, lr, sp) on a fatal error.
@@ -59,6 +63,10 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - A fallback inside an unseeded switch case can be a decoder issue: `cmp rX,#hi; bgt default; subs rY,rX,#lo; addpl pc,pc,rY,lsl #2`
   needs `hi-lo+1` targets. Covered by `tests/test_decode.cpp`; fixed the ov11 entry 0x022e3ac0 fallback.
 - Desktop/GPU access is required for screenshot runs; sandboxed SDL can fail with `SDL_Init failed: No available video device`.
+- Quiz replay needs a long stylus hold (`touch 128,96 4000` at frame 12800), then release; a 300-frame hold resets it.
+  Partner/hero name confirmation defaults to No: press Up before A. Start moves the keyboard cursor to END.
+- ov29 0x022de770/0x022de838 switch cooperative task stacks inside a NitroSDK thread; plain C calls cannot resume
+  their saved interior PCs. EoS hooks use runtime stack contexts (guest r0-r12/lr frame -> host fiber), discarded on task init/reset.
 - ARM9 IRQ handler is `HardwareInterrupt` (ITCM 0x01FF95E8) -> `ReturnFromInterrupt` (0x01FF9650); IRQ table `OS_IRQTable` 0x027E0000.
 - Never commit ROMs, generated C, saves, screenshots of game art into the repo (`tools/check_no_game_data.py`).
 - pret rejects AI-written PRs: keep port code out of pmd-sky.
@@ -68,6 +76,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Boots, intro + title screen render (frames 0-3000)
 - [x] Remove recorded ov11 interpreter fallback (022e3ac0); zero ARM9 fallback calls through frame 5201 on New Game smoke
 - [x] Scripted A/Start input reaches New Game menu and opening dialogue (`tests/eos_new_game_smoke.txt`)
+- [x] Scripted quiz, stylus aura reading, partner selection/name confirmation and Chapter 1 beach scene
+- [x] Dungeon cooperative task hooks; Beach Cave B1F renders and combat/experience runs
+- [x] Scripted dungeon walking and X/B menu open/close (`tests/eos_opening_smoke.txt`, 64001 frames)
 - [ ] Input (keyboard/gamepad/mouse-as-touch), then ground mode, menus, dungeon smoke tests; fix crashes
 - [ ] Sound check; saves (card backup hook for fast saving: `Cardi_RequestStreamCommand` 0x02083db0)
 - [ ] Single-screen layout + widescreen for EoS (video code exists from FFCC; needs EoS-specific 2D/3D handling)

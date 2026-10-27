@@ -100,6 +100,11 @@ void ntr_dsprot_not_detected(NtrCpu* c) { c->r[0] = 0; }
 
 namespace ntr::nitro {
 
+void save_stack_context(NtrCpu* c) { rt(c).save_stack_context(); }
+void restore_stack_context(NtrCpu* c) { rt(c).restore_stack_context(); }
+void start_stack_context(NtrCpu* c, uint32_t pc) { rt(c).resume_at(pc); }
+void discard_stack_context(NtrCpu* c, uint32_t sp) { rt(c).discard_stack_context(sp); }
+
 // CARDi_RequestStreamCommand(src, dst, len, callback, arg, is_async, req, retry, mode). The ARM9 hands each backup
 // request to the ARM7's card code, one page (256 bytes of EEPROM) at a time, each taking about a tick:
 // a few seconds for a save of tens of kilobytes. Here a synchronous read, write or verify is done on the save memory

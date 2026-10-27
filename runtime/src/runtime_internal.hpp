@@ -114,6 +114,10 @@ public:
     void resume_at(u32 pc);
     // Forgets the fiber whose token is `pc` (its guest thread context was reinitialised).
     void discard_token(u32 pc);
+    // Cooperative game tasks save r0-r12/lr on a guest stack, independently of NitroSDK OSContext.
+    void save_stack_context();
+    void restore_stack_context();
+    void discard_stack_context(u32 sp);
 
     NtrCpu cpu{};
     std::unique_ptr<RecompNDS> nds;
@@ -150,6 +154,7 @@ private:
     u32 fiq_usr_[5] = {};   // user r8-r12 while in FIQ mode
 
     std::vector<GuestFiber> fibers_;
+    std::unordered_map<u32, u32> stack_contexts_;  // saved guest SP -> suspended host fiber token
     u32 current_fiber_ = 0;
     Fiber* root_fiber_ = nullptr;
     bool quit_ = false;
