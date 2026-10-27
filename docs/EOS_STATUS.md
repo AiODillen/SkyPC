@@ -1,5 +1,16 @@
 # Explorers of Sky port status
 
+## 2026-10-27: AppImage build prepared (build running, not yet verified)
+- **Done:** `python3 tools/package.py linux --version 0.4.0-alpha` (Docker, Ubuntu 22.04) compiles the whole program and runs ctest.
+  First run failed only at ctest `common`: `tests/test_common.cpp` still expected the FFCC USA/EU hashes; rewritten for the EoS EU
+  ROM (`c838a5ad...`, code C2SP, CRC `5d2537e9`). Second run started in the background, log `/tmp/appimage-build.log`;
+  output goes to `dist/FFCCEOT-Recomp-0.4.0-alpha-x86_64.AppImage`. Result not checked when this was written.
+- **Broken / open:** `tools/package.py` is still FFCC-flavoured: `README_TXT` lists the FFCC ROMs/hashes, the file name is
+  `FFCCEOT-Recomp-*`, desktop entry/icon are `ffcc`. AppImage never booted with the EoS ROM (`--smoke` not run).
+  Other regions still absent (US/JP).
+- **Next:** check `tail /tmp/appimage-build.log`; then `python3 tools/package.py linux --version 0.4.0-alpha --smoke "<EU ROM path>"`
+  and read `dist/smoke-linux.png`; then rename package/README/desktop strings to SkyPC / Explorers of Sky.
+
 ## 2026-10-27: gate fix, Crew Room scrolling check, Treasure Town blocked on a save
 - **Done:** The overlay-13 gate was wrong (a resumed Crew Room has no overlay 13, so ordinary ground play stayed 4:3). The picture
   is now wide once the title menu has been up (`title_seen_`: overlays 0 and 1 loaded) and overlay 11 (ground mode) is loaded and

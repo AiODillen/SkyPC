@@ -58,13 +58,11 @@ static ntr::Sha1Digest digest_of(const std::string& hex) {
 }
 
 static void test_known_roms() {
-    const ntr::KnownRom* usa = ntr::find_known_rom(digest_of("1df23d5a3a655bdd587c360b581202931d0f66e1"));
-    const ntr::KnownRom* eur = ntr::find_known_rom(digest_of("18f7004f74c83feba40f003641ec00571e52a301"));
-    CHECK(usa && eur);
-    if (usa && eur) {
-        CHECK(std::string(usa->game_code) == "CFIE" && usa->supported);
-        CHECK(std::string(eur->game_code) == "CFIP" && eur->supported);
-        CHECK(std::string(eur->crc32_hex) == "2dbad135");
+    const ntr::KnownRom* eur = ntr::find_known_rom(digest_of("c838a5adf1ed32d2da8454976e5b1a1aa189c139"));
+    CHECK(eur);
+    if (eur) {
+        CHECK(std::string(eur->game_code) == "C2SP" && eur->supported);
+        CHECK(std::string(eur->crc32_hex) == "5d2537e9");
     }
     CHECK(!ntr::find_known_rom(digest_of("0000000000000000000000000000000000000000")));
     // Every supported release has a game code of its own (the configuration and the hooks are chosen by it).
