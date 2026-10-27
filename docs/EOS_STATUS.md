@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-10-27: fixed-size smoke window (Umbriel rule)
+- **Done:** `tools/eos_smoke.sh` exports `SDL_APP_ID=skypc-smoke`; a window rule in the user's Umbriel config
+  (`~/dev/personal/umbriel/config.toml`, `match.app_id = "^skypc-smoke$"`, floating, 1600x900) gives the run a 16:9 window.
+  `/tmp/sl-w/frame_004000.png` is 1600x900: bottom screen main, inset in the right pillar, nothing covered. This replaces the
+  "Wayland ignores resize" limitation; wide-layout screenshots are now reproducible on this machine.
+- **Broken / open:** The rule lives outside this repo (other machines: size the window by hand or ignore). The pillar inset
+  is small (200 px wide at 1600x900); pillars are otherwise black.
+- **Next:** (1) Fill the pillars (blurred/extended main-screen background) instead of black. (2) Real mouse-as-touch test.
+  (3) Stacked/MainSide presets. (4) Keyboard/gamepad rebinding (GOALS P1).
+
 ## 2026-10-27: inset placement, layout tests
 - **Done:** The picture-in-picture no longer covers gameplay when the window has free space: in the Single layout it goes
   into the larger of the side pillars or top/bottom bars if it fits at >= 14% of window height (`display.inset_in_margin`,

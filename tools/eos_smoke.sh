@@ -28,6 +28,8 @@ cd "$root"
 # Screens side by side (top left, bottom right) by default, to see both. EOS_LAYOUT=default uses the player's layout.
 layout_args=(--layout side --no-swap-screens)
 [[ ${EOS_LAYOUT:-side} == default ]] && layout_args=()
+# Wayland: a window rule on this app id gives smoke runs a fixed size (see docs/TESTING.md).
+export SDL_APP_ID=${SDL_APP_ID:-skypc-smoke}
 exec build/game/ffcc "$rom" --input-script "$script" --save-file "$save" --read-only-save \
     --unpaced --exit-after-frames "$frames" --shots "$output" 3000 "$((frames - 1))" "$step" \
     "${layout_args[@]}" --perf "$@" > "$output/run.log" 2>&1
