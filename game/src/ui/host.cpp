@@ -13,6 +13,7 @@
 #include "RmlUi_Platform_SDL.h"
 #include "RmlUi_Renderer_GL3.h"
 #include "main_thread.hpp"
+#include "ui.hpp"
 #include "ui_assets.hpp"
 
 namespace ui::host {
@@ -91,6 +92,12 @@ public:
 class Renderer final : public RenderInterface_GL3 {
 public:
     Rml::TextureHandle LoadTexture(Rml::Vector2i& dimensions, const Rml::String& source) override {
+        if (const size_t at = source.find("portrait:"); at != Rml::String::npos) {  // a portrait from the game's data (ui::set_portrait_image)
+            const std::vector<uint8_t>* rgba = ui::get_portrait_image(std::atoi(source.c_str() + at + 9));
+            if (!rgba) return 0;
+            dimensions = {40, 40};
+            return GenerateTexture({reinterpret_cast<const Rml::byte*>(rgba->data()), rgba->size()}, dimensions);
+        }
         if (source.size() < 4 || source.compare(source.size() - 4, 4, ".png") != 0)
             return RenderInterface_GL3::LoadTexture(dimensions, source);
         const Asset* a = find_asset(normalize(source));

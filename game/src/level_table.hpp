@@ -24,5 +24,7 @@ private:
 
 // Decompresses a PKDPX block (the compression of the game's data files); empty on bad data. Exposed for tests.
 std::vector<uint8_t> px_decompress(const uint8_t* data, size_t size);
+// The same for an "AT4PX" block (the portraits' compression); empty on bad data.
+std::vector<uint8_t> at4px_decompress(const uint8_t* data, size_t size);
 
 }  // namespace eos

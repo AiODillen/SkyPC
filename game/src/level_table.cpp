@@ -11,23 +11,21 @@ namespace {
 
 uint32_t rd32(const uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | uint32_t(p[3]) << 24; }
 
-// What each of the nine control flags of a PKDPX block stands for: four nibbles, each the low nibble of the byte plus an
-// offset. Flag 0 is "all four equal"; the others are the near-equal patterns (worked out against the game's own output).
-constexpr int kPatterns[9][4] = {{0, 0, 0, 0},   {0, 1, 1, 1},   {-1, -1, 0, 0}, {-1, -1, -1, 0}, {-1, -1, 0, -1},
-                                 {0, -1, -1, -1}, {0, 1, 0, 0}, {0, 0, 1, 0},   {0, 0, 0, 1}};
+// What each of the nine control flags of a PX block stands for: four nibbles, each the low nibble of the byte plus an offset
+// (flag 0 is "all four equal", the others near-equal patterns). Taken from the game's own decompressor (DecompressAtNormal,
+// arm9 0x0201F5CC; its jump table runs in the opposite order, flag 8 -> first case). An earlier table here had flags 2-4 wrong:
+// portraits decoded with it show noise.
+constexpr int kPatterns[9][4] = {{0, 0, 0, 0},    {0, 1, 1, 1},   {0, -1, 0, 0},  {0, 0, -1, 0}, {0, 0, 0, -1},
+                                 {0, -1, -1, -1}, {0, 1, 0, 0},   {0, 0, 1, 0},   {0, 0, 0, 1}};
 
-}  // namespace
-
-std::vector<uint8_t> px_decompress(const uint8_t* b, size_t size) {
+// The PX decoder core: `flags` are the nine control bytes, the commands start at b[pos], `want` bytes are produced.
+std::vector<uint8_t> px_core(const uint8_t* b, size_t size, size_t pos, size_t end, size_t want) {
     std::vector<uint8_t> out;
-    if (size < 0x14 || std::memcmp(b, "PKDPX", 5) != 0) return out;
     const uint8_t* flags = b + 7;
-    const size_t want = rd32(b + 0x10);
-    if (want == 0 || want > (1u << 20)) return out;
-    size_t pos = 0x14;
-    while (out.size() < want && pos < size) {
+    if (want == 0 || want > (1u << 20) || end > size) return out;
+    while (out.size() < want && pos < end) {
         const uint8_t cmd = b[pos++];
-        for (int bit = 7; bit >= 0 && out.size() < want && pos < size; bit--) {
+        for (int bit = 7; bit >= 0 && out.size() < want && pos < end; bit--) {
             if ((cmd >> bit) & 1) {
                 out.push_back(b[pos++]);
                 continue;
@@ -46,7 +44,7 @@ std::vector<uint8_t> px_decompress(const uint8_t* b, size_t size) {
                 out.push_back(uint8_t(n[0] << 4 | n[1]));
                 out.push_back(uint8_t(n[2] << 4 | n[3]));
             } else {
-                if (pos >= size) return {};
+                if (pos >= end) return {};
                 const int back = ((lo << 8) | b[pos++]) - 0x1000;  // negative: how far back to copy from
                 for (int i = 0; i < hi + 3; i++) {
                     if (out.size() < size_t(-back)) return {};
@@ -57,6 +55,20 @@ std::vector<uint8_t> px_decompress(const uint8_t* b, size_t size) {
     }
     if (out.size() < want) return {};
     return out;
+}
+
+}  // namespace
+
+std::vector<uint8_t> px_decompress(const uint8_t* b, size_t size) {
+    if (size < 0x14 || std::memcmp(b, "PKDPX", 5) != 0) return {};
+    return px_core(b, size, 0x14, size, rd32(b + 0x10));
+}
+
+// "AT4PX" (the portraits): magic, u16 compressed size at 5, flags at 7, u16 decompressed size at 0x10, data from 0x12.
+std::vector<uint8_t> at4px_decompress(const uint8_t* b, size_t size) {
+    if (size < 0x12 || std::memcmp(b, "AT4PX", 5) != 0) return {};
+    const size_t clen = size_t(b[5]) | size_t(b[6]) << 8, want = size_t(b[0x10]) | size_t(b[0x11]) << 8;
+    return px_core(b, size, 0x12, std::min(clen, size), want);
 }
 
 bool LevelTable::load(const std::vector<uint8_t>& rom) {

@@ -123,8 +123,10 @@ void Overlay::show() {
     }
 }
 
-// The dungeon team panel: a card per member (nickname, level, HP numbers, an HP bar and an experience bar), from the game's memory.
-// Sized by the main picture's height so it scales with the window; the colours and the look are in overlay.rcss.
+// The dungeon team panel: a card per member in the look of the game's own windows (a dark panel with a blue frame): the portrait
+// in its white frame, the nickname (the hero's in blue and the partner's in yellow, as in the game's messages), "Lv.", an HP bar
+// with the numbers, and a thin experience bar. All from the game's memory and data. Sized by the main picture's height so it
+// scales with the window; the colours and shapes are in overlay.rcss.
 void Overlay::update_team_panel() {
     const TeamPanelView& view = get_team_panel();
     if (mTeamPanel == nullptr) {
@@ -136,19 +138,28 @@ void Overlay::update_team_panel() {
         for (TeamCard& c : mTeamCards) {
             c.root = append(mTeamPanel, "div");
             c.root->SetClass("team-card", true);
-            auto* top = append(c.root, "div");
+            c.portrait = append(c.root, "div");
+            c.portrait->SetClass("card-portrait", true);
+            auto* body = append(c.root, "div");
+            body->SetClass("card-body", true);
+            auto* top = append(body, "div");
             top->SetClass("card-top", true);
             c.name = append(top, "div");
             c.name->SetClass("card-name", true);
             c.level = append(top, "div");
             c.level->SetClass("card-level", true);
-            c.hp_text = append(c.root, "div");
-            c.hp_text->SetClass("card-hp", true);
-            auto* hp = append(c.root, "div");
+            auto* row = append(body, "div");
+            row->SetClass("card-hp-row", true);
+            auto* label = append(row, "div");
+            label->SetClass("card-hp-label", true);
+            set_text_content(label, "HP");
+            auto* hp = append(row, "div");
             hp->SetClass("bar", true);
             c.hp_fill = append(hp, "div");
             c.hp_fill->SetClass("fill", true);
-            c.xp_bar = append(c.root, "div");
+            c.hp_text = append(row, "div");
+            c.hp_text->SetClass("card-hp", true);
+            c.xp_bar = append(body, "div");
             c.xp_bar->SetClass("bar", true);
             c.xp_bar->SetClass("xp", true);
             c.xp_fill = append(c.xp_bar, "div");
@@ -161,8 +172,8 @@ void Overlay::update_team_panel() {
     }
     mTeamPanel->SetProperty("display", "block");
     const auto px = [](float v) { return std::to_string(std::lround(v)) + "px"; };
-    const float card_h = view.h * 0.155f, gap = view.h * 0.014f, card_w = std::min(view.w * 0.28f, view.h * 0.75f);
-    const float font = view.h * 0.032f;
+    const float card_h = view.h * 0.150f, gap = view.h * 0.016f, card_w = std::min(view.w * 0.32f, view.h * 0.82f);
+    const float font = view.h * 0.031f;
     const float total = card_h * view.count + gap * (view.count - 1);
     mTeamPanel->SetProperty("left", px(view.x + view.w * 0.012f));
     mTeamPanel->SetProperty("top", px(view.y + (view.h - total) / 2));
@@ -175,19 +186,30 @@ void Overlay::update_team_panel() {
             continue;
         }
         const TeamCardView& m = view.cards[i];
-        c.root->SetProperty("display", "block");
+        c.root->SetProperty("display", "flex");
         c.root->SetProperty("height", px(card_h));
         c.root->SetProperty("margin-bottom", i + 1 < view.count ? px(gap) : "0px");
-        c.root->SetClass("leader", m.leader);
+        c.portrait->SetProperty("width", px(card_h - font * 0.9f));
+        c.portrait->SetProperty("height", px(card_h - font * 0.9f));
+        if (m.species != c.species) {
+            c.species = m.species;
+            if (get_portrait_image(m.species)) {
+                c.portrait->SetProperty("decorator", "image(" + portrait_source(m.species) + " contain)");
+            } else {
+                c.portrait->RemoveProperty("decorator");
+            }
+        }
+        c.root->SetClass("hero", i == 0);
+        c.root->SetClass("partner", i == 1);
         set_text_content(c.name, m.name);
         set_text_content(c.level, "Lv. " + std::to_string(m.level));
-        set_text_content(c.hp_text, "HP " + std::to_string(m.hp) + " / " + std::to_string(m.max_hp));
+        set_text_content(c.hp_text, std::to_string(m.hp) + "/" + std::to_string(m.max_hp));
         const float f = m.max_hp > 0 ? std::clamp(float(m.hp) / float(m.max_hp), 0.0f, 1.0f) : 0.0f;
         c.hp_fill->SetProperty("width", std::to_string(std::lround(f * 100)) + "%");
         c.hp_fill->SetClass("high", f > 0.5f);
         c.hp_fill->SetClass("mid", f <= 0.5f && f > 0.25f);
         c.hp_fill->SetClass("low", f <= 0.25f);
-        c.xp_bar->SetProperty("display", m.xp >= 0 ? "block" : "none");
+        c.xp_bar->SetProperty("visibility", m.xp >= 0 ? "visible" : "hidden");
         if (m.xp >= 0) {
             c.xp_fill->SetProperty("width", std::to_string(std::lround(std::clamp(m.xp, 0.0f, 1.0f) * 100)) + "%");
         }

@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
+#include <map>
 #include <ranges>
 #include <utility>
 
@@ -24,6 +25,7 @@ namespace ui {
 namespace {
 
 TeamPanelView sTeamPanel;
+std::map<int, std::vector<uint8_t>> sPortraits;
 
 bool sInitialized = false;
 std::vector<std::unique_ptr<Document>> sDocumentStack;
@@ -461,6 +463,19 @@ void set_team_panel(const TeamPanelView& view) noexcept {
 
 const TeamPanelView& get_team_panel() noexcept {
     return sTeamPanel;
+}
+
+void set_portrait_image(int species, const uint8_t* rgba) noexcept {
+    sPortraits[species].assign(rgba, rgba + 40 * 40 * 4);
+}
+
+const std::vector<uint8_t>* get_portrait_image(int species) noexcept {
+    const auto it = sPortraits.find(species);
+    return it == sPortraits.end() ? nullptr : &it->second;
+}
+
+std::string portrait_source(int species) {
+    return "portrait:" + std::to_string(species);
 }
 
 }  // namespace ui

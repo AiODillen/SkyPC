@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-10-28: team panel has the real portraits and the game's look; PX decoder bug fixed
+
+- **Done:** Each team card now shows the monster's **portrait**, decoded natively from the player's ROM (`FONT/kaomado.kao`: 40 pointers per monster id, slot 0 = normal
+  expression; 48-byte palette + an AT4PX block of 5x5 4-bit tiles): `game/src/portrait_table.{hpp,cpp}`, shared decoder core in `level_table.cpp` (`at4px_decompress`).
+  The pictures go to the UI as 40x40 RGBA (`ui::set_portrait_image`, source name `portrait:<id>` handled in `ui/host.cpp` `Renderer::LoadTexture`, drawn by an RmlUi
+  `image()` decorator). The cards were restyled after the game's windows (`overlay.rcss`): dark panel in a blue frame, portrait in a white frame, hero name blue and partner name yellow as
+  in the game's messages, orange "HP" label, white-outlined HP bar (green/amber/red) with "33/33", thin exp bar, "Lv." in light yellow. Verified in B1F with Shinx and Piplup. New
+  test `test_portrait_table` (ROM needed): 652 portraits decode with several colours.
+- **Bug fixed on the way:** the PX decoder's flag patterns for control flags 2-4 were wrong (`level_table.cpp`, written earlier "against the game's output"): decoding the game's
+  own `DecompressAtNormal` (arm9 0x0201F5CC, in `pmd-sky/asm/main_0201E3AC.s`) gives `{0,-1,0,0} {0,0,-1,0} {0,0,0,-1}`, and portraits decoded with the old table show noise (645 of 652
+  differ). 60 of the 571 level-up tables decoded differently too (all still rising, so the test could not tell); the corrected table is now used for both. ctest all pass, 571 tables, 0 bad.
+- **Open:** Only the normal expression; the card does not show status ailments, belly or the held item. Portrait scaling is smooth (linear), not pixelated. Female/alternate forms (ids >= 600)
+  use their own kaomado slot if present, else no portrait. Treasure Town still untested.
+- **Next:** (user) look at the ending; then script it to the Crew Room and save at Treasure Town; maybe status icons on the cards.
+
 ## 2026-10-27: native dungeon team panel (no DS screen involved); Drenched Bluff clear script re-tuned
 
 - **Done:** The dungeon team list is now the UI's own panel, not crops of the game's "Team stats" top screen. `eos::read_team` (`team_overlay.cpp`) reads each

@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <utility>
 
 #include "nav_types.hpp"
@@ -120,6 +121,7 @@ bool consume_menu_notification_request() noexcept;
 // The dungeon team panel (drawn by the overlay from the game's memory, see team_overlay.hpp): up to four cards over the left of
 // the main picture, whose rectangle (window pixels) it is placed and sized by. count 0 hides it.
 struct TeamCardView {
+    int species = 0;  // the monster id: its portrait is portrait_source(species)
     char name[11] = {};
     int level = 0, hp = 0, max_hp = 0;
     float xp = -1;  // 0-1 through this level, or -1 when not known
@@ -131,6 +133,11 @@ struct TeamPanelView {
     float x = 0, y = 0, w = 0, h = 0;
 };
 void set_team_panel(const TeamPanelView& view) noexcept;
+// A portrait (40 x 40 RGBA, read from the game's data) the UI can show: a decorator image named portrait_source(species) reads it.
+// Set before the card that shows it is updated; the texture is made the first time it is drawn.
+void set_portrait_image(int species, const uint8_t* rgba) noexcept;
+const std::vector<uint8_t>* get_portrait_image(int species) noexcept;
+std::string portrait_source(int species);
 const TeamPanelView& get_team_panel() noexcept;
 
 // The UI's size from the settings (Auto, or 50-200%).

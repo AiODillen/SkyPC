@@ -77,4 +77,10 @@ if(FFCC_ROM)
   target_link_libraries(test_level_table PRIVATE ntr_common)
   get_filename_component(LEVEL_TEST_ROM "${FFCC_ROM}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
   add_test(NAME level_table COMMAND test_level_table "${LEVEL_TEST_ROM}")
+  # The portraits (FONT/kaomado.kao) decode to clean pictures.
+  add_executable(test_portrait_table test_portrait_table.cpp ${PROJECT_SOURCE_DIR}/game/src/portrait_table.cpp
+                 ${PROJECT_SOURCE_DIR}/game/src/level_table.cpp)
+  target_include_directories(test_portrait_table PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+  target_link_libraries(test_portrait_table PRIVATE ntr_common)
+  add_test(NAME portrait_table COMMAND test_portrait_table "${LEVEL_TEST_ROM}")
 endif()

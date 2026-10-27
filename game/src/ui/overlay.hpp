@@ -23,7 +23,8 @@ private:
 
     Rml::Element* mTeamPanel = nullptr;  // the dungeon team panel (see TeamPanelView), made when first needed
     struct TeamCard {
-        Rml::Element *root, *name, *level, *hp_text, *hp_fill, *xp_bar, *xp_fill;
+        Rml::Element *root, *portrait, *name, *level, *hp_text, *hp_fill, *xp_bar, *xp_fill;
+        int species = -1;  // whose portrait the element shows now
     } mTeamCards[4] = {};
     Rml::Element* mCurrentToast = nullptr;
     Rml::Element* mMenuNotification = nullptr;

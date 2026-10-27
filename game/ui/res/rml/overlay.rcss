@@ -127,7 +127,8 @@ toast icon {
     }
 }
 
-/* The dungeon team panel (see Overlay::update_team_panel): placed and sized by the code, over the left of the picture. */
+/* The dungeon team panel (see Overlay::update_team_panel): placed and sized by the code, over the left of the picture, in the look of
+   the game's own windows: a dark panel in a blue frame, the portrait in a white frame, the hero's name blue and the partner's yellow. */
 .team-panel {
     position: absolute;
     display: none;
@@ -135,18 +136,32 @@ toast icon {
 }
 
 .team-card {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
     box-sizing: border-box;
-    padding: 0.25em 0.6em;
-    border-radius: 0.4em;
-    border: 1dp rgba(var(--color-border-rgb), 55%);
-    background-color: rgba(var(--color-surface-rgb), 78%);
+    padding: 0.3em 0.45em;
+    border-radius: 0.55em;
+    border: 2dp #5b86ff;
+    background-color: rgba(18, 20, 26, 92%);
     font-family: var(--font-family-body);
-    color: var(--color-text);
+    font-weight: bold;
+    color: #ffffff;
     overflow: hidden;
 }
 
-.team-card.leader {
-    border-color: rgba(var(--color-accent-rgb), 90%);
+.card-portrait {
+    flex: none;
+    box-sizing: border-box;
+    border: 2dp #e6efff;
+    border-radius: 0.3em;
+    background-color: #1c1f2b;
+    margin-right: 0.5em;
+}
+
+.card-body {
+    flex: 1 1 0;
+    min-width: 0;
 }
 
 .card-top {
@@ -157,47 +172,71 @@ toast icon {
 }
 
 .card-name {
-    font-family: var(--font-family-heading);
-    color: var(--color-accent);
     white-space: nowrap;
+    color: #ffffff;
+}
+
+.team-card.hero .card-name {
+    color: #5fd0ff;
+}
+
+.team-card.partner .card-name {
+    color: #f8ec4c;
 }
 
 .card-level {
     font-size: 0.85em;
-    opacity: 0.9;
+    color: #ffe9a0;
+}
+
+.card-hp-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-top: 0.25em;
+}
+
+.card-hp-label {
+    font-size: 0.8em;
+    color: #ffb84a;
+    margin-right: 0.35em;
 }
 
 .card-hp {
-    font-size: 0.85em;
-    margin-top: 0.1em;
-    margin-bottom: 0.2em;
+    font-size: 0.8em;
+    margin-left: 0.4em;
+    white-space: nowrap;
 }
 
 .team-card .bar {
     display: block;
-    height: 0.34em;
-    margin-top: 0.15em;
-    border-radius: 0.17em;
-    background-color: rgba(0, 0, 0, 55%);
+    flex: 1 1 0;
+    height: 0.42em;
+    border-radius: 0.21em;
+    border: 1dp #f2f2f2;
+    background-color: #101216;
     overflow: hidden;
 }
 
 .team-card .bar.xp {
+    flex: none;
     height: 0.2em;
+    margin-top: 0.3em;
+    border-color: rgba(242, 242, 242, 60%);
 }
 
 .team-card .bar .fill {
     display: block;
     height: 100%;
-    background-color: #44cc55;
+    background-color: #48d65a;
 }
 
 .team-card .bar .fill.mid {
-    background-color: #ffa826;
+    background-color: #f2b32a;
 }
 
 .team-card .bar .fill.low {
-    background-color: #cc4444;
+    background-color: #e04646;
 }
 
 .team-card .bar.xp .fill {

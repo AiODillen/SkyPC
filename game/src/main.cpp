@@ -22,6 +22,7 @@
 #include <map>
 #include <optional>
 #include <sstream>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -54,6 +55,7 @@
 #include "ui/ui.hpp"
 #include "ui/ui_script.hpp"
 #include "level_table.hpp"
+#include "portrait_table.hpp"
 #include "team_overlay.hpp"
 #include "video.hpp"
 
@@ -251,6 +253,10 @@ public:
             const eos::TeamMember& m = team_[i];
             ui::TeamCardView& c = view.cards[i];
             std::memcpy(c.name, m.name, sizeof c.name);
+            c.species = m.species;
+            if (portraits_sent_.insert(m.species).second) {  // (the portrait goes to the UI the first time a species is seen)
+                if (const auto* rgba = portraits.rgba(m.species)) ui::set_portrait_image(m.species, rgba->data());
+            }
             c.level = m.level;
             c.hp = m.hp;
             c.max_hp = m.max_hp;
@@ -1445,6 +1451,8 @@ public:
     bool title_seen_ = false;  // the title menu has been up: the intro movie is over
     bool ground_ = false;  // overlay 11 (ground mode) is loaded
     eos::LevelTable levels;  // loaded from the ROM before the game starts
+    eos::PortraitTable portraits;  // likewise (FONT/kaomado.kao)
+    std::set<int> portraits_sent_;  // the species whose portrait the UI has
     eos::TeamMember team_[4];
     int team_count_ = 0;
     float stylus_x_ = 128, stylus_y_ = 96;  // the gamepad stylus (DS pixels on the bottom screen)
@@ -2105,6 +2113,7 @@ int main(int argc, char** argv) {
                 cfie::fast_saving = host.settings.fast_saving;
 
                 host.levels.load(g.rom);
+                host.portraits.load(g.rom);
                 auto runtime = ntr::Runtime::create(std::move(g.rom), g.module.code(), host, std::move(g.options));
                 host.attach(runtime.get());
                 g.rc = runtime->run();
