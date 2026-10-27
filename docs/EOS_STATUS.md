@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-10-27: ground map / Treasure Town viewport extension - findings and plan (no code yet)
+- **How widescreen works today:** only 3D. `third_party/CMakeLists.txt` patches melonDS at configure time (string
+  replacements: `FfccWideExtra`, viewport/projection tweaks); `runtime.cpp` sets it from `VideoSettings::wide_extra`; the GL
+  frame texture is `(256 + 2*extra)` wide with the bottom screen centred. EoS ground mode is 2D (BG tilemaps + OBJ sprites), so
+  none of this applies.
+- **What a 2D extension needs:**
+  1. A wider 2D scanline renderer: `GPU2D_Soft.cpp` (1547 lines, ~31 hard-coded 256-pixel loops/masks, `BGOBJLine[256*3]`,
+     window masks, sprite x clipping, display capture) rendered at `256 + 2*extra`, output texture already supports a wide
+     width. Apply as configure-time patches like the 3D ones (or fork the file).
+  2. Valid content beyond x=0..255: text BGs are 512x256 tilemaps that wrap, so columns left/right of the view hold whatever
+     the game streamed there. Small rooms (guild, houses) probably have the whole map resident -> may work as soon as (1)
+     exists; scrolling maps (Treasure Town) need a **game hook** on the map/column streaming code (overlay 11, ground mode)
+     to keep +-extra pixels valid, and a hook on the OBJ culling/camera so NPCs and the player's partner outside 0..255 are
+     placed. Map edges narrower than the window need a fill (the blurred bar fill already exists).
+  3. Per-scene decision: only widen when both screens are one scene or the map is the bottom screen; menus/dialogues stay 4:3.
+- **Next (ordered):** (1) Find which 2D engine draws the bottom screen in ground mode and dump its DISPCNT/BGxCNT/OFS and VRAM
+  at the Crew Room frame (`--dump-ram-at-frame`, add a VRAM/IO dump) to see how much of the BG map is resident beyond the
+  view. (2) Make `GPU2D_Soft` width a runtime value (patch in `third_party/CMakeLists.txt`), render the Crew Room wide, look.
+  (3) Hook the Treasure Town scroll streaming. Start from the overlay 11 symbols in `ref/pmdsky-debug/symbols/overlay11.yml`.
+- **Open for the user:** how wide? (16:9 = +43 px/side in 3D units today; for 2D tiles +48 px = 6 tiles/side fits 21:9 partly).
+
 ## 2026-10-27: dungeon team overlay (left-centred list with sprite, HP bar, XP bar)
 - **Done:** In dungeons the port draws the team list over the single screen (`display.team_overlay`, default on; code in
   `game/src/team_overlay.cpp`, `level_table.cpp`, `Presenter::set_items/draw_items` in `video.cpp`). Each row: the member's
