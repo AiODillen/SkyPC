@@ -206,7 +206,7 @@ static void debug_warp(NtrCpu* c) {
         ntr_wr16(c, scratch + 2, uint16_t(ntr_rd32(c, scratch + 12)));
         c->r[0] = leader;
         c->r[1] = leader;
-        c->r[2] = std::getenv("EOS_WARP_EXACT") ? 3 : 1;  // WARP_POSITION_EXACT, or (default) WARP_STAIRS_2: within 2 tiles of the stairs
+        c->r[2] = std::getenv("EOS_WARP_NEAR") ? 1 : 3;  // WARP_POSITION_EXACT onto the stairs, or (EOS_WARP_NEAR) WARP_STAIRS_2: within 2 tiles
         c->r[3] = scratch;
         ntr_call(c, kTryWarp);
         const uint32_t now = ntr_rd32(c, leader + 4);

@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-10-27: Drenched Bluff cleared by script (stairs via the Ground menu); ending left for the user
+
+- **Done:** `tests/eos_drenched_bluff_clear.txt` clears Drenched Bluff from its B1F quicksave in 6 blocks and stops at the start of the ending (Spoink's
+  "Th-thank you!" in the guild, frame ~35000): `EOS_SAVE=scenarios/eos-drenched-bluff/start/game.sav bash tools/eos_smoke.sh tests/eos_drenched_bluff_clear.txt 36200 /tmp/db-clear 3200 --scale 1`
+  (0 interpreter calls). Each block: `warp` (the game's TryWarp, now **exact onto the stairs** by default; `EOS_WARP_NEAR=1` for within 2 tiles), 3 x A to dismiss "warped!", X for the
+  main menu, **Ground** (the user's tip: the menu entry that interacts with the tile under you) -> Stairs menu -> Proceed, then A presses for the floor's dialogue.
+  Trap: the main menu **remembers its cursor**, so only the first block presses Down (4x) to reach Ground; Down again lands on Rest (Quicksave/Give Up). The older `go`
+  step still exists but is not needed.
+- **Broken / open:** The ending (guild scenes after the job, then Treasure Town) is not scripted: the user asked to look at it first. Seen in the shots: in guild
+  dialogue scenes the dungeon **team overlay is drawn as two empty boxes** at the window's left edge (should be hidden outside dungeons). Treasure Town still untested.
+- **Next:** script the ending after the user has looked at it (A presses, then the Crew Room), save a normal save at Treasure Town (`scenarios/eos-town/start/game.sav`),
+  then test the wide picture there; hide the team overlay outside dungeons.
+
 ## 2026-10-27: dungeon test aids `warp` / `go` (Treasure Town still not reached)
 
 - **Done:** Two input-script steps for dungeon tests (no cheating of saves; they only move the leader): `<frame> warp` makes the game's own `TryWarp`

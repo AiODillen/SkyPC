@@ -102,7 +102,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Input: keyboard/gamepad on real hardware, mouse-as-touch real test; more ground/menu/dungeon smoke tests
 - [x] Sound produced (`--audio-stats`, levels sane); [ ] listening test by the user; [ ] saves (card backup hook for fast saving: `Cardi_RequestStreamCommand` 0x02083db0)
 - [x] Wide (16:9+, dynamic from window) 2D picture for ground maps/story scenes (intro, title, dungeons stay 4:3)
-- [ ] Wide picture: 2026-10-27 Crew Room tested at 16:9/21:9/32:9 (edge gaps fixed 2026-10-27: width capped at 96 px and at what the map has room for); Treasure Town (BLOCKED: needs a save past Drenched Bluff at `scenarios/eos-town/start/game.sav`), map-edge fill, dungeon wide view
+- [ ] Wide picture: 2026-10-27 Crew Room tested at 16:9/21:9/32:9 (edge gaps fixed 2026-10-27: width capped at 96 px and at what the map has room for); Treasure Town (needs a save past Drenched Bluff: `tests/eos_drenched_bluff_clear.txt` now clears the dungeon, the ending is not scripted yet; save to `scenarios/eos-town/start/game.sav`), map-edge fill, dungeon wide view
 - [x] Dungeon team overlay (sprite/name/Lv/HP cut from the game's Team stats screen + HP and XP bars); [ ] ground-mode custom layouts
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
