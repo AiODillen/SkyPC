@@ -108,7 +108,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
   (2026-10-27: start-screen title/colours + FFCC-only settings rows removed from the UI only; underlying code, window title, binary names, art still open)
 - [ ] US + JP (ROM hashes, ELFs per region, per-region hooks)
-- [ ] Packaging: AppImage (`tools/package.py linux`, Docker; builds, EoS rename + smoke pending), Windows exe, macOS dmg (see docs/PACKAGING.md); CI check for no game data
+- [ ] Packaging: AppImage built + smoke OK 2026-10-27 (`tools/package.py linux`, Docker), Windows exe, macOS dmg (see docs/PACKAGING.md); CI check for no game data
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements

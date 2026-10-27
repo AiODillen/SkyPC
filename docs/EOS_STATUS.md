@@ -1,5 +1,17 @@
 # Explorers of Sky port status
 
+## 2026-10-27: SkyPC AppImage built and verified; start screen has real art and icon
+
+- **Done:** `python3 tools/package.py linux --version 0.4.0-alpha` -> `dist/SkyPC-0.4.0-alpha-x86_64.AppImage` (213 MB).
+  `... --smoke "<EU ROM>"` -> setup builds the game with the bundled clang, "ROM ready", boots, `SMOKE OK`; `dist/smoke-linux.png` shows the
+  Explorers of Sky start screen over the running game (Play/Settings/Quit, Welcome presets). Note `package.py ... linux` builds, `--smoke` only tests an existing AppImage.
+  New generated art (no game assets): `tools/gen_start_art.py` -> `game/ui/res/prelaunch-bg.png` (sunrise sky, stars, floating islands, dark menu side);
+  `tools/gen_app_icon.py` now draws a gold sky star -> `game/res/skypc.ico`. Screenshots via `python3 tools/ui_shots.py --exe build/game/skypc --only prelaunch`.
+- **Broken / open:** Version string still `0.3.1-alpha` (CMake `project(... VERSION 0.3.1)`; `--version` only names the file). Update check/Report URLs still the FFCC
+  upstream repo. The island art is plain (swap in better art anytime). Old root-owned `dist/FFCCEOT-Recomp-0.4.0-alpha-x86_64.AppImage` (213 MB) is stale: delete with
+  `sudo rm` or a docker run. Not tested: Windows zip, other regions.
+- **Next:** repo URL decision for update check, version bump in CMake, then Treasure Town (needs a save) and dungeon wide view.
+
 ## 2026-10-27: executable renamed ffcc -> skypc
 
 - **Done:** CMake target/binary `skypc` (`game/CMakeLists.txt`, `tests/CMakeLists.txt`), `game/skypc.rc`, `game/res/skypc.ico`, log `logs/skypc.log`,
