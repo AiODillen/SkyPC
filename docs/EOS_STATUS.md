@@ -1,5 +1,23 @@
 # Explorers of Sky port status
 
+## 2026-10-27: product change - one screen at all times
+- **User decision (now in `../GOALS.md`):** one screen only, always, no inset/second window. When both DS screens show one
+  continuous scene, extend the viewport sideways to 16:9 or wider (more world, not bars). In dungeons the team stats (the
+  top screen's info) become a custom overlay drawn by the port.
+- **Done:** `second_screen` now defaults to off (`default_layout()`); the auto main-screen switch still follows content so a
+  top-only scene (quiz text, story art) shows full window. Persisted user settings.ini updated. Tests: `layout`
+  (`test_default_is_one_screen`), `settings` pass. The inset code stays as an opt-in (`display.second_screen`).
+- **Finding (feasibility):** the vendored melonDS only widens **3D** (`wide_extra`); `GPU2D_Soft.cpp`/`GPU2D_OpenGL.cpp`
+  render fixed 256-px scanlines. EoS is almost all 2D, so a wide viewport needs (a) a wider 2D BG renderer (BG x is plain
+  arithmetic on scroll + tile maps, so extra columns left/right are cheap for backdrops/maps), and (b) sprites/NPCs, which the
+  game culls to 0-255 and would need a game-side camera/cull hook. Where top+bottom stack as one tall scene (sunset above the
+  beach), "extend" has to mean a wider crop of that scene, not showing both halves.
+- **Open questions for the user:** which scenes matter first (ground maps, Treasure Town, story art)? Is "team stats" the
+  top-screen team status in dungeons (HP bars per member)? Where on screen should that overlay go?
+- **Next:** (1) Read the dungeon team stats from guest memory (ov29 structs; `ref/pmdsky-debug`) and draw them with RmlUi
+  over the bottom screen; then the Controls help can stay hidden. (2) Prototype 2D widening in `GPU2D_Soft.cpp` for BG-only
+  scenes (backdrop sunset) as the proof. (3) Decide the camera/cull hook for sprites.
+
 ## 2026-10-27: audio level check
 - **Done:** `--audio-stats` logs the emulated audio's RMS and peak once a second. Opening replay, 30001 frames
   (`/tmp/sl-au/run.log`, 500 lines): silence in the first frames and some menu/transition stretches, music at RMS 2500-4600,

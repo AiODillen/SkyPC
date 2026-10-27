@@ -45,7 +45,7 @@ const char* align_name(Align a);
 struct LayoutSettings {
     Layout layout = Layout::Single;
     bool swap = false;           // Single/MainSide: the bottom screen is the main one. Others: the bottom screen first.
-    bool second_screen = true;   // Single: show the other screen as a picture-in-picture
+    bool second_screen = false;  // Single: show the other screen as a picture-in-picture (off: one screen at all times)
     float pip_size = 0.3f;       // picture-in-picture height, as a fraction of the window height
     float pip_opacity = 1.0f;
     bool dungeon_inset = false;  // Single: keep the picture-in-picture in dungeons (its top screen is only the help text)

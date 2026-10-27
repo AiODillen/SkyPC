@@ -33,6 +33,7 @@ enum class GameLanguage { English, French, German, Spanish };
 inline video::LayoutSettings default_layout() {
     video::LayoutSettings l;
     l.swap = true;
+    l.second_screen = false;  // one screen at all times (GOALS.md)
     return l;
 }
 

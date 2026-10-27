@@ -18,10 +18,20 @@ bool overlaps(const video::Rect& a, const video::Rect& b) {
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-video::LayoutSettings eos() {
+video::LayoutSettings eos() {  // the player's EoS layout with the optional inset switched on
     video::LayoutSettings l;
     l.swap = true;
+    l.second_screen = true;
     return l;
+}
+
+void test_default_is_one_screen() {
+    video::Presenter p;
+    video::LayoutSettings l;
+    l.swap = true;
+    p.layout(1920, 1080, l);
+    CHECK(p.view_count() == 1);
+    CHECK(p.view(0).screen == 1);
 }
 
 void test_wide_window_uses_the_pillar() {
@@ -89,6 +99,7 @@ void test_touch_follows_the_layout() {
 }  // namespace
 
 int main() {
+    test_default_is_one_screen();
     test_wide_window_uses_the_pillar();
     test_tall_window_uses_the_bar();
     test_square_window_falls_back_to_the_corner();
