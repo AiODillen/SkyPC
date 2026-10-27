@@ -30,6 +30,12 @@ cmake --build build -j12                      # ~2 min full, ~30 s after a funct
 build/game/ffcc "$R" --exit-after-frames 3000 --perf                       # headless-ish smoke run
 build/game/ffcc "$R" --shots /tmp/shots 600 3000 600 --exit-after-frames 3001   # PNGs at frames 600,1200,...
 build/game/ffcc "$R" --exit-after-frames 600 --trace-calls --trace-threads       # very verbose
+# Repeatable New Game smoke (use a nonexistent save path; leaves saves untouched):
+build/game/ffcc "$R" --input-script tests/eos_new_game_smoke.txt --save-file /tmp/skypc-fresh-smoke.sav --read-only-save --unpaced --exit-after-frames 5201 --shots /tmp/skypc-new-game 3000 5200 200 --perf
+# Decoder regression (enable tests once if this build was configured with them off):
+cmake -S . -B build -DFFCC_BUILD_TESTS=ON
+cmake --build build --target test_decode -j12
+ctest --test-dir build -R '^decode$' --output-on-failure
 ```
 Never run `build/game/ffcc` without a ROM argument in automation: it opens the GUI and blocks.
 `-DFFCC_TRACE_ENTRY=ON` (already on in `build/`) prints the last 64 function entries (addr, lr, sp) on a fatal error.
@@ -50,6 +56,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Overlays share addresses: ov0/ov10/ov35 at 0x022bd3c0; ov11/ov29/ov34 at 0x022dcb80; ov1/ov2 at 0x02329d40. Resolve with the
   overlay set (probe words), and name modules `ovNNN` in config files.
 - pmd-sky symbols may be wrong for recompilation: bogus `.size`, switch bodies labelled as functions. Fix in the importer, not by hand.
+- A fallback inside an unseeded switch case can be a decoder issue: `cmp rX,#hi; bgt default; subs rY,rX,#lo; addpl pc,pc,rY,lsl #2`
+  needs `hi-lo+1` targets. Covered by `tests/test_decode.cpp`; fixed the ov11 entry 0x022e3ac0 fallback.
+- Desktop/GPU access is required for screenshot runs; sandboxed SDL can fail with `SDL_Init failed: No available video device`.
 - ARM9 IRQ handler is `HardwareInterrupt` (ITCM 0x01FF95E8) -> `ReturnFromInterrupt` (0x01FF9650); IRQ table `OS_IRQTable` 0x027E0000.
 - Never commit ROMs, generated C, saves, screenshots of game art into the repo (`tools/check_no_game_data.py`).
 - pret rejects AI-written PRs: keep port code out of pmd-sky.
@@ -57,7 +66,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 ## Roadmap (tick as you go; details in GOALS.md)
 - [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ
 - [x] Boots, intro + title screen render (frames 0-3000)
-- [ ] Kill last interpreter fallback (entry 022e3ac0 returns to 022ddb74; likely another switch fragment in ov11)
+- [x] Remove recorded ov11 interpreter fallback (022e3ac0); zero ARM9 fallback calls through frame 5201 on New Game smoke
+- [x] Scripted A/Start input reaches New Game menu and opening dialogue (`tests/eos_new_game_smoke.txt`)
 - [ ] Input (keyboard/gamepad/mouse-as-touch), then ground mode, menus, dungeon smoke tests; fix crashes
 - [ ] Sound check; saves (card backup hook for fast saving: `Cardi_RequestStreamCommand` 0x02083db0)
 - [ ] Single-screen layout + widescreen for EoS (video code exists from FFCC; needs EoS-specific 2D/3D handling)

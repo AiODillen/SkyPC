@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-10-27: native switch cases and New Game smoke
+- **Done:** `recompiler/src/decode.cpp` recognizes biased ARM switch indices (`subs rY,rX,#lo; addpl pc,pc,rY,lsl #2`
+  after an upper-bound check). This fixes the ov11 jump at 0x022e3aa4 to 0x022e3ac0 without importer/generated-code edits.
+  Baseline `/tmp/skypc-baseline.log`: one ARM9 interpreter call, 501 instructions. Rebuilt 3001-frame run
+  `/tmp/skypc-native.log`: zero fallback calls; frame-3000 PNG SHA-256 matches the baseline exactly.
+- **Done:** Added synthetic decoder/reachability regression coverage; `ctest --test-dir build -R '^decode$' --output-on-failure`
+  passes. Full game rebuild passes. `tests/eos_new_game_smoke.txt` with a fresh, read-only save completes 5201 frames,
+  zero ARM9 fallback calls (`/tmp/skypc-new-game.log`). Inspected `/tmp/skypc-new-game/frame_003600.png` (New Game menu),
+  `frame_004000.png` (Welcome!) and `frame_005200.png` (opening dialogue). Reproduction command is in HANDOFF.md.
+- **Broken / open:** No crash on the tested path. Directional menu selection, physical keyboard/gamepad/touch,
+  personality quiz, ground mode, dungeon play, sound and save round trips remain unverified. FFCC picture-in-picture
+  layout still makes the bottom-screen dialogue small. Zero ARM9 fallbacks on this path is not full-game coverage.
+- **Next:** (1) Extend `tests/eos_new_game_smoke.txt` past frame 4700 with A presses and directional choices to complete
+  the personality quiz; inspect shots and fallback logs. (2) Reach ground mode and a dungeon, fix any newly reached
+  decoder/runtime failures. (3) Verify physical input and original-format saves, then EoS single-screen layout.
+
 ## 2026-10-27 (late): handoff set up
 - **Done:** `docs/HANDOFF.md` (build/run, debugging recipe, traps, roadmap); skill `skypc-port` shared by Claude
   (`.claude/skills/`) and Codex (`.agents/skills/` symlink); root `AGENTS.md`/`CLAUDE.md` point to it; Claude Stop hook
@@ -25,8 +41,9 @@ functions (e.g. `ov11_022E2A78`, which falls through from `ov11_022E2480`); seed
 no `bl` target, no `push {..., lr}` prologue).
 
 ## Open
-- 1 interpreter fallback left: entry 022e3ac0 returns to 022ddb74 (another fragment/jump-table case in overlay 11).
-- Input, sound, saves, menus not yet tested; no custom EoS layout/widescreen yet (FFCC code is inert).
+- Recorded fallback at 022e3ac0 fixed above; later gameplay may exercise other missing paths.
+- Scripted confirm/start and New Game menu tested above; physical input, sound, saves and later menus still untested.
+  No custom EoS layout/widescreen yet (FFCC code is inert).
 - Rename binary/module/config keys from ffcc/cfie; strip Wii-disc, spell-ring, movie, WFC code; own UI art.
 - US and JP configs (importer works per region ELF; ROM entries needed).
 

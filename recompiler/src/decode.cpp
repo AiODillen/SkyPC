@@ -58,11 +58,26 @@ bool thumb_jump_table(const Module& m, uint32_t addr, uint32_t rn, std::vector<u
 
 // mwcc ARM switch:  cmp rX,#n; addls pc,pc,rX,lsl #2; b default; b case0; b case1; ...
 // Signed index:     cmp rX,#n; bgt default; cmp rX,#0; addge pc,pc,rX,lsl #2; b default; b case0; ...
+// Biased index:     cmp rX,#hi; bgt default; subs rY,rX,#lo; addpl pc,pc,rY,lsl #2; b default; ...
 bool arm_jump_table(const Module& m, uint32_t addr, uint32_t op, std::vector<uint32_t>& out) {
     uint32_t rm = op & 15;
     const bool signed_index = (op >> 28) == 0xA;  // addge: the compare just before is the lower check
     int count = -1;
-    for (uint32_t back = 4; back <= 20 && addr >= m.base + back; back += 4) {
+    if ((op >> 28) == 0x5) {  // addpl uses the flags from a biased index, not a cmp of rm
+        if (addr < m.base + 12) return false;
+        const uint32_t sub = m.read32(addr - 4), branch = m.read32(addr - 8), cmp = m.read32(addr - 12);
+        if ((sub & 0xFFF0F000) != (0xE2500000 | (rm << 12)) ||
+            (branch & 0xFF000000) != 0xCA000000 ||
+            (cmp & 0xFFFFF000) != (0xE3500000 | (sub & 0x000F0000))) return false;
+        auto immediate = [](uint32_t word) {
+            const uint32_t imm = word & 0xFF, rot = ((word >> 8) & 15) * 2;
+            return rot ? (imm >> rot) | (imm << (32 - rot)) : imm;
+        };
+        const uint32_t lo = immediate(sub), hi = immediate(cmp);
+        if (hi < lo || hi - lo >= 4096) return false;
+        count = int(hi - lo) + 1;
+    }
+    for (uint32_t back = 4; count < 0 && back <= 20 && addr >= m.base + back; back += 4) {
         uint32_t p = m.read32(addr - back);
         if ((p & 0x0FFFF000) == (0x03500000 | (rm << 16))) {  // cmp rm, #imm
             uint32_t imm = p & 0xFF, rot = ((p >> 8) & 15) * 2;

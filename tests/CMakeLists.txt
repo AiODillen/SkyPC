@@ -2,6 +2,11 @@ add_executable(test_common test_common.cpp)
 target_link_libraries(test_common PRIVATE ntr_common)
 add_test(NAME common COMMAND test_common)
 
+# Synthetic ARM instructions: switch discovery must keep every case in the native body.
+add_executable(test_decode test_decode.cpp)
+target_link_libraries(test_decode PRIVATE ntr_recomp)
+add_test(NAME decode COMMAND test_decode)
+
 # AES and the Wii disc reader, against the published test vectors and a disc made up in the test (no game data).
 add_executable(test_wii_disc test_wii_disc.cpp)
 target_link_libraries(test_wii_disc PRIVATE ntr_common)

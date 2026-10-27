@@ -1,0 +1,7 @@
+# EU EoS, default CPU speed (4x), with a fresh save.
+# Run with --read-only-save --save-file /tmp/skypc-fresh.sav (use a nonexistent path).
+# Inspect shots at 3600 (New Game menu), 4000 (Welcome!), and 5200 (opening dialogue).
+3100 press A 2
+3400 press Start 2
+3800 press A 2
+4700 press A 2
