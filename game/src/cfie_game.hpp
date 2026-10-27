@@ -13,10 +13,6 @@ struct GameEvents {
 
 extern GameEvents events;
 
-// Online play: how much the host buffers a guest's inputs (see cfie_set_online_timing).
-enum class OnlineBuffer { Low, Medium, Original };
-extern OnlineBuffer online_buffer;
-
 // Save reads and writes at once instead of at the DS's pace (see cfie_card_backup_request).
 extern bool fast_saving;
 
@@ -48,15 +44,6 @@ void queue_sound(uint16_t id);
 
 // Logs the id of every sound effect the game starts (to stderr), to learn the numbers (--log-sounds).
 extern bool log_sounds;
-
-// The spell element (the six gems of the bottom screen, top to bottom: 0 to 5). request_spell asks for one; the game's
-// own pad handler applies it at its next tick, the way R + D-pad does, so it only happens while the field's HUD is
-// live and the game decides what is allowed. Safe to call from any thread.
-void request_spell(int element);
-// The element the game has now (-1 until its HUD has run once), and how many ticks the HUD's pad handler has run:
-// a counter that moves means the player is on the field with the spell bar.
-int spell_element();
-uint64_t spell_ticks();
 
 // The cutscene the game is playing (its movie object, movie/movie%03d.mods): which one (the number in the file name) and the
 // number of the frame the game has decoded last (0 is the first). The picture on the DS's screen is that frame. Safe to

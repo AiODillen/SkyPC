@@ -63,9 +63,7 @@ const char* const kRenderers[] = {"software", "opengl", "compute"};
 const char* const kFilters[] = {"nearest", "linear", "sharp"};
 const char* const kTextureSmoothings[] = {"off", "smooth", "sharp"};
 const char* const kLanguages[] = {"english", "french", "german", "spanish"};
-const char* const kOnlineBuffers[] = {"low", "medium", "original"};
 const char* const kAnalogMovements[] = {"off", "single-player", "multiplayer"};
-const char* const kRingOrientations[] = {"sides", "top"};
 
 #define BOOL_FIELD(key, member)                                                   \
     Field {                                                                       \
@@ -152,29 +150,8 @@ const Field kFields[] = {
               s.cpu_speed = n;
               return true;
           }},
-    Field{"online.console_name", [](const Settings& s) { return s.console_name; },
-          [](Settings& s, const std::string& v) {
-              s.console_name = sanitize_console_name(v);
-              return true;
-          }},
-    Field{"online.server", [](const Settings& s) { return s.online_server; },
-          [](Settings& s, const std::string& v) {
-              std::array<uint8_t, 4> dns;
-              if (!online_dns(v, dns)) return false;
-              s.online_server = v;
-              return true;
-          }},
-    ENUM_FIELD("online.buffer", online_buffer, kOnlineBuffers),
     BOOL_FIELD("controls.stick_moves", controls.stick_moves),
     BOOL_FIELD("controls.pad_stylus", controls.pad_stylus),
-    BOOL_FIELD("controls.spell_ring", controls.spell_ring),
-    ENUM_FIELD("controls.spell_ring_orientation", controls.spell_ring_orientation, kRingOrientations),
-    Field{"controls.spell_ring_size", [](const Settings& s) { return std::to_string(s.controls.spell_ring_size); },
-          [](Settings& s, const std::string& v) { return parse_int(v, 30, 150, s.controls.spell_ring_size); }},
-    Field{"controls.spell_ring_x", [](const Settings& s) { return std::to_string(s.controls.spell_ring_x); },
-          [](Settings& s, const std::string& v) { return parse_int(v, 0, 100, s.controls.spell_ring_x); }},
-    Field{"controls.spell_ring_y", [](const Settings& s) { return std::to_string(s.controls.spell_ring_y); },
-          [](Settings& s, const std::string& v) { return parse_int(v, 0, 100, s.controls.spell_ring_y); }},
     ENUM_FIELD("controls.analog_movement", controls.analog_movement, kAnalogMovements),
     Field{"controls.deadzone", [](const Settings& s) { return std::to_string(s.controls.deadzone); },
           [](Settings& s, const std::string& v) { return parse_int(v, 5, 90, s.controls.deadzone); }},
@@ -200,44 +177,6 @@ std::string trim(const std::string& s) {
 }
 
 }  // namespace
-
-std::string sanitize_console_name(const std::string& name) {
-    std::string out;
-    int count = 0;
-    for (size_t i = 0; i < name.size() && count < 10;) {
-        const unsigned char c = (unsigned char)name[i];
-        const int len = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 1;
-        if (i + len > name.size()) break;
-        unsigned cp = len == 1 ? c : c & (0xFF >> (len + 1));
-        for (int k = 1; k < len; k++) cp = (cp << 6) | ((unsigned char)name[i + k] & 0x3F);
-        if ((cp >= 0x20 && cp <= 0x7E) || (cp >= 0xA1 && cp <= 0xFF)) {  // (the DS's font: ASCII and Latin-1)
-            out.append(name, i, len);
-            count++;
-        }
-        i += len;
-    }
-    // (a name of only spaces is nothing)
-    return out.find_first_not_of(' ') == std::string::npos ? std::string() : out;
-}
-
-std::string resolved_console_name(const Settings& s) {
-    const std::string n = sanitize_console_name(s.console_name);
-    return n.empty() ? "FFCC" : n;
-}
-
-bool online_dns(const std::string& server, std::array<uint8_t, 4>& dns) {
-    if (server == "wiilink") return dns = {5, 161, 56, 11}, true;
-    if (server == "kaeru") return dns = {178, 62, 43, 212}, true;
-    if (server == "host") return dns = {}, true;
-    unsigned a[4];
-    char end;
-    if (std::sscanf(server.c_str(), "%u.%u.%u.%u%c", &a[0], &a[1], &a[2], &a[3], &end) != 4) return false;
-    for (int i = 0; i < 4; i++) {
-        if (a[i] > 255) return false;
-        dns[i] = uint8_t(a[i]);
-    }
-    return true;
-}
 
 bool load_settings(const std::filesystem::path& path, Settings& s) {
     std::ifstream f(path);

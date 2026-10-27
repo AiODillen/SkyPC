@@ -44,11 +44,6 @@ void test_round_trip() {
     a.volume = 40;
     a.hud_scale = 150;
     a.language = GameLanguage::German;
-    a.controls.spell_ring = false;
-    a.controls.spell_ring_orientation = ring::Orientation::Top;
-    a.controls.spell_ring_size = 90;
-    a.controls.spell_ring_x = 20;
-    a.controls.spell_ring_y = 80;
     input::assign_key(a.controls, input::Action::OpenMenu, SDL_SCANCODE_F9);
     input::assign_pad(a.controls, input::Action::OpenMenu, input::PadInput::button(SDL_GAMEPAD_BUTTON_GUIDE));
     const auto path = temp_ini();
@@ -64,9 +59,6 @@ void test_round_trip() {
     CHECK(b.hud_scale == 150);
     CHECK(b.language == GameLanguage::German);
     CHECK(b.controls == a.controls);
-    CHECK(!b.controls.spell_ring);
-    CHECK(b.controls.spell_ring_orientation == ring::Orientation::Top);
-    CHECK(b.controls.spell_ring_size == 90 && b.controls.spell_ring_x == 20 && b.controls.spell_ring_y == 80);
     CHECK(b.controls.key[int(input::Action::OpenMenu)] == SDL_SCANCODE_F9);
     std::filesystem::remove(path);
 }
@@ -82,16 +74,12 @@ void test_defaults_survive() {
     CHECK(b.ui_scale == d.ui_scale);
     CHECK(b.menu_sounds == d.menu_sounds);
     CHECK(b.controls == d.controls);
-    CHECK(d.controls.spell_ring);
     CHECK(d.controls.key[int(input::Action::OpenMenu)] == SDL_SCANCODE_F1);
     std::filesystem::remove(path);
 }
 
 void test_alpha_defaults() {
     Settings s;
-    CHECK(resolved_console_name(s) == "FFCC");  // (never the PC's name: other players see it)
-    s.console_name = "Ana";
-    CHECK(resolved_console_name(s) == "Ana");
     CHECK(preset_pending(s));  // (a first run offers the presets)
     s.suppress_preset = true;  // (a test run does not, and never saves that)
     CHECK(!preset_pending(s));
@@ -115,10 +103,8 @@ void test_set_setting() {
     CHECK(s.skip_prelaunch);
     CHECK(set_setting(s, "audio.menu_sounds", "false"));
     CHECK(!s.menu_sounds);
-    CHECK(set_setting(s, "controls.spell_ring_x", "100"));
-    CHECK(set_setting(s, "controls.spell_ring_x", "101"));  // (clamped, like the other numbers)
-    CHECK(set_setting(s, "controls.spell_ring_size", "10"));
-    CHECK(s.controls.spell_ring_x == 100 && s.controls.spell_ring_size == 30);
+    CHECK(set_setting(s, "controls.deadzone", "100"));  // (clamped, like the other numbers)
+    CHECK(s.controls.deadzone == 90);
     CHECK(set_setting(s, "graphics.texture_smoothing", "smooth"));
     CHECK(s.texture_smoothing == ntr::TextureSmoothing::Smooth);
     CHECK(!set_setting(s, "graphics.texture_smoothing", "blurry"));

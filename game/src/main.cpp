@@ -1,4 +1,4 @@
-// FFCC: Echoes of Time recomp -- game executable (development frontend).
+// SkyPC: Pokémon Mystery Dungeon: Explorers of Sky recomp -- game executable (development frontend).
 //
 //   ffcc <your dump.nds>
 //
@@ -33,7 +33,6 @@
 #include "report.hpp"
 #include "input.hpp"
 #include "input_script.hpp"
-#include "spell_ring.hpp"
 #include "main_thread.hpp"
 #include "ntr/rom.hpp"
 #include "ntr/runtime.hpp"
@@ -64,7 +63,7 @@ namespace {
 
 constexpr int kScreenW = 256, kScreenH = 192;
 constexpr double kFrameSeconds = 560190.0 / 33513982.0;  // one DS frame (59.8261 Hz)
-constexpr char kTitle[] = "Final Fantasy Crystal Chronicles: Echoes of Time";
+constexpr char kTitle[] = "Pokémon Mystery Dungeon: Explorers of Sky";
 
 std::vector<uint8_t> read_file(const std::filesystem::path& p) {
     std::ifstream f(p, std::ios::binary);
@@ -733,10 +732,9 @@ private:
                            std::to_string(int(std::lround(display_hz()))) + " Hz\n";
         if (window2_) game += "second window: open\n";
         files.push_back({"game.txt", report::bytes(game)});
-        {  // the settings in use (this run's options included), without the player's console name
+        {  // the settings in use (this run's options included)
             const auto temp = report::data_dir() / "reports" / "settings-in-use.ini";
-            Settings used = settings;
-            used.console_name.clear();
+            const Settings& used = settings;
             std::string text;
             if (save_settings(temp, used)) {
                 const auto b = report::read_file(temp);
@@ -774,7 +772,6 @@ private:
         update_layout();
         sync_video();
         if (audio_) SDL_SetAudioStreamGain(audio_, settings.volume / 100.0f);
-        cfie::online_buffer = settings.online_buffer;
         cfie::fast_saving = settings.fast_saving;
         title_dirty_ = true;
     }
@@ -1028,7 +1025,6 @@ private:
             ly = SDL_GetGamepadAxis(gamepad_, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
         }
         script_stick(lx, ly);
-        spell_ring(exclusive);
         cfie::Stick stick;
         if (const float length = std::hypot(lx, ly); length > dead) {
             const float diagonal = 0.38268343f * length;  // sin(22.5 degrees)
@@ -1119,81 +1115,6 @@ private:
         input_active_ = b != 0 || touching;
     }
 
-    // The spell radial: the right stick opens it and picks an element as soon as it points at one; the game gets the
-    // pick the way its own R + D-pad does (cfie::request_spell). Only while the game's spell bar is live (its HUD
-    // updates it every tick on the field), so a push in a menu, a dialogue or the map does nothing.
-    void spell_ring(bool exclusive) {
-        const input::Bindings& c = settings.controls;
-        if (!script_scanned_) {
-            script_scanned_ = true;
-            for (const ScriptStep& s : script) script_spells_ = script_spells_ || s.spell >= 0;
-        }
-        const uint64_t f = frames_ + 1;
-        if (const uint64_t ticks = cfie::spell_ticks(); ticks != ring_ticks_) {
-            ring_ticks_ = ticks;
-            ring_tick_frame_ = f;
-        }
-        // The right stick (a script's `rstick` replaces it), unless it is bound to something else.
-        float rx = 0, ry = 0;
-        bool bound = false;
-        for (int i = 0; i < input::kActionCount; i++) {
-            const input::PadInput& p = c.pad[i];
-            bound = bound || (p.kind == input::PadInput::Kind::Axis &&
-                              (p.index == SDL_GAMEPAD_AXIS_RIGHTX || p.index == SDL_GAMEPAD_AXIS_RIGHTY));
-        }
-        bool scripted = false;
-        for (const ScriptStep& s : script) {
-            if (s.frame > f) break;
-            if (s.rstick && f < s.frame + s.frames) rx = s.rstick_x / 100.0f, ry = s.rstick_y / 100.0f, scripted = true;
-        }
-        if (gamepad_ && c.spell_ring && !bound && !exclusive && !scripted) {
-            rx = SDL_GetGamepadAxis(gamepad_, SDL_GAMEPAD_AXIS_RIGHTX) / 32767.0f;
-            ry = SDL_GetGamepadAxis(gamepad_, SDL_GAMEPAD_AXIS_RIGHTY) / 32767.0f;
-        }
-        const bool live = ring_ticks_ != 0 && f - ring_tick_frame_ <= 8;
-        const bool allowed = live && !input_hold_ && !ui::any_document_visible() && (scripted || c.spell_ring);
-        const ring::State before = ring_;
-        ring_ = ring::pick(allowed ? rx : 0, allowed ? ry : 0, before, c.spell_ring_orientation);
-        if (ring_.open && !before.open) ui::play_sound(ui::Sound::RingOpen);
-        if (!ring_.open && before.open) ui::play_sound(ui::Sound::RingClose);
-        if (ring_.open && (ring_.sector != before.sector || !before.open)) {
-            if (before.open) ui::play_sound(ui::Sound::RingMove);
-            // (a recording holds the requests as `spell` steps, and a replay of it makes them from those)
-            if (!script_spells_) {
-                const int element = ring::element_of(ring_.sector, c.spell_ring_orientation);
-                cfie::request_spell(element);
-                recorder.spell(f, element);
-            }
-        }
-        // The number keys 1 to 6 pick the elements directly, the gems from top to bottom (the keyboard's way to the same call).
-        if (!exclusive && allowed && !script_spells_) {
-            const bool* k = SDL_GetKeyboardState(nullptr);
-            for (int i = 0; i < 6; i++) {
-                const bool down = k[SDL_SCANCODE_1 + i];
-                if (down && !number_down_[i]) {
-                    cfie::request_spell(i);
-                    recorder.spell(f, i);
-                    ui::play_sound(ui::Sound::RingMove);
-                }
-                number_down_[i] = down;
-            }
-        }
-        ui::SpellRingView view{ring_.open, ring_.sector, c.spell_ring_orientation == ring::Orientation::Top};
-        if (presenter_.view_count() > 0) {
-            int shown = 0;
-            for (int i = 0; i < presenter_.view_count(); i++)
-                if (presenter_.view(i).screen == 0) shown = i;
-            const auto& r = presenter_.view(shown).rect;
-            // The radial's size is a share of the screen's height; its position is a share of the room it has left on the screen
-            // (so 0 and 100 put it against the edges and it never leaves the screen).
-            view.size = r.h * c.spell_ring_size / 100.0f;
-            const float reach = ring::kDiscRadius * view.size;
-            view.x = r.w > 2 * reach ? r.x + reach + (r.w - 2 * reach) * c.spell_ring_x / 100.0f : r.x + r.w / 2;
-            view.y = r.h > 2 * reach ? r.y + reach + (r.h - 2 * reach) * c.spell_ring_y / 100.0f : r.y + r.h / 2;
-        }
-        ui::set_spell_ring(view);
-    }
-
     // The left stick from --input-script steps active in the next emulated frame, if any (replacing the real one).
     void script_stick(float& x, float& y) const {
         const uint64_t f = frames_ + 1;
@@ -1220,7 +1141,6 @@ private:
             if (s.frame > f) break;
             if (s.quit && !script_quit_) script_quit_ = s.frame;
             if (!s.shot.empty()) screenshots.emplace(s.frame, s.shot);
-            if (s.spell >= 0 && s.frame == f) cfie::request_spell(s.spell);
             if (f >= s.frame + s.frames) continue;
             b |= s.buttons;
             presses_ |= s.taps;
@@ -1436,12 +1356,6 @@ private:
     bool skipping_ = false;
     bool input_active_ = false;
     bool input_hold_ = false;
-    ring::State ring_;                 // the spell radial: where the right stick points
-    uint64_t ring_ticks_ = 0;          // the game's spell bar updates seen, and the frame of the last one
-    uint64_t ring_tick_frame_ = 0;
-    bool number_down_[6] = {};         // the number keys 1 to 6 (spell elements) were down last frame
-    bool script_scanned_ = false;      // the script has `spell` steps (a recording: the radial's requests are in it)
-    bool script_spells_ = false;
     bool app_down_[input::kActionCount] = {};  // app action inputs held last frame
     uint32_t presses_ = 0;  // DS buttons that went down (input events) since the last update_input
 
@@ -1657,7 +1571,7 @@ int main(int argc, char** argv) {
     crash_report::install(testing || data_dir.empty() ? std::filesystem::path{} : data_dir / "crashes", !testing);
     if (argc >= 2 && (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
         std::fprintf(stderr,
-                     "usage: %s [your Echoes of Time (USA or Europe) dump.nds] [options]\n"
+                     "usage: %s [your Explorers of Sky (Europe) dump.nds] [options]\n"
                      "Without a dump, the game set up from your ROM runs (the start screen asks for the ROM the first time).\n"
                      "Settings are kept in settings.ini (F1 or R+Start opens the menu); these options override them:\n"
                      "screens:\n"
@@ -1693,10 +1607,7 @@ int main(int argc, char** argv) {
                      "  --no-fast-loading                    cartridge reads at the card's speed\n"
                      "  --cpu-speed 1|2|4                    the ARM9 at this many times the DS's clock (default 4)\n"
                      "  --analog-movement off|single-player|multiplayer   the stick's direction and speed (default single-player)\n"
-                     "online:\n"
-                     "  --console-name <name>                the console's name other players see (default: this PC's)\n"
                      "  --language english|french|german|spanish   the language the game plays in (German: Europe only)\n"
-                     "  --online-server wiilink|kaeru|host|<DNS address>   Wi-Fi Connection server (default kaeru)\n"
                      "  --update-check-as <version>          check GitHub for a release newer than this version (even in a test run)\n"
                      "start screen and setup:\n"
                      "  --prelaunch                          show the start screen even with a ROM on the command line\n"
@@ -1815,21 +1726,11 @@ int main(int argc, char** argv) {
                 return 2;
             }
         }
-        else if (a == "--console-name" && has_value)
-            settings.console_name = sanitize_console_name(argv[++i]);
         else if (a == "--language" && has_value) {
             if (!set_setting(settings, "game.language", argv[++i])) {
                 std::fprintf(stderr, "--language: english, french, german or spanish\n");
                 return 2;
             }
-        }
-        else if (a == "--online-server" && has_value) {
-            std::array<uint8_t, 4> dns;
-            if (!online_dns(argv[++i], dns)) {
-                std::fprintf(stderr, "--online-server: wiilink, kaeru, host or a DNS address\n");
-                return 2;
-            }
-            settings.online_server = argv[i];
         }
         else if (a == "--profile-functions" && has_value)
             options.profile_path = argv[++i];
@@ -2164,10 +2065,8 @@ int main(int argc, char** argv) {
                 g.options.video = host.wanted_video();  // the GL context is current: melonDS's GL renderers can start
                 g.options.fast_cart = host.settings.fast_loading;
                 g.options.cpu_speed = host.settings.cpu_speed;
-                online_dns(host.settings.online_server, g.options.online_dns);
-                g.options.console_name = resolved_console_name(host.settings);
+                g.options.console_name = "SkyPC";  // (other players would see it)
                 g.options.language = firmware_language(host.settings.language);
-                cfie::online_buffer = host.settings.online_buffer;
                 cfie::fast_saving = host.settings.fast_saving;
 
                 host.levels.load(g.rom);

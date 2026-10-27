@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-10-27: spell radial and online/WFC code removed; .recomp.json and window title are Explorers of Sky
+
+- **Done:** Removed the spell radial everywhere (`spell_ring.*`, overlay drawing + rcss + `ring-*.png`, sounds, `controls.spell_ring*`
+  settings, `spell` input-script step/recorder, `cfie::request_spell/spell_*` stubs, `test_spell_ring`). Removed the online/WFC settings
+  (`online.*`, console name, `--online-server`, `--console-name`, `cfie::online_buffer`, `online_dns`); the game's nickname is fixed "SkyPC".
+  `.recomp.json` now describes SkyPC/EoS EU; window title `kTitle` and usage text updated. Full build links, ctest 12/12, boot smoke 1500
+  frames (0 interpreter calls). The replay scripts (`tests/eos_*_smoke.txt`) were not re-run.
+- **Left:** `rstick` script step and `analog_movement`/`hud_*`/`stable_textures` settings fields still exist (UI rows already gone). Binary is still
+  `ffcc` (CMake target, `package.py`, workflows, desktop entry, docs, `tools/eos_smoke.sh`), AppImage file name `FFCCEOT-Recomp-*`, icon, `FFCC_*`
+  env vars, `cfie` namespace. `runtime` keeps the generic `online_dns`/`console_name` options (melonDS glue).
+- **Next:** rename `ffcc` -> `skypc` in one sweep (grep CMake, package.py, `.github`, docs, skill files), new icon/start-screen art, then the
+  leftover settings fields; re-run `tests/eos_opening_smoke.txt` after.
+
 ## 2026-10-27: disk full -> CodeGraph index rebuilt for port/ only
 
 - **Done:** Root disk hit 100% (the old `SkyPC/.codegraph` was 61 GB: 21 GB db + 40 GB WAL from a hung `codegraph sync`). User freed ~120 GB

@@ -80,10 +80,6 @@ struct Settings {
     bool fast_loading = true;  // cartridge reads without the card's delays
     bool fast_saving = true;   // save reads and writes at once instead of at the DS's pace
     int cpu_speed = 4;         // ARM9 clock: 1, 2 or 4 times the DS's
-    // Online
-    std::string console_name;  // the console's name other players see (a DS nickname, 10 characters); empty: this PC's
-    std::string online_server = "kaeru";  // a Wi-Fi Connection revival server (see online_dns), or a DNS address
-    cfie::OnlineBuffer online_buffer = cfie::OnlineBuffer::Low;
     // Controls
     input::Bindings controls = input::Bindings::defaults();
 };
@@ -95,13 +91,5 @@ bool save_settings(const std::filesystem::path& path, const Settings& s);
 // Sets one setting by its settings.ini key and value ("display.aspect", "21:9"). False if either is not valid.
 bool set_setting(Settings& s, const std::string& key, const std::string& value);
 
-// A console name as the DS can show it: Latin characters only, at most 10 of them (UTF-8). Empty if nothing is left.
-std::string sanitize_console_name(const std::string& name);
-// The console name the game gets: the setting, or "FFCC" if it is empty (other players see it: never the PC's name).
-std::string resolved_console_name(const Settings& s);
 // The Welcome presets are still to be answered (and this run is not a test run).
 inline bool preset_pending(const Settings& s) { return !s.preset_chosen && !s.suppress_preset; }
-
-// The DNS server for an online server setting: "wiilink" (WiiLink WFC), "kaeru" (Kaeru WFC, on Wiimmfi), "host" (the
-// host's own DNS, 0.0.0.0) or a DNS address such as "5.161.56.11". False if it is none of these.
-bool online_dns(const std::string& server, std::array<uint8_t, 4>& dns);

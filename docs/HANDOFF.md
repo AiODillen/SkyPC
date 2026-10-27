@@ -105,7 +105,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Wide picture checked in Treasure Town (BLOCKED: needs a save past Drenched Bluff at `scenarios/eos-town/start/game.sav`), map-edge fill, dungeon wide view
 - [x] Dungeon team overlay (sprite/name/Lv/HP cut from the game's Team stats screen + HP and XP bars); [ ] ground-mode custom layouts
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
-- [ ] Rename ffcc/cfie -> SkyPC; remove Wii disc, spell ring, movies, WFC, DS-protect code; new UI art; neutral app name
+- [ ] Rename ffcc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
   (2026-10-27: start-screen title/colours + FFCC-only settings rows removed from the UI only; underlying code, window title, binary names, art still open)
 - [ ] US + JP (ROM hashes, ELFs per region, per-region hooks)
 - [ ] Packaging: AppImage (`tools/package.py linux`, Docker; builds, EoS rename + smoke pending), Windows exe, macOS dmg (see docs/PACKAGING.md); CI check for no game data

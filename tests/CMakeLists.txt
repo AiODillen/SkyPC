@@ -56,11 +56,6 @@ target_include_directories(test_input_script PRIVATE ${PROJECT_SOURCE_DIR}/game/
 target_link_libraries(test_input_script PRIVATE ntr_runtime ntr_common)
 add_test(NAME input_script COMMAND test_input_script)
 
-# The spell radial's sector picking (no SDL or game data needed).
-add_executable(test_spell_ring test_spell_ring.cpp ${PROJECT_SOURCE_DIR}/game/src/spell_ring.cpp)
-target_include_directories(test_spell_ring PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
-add_test(NAME spell_ring COMMAND test_spell_ring)
-
 # The update check's release list, version comparison and notes (no network needed).
 add_executable(test_release_info test_release_info.cpp ${PROJECT_SOURCE_DIR}/game/src/release_info.cpp)
 target_include_directories(test_release_info PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
