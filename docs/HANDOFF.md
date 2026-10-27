@@ -85,6 +85,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Dungeon cooperative task hooks; Beach Cave B1F renders and combat/experience runs
 - [x] Scripted dungeon walking and X/B menu open/close (`tests/eos_opening_smoke.txt`, 64001 frames)
 - [x] Local Beach Cave quicksave checkpoint + read-only resume replay (`tests/eos_resume_smoke.txt`, 9001 frames)
+- [ ] Complete Beach Cave from checkpoint: stairs/floor changes, final encounter, return to ground mode, normal save/reload
 - [ ] Input (keyboard/gamepad/mouse-as-touch), then ground mode, menus, dungeon smoke tests; fix crashes
 - [ ] Sound check; saves (card backup hook for fast saving: `Cardi_RequestStreamCommand` 0x02083db0)
 - [ ] Single-screen layout + widescreen for EoS (video code exists from FFCC; needs EoS-specific 2D/3D handling)

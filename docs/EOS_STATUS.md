@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-10-27: next milestone reviewed
+- **Done:** Reviewed handoff, status and product goals; the reusable B1F checkpoint is the starting point.
+- **Broken / open:** Only the first dungeon floor has been exercised; later transitions and normal saves remain unverified.
+- **Next:** Complete Beach Cave from the checkpoint, testing stairs, the final encounter and return to ground mode.
+  Then verify a normal save/reload, followed by the EoS single-screen layout.
+
 ## 2026-10-27: reusable dungeon checkpoint
 - **Done:** Created local, git-ignored `scenarios/eos-beach-cave/start/game.sav` through Rest → Quicksave → Yes.
   Creation replay finished at frame 76001; inspected `/tmp/skypc-quicksave-create/frame_069400.png` (save completed).
