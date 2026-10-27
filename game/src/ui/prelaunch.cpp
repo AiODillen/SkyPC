@@ -29,8 +29,8 @@ const Rml::String kDocumentSource = R"RML(
     <content id="root" open>
         <menu>
             <hero class="intro-item delay-0">
-                <eyebrow>Final Fantasy Crystal Chronicles</eyebrow>
-                <title-text>Echoes of Time</title-text>
+                <eyebrow>Pokémon Mystery Dungeon</eyebrow>
+                <title-text>Explorers of Sky</title-text>
             </hero>
             <menu-list id="menu-list" />
         </menu>

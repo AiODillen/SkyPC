@@ -1,11 +1,11 @@
 body {
-    --color-prelaunch-accent: #E6C77F;
+    --color-prelaunch-accent: #FFD666;
     --color-prelaunch-muted: #A6A09B;
     --color-rom-error: #FFC9C9;
     --color-rom-mismatch: #FFD6A7;
     --color-ready: #D8F999;
     --menu-button-decorator: horizontal-gradient(rgba(var(--color-black-rgb), 0%) rgba(var(--color-black-rgb), 0%));
-    --menu-button-decorator-hover: horizontal-gradient(#E6C77FFF #E6C77F00);
+    --menu-button-decorator-hover: horizontal-gradient(#FFD666FF #FFD66600);
 
     width: 100%;
     height: 100%;
@@ -19,7 +19,7 @@ body {
 }
 
 body.mirrored {
-    --menu-button-decorator-hover: horizontal-gradient(#E6C77F00 #E6C77FFF);
+    --menu-button-decorator-hover: horizontal-gradient(#FFD66600 #FFD666FF);
 }
 
 prelaunch-gradient {
@@ -27,7 +27,7 @@ prelaunch-gradient {
     width: 100%;
     height: 100%;
     /* The color gradient from the Figma bands really badly. A fully black gradient does as well, but not as badly. */
-    decorator: horizontal-gradient(rgba(var(--color-black-rgb), 100%) rgba(var(--color-black-rgb), 0%));
+    decorator: horizontal-gradient(rgba(10, 24, 60, 100%) rgba(10, 24, 60, 0%));
 }
 
 body.mirrored prelaunch-gradient {
@@ -328,11 +328,11 @@ body.animate-in .intro-item {
 /* Mobile layout */
 @media (max-height: 640dp) {
     body {
-        --menu-button-decorator-hover: horizontal-gradient(#E6C77F00 #E6C77FFF);
+        --menu-button-decorator-hover: horizontal-gradient(#FFD66600 #FFD666FF);
     }
 
     body.mirrored {
-        --menu-button-decorator-hover: horizontal-gradient(#E6C77FFF #E6C77F00);
+        --menu-button-decorator-hover: horizontal-gradient(#FFD666FF #FFD66600);
     }
 
     prelaunch-gradient {

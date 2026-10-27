@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-10-27: start screen and settings rebranded to Explorers of Sky (build ok, not looked at)
+
+- **Done:** Start screen title is now "Pokémon Mystery Dungeon / Explorers of Sky" (`game/src/ui/prelaunch.cpp`); theme colours
+  moved to night-sky blue + sunrise gold (`game/ui/res/rml/theme.rcss`, `prelaunch.rcss`). Settings window (`settings_window.cpp`):
+  FFCC text replaced (About, licence, ROM help); removed Wii cutscene setup + toggle, HUD position/size, Stable textures, the spell
+  radial group, Analog movement, Fast loading, the whole Network tab and the WFC credit. UI only: the `Settings` fields and the
+  code reading them (`main.cpp`, `cfie_hooks.cpp`, `spell_ring.*`, `wii_*`) are still there. `ninja ffcc` links.
+- **Broken / open:** Not run or screenshotted. `prelaunch-bg.png` is an 82-byte placeholder (no art). Start-screen black side gradient
+  still black (edit did not apply). Still FFCC: window title `kTitle` in `main.cpp`, `ffcc` binary/AppImage names, `package.py`
+  strings, icon. Better polygons / Texture smoothing kept (3D only) - ask the user.
+- **Next:** Run the build and read a start-screen screenshot (`tools/ui_shots.py`); add background art; rename title/binary/package
+  strings; delete the dead settings fields and code behind the removed rows.
+
 ## 2026-10-27: AppImage build prepared (build running, not yet verified)
 
 - **Update (user report "ROM lacks its own functions"):** `setup.cpp` `config_dir()` looked up embedded `../config/c2sp/*` but the build

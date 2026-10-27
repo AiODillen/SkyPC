@@ -1,5 +1,5 @@
 /* The theme: the only file that sets the colours and fonts (the rest of the UI is Dusklight's, CC0, unchanged).
-   Final Fantasy look: deep crystal blue surfaces, gold trim and accents, crystal-blue highlights. */
+   Mystery Dungeon: Explorers of Sky look: deep night-sky blue surfaces, warm sunrise-gold accents, bright sky-blue highlights. */
 body {
     --font-family-body: Alegreya Sans;
     --font-family-heading: Cinzel;
@@ -39,12 +39,12 @@ body {
 
     --color-text-rgb: 233, 227, 210;
     --color-text: rgb(var(--color-text-rgb));
-    --color-accent-rgb: 230, 199, 127;
+    --color-accent-rgb: 255, 214, 102;
     --color-accent: rgb(var(--color-accent-rgb));
-    --color-border-rgb: 200, 167, 100;
+    --color-border-rgb: 240, 180, 80;
     --color-border: rgb(var(--color-border-rgb));
-    --color-surface-rgb: 11, 20, 48;
-    --color-interactive-rgb: 127, 208, 255;
+    --color-surface-rgb: 14, 30, 66;
+    --color-interactive-rgb: 110, 196, 255;
     --color-control-rgb: 6, 12, 30;
     --color-neutral-rgb: 217, 217, 217;
     --color-neutral: rgb(var(--color-neutral-rgb));

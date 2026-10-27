@@ -73,9 +73,8 @@ std::string path_text(const fs::path& path) {
 
 // Features that are still being proven (alpha): their row carries the warning icon and a note heads their help.
 bool is_experimental(const Rml::String& key) {
-    static const char* const kRows[] = {"Aspect ratio", "HUD position", "HUD size", "3D frame rate", "Frame pacing",
-                                        "Frame rate limit", "Stable textures", "Texture smoothing", "Analog movement",
-                                        "Console name", "Wi-Fi Connection server", "DNS server address", "Input buffer"};
+    static const char* const kRows[] = {"Aspect ratio", "3D frame rate", "Frame pacing", "Frame rate limit",
+                                        "Texture smoothing"};
     return std::find(std::begin(kRows), std::end(kRows), key) != std::end(kRows);
 }
 
@@ -241,14 +240,6 @@ int rate_cap_index(const Settings& s) {
     return best;
 }
 
-int online_server_of(const Settings& s) {
-    return s.online_server == "kaeru" ? 0 : s.online_server == "wiilink" ? 1 : 2;
-}
-
-Rml::String custom_dns_of(const Settings& s) {
-    return online_server_of(s) == 2 ? s.online_server : Rml::String{};
-}
-
 std::string toolchain_text() {
     const auto toolchain = setup::find_toolchain(app().toolchain_dir);
     return toolchain.ok() ? path_text(toolchain.clang.parent_path()) : std::string("Not found");
@@ -273,8 +264,6 @@ constexpr Credit kCredits[] = {
      "Apache-2.0 with LLVM exceptions", "https://llvm.org"},
     {"Cinzel and Alegreya Sans", "The fonts of the menus.", "SIL Open Font Licence 1.1", "https://fonts.google.com"},
     {"Material Symbols", "The icons of the menus.", "Apache-2.0", "https://fonts.google.com/icons"},
-    {"Kaeru WFC and WiiLink WFC", "Community servers that bring back the Wi-Fi Connection. Not part of this project.",
-     "", ""},
 };
 
 // Where a release package keeps the licence texts (next to the program, or in the AppImage's share folder).
@@ -282,7 +271,7 @@ fs::path licences_dir() {
     const char* base = SDL_GetBasePath();
     if (!base) return {};
     std::error_code ec;
-    for (const fs::path& d : {fs::path(base) / "licenses", fs::path(base) / ".." / "share" / "doc" / "ffcc" / "licenses"}) {
+    for (const fs::path& d : {fs::path(base) / "licenses", fs::path(base) / ".." / "share" / "doc" / "skypc" / "licenses"}) {
         if (fs::is_directory(d, ec)) return fs::weakly_canonical(d, ec);
     }
     return {};
@@ -312,7 +301,7 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                     })
                     .on_pressed([] { rom_setup::select_rom(); }),
                 rightPane, [running](Pane& pane) {
-                    Rml::String text = "The game is built from your own copy of Echoes of Time (USA or Europe). It has to "
+                    Rml::String text = "The game is built from your own copy of Explorers of Sky (Europe). It has to "
                                        "be one of these exact dumps:";
                     for (const auto& expected : setup::expected_roms())
                         text += "<br/><br/><b>" + escape(expected.name) + "</b><br/>SHA-1 " + escape(expected.sha1) +
@@ -340,59 +329,6 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                         pane.add_rml("<br/><br/>The game is running: close the program first.");
                     }
                 });
-            if (wii::kEnabled) {
-                leftPane.add_section("Wii cutscenes (optional)");
-                leftPane.register_control(
-                    leftPane.add_child<StringButton>(StringButton::Props{
-                        .key = "Wii common key",
-                        .getValue = [] { return Rml::String(wii_setup::key_text()); },
-                        .setValue = [](Rml::String value) { wii_setup::set_key_text(std::move(value)); },
-                        .isDisabled = [running] { return running() || wii_setup::busy(); },
-                        .isModified = [] { return !wii_setup::key_text().empty(); },
-                        .maxLength = 64,
-                    }),
-                    rightPane, [](Pane& pane) {
-                        pane.add_rml("The Wii version of the game has its cutscenes in higher quality, and this program can use "
-                                     "them in place of the DS's. They are on the Wii game disc, which is encrypted: type the "
-                                     "Wii's common key here (32 hexadecimal digits). It is not included with this program, and "
-                                     "is kept only until you close it.");
-                    });
-                leftPane.register_control(
-                    leftPane
-                        .add_button(ControlledButton::Props{
-                            .text = "Set up from a Wii disc...",
-                            .isDisabled = [running] { return running() || wii_setup::busy() || rom_setup::busy(); },
-                        })
-                        .on_pressed([] {
-                            play_sound(kSoundItemChange);
-                            wii_setup::select_disc();
-                        }),
-                    rightPane, [running](Pane& pane) {
-                        pane.add_rml("Choose your own dump of Final Fantasy Crystal Chronicles: Echoes of Time for the Wii "
-                                     "(a .wbfs or .iso file). The cutscenes are copied from it into the data folder, about 2 GB, "
-                                     "once. The disc itself is not kept.");
-                        if (running()) {
-                            pane.add_rml("<br/><br/>The game is running: close the program first.");
-                        }
-                    });
-                leftPane.register_control(
-                    leftPane.add_select_button({
-                        .key = "Wii cutscenes",
-                        .getValue =
-                            [] {
-                                const int n = wii_setup::installed_count();
-                                return n == 0 ? Rml::String("(none)") : Rml::String(std::format("{} of 38", n));
-                            },
-                    }),
-                    rightPane, [](Pane& pane) {
-                        pane.add_rml("How many of the game's 38 cutscenes are set up. The DS's own picture plays for any "
-                                     "that are missing. Turn the Wii cutscenes on or off in Settings, Game.");
-                        pane.add_button("Delete the extracted cutscenes").on_pressed([] {
-                            play_sound(kSoundClick);
-                            wii_setup::remove_installed();
-                        });
-                    });
-            }
             leftPane.register_control(
                 leftPane.add_select_button({
                     .key = "Data folder",
@@ -458,16 +394,6 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             {"Match the window", "4:3 (original)", "16:9 (widescreen)", "16:10", "21:9 (ultrawide)", "32:9 (super ultrawide)"},
             "A wider picture shows more of the world to the sides. Menus, dialogs and the title stay 4:3. Needs the "
             "OpenGL renderer.",
-            notOpenGL);
-        choice_row(
-            leftPane, rightPane, "HUD position", {"Centred (as the original)", "At the screen edges"},
-            [] { return cfg().hud_edges ? 1 : 0; }, [](int i) { cfg().hud_edges = i == 1; },
-            [] { return cfg().hud_edges != defaults().hud_edges; },
-            "With a wide picture: keep the health and magic bars in the middle as in the original, or move them to "
-            "the edges of the screen. Needs the OpenGL renderer.",
-            [notOpenGL] { return notOpenGL() || cfg().aspect == Aspect::Original; });
-        number_row(leftPane, rightPane, "HUD size", SETTING(hud_scale),
-            "How big the health and magic bars in the corners are. Needs the OpenGL renderer.", 50, 200, 5, "%",
             notOpenGL);
 
         leftPane.add_section("Graphics");
@@ -541,10 +467,6 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "Sharp keeps each texel crisp and blends only at the edges between them. Differs from the original console. "
             "OpenGL renderer only.",
             notOpenGL);
-        bool_row(leftPane, rightPane, "Stable textures", SETTING(stable_textures),
-            "Some ground tiles in the game have textures that cannot be mapped flat, so they seem to swim as you "
-            "move (the DS does this too). This cuts them into small pieces so the texture stays on the ground. "
-            "Differs from the original console.");
         if (kComputeRenderer)
             bool_row(leftPane, rightPane, "High-precision vertices", SETTING(hires_coordinates),
                 "Keeps vertex positions at full precision instead of snapping them to the DS's pixel grid. Compute "
@@ -571,40 +493,6 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             leftPane, rightPane, "Stick deadzone", [](auto& s) -> auto& { return s.controls.deadzone; },
             "How far the stick has to be pushed before it counts. Raise it if the character drifts when you let go.",
             10, 80, 5, "%", [] { return !cfg().controls.stick_moves; });
-        enum_row(
-            leftPane, rightPane, "Analog movement", [](auto& s) -> auto& { return s.controls.analog_movement; },
-            {0, 1, 2}, {"Off", "Single-player", "Single-player and multiplayer"},
-            "Your character walks the way the stick points, slower when it is pushed less, instead of the D-pad's "
-            "eight directions.<br/><br/>Multiplayer: every player must use this PC version. A DS or another emulator "
-            "moves your character in eight directions, so its game falls out of step with yours. This version only "
-            "sends your stick while every player's game is known to be this one, but a player who joins as you "
-            "enter a new area could still fall out of step. Choose Single-player when playing with a DS or an "
-            "emulator.",
-            [] { return !cfg().controls.stick_moves; });
-        bool_row(leftPane, rightPane, "Spell radial", [](auto& s) -> auto& { return s.controls.spell_ring; },
-            "Push the right stick to pick the spell element from a radial of the six gems. The element is chosen as soon "
-            "as you point at it, then hold X to cast. The game's own ways (touching a gem, R + left or right) still work.");
-        enum_row(
-            leftPane, rightPane, "Radial orientation", [](auto& s) -> auto& { return s.controls.spell_ring_orientation; },
-            {0, 1}, {"One each side", "Three on top"},
-            "Which way round the six gems sit. One each side: one gem to the right, one to the left, two above and two below. "
-            "Three on top: red, blue and yellow across the top from left to right, then green, orange and teal below, "
-            "going round clockwise.",
-            [] { return !cfg().controls.spell_ring; });
-        number_row(
-            leftPane, rightPane, "Radial size", [](auto& s) -> auto& { return s.controls.spell_ring_size; },
-            "How big the spell radial is, in percent of the screen's height.", 30, 150, 5, "%",
-            [] { return !cfg().controls.spell_ring; });
-        number_row(
-            leftPane, rightPane, "Radial position, across", [](auto& s) -> auto& { return s.controls.spell_ring_x; },
-            "Where the spell radial sits on the screen from left (0) to right (100). 50 is the middle; it always stays "
-            "on the screen.",
-            0, 100, 5, "%", [] { return !cfg().controls.spell_ring; });
-        number_row(
-            leftPane, rightPane, "Radial position, down", [](auto& s) -> auto& { return s.controls.spell_ring_y; },
-            "Where the spell radial sits on the screen from top (0) to bottom (100). 50 is the middle; it always stays "
-            "on the screen.",
-            0, 100, 5, "%", [] { return !cfg().controls.spell_ring; });
     });
 
     add_tab("Game", [this](Rml::Element* content) {
@@ -624,10 +512,6 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "starts.");
         bool_row(leftPane, rightPane, "Skip the company logos", SETTING(skip_logos),
             "Goes straight to the title screen when the game starts. Takes effect the next time the game starts.");
-        bool_row(leftPane, rightPane, "Fast loading", SETTING(fast_loading),
-            "When an attack lands, the game loads and sets up data for longer than a frame, and the picture hitches "
-            "(on the DS too). Fast loading and a faster CPU remove the hitch. The short freeze on a combo's last "
-            "hit is the game's own.");
         choice_row(
             leftPane, rightPane, "CPU speed", {"DS (67 MHz)", "2x", "4x"},
             [] { return cfg().cpu_speed >= 4 ? 2 : cfg().cpu_speed >= 2 ? 1 : 0; },
@@ -638,76 +522,6 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         bool_row(leftPane, rightPane, "Fast saving", SETTING(fast_saving),
             "The game writes its save a little at a time, a few seconds at the DS's pace. Fast saving writes it at "
             "once.");
-        if (wii::kEnabled) {
-            bool_row(leftPane, rightPane, "Wii cutscenes", SETTING(wii_cutscenes),
-                "Plays the cutscenes from the Wii version of the game, in higher quality, in place of the DS's, when they "
-                "have been set up (Game files, before the game starts). The sound is the DS's. Takes effect the next time "
-                "the game starts.");
-        }
-    });
-
-    add_tab("Network", [this](Rml::Element* content) {
-        auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
-        auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
-
-        leftPane.register_control(
-            mark(leftPane.add_child<StringButton>(StringButton::Props{
-                .key = "Console name",
-                .getValue = [] { return Rml::String(resolved_console_name(cfg())); },
-                .setValue =
-                    [](Rml::String value) {
-                        cfg().console_name = sanitize_console_name(value);
-                        commit();
-                    },
-                .isModified = [] { return !cfg().console_name.empty(); },
-                .maxLength = 10,
-            }), "Console name"),
-            rightPane, [](Pane& pane) {
-                pane.clear();
-                pane.add_rml(with_note("Console name", "The name other players see for you (up to 10 characters). Clear it to use \"FFCC\". "
-                             "Takes effect the next time the game starts."));
-            });
-        choice_row(
-            leftPane, rightPane, "Wi-Fi Connection server", {"Kaeru WFC", "WiiLink WFC", "Custom"},
-            [] { return online_server_of(cfg()); },
-            [](int i) {
-                if (i == 0) {
-                    cfg().online_server = "kaeru";
-                } else if (i == 1) {
-                    cfg().online_server = "wiilink";
-                } else if (online_server_of(cfg()) != 2) {
-                    cfg().online_server = "0.0.0.0";  // the host's own DNS, until an address is typed
-                }
-            },
-            [] { return cfg().online_server != defaults().online_server; },
-            "The game's Wi-Fi Connection goes through a revival server, found through its DNS server. Takes effect "
-            "the next time the game starts.");
-        leftPane.register_control(
-            mark(leftPane.add_child<StringButton>(StringButton::Props{
-                .key = "DNS server address",
-                .getValue = [] { return custom_dns_of(cfg()); },
-                .setValue =
-                    [](Rml::String value) {
-                        std::array<uint8_t, 4> dns;
-                        if (online_dns(value, dns)) {  // (an address that is not one leaves the server as it was)
-                            cfg().online_server = value;
-                            commit();
-                        }
-                    },
-                .isDisabled = [] { return online_server_of(cfg()) != 2; },
-                .isModified = [] { return online_server_of(cfg()) == 2; },
-                .maxLength = 15,
-            }), "DNS server address"),
-            rightPane, [](Pane& pane) {
-                pane.clear();
-                pane.add_rml(with_note("DNS server address", "The address of the revival server's DNS (digits and dots). Used when the server is set "
-                             "to Custom."));
-            });
-        enum_row(
-            leftPane, rightPane, "Input buffer", SETTING(online_buffer), {0, 1, 2}, {"Low delay", "Medium", "Original"},
-            "How long the host holds each guest's inputs, so a late packet doesn't stop the game; it grows with the "
-            "ping. The game's own buffer delays a guest's controls by about 200 ms. Try Medium, then Original, if "
-            "online play stutters. Takes effect from the next multiplayer session.");
     });
 
     add_tab("Interface", [this](Rml::Element* content) {
@@ -744,7 +558,7 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                 .getValue = [] { return Rml::String(report::version()); },
             }),
             rightPane, [](Pane& pane) {
-                pane.add_text("Final Fantasy Crystal Chronicles: Echoes of Time, PC port.");
+                pane.add_text("Pokémon Mystery Dungeon: Explorers of Sky, PC port.");
                 pane.add_rml("<br/>Version " + escape(report::version()) +
                              "<br/><br/>This is an early alpha: things are missing and things break. Features marked "
                              "Experimental are the least tested.");
@@ -769,9 +583,9 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             rightPane, [](Pane& pane) {
                 pane.add_text("This program is free software under the GNU General Public License, version 3.");
                 pane.add_rml("<br/>It contains no game code and no game data. The game is built on your PC from your "
-                             "own copy of the ROM. Final Fantasy Crystal Chronicles: Echoes of Time is a work of "
-                             "Square Enix. This project is not affiliated with or endorsed by Square Enix or "
-                             "Nintendo.");
+                             "own copy of the ROM. Pokémon Mystery Dungeon: Explorers of Sky is a work of "
+                             "Spike Chunsoft, Nintendo and The Pokémon Company. This project is not affiliated with or "
+                             "endorsed by them.");
                 if (const fs::path dir = licences_dir(); !dir.empty()) {
                     pane.add_button("Open the licence texts").on_pressed([dir] {
                         play_sound(kSoundClick);
