@@ -1,5 +1,14 @@
 # Explorers of Sky port status
 
+## 2026-10-27: audio level check
+- **Done:** `--audio-stats` logs the emulated audio's RMS and peak once a second. Opening replay, 30001 frames
+  (`/tmp/sl-au/run.log`, 500 lines): silence in the first frames and some menu/transition stretches, music at RMS 2500-4600,
+  peaks 12000-24000 (no clipping, nothing near 32767). So the SPU path produces sound; only listening on the real device
+  (PipeWire output, latency, drops past the 100 ms queue cap in `on_audio`) is unchecked.
+- **Next:** (1) Listen test by the user; if crackling, look at the 100 ms drop in `SdlHost::on_audio`. (2) Keyboard stylus,
+  Stacked/MainSide presets at 16:9. (3) Strip the FFCC-only settings (spell ring, Wii cutscenes, online) from the UI.
+  (4) Real mouse test with another injector.
+
 ## 2026-10-27: gamepad stylus, fill cost
 - **Done:** Bar fill costs ~0.08 ms GPU per frame (median 0.425 vs 0.347 ms, `--perf-log`, 3000 frames, Beach Cave).
 - **Done:** Gamepad-only stylus (GOALS P1): the right stick moves a cursor over the bottom screen (1-5 DS px/frame, squared

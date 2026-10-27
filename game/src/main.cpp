@@ -378,6 +378,19 @@ public:
     }
 
     void on_audio(const int16_t* samples, size_t frames) override {
+        if (audio_stats) {  // (before anything can drop the samples)
+            for (size_t i = 0; i < frames * 2; i++) {
+                const double v = samples[i];
+                audio_sum_ += v * v;
+                audio_peak_ = std::max(audio_peak_, int(std::abs(int(samples[i]))));
+            }
+            audio_n_ += frames * 2;
+            if (audio_n_ >= 96000) {  // about a second
+                std::fprintf(stderr, "audio: frame %llu: rms %.0f peak %d\n", (unsigned long long)frames_.load(),
+                             std::sqrt(audio_sum_ / double(audio_n_)), audio_peak_);
+                audio_sum_ = 0, audio_n_ = 0, audio_peak_ = 0;
+            }
+        }
         if (!audio_ || skipping_) return;
         // Keep latency bounded: drop audio if the queue grows past ~100 ms.
         if (SDL_GetAudioStreamQueued(audio_) > 48000 * 4 / 10) return;
@@ -1416,6 +1429,10 @@ public:
     int stylus_idle_ = 0;
     bool stylus_on_ = false;
     bool log_touch = false;  // debugging: --log-touch: print the stylus position the game gets
+    bool audio_stats = false;  // debugging: --audio-stats: log the emulated audio's level once a second
+    double audio_sum_ = 0;
+    size_t audio_n_ = 0;
+    int audio_peak_ = 0;
     bool allow_flip_model = true;    // Windows: present through DXGI when possible
     double virtual_display_hz = 144; // testing: with --unpaced, the refresh rate display-rate 3D assumes
     bool perf = false;               // --perf: log hitches in frame pacing
@@ -1666,6 +1683,7 @@ int main(int argc, char** argv) {
     std::multimap<uint64_t, std::string> set_at;
     std::multimap<uint64_t, std::pair<int, int>> resize_at;
     bool log_touch = false;
+    bool audio_stats = false;
     bool allow_flip_model = true;
     std::filesystem::path game_module_path = GameModule::default_path();
     bool module_given = false, setup_only = false;
@@ -1854,6 +1872,8 @@ int main(int argc, char** argv) {
             settings.fullscreen = true;
         else if (a == "--swap-screens")
             settings.layout.swap = true;
+        else if (a == "--audio-stats")
+            audio_stats = true;
         else if (a == "--log-touch")
             log_touch = true;
         else if (a == "--no-swap-screens")
@@ -2017,6 +2037,7 @@ int main(int argc, char** argv) {
     host.set_at = set_at;
     host.resize_at = resize_at;
     host.log_touch = log_touch;
+    host.audio_stats = audio_stats;
     host.allow_flip_model = allow_flip_model;
     host.data_dir = data_dir;
     host.toolchain_dir = toolchain_dir;

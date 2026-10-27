@@ -97,8 +97,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Local Beach Cave quicksave checkpoint + read-only resume replay (`tests/eos_resume_smoke.txt`, 9001 frames)
 - [x] Complete Beach Cave from checkpoint: stairs/floor changes, final encounter, return to ground mode
 - [x] Normal bed save -> return to title -> fresh-process Crew Room reload (see TESTING.md; hardware compatibility still untested)
-- [ ] Input (keyboard/gamepad/mouse-as-touch), then ground mode, menus, dungeon smoke tests; fix crashes
-- [ ] Sound check; saves (card backup hook for fast saving: `Cardi_RequestStreamCommand` 0x02083db0)
+- [x] Gamepad stylus (right stick + trigger), [x] single-screen layout with auto main screen, inset placement, blurred bar fill
+- [ ] Input: keyboard/gamepad on real hardware, mouse-as-touch real test; more ground/menu/dungeon smoke tests
+- [x] Sound produced (`--audio-stats`, levels sane); [ ] listening test by the user; [ ] saves (card backup hook for fast saving: `Cardi_RequestStreamCommand` 0x02083db0)
 - [ ] Single-screen layout + widescreen for EoS (video code exists from FFCC; needs EoS-specific 2D/3D handling)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename ffcc/cfie -> SkyPC; remove Wii disc, spell ring, movies, WFC, DS-protect code; new UI art; neutral app name
