@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-10-27: reusable dungeon checkpoint
+- **Done:** Created local, git-ignored `scenarios/eos-beach-cave/start/game.sav` through Rest → Quicksave → Yes.
+  Creation replay finished at frame 76001; inspected `/tmp/skypc-quicksave-create/frame_069400.png` (save completed).
+  It is a 131072-byte cartridge save, SHA-256 `e91f82347e06acb0bde6d736611d61030d2657687cf9edcc513b8e6bcf6d1d5a`.
+- **Done:** `tools/eos_smoke.sh` accepts `EOS_SAVE`; `tests/eos_resume_smoke.txt` resumes the checkpoint in a fresh
+  process. Inspected `/tmp/skypc-resume-probe/frame_004800.png`: Beach Cave B1F loaded. 9001-frame run exits cleanly,
+  zero ARM9 interpreter calls, checkpoint SHA-256 unchanged under `--read-only-save`. Creation tail and full recipe
+  are in `tests/eos_quicksave_tail.txt` / `docs/TESTING.md`. No runtime change required.
+- **Broken / open:** Portable emulator savestates remain unsupported because native host fiber stacks are not in
+  melonDS state files. Regular saves and compatibility with another emulator/original hardware remain unverified.
+- **Next:** Use the checkpoint command in HANDOFF.md for further dungeon tests; extend the resume script for stairs
+  and dungeon exit instead of replaying the quiz/story. Keep the checkpoint read-only; copy it for save-writing tests.
+
 ## 2026-10-27: quiz completed, Beach Cave playable in scripted smoke
 - **Done:** Added `tests/eos_opening_smoke.txt` and `tools/eos_smoke.sh`: fresh read-only save, quiz answers,
   aura stylus hold/release, partner/hero name confirmations, Chapter 1 beach story, then Beach Cave B1F.

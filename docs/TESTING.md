@@ -10,8 +10,33 @@ frame (the DS clock starts at 2000-01-01 on every boot, and the program feeds th
 frame). So a problem does not have to be described: you *record* the input that leads to it, once, and anyone with the
 same save can replay it any number of times, faster than real time, with measurements switched on.
 
-There are no savestates (the game's threads run on the host's fibers, docs/ARCHITECTURE.md), so a replay always starts at
-the boot. That is cheap: unpaced, ten minutes of play replay in about 90 seconds.
+Portable emulator savestates are not supported: melonDS serializes the emulated console, but the recompiled game's
+live host fiber stacks and continuations are outside that state (docs/ARCHITECTURE.md). A replay boots the game, but
+can load an in-game save or dungeon quicksave to skip the quiz and opening story.
+
+## EoS dungeon checkpoint
+
+A local EU Beach Cave B1F quicksave is kept at `scenarios/eos-beach-cave/start/game.sav` (git-ignored).
+From `port/`, resume it without modifying the baseline:
+
+```sh
+EOS_SAVE=scenarios/eos-beach-cave/start/game.sav bash tools/eos_smoke.sh tests/eos_resume_smoke.txt 9001 /tmp/skypc-resume 600 --scale 1
+```
+
+The game resumes the dungeon by frame 4800; the smoke ends at 9001. Extend `tests/eos_resume_smoke.txt` for subsequent
+tests, using frame numbers relative to this new boot. The helper always passes `--read-only-save`, so consuming the
+quicksave or saving during a test cannot change the baseline. Use a separate copy when testing save writes.
+
+To regenerate the checkpoint with your own EU ROM and no existing save at the target path:
+
+```sh
+cat tests/eos_opening_smoke.txt tests/eos_quicksave_tail.txt > /tmp/eos-create-checkpoint.txt
+mkdir -p scenarios/eos-beach-cave/start
+build/game/ffcc "../Pokemon Mystery Dungeon - Explorers of Sky (Europe) (En,Fr,De,Es,It).nds" --input-script /tmp/eos-create-checkpoint.txt --save-file scenarios/eos-beach-cave/start/game.sav --unpaced --scale 1 --exit-after-frames 76001
+```
+
+This selects Rest → Quicksave → Yes after the opening replay. Let the run exit normally to flush the save to disk.
+The tested save is 131072 bytes. Save files, screenshots and extracted state stay local; commit only scripts and docs.
 
 ## A scenario
 

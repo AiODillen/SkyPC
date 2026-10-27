@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Developer-only EU smoke run. Captures stay outside git; saves are read-only.
+# Developer-only EU smoke run. EOS_SAVE selects a checkpoint; otherwise start fresh. Saves are read-only.
 set -euo pipefail
 if (( $# < 3 )); then
     echo "usage: $0 INPUT_SCRIPT FRAMES OUTPUT_DIR [SHOT_STEP [GAME_ARGS...]]" >&2
@@ -14,11 +14,17 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 rom=${EOS_ROM:-"$root/../Pokemon Mystery Dungeon - Explorers of Sky (Europe) (En,Fr,De,Es,It).nds"}
 [[ $frames =~ ^[1-9][0-9]*$ && $step =~ ^[1-9][0-9]*$ ]] || exit 2
 mkdir -p "$output"
-if [[ -e "$output/fresh.sav" ]]; then
-    echo "Expected nonexistent save: $output/fresh.sav" >&2
-    exit 2
+if [[ -n ${EOS_SAVE:-} ]]; then
+    save=$(realpath "$EOS_SAVE")
+    [[ -f "$save" ]] || { echo "Missing checkpoint: $save" >&2; exit 2; }
+else
+    save="$output/fresh.sav"
+    if [[ -e "$save" ]]; then
+        echo "Expected nonexistent save: $save" >&2
+        exit 2
+    fi
 fi
 cd "$root"
-exec build/game/ffcc "$rom" --input-script "$script" --save-file "$output/fresh.sav" --read-only-save \
+exec build/game/ffcc "$rom" --input-script "$script" --save-file "$save" --read-only-save \
     --unpaced --exit-after-frames "$frames" --shots "$output" 3000 "$((frames - 1))" "$step" \
     --perf "$@" > "$output/run.log" 2>&1

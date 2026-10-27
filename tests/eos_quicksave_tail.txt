@@ -1,0 +1,13 @@
+# Append to eos_opening_smoke.txt to create a local Beach Cave checkpoint.
+# Run with a separate writable --save-file and --exit-after-frames 76001.
+# Open Rest after the established dungeon smoke.
+65000 press X 2
+65100 press Down 2
+65120 press Down 2
+65140 press Down 2
+65160 press Down 2
+65180 press Down 2
+65300 press A 2
+65600 press A 2
+66000 press Up 2
+66200 press A 2

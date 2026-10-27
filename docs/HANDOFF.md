@@ -35,6 +35,9 @@ build/game/ffcc "$R" --input-script tests/eos_new_game_smoke.txt --save-file /tm
 # Longer fresh-save replay; helper writes screenshots + run.log and never writes a save:
 bash tools/eos_smoke.sh tests/eos_opening_smoke.txt 64001 /tmp/skypc-opening 3000 --scale 1 --screenshot-at-frame 60450 /tmp/skypc-walk.png --screenshot-at-frame 60900 /tmp/skypc-menu.png
 # Optional arguments after SHOT_STEP are passed through (e.g. --dump-ram-at-frame N /tmp/ram.bin).
+# Fast dungeon testing: local cartridge quicksave (git-ignored), always loaded read-only:
+EOS_SAVE=scenarios/eos-beach-cave/start/game.sav bash tools/eos_smoke.sh tests/eos_resume_smoke.txt 9001 /tmp/skypc-resume 600 --scale 1
+# Reaches Beach Cave B1F by frame 4800; extend this replay for further dungeon tests. See docs/TESTING.md.
 # Decoder regression (enable tests once if this build was configured with them off):
 cmake -S . -B build -DFFCC_BUILD_TESTS=ON
 cmake --build build --target test_decode test_stack_context -j12
@@ -67,6 +70,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
   Partner/hero name confirmation defaults to No: press Up before A. Start moves the keyboard cursor to END.
 - ov29 0x022de770/0x022de838 switch cooperative task stacks inside a NitroSDK thread; plain C calls cannot resume
   their saved interior PCs. EoS hooks use runtime stack contexts (guest r0-r12/lr frame -> host fiber), discarded on task init/reset.
+- melonDS savestates omit the native host fiber stacks: use the local in-game quicksave for restart checkpoints.
+  Loading consumes quicksave data in game memory; `--read-only-save` keeps the baseline file reusable.
 - ARM9 IRQ handler is `HardwareInterrupt` (ITCM 0x01FF95E8) -> `ReturnFromInterrupt` (0x01FF9650); IRQ table `OS_IRQTable` 0x027E0000.
 - Never commit ROMs, generated C, saves, screenshots of game art into the repo (`tools/check_no_game_data.py`).
 - pret rejects AI-written PRs: keep port code out of pmd-sky.
@@ -79,6 +84,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Scripted quiz, stylus aura reading, partner selection/name confirmation and Chapter 1 beach scene
 - [x] Dungeon cooperative task hooks; Beach Cave B1F renders and combat/experience runs
 - [x] Scripted dungeon walking and X/B menu open/close (`tests/eos_opening_smoke.txt`, 64001 frames)
+- [x] Local Beach Cave quicksave checkpoint + read-only resume replay (`tests/eos_resume_smoke.txt`, 9001 frames)
 - [ ] Input (keyboard/gamepad/mouse-as-touch), then ground mode, menus, dungeon smoke tests; fix crashes
 - [ ] Sound check; saves (card backup hook for fast saving: `Cardi_RequestStreamCommand` 0x02083db0)
 - [ ] Single-screen layout + widescreen for EoS (video code exists from FFCC; needs EoS-specific 2D/3D handling)
