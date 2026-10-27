@@ -994,6 +994,9 @@ private:
         recorder.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
         runtime_->set_buttons(b, presses_);
         presses_ = 0;
+        if (log_touch && ((mb & SDL_BUTTON_LMASK) ? frames_ % 10 == 0 : frames_ % 300 == 0))
+            std::fprintf(stderr, "mouse: %.0f,%.0f px %.2f (frame %llu) screen_hit=%d\n", mx, my, pixel_ratio_, (unsigned long long)frames_, int(touching));
+        if (log_touch && touching && frames_ % 10 == 0) std::fprintf(stderr, "touch: %d,%d (frame %llu)\n", tx, ty, (unsigned long long)frames_);
         if (touching)
             runtime_->touch(tx, ty);
         else
@@ -1373,6 +1376,7 @@ public:
     setup::Status status;
     std::multimap<uint64_t, std::string> set_at;           // debugging: --set-at-frame: "key=value" settings
     std::multimap<uint64_t, std::pair<int, int>> resize_at;  // debugging: --resize-at-frame: window sizes
+    bool log_touch = false;  // debugging: --log-touch: print the stylus position the game gets
     bool allow_flip_model = true;    // Windows: present through DXGI when possible
     double virtual_display_hz = 144; // testing: with --unpaced, the refresh rate display-rate 3D assumes
     bool perf = false;               // --perf: log hitches in frame pacing
@@ -1622,6 +1626,7 @@ int main(int argc, char** argv) {
     uint64_t exit_after_frames = 0, crash_at_frame = 0, abort_at_frame = 0, report_at_frame = 0;
     std::multimap<uint64_t, std::string> set_at;
     std::multimap<uint64_t, std::pair<int, int>> resize_at;
+    bool log_touch = false;
     bool allow_flip_model = true;
     std::filesystem::path game_module_path = GameModule::default_path();
     bool module_given = false, setup_only = false;
@@ -1810,6 +1815,8 @@ int main(int argc, char** argv) {
             settings.fullscreen = true;
         else if (a == "--swap-screens")
             settings.layout.swap = true;
+        else if (a == "--log-touch")
+            log_touch = true;
         else if (a == "--no-swap-screens")
             settings.layout.swap = false;
         else if (a == "--no-second-screen")
@@ -1970,6 +1977,7 @@ int main(int argc, char** argv) {
     host.perf = options.perf;
     host.set_at = set_at;
     host.resize_at = resize_at;
+    host.log_touch = log_touch;
     host.allow_flip_model = allow_flip_model;
     host.data_dir = data_dir;
     host.toolchain_dir = toolchain_dir;

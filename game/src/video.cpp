@@ -504,8 +504,9 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
             glBindTexture(GL_TEXTURE_2D_ARRAY, fill_tex_);
             glUniform1i(u_sharp_, 0);
             glUniform2f(u_uv_x_, 0.0f, 1.0f);
-            glUniform4f(u_dest_, c.x / width * 2 - 1, 1 - c.y / height * 2, (c.x + c.w) / width * 2 - 1,
-                        1 - (c.y + c.h) / height * 2);
+            // (the blur texture was drawn into a framebuffer, so its rows run bottom to top: swap the top and bottom edges)
+            glUniform4f(u_dest_, c.x / width * 2 - 1, 1 - (c.y + c.h) / height * 2, (c.x + c.w) / width * 2 - 1,
+                        1 - c.y / height * 2);
             glUniform1f(u_layer_, 0.0f);
             glUniform2f(u_out_size_, c.w, c.h);
             glUniform1f(u_opacity_, 0.4f);

@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-10-27: pillar fill orientation fix, window rule size, mouse test attempt
+- **Done:** The blurred pillar/bar fill was drawn upside down (the offscreen texture's rows run bottom to top). Fixed by
+  swapping the dest rect's y edges in `Presenter::draw_views`. Checked numerically with `/tmp/fliptest.py` (row-brightness
+  correlation of the pillar vs the main view's edge): before upright -0.92 / flipped 0.94 (title demo); after 0.82 / -0.83
+  and 0.97 (Beach Cave). Shots `/tmp/sl-w/frame_00{3,6}000.png`.
+- **Done:** The Umbriel rule's window was 1600x900 on a 1536x960 logical output (half off-screen, floating). Now 1280x720
+  (floating, centred, fully visible). Update the rule if the output changes; `umbriel windows` shows geometry.
+- **Done:** `--log-touch` prints the stylus position the game gets and the mouse state (every 10 frames while the left
+  button is down, every 300 otherwise).
+- **Broken / open:** Real mouse-as-touch is still unverified. `ydotool` (0.1.x) clicks after `umbriel msg window-focus-warp:<id>`
+  never showed up as a pressed left button in the game (`/tmp/touch_test.sh`, log `/tmp/touch.log`); the pointer sits at the
+  window centre 640,360. Earlier lines with odd positions were most likely the user's own mouse. Needs another injector
+  (a virtual pointer client, e.g. `wlrctl` / `libei`) or a manual check with `--log-touch`.
+- **Next:** (1) Manual or alternative-injector mouse check, expect touch ~128,96 at the window centre in bottom-main layout.
+  (2) Time the fill pass with `--perf`. (3) Stacked/MainSide presets. (4) Keyboard/gamepad rebinding (GOALS P1).
+
 ## 2026-10-27: blurred fill for the bars
 - **Done:** In the Single layout the free bars/pillars beside the main screen show a dim (40%) blurred copy of it instead of
   black (`display.fill_bars`, default on): the main screen is drawn into a 64x48 texture each frame and stretched over the
