@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-10-27: widescreen test pass (Crew Room at 4:3/16:9/21:9/32:9, dungeon at 21:9); rebuilt AppImage smoke OK
+
+- **Done:** Rebuilt `dist/SkyPC-0.4.0-alpha-x86_64.AppImage` with the 0.4.0 / no-update-check changes: `--smoke` prints `SMOKE OK`.
+  Widescreen runs (`EOS_LAYOUT=default EOS_SAVE=scenarios/eos-guild/start/game.sav tools/eos_smoke.sh tests/eos_resume_smoke.txt 4501 /tmp/wide-<a> 500 --scale 1 --aspect <a>`,
+  1280x720 window, single-screen layout): all four aspects run 4501 frames with 0 interpreter calls; extra width per side 0 / 43 / 100 / 214 px. Contact sheet `/tmp/wide-sheet.png`.
+  Drenched Bluff save at 21:9 (`/tmp/wide-dun.png`): the quicksave prompt and the dungeon floor stay 4:3 (as designed); team overlay sits at the window's left edge, over the bars.
+- **Broken / open (seen in the shots):** (1) Crew Room is a small map: at 16:9 the right side shows flat backdrop colour past the map edge; at 21:9 a ~100 px
+  black strip appears at the left and backdrop at the right; at 32:9 (214 px) black strips both sides and a sliver of the map wraps in at the far right edge
+  (the tilemap cap, ~+96 px, is exceeded). So **map-edge fill is now the most visible wide-picture defect**, 32:9 needs a clamp of `extra` to the supported
+  width. (2) Treasure Town still untested: no save past Drenched Bluff exists (`scenarios/eos-town/start/game.sav`). (3) Dungeons are 4:3 with the team overlay outside the picture.
+- **Next:** (a) clamp `extra` to what the tilemap path supports (~96 px) or repeat/mirror the map edge instead of black; fill past-edge with the map's edge colour or a blur
+  of the picture like the bars; (b) get a Treasure Town save or script a Drenched Bluff clear; (c) dungeon wide view.
+
 ## 2026-10-27: version 0.4.0, update check off, stale FFCC AppImage removed
 
 - **Done:** CMake `project(SkyPC VERSION 0.4.0)`. `report::kRepositoryUrl` and the update check's `kReleasesUrl` are now empty (SkyPC has no repo yet):
