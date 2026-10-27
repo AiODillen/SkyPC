@@ -1,5 +1,12 @@
 # Explorers of Sky port status
 
+## 2026-10-27 (late): handoff set up
+- **Done:** `docs/HANDOFF.md` (build/run, debugging recipe, traps, roadmap); skill `skypc-port` shared by Claude
+  (`.claude/skills/`) and Codex (`.agents/skills/` symlink); root `AGENTS.md`/`CLAUDE.md` point to it; Claude Stop hook
+  `.claude/hooks/skypc-handoff-check.sh` blocks finishing with uncommitted `port/` changes and no status update.
+- **Open:** Codex has no hook equivalent, so it relies on AGENTS.md + the skill text.
+- **Next:** see HANDOFF.md roadmap; start with the last interpreter fallback (entry 022e3ac0) and input/menu smoke tests.
+
 Build: `cmake -S . -B build -DSDL_X11_XSCRNSAVER=OFF -DFFCC_ROM=<eu rom>`; `cmake --build build -j`; run
 `build/game/ffcc <rom> --exit-after-frames 600 [--trace-calls] [--perf]` (binary still named ffcc, to be renamed).
 `-DFFCC_TRACE_ENTRY=ON` adds a "last function entries" dump to fatal errors.

@@ -1,0 +1,74 @@
+# SkyPC port: handoff guide
+
+Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants).
+
+## What this is
+Native PC/Mac/Linux build of Pokemon Mystery Dungeon: Explorers of Sky. Fork of FFCCEOT-Recomp (GPL-3.0): the game's
+ARM9 + overlays are statically recompiled to C from the user's own ROM on their machine; a vendored melonDS provides
+the DS hardware (ARM7, GPU, SPU, cart). Function boundaries come from the pmd-sky decomp's build output. End product:
+one AppImage / exe / dmg, user supplies a ROM, single-screen layouts, widescreen, nicer menu layouts.
+Why not finish the decomp: see `../PORTING.md` (2026-10-27 pivot). pmd-sky work continues only as a name/replacement source.
+
+## Layout (repo = `port/`, its own git repo; parent `SkyPC/` is not a repo)
+| Path | What |
+|---|---|
+| `recompiler/` | ARM/Thumb decode, analysis, C emitter (`ntr-recomp`). Game-agnostic. |
+| `runtime/` | melonDS glue, fibers for NitroSDK threads, IRQ HLE, interpreter fallback, overlay probes. |
+| `game/src/` | Frontend (SDL3, RmlUi, video, input, settings). Still FFCC-flavoured; `cfie_hooks.cpp` is the game hook file. |
+| `game/config/eosEU/` | `functions.txt` (generated), `hooks.txt`, `regions.txt`. Facts only. |
+| `tools/import_pmdsky.py` | Builds `functions.txt` from a pmd-sky `main.elf`. Handles bogus sizes and mid-function fragments. |
+| `common/src/known_roms.cpp` | Known ROM SHA-1s (only EU `c838a5ad...` so far). |
+| `docs/LICENSING.md` | Every component and licence. Update it before adding any dependency or copied code. |
+| `docs/ARCHITECTURE.md` | Upstream FFCC design doc; still accurate for recompiler/runtime/video. |
+
+## Build and run
+```sh
+cd port
+R="../Pokemon Mystery Dungeon - Explorers of Sky (Europe) (En,Fr,De,Es,It).nds"
+cmake -S . -B build -G Ninja -DSDL_X11_XSCRNSAVER=OFF -DFFCC_ROM="$R" -DFFCC_BUILD_TESTS=OFF   # first time
+cmake --build build -j12                      # ~2 min full, ~30 s after a functions.txt change
+build/game/ffcc "$R" --exit-after-frames 3000 --perf                       # headless-ish smoke run
+build/game/ffcc "$R" --shots /tmp/shots 600 3000 600 --exit-after-frames 3001   # PNGs at frames 600,1200,...
+build/game/ffcc "$R" --exit-after-frames 600 --trace-calls --trace-threads       # very verbose
+```
+Never run `build/game/ffcc` without a ROM argument in automation: it opens the GUI and blocks.
+`-DFFCC_TRACE_ENTRY=ON` (already on in `build/`) prints the last 64 function entries (addr, lr, sp) on a fatal error.
+Recompiler alone: `cmake -S . -B build-rc -DFFCC_BUILD_GAME=OFF`; `build-rc/recompiler/ntr-recomp --rom R --config game/config/eosEU --out /tmp/gen --report /tmp/r.txt`.
+Regenerate the function list after a pmd-sky rebuild:
+`../.venv/bin/python tools/import_pmdsky.py ../pmd-sky/build/pmdsky.eu/main.elf game/config/eosEU/functions.txt`.
+ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-objdump -d -j OVY_11 ...`).
+
+## Debugging recipe (what worked)
+1. Fatal says "jump from X to Y: no recompiled function" or "interpreter left guest code": run with `--trace-calls`, find the last
+   `jump`/`call` lines, and read the "last function entries" dump (lr/sp per entry).
+2. Compare the generated C (`build/recomp_generated/funcs_*.c`, grep `fn_ovNNN_<addr>`) with `objdump -j OVY_NN` of the ELF.
+3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
+
+## Traps
+- Addresses in pmd-sky `asm/*.s` labels/comments are **US**; the EU ROM/ELF differ per overlay (ov11 EU = US + 0x940).
+  Use `objdump` on `main.elf` for EU addresses.
+- Overlays share addresses: ov0/ov10/ov35 at 0x022bd3c0; ov11/ov29/ov34 at 0x022dcb80; ov1/ov2 at 0x02329d40. Resolve with the
+  overlay set (probe words), and name modules `ovNNN` in config files.
+- pmd-sky symbols may be wrong for recompilation: bogus `.size`, switch bodies labelled as functions. Fix in the importer, not by hand.
+- ARM9 IRQ handler is `HardwareInterrupt` (ITCM 0x01FF95E8) -> `ReturnFromInterrupt` (0x01FF9650); IRQ table `OS_IRQTable` 0x027E0000.
+- Never commit ROMs, generated C, saves, screenshots of game art into the repo (`tools/check_no_game_data.py`).
+- pret rejects AI-written PRs: keep port code out of pmd-sky.
+
+## Roadmap (tick as you go; details in GOALS.md)
+- [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ
+- [x] Boots, intro + title screen render (frames 0-3000)
+- [ ] Kill last interpreter fallback (entry 022e3ac0 returns to 022ddb74; likely another switch fragment in ov11)
+- [ ] Input (keyboard/gamepad/mouse-as-touch), then ground mode, menus, dungeon smoke tests; fix crashes
+- [ ] Sound check; saves (card backup hook for fast saving: `Cardi_RequestStreamCommand` 0x02083db0)
+- [ ] Single-screen layout + widescreen for EoS (video code exists from FFCC; needs EoS-specific 2D/3D handling)
+- [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
+- [ ] Rename ffcc/cfie -> SkyPC; remove Wii disc, spell ring, movies, WFC, DS-protect code; new UI art; neutral app name
+- [ ] US + JP (ROM hashes, ELFs per region, per-region hooks)
+- [ ] Packaging: AppImage, Windows exe, macOS dmg (see docs/PACKAGING.md); CI check for no game data
+- [ ] Mod support: SkyTemple ROMs; native hook API
+
+## Working agreements
+- Update `docs/EOS_STATUS.md` (new dated section on top: done, broken, next) before ending a session; commit in `port/`
+  (this repo only; never commit in pmd-sky unless the user asks).
+- Keep `docs/LICENSING.md` accurate; GPL-3-compatible dependencies only.
+- Do not decompile for its own sake; only if a hook/mod needs a function replaced.
