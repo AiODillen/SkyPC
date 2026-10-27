@@ -110,6 +110,10 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements
+- Handover 2026-10-27 (packaging): Linux AppImage builds and works end to end: `python3 tools/package.py linux --version 0.4.0-alpha`
+  (Docker, ~20 min cold, faster cached) -> `dist/FFCCEOT-Recomp-*.AppImage`; check it with `... --smoke "<EU ROM>"` and read
+  `dist/smoke-linux.png`. Trap: embedded config is `../config/eosEU/*` (`config_dir()` in `game/src/setup.cpp`); a new region needs its own
+  folder plus a branch there. Next job: rebrand (package.py `README_TXT`/names/desktop, start-screen title/art/version string in `game/ui`).
 - Handover 2026-10-27: start with the top section of EOS_STATUS.md. Open question to the user was: supply a Treasure Town save, or script a Drenched Bluff clear (slow). Wide gate is `title_seen_ && overlay 11 && !dungeon` in `main.cpp`.
 - Handover: use this same workspace to retain the git-ignored ROM/checkpoints. All three baseline save hashes are
   recorded in TESTING.md / EOS_STATUS.md; they were verified intact at handover. A fresh clone needs local game data regenerated.
