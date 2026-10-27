@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-10-27: widescreen edge defects fixed (cap, per-map width, gate for fixed aspects)
+
+- **Done:** (1) `kMaxWideExtra = 96` (`cfie_game.hpp`): the picture is never wider than the 512-px ground tilemap holds, so 32:9 no longer wraps a sliver of
+  map in at the far edge. (2) `cfie::map_extra_limit` (set by `eos_ground_camera` from the map's camera room, `max_x / 2` rounded to 8): `wanted_extra()` returns
+  `min(aspect/window extra, 96, limit)`, so a narrow room gets a narrower (e.g. 64 px: Crew Room) picture instead of black/blank sides; the renderer is remade
+  when the map changes. (3) A fixed `--aspect`/Settings aspect now goes through the same ground-only gate as Auto, so dungeons, title and intro are 4:3 with the
+  blurred bar fill instead of a black-barred wide picture. Verified: Crew Room at 16:9/21:9/32:9 (`/tmp/wide2-sheet.png`: no black strips, no wrap), Drenched Bluff at 21:9
+  (4:3 with blurred sides, team overlay inside the picture), ctest 12/12, 64001-frame opening at 21:9 with 0 interpreter calls (widths used: 0, 16, 24, 96 px).
+- **Broken / open:** Treasure Town still untested (no save). 21:9 and 32:9 windows now show at most a 96 px (or the map's) extra, so very wide windows get blurred bars
+  beside a ~21:9 picture - that is the intended limit until the 2D tilemap path is widened. Maps wider than the picture but with art that ends early still show the
+  game's own backdrop colour. `EOS_FORCE_EXTRA` now only applies with Auto aspect.
+- **Next:** Treasure Town with a save (streaming, many NPCs), dungeon wide view (separate renderer), then widening the tilemap beyond 96 px if 32:9 matters.
+
 ## 2026-10-27: widescreen test pass (Crew Room at 4:3/16:9/21:9/32:9, dungeon at 21:9); rebuilt AppImage smoke OK
 
 - **Done:** Rebuilt `dist/SkyPC-0.4.0-alpha-x86_64.AppImage` with the 0.4.0 / no-update-check changes: `--smoke` prints `SMOKE OK`.

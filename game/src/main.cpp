@@ -828,8 +828,7 @@ private:
     // The picture's extra width on each side: from the preset, or (Auto) from the window's shape, for a layout where the
     // main screen has the whole window.
     int wanted_extra() const {
-        if (settings.aspect != Aspect::Auto) return aspect_extra(settings.aspect);
-        if (const char* force = std::getenv("EOS_FORCE_EXTRA")) {  // testing: a fixed width in any layout, from the frame EOS_GROUND_AT (0 = always)
+        if (const char* force = std::getenv("EOS_FORCE_EXTRA"); force && settings.aspect == Aspect::Auto) {  // testing: a fixed width in any layout, from the frame EOS_GROUND_AT (0 = always)
             const char* at = std::getenv("EOS_GROUND_AT");
             if (const char* dip = std::getenv("EOS_WIDE_DIP")) {
                 unsigned long long a = 0, b = 0;
@@ -837,14 +836,22 @@ private:
             }
             return !at || frames_ >= std::strtoull(at, nullptr, 10) ? std::atoi(force) : 0;
         }
-        if (!window_ || settings.layout.layout != video::Layout::Single) return 0;
+        const bool fixed = settings.aspect != Aspect::Auto;
+        if (!fixed && (!window_ || settings.layout.layout != video::Layout::Single)) return 0;
         if (const char* dip = std::getenv("EOS_WIDE_DIP")) {  // testing: "from:to": 4:3 for those frames, wide otherwise
             unsigned long long a = 0, b = 0;
             if (std::sscanf(dip, "%llu:%llu", &a, &b) == 2 && frames_ >= a && frames_ < b) return 0;
-        } else if (!ground_ && !std::getenv("EOS_NO_GROUND_GATE")) return 0;  // (only ground mode is drawn by the code that fills a wide picture; the rest stays 4:3)
-        int pw = 0, ph = 0;
-        SDL_GetWindowSizeInPixels(window_, &pw, &ph);
-        return window_extra(pw, ph);
+        } else if (!ground_ && !std::getenv("EOS_NO_GROUND_GATE")) return 0;  // (only ground mode is drawn by the code that fills a wide picture; the rest stays 4:3, with the blurred bars)
+        int extra = 0;
+        if (fixed) {
+            extra = aspect_extra(settings.aspect);
+        } else {
+            int pw = 0, ph = 0;
+            SDL_GetWindowSizeInPixels(window_, &pw, &ph);
+            extra = window_extra(pw, ph);
+        }
+        // No wider than the ground tilemap holds, nor than the map in view has room for (a narrow room would show blank sides).
+        return std::min({extra, cfie::kMaxWideExtra, cfie::map_extra_limit});
     }
 
     void sync_video() {

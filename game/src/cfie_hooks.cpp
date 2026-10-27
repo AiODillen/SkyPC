@@ -20,6 +20,7 @@ bool fast_saving = true;
 AnalogMovement analog_movement = AnalogMovement::SinglePlayer;
 uint16_t aspect = 0x1555;
 int wide_extra = 0;
+int map_extra_limit = kMaxWideExtra;
 int camera_hook_calls = 0;
 int map_layer_calls = 0;
 Stick stick;
@@ -74,7 +75,11 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
         }
     }
     if (mode == 1) cfie::map_layer_calls++;
-    int extra = std::min(cfie::wide_extra, 96);  // (the 512-pixel tilemap holds at most about 96 pixels more on each side)
+    int extra = std::min(cfie::wide_extra, cfie::kMaxWideExtra);  // (the 512-pixel tilemap holds at most about 96 pixels more on each side)
+    if (mode == 1) {
+        const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
+        if (max_x >= 0 && max_x <= 4096) cfie::map_extra_limit = std::clamp(max_x / 2 / 8 * 8, 0, cfie::kMaxWideExtra);
+    }
     if (extra > 0 && mode == 1) {
         const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
         if (max_x >= 0 && max_x <= 4096) {
@@ -117,7 +122,7 @@ static void draw_map_window(NtrCpu* c, uint32_t mr, int layers, bool wrap) {
     int chunks = 12;
     if (cfie::wide_extra > 0) {
         const int32_t scroll = int32_t(ntr_rd32(c, mr + 0x4C));  // where the screen's left edge is in the tilemap
-        chunks = std::clamp((scroll - 16 + 256 + std::min(cfie::wide_extra, 96) + 23) / 24 + 1, 12, 20);
+        chunks = std::clamp((scroll - 16 + 256 + std::min(cfie::wide_extra, cfie::kMaxWideExtra) + 23) / 24 + 1, 12, 20);
     }
     if (wrap && (width <= 0 || height <= 0)) return;
     for (int layer = 0; layer < layers; layer++) {

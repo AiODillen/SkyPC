@@ -23,6 +23,11 @@ extern uint16_t aspect;
 // Explorers of Sky: the picture's extra pixels on each side (0 = 4:3), so the ground map's camera stays inside the map (see
 // eos_ground_camera in cfie_hooks.cpp). Set by the frontend from what the renderer is using.
 extern int wide_extra;
+// The widest picture the current ground map can fill: half the room the camera has in it (the map's width less the screen's), so
+// the sides never show past its edges. Set by eos_ground_camera; the frontend keeps wide_extra at or under it.
+extern int map_extra_limit;
+// The most extra pixels the 512-pixel ground tilemap can hold on each side.
+constexpr int kMaxWideExtra = 96;
 // Set by the hook when it moves a ground camera (testing).
 extern int camera_hook_calls;
 // Ground map layers updated (mode-1 map_render calls), counted whether or not the picture is wide: where a ground map is running.
