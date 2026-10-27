@@ -1,0 +1,13 @@
+# Recompiler hooks for Explorers of Sky (Europe, C2SP).
+# Format: <module> <address> replace|before|instead <c_function>
+#   replace: the recompiled body is replaced by a call to the C function.
+#   before:  the C function is called on entry, then the recompiled body runs.
+#   instead: the C function (returning int) is called on entry; the recompiled body runs if it returns 0.
+
+# NitroSDK thread context switches: guest threads run on host fibers (runtime/src/nitro.cpp).
+main 0207a0a0 replace ntr_nitro_save_context   # OS_SaveContext
+main 0207a0ec replace ntr_nitro_load_context   # OS_LoadContext
+main 0207a01c replace ntr_nitro_init_context   # OS_InitContext
+
+# IRQ dispatch: HardwareInterrupt (ITCM) enters ReturnFromInterrupt explicitly.
+itcm 01ff95e8 replace eos_os_irq_handler       # HardwareInterrupt

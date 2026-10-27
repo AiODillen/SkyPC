@@ -1,5 +1,5 @@
-set(FFCC_GAME_CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/config/cfie)
-set(FFCC_GAME_CONFIG_EUR ${CMAKE_CURRENT_SOURCE_DIR}/config/cfip)
+set(FFCC_GAME_CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/config/eosEU)
+set(FFCC_GAME_CONFIG_EUR ${CMAKE_CURRENT_SOURCE_DIR}/config/eosEU)
 
 # Development: the game built from your ROM at build time (cfie_game, next to the executable). It is generated from the
 # user's own ROM and never committed. Without FFCC_ROM nothing of the game is built, which is what a release is: the

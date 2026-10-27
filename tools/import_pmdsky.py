@@ -45,7 +45,9 @@ def main(elf_path, out_path):
                 kind = marks[j][1] if j >= 0 else "a"
                 if kind == "d": continue
                 nxt = named[k + 1]["st_value"] if k + 1 < len(named) else end
-                size = s["st_size"] or (nxt - a)
+                size = s["st_size"]
+                if not 0 < size <= nxt - a + 0x400:  # bogus .size (e.g. sub_02017A00) -> distance to the next symbol
+                    size = nxt - a
                 funcs[a] = (size, kind, s.name)
         out.append("[%s]" % m)
         for a in sorted(funcs):
