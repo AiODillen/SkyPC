@@ -100,7 +100,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Gamepad stylus (right stick + trigger), [x] single-screen layout with auto main screen, inset placement, blurred bar fill
 - [ ] Input: keyboard/gamepad on real hardware, mouse-as-touch real test; more ground/menu/dungeon smoke tests
 - [x] Sound produced (`--audio-stats`, levels sane); [ ] listening test by the user; [ ] saves (card backup hook for fast saving: `Cardi_RequestStreamCommand` 0x02083db0)
-- [ ] Single-screen layout + widescreen for EoS (video code exists from FFCC; needs EoS-specific 2D/3D handling)
+- [x] Wide (16:9+, dynamic from window) 2D picture for ground maps/story scenes (intro, title, dungeons stay 4:3)
+- [ ] Wide picture checked in Treasure Town (BLOCKED: needs a save past Drenched Bluff at `scenarios/eos-town/start/game.sav`), map-edge fill, dungeon wide view
 - [x] Dungeon team overlay (sprite/name/Lv/HP cut from the game's Team stats screen + HP and XP bars); [ ] ground-mode custom layouts
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename ffcc/cfie -> SkyPC; remove Wii disc, spell ring, movies, WFC, DS-protect code; new UI art; neutral app name
@@ -109,6 +110,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements
+- Handover 2026-10-27: start with the top section of EOS_STATUS.md. Open question to the user was: supply a Treasure Town save, or script a Drenched Bluff clear (slow). Wide gate is `title_seen_ && overlay 11 && !dungeon` in `main.cpp`.
 - Handover: use this same workspace to retain the git-ignored ROM/checkpoints. All three baseline save hashes are
   recorded in TESTING.md / EOS_STATUS.md; they were verified intact at handover. A fresh clone needs local game data regenerated.
 - Next implementation starts in `game/src/video.cpp`, `game/src/video.hpp`, `game/src/settings.hpp` and the presentation
