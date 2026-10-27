@@ -454,8 +454,8 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         bool_row(leftPane, rightPane, "Fullscreen", SETTING(fullscreen),
             "Borderless fullscreen over the whole display. F11 switches it while playing.");
         enum_row(
-            leftPane, rightPane, "Aspect ratio", SETTING(aspect), {0, 1, 2, 3, 4},
-            {"4:3 (original)", "16:9 (widescreen)", "16:10", "21:9 (ultrawide)", "32:9 (super ultrawide)"},
+            leftPane, rightPane, "Aspect ratio", SETTING(aspect), {5, 0, 1, 2, 3, 4},
+            {"Match the window", "4:3 (original)", "16:9 (widescreen)", "16:10", "21:9 (ultrawide)", "32:9 (super ultrawide)"},
             "A wider picture shows more of the world to the sides. Menus, dialogs and the title stay 4:3. Needs the "
             "OpenGL renderer.",
             notOpenGL);

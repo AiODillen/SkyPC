@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-10-27: dynamic picture width (Aspect::Auto)
+- **Done:** `display.aspect = auto` (new default, "Match the window" in the settings window): the picture's extra width per
+  side is `window_extra(w, h)` = (192*w/h - 256)/2 floored to a multiple of 8 (whole tiles, so a drag-resize does not
+  rebuild the renderer every pixel), capped at 32:9, recomputed on `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED` through the
+  existing `sync_video`. 1280x720 window: 40 px per side (`layout: picture is 40 px wider on each side` in the log).
+  Fixed presets (16:9, 21:9, ...) still work. Your persisted `settings.ini` had `4:3`; set to `auto`.
+- **Broken / open:** Only the frame texture is wider; EoS draws 2D, so the picture is unchanged until the 2D renderer and
+  compositor produce wide scanlines (next step below).
+- **Next:** unchanged from the previous entry (wide `GPU2D_Soft`, then map streaming / OAM hooks).
+
 ## 2026-10-27: ground map / Treasure Town viewport extension - findings and plan (no code yet)
 - **How widescreen works today:** only 3D. `third_party/CMakeLists.txt` patches melonDS at configure time (string
   replacements: `FfccWideExtra`, viewport/projection tweaks); `runtime.cpp` sets it from `VideoSettings::wide_extra`; the GL

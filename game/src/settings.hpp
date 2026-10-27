@@ -1,6 +1,7 @@
 // Player settings: what the settings menu edits, saved as `key = value` lines in settings.ini next to the save.
 #pragma once
 
+#include <algorithm>
 #include <filesystem>
 
 #include "cfie_game.hpp"
@@ -13,11 +14,18 @@
 // bring it back (a stored or requested "compute" becomes OpenGL while it is false).
 inline constexpr bool kComputeRenderer = false;
 
-// The top screen's aspect ratio (OpenGL renderer). The DS's 256 x 192 picture grows by "extra" 3D pixels on each side.
-enum class Aspect { Original, W16x9, W16x10, W21x9, W32x9 };
+// The picture's aspect ratio (OpenGL renderer). The DS's 256 x 192 picture grows by "extra" pixels on each side. Auto
+// follows the window: whatever its shape, the picture is as wide as fits (in whole 8-pixel tiles).
+enum class Aspect { Original, W16x9, W16x10, W21x9, W32x9, Auto };
 inline int aspect_extra(Aspect a) {
-    constexpr int kExtra[] = {0, 43, 26, 100, 214};  // (192 * ratio - 256) / 2: 16:9, 16:10, 64:27, 32:9
+    constexpr int kExtra[] = {0, 43, 26, 100, 214, 0};  // (192 * ratio - 256) / 2: 16:9, 16:10, 64:27, 32:9
     return kExtra[int(a)];
+}
+// The extra width for a window of this size in pixels: (192 * w / h - 256) / 2 rounded down to a multiple of 8, at most 32:9.
+inline int window_extra(int w, int h) {
+    if (w <= 0 || h <= 0) return 0;
+    const double extra = (192.0 * w / h - 256.0) / 2.0;
+    return extra < 8 ? 0 : std::min(216, int(extra / 8) * 8);
 }
 
 // How frames are timed with 3D at the display's refresh rate: shown in step with the display (vsync), or presented on a
@@ -41,7 +49,7 @@ struct Settings {
     // Display
     video::LayoutSettings layout = default_layout();
     bool fullscreen = false;
-    Aspect aspect = Aspect::Original;  // a wider top screen (OpenGL renderer)
+    Aspect aspect = Aspect::Auto;  // a wider picture (OpenGL renderer)
     bool team_overlay = true;  // dungeons: the team list is drawn by the port over the single screen (see team_overlay.hpp)
     bool hud_edges = false;   // wider than 4:3: the HUD at the edges of the picture rather than the middle
     int hud_scale = 100;      // the HUD's size in percent (50-200)

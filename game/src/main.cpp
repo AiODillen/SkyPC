@@ -194,7 +194,7 @@ public:
         v.stable_textures = settings.stable_textures;
         v.texture_smoothing = settings.texture_smoothing;
         v.interpolate = settings.interpolate;
-        v.wide_extra = aspect_extra(settings.aspect);
+        v.wide_extra = wanted_extra();
         v.hud_edges = settings.hud_edges;
         v.hud_scale = settings.hud_scale;
         // (the software renderer can't draw extra frames: it stays at 60)
@@ -817,6 +817,16 @@ private:
     }
 
     // Asks the runtime for new renderer settings when the settings or the window size call for them.
+    // The picture's extra width on each side: from the preset, or (Auto) from the window's shape, for a layout where the
+    // main screen has the whole window.
+    int wanted_extra() const {
+        if (settings.aspect != Aspect::Auto) return aspect_extra(settings.aspect);
+        if (!window_ || settings.layout.layout != video::Layout::Single) return 0;
+        int pw = 0, ph = 0;
+        SDL_GetWindowSizeInPixels(window_, &pw, &ph);
+        return window_extra(pw, ph);
+    }
+
     void sync_video() {
         if (!runtime_) return;  // (no game yet)
         const ntr::VideoSettings v = wanted_video();
@@ -927,7 +937,7 @@ private:
                 SDL_GetWindowPosition(window_, &x, &y);
                 SDL_GetWindowSize(window_, &w, &h);
                 const bool top_main = !settings.layout.swap;  // the other screen: the bottom one, or the top one
-                const int top_w = (kScreenW + 2 * aspect_extra(settings.aspect)) * 3;  // (the widened top screen)
+                const int top_w = (kScreenW + 2 * wanted_extra()) * 3;  // (the widened top screen)
                 window2_ = SDL_CreateWindow(kTitle, top_main ? kScreenW * 3 : top_w, kScreenH * 3,
                                             SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
                 if (!window2_) return;
@@ -951,6 +961,7 @@ private:
         SDL_GetWindowSizeInPixels(window_, &pw, &ph);
         // (the runtime's choice: the software and compute renderers stay 4:3)
         const int extra = runtime_ ? runtime_->video().wide_extra : 0;
+        if (extra != presenter_.wide_extra()) std::fprintf(stderr, "layout: picture is %d px wider on each side\n", extra);
         presenter_.set_wide(extra);
         cfie::aspect = extra ? uint16_t(((256 + 2 * extra) * 4096 + 96) / 192) : uint16_t(0x1555);
         presenter_.layout(pw, ph, settings.layout);
@@ -1549,6 +1560,7 @@ bool parse_aspect(const std::string& s, Aspect& a) {
     else if (s == "16:10") a = Aspect::W16x10;
     else if (s == "21:9") a = Aspect::W21x9;
     else if (s == "32:9") a = Aspect::W32x9;
+    else if (s == "auto") a = Aspect::Auto;
     else return false;
     return true;
 }
