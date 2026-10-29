@@ -123,6 +123,10 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements
+- Handover 2026-10-29 (dungeon HUD): start with the top section of EOS_STATUS.md. The game's HUD line is skipped by `eos_dungeon_hud` (`instead` hook on DisplayUi) while
+  `settings.team_overlay` is on; the panel (`ui/overlay.cpp` `update_team_panel`, styles in `game/ui/res/rml/overlay.rcss`) is top left with a floor box. Data path: hook -> `cfie::hud_*`
+  atomics -> `main.cpp` `team_update()` -> `ui::TeamPanelView`. Untested: low-HP/empty-belly window blink, upward dungeons ("3F"). Test with `--set-at-frame`? It writes
+  `~/.local/share/SkyPC/ExplorersOfSky/settings.ini` (did not exist before; delete it after).
 - Handover 2026-10-29 (wide cutscenes): start with the top section of EOS_STATUS.md. Picture-strip ground backgrounds are listed in `is_still_picture()`
   (`cfie_hooks.cpp`, only bg 286 so far); a scene showing a neighbouring picture or a seam in the sides needs its id there (`EOS_LOG_CAM=1`). Full-screen fades
   in wide ground/dungeon rely on `ffcc_wide_3d_sides` + the edge-vertex rule in `third_party/CMakeLists.txt` (GPU3D vertex patch).
