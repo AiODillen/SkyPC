@@ -60,6 +60,7 @@
 #include "video.hpp"
 
 extern "C" int ffcc_map_scroll[2];  // melonDS (patched): the ground map layers' scroll
+int g_window_w = 0, g_window_h = 0;  // --window-size (0: the layout's default)
 extern "C" int ffcc_map_layers;  // melonDS (patched): engine A layers that continue into the sides (the dungeon floor)
 extern "C" int ffcc_wide_3d_sides;  // melonDS (patched): 3D keeps its 4:3 place but may draw into the sides (dungeons, wide ground maps)
 extern "C" int ffcc_wide_obj;  // melonDS (patched): engine A OAM x below 256 + this is right of the screen (the dungeon)
@@ -110,8 +111,8 @@ public:
         const video::Layout l = settings.layout.layout;
         const bool wide = l == video::Layout::Single || l == video::Layout::MainSide || l == video::Layout::Windows;
         const bool stacked = l == video::Layout::Stacked;
-        window_ = SDL_CreateWindow(kTitle, wide ? 1280 : stacked ? kScreenW * 3 : kScreenW * 2 * 3,
-                                   wide ? 720 : stacked ? kScreenH * 2 * 3 : kScreenH * 3,
+        window_ = SDL_CreateWindow(kTitle, g_window_w ? g_window_w : wide ? 1280 : stacked ? kScreenW * 3 : kScreenW * 2 * 3,
+                                   g_window_h ? g_window_h : wide ? 720 : stacked ? kScreenH * 2 * 3 : kScreenH * 3,
                                    SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
         if (!window_) {
             std::fprintf(stderr, "cannot open the game window: %s\n", SDL_GetError());
@@ -240,7 +241,7 @@ public:
 
     // The game's menus and message boxes come first: an overlay is hidden while one of them overlaps it (the dungeon's main menu
     // opens at the top left). The picture maps to DS x -extra..256+extra, y 0..192.
-    bool under_window(const ui::TeamPanelView& view, const ui::TeamPanelBox& b) {
+    bool under_window(const ui::TeamPanelView& view, const overlay::Box& b) {
         if (view.h <= 0 || b.w <= 0 || b.h <= 0) return false;
         eos::WindowRect windows[20];
         const int n = eos::read_main_windows(*runtime_, windows);
@@ -315,7 +316,8 @@ public:
         if (view.count > 0 && presenter_.view_count() > 0) {
             const auto& r = presenter_.main_rect();
             view.x = r.x, view.y = r.y, view.w = r.w, view.h = r.h;
-            const ui::TeamLayout l = ui::team_layout(view);
+            view.sw = float(presenter_.layout_width()), view.sh = float(presenter_.layout_height());
+            const overlay::Layout l = ui::team_layout(view);
             view.hide_cards = under_window(view, l.cards);
             view.hide_map = (view.map && under_window(view, l.map)) || (view.floor > 0 && under_window(view, l.floor));
         } else {
@@ -328,6 +330,8 @@ public:
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
+        if (const auto r = resizes.find(frames_); r != resizes.end())  // (testing)
+            main_thread::run([&] { SDL_SetWindowSize(window_, r->second.first, r->second.second); });
         cfie::wide_extra = runtime_->video().wide_extra;
         if (log_touch && frames_ % 600 == 0) std::fprintf(stderr, "camera hook: %d calls, extra %d\n", cfie::camera_hook_calls, cfie::wide_extra);
         if (log_touch && frames_ % 300 == 0) {  // debugging: which overlays are loaded
@@ -1486,6 +1490,7 @@ public:
     uint64_t exit_after_frames = 0;  // 0 = run until the window closes
     uint64_t crash_at_frame = 0, abort_at_frame = 0, report_at_frame = 0;  // testing the crash dialog and the report
     std::map<uint64_t, std::string> screenshots;  // debugging: save the window at these frames
+    std::map<uint64_t, std::pair<int, int>> resizes;  // testing: resize the window at these frames (--resize-at-frame)
     std::vector<ScriptStep> script;  // testing: scripted input, in frame order
     std::string dump_movie_dir;      // debugging: --dump-movie-frames
     PerfLog perf_log;  // testing: --perf-log
@@ -1684,6 +1689,8 @@ int main(int argc, char** argv) {
                      "  --layout single|main-side|stacked|side   (default single)\n"
                      "  --side-align top|middle|bottom       main-side: the side screen's position (default bottom)\n"
                      "  --fullscreen                         start in (borderless) fullscreen; F11 toggles\n"
+                     "  --window-size <w>x<h>                the window's starting size (testing other resolutions: with\n"
+                     "                                       SDL_VIDEO_DRIVER=offscreen it is exactly that, in pixels)\n"
                      "  --swap-screens                       bottom screen as the main/first one\n"
                      "  --no-second-screen                   single layout: hide the picture-in-picture\n"
                      "video:\n"
@@ -1708,6 +1715,7 @@ int main(int argc, char** argv) {
                      "  --no-skip-logos --trace-calls --trace-threads --trace-files --net-log --perf --fps-probe --gx-probe --gx-check\n"
                      "  --profile-functions <file> --dump-at-frame <n> --dump-ram-at-frame <n> <file> --gx-dump-at-frame <n> --exit-after-frames <n>\n"
                      "  --screenshot-at-frame <n> <file.png>\n"
+                     "  --resize-at-frame <n> <w>x<h>         resize the window then (testing a resize while playing)\n"
                      "  --no-flip-model                      Windows: present with a plain OpenGL swap\n"
                      "game:\n"
                      "  --no-fast-loading                    cartridge reads at the card's speed\n"
@@ -1784,6 +1792,7 @@ int main(int argc, char** argv) {
     std::string update_check_as;  // testing: --update-check-as <version>
     double virtual_display_hz = 144;
     std::map<uint64_t, std::string> screenshots;
+    std::map<uint64_t, std::pair<int, int>> resizes;
     std::vector<ScriptStep> script;
     input_script::Script script_file;
     bool mix_real_input = false, ignore_require = false;
@@ -1866,6 +1875,10 @@ int main(int argc, char** argv) {
         else if (a == "--screenshot-at-frame" && i + 2 < argc) {
             const uint64_t f = std::strtoull(argv[++i], nullptr, 10);
             screenshots[f] = argv[++i];
+        } else if (a == "--resize-at-frame" && i + 2 < argc) {
+            const uint64_t f = std::strtoull(argv[++i], nullptr, 10);
+            int w = 0, h = 0;
+            if (std::sscanf(argv[++i], "%dx%d", &w, &h) == 2 && w > 0 && h > 0) resizes[f] = {w, h};
         } else if (a == "--input-script" && has_value) {
             std::string error;
             if (!input_script::load(argv[++i], script_file, error)) {
@@ -1956,6 +1969,9 @@ int main(int argc, char** argv) {
             ++i;
         else if (a == "--fullscreen")
             settings.fullscreen = true;
+        else if (a == "--window-size" && has_value && std::sscanf(argv[i + 1], "%dx%d", &g_window_w, &g_window_h) == 2 &&
+                 g_window_w > 0 && g_window_h > 0)
+            i++;
         else if (a == "--swap-screens")
             settings.layout.swap = true;
         else if (a == "--audio-stats")
@@ -2077,6 +2093,7 @@ int main(int argc, char** argv) {
     host.abort_at_frame = abort_at_frame;
     host.report_at_frame = report_at_frame;
     host.screenshots = screenshots;
+    host.resizes = resizes;
     host.script = std::move(script);
     host.mix_real_input = mix_real_input;
     if (!perf_log_path.empty() && !host.perf_log.open(perf_log_path, perf_from_frame)) {

@@ -70,6 +70,15 @@ if(NOT MSVC)
 endif()
 add_test(NAME layout COMMAND test_layout)
 
+# The dungeon overlays' layout (team cards, floor, map) at every window size and aspect setting; geometry only.
+add_executable(test_overlay_layout test_overlay_layout.cpp ${PROJECT_SOURCE_DIR}/game/src/overlay_layout.cpp ${PROJECT_SOURCE_DIR}/game/src/video.cpp)
+target_include_directories(test_overlay_layout PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+target_link_libraries(test_overlay_layout PRIVATE ntr_recomp ntr_runtime ntr_common SDL3::SDL3-static)
+if(NOT MSVC)
+  target_link_libraries(test_overlay_layout PRIVATE "$<LINK_GROUP:RESCAN,ntr_runtime,ntr_common,melonds_core,melonds_net>")
+endif()
+add_test(NAME overlay_layout COMMAND test_overlay_layout)
+
 # The level-up experience tables of every species decode (needs the local ROM, like stack_context).
 if(FFCC_ROM)
   add_executable(test_level_table test_level_table.cpp ${PROJECT_SOURCE_DIR}/game/src/level_table.cpp)

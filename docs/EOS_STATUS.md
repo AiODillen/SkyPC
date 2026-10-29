@@ -1,5 +1,24 @@
 # Explorers of Sky port status
 
+## 2026-10-29: dungeon overlays work at any window size, aspect and live resize
+
+- **Asked (user):** the overlay column must work in every supported resolution; fully dynamic resolution.
+- **Done:**
+  1. **Pure layout** `overlay::layout` (`game/src/overlay_layout.{hpp,cpp}`, no UI): input = window rect + main picture rect + cards/floor/map, output = boxes. Column 20% of the
+     **window** width (or the room left of the game's 4:3 part + 7 DS px when that is >= 12%), font 2.1% of the picture height capped by the column (width/11.5) and card width <= 15 em;
+     map <= 30% of the height; cards at the window top, map at the window bottom, so letterbox bars (32:9, portrait, square windows) get the overlays and the game stays clear; if the window is
+     too short for cards + 15% clear middle + map, everything shrinks. `ui::team_layout` wraps it; `TeamPanelView` now carries the window (`sw/sh` from `Presenter::layout_width/height`).
+  2. Borders of cards, portrait, bars, map and floor tab are in `em` (scale with the overlay), not `dp`.
+  3. **Test** `test_overlay_layout` (ctest `overlay_layout`): real picture rects from `Presenter::layout` with the dungeon extra the game would use, for 27 named sizes (640x360 to 7680x4320,
+     portrait 1080x1920/2160x3840, 1200x300) and a sweep 400-8000 x 300-4400, all 6 aspect settings, 1-4 cards, 3 map shapes: inside the window, <= 20% width, clear middle >= 14%,
+     cards not stretched, map shape kept, font >= 9 px for windows >= 540 px, clear of the game's windows when there is room. `--table` prints the numbers.
+  4. **Test aids:** `--window-size WxH` (start size; with `SDL_VIDEO_DRIVER=offscreen` exactly that, no compositor), `--resize-at-frame N WxH` (live resize).
+- **Evidence:** offscreen shots at 1280x720, 1920x1080, 1920x1200, 2560x1080, 3840x2160, 5120x1440, 1080x1920, 1024x768, 640x360 with `EOS_FAKE_TEAM=4` (`/tmp/res_sheet.png`,
+  `/tmp/res_portrait.png`); live resize on Wayland 1280x720 -> 1700x600 -> 900x900 relays out (`/tmp/resize2/sheet.png`). ctest 14/14.
+- **Open:** The offscreen driver cannot test resizes (its EGL surface keeps the first size: only the old area is drawn). Offscreen runs show the gamepad stylus cursor (a connected pad's
+  right stick). At 16:10 and 4:3 the column covers the game's left 8-30 DS px, so cards/map hide under game windows there. The picture-in-picture inset (`dungeon_inset`, off by default) is not avoided.
+- **Next:** (1) user look at their own window size; maybe a size setting (scale factor into `overlay::Input`); (2) test `team_overlay` off; (3) fog/dark floors at 21:9; (4) Treasure Town save.
+
 ## 2026-10-29: dungeon overlays in a left column: compact team cards top left, the game's map bottom left
 
 - **Asked (user):** smaller team panel (4 members filled the screen), the map at the bottom left, overlays only in the left 20% of the screen, the left middle clear.

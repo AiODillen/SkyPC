@@ -120,6 +120,9 @@ public:
     // Set the overlay items for the next frames' draw (kept until replaced; empty clears).
     void set_items(std::vector<OverlayItem> items) { items_ = std::move(items); }
     const Rect& main_rect() const { return views_[0].rect; }
+    // The window size of the last layout() (pixels).
+    int layout_width() const { return layout_w_; }
+    int layout_height() const { return layout_h_; }
     // The gamepad's stylus cursor: drawn over the bottom screen wherever the layout puts it (DS pixels, x 0-255, y 0-191).
     void set_stylus(bool visible, float x, float y, bool pressed) {
         stylus_on_ = visible, stylus_x_ = x, stylus_y_ = y, stylus_down_ = pressed;

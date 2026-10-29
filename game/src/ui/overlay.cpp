@@ -101,35 +101,15 @@ void remove_element(Rml::Element*& elem) noexcept {
 
 }  // namespace
 
-// The column: 20% of the picture's width, or less, the picture's left side plus 7 DS pixels, when that is at least 12% wide (the
-// game's windows start 16 pixels in and their frames 8, so the overlays then stay clear of them). The cards are sized by the column's
-// width and the picture's height; the map (224 x 128, the game's) fills the column's width, at most 30% of the picture's height.
-TeamLayout team_layout(const TeamPanelView& view) noexcept {
-    TeamLayout l;
-    if (view.w <= 0 || view.h <= 0) return l;
-    const float s = view.h / 192.0f, side = std::max(0.0f, (view.w - 256.0f * s) / 2.0f);
-    const float beside = side + 7.0f * s, column = beside >= view.w * 0.12f ? std::min(view.w * 0.20f, beside) : view.w * 0.20f;
-    const float margin = view.h * 0.015f, width = column - margin;
-    l.font = std::min(view.h * 0.021f, width / 11.5f);
-    l.card_h = l.font * 3.55f;
-    l.gap = l.font * 0.35f;
-    const int n = std::clamp(view.count, 0, 4);
-    l.cards = {view.x + margin, view.y + margin, width, n * l.card_h + std::max(n - 1, 0) * l.gap};
-    const float pad = l.map_pad = l.font * 0.3f;
-    const float cw = std::max(view.map_crop[2], 1.0f), ch = std::max(view.map_crop[3], 1.0f);
-    float inner_w = width - 2 * pad, inner_h = inner_w * ch / cw;
-    if (inner_h > view.h * 0.30f - 2 * pad) {
-        inner_h = view.h * 0.30f - 2 * pad;
-        inner_w = inner_h * cw / ch;
-    }
-    const float bottom = view.y + view.h - margin, scale = inner_w / cw;
-    if (view.map) {
-        l.map = {view.x + margin, bottom - inner_h - 2 * pad, inner_w + 2 * pad, inner_h + 2 * pad};
-        l.map_image = {-view.map_crop[0] * scale, -view.map_crop[1] * scale, kMinimapW * scale, kMinimapH * scale};
-    }
-    const float floor_h = l.font * 1.15f * 1.6f;  // (one line of 1.15em text, padding and frame)
-    l.floor = {view.x + margin, (view.map ? l.map.y - l.gap : bottom) - floor_h, l.font * 4.5f, floor_h};
-    return l;
+overlay::Layout team_layout(const TeamPanelView& view) noexcept {
+    overlay::Input in;
+    in.screen = {view.sx, view.sy, view.sw, view.sh};
+    in.picture = {view.x, view.y, view.w, view.h};
+    in.cards = view.count;
+    in.floor = view.floor > 0;
+    in.map = view.map;
+    in.map_aspect = std::max(view.map_crop[2], 1.0f) / std::max(view.map_crop[3], 1.0f);
+    return overlay::layout(in);
 }
 
 Overlay::Overlay() : Document(kDocumentSource, true, DocumentScope::Overlay) {
@@ -215,10 +195,10 @@ void Overlay::update_team_panel() {
     }
     mTeamPanel->SetProperty("display", "block");
     const auto px = [](float v) { return std::to_string(std::lround(v)) + "px"; };
-    const TeamLayout l = team_layout(view);
+    const overlay::Layout l = team_layout(view);
     const float card_h = l.card_h, gap = l.gap, font = l.font;
     mTeamPanel->SetProperty("font-size", px(font));
-    auto place = [&](Rml::Element* e, const TeamPanelBox& b, bool show, const char* display, bool sized) {
+    auto place = [&](Rml::Element* e, const overlay::Box& b, bool show, const char* display, bool sized) {
         e->SetProperty("display", show ? display : "none");
         if (!show) return;
         e->SetProperty("left", px(b.x));
@@ -231,8 +211,10 @@ void Overlay::update_team_panel() {
     place(mTeamCardsBox, l.cards, !view.hide_cards, "block", false);
     mTeamCardsBox->SetProperty("width", px(l.cards.w));
     place(mTeamMap, l.map, view.map && !view.hide_map, "block", true);
-    mTeamMap->SetProperty("padding", px(l.map_pad));
-    place(mTeamMapImage, l.map_image, view.map, "block", true);
+    mTeamMap->SetProperty("padding", px(l.pad));
+    // The whole map image, placed so that the floor's part (map_crop) fills the map's inside, which clips the rest.
+    const float scale = (l.map.w - 2 * l.pad) / std::max(view.map_crop[2], 1.0f);
+    place(mTeamMapImage, {-view.map_crop[0] * scale, -view.map_crop[1] * scale, kMinimapW * scale, kMinimapH * scale}, view.map, "block", true);
     for (int i = 0; i < 4; i++) {
         TeamCard& c = mTeamCards[i];
         if (i >= view.count) {

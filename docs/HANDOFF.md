@@ -44,7 +44,9 @@ EOS_SAVE=scenarios/eos-beach-cave/start/game.sav bash tools/eos_smoke.sh tests/e
 # Fast ground-mode/layout testing: normal Crew Room save, team registered:
 EOS_SAVE=scenarios/eos-guild/start/game.sav bash tools/eos_smoke.sh tests/eos_resume_smoke.txt 9001 /tmp/skypc-guild 600 --scale 1
 # Smoke runs set SDL_APP_ID=skypc-smoke; an Umbriel window rule (~/dev/personal/umbriel/config.toml) makes that window 1600x900.
-# Layout geometry test: ctest -R layout (no GL context; wide windows cannot be forced on Wayland screenshot runs).
+# Layout geometry tests: ctest -R layout (presenter), ctest -R overlay_layout (dungeon overlays at every size; build/tests/test_overlay_layout --table).
+# Any window size, exactly (no compositor): SDL_VIDEO_DRIVER=offscreen ... --window-size 3840x2160 (EOS_FAKE_TEAM=4 fills the team panel).
+# Live resize (needs a real window, not offscreen): --resize-at-frame 5650 1700x600.
 # Decoder regression (enable tests once if this build was configured with them off):
 cmake -S . -B build -DFFCC_BUILD_TESTS=ON
 cmake --build build --target test_decode test_stack_context -j12
@@ -130,6 +132,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements
+- Handover 2026-10-29 (dynamic resolution): the overlay geometry is `overlay::layout` (pure, tested by `test_overlay_layout`); change rules there, not in `overlay.cpp`.
 - Handover 2026-10-29 (overlay column): start with the top section of EOS_STATUS.md. Layout is `ui::team_layout` (overlay.cpp); map pipeline is `eos_minimap_entry` -> `cfie::minimap_cells` -> `eos::read_minimap` -> `ui::set_minimap_image` -> `Renderer::update_minimap`.
 - Handover 2026-10-29 (dungeon HUD): start with the top section of EOS_STATUS.md. The game's HUD line is skipped by `eos_dungeon_hud` (`instead` hook on DisplayUi) while
   `settings.team_overlay` is on; the panel (`ui/overlay.cpp` `update_team_panel`, styles in `game/ui/res/rml/overlay.rcss`) is top left with a floor box. Data path: hook -> `cfie::hud_*`

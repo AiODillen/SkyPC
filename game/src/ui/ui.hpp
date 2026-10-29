@@ -1,6 +1,8 @@
 // Adapted from Dusklight (CC0), src/dusk/ui/ui.hpp
 #pragma once
 
+#include "../overlay_layout.hpp"
+
 #include <RmlUi/Core.h>
 #include <SDL3/SDL_events.h>
 
@@ -136,22 +138,12 @@ struct TeamPanelView {
     float map_crop[4] = {0, 0, 224, 128};  // the part of the map image to show (x, y, w, h in its pixels)
     bool hide_cards = false;  // a game window is where the cards are
     bool hide_map = false;    // a game window is where the map (and the floor) is
-    float x = 0, y = 0, w = 0, h = 0;
+    float x = 0, y = 0, w = 0, h = 0;      // the main picture (window pixels)
+    float sx = 0, sy = 0, sw = 0, sh = 0;  // the window
 };
 void set_team_panel(const TeamPanelView& view) noexcept;
-// Where the dungeon overlays of this view are drawn (window coordinates). They keep to a column at the left of the picture, at
-// most 20% of its width (in the picture's sides when they are wide enough): the cards at the top, the map with the floor over it at
-// the bottom, and the middle of the column clear.
-struct TeamPanelBox {
-    float x = 0, y = 0, w = 0, h = 0;
-};
-struct TeamLayout {
-    TeamPanelBox cards, floor, map;
-    TeamPanelBox map_image;  // the whole map image, placed so that map_crop fills the map's inside (which clips it)
-    float map_pad = 0;
-    float font = 0, card_h = 0, gap = 0;
-};
-TeamLayout team_layout(const TeamPanelView& view) noexcept;
+// Where the dungeon overlays of this view go (overlay::layout, window pixels).
+overlay::Layout team_layout(const TeamPanelView& view) noexcept;
 // The dungeon map as an image of kMinimapW x kMinimapH pixels (RGBA, premultiplied alpha), drawn by the overlay through the
 // texture named minimap_source(); the renderer takes each new image before it draws (take_minimap_image). Thread-safe.
 constexpr int kMinimapW = 224, kMinimapH = 128;
