@@ -28,6 +28,10 @@ uint32_t still_picture = 0;
 std::atomic<bool> request_warp{false};
 std::atomic<bool> track_stairs{false};
 std::atomic<int> leader_x{-1}, leader_y{-1}, stairs_x{-1}, stairs_y{-1};
+std::atomic<bool> native_dungeon_hud{false};
+std::atomic<int> hud_floor{0};
+std::atomic<bool> hud_floor_up{false};
+std::atomic<uint32_t> hud_calls{0};
 int camera_hook_calls = 0;
 int map_layer_calls = 0;
 Stick stick;
@@ -498,6 +502,52 @@ extern "C" void eos_dungeon_task_yield(NtrCpu* c) {
     ntr::nitro::restore_stack_context(c);
 }
 
+// Dungeon HUD: DisplayUi (overlay 29 0x0233645C) draws the line at the top of the dungeon screen every frame ("B1F Lv. 5 HP 33/33"
+// and an HP bar, as 3D elements) and, when the leader's HP is low or the belly is empty, makes the window frames blink red/orange.
+// With the port's own team panel (cfie::native_dungeon_hud) this version keeps the blinking and, instead of drawing, hands the
+// floor to the frontend (cfie::hud_floor and friends); the level and HP are on the panel's cards. Otherwise the game's runs.
+extern "C" int eos_dungeon_hud(NtrCpu* c) {
+    if (!cfie::native_dungeon_hud.load(std::memory_order_relaxed)) return 0;
+    constexpr uint32_t kHudState = 0x0237D68C, kFramesPassed = 0x0237D450, kHasLowHealth = 0x022FC01C, kCeilFixed = 0x0205139C,
+                       kSetWindowsColor = 0x02027D5C, kDefaultWindowsColor = 0x0234DB60, kGoesUp = 0x020515C0,
+                       kBossFight = 0x022E11C0;
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    if (!d) return 1;
+    const uint32_t leader = ntr_rd32(c, d + 0x1A21C + 0x10);  // (display_data + 0x10: the monster the camera follows)
+    if (!leader || !ntr_rd32(c, leader) || ntr_rd8(c, kHudState + 0x12)) return 1;  // (no monster there, or the HUD is hidden)
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    const uint32_t info = ntr_rd32(c, leader + 0xB4);
+    c->r[0] = leader;
+    ntr_call(c, kHasLowHealth);
+    const bool low = c->r[0] != 0;
+    c->r[0] = ntr_rd16(c, info + 0x146) | ntr_rd16(c, info + 0x148) << 16;  // the belly (a fixed-point pair)
+    ntr_call(c, kCeilFixed);
+    const bool starving = c->r[0] == 0;
+    const bool blink = (ntr_rd32(c, kFramesPassed) & 0x10) != 0;
+    auto set_color = [&](uint32_t palette) {
+        c->r[0] = palette;
+        c->r[1] = 0;
+        ntr_call(c, kSetWindowsColor);
+    };
+    if (low) set_color(blink ? 0 : 1);
+    else ntr_call(c, kDefaultWindowsColor);
+    if (starving && !low) {
+        if (blink) set_color(3);
+        else ntr_call(c, kDefaultWindowsColor);
+    }
+    c->r[0] = ntr_rd8(c, d + 0x748);
+    ntr_call(c, kGoesUp);
+    const bool up = (c->r[0] & 0xFF) != 0;
+    ntr_call(c, kBossFight);
+    const bool boss = (c->r[0] & 0xFF) != 0;
+    std::memcpy(c->r, saved, sizeof saved);
+    cfie::hud_floor.store(boss ? 0 : int(ntr_rd8(c, d + 0x749)) + int16_t(ntr_rd16(c, d + 0x1E)), std::memory_order_relaxed);
+    cfie::hud_floor_up.store(up, std::memory_order_relaxed);
+    cfie::hud_calls.fetch_add(1, std::memory_order_relaxed);
+    return 1;
+}
+
 // The frontend features below were written for another game and are inert until EoS versions exist.
 namespace cfie {
 void queue_sound(uint16_t) {}
@@ -515,6 +565,7 @@ void* find_hook(const char* name) {
         {"eos_map_render_1w", reinterpret_cast<void*>(&eos_map_render_1w)},
         {"eos_map_render_2", reinterpret_cast<void*>(&eos_map_render_2)},
         {"eos_map_render_2w", reinterpret_cast<void*>(&eos_map_render_2w)},
+        {"eos_dungeon_hud", reinterpret_cast<void*>(&eos_dungeon_hud)},
         {"eos_dungeon_darkness", reinterpret_cast<void*>(&eos_dungeon_darkness)},
         {"eos_visible_on_screen", reinterpret_cast<void*>(&eos_visible_on_screen)},
         {"eos_obj_offscreen", reinterpret_cast<void*>(&eos_obj_offscreen)},

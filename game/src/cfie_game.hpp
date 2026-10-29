@@ -34,6 +34,13 @@ extern std::atomic<bool> request_warp;
 // Testing (input script `go`): while set, the hook publishes where the dungeon leader and the stairs are (tiles), for the D-pad to steer by.
 extern std::atomic<bool> track_stairs;
 extern std::atomic<int> leader_x, leader_y, stairs_x, stairs_y;
+// Dungeon HUD (eos_dungeon_hud): with native_dungeon_hud set (by the frontend, when its team panel is on) the game's own line at the
+// top of the dungeon screen is not drawn; the hook publishes the floor it would show instead (0: none, e.g. a boss fight; up: "3F",
+// else "B3F") and counts its calls (the game stops calling it while its HUD is hidden).
+extern std::atomic<bool> native_dungeon_hud;
+extern std::atomic<int> hud_floor;
+extern std::atomic<bool> hud_floor_up;
+extern std::atomic<uint32_t> hud_calls;
 // The most extra pixels the 512-pixel ground tilemap can hold on each side.
 constexpr int kMaxWideExtra = 96;
 // The most the dungeon floor's 64-column ring buffer can show on each side (the window plus the column drawn next must fit in it).

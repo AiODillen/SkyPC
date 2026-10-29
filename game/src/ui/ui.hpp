@@ -130,6 +130,8 @@ struct TeamCardView {
 struct TeamPanelView {
     int count = 0;
     TeamCardView cards[4];
+    int floor = 0;          // the dungeon floor shown under the cards (0: none)
+    bool floor_up = false;  // a dungeon that goes up: "3F", else "B3F"
     float x = 0, y = 0, w = 0, h = 0;
 };
 void set_team_panel(const TeamPanelView& view) noexcept;

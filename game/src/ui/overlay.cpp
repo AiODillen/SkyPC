@@ -123,10 +123,11 @@ void Overlay::show() {
     }
 }
 
-// The dungeon team panel: a card per member in the look of the game's own windows (a dark panel with a blue frame): the portrait
-// in its white frame, the nickname (the hero's in blue and the partner's in yellow, as in the game's messages), "Lv.", an HP bar
-// with the numbers, and a thin experience bar. All from the game's memory and data. Sized by the main picture's height so it
-// scales with the window; the colours and shapes are in overlay.rcss.
+// The dungeon team panel, at the top left of the main picture: a card per member in the look of the game's own windows (a dark
+// panel with a blue frame): the portrait in its white frame, the nickname (the hero's in blue and the partner's in yellow, as in
+// the game's messages), "Lv.", an HP bar with the numbers, and a thin experience bar; under them the floor. It replaces the game's
+// HUD line (not drawn while this panel is on: eos_dungeon_hud). All from the game's memory and data. Sized by the main picture's
+// height so it scales with the window; the colours and shapes are in overlay.rcss.
 void Overlay::update_team_panel() {
     const TeamPanelView& view = get_team_panel();
     if (mTeamPanel == nullptr) {
@@ -165,6 +166,8 @@ void Overlay::update_team_panel() {
             c.xp_fill = append(c.xp_bar, "div");
             c.xp_fill->SetClass("fill", true);
         }
+        mTeamFloor = append(mTeamPanel, "div");
+        mTeamFloor->SetClass("team-floor", true);
     }
     if (view.count <= 0 || view.h <= 0) {
         mTeamPanel->SetProperty("display", "none");
@@ -174,9 +177,9 @@ void Overlay::update_team_panel() {
     const auto px = [](float v) { return std::to_string(std::lround(v)) + "px"; };
     const float card_h = view.h * 0.150f, gap = view.h * 0.016f, card_w = std::min(view.w * 0.32f, view.h * 0.82f);
     const float font = view.h * 0.031f;
-    const float total = card_h * view.count + gap * (view.count - 1);
-    mTeamPanel->SetProperty("left", px(view.x + view.w * 0.012f));
-    mTeamPanel->SetProperty("top", px(view.y + (view.h - total) / 2));
+    const float margin = view.h * 0.02f;
+    mTeamPanel->SetProperty("left", px(view.x + margin));
+    mTeamPanel->SetProperty("top", px(view.y + margin));
     mTeamPanel->SetProperty("width", px(card_w));
     mTeamPanel->SetProperty("font-size", px(font));
     for (int i = 0; i < 4; i++) {
@@ -213,6 +216,13 @@ void Overlay::update_team_panel() {
         if (m.xp >= 0) {
             c.xp_fill->SetProperty("width", std::to_string(std::lround(std::clamp(m.xp, 0.0f, 1.0f) * 100)) + "%");
         }
+    }
+    if (view.floor > 0) {
+        mTeamFloor->SetProperty("display", "inline-block");
+        mTeamFloor->SetProperty("margin-top", px(gap));
+        set_text_content(mTeamFloor, (view.floor_up ? "" : "B") + std::to_string(view.floor) + "F");
+    } else {
+        mTeamFloor->SetProperty("display", "none");
     }
 }
 

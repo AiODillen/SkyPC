@@ -92,6 +92,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
   `EOS_LOG_CAM=1` prints the bg id. Full-screen fades are untextured 3D quads; in wide ground/dungeon they are stretched to the edges by the melonDS vertex patch.
 - To find who writes something: `NTR_WATCH=lo-hi` (hex) logs the writing function + lr once per pair; works for RAM and I/O (GX FIFO 04000400). Temp `before` hooks
   that log `lr` find callers of queue functions (Render3dElement64 0x0201F270 is how the game queues 2D-as-3D elements).
+- The dungeon HUD line ("B1F Lv HP" + bar) is `DisplayUi` (ov29 0x0233645C), 3D elements, not BG/OAM. It also blinks the window frames on low HP / empty belly:
+  `eos_dungeon_hud` keeps that and only skips the drawing. A temp `before` hook on Render3dElement64 logging `lr` is how it was found.
 
 ## Roadmap (tick as you go; details in GOALS.md)
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
@@ -112,7 +114,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] 2026-10-29 Beach Cave ending at 16:9: narration/fades cover the sides, title card (picture strip) stays 4:3
 - [ ] Wide picture: 2026-10-27 Crew Room tested at 16:9/21:9/32:9 (edge gaps fixed 2026-10-27: width capped at 96 px and at what the map has room for); Treasure Town (needs a save past Drenched Bluff: `tests/eos_drenched_bluff_clear.txt` now clears the dungeon, the ending is not scripted yet; save to `scenarios/eos-town/start/game.sav`), map-edge fill
 - [x] Dungeon wide view 2026-10-29: floor ring buffer, darkness, sprites/visibility widened (see EOS_STATUS); [ ] tile grid overlay, weather, HUD/minimap at the edges
-- [x] Dungeon team overlay: native RmlUi panel from guest memory (portrait from kaomado.kao, nickname/Lv/HP/XP bars in the game's window style; no DS screen); [ ] ground-mode custom layouts
+- [x] Dungeon team overlay: native RmlUi panel from guest memory (portrait from kaomado.kao, nickname/Lv/HP/XP bars in the game's window style; no DS screen); 2026-10-29 top-left, floor box, game HUD line hidden (`eos_dungeon_hud`); [ ] ground-mode custom layouts
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
   (2026-10-27: start-screen title/colours + FFCC-only settings rows removed from the UI only; underlying code, window title, binary names, art still open)

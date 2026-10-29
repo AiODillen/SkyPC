@@ -1,5 +1,24 @@
 # Explorers of Sky port status
 
+## 2026-10-29: dungeon HUD: the game's top line is gone, its data is in the port's team panel (top left)
+
+- **Asked (user):** remove the game's own dungeon HUD, put its data in the custom team panel, move the panel to the top left.
+- **Found:** the HUD line ("B1F Lv. 5 HP 33/33" + HP bar) is `DisplayUi` (ov29 EU `0x0233645C`), drawn as 3D elements through `DisplayCharTextureUi`/`DisplayNumberTextureUi`/
+  `sub_0201F2A0` (found with a temporary `before` hook on Render3dElement64 logging `lr`; BG1/BG2/OAM hold nothing there). It also makes the window frames blink when the leader's HP
+  is low (palettes 0/1) or the belly is empty (palette 3).
+- **Done:** `ov029 0233645c instead eos_dungeon_hud` (`cfie_hooks.cpp`): while `cfie::native_dungeon_hud` is set (frontend: `settings.team_overlay`), it keeps the blinking (HasLowHealth,
+  CeilFixedPoint of the belly, SetScreenWindowsColor / SetBothScreensWindowColorToDefault as in the original), skips all drawing, and publishes the floor (`dungeon+0x749` + s16 `+0x1E`,
+  `DungeonGoesUp(dungeon+0x748)` for "3F" vs "B3F", 0 in a boss fight) and a call counter (`cfie::hud_floor`, `hud_floor_up`, `hud_calls`). With the panel off the game's HUD runs as before.
+  The panel (`ui/overlay.cpp`) now sits at the top left of the main picture (margin 2% of its height) and has a floor box ("B1F", HUD orange) under the cards; the box shows only while the game
+  calls DisplayUi (it stops while its HUD is hidden). Level and HP were already on the cards.
+- **Evidence:** Beach Cave B1F resume at 16:9 (`/tmp/hud3/frame_005400.png`): no game HUD line, panel top left, "B1F" under it. Panel off via `--set-at-frame 5000 display.team_overlay=false`
+  (`/tmp/hud4/frame_005400.png`): the game's HUD is back. Beach Cave clear at 16:9, 45001 frames, 0 interpreter calls (`/tmp/hud-clear/sheet.png`, `floors.png`: B1F, B2F, B3F, B4F; no
+  floor box in the boss fight). ctest 13/13.
+- **Open:** low-HP / empty-belly blinking not seen in a test (code follows the asm; no scripted low-HP state). Belly, status ailments, held item and dungeon name are not on the panel
+  (the game's HUD line never had them). The panel still covers up to ~65% of the picture's height with four members. Not checked in a dungeon that goes up (no save).
+- **Next:** (1) test the low-HP blink (fight in Drenched Bluff, or poke the leader's HP); (2) maybe dungeon name/belly in the floor box; (3) earlier next steps: DrawTileGrid in the sides,
+  fog/dark floors at 21:9, minimap at the edges, Treasure Town save.
+
 ## 2026-10-29: title card after Beach Cave fixed in the wide picture (fades cover the sides)
 
 - **Reported (user):** the cutscene after Beach Cave (narration on black, then the game's title card) was broken in the single wide layout.

@@ -26,6 +26,8 @@ ov029 02337cec replace eos_dungeon_floor_column  # ov29_0233711C(dx, dy): the co
 ov029 02337e74 replace eos_dungeon_floor_row     # ov29_023372A4(dx, dy): the row at the top or bottom edge
 # Dungeon darkness (3D rectangles around the lit room or the leader's light): out to the wide picture's edges.
 ov029 022edb34 replace eos_dungeon_darkness      # ov29_022ED184(rooms, room, display_data)
+# Dungeon HUD line (floor, Lv, HP, bar): not drawn while the port's team panel shows it; window blinking kept.
+ov029 0233645c instead eos_dungeon_hud           # DisplayUi
 # Sprites: the off-screen test of a sprite piece counts the wide picture's sides as on screen (in a wide dungeon).
 main 0201ba4c replace eos_obj_offscreen         # sub_0201B9B0(x)
 ov029 022e3624 replace eos_visible_on_screen     # IsPositionVisibleAndOnScreen(pos): monsters in the sides are drawn

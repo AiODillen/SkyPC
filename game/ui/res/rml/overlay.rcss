@@ -127,7 +127,7 @@ toast icon {
     }
 }
 
-/* The dungeon team panel (see Overlay::update_team_panel): placed and sized by the code, over the left of the picture, in the look of
+/* The dungeon team panel (see Overlay::update_team_panel): placed and sized by the code, at the top left of the picture, in the look of
    the game's own windows: a dark panel in a blue frame, the portrait in a white frame, the hero's name blue and the partner's yellow. */
 .team-panel {
     position: absolute;
@@ -241,4 +241,19 @@ toast icon {
 
 .team-card .bar.xp .fill {
     background-color: #7fd0ff;
+}
+
+/* Under the cards: the floor, in the colours of the game's HUD line it replaces. */
+.team-floor {
+    display: none;
+    box-sizing: border-box;
+    padding: 0.15em 0.6em;
+    border-radius: 0.55em;
+    border: 2dp #5b86ff;
+    background-color: rgba(18, 20, 26, 92%);
+    font-family: var(--font-family-body);
+    font-weight: bold;
+    font-size: 1.15em;
+    color: #ffb84a;
+    white-space: nowrap;
 }

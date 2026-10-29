@@ -26,6 +26,7 @@ private:
         Rml::Element *root, *portrait, *name, *level, *hp_text, *hp_fill, *xp_bar, *xp_fill;
         int species = -1;  // whose portrait the element shows now
     } mTeamCards[4] = {};
+    Rml::Element* mTeamFloor = nullptr;  // under the cards: the dungeon floor ("B1F"), in place of the game's HUD line
     Rml::Element* mCurrentToast = nullptr;
     Rml::Element* mMenuNotification = nullptr;
     clock::time_point mCurrentToastStartTime;

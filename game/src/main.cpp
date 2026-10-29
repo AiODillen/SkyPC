@@ -242,6 +242,14 @@ public:
     // (ui::TeamPanelView): nothing is taken from either DS screen.
     void team_update(bool dungeon) {
         ui::TeamPanelView view;
+        cfie::native_dungeon_hud.store(settings.team_overlay, std::memory_order_relaxed);  // (the game's HUD line is not drawn)
+        // The floor, while the game would show its HUD (it calls the hook every frame then; see eos_dungeon_hud).
+        const uint32_t hud_calls = cfie::hud_calls.load(std::memory_order_relaxed);
+        if (dungeon && hud_calls != hud_calls_seen_) {
+            view.floor = cfie::hud_floor.load(std::memory_order_relaxed);
+            view.floor_up = cfie::hud_floor_up.load(std::memory_order_relaxed);
+        }
+        hud_calls_seen_ = hud_calls;
         if (dungeon && settings.team_overlay) {
             team_count_ = eos::read_team(*runtime_, team_);
             for (int i = 0; i < team_count_; i++) {  // experience: the bar spans this level's range of the species' table
@@ -1465,6 +1473,7 @@ public:
     std::set<int> portraits_sent_;  // the species whose portrait the UI has
     eos::TeamMember team_[4];
     int team_count_ = 0;
+    uint32_t hud_calls_seen_ = 0;  // cfie::hud_calls at the last team_update
     float stylus_x_ = 128, stylus_y_ = 96;  // the gamepad stylus (DS pixels on the bottom screen)
     int stylus_idle_ = 0;
     bool stylus_on_ = false;
