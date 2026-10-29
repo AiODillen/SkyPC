@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-10-29: session handover recorded
+
+- **Done:** Consolidated current commits, tested behavior, replay fixture, code locations and next steps in
+  `docs/HANDOFF.md`'s **Current handover** section. Latest code commit and desktop binary: `d6ee3ae`; this update is docs only.
+- **Evidence:** Existing full ctest 16/16 (`/tmp/skypc-quiz-fixed-tests.log`), expanded report integrity check passed
+  (`/tmp/skypc-quiz-report-tests.log`), original dump RAM/clock match at 6600 and clean foreground captures confirmed.
+  No new runtime tests were needed for this documentation update; detailed measurements follow below.
+- **Broken / open:** Actual-device background audio listening, broader weather/story-map coverage and packaging remain open.
+- **Next:** Restart the desktop build and check questionnaire/background audio, then continue the roadmap in HANDOFF.md.
+
 ## 2026-10-29: user bug dump — questionnaire background flickers at the wide sides
 
 - **Reported:** `bug-20261029-141255-6596`, description “flicker in the questionaire”, checkpoint frame **6600**,

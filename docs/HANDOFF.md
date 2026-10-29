@@ -2,6 +2,27 @@
 
 Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants).
 
+## Current handover — 2026-10-29
+
+- **Shipped locally:** `74c8444` screenshot/bug-report menu and verified replay checkpoints; `f19e7b8` clipped toast and
+  background audio pacing fixes; `d6ee3ae` questionnaire widescreen flicker fix. Desktop launcher uses the rebuilt
+  `build/game/skypc` from **d6ee3ae**. This handover update changes documentation only; packaging is still older.
+- **Verification:** full ctest 16/16; expanded report integrity regression passes. User dump restores at frame 6600 with
+  exact RAM/clock match; black side-band frames fell from 20/41 to 0/41. Foreground check: 74 images, including 43
+  intermediate frames, all filled. Crew Room resume: 9001 frames, exit 0. Details/evidence: top EOS_STATUS sections.
+- **Replay fixture:** `scenarios/eos-questionnaire-flicker/report/` (git-ignored). It was captured with f19e7b8; use
+  `--ignore-bug-state-version` on a changed build, retaining ROM and RAM/clock checks. Full command in TESTING.md.
+  Original user reports live in `~/.local/share/SkyPC/ExplorersOfSky/reports/`. Keep their save/profile/input files together.
+- **Code:** report form `game/src/ui/menu_bar.cpp`, capture/reload/focus pacing `game/src/main.cpp`, toast styling
+  `game/ui/res/rml/overlay.rcss`, ground BG identity `mark_ground_layers` in `game/src/cfie_hooks.cpp` plus the compositor
+  patch in `third_party/CMakeLists.txt`. Ground identity replaces the former scroll-offset comparison.
+- **Open:** actual-device listening during focus loss remains a user check; automated audio tests use the dummy backend.
+  Weather/darkness at wider aspects, Treasure Town/later story-map coverage, overlay sizing and packaging remain open.
+- **Next:** restart the desktop game and confirm questionnaire + background audio. Then resume the weather/layout/Treasure
+  Town roadmap. Use `--no-settings` and isolated `--data-dir` / read-only saves for automated runs.
+- **Preserved:** no game data committed; no new dependencies; no changes to pmd-sky. Temporary renderer traces and
+  experimental fast-seek code removed. Evidence under `/tmp` is ephemeral; the ignored report fixture remains in the workspace.
+
 ## What this is
 Native PC/Mac/Linux build of Pokemon Mystery Dungeon: Explorers of Sky. Fork of FFCCEOT-Recomp (GPL-3.0): the game's
 ARM9 + overlays are statically recompiled to C from the user's own ROM on their machine; a vendored melonDS provides
