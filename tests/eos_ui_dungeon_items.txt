@@ -1,0 +1,14 @@
+# N0 EU dungeon Items/action probe; use scenarios/eos-drenched-bluff/start/game.sav.
+# Beach Cave's initial checkpoint has an empty bag; that path yields a dialogue instead.
+3100 press A 2
+3400 press Start 2
+3800 press A 2
+4200 press A 2
+4500 press A 2
+5600 press X 2
+6000 press Down 2
+6200 press A 2
+6600 press A 2
+7200 press B 2
+7600 press B 2
+7800 press B 2

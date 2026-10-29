@@ -38,6 +38,7 @@
 #include "ntr/rom.hpp"
 #include "ntr/runtime.hpp"
 #include "perf_log.hpp"
+#include "native_ui_observer.hpp"
 #include "settings.hpp"
 #include "setup.hpp"
 #include "ui/app.hpp"
@@ -388,6 +389,7 @@ public:
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
+        eos::observe::frame(*runtime_, frames_);
         while (restore_width_event_ < restore_widths.size() && restore_widths[restore_width_event_].first <= frames_)
             restore_extra_ = restore_widths[restore_width_event_++].second;
         int pw = 0, ph = 0;

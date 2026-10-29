@@ -1,0 +1,19 @@
+# EU EoS: load a normal save or dungeon quicksave; use EOS_SAVE with tools/eos_smoke.sh.
+# require cpu_speed=4 fast_loading=1
+3100 press A 2
+3400 press Start 2
+3800 press A 2
+4200 press A 2
+4500 press A 2
+# N0 passive inventory from Crew Room: ground menu, first submenu, cancel.
+5600 press X 2
+6200 press A 2
+6600 press A 2
+7000 press B 2
+7400 press B 2
+7600 press B 2
+# Walk after closing all menus, then probe interaction; no NPC dialogue is asserted here.
+7800 press Left 12
+8200 press A 2
+8800 press A 2
+9400 press A 2

@@ -44,3 +44,18 @@ ov029 022de540 before eos_dungeon_tasks_reset
 ov029 022de5e4 before eos_dungeon_task_init
 ov029 022de770 replace eos_dungeon_tasks_dispatch
 ov029 022de838 replace eos_dungeon_task_yield
+
+# Passive native UI inventory (host logging only when EOS_UI_TRACE is set).
+main 020279b4 before eos_observe_NewWindow
+main 02028488 before eos_observe_DeleteWindow
+main 02027de4 before eos_observe_UpdateWindow
+main 02027e4c before eos_observe_ClearWindow
+main 0202b578 before eos_observe_CreateSimpleMenuInternal
+main 0202f3a4 before eos_observe_CreateDialogueBox
+main 0202f4a8 before eos_observe_ShowStringIdInDialogueBox
+main 0202f530 before eos_observe_ShowStringInDialogueBox
+main 0202f984 before eos_observe_ShowPortraitInPortraitBox
+main 020264f8 before eos_observe_DrawTextInWindow
+main 02026a50 before eos_observe_DrawChar
+main 020225ec before eos_observe_PreprocessString
+main 0201f270 before eos_observe_Render3dElement64

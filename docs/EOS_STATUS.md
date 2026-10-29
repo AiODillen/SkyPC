@@ -1,5 +1,28 @@
 # Explorers of Sky port status
 
+## 2026-10-29: N0 native UI inventory and passive observer complete
+
+- **Done:** Opt-in `EOS_UI_TRACE` before-hook events and bounded frame snapshots for both engines, text/portrait/menu
+  state and render callers; `tools/native_ui_trace.py`, three reproducible menu fixtures, docs/NATIVE_UI_INVENTORY.md.
+  Original guest input/rendering preserved. Title/root = ParentMenu; partner Yes/No = SimpleMenu (19548–19701), the N1 pilot.
+- **Findings:** Frame/backdrop descriptors are copied into EU 0x022A881C before rendering; queue index is not window ID.
+  Verified reveal cursor/reset and 45/60/90-frame waits, paginated move list +0xCC, name expansion and distinct portrait
+  request/render flip state. Uninitialized first-frame text and intermediate wait flags must not become visible native text.
+- **Evidence:** Build passed. Completed traces: fresh opening 64001 frames (software), Beach Cave menus 11201, Crew Room
+  10001, Drenched Bluff item actions 8001 (OpenGL); exit 0, zero dropped events. Inspected title, moves/page 2/actions,
+  item actions, ground portrait dialogue and the targeted 19560 Yes/No PNG under `/tmp/skypc-n0/`. Costs/commands/coverage are in the inventory.
+- **Evidence:** Final off/on gate exits 0 at 9001 with all **9000 RAM/clock and picture hash rows identical**; PNGs at 5400
+  and 9000 byte-identical. Both runs disable native team overlays to exclude their host-clock leader blink; original guest
+  HUD/map remain. Pre-change comparison also matches all 8253 available RAM/clock rows. Fixture save hashes unchanged.
+- **Checks:** 15 ctest cases passed on the full run; background_audio initially measured 11268 ms vs expected 4997 under
+  concurrent offscreen loads. Retest with bounded llvmpipe workers passed (`/tmp/skypc-n0/background-final.log`): all 16
+  cases have passed. Trace-summary synthetic/live-tail check passed. No dependencies or pmd-sky changes.
+- **Broken / open:** No native game UI replacement yet. Complete control-code/locale/icon/color semantics, selective
+  cursor/content/portrait ownership, exact result/cancel rules, generation resets and later-area coverage remain N1/N2 gates.
+  Offscreen timings use llvmpipe, not hardware GPU performance evidence.
+- **Next:** N1 using docs/NATIVE_UI_INVENTORY.md: immutable owned snapshots/generations + passive diagnostics and replay-safe
+  input routing. Keep application UI priority and unknown classes in the original renderer. N2/N3 follow the plan.
+
 ## 2026-10-29: native menus, adjustable HUD and selective world-rendering plan
 
 - **Done:** Added docs/NATIVE_PRESENTATION_PLAN.md: current source findings/EU hook candidates; snapshot/lifecycle,

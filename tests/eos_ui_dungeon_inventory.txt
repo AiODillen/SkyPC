@@ -1,0 +1,22 @@
+# EU EoS: load a normal save or dungeon quicksave; use EOS_SAVE with tools/eos_smoke.sh.
+# require cpu_speed=4 fast_loading=1
+3100 press A 2
+3400 press Start 2
+3800 press A 2
+4200 press A 2
+4500 press A 2
+# N0: root -> Moves (a paginated advanced text box) -> move actions -> page 2/1.
+5600 press X 2
+6200 press A 2
+6800 press A 2
+7400 press B 2
+7800 press Right 2
+8200 press Left 2
+8600 press B 2
+# Root -> Items -> item actions -> cancel back out.
+9000 press Down 2
+9200 press A 2
+9600 press A 2
+10000 press B 2
+10400 press B 2
+10800 press B 2

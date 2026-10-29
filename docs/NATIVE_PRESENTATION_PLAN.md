@@ -1,7 +1,8 @@
 # Native presentation implementation plan
 
 Date: 2026-10-29. Source baseline: d74357b.
-Status: analyzed and planned; implementation has not started.
+Status: N0 completed (2026-10-29); see [NATIVE_UI_INVENTORY.md](NATIVE_UI_INVENTORY.md). N1 is next.
+Native presentation replacement has not started.
 Scope: (1) native game menus/dialogue, (2) adjustable HUD/map, (3) selective native background/sprite rendering.
 This is the implementation handoff for subsequent agents. Execute one work packet at a time.
 
@@ -340,15 +341,17 @@ not just average FPS. Fewer emulated graphics operations do not prove an overall
 6. Sprite descriptors before culling/packing and fallback boundaries.
 7. Fixtures for later towns, weather/dark floors and unusual sprite effects.
 
-First agent: execute N0, write the inventory, then select the smallest verified pilot before N1 contracts freeze.
+N0 completed: inventory and observer tooling are in NATIVE_UI_INVENTORY.md. Verified pilot: partner-confirmation
+SimpleMenu at frames 19548–19701. Proceed to N1; retain the documented unknowns/fallback gates.
 Do not start by hard-coding menu labels/coordinates or writing guest result fields.
 
-## 8. Copyable first-agent brief
+## 8. Next-agent brief (N1)
 
-Read the repository AGENTS.md, skypc-port skill, docs/HANDOFF.md, docs/EOS_STATUS.md, ../GOALS.md and this plan.
-Execute N0 only. Establish the actual EU window/text/menu/render ownership inventory and reproducible local fixtures.
-Keep original rendering/input enabled; use isolated data directories and read-only saves. Mark source-derived facts,
-runtime-verified facts and hypotheses separately. Do not assume unsupported after hooks or write guest menu results.
-Deliver docs/NATIVE_UI_INVENTORY.md, any minimal reusable observation tooling and a recommendation for the first pilot.
-If adding probes, verify their behavior and remove temporary logging before the handoff; keep game-derived evidence untracked.
-Update status/handoff and commit in port/. Report which N1 interfaces are now justified and which discoveries remain open.
+Read repository AGENTS.md, skypc-port, HANDOFF/EOS_STATUS, ../GOALS.md, this plan and NATIVE_UI_INVENTORY.md.
+N0 is complete. Execute N1 only: owned frame snapshots, allocation generations, a passive diagnostic view and separate
+native game-UI input routing with replay-safe final guest inputs. Pilot: partner-confirmation SimpleMenu 19548–19701;
+title/root menus are ParentMenu. Preserve original rendering/input until explicit ownership is ready.
+Use the inventory's commands and fixtures; keep saves/settings read-only and evidence untracked. Do not interpret
+uninitialized string buffers or intermediate waits as visible text. Draw ownership must survive descriptor queue copies.
+Test stale/reused IDs, both screens, nested/disabled/paged menus, F1 interception, release and final-stream replay.
+Update status/handoff and commit in port/. N2 text/assets/suppression and N3 native presentation remain subsequent packets.
