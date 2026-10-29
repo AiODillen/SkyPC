@@ -35,6 +35,12 @@ the DS hardware (ARM7, GPU, SPU, cart). Function boundaries come from the pmd-sk
 one AppImage / exe / dmg, user supplies a ROM, single-screen layouts, widescreen, nicer menu layouts.
 Why not finish the decomp: see `../PORTING.md` (2026-10-27 pivot). pmd-sky work continues only as a name/replacement source.
 
+### Native replacement priorities (discussion, not an implementation commitment)
+
+Prefer menus/dialogue and adjustable overlays for immediate layout/input/text benefits. A later game-aware 2D renderer
+could remove DS tile/OAM limits but must preserve composition/effects. Profile before promising speedups; melonDS already
+runs as native host code. ARM7/audio/hardware replacement is lower priority while the compatible path works.
+
 ### Current rendering boundary
 
 Recompiled ARM9 game functions still write DS VRAM, OAM, GPU registers and GX commands. Our patched melonDS core

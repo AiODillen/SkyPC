@@ -1,5 +1,16 @@
 # Explorers of Sky port status
 
+## 2026-10-29: native replacement tradeoffs discussed
+
+- **Done:** Assessed selective native replacements against the existing rendering boundary. Best immediate product gains:
+  native game menus/dialogue and overlay layout; a game-aware 2D renderer could later remove DS tile/OAM limits. Performance
+  gains require profiling: melonDS and its OpenGL backend already run as native host code.
+- **Evidence:** Existing team/map/F1 overlays demonstrate the hybrid approach; architecture audit in the preceding entry.
+  Discussion/documentation only; no implementation requested and no new runtime checks needed.
+- **Broken / open:** Direct 2D rendering must reproduce priority, blending, masks, scrolling and effects; native text needs
+  ROM-derived strings/fonts/control codes. Original low-resolution artwork remains low-resolution without new assets.
+- **Next:** If requested, scope one native menu/dialogue replacement while retaining melonDS as the compatibility baseline.
+
 ## 2026-10-29: rendering/runtime architecture clarified
 
 - **Done:** Added the current rendering boundary to HANDOFF: native recompiled ARM9 -> DS graphics state/commands ->
