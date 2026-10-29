@@ -132,14 +132,32 @@ struct TeamPanelView {
     TeamCardView cards[4];
     int floor = 0;          // the dungeon floor shown under the cards (0: none)
     bool floor_up = false;  // a dungeon that goes up: "3F", else "B3F"
+    bool map = false;         // the dungeon map is shown (set_minimap_image), at the bottom left
+    float map_crop[4] = {0, 0, 224, 128};  // the part of the map image to show (x, y, w, h in its pixels)
+    bool hide_cards = false;  // a game window is where the cards are
+    bool hide_map = false;    // a game window is where the map (and the floor) is
     float x = 0, y = 0, w = 0, h = 0;
 };
 void set_team_panel(const TeamPanelView& view) noexcept;
-// Where the team panel for this view is drawn (window coordinates; the same layout as the panel itself).
+// Where the dungeon overlays of this view are drawn (window coordinates). They keep to a column at the left of the picture, at
+// most 20% of its width (in the picture's sides when they are wide enough): the cards at the top, the map with the floor over it at
+// the bottom, and the middle of the column clear.
 struct TeamPanelBox {
     float x = 0, y = 0, w = 0, h = 0;
 };
-TeamPanelBox team_panel_box(const TeamPanelView& view) noexcept;
+struct TeamLayout {
+    TeamPanelBox cards, floor, map;
+    TeamPanelBox map_image;  // the whole map image, placed so that map_crop fills the map's inside (which clips it)
+    float map_pad = 0;
+    float font = 0, card_h = 0, gap = 0;
+};
+TeamLayout team_layout(const TeamPanelView& view) noexcept;
+// The dungeon map as an image of kMinimapW x kMinimapH pixels (RGBA, premultiplied alpha), drawn by the overlay through the
+// texture named minimap_source(); the renderer takes each new image before it draws (take_minimap_image). Thread-safe.
+constexpr int kMinimapW = 224, kMinimapH = 128;
+void set_minimap_image(const uint8_t* rgba) noexcept;
+bool take_minimap_image(std::vector<uint8_t>& out) noexcept;
+const char* minimap_source() noexcept;
 // A portrait (40 x 40 RGBA, read from the game's data) the UI can show: a decorator image named portrait_source(species) reads it.
 // Set before the card that shows it is updated; the texture is made the first time it is drawn.
 void set_portrait_image(int species, const uint8_t* rgba) noexcept;

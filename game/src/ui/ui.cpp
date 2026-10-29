@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <format>
 #include <map>
+#include <mutex>
 #include <ranges>
 #include <utility>
 
@@ -26,6 +27,9 @@ namespace {
 
 TeamPanelView sTeamPanel;
 std::map<int, std::vector<uint8_t>> sPortraits;
+std::mutex sMinimapMutex;
+std::vector<uint8_t> sMinimap;
+bool sMinimapNew = false;
 
 bool sInitialized = false;
 std::vector<std::unique_ptr<Document>> sDocumentStack;
@@ -472,6 +476,24 @@ void set_portrait_image(int species, const uint8_t* rgba) noexcept {
 const std::vector<uint8_t>* get_portrait_image(int species) noexcept {
     const auto it = sPortraits.find(species);
     return it == sPortraits.end() ? nullptr : &it->second;
+}
+
+void set_minimap_image(const uint8_t* rgba) noexcept {
+    std::lock_guard lock(sMinimapMutex);
+    sMinimap.assign(rgba, rgba + kMinimapW * kMinimapH * 4);
+    sMinimapNew = true;
+}
+
+bool take_minimap_image(std::vector<uint8_t>& out) noexcept {
+    std::lock_guard lock(sMinimapMutex);
+    if (!sMinimapNew) return false;
+    out = sMinimap;
+    sMinimapNew = false;
+    return true;
+}
+
+const char* minimap_source() noexcept {
+    return "minimap:0";
 }
 
 std::string portrait_source(int species) {

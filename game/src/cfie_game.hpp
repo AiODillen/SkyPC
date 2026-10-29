@@ -41,6 +41,12 @@ extern std::atomic<bool> native_dungeon_hud;
 extern std::atomic<int> hud_floor;
 extern std::atomic<bool> hud_floor_up;
 extern std::atomic<uint32_t> hud_calls;
+// Dungeon map (eos_minimap_entry): the game's map is engine A background 1, 8bpp tiles; the hook keeps each tilemap entry the game
+// writes on that screen here ([row][column], 32 x 32; the map is columns 1-28, rows 1-16, entry 0x1140 + n = character 0x140 + n,
+// 0x1000 = blank) and counts the writes. With native_minimap set (the frontend draws the map itself) the layer only gets blanks.
+extern std::atomic<bool> native_minimap;
+extern uint16_t minimap_cells[32][32];
+extern std::atomic<uint32_t> minimap_writes;
 // The most extra pixels the 512-pixel ground tilemap can hold on each side.
 constexpr int kMaxWideExtra = 96;
 // The most the dungeon floor's 64-column ring buffer can show on each side (the window plus the column drawn next must fit in it).

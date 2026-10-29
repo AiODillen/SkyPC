@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-10-29: dungeon overlays in a left column: compact team cards top left, the game's map bottom left
+
+- **Asked (user):** smaller team panel (4 members filled the screen), the map at the bottom left, overlays only in the left 20% of the screen, the left middle clear.
+- **Done:**
+  1. **Map out of the DS picture:** the dungeon map is engine A **BG1** (8bpp, ext palette slot 1, palette 1; tilemap columns 1-28, rows 1-16, entries 0x1140 + n; BG1 also has window text,
+     chars < 0x140). Every map entry goes through `ov29_02339F2C(x, y, entry, screen)` (EU `0x0233AAFC`): `instead` hook `eos_minimap_entry` keeps screen-0 entries in `cfie::minimap_cells`
+     and, while `cfie::native_minimap` (= `settings.team_overlay`), writes the game's blank 0x1000 instead.
+  2. **Native map:** `eos::read_minimap` (`team_overlay.cpp`) builds 224 x 128 RGBA from those entries, the BG1 chars in VRAM and the BG ext palette (new `Runtime::peek_bg_ext_palette`, VRAM E/F/G
+     as melonDS maps them); every 6 frames (team_update cadence). The UI gets it through `ui::set_minimap_image`; `host.cpp` `Renderer` keeps one texture (`minimap:0`) and replaces its
+     pixels before each UI frame. Zoom: the map shows only the floor's normal-floor extent + 1 tile (`eos::read_floor_extent`, dungeon + 0x40E0, 56 x 32 tiles of 20 bytes; min 24 x 16 tiles),
+     re-read on a new floor; the map element is moved/clipped inside its box (`.map-view` overflow hidden).
+  3. **Layout** (`ui::team_layout`, `overlay.cpp`): a left column of 20% of the picture width, or the left side + 7 DS px when that is >= 12% (16:9: 14.5%; 21:9: 20%; 4:3 and 16:10: 20%
+     over the picture). Cards at the top (font min(2.1% h, width/11.5), card 3.55 em), map at the bottom (column width, <= 30% h, shape of the floor), floor tab ("B1F") on top of the map.
+     4 members: cards end at 33% of the height, map starts at ~66% (`EOS_FAKE_TEAM=4` repeats members for layout tests). Cards and map each hide while a game window (WINDOW_LIST rect +8 px frame) overlaps them.
+- **Evidence:** `/tmp/lay4/frame_005600.png` (16:9, 4 cards, map), `/tmp/lay_4x3/frame_005600.png`, `/tmp/lay_sheet.png` (4:3/16:9/21:9, menu open), `/tmp/logwin.png` (battle log: map beside it at
+  16:9, hidden under it at 4:3), `/tmp/map-clear/crops.png` (B3F map growing, boss room map with red enemies). Beach Cave clear at 16:9: 45001 frames, exit 0, 0 interpreter calls. ctest 13/13.
+- **Open:** Turning the team overlay off mid-dungeon leaves the game's map blank until the game redraws it (next menu close / floor). The game closes its own map while hint dialogues/menus are open,
+  so ours goes too (as on the DS). Map lines are thin (1 DS px, linear filtering). Not resizable yet. Map colours/backdrop not tuned; team panel off = game map back (not tested).
+- **Next:** (1) test `team_overlay` off (game HUD + map back); (2) user look at the column at their window size; maybe a size setting; (3) fog/sandstorm and dark floors at 21:9;
+  (4) Treasure Town save.
+
 ## 2026-10-29: tile grid (Y) as wide as the floor; low-HP blink verified; team panel steps aside for game windows
 
 - **Done:**

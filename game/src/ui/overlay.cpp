@@ -99,22 +99,37 @@ void remove_element(Rml::Element*& elem) noexcept {
     elem = nullptr;
 }
 
-// The team panel's sizes, from the main picture's size (view.w, view.h).
-struct TeamPanelMetrics {
-    float card_h, gap, card_w, font, margin;
-    explicit TeamPanelMetrics(const TeamPanelView& view)
-        : card_h(view.h * 0.150f), gap(view.h * 0.016f), card_w(std::min(view.w * 0.32f, view.h * 0.82f)),
-          font(view.h * 0.031f), margin(view.h * 0.02f) {}
-};
-
 }  // namespace
 
-TeamPanelBox team_panel_box(const TeamPanelView& view) noexcept {
-    const TeamPanelMetrics m(view);
+// The column: 20% of the picture's width, or less, the picture's left side plus 7 DS pixels, when that is at least 12% wide (the
+// game's windows start 16 pixels in and their frames 8, so the overlays then stay clear of them). The cards are sized by the column's
+// width and the picture's height; the map (224 x 128, the game's) fills the column's width, at most 30% of the picture's height.
+TeamLayout team_layout(const TeamPanelView& view) noexcept {
+    TeamLayout l;
+    if (view.w <= 0 || view.h <= 0) return l;
+    const float s = view.h / 192.0f, side = std::max(0.0f, (view.w - 256.0f * s) / 2.0f);
+    const float beside = side + 7.0f * s, column = beside >= view.w * 0.12f ? std::min(view.w * 0.20f, beside) : view.w * 0.20f;
+    const float margin = view.h * 0.015f, width = column - margin;
+    l.font = std::min(view.h * 0.021f, width / 11.5f);
+    l.card_h = l.font * 3.55f;
+    l.gap = l.font * 0.35f;
     const int n = std::clamp(view.count, 0, 4);
-    float h = n * m.card_h + std::max(n - 1, 0) * m.gap;
-    if (view.floor > 0) h += m.gap + m.font * 2.1f;  // (the floor box: one line of 1.15em text, padding and frame)
-    return {view.x + m.margin, view.y + m.margin, m.card_w, h};
+    l.cards = {view.x + margin, view.y + margin, width, n * l.card_h + std::max(n - 1, 0) * l.gap};
+    const float pad = l.map_pad = l.font * 0.3f;
+    const float cw = std::max(view.map_crop[2], 1.0f), ch = std::max(view.map_crop[3], 1.0f);
+    float inner_w = width - 2 * pad, inner_h = inner_w * ch / cw;
+    if (inner_h > view.h * 0.30f - 2 * pad) {
+        inner_h = view.h * 0.30f - 2 * pad;
+        inner_w = inner_h * cw / ch;
+    }
+    const float bottom = view.y + view.h - margin, scale = inner_w / cw;
+    if (view.map) {
+        l.map = {view.x + margin, bottom - inner_h - 2 * pad, inner_w + 2 * pad, inner_h + 2 * pad};
+        l.map_image = {-view.map_crop[0] * scale, -view.map_crop[1] * scale, kMinimapW * scale, kMinimapH * scale};
+    }
+    const float floor_h = l.font * 1.15f * 1.6f;  // (one line of 1.15em text, padding and frame)
+    l.floor = {view.x + margin, (view.map ? l.map.y - l.gap : bottom) - floor_h, l.font * 4.5f, floor_h};
+    return l;
 }
 
 Overlay::Overlay() : Document(kDocumentSource, true, DocumentScope::Overlay) {
@@ -139,11 +154,11 @@ void Overlay::show() {
     }
 }
 
-// The dungeon team panel, at the top left of the main picture: a card per member in the look of the game's own windows (a dark
-// panel with a blue frame): the portrait in its white frame, the nickname (the hero's in blue and the partner's in yellow, as in
-// the game's messages), "Lv.", an HP bar with the numbers, and a thin experience bar; under them the floor. It replaces the game's
-// HUD line (not drawn while this panel is on: eos_dungeon_hud). All from the game's memory and data. Sized by the main picture's
-// height so it scales with the window; the colours and shapes are in overlay.rcss.
+// The dungeon overlays, in a column at the left of the main picture (team_layout): at the top a card per member in the look of the
+// game's own windows (a dark panel with a blue frame): the portrait in its white frame, the nickname (the hero's in blue and the
+// partner's in yellow, as in the game's messages), "Lv.", an HP bar with the numbers, and a thin experience bar. At the bottom the
+// game's map (not drawn in the DS picture while this is on: eos_minimap_entry) with the floor over it, which replaces the game's
+// HUD line (eos_dungeon_hud). All from the game's memory and data; the colours and shapes are in overlay.rcss.
 void Overlay::update_team_panel() {
     const TeamPanelView& view = get_team_panel();
     if (mTeamPanel == nullptr) {
@@ -152,8 +167,10 @@ void Overlay::update_team_panel() {
         }
         mTeamPanel = append(mDocument, "div");
         mTeamPanel->SetClass("team-panel", true);
+        mTeamCardsBox = append(mTeamPanel, "div");
+        mTeamCardsBox->SetClass("team-cards", true);
         for (TeamCard& c : mTeamCards) {
-            c.root = append(mTeamPanel, "div");
+            c.root = append(mTeamCardsBox, "div");
             c.root->SetClass("team-card", true);
             c.portrait = append(c.root, "div");
             c.portrait->SetClass("card-portrait", true);
@@ -184,6 +201,13 @@ void Overlay::update_team_panel() {
         }
         mTeamFloor = append(mTeamPanel, "div");
         mTeamFloor->SetClass("team-floor", true);
+        mTeamMap = append(mTeamPanel, "div");
+        mTeamMap->SetClass("team-map", true);
+        auto* view = append(mTeamMap, "div");
+        view->SetClass("map-view", true);
+        mTeamMapImage = append(view, "div");
+        mTeamMapImage->SetClass("map-image", true);
+        mTeamMapImage->SetProperty("decorator", std::string("image(") + minimap_source() + " fill)");
     }
     if (view.count <= 0 || view.h <= 0) {
         mTeamPanel->SetProperty("display", "none");
@@ -191,12 +215,24 @@ void Overlay::update_team_panel() {
     }
     mTeamPanel->SetProperty("display", "block");
     const auto px = [](float v) { return std::to_string(std::lround(v)) + "px"; };
-    const TeamPanelMetrics metrics(view);
-    const float card_h = metrics.card_h, gap = metrics.gap, card_w = metrics.card_w, font = metrics.font, margin = metrics.margin;
-    mTeamPanel->SetProperty("left", px(view.x + margin));
-    mTeamPanel->SetProperty("top", px(view.y + margin));
-    mTeamPanel->SetProperty("width", px(card_w));
+    const TeamLayout l = team_layout(view);
+    const float card_h = l.card_h, gap = l.gap, font = l.font;
     mTeamPanel->SetProperty("font-size", px(font));
+    auto place = [&](Rml::Element* e, const TeamPanelBox& b, bool show, const char* display, bool sized) {
+        e->SetProperty("display", show ? display : "none");
+        if (!show) return;
+        e->SetProperty("left", px(b.x));
+        e->SetProperty("top", px(b.y));
+        if (sized) {
+            e->SetProperty("width", px(b.w));
+            e->SetProperty("height", px(b.h));
+        }
+    };
+    place(mTeamCardsBox, l.cards, !view.hide_cards, "block", false);
+    mTeamCardsBox->SetProperty("width", px(l.cards.w));
+    place(mTeamMap, l.map, view.map && !view.hide_map, "block", true);
+    mTeamMap->SetProperty("padding", px(l.map_pad));
+    place(mTeamMapImage, l.map_image, view.map, "block", true);
     for (int i = 0; i < 4; i++) {
         TeamCard& c = mTeamCards[i];
         if (i >= view.count) {
@@ -232,13 +268,10 @@ void Overlay::update_team_panel() {
             c.xp_fill->SetProperty("width", std::to_string(std::lround(std::clamp(m.xp, 0.0f, 1.0f) * 100)) + "%");
         }
     }
-    if (view.floor > 0) {
-        mTeamFloor->SetProperty("display", "inline-block");
-        mTeamFloor->SetProperty("margin-top", px(gap));
-        set_text_content(mTeamFloor, (view.floor_up ? "" : "B") + std::to_string(view.floor) + "F");
-    } else {
-        mTeamFloor->SetProperty("display", "none");
-    }
+    const std::string floor = (view.floor_up ? "" : "B") + std::to_string(view.floor) + "F";
+    place(mTeamFloor, l.floor, view.floor > 0 && !view.hide_map, "block", false);
+    mTeamFloor->SetProperty("width", px(font * 1.15f * (0.62f * float(floor.size()) + 1.4f)));  // (the text, padding and frame)
+    if (view.floor > 0) set_text_content(mTeamFloor, floor);
 }
 
 void Overlay::update() {

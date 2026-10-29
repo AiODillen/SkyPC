@@ -238,18 +238,18 @@ public:
         return true;
     }
 
-    // The game's menus and message boxes come first: the panel is hidden while one of them overlaps it (the dungeon's main
-    // menu opens at the top left, where the panel is). The picture maps to DS x -extra..256+extra, y 0..192.
-    bool panel_under_window(const ui::TeamPanelView& view) {
-        if (view.h <= 0) return false;
+    // The game's menus and message boxes come first: an overlay is hidden while one of them overlaps it (the dungeon's main menu
+    // opens at the top left). The picture maps to DS x -extra..256+extra, y 0..192.
+    bool under_window(const ui::TeamPanelView& view, const ui::TeamPanelBox& b) {
+        if (view.h <= 0 || b.w <= 0 || b.h <= 0) return false;
         eos::WindowRect windows[20];
         const int n = eos::read_main_windows(*runtime_, windows);
-        if (n == 0) return false;
-        const ui::TeamPanelBox b = ui::team_panel_box(view);
         const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
         const float x0 = (b.x - view.x) / s - extra, x1 = x0 + b.w / s, y0 = (b.y - view.y) / s, y1 = y0 + b.h / s;
+        constexpr int kFrame = 8;  // (a window's frame is drawn around its rectangle)
         for (int i = 0; i < n; i++)
-            if (windows[i].x0 < x1 && x0 < windows[i].x1 && windows[i].y0 < y1 && y0 < windows[i].y1) return true;
+            if (windows[i].x0 - kFrame < x1 && x0 < windows[i].x1 + kFrame && windows[i].y0 - kFrame < y1 && y0 < windows[i].y1 + kFrame)
+                return true;
         return false;
     }
 
@@ -258,6 +258,7 @@ public:
     void team_update(bool dungeon) {
         ui::TeamPanelView view;
         cfie::native_dungeon_hud.store(settings.team_overlay, std::memory_order_relaxed);  // (the game's HUD line is not drawn)
+        cfie::native_minimap.store(settings.team_overlay, std::memory_order_relaxed);      // (nor its map: drawn by the overlay)
         // The floor, while the game would show its HUD (it calls the hook every frame then; see eos_dungeon_hud).
         const uint32_t hud_calls = cfie::hud_calls.load(std::memory_order_relaxed);
         if (dungeon && hud_calls != hud_calls_seen_) {
@@ -275,6 +276,10 @@ public:
             team_count_ = 0;
         }
         view.count = std::min(team_count_, 4);
+        if (const char* fake = std::getenv("EOS_FAKE_TEAM"); fake && view.count > 0) {  // testing the layout: repeat the members up to n
+            for (int i = view.count; i < std::min(std::atoi(fake), 4); i++) team_[i] = team_[i % view.count];
+            view.count = std::clamp(std::atoi(fake), view.count, 4);
+        }
         for (int i = 0; i < view.count; i++) {
             const eos::TeamMember& m = team_[i];
             ui::TeamCardView& c = view.cards[i];
@@ -290,10 +295,29 @@ public:
             if (m.exp_next > m.exp_level_start && m.exp_level_start >= 0)
                 c.xp = std::clamp(float(m.exp - m.exp_level_start) / float(m.exp_next - m.exp_level_start), 0.0f, 1.0f);
         }
+        if (dungeon && settings.team_overlay && frames_ % 2 == 0) {  // the map (its pixels change without new entries, so redrawn)
+            static uint8_t rgba[eos::kMinimapW * eos::kMinimapH * 4];
+            map_shown_ = eos::read_minimap(*runtime_, cfie::minimap_cells, rgba);
+            if (map_shown_) ui::set_minimap_image(rgba);
+        }
+        view.map = dungeon && settings.team_overlay && map_shown_;
+        if (view.floor > 0 && view.floor != extent_floor_) floor_extent_known_ = false, extent_floor_ = view.floor;  // (a new floor)
+        if (view.map && (frames_ % 60 == 0 || !floor_extent_known_)) floor_extent_known_ = eos::read_floor_extent(*runtime_, floor_extent_);
+        if (!dungeon) floor_extent_known_ = false;
+        if (floor_extent_known_) {
+            const eos::FloorExtent& e = floor_extent_;
+            float x = e.x0 * 4.0f, y = e.y0 * 4.0f, w = (e.x1 - e.x0 + 1) * 4.0f, h = (e.y1 - e.y0 + 1) * 4.0f;
+            const float min_w = 96, min_h = 64;  // (a tiny floor, e.g. a boss room, is not blown up)
+            if (w < min_w) x -= (min_w - w) / 2, w = min_w;
+            if (h < min_h) y -= (min_h - h) / 2, h = min_h;
+            view.map_crop[0] = x, view.map_crop[1] = y, view.map_crop[2] = w, view.map_crop[3] = h;
+        }
         if (view.count > 0 && presenter_.view_count() > 0) {
             const auto& r = presenter_.main_rect();
             view.x = r.x, view.y = r.y, view.w = r.w, view.h = r.h;
-            if (panel_under_window(view)) view.count = 0;
+            const ui::TeamLayout l = ui::team_layout(view);
+            view.hide_cards = under_window(view, l.cards);
+            view.hide_map = (view.map && under_window(view, l.map)) || (view.floor > 0 && under_window(view, l.floor));
         } else {
             view.count = 0;
         }
@@ -1489,6 +1513,10 @@ public:
     std::set<int> portraits_sent_;  // the species whose portrait the UI has
     eos::TeamMember team_[4];
     int team_count_ = 0;
+    bool map_shown_ = false;       // the game's dungeon map has something to show (eos::read_minimap)
+    eos::FloorExtent floor_extent_;  // the floor's rooms and corridors (tiles), what the map shows
+    bool floor_extent_known_ = false;
+    int extent_floor_ = 0;           // the floor the extent was read on
     uint32_t hud_calls_seen_ = 0;  // cfie::hud_calls at the last team_update
     float stylus_x_ = 128, stylus_y_ = 96;  // the gamepad stylus (DS pixels on the bottom screen)
     int stylus_idle_ = 0;

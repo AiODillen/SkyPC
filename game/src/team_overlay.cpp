@@ -1,5 +1,6 @@
 #include "team_overlay.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 namespace eos {
@@ -59,6 +60,61 @@ int read_main_windows(ntr::Runtime& rt, WindowRect out[20]) {
         out[n++] = {x, y, x + rt.peek8(w + 6) * 8, y + rt.peek8(w + 7) * 8};
     }
     return n;
+}
+
+// The colours: background 1's 8bpp characters (char base from BG1CNT 0x0400000A) use extended palette slot 1 (3 with BG1CNT
+// bit 13), palette = entry >> 12, while DISPCNT bit 30 is set; else the plain BG palette at 0x05000000.
+bool read_minimap(ntr::Runtime& rt, const uint16_t (&cells)[32][32], uint8_t* rgba) {
+    std::memset(rgba, 0, size_t(kMinimapW) * kMinimapH * 4);
+    const uint32_t cnt = rt.peek16(0x0400000A), chars = 0x06000000 + ((cnt >> 2) & 0xF) * 0x4000;
+    const bool ext = (rt.peek32(0x04000000) & (1u << 30)) != 0;
+    const uint32_t slot = (cnt & 0x2000) ? 3 : 1;
+    uint32_t colours[16][256];
+    bool loaded[16] = {};
+    bool any = false;
+    for (int row = 0; row < kMinimapH / 8; row++)
+        for (int col = 0; col < kMinimapW / 8; col++) {
+            const uint16_t e = cells[row + 1][col + 1];
+            const uint32_t ch = e & 0x3FF, pal = e >> 12;
+            if (ch == 0) continue;
+            if (!loaded[pal]) {
+                for (uint32_t i = 0; i < 256; i++) {
+                    const uint32_t c = ext ? rt.peek_bg_ext_palette(slot * 0x2000 + pal * 512 + i * 2) : rt.peek16(0x05000000 + i * 2);
+                    const uint32_t r = (c & 31) * 255 / 31, g = (c >> 5 & 31) * 255 / 31, b = (c >> 10 & 31) * 255 / 31;
+                    colours[pal][i] = r | g << 8 | b << 16 | 0xFFu << 24;
+                }
+                loaded[pal] = true;
+            }
+            uint8_t pixels[64];
+            for (uint32_t i = 0; i < 16; i++) {
+                const uint32_t w = rt.peek32(chars + ch * 64 + i * 4);
+                std::memcpy(pixels + i * 4, &w, 4);
+            }
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++) {
+                    const uint8_t index = pixels[((e & 0x800) ? 7 - y : y) * 8 + ((e & 0x400) ? 7 - x : x)];
+                    if (!index) continue;
+                    std::memcpy(rgba + (size_t(row * 8 + y) * kMinimapW + size_t(col * 8 + x)) * 4, &colours[pal][index], 4);
+                    any = true;
+                }
+        }
+    return any;
+}
+
+// The tiles: dungeon + 0x40E0 (gen_info + 0x1C), 32 rows of 56, 20 bytes each; terrain type in bits 0-1 (1: normal floor).
+bool read_floor_extent(ntr::Runtime& rt, FloorExtent& out) {
+    const uint32_t dungeon = rt.peek32(kDungeonPtr);
+    if (!in_ram(dungeon)) return false;
+    FloorExtent e{56, 32, -1, -1};
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 56; x++)
+            if ((rt.peek16(dungeon + 0x40E0 + uint32_t(y * 56 + x) * 20) & 3) == 1) {
+                e.x0 = std::min(e.x0, x), e.y0 = std::min(e.y0, y);
+                e.x1 = std::max(e.x1, x), e.y1 = std::max(e.y1, y);
+            }
+    if (e.x1 < 0) return false;
+    out = {std::max(e.x0 - 1, 0), std::max(e.y0 - 1, 0), std::min(e.x1 + 1, 55), std::min(e.y1 + 1, 31)};
+    return true;
 }
 
 }  // namespace eos

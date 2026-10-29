@@ -1050,6 +1050,15 @@ u32 RuntimeImpl::peek32(u32 a) { return ntr_rd32(&cpu, a); }
 u32 RuntimeImpl::peek16(u32 a) { return ntr_rd16(&cpu, a); }
 u32 RuntimeImpl::peek8(u32 a) { return ntr_rd8(&cpu, a); }
 void RuntimeImpl::poke8(u32 a, u32 v) { ntr_wr8(&cpu, a, v); }
+u32 RuntimeImpl::peek_bg_ext_palette(u32 offset) {  // (as GPU::ReadVRAM_ABGExtPal, which is private)
+    const melonDS::GPU& g = nds->GPU;
+    const u32 mask = g.VRAMMap_ABGExtPal[(offset >> 13) & 3];
+    u16 v = 0;
+    if (mask & (1 << 4)) v |= *reinterpret_cast<const u16*>(&g.VRAM_E[offset & 0x7FFE]);
+    if (mask & (1 << 5)) v |= *reinterpret_cast<const u16*>(&g.VRAM_F[offset & 0x3FFE]);
+    if (mask & (1 << 6)) v |= *reinterpret_cast<const u16*>(&g.VRAM_G[offset & 0x3FFE]);
+    return v;
+}
 
 bool RuntimeImpl::overlay_loaded(u32 id) {
     return id < overlays_by_id_.size() && overlays_by_id_[id] && overlay_resident(*overlays_by_id_[id]);

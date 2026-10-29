@@ -12,6 +12,7 @@
 
 #include "RmlUi_Platform_SDL.h"
 #include "RmlUi_Renderer_GL3.h"
+#include "OpenGLSupport.h"  // melonDS: glad
 #include "main_thread.hpp"
 #include "ui.hpp"
 #include "ui_assets.hpp"
@@ -98,6 +99,14 @@ public:
             dimensions = {40, 40};
             return GenerateTexture({reinterpret_cast<const Rml::byte*>(rgba->data()), rgba->size()}, dimensions);
         }
+        if (source.find(ui::minimap_source()) != Rml::String::npos) {  // the dungeon map: made once, its pixels replaced (update_minimap)
+            if (!minimap_texture_) {
+                std::vector<Rml::byte> blank(size_t(ui::kMinimapW) * ui::kMinimapH * 4, 0);
+                minimap_texture_ = GenerateTexture({blank.data(), blank.size()}, {ui::kMinimapW, ui::kMinimapH});
+            }
+            dimensions = {ui::kMinimapW, ui::kMinimapH};
+            return minimap_texture_;
+        }
         if (source.size() < 4 || source.compare(source.size() - 4, 4, ".png") != 0)
             return RenderInterface_GL3::LoadTexture(dimensions, source);
         const Asset* a = find_asset(normalize(source));
@@ -123,6 +132,31 @@ public:
         SDL_DestroySurface(rgba);
         return GenerateTexture({bytes.data(), bytes.size()}, dimensions);
     }
+    void ReleaseTexture(Rml::TextureHandle handle) override {
+        if (handle == minimap_texture_) minimap_texture_ = 0;
+        RenderInterface_GL3::ReleaseTexture(handle);
+    }
+    // A new dungeon map image (ui::set_minimap_image) into its texture, before the frame is drawn.
+    void update_minimap() {
+        if (!ui::take_minimap_image(minimap_pixels_) || !minimap_texture_) return;
+        GLint unpack_buffer = 0, row_length = 0, alignment = 4;  // (melonDS's GL state may still be set: read from our memory)
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack_buffer);
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &row_length);
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glBindTexture(GL_TEXTURE_2D, GLuint(minimap_texture_));
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, ui::kMinimapW, ui::kMinimapH, GL_RGBA, GL_UNSIGNED_BYTE, minimap_pixels_.data());
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, GLuint(unpack_buffer));
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, row_length);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+    }
+
+private:
+    Rml::TextureHandle minimap_texture_ = 0;
+    std::vector<uint8_t> minimap_pixels_;
 };
 
 struct State {
@@ -228,6 +262,7 @@ void render(int width, int height) {
     s.context->SetDensityIndependentPixelRatio(s.ui_scale > 0.0f ? s.ui_scale : window_size().scale);
     s.context->Update();
     s.renderer->SetViewport(width, height);
+    s.renderer->update_minimap();
     s.renderer->BeginFrame();
     s.context->Render();
     s.renderer->EndFrame();

@@ -32,6 +32,9 @@ std::atomic<bool> native_dungeon_hud{false};
 std::atomic<int> hud_floor{0};
 std::atomic<bool> hud_floor_up{false};
 std::atomic<uint32_t> hud_calls{0};
+std::atomic<bool> native_minimap{false};
+uint16_t minimap_cells[32][32] = {};
+std::atomic<uint32_t> minimap_writes{0};
 int camera_hook_calls = 0;
 int map_layer_calls = 0;
 Stick stick;
@@ -627,6 +630,19 @@ extern "C" int eos_dungeon_hud(NtrCpu* c) {
     return 1;
 }
 
+// Dungeon map: ov29_02339F2C(x, y, entry, screen) (overlay 29 0x0233AAFC) puts one tilemap entry of the map's layer (background 1
+// of the screen's engine; the layer table at *0x0235412C + screen * 12 + 0x24) for everything that shows, redraws or clears the map.
+// The entries for the dungeon's screen (0) are kept for the frontend's own map (cfie::minimap_cells); while it draws the map, the
+// layer gets the game's blank entry (0x1000) instead, so the map is not in the DS picture.
+extern "C" int eos_minimap_entry(NtrCpu* c) {
+    if (c->r[3] != 0) return 0;
+    const int x = int16_t(c->r[0]), y = int16_t(c->r[1]);
+    if (x >= 0 && x < 32 && y >= 0 && y < 32) cfie::minimap_cells[y][x] = uint16_t(c->r[2]);
+    cfie::minimap_writes.fetch_add(1, std::memory_order_relaxed);
+    if (cfie::native_minimap.load(std::memory_order_relaxed)) c->r[2] = 0x1000;
+    return 0;
+}
+
 // The frontend features below were written for another game and are inert until EoS versions exist.
 namespace cfie {
 void queue_sound(uint16_t) {}
@@ -645,6 +661,7 @@ void* find_hook(const char* name) {
         {"eos_map_render_2", reinterpret_cast<void*>(&eos_map_render_2)},
         {"eos_map_render_2w", reinterpret_cast<void*>(&eos_map_render_2w)},
         {"eos_dungeon_hud", reinterpret_cast<void*>(&eos_dungeon_hud)},
+        {"eos_minimap_entry", reinterpret_cast<void*>(&eos_minimap_entry)},
         {"eos_dungeon_darkness", reinterpret_cast<void*>(&eos_dungeon_darkness)},
         {"eos_visible_on_screen", reinterpret_cast<void*>(&eos_visible_on_screen)},
         {"eos_obj_offscreen", reinterpret_cast<void*>(&eos_obj_offscreen)},

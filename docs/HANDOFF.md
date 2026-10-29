@@ -98,6 +98,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Dungeon tile grid = engine A BG2 (64 x 32, scrolled like BG3); `sub_02051D8C` layer arg 0 = BG2, 1 = BG3. `ffcc_map_layers` is a per-BG bitmask.
 - Game windows (menus, message boxes): WINDOW_LIST EU 0x022A921C, 20 x 0xE0; screen 0 = SCREEN_MAIN (dungeon view). Leader HP for pokes: dungeon -> +0x1A22C entity -> +0xB4 info -> +0x10
   (s16; `--poke-at-frame F addr val` writes one byte; dump with `--dump-ram-at-frame` to get the address for a replay).
+- Dungeon map = engine A BG1, 8bpp with BG ext palettes (DISPCNT bit 30): colours are in VRAM E, not 0x05000000 (`Runtime::peek_bg_ext_palette`). BG0 is the 3D layer there.
+- RmlUi: a plain `div` with width/height but no `display: block` draws nothing (decorators need a box); the map texture is updated in place (`Renderer::update_minimap`).
+- Game window frames are drawn ~8 px outside the WINDOW_LIST rectangle; the battle log is window x 16, y 136, 28 x 5 tiles.
 
 ## Roadmap (tick as you go; details in GOALS.md)
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
@@ -117,7 +120,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Wide (16:9+, dynamic from window) 2D picture for ground maps/story scenes (intro, title, dungeons stay 4:3)
 - [x] 2026-10-29 Beach Cave ending at 16:9: narration/fades cover the sides, title card (picture strip) stays 4:3
 - [ ] Wide picture: 2026-10-27 Crew Room tested at 16:9/21:9/32:9 (edge gaps fixed 2026-10-27: width capped at 96 px and at what the map has room for); Treasure Town (needs a save past Drenched Bluff: `tests/eos_drenched_bluff_clear.txt` now clears the dungeon, the ending is not scripted yet; save to `scenarios/eos-town/start/game.sav`), map-edge fill
-- [x] Dungeon wide view 2026-10-29: floor ring buffer, darkness, sprites/visibility widened (see EOS_STATUS); [x] tile grid overlay (2026-10-29), [ ] weather, HUD/minimap at the edges
+- [x] Dungeon wide view 2026-10-29: floor ring buffer, darkness, sprites/visibility widened (see EOS_STATUS); [x] tile grid overlay (2026-10-29), [x] HUD/map in a left column (2026-10-29), [ ] weather
 - [x] Dungeon team overlay: native RmlUi panel from guest memory (portrait from kaomado.kao, nickname/Lv/HP/XP bars in the game's window style; no DS screen); 2026-10-29 top-left, floor box, game HUD line hidden (`eos_dungeon_hud`); [ ] ground-mode custom layouts
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
@@ -127,8 +130,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements
-- Handover 2026-10-29 (tile grid / panel): start with the top section of EOS_STATUS.md. Grid hooks are `eos_tile_grid_draw/hide`; the panel hides under game windows
-  (`panel_under_window` in `main.cpp`). Next is placing the panel in the left side when it fits, instead of hiding it.
+- Handover 2026-10-29 (overlay column): start with the top section of EOS_STATUS.md. Layout is `ui::team_layout` (overlay.cpp); map pipeline is `eos_minimap_entry` -> `cfie::minimap_cells` -> `eos::read_minimap` -> `ui::set_minimap_image` -> `Renderer::update_minimap`.
 - Handover 2026-10-29 (dungeon HUD): start with the top section of EOS_STATUS.md. The game's HUD line is skipped by `eos_dungeon_hud` (`instead` hook on DisplayUi) while
   `settings.team_overlay` is on; the panel (`ui/overlay.cpp` `update_team_panel`, styles in `game/ui/res/rml/overlay.rcss`) is top left with a floor box. Data path: hook -> `cfie::hud_*`
   atomics -> `main.cpp` `team_update()` -> `ui::TeamPanelView`. Untested: low-HP/empty-belly window blink, upward dungeons ("3F"). Test with `--set-at-frame`? It writes

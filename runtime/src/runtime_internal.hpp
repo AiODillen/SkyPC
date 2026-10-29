@@ -63,6 +63,7 @@ public:
     u32 peek16(u32 a) override;
     u32 peek8(u32 a) override;
     void poke8(u32 a, u32 v) override;
+    u32 peek_bg_ext_palette(u32 offset) override;
     void set_video(const VideoSettings& settings) override;
     VideoSettings video() const override { return video_; }
     void set_fast_cart(bool on) override;

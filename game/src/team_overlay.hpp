@@ -33,4 +33,16 @@ struct WindowRect {
 };
 int read_main_windows(ntr::Runtime& rt, WindowRect out[20]);
 
+// The dungeon map as the game draws it on the dungeon's screen (engine A background 1, 8bpp): `cells` are the layer's tilemap
+// entries as the game wrote them (cfie::minimap_cells); the map is columns 1-28, rows 1-16, so 224 x 128 pixels into `rgba`
+// (premultiplied, transparent where the game draws nothing). Returns whether any of it shows.
+constexpr int kMinimapW = 224, kMinimapH = 128;
+bool read_minimap(ntr::Runtime& rt, const uint16_t (&cells)[32][32], uint8_t* rgba);
+// The part of the 56 x 32 floor its rooms and corridors (normal floor tiles) take, plus a tile around it (tiles, inclusive), for
+// the map to show just that. Returns false outside a dungeon or on a floor without any.
+struct FloorExtent {
+    int x0 = 0, y0 = 0, x1 = 55, y1 = 31;
+};
+bool read_floor_extent(ntr::Runtime& rt, FloorExtent& out);
+
 }  // namespace eos
