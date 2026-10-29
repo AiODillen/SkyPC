@@ -85,6 +85,11 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - `--set-at-frame` (and any settings change) persists into the shared user `~/.local/share/SkyPC/ExplorersOfSky/settings.ini`; undo it after a test run or later screenshots silently change.
 - Never commit ROMs, generated C, saves, screenshots of game art into the repo (`tools/check_no_game_data.py`).
 - pret rejects AI-written PRs: keep port code out of pmd-sky.
+- Dungeon floor = engine A BG3 ring buffer (64 x 32, shadow 0x021B7820), redrawn by UpdateTrapsVisibility + UpdateCamera's edge column/row; darkness = 3D tiling
+  rectangles (ov29_022ED184) blended at half alpha, NOT windows. Dungeon 3D is orthographic: `ffcc_wide_3d_sides` keeps it in its 4:3 place.
+- OAM x is 9 bits: sprites can reach at most 96 px into each side (`ffcc_wide_obj`); the game also culls by `sub_0201B9B0` and IsPositionVisibleAndOnScreen.
+- To find who writes something: `NTR_WATCH=lo-hi` (hex) logs the writing function + lr once per pair; works for RAM and I/O (GX FIFO 04000400). Temp `before` hooks
+  that log `lr` find callers of queue functions (Render3dElement64 0x0201F270 is how the game queues 2D-as-3D elements).
 
 ## Roadmap (tick as you go; details in GOALS.md)
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
@@ -102,7 +107,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Input: keyboard/gamepad on real hardware, mouse-as-touch real test; more ground/menu/dungeon smoke tests
 - [x] Sound produced (`--audio-stats`, levels sane); [ ] listening test by the user; [ ] saves (card backup hook for fast saving: `Cardi_RequestStreamCommand` 0x02083db0)
 - [x] Wide (16:9+, dynamic from window) 2D picture for ground maps/story scenes (intro, title, dungeons stay 4:3)
-- [ ] Wide picture: 2026-10-27 Crew Room tested at 16:9/21:9/32:9 (edge gaps fixed 2026-10-27: width capped at 96 px and at what the map has room for); Treasure Town (needs a save past Drenched Bluff: `tests/eos_drenched_bluff_clear.txt` now clears the dungeon, the ending is not scripted yet; save to `scenarios/eos-town/start/game.sav`), map-edge fill, dungeon wide view
+- [ ] Wide picture: 2026-10-27 Crew Room tested at 16:9/21:9/32:9 (edge gaps fixed 2026-10-27: width capped at 96 px and at what the map has room for); Treasure Town (needs a save past Drenched Bluff: `tests/eos_drenched_bluff_clear.txt` now clears the dungeon, the ending is not scripted yet; save to `scenarios/eos-town/start/game.sav`), map-edge fill
+- [x] Dungeon wide view 2026-10-29: floor ring buffer, darkness, sprites/visibility widened (see EOS_STATUS); [ ] tile grid overlay, weather, HUD/minimap at the edges
 - [x] Dungeon team overlay: native RmlUi panel from guest memory (portrait from kaomado.kao, nickname/Lv/HP/XP bars in the game's window style; no DS screen); [ ] ground-mode custom layouts
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
@@ -124,4 +130,5 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Update `docs/EOS_STATUS.md` (new dated section on top: done, broken, next) before ending a session; commit in `port/`
   (this repo only; never commit in pmd-sky unless the user asks).
 - Keep `docs/LICENSING.md` accurate; GPL-3-compatible dependencies only.
-- Do not decompile for its own sake; only if a hook/mod needs a function replaced.
+- Decompile and rewrite the game functions a change fundamentally needs (renderer, camera, layouts, menus) as `replace` hooks in
+  `game/src/` (user, 2026-10-29); the rewrite need not match, only behave like the original where not meant to differ. Not for its own sake.

@@ -62,6 +62,7 @@
 extern "C" int ffcc_map_scroll[2];  // melonDS (patched): the ground map layers' scroll
 extern "C" int ffcc_map_layers;  // melonDS (patched): engine A layers that continue into the sides (the dungeon floor)
 extern "C" int ffcc_wide_3d_sides;  // melonDS (patched): 3D keeps its 4:3 place but may draw into the sides (the dungeon)
+extern "C" int ffcc_wide_obj;  // melonDS (patched): engine A OAM x below 256 + this is right of the screen (the dungeon)
 
 namespace {
 
@@ -301,7 +302,7 @@ public:
             if (ground_changed) std::fprintf(stderr, "layout: %s (frame %llu)\n", ground ? "ground mode" : "not ground mode", (unsigned long long)frames_);
             ground_ = ground;
             if (!ground) ffcc_map_scroll[0] = ffcc_map_scroll[1] = -1;
-            if (!dungeon) ffcc_map_layers = ffcc_wide_3d_sides = 0;
+            if (!dungeon) ffcc_map_layers = ffcc_wide_3d_sides = ffcc_wide_obj = 0;
             if (wanted_extra() != runtime_->video().wide_extra) {  // (the picture's width follows what is on screen)
                 sync_video();
                 update_layout();

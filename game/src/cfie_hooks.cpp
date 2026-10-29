@@ -15,6 +15,7 @@
 extern "C" int ffcc_map_scroll[2];  // melonDS (patched): the ground map layers' horizontal scroll, for the wide picture
 extern "C" int ffcc_map_layers;     // melonDS (patched): engine A layers that continue into the wide picture's sides (the dungeon floor)
 extern "C" int ffcc_wide_3d_sides;  // melonDS (patched): 3D keeps its 4:3 place but may draw into the sides (the dungeon darkness)
+extern "C" int ffcc_wide_obj;       // melonDS (patched): engine A OAM x below 256 + this is to the right of the screen
 
 namespace cfie {
 GameEvents events;
@@ -223,10 +224,51 @@ void draw_whole_floor(NtrCpu* c) {
     floor_drawn_cols = e;
     ffcc_map_layers = e ? 1 << 3 : 0;  // (the compositor continues background 3 into the sides)
     ffcc_wide_3d_sides = e ? 1 : 0;
+    ffcc_wide_obj = e ? std::clamp(cfie::wide_extra, 0, cfie::kMaxWideObj) : 0;  // (sprites: see eos_obj_offscreen)
 }
 }  // namespace
 
 extern "C" void eos_dungeon_floor_draw(NtrCpu* c) { draw_whole_floor(c); }
+
+// Sprites: sub_0201B9B0(x) is AddWanFragmentToOam's test for a sprite piece left of -64 or right of the screen (x >= 256),
+// which is then not put in OAM. With a wide dungeon picture (ffcc_wide_obj) the sides count as on screen. OAM's 9-bit x
+// then means -64 - extra to 256 + extra, which fits for extra up to 96 (kMaxWideObj).
+// Dungeon: IsPositionVisibleAndOnScreen(pos) (overlay 29 0x022E3624), which ShouldDisplayEntity asks before a monster is drawn
+// (and before a message about it is shown): within 6 tiles across and 5 up or down of the camera's tile (display_data +
+// 0: dungeon + 0x1A21C), then in sight (lit floor, no camera target, or IsPositionActuallyInSight). The same, with the
+// range across widened by the sprites' reach into the wide picture's sides (ffcc_wide_obj), so monsters there are drawn.
+extern "C" void eos_visible_on_screen(NtrCpu* c) {
+    constexpr uint32_t kLitFloor = 0x022E3EE4, kHasDropeye = 0x0230297C, kActuallyInSight = 0x022E9A7C;
+    const uint32_t pos = c->r[0], disp = ntr_rd32(c, kDungeonPtr) + 0x1A21C;
+    const int across = 6 + (ffcc_wide_obj + 23) / 24;
+    if (std::abs(int16_t(ntr_rd16(c, disp)) - int16_t(ntr_rd16(c, pos))) > across ||
+        std::abs(int16_t(ntr_rd16(c, disp + 2)) - int16_t(ntr_rd16(c, pos + 2))) > 5) {
+        c->r[0] = 0;
+        return;
+    }
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    const uint32_t target = ntr_rd32(c, disp + 0x10);
+    c->r[0] = disp;
+    ntr_call(c, kLitFloor);
+    uint32_t result = 1;
+    if ((c->r[0] & 0xFF) == 0 && target) {
+        c->r[0] = target;
+        ntr_call(c, kHasDropeye);
+        c->r[2] = c->r[0];
+        c->r[0] = disp;
+        c->r[1] = pos;
+        ntr_call(c, kActuallyInSight);
+        result = c->r[0];
+    }
+    std::memcpy(c->r, saved, sizeof saved);
+    c->r[0] = result;
+}
+
+extern "C" void eos_obj_offscreen(NtrCpu* c) {
+    const int x = int32_t(c->r[0]), e = ffcc_wide_obj;
+    c->r[0] = x < -64 - e || x >= 256 + e;
+}
 
 // Dungeon darkness: ov29_022ED184(rooms, room, display_data) dims everything the leader cannot see with 3D rectangles of a
 // small dark texture (tiling elements through Render3dElement64), drawn over the floor at half alpha. In a corridor (or
@@ -319,7 +361,7 @@ extern "C" void eos_dungeon_floor_row(NtrCpu* c) {
 
 extern "C" void eos_dungeon_tasks_reset(NtrCpu* c) {
     floor_drawn_cols = -1;
-    ffcc_map_layers = ffcc_wide_3d_sides = 0;
+    ffcc_map_layers = ffcc_wide_3d_sides = ffcc_wide_obj = 0;
     // Overlay reload has already zeroed the task descriptors on some ground -> dungeon transitions.
     // Match the allocations used by the guest initializer, not its possibly erased saved-SP fields.
     ntr::nitro::discard_stack_contexts(c, 0x027E0068, 0x027E2068);
@@ -372,8 +414,18 @@ static void debug_warp(NtrCpu* c) {
         ntr_call(c, kGetStairsPos);
         ntr_wr16(c, scratch, uint16_t(ntr_rd32(c, scratch + 8)));
         ntr_wr16(c, scratch + 2, uint16_t(ntr_rd32(c, scratch + 12)));
-        c->r[0] = leader;
-        c->r[1] = leader;
+        if (const char* off = std::getenv("EOS_WARP_OFFSET")) {  // testing: "dx,dy" tiles from the leader instead of the stairs
+            int dx = 0, dy = 0;
+            std::sscanf(off, "%d,%d", &dx, &dy);
+            const uint32_t at = ntr_rd32(c, leader + 4);
+            ntr_wr16(c, scratch, uint16_t(int16_t(at & 0xFFFF) + dx));
+            ntr_wr16(c, scratch + 2, uint16_t(int16_t(at >> 16) + dy));
+        }
+        uint32_t who = leader;  // testing: EOS_WARP_WHO=<n> warps team member n (dungeon + 0x12B78: the team's entities) instead
+        if (const char* w = std::getenv("EOS_WARP_WHO"))
+            if (const uint32_t m = ntr_rd32(c, ntr_rd32(c, kDungeonPtr) + 0x12B78 + 4u * uint32_t(std::atoi(w)))) who = m;
+        c->r[0] = who;
+        c->r[1] = who;
         c->r[2] = std::getenv("EOS_WARP_NEAR") ? 1 : 3;  // WARP_POSITION_EXACT onto the stairs, or (EOS_WARP_NEAR) WARP_STAIRS_2: within 2 tiles
         c->r[3] = scratch;
         ntr_call(c, kTryWarp);
@@ -443,6 +495,8 @@ void* find_hook(const char* name) {
         {"eos_map_render_2", reinterpret_cast<void*>(&eos_map_render_2)},
         {"eos_map_render_2w", reinterpret_cast<void*>(&eos_map_render_2w)},
         {"eos_dungeon_darkness", reinterpret_cast<void*>(&eos_dungeon_darkness)},
+        {"eos_visible_on_screen", reinterpret_cast<void*>(&eos_visible_on_screen)},
+        {"eos_obj_offscreen", reinterpret_cast<void*>(&eos_obj_offscreen)},
         {"eos_dungeon_floor_draw", reinterpret_cast<void*>(&eos_dungeon_floor_draw)},
         {"eos_dungeon_floor_column", reinterpret_cast<void*>(&eos_dungeon_floor_column)},
         {"eos_dungeon_floor_row", reinterpret_cast<void*>(&eos_dungeon_floor_row)},

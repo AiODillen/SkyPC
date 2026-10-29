@@ -36,6 +36,8 @@ extern std::atomic<int> leader_x, leader_y, stairs_x, stairs_y;
 constexpr int kMaxWideExtra = 96;
 // The most the dungeon floor's 64-column ring buffer can show on each side (the window plus the column drawn next must fit in it).
 constexpr int kMaxDungeonExtra = 112;
+// The most a sprite can reach into each side: OAM's 9-bit x has to hold -64 - this to 256 + this.
+constexpr int kMaxWideObj = 96;
 // Set by the hook when it moves a ground camera (testing).
 extern int camera_hook_calls;
 // Ground map layers updated (mode-1 map_render calls), counted whether or not the picture is wide: where a ground map is running.

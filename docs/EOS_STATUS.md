@@ -1,5 +1,30 @@
 # Explorers of Sky port status
 
+## 2026-10-29: dungeons are wide (16:9 and wider): more floor, darkness, monsters in the sides
+
+- **Policy (user):** game functions the port must fundamentally change may be decompiled and rewritten as `replace` hooks (skill, HANDOFF, memory updated).
+- **Done:** Dungeon floors now fill a wide picture (dungeon cap `kMaxDungeonExtra` 112 px per side; sprites `kMaxWideObj` 96). All in `game/src/cfie_hooks.cpp`, hooks in `game/config/eosEU/hooks.txt`:
+  1. **Floor tiles** (engine A BG3, a 64 x 32 ring buffer scrolled to the camera, shadow at `0x021B7820`): `UpdateTrapsVisibility` (ov29 `0x02337B1C`, full redraw), `ov29_0233711C`
+     (edge column) and `ov29_023372A4` (edge row) are replaced: 33 + 2*ceil(extra/8) columns, edge columns moved out by the extra. Tile data still from the game
+     (`ov29_02336DB0`, `sub_02051D8C`, `sub_02051E60`). A width change redraws from the task yield hook.
+  2. **Darkness** (3D tiling rectangles at half alpha, not windows): `ov29_022ED184` ported to C++ with the 0/256 edges at -extra/256+extra (corridor frame + light circle, room bands + corners).
+  3. **Sprites:** `sub_0201B9B0` (AddWanFragmentToOam's off-screen test, x < -64 or >= 256) widened; `IsPositionVisibleAndOnScreen` (ov29 `0x022E3624`, +-6 tiles across) widened to 6 + ceil(extra/24)
+     so ShouldDisplayEntity draws monsters in the sides (also lets their messages show; intended).
+  4. melonDS patch (`third_party/CMakeLists.txt`): `ffcc_map_layers` (engine A layer bitmask continued into the sides: BG3 in dungeons), `ffcc_wide_3d_sides` (3D viewport wide + every vertex squeezed
+     to its 4:3 place, so only geometry past the 4:3 edges reaches the sides), `ffcc_wide_obj` (engine A OAM x 0..256+n-1 is right of the screen). All three are 0 outside dungeons.
+  5. Gate (`main.cpp` `wanted_extra`/`dungeon_wide()`): dungeons widen like ground maps; `EOS_NO_DUNGEON_WIDE=1` keeps them 4:3.
+- **Evidence:** Beach Cave clear at 16:9, 45001 frames, all floors + boss + guild, 0 interpreter calls (`/tmp/dun-clear`); corridor/room darkness to the edges at 16:9 and 21:9
+  (`/tmp/dun-walk2/sheet.png`, `/tmp/dun-cmp.png`: stairs visible at the far left at 21:9); partner warped 7 tiles right is drawn in the right side at 21:9, off screen at 4:3
+  (`EOS_WARP_WHO=1 EOS_WARP_OFFSET=7,0`, `/tmp/dun-pcmp.png`); 4:3 side layout unchanged; Crew Room ground wide unchanged; ctest 13/13.
+- **New debug aids:** `NTR_WATCH=<hex lo>-<hex hi>` logs the recompiled function (+lr) writing guest memory or I/O there (found the floor and GX writers); `--dump-at-frame` also prints
+  both 2D engines' BG/window/blend registers; `--dump-ram-at-frame N f` also writes `f.bgvram` (engine A BG VRAM 64 KB); input-script `warp` takes `EOS_WARP_OFFSET=dx,dy` (relative to the
+  leader) and `EOS_WARP_WHO=<team slot>`.
+- **Broken / open:** Not checked: DrawTileGrid (the Y-held grid overlay, ov29 `0x02337FF8`, still 33 columns: grid missing in the sides), weather/fog 3D (`RenderWeather3D`), the
+  minimap/HUD stay in the 4:3 middle (P1 HUD placement), screen shake (BG scroll moves, sides follow), 32:9 (sprites stop 16 px short at extra 112), dungeon menus with a ground backdrop.
+  Monsters past 6+n tiles vertically are unchanged (the picture is not taller). Engine B (top screen) is still wide too in dungeons (`wide_2d`), not visible in the single layout.
+- **Next:** (1) `DrawTileGrid`/`HideTileGrid` the same way (grid in the sides); (2) look at a fog/sandstorm floor and a dark (non-luminous) floor at 21:9; (3) dungeon HUD/minimap at the
+  picture's edges; (4) Treasure Town save.
+
 ## 2026-10-28: team panel has the real portraits and the game's look; PX decoder bug fixed
 
 - **Done:** Each team card now shows the monster's **portrait**, decoded natively from the player's ROM (`FONT/kaomado.kao`: 40 pointers per monster id, slot 0 = normal
