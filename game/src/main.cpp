@@ -61,7 +61,7 @@
 
 extern "C" int ffcc_map_scroll[2];  // melonDS (patched): the ground map layers' scroll
 extern "C" int ffcc_map_layers;  // melonDS (patched): engine A layers that continue into the sides (the dungeon floor)
-extern "C" int ffcc_wide_3d_sides;  // melonDS (patched): 3D keeps its 4:3 place but may draw into the sides (the dungeon)
+extern "C" int ffcc_wide_3d_sides;  // melonDS (patched): 3D keeps its 4:3 place but may draw into the sides (dungeons, wide ground maps)
 extern "C" int ffcc_wide_obj;  // melonDS (patched): engine A OAM x below 256 + this is right of the screen (the dungeon)
 
 namespace {
@@ -301,7 +301,7 @@ public:
             const bool ground_changed = ground != ground_;
             if (ground_changed) std::fprintf(stderr, "layout: %s (frame %llu)\n", ground ? "ground mode" : "not ground mode", (unsigned long long)frames_);
             ground_ = ground;
-            if (!ground) ffcc_map_scroll[0] = ffcc_map_scroll[1] = -1;
+            if (!ground) ffcc_map_scroll[0] = ffcc_map_scroll[1] = -1, cfie::still_picture = 0;
             if (!dungeon) ffcc_map_layers = ffcc_wide_3d_sides = ffcc_wide_obj = 0;
             if (wanted_extra() != runtime_->video().wide_extra) {  // (the picture's width follows what is on screen)
                 sync_video();
@@ -310,6 +310,8 @@ public:
                 sync_video();
                 update_layout();
             }
+            // (a wide ground map: 3D keeps its 4:3 place but may reach the sides, so a full-screen fade covers them too)
+            if (!dungeon) ffcc_wide_3d_sides = ground && runtime_->video().wide_extra > 0;
         } else if (frames_ % 3 == 0 && presenter_.dungeon() && settings.team_overlay) {
             team_update(true);
         }
@@ -870,6 +872,7 @@ private:
         }
         // No wider than the ground tilemap holds, nor than the map in view has room for (a narrow room would show blank sides).
         if (!ground_) return std::min(extra, cfie::kMaxDungeonExtra);  // (a dungeon floor: as wide as its ring buffer holds)
+        if (cfie::still_picture) return 0;  // (a strip of separate pictures: the sides would show the next one)
         return std::min({extra, cfie::kMaxWideExtra, cfie::map_extra_limit});
     }
     // A dungeon floor is drawn wide (eos_dungeon_floor_draw); EOS_NO_DUNGEON_WIDE keeps dungeons 4:3.

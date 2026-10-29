@@ -24,6 +24,7 @@ AnalogMovement analog_movement = AnalogMovement::SinglePlayer;
 uint16_t aspect = 0x1555;
 int wide_extra = 0;
 int map_extra_limit = kMaxWideExtra;
+uint32_t still_picture = 0;
 std::atomic<bool> request_warp{false};
 std::atomic<bool> track_stairs{false};
 std::atomic<int> leader_x{-1}, leader_y{-1}, stairs_x{-1}, stairs_y{-1};
@@ -60,6 +61,11 @@ void dungeon_resume_task(NtrCpu* c, uint32_t task, uint32_t state) {
 
 extern "C" void eos_os_irq_handler(NtrCpu* c) { ntr::nitro::irq_handler(c, kOsIrqTable, kReturnFromInterrupt); }
 
+// Ground backgrounds (MAP_BG/bg_list.dat ids) that are strips of separate screen-sized pictures, not one scene: the game cuts
+// between them by moving the camera, so a wide picture would show the neighbouring picture and the clamp below would move
+// each one off centre. They stay 4:3. 286 S07P02A: the title card after Beach Cave (plain stone at x 3, stone with logo at x 267).
+static bool is_still_picture(int bg_id) { return bg_id == 286; }
+
 // Ground mode: ov11_022EE9B0(map_render*, camera*) turns one map layer's camera position into the numbers the tilemap
 // renderer works from (map_render + 0x34: x, 0x38: y, 0x3C/0x40: in tiles, 0x44/0x48: the first chunk column/row of the
 // window drawn into the 512 x 256 background tilemap, 0x4C/0x50: the background's scroll within it). It is replaced by
@@ -71,6 +77,7 @@ extern "C" void eos_os_irq_handler(NtrCpu* c) { ntr::nitro::irq_handler(c, kOsIr
 extern "C" void eos_ground_camera(NtrCpu* c) {
     const uint32_t mr = c->r[0], pos = c->r[1];
     int32_t x = int32_t(ntr_rd32(c, pos)), y = int32_t(ntr_rd32(c, pos + 4));
+    const int32_t raw_x = x;
     const int mode = int16_t(ntr_rd32(c, mr) & 0xFFFF);  // map_render::chunk_dimensions
     if (std::getenv("EOS_LOG_MAP")) {
         static uint32_t last_fn[2] = {};
@@ -82,11 +89,16 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
     }
     if (mode == 1) cfie::map_layer_calls++;
     int extra = std::min(cfie::wide_extra, cfie::kMaxWideExtra);  // (the 512-pixel tilemap holds at most about 96 pixels more on each side)
-    if (mode == 1) {
+    // The map_render is ground_bg + 0x210 (layer 0, with the backgrounds) or + 0x264 (layer 1); ground_bg + 0x1BE: the bg_list id.
+    const uint32_t ground_bg = mr - ((ntr_rd32(c, mr + 4) & 0xFFFF) != 0 ? 0x210 : 0x264);
+    const bool picture = mode == 1 && is_still_picture(int16_t(ntr_rd32(c, ground_bg + 0x1BC) >> 16));
+    if (picture) cfie::still_picture = ground_bg;
+    else if (cfie::still_picture == ground_bg) cfie::still_picture = 0;
+    if (mode == 1 && !picture) {
         const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
         if (max_x >= 0 && max_x <= 4096) cfie::map_extra_limit = std::clamp(max_x / 2 / 8 * 8, 0, cfie::kMaxWideExtra);
     }
-    if (extra > 0 && mode == 1) {
+    if (extra > 0 && mode == 1 && !picture) {
         const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
         if (max_x >= 0 && max_x <= 4096) {
             x = max_x < 2 * extra ? max_x / 2 : std::clamp(x, extra, max_x - extra);
@@ -110,7 +122,16 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
         ntr_wr32(c, mr + 0x44, uint32_t(col));
         ntr_wr32(c, mr + 0x48, uint32_t(tiles(y) / 3));
         ntr_wr32(c, mr + 0x4C, uint32_t(scroll));
-        ffcc_map_scroll[(mr >> 2) & 1] = scroll;  // (the two layers' structs are an odd number of words apart)
+        ffcc_map_scroll[(mr >> 2) & 1] = picture ? -1 : scroll;  // (the two layers' structs are an odd number of words apart; a picture's neighbour stays out of the sides)
+        if (std::getenv("EOS_LOG_CAM")) {
+            static int32_t last[2][4] = {};
+            int32_t* l = last[(mr >> 2) & 1];
+            const int32_t now[4] = {raw_x, x, col, scroll};
+            if (std::memcmp(l, now, sizeof now)) {
+                std::memcpy(l, now, sizeof now);
+                std::fprintf(stderr, "cam: render %08x bg %d x %d -> %d y %d extra %d col %d scroll %d max %d\n", mr, int(int16_t(ntr_rd32(c, ground_bg + 0x1BC) >> 16)), raw_x, x, y, extra, col, scroll, int(ntr_rd32(c, mr + 0x10)));
+            }
+        }
         ntr_wr32(c, mr + 0x50, uint32_t(y % 24));
     }
 }

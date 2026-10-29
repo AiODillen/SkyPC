@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-10-29: title card after Beach Cave fixed in the wide picture (fades cover the sides)
+
+- **Reported (user):** the cutscene after Beach Cave (narration on black, then the game's title card) was broken in the single wide layout.
+- **Cause 1:** the title card's ground background (bg_list id **286**, `S07P02A`, a 528 x 192 map) is a strip of two separate 256-px pictures (plain stone at
+  camera x 3, stone + logo at x 267). The game cuts between them by moving the camera; `eos_ground_camera` clamped it to [extra, max-extra] (3 -> 40, 267 -> 232),
+  so each picture slid off centre and the neighbour showed in the sides (plus a black seam). **Fix:** `is_still_picture()` in `cfie_hooks.cpp` (ground_bg + 0x1BE = bg id;
+  map_render is ground_bg + 0x210 / + 0x264): no clamp, no `ffcc_map_scroll`, and `cfie::still_picture` makes `wanted_extra()` 0, so the card is 4:3 with the blurred bars.
+- **Cause 2:** the narration's black (and the fade before it) is one untextured 3D quad (0,0)-(256,192), triangle strip, alpha 31. Outside dungeons the 3D viewport was the
+  4:3 middle, so the beach stayed bright in the sides. **Fix:** wide ground maps now use `ffcc_wide_3d_sides` like dungeons (wide viewport, vertices squeezed to their 4:3 place,
+  `main.cpp`), and the melonDS vertex patch leaves an untextured vertex of a flat projection (`ProjMatrix[11] == 0`) that sits on the left/right screen edge unsqueezed, so
+  full-screen fades/tints reach the picture's edges. Trap: EoS's flat projection has `ProjMatrix[15] = 0x400000`, not 0x1000, so it counts as "perspective" in the patch.
+- **Evidence:** Beach Cave clear, single layout 16:9 (1280x720, extra 40), 45001 frames, 0 interpreter calls: fade at 41600 and narration 41700-42800 fully black across the
+  width, title card 42900-43800 centred 4:3 (`/tmp/bc-fix3`, `/tmp/bc-fix-sheet.png`); Crew Room resume pixel-identical to the previous build at frame 6000; Beach Cave B1F
+  resume unchanged; ctest 13/13.
+- **Debug aid:** `EOS_LOG_CAM=1` logs each ground camera change: render struct, bg id, game x -> used x, extra, chunk column, scroll, max.
+- **Open:** only bg 286 is listed. Other backgrounds one screen tall and wider than the screen (e.g. 289-291 `S11P02A-C`, 296/297 `S13P04A/B`, 313 `S21P01A`: 528 x 192)
+  may be picture strips too; add their ids when a scene shows a neighbour in the sides (`EOS_LOG_CAM=1` gives the id). The Crew Room at 16:9 shows the room left of centre
+  with the map's navy fill on the right (unchanged by this fix).
+- **Next:** (1) watch for other picture-strip scenes in later chapters; (2) earlier next steps still stand: `DrawTileGrid` in the sides, fog/dark floors at 21:9, HUD/minimap
+  at the edges, Treasure Town save.
+
 ## 2026-10-29: dungeons are wide (16:9 and wider): more floor, darkness, monsters in the sides
 
 - **Policy (user):** game functions the port must fundamentally change may be decompiled and rewritten as `replace` hooks (skill, HANDOFF, memory updated).

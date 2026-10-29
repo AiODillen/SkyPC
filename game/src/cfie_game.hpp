@@ -27,6 +27,8 @@ extern int wide_extra;
 // The widest picture the current ground map can fill: half the room the camera has in it (the map's width less the screen's), so
 // the sides never show past its edges. Set by eos_ground_camera; the frontend keeps wide_extra at or under it.
 extern int map_extra_limit;
+// The ground_bg showing a background of separate still pictures (eos_ground_camera), 0 if none: the picture stays 4:3.
+extern uint32_t still_picture;
 // Testing (input script `warp`): asks the game to warp the dungeon leader next to the stairs. Consumed by eos_debug_warp.
 extern std::atomic<bool> request_warp;
 // Testing (input script `go`): while set, the hook publishes where the dungeon leader and the stairs are (tiles), for the D-pad to steer by.
