@@ -132,7 +132,13 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements
-- Handover 2026-10-29 (dynamic resolution): the overlay geometry is `overlay::layout` (pure, tested by `test_overlay_layout`); change rules there, not in `overlay.cpp`.
+- Handover 2026-10-29 (session: tile grid, overlay column, dynamic resolution). Read the top three EOS_STATUS sections. Where things live:
+  tile grid `eos_tile_grid_draw/hide` (`cfie_hooks.cpp`, BG2); game map hidden by `eos_minimap_entry` (`instead` on ov29 0x0233AAFC) and redrawn natively:
+  `cfie::minimap_cells` -> `eos::read_minimap`/`read_floor_extent` (`team_overlay.cpp`) -> `ui::set_minimap_image` -> `Renderer::update_minimap` (`ui/host.cpp`);
+  geometry `overlay::layout` (`overlay_layout.cpp`, pure, ctest `overlay_layout`; change rules there, not in `ui/overlay.cpp`); hiding under game windows `under_window` (`main.cpp`).
+  Test at any size: `SDL_VIDEO_DRIVER=offscreen ... --window-size WxH`, `EOS_FAKE_TEAM=4`; live resize only in a real window (`--resize-at-frame`).
+  Next, in order: (1) the user looks at their own window size, maybe an overlay size setting (scale into `overlay::Input`); (2) `team_overlay` off -> game HUD + map back
+  (untested; `--set-at-frame` writes settings.ini, delete it after); (3) fog/sandstorm and dark floors at 21:9 (`RenderWeather3D`); (4) Treasure Town save (script the Drenched Bluff ending).
 - Handover 2026-10-29 (overlay column): start with the top section of EOS_STATUS.md. Layout is `ui::team_layout` (overlay.cpp); map pipeline is `eos_minimap_entry` -> `cfie::minimap_cells` -> `eos::read_minimap` -> `ui::set_minimap_image` -> `Renderer::update_minimap`.
 - Handover 2026-10-29 (dungeon HUD): start with the top section of EOS_STATUS.md. The game's HUD line is skipped by `eos_dungeon_hud` (`instead` hook on DisplayUi) while
   `settings.team_overlay` is on; the panel (`ui/overlay.cpp` `update_team_panel`, styles in `game/ui/res/rml/overlay.rcss`) is top left with a floor box. Data path: hook -> `cfie::hud_*`
