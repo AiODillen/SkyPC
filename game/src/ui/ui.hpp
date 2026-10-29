@@ -157,6 +157,24 @@ const std::vector<uint8_t>* get_portrait_image(int species) noexcept;
 std::string portrait_source(int species);
 const TeamPanelView& get_team_panel() noexcept;
 
+// The controls overlay (settings.controls_overlay, toggled by the "Show controls" key): the twelve DS buttons in the order of
+// input::Action, each with its key (and gamepad input while a pad is connected), lit while the game gets it. Set every input frame.
+constexpr int kDsButtons = 12;
+struct ControlsView {
+    bool shown = false;
+    bool down[kDsButtons] = {};
+    std::string key[kDsButtons], pad[kDsButtons];  // labels; "" = unbound (pad: also no pad connected)
+    bool touching = false;
+    int tx = 0, ty = 0;                // the touch on the bottom screen (DS pixels)
+    float stick_x = 0, stick_y = 0;    // analog movement the game gets (-1..1)
+    bool replay = false;               // an --input-script drives the game
+    std::string toggle;                // the key that hides the panel
+    uint64_t frame = 0;
+    float sw = 0, sh = 0;              // the window (pixels)
+};
+void set_controls_view(const ControlsView& view) noexcept;  // thread-safe
+ControlsView get_controls_view() noexcept;
+
 // The UI's size from the settings (Auto, or 50-200%).
 void apply_scale() noexcept;
 

@@ -20,6 +20,7 @@ protected:
 
 private:
     void update_team_panel();
+    void update_controls();
 
     Rml::Element* mTeamPanel = nullptr;  // the dungeon team panel (see TeamPanelView), made when first needed
     struct TeamCard {
@@ -30,6 +31,11 @@ private:
     Rml::Element* mTeamFloor = nullptr;     // over the map: the dungeon floor ("B1F"), in place of the game's HUD line
     Rml::Element* mTeamMap = nullptr;       // the dungeon map, bottom left
     Rml::Element* mTeamMapImage = nullptr;  // the whole map image in it, moved and clipped to the floor's part
+    Rml::Element* mControls = nullptr;  // the controls overlay (see ControlsView), made when first shown
+    struct ControlsButton {
+        Rml::Element *root, *key, *pad;
+    } mControlsButtons[kDsButtons] = {};
+    Rml::Element *mControlsTouch = nullptr, *mControlsFooter = nullptr;
     Rml::Element* mCurrentToast = nullptr;
     Rml::Element* mMenuNotification = nullptr;
     clock::time_point mCurrentToastStartTime;

@@ -95,6 +95,7 @@ const Field kFields[] = {
     BOOL_FIELD("display.fullscreen", fullscreen),
     ENUM_FIELD("display.aspect", aspect, kAspects),
     BOOL_FIELD("display.team_overlay", team_overlay),
+    BOOL_FIELD("display.controls_overlay", controls_overlay),
     BOOL_FIELD("display.hud_edges", hud_edges),
     Field{"display.hud_size", [](const Settings& s) { return std::to_string(s.hud_scale); },
           [](Settings& s, const std::string& v) { return parse_int(v, 50, 200, s.hud_scale); }},

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 
 namespace ui {
@@ -256,12 +257,119 @@ void Overlay::update_team_panel() {
     if (view.floor > 0) set_text_content(mTeamFloor, floor);
 }
 
+// Short names for long keys, so a button keeps its size ("Right Shift" -> "RShift").
+std::string short_key(const std::string& k) {
+    static const std::pair<const char*, const char*> kShort[] = {
+        {"Return", "Enter"}, {"Right Shift", "RShift"}, {"Left Shift", "LShift"}, {"Right Ctrl", "RCtrl"},
+        {"Left Ctrl", "LCtrl"}, {"Right Alt", "RAlt"}, {"Left Alt", "LAlt"}, {"Backspace", "Bksp"},
+        {"Keypad Enter", "KP Ent"}, {"Left GUI", "LMeta"}, {"Right GUI", "RMeta"},
+    };
+    for (const auto& [from, to] : kShort)
+        if (k == from) return to;
+    return k;
+}
+
+// The controls overlay at the top right of the window (clear of the game's message box at the bottom): the DS buttons laid out as on the DS (L and R on top, the D-pad left,
+// Select/Start in the middle, X/Y/A/B as a diamond right), each with its key and gamepad input, lit while the game gets it; under them
+// the touch and the stick. For testing: what to press, and what the game saw.
+void Overlay::update_controls() {
+    const ControlsView view = get_controls_view();
+    if (mControls == nullptr) {
+        if (!view.shown) {
+            return;
+        }
+        mControls = append(mDocument, "div");
+        mControls->SetClass("controls-panel", true);
+        // input::Action order: A B X Y L R Start Select Up Down Left Right.
+        static const char* const kNames[kDsButtons] = {"A", "B", "X", "Y", "L", "R", "Start", "Select", "Up", "Down", "Left", "Right"};
+        const auto button = [&](Rml::Element* parent, int i, const char* cls) {
+            ControlsButton& b = mControlsButtons[i];
+            b.root = append(parent, "div");
+            b.root->SetClass("ctl-btn", true);
+            b.root->SetClass(cls, true);
+            append_text_element(b.root, "div", kNames[i])->SetClass("ctl-name", true);
+            b.key = append(b.root, "div");
+            b.key->SetClass("ctl-key", true);
+            b.pad = append(b.root, "div");
+            b.pad->SetClass("ctl-pad", true);
+        };
+        const auto row = [&](Rml::Element* parent) {
+            auto* r = append(parent, "div");
+            r->SetClass("ctl-row", true);
+            return r;
+        };
+        const auto gap = [&](Rml::Element* parent) { append(parent, "div")->SetClass("ctl-gap", true); };
+        auto* shoulders = row(mControls);
+        shoulders->SetClass("ctl-shoulders", true);
+        button(shoulders, 4, "wide");
+        button(shoulders, 5, "wide");
+        auto* body = row(mControls);
+        body->SetClass("ctl-body", true);
+        auto* dpad = append(body, "div");
+        dpad->SetClass("ctl-cross", true);
+        auto* r = row(dpad);
+        gap(r), button(r, 8, "small"), gap(r);
+        r = row(dpad);
+        button(r, 10, "small"), gap(r), button(r, 11, "small");
+        r = row(dpad);
+        gap(r), button(r, 9, "small"), gap(r);
+        auto* middle = append(body, "div");
+        middle->SetClass("ctl-middle", true);
+        button(middle, 7, "wide");
+        button(middle, 6, "wide");
+        auto* face = append(body, "div");
+        face->SetClass("ctl-cross", true);
+        r = row(face);
+        gap(r), button(r, 2, "small"), gap(r);
+        r = row(face);
+        button(r, 3, "small"), gap(r), button(r, 0, "small");
+        r = row(face);
+        gap(r), button(r, 1, "small"), gap(r);
+        mControlsTouch = append(mControls, "div");
+        mControlsTouch->SetClass("ctl-status", true);
+        mControlsFooter = append(mControls, "div");
+        mControlsFooter->SetClass("ctl-footer", true);
+    }
+    if (!view.shown || view.sh <= 0) {
+        mControls->SetProperty("display", "none");
+        return;
+    }
+    const auto px = [](float v) { return std::to_string(std::lround(v)) + "px"; };
+    const float font = std::clamp(view.sh * 0.021f, 11.0f, 30.0f);
+    mControls->SetProperty("display", "block");
+    mControls->SetProperty("font-size", px(font));
+    mControls->SetProperty("right", px(font));
+    mControls->SetProperty("top", px(font));
+    bool any_pad = false;
+    for (int i = 0; i < kDsButtons; i++) any_pad |= !view.pad[i].empty();
+    for (int i = 0; i < kDsButtons; i++) {
+        ControlsButton& b = mControlsButtons[i];
+        b.root->SetClass("down", view.down[i]);
+        b.root->SetClass("unbound", view.key[i].empty() && view.pad[i].empty());
+        set_text_content(b.key, view.key[i].empty() ? "-" : short_key(view.key[i]));
+        b.pad->SetProperty("display", any_pad ? "block" : "none");
+        if (any_pad) set_text_content(b.pad, view.pad[i].empty() ? "-" : view.pad[i]);
+    }
+    std::string status = view.touching ? "Touch " + std::to_string(view.tx) + ", " + std::to_string(view.ty) : "Touch -";
+    if (view.stick_x != 0 || view.stick_y != 0) {
+        char s[48];
+        std::snprintf(s, sizeof s, "   Stick %+.2f, %+.2f", view.stick_x, view.stick_y);
+        status += s;
+    }
+    mControlsTouch->SetClass("down", view.touching);
+    set_text_content(mControlsTouch, status);
+    std::string footer = (view.replay ? "Replay  |  frame " : "Frame ") + std::to_string(view.frame);
+    if (!view.toggle.empty()) footer += "  |  " + view.toggle + " hides";
+    set_text_content(mControlsFooter, footer);
+}
+
 void Overlay::update() {
     Document::update();
     if (mDocument == nullptr) {
         return;
     }
     update_team_panel();
+    update_controls();
     // Without transitions (tests) nothing would mark an element done; treat it as done once closed.
     const bool animated = host::animations_enabled();
 

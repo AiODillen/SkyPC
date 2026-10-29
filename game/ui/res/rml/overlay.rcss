@@ -283,3 +283,129 @@ toast icon {
     color: #ffb84a;
     white-space: nowrap;
 }
+
+/* The controls overlay (see Overlay::update_controls): placed and sized by the code at the top right of the window; the DS buttons
+   in a see-through window in the frame colour of the team cards, lit while the game gets them. */
+.controls-panel {
+    position: absolute;
+    display: none;
+    box-sizing: border-box;
+    padding: 0.45em 0.6em;
+    border-radius: 0.55em;
+    border: 0.12em #5b86ff;
+    background-color: rgba(18, 20, 26, 80%);
+    font-family: var(--font-family-body);
+    font-weight: bold;
+    color: #ffffff;
+    pointer-events: none;
+}
+
+.ctl-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+}
+
+.ctl-shoulders {
+    justify-content: space-between;
+    margin-bottom: 0.35em;
+}
+
+.ctl-body {
+    align-items: center;
+}
+
+.ctl-cross {
+    display: block;
+}
+
+.ctl-middle {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 0 0.5em;
+}
+
+.ctl-middle .ctl-btn {
+    margin: 0.15em 0;
+}
+
+.ctl-gap {
+    height: 1em;
+}
+
+.ctl-gap, .ctl-btn.small {
+    width: 3.1em;
+    margin: 0.08em;
+}
+
+.ctl-btn {
+    display: block;
+    box-sizing: border-box;
+    padding: 0.12em 0.1em;
+    border-radius: 0.4em;
+    border: 0.08em #3b4a78;
+    background-color: rgba(40, 44, 58, 90%);
+    text-align: center;
+    overflow: hidden;
+}
+
+.ctl-btn.wide {
+    width: 4.4em;
+}
+
+.ctl-btn.down {
+    border-color: #f8ec4c;
+    background-color: #d8a020;
+    color: #101216;
+}
+
+.ctl-btn.unbound {
+    opacity: 0.45;
+}
+
+.ctl-name, .ctl-key, .ctl-pad, .ctl-status, .ctl-footer {
+    display: block;
+}
+
+.ctl-name {
+    font-size: 0.6em;
+    color: #9fb4ff;
+    white-space: nowrap;
+}
+
+.ctl-btn.down .ctl-name {
+    color: #101216;
+}
+
+.ctl-key {
+    font-size: 0.85em;
+    white-space: nowrap;
+}
+
+.ctl-pad {
+    font-size: 0.6em;
+    color: #c8c8c8;
+    white-space: nowrap;
+}
+
+.ctl-btn.down .ctl-pad {
+    color: #101216;
+}
+
+.ctl-status {
+    margin-top: 0.4em;
+    font-size: 0.75em;
+    color: #c8c8c8;
+    white-space: pre;
+}
+
+.ctl-status.down {
+    color: #f8ec4c;
+}
+
+.ctl-footer {
+    font-size: 0.65em;
+    color: #8890a8;
+    white-space: pre;
+}

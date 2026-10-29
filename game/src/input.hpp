@@ -13,7 +13,7 @@ enum class Action {
     // DS buttons
     A, B, X, Y, L, R, Start, Select, Up, Down, Left, Right,
     // App actions (pressed once, not held)
-    OtherScreen, SwapScreens, Fullscreen, OpenMenu,
+    OtherScreen, SwapScreens, Fullscreen, OpenMenu, ShowControls,
     Count
 };
 constexpr int kActionCount = int(Action::Count);

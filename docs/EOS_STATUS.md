@@ -1,5 +1,17 @@
 # Explorers of Sky port status
 
+## 2026-10-29: controls overlay (key legend + live input)
+
+- **Asked (user):** a control overlay to make testing easier (chosen: key legend with live input, not a debug panel).
+- **Done:** `settings.controls_overlay` (`display.controls_overlay`, off by default; Settings > Interface > "Controls overlay") and a new bindable action
+  `Show controls overlay` (`controls.show_controls`, default key Grave = the key left of 1, `^` on German keyboards). Panel at the top right of the window
+  (`Overlay::update_controls`, `ui/overlay.cpp`; styles `.controls-panel`/`.ctl-*` in `overlay.rcss`): L/R, D-pad, Select/Start, XYAB diamond, each with its key
+  (and pad input while a gamepad is connected), lit while the game gets the button (`main.cpp` `controls_update`, from the final `b | presses_`, so script
+  input shows too; lit >= 6 frames so taps show), then touch position, analog stick, frame number, "Replay" during `--input-script`. `ui::ControlsView` is mutex-guarded (set on the emulation thread).
+- **Evidence:** Beach Cave resume replay + `press Right+Y` / `touch 100,80`: `/tmp/ctl3/sheet.png` (Right and Y lit, "Touch 100, 80"). ctest 14/14.
+- **Open:** footer spacing looks tight at small sizes (font); the panel does not step aside for game windows at the top right (none seen in dungeons; ground mode untested).
+- **Next:** unchanged; see the next section.
+
 ## 2026-10-29: desktop launcher
 
 - **Done:** `~/Desktop/skypc.desktop` (and the same file in `~/.local/share/applications`) starts the dev build `build/game/skypc` with the EU ROM, icon from

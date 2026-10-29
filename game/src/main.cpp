@@ -853,6 +853,10 @@ private:
         video::LayoutSettings& layout = settings.layout;
         switch (a) {
         case input::Action::Fullscreen: toggle_fullscreen(); return;
+        case input::Action::ShowControls:
+            settings.controls_overlay = !settings.controls_overlay;
+            settings_dirty_ = true;
+            return;
         case input::Action::SwapScreens: layout.swap = !layout.swap; break;
         case input::Action::OtherScreen:
             if (layout.layout != video::Layout::Single) return;
@@ -1187,6 +1191,7 @@ private:
         const int tx = std::clamp(int(sx), 0, kScreenW - 1), ty = std::clamp(int(sy), 0, kScreenH - 1);
         recorder.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
         runtime_->set_buttons(b, presses_);
+        controls_update(b | presses_, touching, tx, ty, stick);
         presses_ = 0;
         if (log_touch && ((mb & SDL_BUTTON_LMASK) ? frames_ % 10 == 0 : frames_ % 300 == 0))
             std::fprintf(stderr, "mouse: %.0f,%.0f px %.2f (frame %llu) screen_hit=%d\n", mx, my, pixel_ratio_, (unsigned long long)frames_, int(touching));
@@ -1196,6 +1201,32 @@ private:
         else
             runtime_->release_touch();
         input_active_ = b != 0 || touching;
+    }
+
+    // The controls overlay (ui::ControlsView): the buttons the game gets this frame, each lit for at least 6 frames so a tap shows.
+    void controls_update(uint32_t buttons, bool touching, int tx, int ty, cfie::Stick stick) {
+        ui::ControlsView v;
+        v.shown = settings.controls_overlay;
+        if (v.shown) {
+            const input::Bindings& c = settings.controls;
+            const SDL_GamepadType type = gamepad_ ? SDL_GetGamepadType(gamepad_) : SDL_GAMEPAD_TYPE_UNKNOWN;
+            for (int i = 0; i < ui::kDsButtons; i++) {
+                if (buttons & kDsBits[i]) controls_lit_[i] = 6;
+                else if (controls_lit_[i] > 0) controls_lit_[i]--;
+                v.down[i] = controls_lit_[i] > 0;
+                if (c.key[i] != SDL_SCANCODE_UNKNOWN) v.key[i] = input::key_label(c.key[i]);
+                if (gamepad_ && c.pad[i].kind != input::PadInput::Kind::None) v.pad[i] = input::pad_label(c.pad[i], type);
+            }
+            const SDL_Scancode toggle = c.key[int(input::Action::ShowControls)];
+            if (toggle != SDL_SCANCODE_UNKNOWN) v.toggle = input::key_label(toggle);
+            v.touching = touching, v.tx = tx, v.ty = ty;
+            v.stick_x = stick.x, v.stick_y = stick.y;
+            v.replay = !script.empty();
+            v.frame = frames_ + 1;
+            v.sw = float(presenter_.layout_width()), v.sh = float(presenter_.layout_height());
+        }
+        if (v.shown || controls_shown_) ui::set_controls_view(v);
+        controls_shown_ = v.shown;
     }
 
     // The left stick from --input-script steps active in the next emulated frame, if any (replacing the real one).
@@ -1463,6 +1494,8 @@ private:
     bool input_hold_ = false;
     bool app_down_[input::kActionCount] = {};  // app action inputs held last frame
     uint32_t presses_ = 0;  // DS buttons that went down (input events) since the last update_input
+    uint8_t controls_lit_[input::kFirstAppAction] = {};  // controls overlay: frames each button stays lit
+    bool controls_shown_ = false;
 
     // DS buttons, in the order of input::Action.
     static constexpr uint32_t kDsBits[] = {ntr::KeyA,  ntr::KeyB,  ntr::KeyX,     ntr::KeyY,      ntr::KeyL,    ntr::KeyR,

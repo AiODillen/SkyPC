@@ -55,6 +55,8 @@ ctest --test-dir build -R '^(decode|stack_context)$' --output-on-failure
 ```
 Local launcher (this machine, not in git): `~/Desktop/skypc.desktop` + `~/.local/share/applications/skypc.desktop` run `build/game/skypc` with the EU ROM
 (normal save, real settings), icon `~/.local/share/icons/hicolor/256x256/apps/skypc.png` from `game/res/skypc.ico`. Rebuild `build/` and the icon plays the new build.
+Controls overlay for manual testing: `--set-at-frame 1 display.controls_overlay=true` (keys need their section prefix), or the Grave/`^` key in the game.
+Trap: `tools/eos_smoke.sh` runs with the user's settings.ini, and options such as `--scale 2` or `--set-at-frame` are saved into it at exit; add `--no-settings`.
 Never run `build/game/skypc` without a ROM argument in automation: it opens the GUI and blocks.
 `-DFFCC_TRACE_ENTRY=ON` (already on in `build/`) prints the last 64 function entries (addr, lr, sp) on a fatal error.
 Recompiler alone: `cmake -S . -B build-rc -DFFCC_BUILD_GAME=OFF`; `build-rc/recompiler/ntr-recomp --rom R --config game/config/eosEU --out /tmp/gen --report /tmp/r.txt`.

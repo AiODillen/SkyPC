@@ -539,6 +539,10 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         bool_row(leftPane, rightPane, "Skip the main menu at start", SETTING(skip_prelaunch),
             "Starts the game right away when it is set up, without the main menu. The menu is still available in "
             "the game: press F1 or R+Start.");
+        bool_row(leftPane, rightPane, "Controls overlay", SETTING(controls_overlay),
+            "Shows the DS buttons at the top right of the window with the key (and gamepad button) for each, lit "
+            "while the game gets it, plus the touch position. The \"Show controls overlay\" key (default: the key left "
+            "of 1) turns it on and off.");
     });
 
     add_tab("About", [this](Rml::Element* content) {

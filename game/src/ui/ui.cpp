@@ -26,6 +26,8 @@ namespace ui {
 namespace {
 
 TeamPanelView sTeamPanel;
+ControlsView sControls;  // (set by the emulation thread)
+std::mutex sControlsMutex;
 std::map<int, std::vector<uint8_t>> sPortraits;
 std::mutex sMinimapMutex;
 std::vector<uint8_t> sMinimap;
@@ -459,6 +461,16 @@ void apply_scale() noexcept {
         scale = static_cast<float>(userScale) / 100.0f * (displayScale > 0.0f ? displayScale : 1.0f);
     }
     host::set_ui_scale(scale);
+}
+
+void set_controls_view(const ControlsView& view) noexcept {
+    std::lock_guard lock(sControlsMutex);
+    sControls = view;
+}
+
+ControlsView get_controls_view() noexcept {
+    std::lock_guard lock(sControlsMutex);
+    return sControls;
 }
 
 void set_team_panel(const TeamPanelView& view) noexcept {
