@@ -100,41 +100,50 @@ MenuBar::MenuBar()
 void MenuBar::build_tabs() {
     mTabBar->add_tab("Settings", [this] { push(std::make_unique<SettingsWindow>()); });
 
-    mTabBar->add_tab("Report an issue", [this] {
+    mTabBar->add_tab("Screenshot", [this] {
         mTabBar->set_active_tab(-1);
-        const auto dismiss = [](Modal& modal) { modal.pop(); };
-        push(std::make_unique<Modal>(Modal::Props{
-            .title = "Report an Issue",
-            .bodyText = "Opens a new issue on GitHub with the details filled in, and a zip to attach with "
-                        "your settings and the game's recent messages. It has no save data or game files; "
-                        "nothing is sent until you submit the issue.",
-            .actions =
-                {
-                    ModalAction{
-                        .label = "Cancel",
-                        .onPressed =
-                            [dismiss](Modal& modal) {
-                                play_sound(kSoundWindowClose);
-                                dismiss(modal);
-                            },
-                    },
-                    ModalAction{
-                        .label = "Report",
-                        .onPressed =
-                            [this, dismiss](Modal& modal) {
-                                play_sound(kSoundClick);
-                                dismiss(modal);
-                                hide(false);
-                                if (app().report_issue) {
-                                    app().report_issue();
-                                }
-                            },
-                    },
-                },
-            .onDismiss = dismiss,
-            .icon = "question-mark",
-        }));
-    });
+        if (!app().game_running || !app().game_running()) return;
+        hide(false);
+        if (app().screenshot) app().screenshot();
+    }).root()->SetId("take-screenshot");
+    mTabBar->add_tab("Bug dump", [this] {
+        mTabBar->set_active_tab(-1);
+        if (!app().game_running || !app().game_running()) return;
+        auto modal = std::make_unique<Modal>(Modal::Props{
+            .title = "Create bug report",
+            .bodyText = "Describe what happened, what you expected and how to reproduce it. "
+                        "Saves a screenshot, your description and a loadable checkpoint on this PC. "
+                        "The checkpoint includes save and console profile data. Nothing is uploaded.",
+            .actions = {
+                ModalAction{.label = "Cancel", .onPressed = [](Modal& m) { m.pop(); }},
+                ModalAction{.label = "Create bug dump", .onPressed = [this](Modal& m) {
+                    auto* input = rmlui_dynamic_cast<Rml::ElementFormControl*>(
+                        m.content_pane().root()->QuerySelector("#bug-description"));
+                    const std::string description = input ? input->GetValue() : "";
+                    m.pop();
+                    hide(false);
+                    if (app().report_issue) app().report_issue(description);
+                }},
+            },
+            .onDismiss = [](Modal& m) { m.pop(); },
+        });
+        auto* field = append(modal->content_pane().root(), "textarea");
+        field->SetId("bug-description");
+        field->SetAttribute("rows", "5");
+        field->SetAttribute("maxlength", "16000");
+        field->SetProperty("display", "block");
+        field->SetProperty("width", "100%");
+        field->SetProperty("height", "150dp");
+        field->SetProperty("background-color", "#182333");
+        field->SetProperty("color", "#ffffff");
+        field->SetProperty("padding", "8dp");
+        // Keep multiline editing keys in the textarea; Escape and Tab still navigate the dialog.
+        modal->listen(field, Rml::EventId::Keydown, [](Rml::Event& e) {
+            const int key = e.GetParameter<int>("key_identifier", 0);
+            if (key != Rml::Input::KI_ESCAPE && key != Rml::Input::KI_TAB) e.StopPropagation();
+        });
+        push(std::move(modal));
+    }).root()->SetId("bug-dump");
     mTabBar->add_tab("Quit", [this] {
         mTabBar->set_active_tab(-1);
         request_quit_confirm();

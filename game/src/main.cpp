@@ -90,6 +90,12 @@ std::map<std::string, std::string> emulation_settings(const Settings& s) {
             {"aspect", std::to_string(int(s.aspect))}};
 }
 
+struct CheckpointSettings {
+    uint64_t frame;
+    Settings value;
+    int kind = 0;  // 0: apply settings; 1: menu closed; 2: layout hotkey
+};
+
 class SdlHost final : public ntr::Host {
 public:
     // The game runs on a thread of its own, so that it keeps going while the window is dragged or resized (Windows
@@ -134,7 +140,12 @@ public:
             last = now;
         }
     }
-    void finish() { done_ = true; }
+    void finish() {
+        checkpoint_recorder_.close();
+        std::error_code ec;
+        if (!checkpoint_input_.empty()) std::filesystem::remove(checkpoint_input_, ec);
+        done_ = true;
+    }
 
     // Game thread. The save the game writes (the release being played decides it, which is known once the game is loaded).
     void use_save_path(const std::filesystem::path& save_path) { save_path_ = save_path; }
@@ -235,6 +246,45 @@ public:
         // next, so the game reads a sample taken just before that frame rather than one a frame or two old. Events
         // are handled right before sampling, so the presses they count and the held state agree.
         if (!pump_events()) return false;
+        if (restore_frame && frames_ == restore_frame) {
+            const bool matches = checkpoint_hash() == restore_hash;
+            std::fprintf(stderr, "bug state: frame %llu, memory/clock %s\n", (unsigned long long)restore_frame,
+                         matches ? "MATCH" : "MISMATCH");
+            restore_ok = matches;
+            script.clear();
+            script_quit_ = 0;
+            restore_frame = 0;
+            restore_extra_ = -1;
+            restore_widths.clear();
+            unpaced = restore_was_unpaced;
+            if (verify_state_only) return false;
+            bool waiting = true;
+            ui::close_all_documents();
+            ui::push_document(std::make_unique<ui::Modal>(ui::Modal::Props{
+                .title = matches ? "Bug checkpoint loaded" : "Checkpoint replay differed",
+                .bodyText = matches ? "The captured frame is ready. Resume when you are ready to investigate."
+                                    : "Emulated memory or clock differs from the report. This replay did not reproduce the saved state.",
+                .actions = {ui::ModalAction{.label = matches ? "Resume" : "Close", .onPressed = [&](ui::Modal& m) {
+                    waiting = false; m.pop();
+                }}},
+                .onDismiss = [&](ui::Modal& m) { waiting = false; m.pop(); },
+            }));
+            while (waiting && !quit_requested_) {
+                if (!pump_events()) return false;
+                presenter_.present(&frame, settings.filter, script_shot_.empty() ? nullptr : script_shot_.c_str());
+                script_shot_.clear();
+                SDL_Delay(8);
+            }
+            if (!matches) return false;
+            input_hold_ = true;
+        }
+        while (restore_event_ < restore_settings.size() && restore_settings[restore_event_].frame == frames_) {
+            const auto event = restore_settings[restore_event_++];
+            settings = event.value;
+            if (event.kind == 1) resumed();
+            else if (event.kind == 2) update_layout();
+            else apply_settings();
+        }
         update_input();
         return true;
     }
@@ -337,6 +387,13 @@ public:
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
+        while (restore_width_event_ < restore_widths.size() && restore_widths[restore_width_event_].first <= frames_)
+            restore_extra_ = restore_widths[restore_width_event_++].second;
+        int pw = 0, ph = 0;
+        SDL_GetWindowSizeInPixels(window_, &pw, &ph);
+        const int auto_extra = restore_extra_ >= 0 ? restore_extra_ : window_extra(pw, ph);
+        if (checkpoint_widths_.empty() || checkpoint_widths_.back().second != auto_extra)
+            checkpoint_widths_.emplace_back(uint64_t(frames_), auto_extra);
         if (const auto r = resizes.find(frames_); r != resizes.end())  // (testing)
             main_thread::run([&] { SDL_SetWindowSize(window_, r->second.first, r->second.second); });
         cfie::wide_extra = runtime_->video().wide_extra;
@@ -417,6 +474,11 @@ public:
             const auto shot = screenshots.find(frames_);
             if (shot != screenshots.end()) shot_path = shot->second.c_str();
         }
+        bool standalone_shot = false;
+        if (screenshot_countdown_ > 0 && !ui::any_document_visible() && --screenshot_countdown_ == 0) {
+            shot_path = standalone_shot_.c_str();
+            standalone_shot = true;
+        }
         if (!script_shot_.empty()) shot_path = script_shot_.c_str();  // (--ui-script: the frame that follows the step)
         const bool script_shot = !script_shot_.empty();
         bool report_shot = false;
@@ -433,6 +495,11 @@ public:
         if (++frames_since_save_ > 120) flush_save();
         if (script_shot) script_shot_.clear();
         if (report_shot) finish_report();
+        if (standalone_shot) {
+            const bool ok = !report::read_file(standalone_shot_).empty();
+            ui::push_toast({ok ? "info" : "error", ok ? "Screenshot saved" : "Screenshot failed",
+                            standalone_shot_, std::chrono::seconds(8)});
+        }
         pace_late_ms_ = 0;
         if (script_quit_ && frames_ >= script_quit_) return false;
         if (!unpaced && !runtime_->video().display_rate) pace();
@@ -512,7 +579,7 @@ public:
                 audio_sum_ = 0, audio_n_ = 0, audio_peak_ = 0;
             }
         }
-        if (!audio_ || skipping_) return;
+        if (!audio_ || skipping_ || restore_frame) return;
         // Keep latency bounded: drop audio if the queue grows past ~100 ms.
         if (SDL_GetAudioStreamQueued(audio_) > 48000 * 4 / 10) return;
         SDL_PutAudioStreamData(audio_, samples, int(frames * 4));
@@ -567,6 +634,15 @@ private:
     // What the interface asked for during the events, and its opening and closing.
     bool after_events() {
         if (quit_requested_) return false;
+        if (screenshot_requested_) {
+            screenshot_requested_ = false;
+            ui::close_all_documents();
+            const auto dir = report::data_dir() / "screenshots";
+            std::error_code ec;
+            std::filesystem::create_directories(dir, ec);
+            standalone_shot_ = (dir / ("screenshot-" + report::timestamp() + "-" + std::to_string(frames_) + ".png")).string();
+            screenshot_countdown_ = 4;
+        }
         if (report_requested_) {
             report_requested_ = false;
             ui::close_all_documents();
@@ -638,6 +714,7 @@ private:
 
     // The interface closed: what it changed that waits for that takes effect, and the settings are saved.
     void resumed() {
+        if (checkpoint_recorder_.is_open()) checkpoint_settings_.push_back({uint64_t(frames_), settings, true});
         if (runtime_) {
             runtime_->set_fast_cart(settings.fast_loading);
             runtime_->set_cpu_speed(settings.cpu_speed);
@@ -699,7 +776,8 @@ private:
             if (!settings_path.empty()) save_settings(settings_path, settings);
             settings_dirty_ = false;
         };
-        a.report_issue = [this] { report_requested_ = true; };
+        a.report_issue = [this](const std::string& text) { report_description_ = text; report_requested_ = true; };
+        a.screenshot = [this] { screenshot_requested_ = true; };
         a.quit = [this] { quit_requested_ = true; };
         a.data_dir = data_dir;
         a.toolchain_dir = toolchain_dir;
@@ -788,56 +866,91 @@ public:
     }
 
 private:
-    // "Report an issue": the menu closes, and a few frames later (so the picture is the game's, not the menu's) a
-    // screenshot is taken and everything a bug report needs is zipped; the issue form opens, filled in, with the folder
-    // holding the zip to attach to it.
+    // Native fibers cannot be restored from a melonDS RAM snapshot. A checkpoint keeps the boot save,
+    // input history and settings timeline instead, rebuilding the fibers by replay in a fresh process.
     void begin_report() {
-        const auto dir = report::data_dir() / "reports";
+        if (!runtime_ || report_countdown_) return;
+        const auto root = report::data_dir() / "reports";
+        report_stamp_ = "bug-" + report::timestamp() + "-" + std::to_string(frames_);
+        report_dir_ = root / report_stamp_;
         std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        report_stamp_ = report::timestamp();
-        report_shot_ = (dir / ("issue-" + report_stamp_ + ".png")).string();
+        if (!std::filesystem::create_directories(report_dir_, ec)) {
+            show_error("Bug dump failed", "Could not create the report folder: " + ec.message());
+            return;
+        }
+        report_shot_ = (report_dir_ / "screenshot.png").string();
         report_countdown_ = 4;
     }
 
+    uint64_t checkpoint_hash() { return runtime_->state_hash(); }
+
     void finish_report() {
+        checkpoint_recorder_.flush();
         std::vector<report::File> files;
-        if (auto png = report::read_file(report_shot_); !png.empty()) files.push_back({"screenshot.png", std::move(png)});
-        std::error_code ec;
-        std::filesystem::remove(report_shot_, ec);
-        const std::string system = report::system_info();
-        files.push_back({"system.txt", report::bytes(report::redact(system))});
-        std::string game = "frames emulated: " + std::to_string(frames_) + "\ndisplay rate: " +
-                           std::to_string(int(std::lround(display_hz()))) + " Hz\n";
-        if (window2_) game += "second window: open\n";
-        files.push_back({"game.txt", report::bytes(game)});
-        {  // the settings in use (this run's options included)
-            const auto temp = report::data_dir() / "reports" / "settings-in-use.ini";
-            const Settings& used = settings;
-            std::string text;
-            if (save_settings(temp, used)) {
-                const auto b = report::read_file(temp);
-                text.assign(b.begin(), b.end());
-            }
-            std::filesystem::remove(temp, ec);
-            files.push_back({"settings.ini", report::bytes(report::redact(text))});
+        const auto add = [&](std::string name, std::string text) { files.push_back({std::move(name), report::bytes(text)}); };
+        files.push_back({"screenshot.png", report::read_file(report_shot_)});
+        files.push_back({"initial.sav", checkpoint_save_});
+        files.push_back({"initial.wfc", checkpoint_wifi_});
+        files.push_back({"inputs.txt", report::read_file(checkpoint_input_)});
+        bool ok = checkpoint_recorder_.good() && !files[0].data.empty() && !files[3].data.empty();
+        std::ostringstream manifest;
+        manifest << "SKYPC_REPLAY_STATE_1\n" << report::version() << "\n" << checkpoint_rom_ << ' '
+                 << uint64_t(frames_) << ' ' << checkpoint_hash() << ' ' << checkpoint_settings_.size() << '\n';
+        add("state.sky", manifest.str());
+        std::ostringstream timeline;
+        for (size_t i = 0; i < checkpoint_settings_.size(); ++i) {
+            const auto path = report_dir_ / ("settings-" + std::to_string(i) + ".ini");
+            ok = save_settings(path, checkpoint_settings_[i].value) && ok;
+            files.push_back({path.filename().string(), report::read_file(path)});
+            timeline << checkpoint_settings_[i].frame << ' ' << checkpoint_settings_[i].kind << '\n';
         }
-        if (!report::log_path().empty())
-            files.push_back({"skypc.log", report::bytes(report::redact(report::read_lines(report::log_path(), 80, 600)))});
-        const auto zip = report::write_bundle("issue-" + report_stamp_, files);
-        std::string body = "## What happened\n(Please describe the problem and what you were doing.)\n\n## What you expected\n\n"
-                           "## System\n```\n" + report::redact(system) + game + "```\n\n## Attachments\n";
-        body += zip.empty() ? "(The report files could not be saved.)\n"
-                            : "Drag `" + zip.filename().string() + "` (its folder is open) into this issue: it has a "
-                              "screenshot, the settings and the game's recent messages.\n";
-        std::fprintf(stderr, "report: %s\n", zip.empty() ? "could not be saved" : zip.string().c_str());
-        report::open_url(report::issue_url("", body));
-        if (!zip.empty()) report::reveal(zip);
+        add("timeline.txt", timeline.str());
+        std::ostringstream widths;
+        for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
+        add("widths.txt", widths.str());
+        add("description.txt", report_description_ + "\n");
+        add("system.txt", report::redact(report::system_info()));
+        add("skypc.log", report::redact(report::read_lines(report::log_path(), 80, 600)));
+        add("README.txt", "Load this checkpoint with the same SkyPC build and your own matching ROM:\n"
+            "skypc <your-rom.nds> --load-bug-state <this-folder>/state.sky\n\n"
+            "Loading replays the session from boot to rebuild native execution stacks. It can take time.\n"
+            "The game pauses at the captured frame and checks emulated RAM and the clock before resuming.\n"
+            "The original save is never written while loading a report. No ROM is included.\n"
+            "This report includes cartridge save and console profile data; review it before sharing.\n");
+        for (const auto& f : files) {
+            std::ofstream out(report_dir_ / f.name, std::ios::binary);
+            out.write(reinterpret_cast<const char*>(f.data.data()), std::streamsize(f.data.size()));
+            out.close();
+            ok = bool(out) && ok;
+        }
+        const auto zip = ok ? report::write_bundle(report_stamp_, files) : std::filesystem::path{};
+        std::fprintf(stderr, "bug dump: %s (%s)\n", report_dir_.string().c_str(), ok ? "complete" : "FAILED");
+        if (!ok || zip.empty()) {
+            show_error("Bug dump failed", "Some report files could not be saved. Check free space and permissions in " + report_dir_.string());
+        } else {
+            ui::push_toast({"info", "Bug dump saved", zip.string(), std::chrono::seconds(12)});
+        }
     }
 
+public:
+    void start_checkpoint(const std::vector<uint8_t>& rom, const ntr::RuntimeOptions& options) {
+        checkpoint_rom_ = ntr::crc32(rom);
+        checkpoint_save_ = options.save_data;
+        checkpoint_wifi_ = options.wifi_settings;
+        checkpoint_settings_.push_back({0, settings});
+        const auto dir = report::data_dir() / "sessions";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        checkpoint_input_ = dir / ("inputs-" + report::timestamp() + "-" + std::to_string(SDL_GetTicksNS()) + ".txt");
+        if (!checkpoint_recorder_.open(checkpoint_input_))
+            std::fprintf(stderr, "bug checkpoints unavailable: cannot record input\n");
+    }
+
+private:
     // Puts edited settings into effect as they are changed (the game is running behind the menu).
     void apply_settings() {
         settings_dirty_ = true;
+        if (checkpoint_recorder_.is_open()) checkpoint_settings_.push_back({uint64_t(frames_), settings});
         // A setting that changes the emulation, changed during a recording: the replay drifts from here.
         if (recorder.is_open()) {
             const auto now = emulation_settings(settings);
@@ -862,6 +975,7 @@ private:
         case input::Action::Fullscreen: toggle_fullscreen(); return;
         case input::Action::ShowControls:
             settings.controls_overlay = !settings.controls_overlay;
+            if (checkpoint_recorder_.is_open()) checkpoint_settings_.push_back({uint64_t(frames_), settings, 2});
             settings_dirty_ = true;
             return;
         case input::Action::SwapScreens: layout.swap = !layout.swap; break;
@@ -931,7 +1045,7 @@ private:
         } else {
             int pw = 0, ph = 0;
             SDL_GetWindowSizeInPixels(window_, &pw, &ph);
-            extra = window_extra(pw, ph);
+            extra = restore_extra_ >= 0 ? restore_extra_ : window_extra(pw, ph);
         }
         // No wider than the ground tilemap holds, nor than the map in view has room for (a narrow room would show blank sides).
         if (!ground_) return std::min(extra, cfie::kMaxDungeonExtra);  // (a dungeon floor: as wide as its ring buffer holds)
@@ -1097,7 +1211,7 @@ private:
         for (int i = 0; i < input::kActionCount; i++)
             down[i] = (c.key[i] != SDL_SCANCODE_UNKNOWN && k[c.key[i]]) || input::pad_held(gamepad_, c.pad[i], dead);
         // A replay is the only input the game gets: the real keyboard, mouse and gamepad are ignored (--mix-real-input).
-        const bool exclusive = !script.empty() && !mix_real_input;
+        const bool exclusive = (restore_frame || !script.empty()) && !mix_real_input;
         if (exclusive)
             for (int i = 0; i < input::kFirstAppAction; i++) down[i] = false;
         if (recorder.is_open() && k[SDL_SCANCODE_F12] != mark_down_) {
@@ -1197,6 +1311,7 @@ private:
         script_input(b, touching, sx, sy);
         const int tx = std::clamp(int(sx), 0, kScreenW - 1), ty = std::clamp(int(sy), 0, kScreenH - 1);
         recorder.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
+        checkpoint_recorder_.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
         runtime_->set_buttons(b, presses_);
         controls_update(b | presses_, touching, tx, ty, stick);
         presses_ = 0;
@@ -1511,7 +1626,16 @@ private:
     static_assert(std::size(kDsBits) == input::kFirstAppAction);
     uint64_t script_quit_ = 0;                 // the frame a script's quit step ends the run (0 = none)
     int report_countdown_ = 0;                 // frames until the screenshot for a problem report
-    std::string report_shot_, report_stamp_;
+    std::string report_shot_, report_stamp_, report_description_;
+    std::filesystem::path report_dir_, checkpoint_input_;
+    std::vector<uint8_t> checkpoint_save_, checkpoint_wifi_;
+    uint32_t checkpoint_rom_ = 0;
+    input_script::Recorder checkpoint_recorder_;
+    std::vector<CheckpointSettings> checkpoint_settings_;
+    std::vector<std::pair<uint64_t, int>> checkpoint_widths_;
+    bool screenshot_requested_ = false;
+    int screenshot_countdown_ = 0;
+    std::string standalone_shot_;
     bool ui_ready_ = false;                    // the interface is up
     double ui_visible_at_ = -100;              // when something of it last was showing (seconds())
     bool ui_was_open_ = false;                 // something of it was showing last frame
@@ -1525,6 +1649,12 @@ private:
     static constexpr uint64_t kMaxLogoSkipFrames = 900;  // the logos end around frame 564
 
 public:
+    uint64_t restore_frame = 0, restore_hash = 0;
+    bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
+    std::vector<CheckpointSettings> restore_settings;
+    size_t restore_event_ = 0, restore_width_event_ = 0;
+    int restore_extra_ = -1;
+    std::vector<std::pair<uint64_t, int>> restore_widths;
     Settings settings;
     std::filesystem::path settings_path;
     uint64_t exit_after_frames = 0;  // 0 = run until the window closes
@@ -1785,7 +1915,9 @@ int main(int argc, char** argv) {
                      "  --game-module <file>                 the recompiled game (default: cfie_game next to the program)\n"
                      "  --crash-at-frame <n>               crash (access violation) at frame n, to see the crash dialog\n"
                      "  --abort-at-frame <n>                 abort at frame n, likewise\n"
-                     "  --report-at-frame <n>                make a problem report at frame n, as the menu's Report an issue does\n"
+                     "  --load-bug-state <state.sky>         reconstruct a captured bug checkpoint (read-only save)\n"
+                     "  --verify-bug-state                   exit after verifying the restored memory\n"
+                     "  --report-at-frame <n>                make a problem report at frame n, as the menu's Bug dump does\n"
                      "  --ui-script <file>                   drive the start screen and the menu (see src/ui/ui_script.hpp)\n"
                      "  --ui-shots <folder>                  where the script's screenshots go (default: here)\n"
                      "  --save-file <file>                   use this save file instead of the usual one\n"
@@ -1840,11 +1972,19 @@ int main(int argc, char** argv) {
     std::filesystem::path perf_log_path, frame_hash_path;
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
-    std::filesystem::path record_path;
+    std::filesystem::path record_path, bug_state_path;
+    uint64_t restore_frame = 0, restore_hash = 0;
+    uint32_t restore_rom = 0;
+    bool verify_state_only = false;
+    std::vector<CheckpointSettings> restore_settings;
+    std::vector<std::pair<uint64_t, int>> restore_widths;
     for (int i = first_option; i < argc; i++) {
         const std::string a = argv[i];
         const bool has_value = i + 1 < argc;
-        if (a == "--trace-calls")
+        if (a == "--load-bug-state" && has_value)
+            bug_state_path = argv[++i];
+        else if (a == "--verify-bug-state") verify_state_only = true;
+        else if (a == "--trace-calls")
             options.trace_calls = true;
         else if (a == "--trace-threads")
             options.trace_threads = true;
@@ -2057,6 +2197,69 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "ignoring unknown or incomplete option %s\n", a.c_str());
     }
 
+    if (!bug_state_path.empty()) {
+        std::ifstream in(bug_state_path);
+        std::string magic, version;
+        std::getline(in, magic);
+        std::getline(in, version);
+        size_t count = 0;
+        if (magic != "SKYPC_REPLAY_STATE_1" || version != report::version() ||
+            !(in >> restore_rom >> restore_frame >> restore_hash >> count) || !restore_frame || !count || count > 10000) {
+            std::fprintf(stderr, "invalid bug checkpoint or incompatible SkyPC build\n");
+            return 2;
+        }
+        const auto dir = bug_state_path.parent_path();
+        std::ifstream timeline(dir / "timeline.txt");
+        for (size_t i = 0; i < count; ++i) {
+            uint64_t frame;
+            int kind;
+            Settings value;
+            if (!(timeline >> frame >> kind) || kind < 0 || kind > 2 || (i == 0 && frame != 0) ||
+                (i && frame < restore_settings.back().frame) || frame > restore_frame ||
+                !load_settings(dir / ("settings-" + std::to_string(i) + ".ini"), value)) {
+                std::fprintf(stderr, "invalid bug checkpoint settings timeline\n");
+                return 2;
+            }
+            restore_settings.push_back({frame, value, kind});
+        }
+        std::ifstream widths(dir / "widths.txt");
+        uint64_t width_frame;
+        int extra;
+        while (widths >> width_frame >> extra) {
+            if (!width_frame || width_frame > restore_frame || extra < 0 || extra > 256 ||
+                (!restore_widths.empty() && width_frame <= restore_widths.back().first)) {
+                std::fprintf(stderr, "invalid bug checkpoint width timeline\n");
+                return 2;
+            }
+            restore_widths.emplace_back(width_frame, extra);
+        }
+        if (restore_widths.empty() || restore_widths.front().first != 1 || !widths.eof()) {
+            std::fprintf(stderr, "missing or invalid bug checkpoint width timeline\n");
+            return 2;
+        }
+        settings = restore_settings.front().value;
+        restore_settings.erase(restore_settings.begin());
+        settings.suppress_preset = true;
+        settings_path.clear();
+        save_path = dir / "initial.sav";
+        if (!std::filesystem::is_regular_file(save_path) || !std::filesystem::is_regular_file(dir / "initial.wfc")) {
+            std::fprintf(stderr, "bug checkpoint is missing its boot save or console profile\n");
+            return 2;
+        }
+        per_release_save = false;
+        read_only_save = true;
+        std::string error;
+        if (!input_script::load(dir / "inputs.txt", script_file, error)) {
+            std::fprintf(stderr, "%s\n", error.c_str());
+            return 2;
+        }
+        script = script_file.steps;
+        mix_real_input = false;
+        set_at.clear();
+        poke_at.clear();
+        std::fprintf(stderr, "bug state: reconstructing %llu frames\n", (unsigned long long)restore_frame);
+    }
+
     // Windows: the game's icon goes into this exe (app_icon.hpp), except in tests (--data-dir) and with --no-exe-icon.
     const bool patch_exe_icon = !data_dir_given && !no_exe_icon && !explicit_rom;
 #ifdef _WIN32
@@ -2105,6 +2308,8 @@ int main(int argc, char** argv) {
         std::vector<uint8_t> rom;
         GameModule module;
         bool loaded = false;
+        bool restoring = false;
+        uint32_t expected_rom = 0;
         bool explicit_rom = false, module_given = false;
         std::filesystem::path rom_path, module_path;
         std::filesystem::path startup_rom;
@@ -2112,6 +2317,8 @@ int main(int argc, char** argv) {
     };
     SdlHost host;
     Game game{host, save_path, per_release_save, settings.fullscreen, options};
+    game.restoring = !bug_state_path.empty();
+    game.expected_rom = restore_rom;
     game.explicit_rom = explicit_rom;
     game.module_given = module_given;
     game.rom_path = rom_path;
@@ -2127,6 +2334,12 @@ int main(int argc, char** argv) {
         game.loaded = true;
     }
 
+    host.restore_frame = restore_frame;
+    host.restore_hash = restore_hash;
+    host.restore_settings = std::move(restore_settings);
+    host.restore_widths = std::move(restore_widths);
+    host.verify_state_only = verify_state_only;
+    host.restore_was_unpaced = unpaced;
     host.settings = settings;
     host.settings_path = settings_path;
     host.exit_after_frames = exit_after_frames;
@@ -2175,7 +2388,7 @@ int main(int argc, char** argv) {
     }
     host.read_only_save = read_only_save;
     host.dump_movie_dir = dump_movie_dir;
-    host.unpaced = unpaced;
+    host.unpaced = !bug_state_path.empty() || unpaced;
     host.virtual_display_hz = virtual_display_hz;
     host.perf = options.perf;
     host.set_at = set_at;
@@ -2225,6 +2438,11 @@ int main(int argc, char** argv) {
                 if (!host.run_start_screen(g.startup_rom)) quit = true;
                 g.startup_rom.clear();
             }
+            if (g.loaded && !quit && g.restoring && ntr::crc32(g.rom) != g.expected_rom) {
+                std::fprintf(stderr, "bug checkpoint ROM does not match\n");
+                quit = true;
+                g.rc = 2;
+            }
             if (g.loaded && !quit) {
                 g.options.video = host.wanted_video();  // the GL context is current: melonDS's GL renderers can start
                 g.options.fast_cart = host.settings.fast_loading;
@@ -2235,9 +2453,11 @@ int main(int argc, char** argv) {
 
                 host.levels.load(g.rom);
                 host.portraits.load(g.rom);
+                host.start_checkpoint(g.rom, g.options);
                 auto runtime = ntr::Runtime::create(std::move(g.rom), g.module.code(), host, std::move(g.options));
                 host.attach(runtime.get());
                 g.rc = runtime->run();
+                if (g.restoring && !host.restore_ok) g.rc = 2;
                 host.detach();
                 runtime.reset();  // writes the exit reports (interpreter coverage, function profile); frees the GL renderer
             }

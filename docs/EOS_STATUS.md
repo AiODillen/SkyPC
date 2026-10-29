@@ -1,5 +1,32 @@
 # Explorers of Sky port status
 
+## 2026-10-29: local screenshot and bug-report creation, verified checkpoint reload
+
+- **Done:** Existing Dusklight-style F1 menu now has **Screenshot** and **Bug dump**. The latter opens a multiline
+  description form and writes a local report folder + ZIP under `reports/`; includes `description.txt`, clean game PNG,
+  system/log information, boot save/profile and `state.sky` with input/settings/viewport history. No upload/browser action.
+  Standalone screenshots go under `screenshots/`; both actions report success/failure in the UI.
+- **Done:** `--load-bug-state /path/to/state.sky` reconstructs native fiber stacks by replay from boot, unpaced/muted,
+  then pauses over the captured game picture. Same build/ROM required; main/shared/ARM7 RAM and clock must match before
+  Resume. Report reload keeps saves, profiles and player settings read-only. `--verify-bug-state` exits 0 on a match.
+  Session recordings are removed on clean exit. A raw melonDS savestate still cannot restore native stacks.
+- **Evidence:** Build passed; full offscreen ctest **15/15** (`/tmp/skypc-bug-all-tests.log`). Strengthened `bug_report`
+  regression also passes with a synthetic boot console profile and CPU setting changed from 4 to 2 during the session
+  (`/tmp/skypc-bug-regression-final.log`): multiline/special characters preserved, standalone PNG, ZIP extraction, exact
+  fresh-process restore, no save/settings writes, incompatible build rejected. Recorder tests snapshot open held-key,
+  touch and analog runs repeatedly, then continue recording.
+- **Evidence:** Clean Beach Cave capture/reload/resume `/tmp/skypc-bug-final-dungeon/`: capture exits 0 at frame 5610,
+  replay reports `frame 5603, memory/clock MATCH`, Resume runs another 250 frames and exits 0. Inspected
+  `shots/restored.png` (checkpoint loaded dialog over B1F) and `shots/continued.png` (gameplay resumed).
+  Form inspected at `build/tests/bug_report/shots/description.png`.
+- **Trap fixed:** Include `initial.wfc` even when empty. Omitting a source save's console profile changes ARM7 RAM;
+  an early dungeon replay correctly failed verification until the boot profile was included.
+- **Broken / open:** Checkpoints are replay based: long sessions take time to reload. External/network activity and
+  developer-only pokes/environment overrides are not captured and can cause verification to fail. Desktop mouse/gamepad
+  interactions remain for manual testing (automated real UI click/text flow passes). Packaging has not been rebuilt.
+- **Next:** Try F1 > Screenshot / Bug dump in the desktop build. Load the extracted `state.sky` with the command in
+  `docs/TESTING.md`; keep all report files together. Then return to the layout/weather/Treasure Town roadmap below.
+
 ## 2026-10-29: native map cropped 8 px too low (B4F room cut at the top)
 
 - **Reported (user):** on B4F the map went out of the minimap box at the top.

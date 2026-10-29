@@ -127,23 +127,36 @@ bool check_require(const Script& script, const std::map<std::string, std::string
 }
 
 bool Recorder::open(const std::filesystem::path& path) {
+#ifdef _WIN32
+    f_ = _wfopen(path.c_str(), L"w");
+#else
     f_ = std::fopen(path.string().c_str(), "w");
+#endif
     if (!f_) return false;
     std::fprintf(f_, "# skypc-recording 1\n# recorded with --record-input\n");
     flushed_ = std::chrono::steady_clock::now();
     return true;
 }
 
-Recorder::~Recorder() {
+Recorder::~Recorder() { close(); }
+
+void Recorder::close() {
     if (!f_) return;
     end_runs(last_frame_ + 1);
     std::fclose(f_);
+    f_ = nullptr;
 }
 
 void Recorder::comment(const std::string& text) {
     if (!f_) return;
     std::fprintf(f_, "# %s\n", text.c_str());
     std::fflush(f_);
+}
+
+void Recorder::flush() {
+    if (!f_) return;
+    end_runs(last_frame_ + 1);
+    restart_runs(last_frame_ + 1);
 }
 
 void Recorder::mark(std::uint64_t frame, const std::string& label) {

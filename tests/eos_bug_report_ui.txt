@@ -1,0 +1,26 @@
+timeout:90
+until:frame=1000
+key:F2
+wait:3
+key:F2
+wait:3
+key:F1
+wait:30
+set:game.cpu_speed=2
+shot:menu
+click:[id=bug-dump]
+until:sel=[id=bug-description]
+click:[id=bug-description]
+"text:Bug report test: stairs & map <edge>."
+key:Return
+"text:Expected the full room to remain visible."
+wait:20
+shot:description
+"click:modal-actions button:nth-child(2)"
+wait:50
+key:F1
+wait:30
+click:[id=take-screenshot]
+wait:50
+shot:after
+quit

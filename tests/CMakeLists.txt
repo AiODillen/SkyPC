@@ -93,3 +93,10 @@ if(FFCC_ROM)
   target_link_libraries(test_portrait_table PRIVATE ntr_common)
   add_test(NAME portrait_table COMMAND test_portrait_table "${LEVEL_TEST_ROM}")
 endif()
+
+# Bug reports need native fiber reconstruction: test a real capture and reload from the extracted ZIP.
+if(TARGET skypc AND FFCC_ROM)
+  add_test(NAME bug_report COMMAND ${CMAKE_COMMAND} -DFFCC=$<TARGET_FILE:skypc> -DROM=${LEVEL_TEST_ROM}
+      -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/eos_bug_report_ui.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/bug_report.cmake)
+  set_tests_properties(bug_report PROPERTIES TIMEOUT 260)
+endif()

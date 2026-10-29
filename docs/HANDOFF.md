@@ -85,7 +85,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
   their saved interior PCs. EoS hooks use runtime stack contexts (guest r0-r12/lr frame -> host fiber), discarded on task init/reset.
 - Reloading ov29 erases its task descriptors before init (e.g. Beach Cave pit dialogue -> boss battle). Discard contexts
   by stack allocation ranges, not just saved-SP fields, or the next task can collide with an abandoned host fiber.
-- melonDS savestates omit the native host fiber stacks: use the local in-game quicksave for restart checkpoints.
+- melonDS savestates omit the native host fiber stacks: use an in-game save/quicksave for fast restart checkpoints.
+  F1 > Bug dump instead exports a verified replay checkpoint (`state.sky`); load with `--load-bug-state` (same build/ROM).
+  Keep `initial.wfc` with `initial.sav`: omitting the boot console profile changes ARM7 RAM and fails verification.
   Loading consumes quicksave data in game memory; `--read-only-save` keeps the baseline file reusable.
 - ARM9 IRQ handler is `HardwareInterrupt` (ITCM 0x01FF95E8) -> `ReturnFromInterrupt` (0x01FF9650); IRQ table `OS_IRQTable` 0x027E0000.
 - `--set-at-frame` (and any settings change) persists into the shared user `~/.local/share/SkyPC/ExplorersOfSky/settings.ini`; undo it after a test run or later screenshots silently change.
@@ -128,6 +130,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Wide picture: 2026-10-27 Crew Room tested at 16:9/21:9/32:9 (edge gaps fixed 2026-10-27: width capped at 96 px and at what the map has room for); Treasure Town (needs a save past Drenched Bluff: `tests/eos_drenched_bluff_clear.txt` now clears the dungeon, the ending is not scripted yet; save to `scenarios/eos-town/start/game.sav`), map-edge fill
 - [x] Dungeon wide view 2026-10-29: floor ring buffer, darkness, sprites/visibility widened (see EOS_STATUS); [x] tile grid overlay (2026-10-29), [x] HUD/map in a left column (2026-10-29), [ ] weather
 - [x] Dungeon team overlay: native RmlUi panel from guest memory (portrait from kaomado.kao, nickname/Lv/HP/XP bars in the game's window style; no DS screen); 2026-10-29 top-left, floor box, game HUD line hidden (`eos_dungeon_hud`); [x] map leader icon + crop fix (2026-10-29); [ ] ground-mode custom layouts
+- [x] Local bug reporting (2026-10-29): F1 > Screenshot / Bug dump, multiline description, PNG + replay checkpoint folder/ZIP; reload with `--load-bug-state` (see TESTING.md)
 - [x] Controls overlay for testing (2026-10-29: DS buttons with keys/pad, lit while held, touch/stick/frame; Grave key or Settings > Interface)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
@@ -137,6 +140,11 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements
+- Handover 2026-10-29 (bug reports): read the newest EOS_STATUS section and TESTING.md's local bug-report section.
+  F1 > Screenshot / Bug dump uses `ui/menu_bar.cpp` and `SdlHost::begin_report/finish_report` (`main.cpp`). Recording
+  starts before boot (`start_checkpoint`); runtime `state_hash()` checks RAM/clock on reload. `initial.wfc` is required,
+  including an empty file for a new profile. `ctest -R bug_report` tests the real form and an extracted ZIP reload.
+  The desktop build includes the feature; packaging still needs rebuilding. No new dependencies or copied assets.
 - Handover 2026-10-29 (session: desktop launcher, controls overlay, map leader icon, map crop). Read the top four EOS_STATUS sections.
   Launcher: `~/Desktop/skypc.desktop` runs `build/game/skypc` + EU ROM with the user's real settings/save (so a rebuild is what the user plays).
   Controls overlay: `settings.controls_overlay` + bindable `Action::ShowControls` (default Grave/`^`); `main.cpp` `controls_update` -> `ui::set_controls_view`

@@ -140,6 +140,8 @@ public:
     virtual bool overlay_loaded(uint32_t id) = 0;
 
     // Guest (ARM9) memory access for the frontend's overlays and tests. Call from Host::on_frame (the emulation thread).
+    // Digest of main/shared/ARM7 RAM and the emulation clock; call at a frame boundary.
+    virtual uint64_t state_hash() const = 0;
     virtual uint32_t peek32(uint32_t addr) = 0;
     virtual uint32_t peek16(uint32_t addr) = 0;
     virtual uint32_t peek8(uint32_t addr) = 0;

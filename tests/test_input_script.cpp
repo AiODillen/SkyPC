@@ -127,6 +127,19 @@ void test_round_trip() {
             if (f >= 20 && f <= 24) touching = true;
             if (f >= 30 && f <= 39) x = ax, y = ay, held |= ntr::KeyUp;
             rec.add(f, held, pressed, touching, 100, 50, x, y);
+            // A bug dump snapshots an open recording, including a held key/touch/stick run.
+            // Repeated snapshots must neither lose the final sampled frame nor duplicate edges.
+            if (f == 5 || f == 21 || f == 32) {
+                rec.flush();
+                rec.flush();
+                input_script::Script snapshot;
+                std::string snapshot_error;
+                CHECK(input_script::load(path, snapshot, snapshot_error));
+                const Frame now = at(snapshot, f);
+                CHECK(now.held == held);
+                CHECK(now.touching == touching);
+                if (f == 32) CHECK(now.analog && now.ax == ax && now.ay == ay);
+            }
         }
         rec.mark(25, "bug");
         rec.warning(26, "something");

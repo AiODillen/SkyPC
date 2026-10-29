@@ -74,11 +74,14 @@ class Recorder {
 public:
     bool open(const std::filesystem::path& path);
     ~Recorder();
+    void close();
     bool is_open() const { return f_ != nullptr; }
+    bool good() const { return f_ && !std::ferror(f_); }
     // A comment line for the file's header ("rev abc123", "require cpu_speed=4 ...").
     void comment(const std::string& text);
     // The input for emulated frame `frame`: buttons held, buttons that went down since the last frame, the touch, the stick.
     void add(std::uint64_t frame, std::uint32_t held, std::uint32_t pressed, bool touching, int x, int y, float ax, float ay);
+    void flush();  // Finish current runs through the last sampled frame; keep recording.
     void mark(std::uint64_t frame, const std::string& label = {});
     void warning(std::uint64_t frame, const std::string& text);
 

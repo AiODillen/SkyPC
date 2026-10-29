@@ -59,6 +59,7 @@ public:
     void touch(int x, int y) override;
     void release_touch() override;
     bool overlay_loaded(u32 id) override;
+    uint64_t state_hash() const override;
     u32 peek32(u32 a) override;
     u32 peek16(u32 a) override;
     u32 peek8(u32 a) override;

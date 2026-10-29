@@ -1,6 +1,6 @@
 // Problem reports: what a bug report needs (version, system, settings, recent log, a screenshot or a crash trace),
-// zipped for attaching to a GitHub issue, and the issue form opened with its text filled in. Used by the crash
-// dialog (crash_report.cpp) and the settings menu's "Report an issue" button.
+// ZIP and local file helpers for the in-game bug dump and the crash dialog. Crash reporting can also open
+// a prefilled issue form when a repository URL is configured.
 #pragma once
 
 #include <cstdint>

@@ -194,3 +194,28 @@ setting mid-run (not CPU speed or fast loading). A script is one step per line, 
 
 `ctest` runs `test_input_script` (a recording read back gives the input it was made from, bit for bit; marks, warnings and
 the `# require` check) next to the other unit tests; `tools/check_no_game_data.py` keeps saves and screenshots out of commits.
+
+## Local bug reports and checkpoint reload
+
+Open **F1 > Screenshot** to save a PNG under the data folder's `screenshots/`. **F1 > Bug dump** opens a multiline
+form; **Create bug dump** writes `reports/bug-<timestamp>-<frame>/` and an adjacent ZIP. The folder contains
+`screenshot.png`, `description.txt`, system/log information and a loadable `state.sky` checkpoint with its boot save,
+console profile, input history and settings/viewport timelines. Nothing is uploaded. The save and console profile
+are included in the report; review the report before sharing it. Settings > Interface > Data folder locates the data folder.
+
+Extract the ZIP, then run the same SkyPC build with the same ROM:
+
+```sh
+build/game/skypc "$R" --load-bug-state /path/to/extracted/state.sky
+# Automated check, exits 0 only on an exact emulated RAM/clock match:
+build/game/skypc "$R" --load-bug-state /path/to/extracted/state.sky --verify-bug-state
+# Form, multiline description, standalone PNG, ZIP extraction and fresh-process reload regression:
+SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --test-dir build -R '^bug_report$' --output-on-failure
+```
+
+This is a **replay checkpoint**, not a melonDS `.mln` snapshot: native C/fiber stacks must be rebuilt by replaying
+from boot. Loading runs unpaced and muted, pauses at the captured frame, checks main/shared/ARM7 RAM plus the emulation
+clock, then offers Resume. Replay never writes cartridge saves, console profiles or player settings. A wrong build/ROM,
+missing checkpoint files or a divergent replay is rejected. Long sessions take longer to reconstruct; external/network
+activity and developer-only memory pokes or environment overrides are not captured and can cause a mismatch.
+The local session input recording is removed on a clean exit; an interrupted process can leave one under `sessions/`.

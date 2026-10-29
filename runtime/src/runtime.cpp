@@ -411,11 +411,7 @@ void RuntimeImpl::end_frame() {
     if (options.frame_hash) {
         // The main RAM and the two work RAMs hold everything the game computes; the clock catches a run that is
         // late or early without any memory differing yet.
-        uint64_t h = ntr::hash64(n.MainRAM, size_t(n.MainRAMMask) + 1);
-        h = ntr::hash64(n.SharedWRAM, n.SharedWRAMSize, h);
-        h = ntr::hash64(n.ARM7WRAM, n.ARM7WRAMSize, h);
-        const uint64_t clock[2] = {uint64_t(cpu.cycles), frames_};
-        frame.state_hash = ntr::hash64(clock, sizeof clock, h);
+        frame.state_hash = state_hash();
     }
     if (!host.on_frame(frame)) {
         quit_ = true;
@@ -1046,6 +1042,15 @@ void RuntimeImpl::touch(int x, int y) {
     touch_x_ = std::clamp(x, 0, 255);
     touch_y_ = std::clamp(y, 0, 191);
 }
+uint64_t RuntimeImpl::state_hash() const {
+    const auto& n = *nds;
+    uint64_t h = ntr::hash64(n.MainRAM, size_t(n.MainRAMMask) + 1);
+    h = ntr::hash64(n.SharedWRAM, n.SharedWRAMSize, h);
+    h = ntr::hash64(n.ARM7WRAM, n.ARM7WRAMSize, h);
+    const uint64_t clock[2] = {uint64_t(cpu.cycles), frames_};
+    return ntr::hash64(clock, sizeof clock, h);
+}
+
 u32 RuntimeImpl::peek32(u32 a) { return ntr_rd32(&cpu, a); }
 u32 RuntimeImpl::peek16(u32 a) { return ntr_rd16(&cpu, a); }
 u32 RuntimeImpl::peek8(u32 a) { return ntr_rd8(&cpu, a); }
