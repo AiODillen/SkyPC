@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <format>
 #include <type_traits>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -360,33 +361,43 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         const auto notOpenGL = [] { return !renderer_is(ntr::Renderer::OpenGL); };
 
         leftPane.add_section("Display");
-        enum_row(leftPane, rightPane, "Screen layout", [](auto& s) -> auto& { return s.layout.layout; },
-            {0, 1, 2, 3, 4}, {"Single screen", "Main + side", "Stacked", "Side by side", "Two windows"},
-            "How the DS's two screens are arranged: one screen (the other as a small picture-in-picture), a main "
-            "screen with a side screen, stacked, side by side, or a second window you can move and resize. Click "
-            "the bottom screen with the mouse to touch it.");
-        choice_row(
-            leftPane, rightPane, "Main screen", {"Top screen", "Bottom screen"},
-            [] { return cfg().layout.swap ? 1 : 0; }, [](int i) { cfg().layout.swap = i == 1; },
-            [] { return cfg().layout.swap != defaults().layout.swap; },
-            "Which DS screen is the large one: the top screen, or the bottom (touch) screen.");
-        bool_row(
-            leftPane, rightPane, "Show the other screen", [](auto& s) -> auto& { return s.layout.second_screen; },
-            "Shows the other screen as a small picture inside the main one. F3 switches which screen is shown.",
-            [] { return cfg().layout.layout != video::Layout::Single; });
-        number_row(
-            leftPane, rightPane, "Small screen size", [] { return int(cfg().layout.pip_size * 100 + 0.5f); },
-            [](int v) { cfg().layout.pip_size = float(v) / 100.0f; },
-            [] { return cfg().layout.pip_size != defaults().layout.pip_size; },
-            "How big the small picture of the other screen is, as a share of the window.", 10, 50, 5, "%",
-            [] { return cfg().layout.layout != video::Layout::Single || !cfg().layout.second_screen; });
-        enum_row(
-            leftPane, rightPane, "Side screen position", [](auto& s) -> auto& { return s.layout.side_align; },
-            {0, 1, 2}, {"Top", "Middle", "Bottom"},
-            "Where the side screen sits next to the main one: top, middle or bottom.",
-            [] { return cfg().layout.layout != video::Layout::MainSide; });
         bool_row(leftPane, rightPane, "Fullscreen", SETTING(fullscreen),
-            "Borderless fullscreen over the whole display. F11 switches it while playing.");
+            "Borderless fullscreen at your desktop resolution. F11 switches it while playing.");
+        {
+            static constexpr std::pair<int, int> sizes[] = {
+                {640, 360}, {1280, 720}, {1600, 900}, {1920, 1080}, {1920, 1200},
+                {2560, 1440}, {2560, 1080}, {3440, 1440}, {3840, 2160}, {5120, 1440},
+            };
+            std::vector<Rml::String> labels;
+            for (const auto& [w, h] : sizes) labels.push_back(std::format("{} x {}", w, h));
+            labels.push_back("Custom");
+            choice_row(leftPane, rightPane, "Resolution", labels,
+                [] {
+                    for (int i = 0; i < int(std::size(sizes)); ++i)
+                        if (cfg().window_width == sizes[i].first && cfg().window_height == sizes[i].second)
+                            return i;
+                    return int(std::size(sizes));
+                },
+                [](int i) {
+                    if (i < int(std::size(sizes))) {
+                        cfg().window_width = sizes[i].first;
+                        cfg().window_height = sizes[i].second;
+                    }
+                },
+                [] { return cfg().window_width != defaults().window_width ||
+                            cfg().window_height != defaults().window_height; },
+                "Resizes the game window and saves its size for next time. You can also drag the window edges "
+                "or enter a custom width and height. Your window manager may limit the size. "
+                "Fullscreen uses your desktop resolution instead. "
+                "On high-DPI displays these sizes are window coordinates; rendering follows the actual pixel size.",
+                [] { return cfg().fullscreen; }).root()->SetId("window-resolution");
+        }
+        number_row(leftPane, rightPane, "Width", SETTING(window_width),
+            "Custom window width. The picture and overlays adapt to the window's shape.",
+            400, 16384, 1, "", [] { return cfg().fullscreen; });
+        number_row(leftPane, rightPane, "Height", SETTING(window_height),
+            "Custom window height. The picture and overlays adapt to the window's shape.",
+            300, 16384, 1, "", [] { return cfg().fullscreen; });
         enum_row(
             leftPane, rightPane, "Aspect ratio", SETTING(aspect), {5, 0, 1, 2, 3, 4},
             {"Match the window", "4:3 (original)", "16:9 (widescreen)", "16:10", "21:9 (ultrawide)", "32:9 (super ultrawide)"},
@@ -407,12 +418,13 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             std::vector<int> values(std::begin(kScales), std::end(kScales));
             std::vector<Rml::String> labels;
             for (const int v : kScales) {
-                labels.push_back(v == 0 ? "Match the window" : v == 1 ? "1x (256x192)" : std::format("{}x", v));
+                labels.push_back(v == 0 ? "Match the window" : std::format("{}x ({} x {})", v, 256 * v, 192 * v));
             }
             enum_row(
                 leftPane, rightPane, "Internal resolution", SETTING(scale), values, labels,
-                "How sharp the 3D picture is: a multiple of the DS's 256x192 per screen. Higher looks better and "
-                "needs a stronger graphics card. Match the window follows the window's size.",
+                "Rendering detail, separate from the window resolution. Sizes show the original 4:3 picture; "
+                "widescreen adds pixels at the sides. Higher settings need a stronger graphics card. "
+                "Match the window adjusts automatically when you resize.",
                 [] { return renderer_is(ntr::Renderer::Software); });
         }
         choice_row(

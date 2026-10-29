@@ -37,6 +37,8 @@ void test_eos_layout_defaults() {
 void test_round_trip() {
     Settings a;
     a.ui_scale = 125;
+    a.window_width = 3440;
+    a.window_height = 1440;
     a.texture_smoothing = ntr::TextureSmoothing::Sharp;
     a.skip_prelaunch = true;
     a.menu_sounds = false;
@@ -51,6 +53,8 @@ void test_round_trip() {
     Settings b;
     CHECK(load_settings(path, b));
     CHECK(b.ui_scale == 125);
+    CHECK(b.window_width == 3440);
+    CHECK(b.window_height == 1440);
     CHECK(b.texture_smoothing == ntr::TextureSmoothing::Sharp);
     CHECK(b.skip_prelaunch);
     CHECK(!b.menu_sounds);
@@ -109,6 +113,16 @@ void test_set_setting() {
     CHECK(s.texture_smoothing == ntr::TextureSmoothing::Smooth);
     CHECK(!set_setting(s, "graphics.texture_smoothing", "blurry"));
     CHECK(s.texture_smoothing == ntr::TextureSmoothing::Smooth);
+    CHECK(set_setting(s, "display.window_width", "1920"));
+    CHECK(set_setting(s, "display.window_height", "1080"));
+    CHECK(s.window_width == 1920 && s.window_height == 1080);
+    CHECK(set_setting(s, "display.window_width", "399"));
+    CHECK(set_setting(s, "display.window_height", "299"));
+    CHECK(s.window_width == 400 && s.window_height == 300);
+    CHECK(set_setting(s, "display.window_width", "16385"));
+    CHECK(s.window_width == 16384);
+    CHECK(!set_setting(s, "display.window_height", "invalid"));
+    CHECK(s.window_height == 300);
     CHECK(!set_setting(s, "no.such_key", "1"));
 }
 

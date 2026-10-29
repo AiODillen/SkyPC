@@ -98,7 +98,7 @@ MenuBar::MenuBar()
 }
 
 void MenuBar::build_tabs() {
-    mTabBar->add_tab("Settings", [this] { push(std::make_unique<SettingsWindow>()); });
+    mTabBar->add_tab("Settings", [this] { push(std::make_unique<SettingsWindow>()); }).root()->SetId("open-settings");
 
     mTabBar->add_tab("Screenshot", [this] {
         mTabBar->set_active_tab(-1);

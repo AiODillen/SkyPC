@@ -4,9 +4,12 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-10-29
 
-- **Shipped locally:** `74c8444` screenshot/bug-report menu and verified replay checkpoints; `f19e7b8` clipped toast and
-  background audio pacing fixes; `d6ee3ae` questionnaire widescreen flicker fix. Desktop launcher uses the rebuilt
-  `build/game/skypc` from **d6ee3ae**. This handover update changes documentation only; packaging is still older.
+- **Latest (F1 display menu):** single-screen Video controls, persistent resolution presets/custom width/height;
+  fullscreen uses desktop resolution. Rebuilt `build/game/skypc`; newest EOS_STATUS entry has tests/captures.
+  Final affected ctest 4/4; desktop fullscreen/return and persisted-size restart verified. Tiling may override sizes.
+- **Previously shipped:** `74c8444` screenshot/bug-report menu and verified replay checkpoints; `f19e7b8` clipped toast and
+  background audio pacing fixes; `d6ee3ae` questionnaire widescreen flicker fix. Desktop launcher uses the current rebuilt
+  `build/game/skypc`, including this session's F1 changes. Packaging is still older.
 - **Verification:** full ctest 16/16; expanded report integrity regression passes. User dump restores at frame 6600 with
   exact RAM/clock match; black side-band frames fell from 20/41 to 0/41. Foreground check: 74 images, including 43
   intermediate frames, all filled. Crew Room resume: 9001 frames, exit 0. Details/evidence: top EOS_STATUS sections.
@@ -92,6 +95,10 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
+- SDL offscreen live resize reports new PNG dimensions but can retain/clip the original backing framebuffer;
+  verify visuals on the desktop. Tiling can ignore size requests: query actual size after `SDL_SyncWindow` even without a
+  RESIZED event. Fast-GPU UI scripts need sleeps for transitions and sufficient frame limits; `--no-skip-logos` enables
+  early-boot UI captures.
 - Ground BG identity must not depend on a current scroll value: scanline data / the other screen may lag the camera by a
   frame. `eos_ground_camera` matches tilemap buffers to bg_screen hardware registers, setting `ffcc_ground_layers[2]`;
   the compositor combines those per-engine masks with dungeon `ffcc_map_layers`. Fixed questionnaire side-band flicker.
@@ -162,6 +169,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Dungeon team overlay: native RmlUi panel from guest memory (portrait from kaomado.kao, nickname/Lv/HP/XP bars in the game's window style; no DS screen); 2026-10-29 top-left, floor box, game HUD line hidden (`eos_dungeon_hud`); [x] map leader icon + crop fix (2026-10-29); [ ] ground-mode custom layouts
 - [x] 2026-10-29 user bug dump: questionnaire side-band flicker fixed by tracking ground BG identity per engine; verified old-report reload and foreground interpolation
 - [x] 2026-10-29 fixes: bounded/wrapping report notifications (including 200% UI), background audio uses frame-timer pacing; hardware listening check remains
+- [x] 2026-10-29 F1 Video: remove DS layout/inset rows; persistent resolution presets/custom size, desktop fullscreen
 - [x] Local bug reporting (2026-10-29): F1 > Screenshot / Bug dump, multiline description, PNG + replay checkpoint folder/ZIP; reload with `--load-bug-state` (see TESTING.md)
 - [x] Controls overlay for testing (2026-10-29: DS buttons with keys/pad, lit while held, touch/stick/frame; Grave key or Settings > Interface)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement

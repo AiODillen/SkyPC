@@ -114,16 +114,17 @@ public:
         // Sound is optional: a Linux system without ALSA or PulseAudio libraries still plays, silently.
         if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
             std::fprintf(stderr, "no sound: %s\n", SDL_GetError());
-        const video::Layout l = settings.layout.layout;
-        const bool wide = l == video::Layout::Single || l == video::Layout::MainSide || l == video::Layout::Windows;
-        const bool stacked = l == video::Layout::Stacked;
-        window_ = SDL_CreateWindow(kTitle, g_window_w ? g_window_w : wide ? 1280 : stacked ? kScreenW * 3 : kScreenW * 2 * 3,
-                                   g_window_h ? g_window_h : wide ? 720 : stacked ? kScreenH * 2 * 3 : kScreenH * 3,
+        window_ = SDL_CreateWindow(kTitle, g_window_w ? g_window_w : settings.window_width,
+                                   g_window_h ? g_window_h : settings.window_height,
                                    SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
         if (!window_) {
             std::fprintf(stderr, "cannot open the game window: %s\n", SDL_GetError());
             return false;
         }
+        // Reflect command-line sizes and any size constraints imposed by the window manager in the menu.
+        SDL_GetWindowSize(window_, &settings.window_width, &settings.window_height);
+        applied_window_width_ = settings.window_width;
+        applied_window_height_ = settings.window_height;
         return true;
     }
 
@@ -715,6 +716,18 @@ private:
                 set_background(!second_focused_);
             }
             break;
+        case SDL_EVENT_WINDOW_RESIZED:
+            if (e.window.windowID == SDL_GetWindowID(window_) && !fullscreen_ &&
+                !(SDL_GetWindowFlags(window_) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))) {
+                int w = 0, h = 0;
+                SDL_GetWindowSize(window_, &w, &h);
+                if (w >= 400 && h >= 300 && w <= 16384 && h <= 16384) {
+                    settings_dirty_ |= settings.window_width != w || settings.window_height != h;
+                    settings.window_width = applied_window_width_ = w;
+                    settings.window_height = applied_window_height_ = h;
+                }
+            }
+            break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
             update_layout();
             sync_video();
@@ -993,6 +1006,18 @@ private:
             emulation_last_ = now;
         }
         if (settings.fullscreen != fullscreen_) set_fullscreen(settings.fullscreen);
+        if (!fullscreen_ && (settings.window_width != applied_window_width_ ||
+                             settings.window_height != applied_window_height_)) {
+            main_thread::run([&] {
+                SDL_RestoreWindow(window_);
+                SDL_SetWindowSize(window_, settings.window_width, settings.window_height);
+                SDL_SyncWindow(window_);
+                // A tiling compositor can keep its own size without sending a resize event.
+                SDL_GetWindowSize(window_, &settings.window_width, &settings.window_height);
+            });
+            applied_window_width_ = settings.window_width;
+            applied_window_height_ = settings.window_height;
+        }
         ui::apply_scale();
         update_layout();
         sync_video();
@@ -1622,6 +1647,7 @@ private:
     SDL_Window* window2_ = nullptr;  // the second screen's window (Windows layout)
     float pixel_ratio2_ = 1;
     bool fullscreen_ = false;
+    int applied_window_width_ = 1280, applied_window_height_ = 720;
     SDL_Rect windowed_{};    // the window's place before going fullscreen
     bool windowed_maximized_ = false;
     bool settings_dirty_ = false;  // changed since settings.ini was written

@@ -1,5 +1,27 @@
 # Explorers of Sky port status
 
+## 2026-10-29: single-screen F1 display menu and window resolution
+
+- **Done:** F1 > Settings > Video removes DS layout, main-screen, other-screen/inset size and side-position rows.
+  Display now offers fullscreen, resolution presets (640x360 through 4K / 5120x1440), custom width/height and aspect ratio.
+  Internal resolution stays under Graphics, with pixel dimensions and help distinguishing rendering detail.
+- **Done:** `display.window_width` / `display.window_height` persist window size (1280x720 default). Presets, typed sizes
+  and dragged resizes apply live; fullscreen uses desktop resolution and disables size rows. Startup/resize queries report
+  actual size, including CLI overrides and window-manager constraints. Legacy layout settings/CLI remain for developer use.
+- **Evidence:** Build passed. All 16 ctest cases passed across the full run and corrected settings-test rerun; final affected
+  checks (`settings|ui_smoke|layout|overlay_layout`) 4/4, `/tmp/skypc-display-final-tests.log`. Bounds tests follow the existing
+  parser's clamping behavior; saved 3440x1440 round trip covered.
+- **Evidence:** Offscreen UI click selected 1600x900; custom 1000x700, drag 1100x650, fullscreen 1024x768 and return 1100x650
+  verified from PNG headers (`/tmp/skypc-display-final/shots/`). Fresh-process restart retained 1100x650; inspected
+  `/tmp/skypc-display-restart/restored-size.png`. Beach Cave read-only resume reached dungeon frame 4242 and F1 at 5600;
+  inspected its menu captures (`/tmp/skypc-display-check/shots/`).
+- **Evidence:** Final desktop/GPU run exited 0; inspected preset/restored captures (`/tmp/skypc-display-desktop/shots/`).
+  Tiling kept the window at 752x906 (reported as Custom); fullscreen used 1536x960 and returned correctly. Isolated settings,
+  read-only saves, no new dependencies or game data.
+- **Broken / open:** No new functional blocker. Tiling compositors can override requested sizes. SDL offscreen clips its
+  original framebuffer after live resize; use desktop captures for live-resize visual verification.
+- **Next:** Restart the desktop build and use F1 > Settings > Video. Remaining port roadmap unchanged.
+
 ## 2026-10-29: session handover recorded
 
 - **Done:** Consolidated current commits, tested behavior, replay fixture, code locations and next steps in

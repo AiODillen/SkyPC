@@ -37,7 +37,7 @@ enum class Pacing { Vsync, Variable };
 enum class GameLanguage { English, French, German, Spanish };
 
 // Explorers of Sky draws the playable view (ground map, dungeon, menus) on the bottom screen; the top screen carries
-// information (help text, dialogue, minimap-less status). Default: bottom screen main, top screen as the inset.
+// information (help text, dialogue, minimap-less status). Default: bottom screen main, no inset.
 inline video::LayoutSettings default_layout() {
     video::LayoutSettings l;
     l.swap = true;
@@ -49,6 +49,8 @@ struct Settings {
     // Display
     video::LayoutSettings layout = default_layout();
     bool fullscreen = false;
+    int window_width = 1280;   // window coordinates (SDL scales these on high-DPI displays)
+    int window_height = 720;
     Aspect aspect = Aspect::Auto;  // a wider picture (OpenGL renderer)
     bool team_overlay = true;  // dungeons: the team list is drawn by the port over the single screen (see team_overlay.hpp)
     bool controls_overlay = false;  // a panel at the top right with the DS buttons, their keys, and which ones the game sees held (testing)
