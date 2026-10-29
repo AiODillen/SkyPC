@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-10-29: native map cropped 8 px too low (B4F room cut at the top)
+
+- **Reported (user):** on B4F the map went out of the minimap box at the top.
+- **Cause:** floor tile (x, y) is at map image pixel (4x, 4y - 8), not (4x, 4y): the game's map is drawn 8 px higher than its columns. The crop
+  (`read_floor_extent` -> `map_crop`) assumed 4y, so rooms in the floor's top rows fell above the crop. Measured with a temporary log on every
+  Beach Cave floor (drawn top vs extent top: B2F 40/44, B4F 0/4, boss 12/16; x always inside).
+- **Done:** `eos::kMinimapTileY = -8` (`team_overlay.hpp`) used by the crop and the leader icon (`main.cpp` `team_update`).
+- **Evidence:** `/tmp/mb2/before_after.png` (B4F: top wall above the frame before, inside after). Beach Cave clear 45001 frames, exit 0, interpreter 0 calls. ctest 14/14.
+- **Next:** unchanged; see below.
+
 ## 2026-10-29: the map's blinking leader icon moved into the native map
 
 - **Reported (user):** with the map at the bottom left, the blinking leader dot still showed in the middle of the game picture.

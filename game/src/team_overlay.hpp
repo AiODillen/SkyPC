@@ -37,6 +37,9 @@ int read_main_windows(ntr::Runtime& rt, WindowRect out[20]);
 // entries as the game wrote them (cfie::minimap_cells); the map is columns 1-28, rows 1-16, so 224 x 128 pixels into `rgba`
 // (premultiplied, transparent where the game draws nothing). Returns whether any of it shows.
 constexpr int kMinimapW = 224, kMinimapH = 128;
+// Floor tile (x, y) is at map pixel (4x, 4y + kMinimapTileY): the game's map is drawn 8 pixels higher than its columns are (measured
+// against the floor's tiles on every Beach Cave floor and the leader icon sprite; tile rows 0-1, the floor's border, are off the map).
+constexpr int kMinimapTileY = -8;
 bool read_minimap(ntr::Runtime& rt, const uint16_t (&cells)[32][32], uint8_t* rgba);
 // The part of the 56 x 32 floor its rooms and corridors (normal floor tiles) take, plus a tile around it (tiles, inclusive), for
 // the map to show just that. Returns false outside a dungeon or on a floor without any.

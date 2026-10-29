@@ -306,7 +306,7 @@ public:
         const uint32_t icon_calls = cfie::leader_icon_calls.load(std::memory_order_relaxed);
         if (view.map && icon_calls != icon_calls_seen_ && cfie::leader_icon_x.load(std::memory_order_relaxed) >= 0) {
             view.leader_x = 4 * cfie::leader_icon_x.load(std::memory_order_relaxed);
-            view.leader_y = 4 * cfie::leader_icon_y.load(std::memory_order_relaxed) - 8;  // (as on the DS: the sprite sits 8 px above the cell's map pixels)
+            view.leader_y = 4 * cfie::leader_icon_y.load(std::memory_order_relaxed) + eos::kMinimapTileY;
         }
         icon_calls_seen_ = icon_calls;
         if (view.floor > 0 && view.floor != extent_floor_) floor_extent_known_ = false, extent_floor_ = view.floor;  // (a new floor)
@@ -314,7 +314,7 @@ public:
         if (!dungeon) floor_extent_known_ = false;
         if (floor_extent_known_) {
             const eos::FloorExtent& e = floor_extent_;
-            float x = e.x0 * 4.0f, y = e.y0 * 4.0f, w = (e.x1 - e.x0 + 1) * 4.0f, h = (e.y1 - e.y0 + 1) * 4.0f;
+            float x = e.x0 * 4.0f, y = e.y0 * 4.0f + eos::kMinimapTileY, w = (e.x1 - e.x0 + 1) * 4.0f, h = (e.y1 - e.y0 + 1) * 4.0f;
             const float min_w = 96, min_h = 64;  // (a tiny floor, e.g. a boss room, is not blown up)
             if (w < min_w) x -= (min_w - w) / 2, w = min_w;
             if (h < min_h) y -= (min_h - h) / 2, h = min_h;
