@@ -1,5 +1,16 @@
 # Explorers of Sky port status
 
+## 2026-10-29: aspect-ratio control verified; title menu intentionally stays 4:3
+
+- **Done:** Investigated reported aspect-ratio failure. User clarified they were checking the title/main menu, which is
+  intentionally kept 4:3 (fixed artwork/layout). Widening applies to dungeon floors and supported ground/story maps;
+  picture-strip scenes remain 4:3 and narrow ground maps cap the extra width. No renderer change needed.
+- **Evidence:** Real F1 menu clicks in Beach Cave after frame 5500 switch 4:3 -> 16:9 -> ultrawide, with renderer/presenter
+  extra widths 0 -> 43 -> 100 pixels per side. Desktop run exited 0 after frame 6240; inspected `original.png` and `wide.png`
+  in `/tmp/skypc-aspect-desktop-before/shots/`; offscreen run independently confirmed the same transitions.
+- **Broken / open:** No aspect-control defect reproduced. Making the title/menu itself widescreen is separate layout work.
+- **Next:** Continue the custom menu/layout roadmap; existing aspect control works in supported gameplay scenes.
+
 ## 2026-10-29: single-screen F1 display menu and window resolution
 
 - **Done:** F1 > Settings > Video removes DS layout, main-screen, other-screen/inset size and side-position rows.

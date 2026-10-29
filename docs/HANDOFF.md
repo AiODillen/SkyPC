@@ -4,6 +4,8 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-10-29
 
+- **Aspect clarification:** title/main menu stays 4:3 by design; dungeon and supported ground/story scenes widen.
+  Verified real F1 clicks 4:3/16:9/ultrawide in Beach Cave (extra 0/43/100), desktop exit 0. No runtime change needed.
 - **Latest (F1 display menu):** single-screen Video controls, persistent resolution presets/custom width/height;
   fullscreen uses desktop resolution. Rebuilt `build/game/skypc`; newest EOS_STATUS entry has tests/captures.
   Final affected ctest 4/4; desktop fullscreen/return and persisted-size restart verified. Tiling may override sizes.
