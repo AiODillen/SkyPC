@@ -13,6 +13,8 @@
 #include "ntr/recomp.h"
 
 extern "C" int ffcc_map_scroll[2];  // melonDS (patched): the ground map layers' horizontal scroll, for the wide picture
+extern "C" int ffcc_map_layers;     // melonDS (patched): engine A layers that continue into the wide picture's sides (the dungeon floor)
+extern "C" int ffcc_wide_3d_sides;  // melonDS (patched): 3D keeps its 4:3 place but may draw into the sides (the dungeon darkness)
 
 namespace cfie {
 GameEvents events;
@@ -151,7 +153,173 @@ extern "C" void eos_map_render_1w(NtrCpu* c) { draw_map_window(c, c->r[0], 1, tr
 extern "C" void eos_map_render_2(NtrCpu* c) { draw_map_window(c, c->r[0], 2, false); }
 extern "C" void eos_map_render_2w(NtrCpu* c) { draw_map_window(c, c->r[0], 2, true); }
 
+// Dungeon floor: the floor is engine A background 3, a 64 x 32 tilemap used as a ring buffer and scrolled to the camera's
+// pixel position (dungeon + 0x1A224/0x1A226: its top-left corner). The game fills it from the camera's 8-pixel column,
+// 33 columns x 27 rows, just the 256-pixel screen: UpdateTrapsVisibility (overlay 29 0x02337B1C) draws all of it, and as
+// the camera moves UpdateCamera draws one new column (ov29_0233711C(dx, dy), dx 0 or 255) or row (ov29_023372A4(dx, dy),
+// dy 0 or 192) at the edge. The three are replaced by these versions, the same except for a wide picture: `extra` pixels
+// more on each side means 2 * ceil(extra / 8) more columns, and the edge columns move out by as much. Each map entry still
+// comes from the game: ov29_02336DB0 gives the 3 x 3 entries of a map tile (wall, floor, trap, hallucination, ...), and
+// sub_02051D8C puts one into the shadow tilemap that sub_02051E60 then sends to VRAM.
+namespace {
+constexpr uint32_t kDungeonPtr = 0x02354138, kIsSecretBazaar = 0x02339194, kTileEntries = 0x02337980,
+                   kPutMapEntry = 0x020520C4, kFlushMap = 0x02052198;
+constexpr uint32_t kCameraPixelX = 0x1A224, kCameraPixelY = 0x1A226, kGenInfo = 0x40C4;
+int floor_drawn_cols = -1;  // the extra columns on each side of the last full drawing (-1: none since the floor began)
+
+int floor_extra_cols() { return (std::clamp(cfie::wide_extra, 0, cfie::kMaxDungeonExtra) + 7) / 8; }
+int floor_div(int v, int d) { return v >= 0 ? v / d : -((-v + d - 1) / d); }
+
+// Draws the map entries of 8-pixel columns [col0, col0 + cols) and rows [row0, row0 + rows) (map coordinates, so
+// negative or past the map's edge is fine: those are the game's out-of-bounds tiles) into the floor's ring buffer.
+void draw_floor(NtrCpu* c, int col0, int row0, int cols, int rows) {
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    if (!d) return;
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    c->r[13] = (c->r[13] - 16) & ~7u;  // (stack arguments go at the new sp; what callees push goes below it)
+    const uint32_t sp = c->r[13];
+    const uint32_t flag_a = ntr_rd8(c, d + 0x1A244), flag_b = ntr_rd8(c, d + 0x1A245);
+    ntr_call(c, kIsSecretBazaar);
+    const uint32_t bazaar = c->r[0] & 0xFF;
+    auto tile_entries = [&](int map_x, int map_y) {  // ov29_02336DB0(gen_info, x, y, 0, flag_a, flag_b, bazaar)
+        c->r[0] = d + kGenInfo;
+        c->r[1] = uint32_t(map_x);
+        c->r[2] = uint32_t(map_y);
+        c->r[3] = 0;
+        ntr_wr32(c, sp, flag_a);
+        ntr_wr32(c, sp + 4, flag_b);
+        ntr_wr32(c, sp + 8, bazaar);
+        ntr_call(c, kTileEntries);
+        return c->r[0];
+    };
+    for (int i = 0; i < cols; i++) {
+        const int x = col0 + i, map_x = floor_div(x, 3), tx = x - map_x * 3;
+        uint32_t src = 0;
+        int src_y = INT32_MIN;
+        for (int j = 0; j < rows; j++) {
+            const int y = row0 + j, map_y = floor_div(y, 3), ty = y - map_y * 3;
+            if (map_y != src_y) src = tile_entries(map_x, src_y = map_y);
+            c->r[0] = uint32_t(x & 0x3F);  // sub_02051D8C(x, y, entry, 1, 0): background 3 of engine A
+            c->r[1] = uint32_t(y & 0x1F);
+            c->r[2] = ntr_rd16(c, src + 2u * uint32_t(tx + ty * 3));
+            c->r[3] = 1;
+            ntr_wr32(c, sp, 0);
+            ntr_call(c, kPutMapEntry);
+        }
+    }
+    c->r[0] = 1;
+    c->r[1] = 0;
+    ntr_call(c, kFlushMap);
+    std::memcpy(c->r, saved, sizeof saved);
+}
+
+void draw_whole_floor(NtrCpu* c) {
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    if (!d) return;
+    const int cx = int16_t(ntr_rd16(c, d + kCameraPixelX)), cy = int16_t(ntr_rd16(c, d + kCameraPixelY));
+    const int e = floor_extra_cols();
+    draw_floor(c, (cx >> 3) - e, (cy >> 3) - 1, 33 + 2 * e, 27);
+    floor_drawn_cols = e;
+    ffcc_map_layers = e ? 1 << 3 : 0;  // (the compositor continues background 3 into the sides)
+    ffcc_wide_3d_sides = e ? 1 : 0;
+}
+}  // namespace
+
+extern "C" void eos_dungeon_floor_draw(NtrCpu* c) { draw_whole_floor(c); }
+
+// Dungeon darkness: ov29_022ED184(rooms, room, display_data) dims everything the leader cannot see with 3D rectangles of a
+// small dark texture (tiling elements through Render3dElement64), drawn over the floor at half alpha. In a corridor (or
+// with display_data + 0x34 set, or no room: 0xFF) it is a frame around a 96 x 96 light circle in the middle of the screen;
+// in a room it is the bands outside the room's on-screen rectangle (rooms + room * 0x1C + 0x0C: x0, y0, x1, y1 in map
+// pixels; display_data + 8: the camera) and four 32 x 32 rounded corners. This is the game's function with the screen's
+// edges (0 and 256) moved out to the wide picture's (the 3D layer keeps its 4:3 place: ffcc_wide_3d_sides).
+extern "C" void eos_dungeon_darkness(NtrCpu* c) {
+    constexpr uint32_t kDarkness = 0x0235419C, kTextureParams = 0x0237D59C, kPalettes = 0x020B052C, kInitElement = 0x0201E7CC,
+                       kRenderElement = 0x0201F270;
+    const uint32_t rooms = c->r[0], room = c->r[1], disp = c->r[2];
+    if (!ntr_rd8(c, kDarkness)) return;
+    const bool frame = ntr_rd8(c, disp + 0x34) != 0;
+    if (!frame && (ntr_rd8(c, disp + 0x23) || ntr_rd8(c, disp + 0x24) || ntr_rd8(c, disp + 0x30))) return;
+    const int e = std::clamp(cfie::wide_extra, 0, cfie::kMaxDungeonExtra), left = -e, right = 256 + e;
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    c->r[13] = (c->r[13] - 64) & ~7u;
+    const uint32_t el = c->r[13];  // a render_3d_element_64
+    c->r[0] = el;
+    ntr_call(c, kInitElement);
+    ntr_wr8(c, el + 0x3C, 5);  // RENDER64_TILING
+    ntr_wr16(c, el + 0x14, ntr_rd16(c, kTextureParams));
+    ntr_wr32(c, el + 0x20, 0x400);
+    ntr_wr32(c, el + 0x24, ntr_rd32(c, ntr_rd32(c, kPalettes) + 0xE0) + 0x3A00);
+    ntr_wr8(c, el + 0x2F, ntr_rd8(c, kDarkness + 4));  // alpha
+    ntr_wr16(c, el + 0x2A, 0x30);                      // z index
+    ntr_wr8(c, el + 0x3E, 0x22);                       // polygon id
+    auto texture = [&](int x, int y, int w, int h) {
+        ntr_wr16(c, el + 0x16, uint32_t(x));
+        ntr_wr16(c, el + 0x18, uint32_t(y));
+        ntr_wr16(c, el + 0x1A, uint32_t(w));
+        ntr_wr16(c, el + 0x1C, uint32_t(h));
+    };
+    auto quad = [&](int x0, int y0, int x1, int y1) {
+        const int v[8] = {x0, y0, x1, y0, x0, y1, x1, y1};
+        for (int i = 0; i < 8; i++) ntr_wr16(c, el + 2u * i, uint32_t(v[i]));
+        c->r[0] = el;
+        ntr_call(c, kRenderElement);
+    };
+    texture(0, 0, 4, 4);
+    if (frame || room == 0xFF) {
+        quad(left, 0, right, 48);
+        quad(left, 144, right, 192);
+        quad(left, 48, 80, 144);
+        quad(176, 48, right, 144);
+        texture(0, 0, 96, 96);  // the light circle
+        quad(80, 48, 176, 144);
+    } else {
+        const uint32_t r = rooms + uint32_t(int16_t(room) * 0x1C);
+        const int16_t cx = int16_t(ntr_rd16(c, disp + 8)), cy = int16_t(ntr_rd16(c, disp + 0xA));
+        const int x0 = int16_t(ntr_rd32(c, r + 0xC) - cx), y0 = int16_t(ntr_rd32(c, r + 0x10) - cy);
+        const int x1 = int16_t(ntr_rd32(c, r + 0x14) - cx), y1 = int16_t(ntr_rd32(c, r + 0x18) - cy);
+        if (y0 > 0) quad(left, 0, right, y0);
+        const int below = std::max(y1, 0);
+        if (192 - below > 0) quad(left, below, right, 192);
+        const int top = std::max(y0, 0), height = std::min(y1 - top, 192);
+        if (x0 > left) quad(left, top, x0, top + height);
+        if (right - x1 > 0) quad(x1, top, right, top + height);
+        auto corner = [&](int x, int y, int tx, int ty) {
+            if (x <= -32 - e || y <= -32 || x >= 288 + e || y >= 224) return;
+            texture(tx, ty, 48, 48);
+            quad(x, y, x + 32, y + 32);
+        };
+        corner(x0, y0, 0, 0);
+        corner(x1 - 32, y0, 48, 0);
+        corner(x0, y1 - 32, 0, 48);
+        corner(x1 - 32, y1 - 32, 48, 48);
+    }
+    std::memcpy(c->r, saved, sizeof saved);
+}
+
+extern "C" void eos_dungeon_floor_column(NtrCpu* c) {
+    const int dx = int32_t(c->r[0]), dy = int32_t(c->r[1]), e = floor_extra_cols();
+    if (e != floor_drawn_cols) return draw_whole_floor(c);  // (the picture's width changed: all of it)
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    if (!d) return;
+    const int cx = int16_t(ntr_rd16(c, d + kCameraPixelX)), cy = int16_t(ntr_rd16(c, d + kCameraPixelY));
+    draw_floor(c, (cx + dx + (dx >= 128 ? 8 * e : -8 * e)) >> 3, ((cy + dy) >> 3) - 1, 1, 27);
+}
+
+extern "C" void eos_dungeon_floor_row(NtrCpu* c) {
+    const int dx = int32_t(c->r[0]), dy = int32_t(c->r[1]), e = floor_extra_cols();
+    if (e != floor_drawn_cols) return draw_whole_floor(c);
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    if (!d) return;
+    const int cx = int16_t(ntr_rd16(c, d + kCameraPixelX)), cy = int16_t(ntr_rd16(c, d + kCameraPixelY));
+    draw_floor(c, ((cx + dx) >> 3) - e, (cy + dy) >> 3, 33 + 2 * e, 1);
+}
+
 extern "C" void eos_dungeon_tasks_reset(NtrCpu* c) {
+    floor_drawn_cols = -1;
+    ffcc_map_layers = ffcc_wide_3d_sides = 0;
     // Overlay reload has already zeroed the task descriptors on some ground -> dungeon transitions.
     // Match the allocations used by the guest initializer, not its possibly erased saved-SP fields.
     ntr::nitro::discard_stack_contexts(c, 0x027E0068, 0x027E2068);
@@ -235,6 +403,7 @@ extern "C" void eos_dungeon_tasks_dispatch(NtrCpu* c) {
 
 extern "C" void eos_dungeon_task_yield(NtrCpu* c) {
     debug_warp(c);
+    if (floor_drawn_cols >= 0 && floor_extra_cols() != floor_drawn_cols) draw_whole_floor(c);  // (the picture's width changed while the camera stands)
     ntr::nitro::save_stack_context(c);
     const uint32_t sp = c->r[13], index = ntr_rd32(c, kDungeonTaskIndex);
     const uint32_t task = kDungeonTasks + index * 32;
@@ -273,6 +442,10 @@ void* find_hook(const char* name) {
         {"eos_map_render_1w", reinterpret_cast<void*>(&eos_map_render_1w)},
         {"eos_map_render_2", reinterpret_cast<void*>(&eos_map_render_2)},
         {"eos_map_render_2w", reinterpret_cast<void*>(&eos_map_render_2w)},
+        {"eos_dungeon_darkness", reinterpret_cast<void*>(&eos_dungeon_darkness)},
+        {"eos_dungeon_floor_draw", reinterpret_cast<void*>(&eos_dungeon_floor_draw)},
+        {"eos_dungeon_floor_column", reinterpret_cast<void*>(&eos_dungeon_floor_column)},
+        {"eos_dungeon_floor_row", reinterpret_cast<void*>(&eos_dungeon_floor_row)},
         {"eos_dungeon_tasks_reset", reinterpret_cast<void*>(&eos_dungeon_tasks_reset)},
         {"eos_dungeon_task_init", reinterpret_cast<void*>(&eos_dungeon_task_init)},
         {"eos_dungeon_tasks_dispatch", reinterpret_cast<void*>(&eos_dungeon_tasks_dispatch)},

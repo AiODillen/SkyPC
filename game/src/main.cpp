@@ -60,6 +60,8 @@
 #include "video.hpp"
 
 extern "C" int ffcc_map_scroll[2];  // melonDS (patched): the ground map layers' scroll
+extern "C" int ffcc_map_layers;  // melonDS (patched): engine A layers that continue into the sides (the dungeon floor)
+extern "C" int ffcc_wide_3d_sides;  // melonDS (patched): 3D keeps its 4:3 place but may draw into the sides (the dungeon)
 
 namespace {
 
@@ -299,6 +301,7 @@ public:
             if (ground_changed) std::fprintf(stderr, "layout: %s (frame %llu)\n", ground ? "ground mode" : "not ground mode", (unsigned long long)frames_);
             ground_ = ground;
             if (!ground) ffcc_map_scroll[0] = ffcc_map_scroll[1] = -1;
+            if (!dungeon) ffcc_map_layers = ffcc_wide_3d_sides = 0;
             if (wanted_extra() != runtime_->video().wide_extra) {  // (the picture's width follows what is on screen)
                 sync_video();
                 update_layout();
@@ -855,7 +858,7 @@ private:
         if (const char* dip = std::getenv("EOS_WIDE_DIP")) {  // testing: "from:to": 4:3 for those frames, wide otherwise
             unsigned long long a = 0, b = 0;
             if (std::sscanf(dip, "%llu:%llu", &a, &b) == 2 && frames_ >= a && frames_ < b) return 0;
-        } else if (!ground_ && !std::getenv("EOS_NO_GROUND_GATE")) return 0;  // (only ground mode is drawn by the code that fills a wide picture; the rest stays 4:3, with the blurred bars)
+        } else if (!ground_ && !dungeon_wide() && !std::getenv("EOS_NO_GROUND_GATE")) return 0;  // (only ground maps and dungeon floors are drawn by the code that fills a wide picture; the rest stays 4:3, with the blurred bars)
         int extra = 0;
         if (fixed) {
             extra = aspect_extra(settings.aspect);
@@ -865,8 +868,11 @@ private:
             extra = window_extra(pw, ph);
         }
         // No wider than the ground tilemap holds, nor than the map in view has room for (a narrow room would show blank sides).
+        if (!ground_) return std::min(extra, cfie::kMaxDungeonExtra);  // (a dungeon floor: as wide as its ring buffer holds)
         return std::min({extra, cfie::kMaxWideExtra, cfie::map_extra_limit});
     }
+    // A dungeon floor is drawn wide (eos_dungeon_floor_draw); EOS_NO_DUNGEON_WIDE keeps dungeons 4:3.
+    bool dungeon_wide() const { return presenter_.dungeon() && !std::getenv("EOS_NO_DUNGEON_WIDE"); }
 
     void sync_video() {
         if (!runtime_) return;  // (no game yet)

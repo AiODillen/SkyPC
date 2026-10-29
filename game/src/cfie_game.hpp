@@ -34,6 +34,8 @@ extern std::atomic<bool> track_stairs;
 extern std::atomic<int> leader_x, leader_y, stairs_x, stairs_y;
 // The most extra pixels the 512-pixel ground tilemap can hold on each side.
 constexpr int kMaxWideExtra = 96;
+// The most the dungeon floor's 64-column ring buffer can show on each side (the window plus the column drawn next must fit in it).
+constexpr int kMaxDungeonExtra = 112;
 // Set by the hook when it moves a ground camera (testing).
 extern int camera_hook_calls;
 // Ground map layers updated (mode-1 map_render calls), counted whether or not the picture is wide: where a ground map is running.

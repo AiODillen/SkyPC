@@ -20,6 +20,13 @@ ov011 022ef538 replace eos_map_render_1w      # ov11_022EEBF8
 ov011 022ef6d8 replace eos_map_render_2       # ov11_022EED98
 ov011 022ef900 replace eos_map_render_2w      # ov11_022EEFC0
 
+# Dungeon floor (background 3): drawn as wide as the picture (see eos_dungeon_floor_draw in cfie_hooks.cpp).
+ov029 02337b1c replace eos_dungeon_floor_draw    # UpdateTrapsVisibility
+ov029 02337cec replace eos_dungeon_floor_column  # ov29_0233711C(dx, dy): the column at the left or right edge
+ov029 02337e74 replace eos_dungeon_floor_row     # ov29_023372A4(dx, dy): the row at the top or bottom edge
+# Dungeon darkness (3D rectangles around the lit room or the leader's light): out to the wide picture's edges.
+ov029 022edb34 replace eos_dungeon_darkness      # ov29_022ED184(rooms, room, display_data)
+
 # Dungeon cooperative tasks have guest stacks independent of NitroSDK threads.
 ov029 022de540 before eos_dungeon_tasks_reset
 ov029 022de5e4 before eos_dungeon_task_init

@@ -148,6 +148,9 @@ private:
     static void fiber_main(void* arg);
 
     std::vector<uint8_t*> read_pages_, write_pages_;
+    u32 watch_lo_ = 0, watch_hi_ = 0;  // NTR_WATCH
+    std::unordered_map<u64, u32> watch_seen_;
+    void watch_write(u32 a, u32 v, u32 size);
     std::unordered_map<u32, std::vector<const NtrFuncEntry*>> functions_;
     std::vector<const NtrOverlayInfo*> overlays_by_id_;
     std::vector<const NtrOverlayInfo*> interpreted_;

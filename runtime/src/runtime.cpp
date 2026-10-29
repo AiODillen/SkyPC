@@ -230,6 +230,13 @@ void RuntimeImpl::map_pages() {
     for (u32 a = 0; a < std::min<u32>(arm9.ITCMSize, 0x02000000); a += 0x1000)
         read_pages_[a >> 12] = arm9.ITCM + (a & (melonDS::ITCMPhysicalSize - 1));
     write_pages_ = read_pages_;
+    // Debugging: NTR_WATCH=<hex start>-<hex end> sends writes there through the slow path, which logs who writes (see watch_write).
+    if (const char* w = std::getenv("NTR_WATCH")) {
+        char* end = nullptr;
+        watch_lo_ = u32(std::strtoul(w, &end, 16));
+        watch_hi_ = end && *end == '-' ? u32(std::strtoul(end + 1, nullptr, 16)) : watch_lo_ + 4;
+        for (u32 a = watch_lo_ & ~0xFFFu; a < watch_hi_; a += 0x1000) write_pages_[a >> 12] = nullptr;
+    }
     cpu.read_pages = read_pages_.data();
     cpu.write_pages = write_pages_.data();
 }
@@ -253,18 +260,21 @@ u32 RuntimeImpl::bus_read8(u32 a) {
     return nds->ARM9Read8(a);
 }
 void RuntimeImpl::bus_write32(u32 a, u32 v) {
+    if (a >= watch_lo_ && a < watch_hi_) watch_write(a, v, 4);
     if (options.trace_files && (a & ~0xFu) == 0x040001A0u) trace_cart_write(a, v, 4);
     nds->ARM9Timestamp = u64(cpu.cycles);
     nds->ARM9Write32(a, v);
     sync_after_io(a);
 }
 void RuntimeImpl::bus_write16(u32 a, u32 v) {
+    if (a >= watch_lo_ && a < watch_hi_) watch_write(a, v, 2);
     if (options.trace_files && (a & ~0xFu) == 0x040001A0u) trace_cart_write(a, v, 2);
     nds->ARM9Timestamp = u64(cpu.cycles);
     nds->ARM9Write16(a, u16(v));
     sync_after_io(a);
 }
 void RuntimeImpl::bus_write8(u32 a, u32 v) {
+    if (a >= watch_lo_ && a < watch_hi_) watch_write(a, v, 1);
     if (options.trace_files && (a & ~0xFu) == 0x040001A0u) trace_cart_write(a, v, 1);
     nds->ARM9Timestamp = u64(cpu.cycles);
     nds->ARM9Write8(a, u8(v));
@@ -371,6 +381,13 @@ void RuntimeImpl::end_frame() {
         if (d.first != frames_) continue;
         if (FILE* f = std::fopen(d.second.c_str(), "wb")) {
             std::fwrite(n.MainRAM, 1, size_t(n.MainRAMMask) + 1, f);
+            std::fclose(f);
+        }
+        if (FILE* f = std::fopen((d.second + ".bgvram").c_str(), "wb")) {  // engine A's first 64 KB of BG VRAM, as the ARM9 sees it
+            for (u32 a = 0x06000000; a < 0x06010000; a += 4) {
+                const u32 v = ntr_rd32(&cpu, a);
+                std::fwrite(&v, 4, 1, f);
+            }
             std::fclose(f);
         }
     }
@@ -687,6 +704,12 @@ EntryRecord g_entries[64];
 u32 g_entry_pos = 0;
 }  // namespace
 
+void RuntimeImpl::watch_write(u32 a, u32 v, u32 size) {
+    const u32 fn = g_entry_pos ? g_entries[(g_entry_pos - 1) % 64].addr : 0, lr = cpu.r[14];
+    u32& n = watch_seen_[u64(fn) << 32 | lr];
+    if (n++ < 2) log("watch: frame %llu: %u-byte write %08x = %08x in %08x (lr %08x)\n", (unsigned long long)frames_, size, a, v, fn, lr);
+}
+
 void RuntimeImpl::dump_state() {
     log("thread %u, cpsr %08x, cycles %lld, frame %llu\n", current_fiber_, cpsr(), (long long)cpu.cycles, (unsigned long long)frames_);
     for (int i = 0; i < 16; i += 4)
@@ -706,6 +729,15 @@ void RuntimeImpl::dump_state() {
             log("    thread %u  %08x  lr %08x  sp %08x\n", e.fiber, e.addr, e.lr, e.sp);
         }
     }
+    for (const melonDS::GPU2D* g : {&nds->GPU.GPU2D_A, &nds->GPU.GPU2D_B}) {
+        log("  2D engine %c: dispcnt %08x\n", g->Num ? 'B' : 'A', g->DispCnt);
+        for (int i = 0; i < 4; i++) log("    bg%d cnt %04x scroll %d,%d\n", i, g->BGCnt[i], g->BGXPos[i], g->BGYPos[i]);
+        log("    win0 %d-%d,%d-%d win1 %d-%d,%d-%d wincnt %02x %02x %02x %02x blend %04x alpha %04x evy %d\n", g->Win0Coords[0], g->Win0Coords[1],
+            g->Win0Coords[2], g->Win0Coords[3], g->Win1Coords[0], g->Win1Coords[1], g->Win1Coords[2], g->Win1Coords[3], g->WinCnt[0], g->WinCnt[1],
+            g->WinCnt[2], g->WinCnt[3], g->BlendCnt, g->BlendAlpha, g->EVY);
+    }
+    log("  vramcnt %02x %02x %02x %02x %02x %02x %02x %02x %02x\n", nds->GPU.VRAMCNT[0], nds->GPU.VRAMCNT[1], nds->GPU.VRAMCNT[2],
+        nds->GPU.VRAMCNT[3], nds->GPU.VRAMCNT[4], nds->GPU.VRAMCNT[5], nds->GPU.VRAMCNT[6], nds->GPU.VRAMCNT[7], nds->GPU.VRAMCNT[8]);
 }
 
 void RuntimeImpl::jump(u32 target, u32 from, u32 entry_lr) {
