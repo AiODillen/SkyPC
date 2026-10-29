@@ -71,6 +71,11 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
+- Ground BG identity must not depend on a current scroll value: scanline data / the other screen may lag the camera by a
+  frame. `eos_ground_camera` matches tilemap buffers to bg_screen hardware registers, setting `ffcc_ground_layers[2]`;
+  the compositor combines those per-engine masks with dungeon `ffcc_map_layers`. Fixed questionnaire side-band flicker.
+- Debugging an older bug report after a code change: `--ignore-bug-state-version` skips only the version comparison;
+  the ROM and emulated RAM/clock still must match. Keep the report files intact. See the local questionnaire fixture in TESTING.md.
 - Background audio: do not pace an unfocused game on display refreshes. SDL's Wayland swap wait can time out at 50 ms
   when callbacks are throttled. `SdlHost::set_background` switches to unsynchronised single-frame presentation + `pace()`;
   returning to focus resets both pacing clocks. `ctest -R background_audio` checks five seconds of background playback.
@@ -134,6 +139,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Wide picture: 2026-10-27 Crew Room tested at 16:9/21:9/32:9 (edge gaps fixed 2026-10-27: width capped at 96 px and at what the map has room for); Treasure Town (needs a save past Drenched Bluff: `tests/eos_drenched_bluff_clear.txt` now clears the dungeon, the ending is not scripted yet; save to `scenarios/eos-town/start/game.sav`), map-edge fill
 - [x] Dungeon wide view 2026-10-29: floor ring buffer, darkness, sprites/visibility widened (see EOS_STATUS); [x] tile grid overlay (2026-10-29), [x] HUD/map in a left column (2026-10-29), [ ] weather
 - [x] Dungeon team overlay: native RmlUi panel from guest memory (portrait from kaomado.kao, nickname/Lv/HP/XP bars in the game's window style; no DS screen); 2026-10-29 top-left, floor box, game HUD line hidden (`eos_dungeon_hud`); [x] map leader icon + crop fix (2026-10-29); [ ] ground-mode custom layouts
+- [x] 2026-10-29 user bug dump: questionnaire side-band flicker fixed by tracking ground BG identity per engine; verified old-report reload and foreground interpolation
 - [x] 2026-10-29 fixes: bounded/wrapping report notifications (including 200% UI), background audio uses frame-timer pacing; hardware listening check remains
 - [x] Local bug reporting (2026-10-29): F1 > Screenshot / Bug dump, multiline description, PNG + replay checkpoint folder/ZIP; reload with `--load-bug-state` (see TESTING.md)
 - [x] Controls overlay for testing (2026-10-29: DS buttons with keys/pad, lit while held, touch/stick/frame; Grave key or Settings > Interface)
@@ -145,6 +151,10 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements
+- Handover 2026-10-29 (questionnaire flicker): newest EOS_STATUS section. Local report fixture under
+  `scenarios/eos-questionnaire-flicker/report/` is git-ignored. `--ignore-bug-state-version` allows validating the original
+  `f19e7b8` dump with the fixed build; the hash must still match at frame 6600. Ground masks live in `cfie_hooks.cpp`
+  `mark_ground_layers`; the GPU patch is in `third_party/CMakeLists.txt`. No scroll-value matching remains.
 - Handover 2026-10-29 (bug reports): read the newest EOS_STATUS section and TESTING.md's local bug-report section.
   F1 > Screenshot / Bug dump uses `ui/menu_bar.cpp` and `SdlHost::begin_report/finish_report` (`main.cpp`). Recording
   starts before boot (`start_checkpoint`); runtime `state_hash()` checks RAM/clock on reload. `initial.wfc` is required,

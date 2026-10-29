@@ -1,5 +1,35 @@
 # Explorers of Sky port status
 
+## 2026-10-29: user bug dump — questionnaire background flickers at the wide sides
+
+- **Reported:** `bug-20261029-141255-6596`, description “flicker in the questionaire”, checkpoint frame **6600**,
+  build `f19e7b8`. Replayed the actual report with its boot save/profile/settings/inputs; RAM/clock **MATCH**.
+  Local git-ignored copy: `scenarios/eos-questionnaire-flicker/report/` (original report left intact).
+- **Cause:** The wide compositor identified map BGs by comparing each scanline's horizontal scroll against the latest
+  camera scroll. During animated scrolling the two engines can draw different camera samples. At frame 6560 the latest
+  offsets were 62/66, engine A registers 67/61, engine B 66/62. One phase failed the comparison and cleared the wide sides:
+  **20 of 41** captured frames had black bands on both sides. Menus and the central DS picture stayed in place.
+- **Done:** `eos_ground_camera` identifies BGs from persistent tilemap buffers (`map_render + 0x2C` matched to
+  `bg_screen.data`, EU bg_screen context pointer `0x023257FC`; each state's scroll register gives engine/BG identity).
+  Per-engine `ffcc_ground_layers` masks replace scroll-value matching in `third_party/CMakeLists.txt`'s compositor patch;
+  existing dungeon floor/grid masks are combined with them. Masks clear outside ground mode; picture-strip exclusions kept.
+- **Done:** Developer option `--ignore-bug-state-version` permits checking an old report with a modified build. It logs
+  the version difference and retains mandatory ROM and RAM/clock verification. Normal loading still requires the same build.
+- **Evidence:** `/tmp/skypc-questionnaire-small/shots/` before vs `/tmp/skypc-quiz-fixed/shots/` after, frames 6560–6600:
+  **20/41 -> 0/41** black-band frames on each side; central gameplay crop pixel-identical across all 41 frames. Inspected
+  adjacent 6580/6581 PNGs. Fixed replay again reports frame 6600 RAM/clock **MATCH** (`/tmp/skypc-quiz-fixed.log`).
+- **Evidence:** Foreground/display-rate replay after Resume: `/tmp/skypc-quiz-foreground/`, **74 images** including
+  **43 intermediate frames**, zero black-band images; inspected frame 6650 and its intermediate frame. Crew Room resume
+  **9001 frames**, exit 0; inspected `/tmp/skypc-ground-mask-guild/shots/frame_009000.png`.
+- **Evidence:** Full ctest **16/16** (`/tmp/skypc-quiz-fixed-tests.log`). Expanded `bug_report` regression also passes
+  (`/tmp/skypc-quiz-report-tests.log`): different-build report rejected by default, accepted with explicit developer option
+  only when memory/clock matches; a corrupted expected hash still exits 2 with `memory/clock MISMATCH`.
+- **Broken / open:** Reproduced flicker fixed in both normal and interpolated presentation. Wider story-map/weather
+  coverage remains on the roadmap. Old reports may genuinely diverge after gameplay changes; the developer flag does not
+  bypass that check. Temporary polygon/register tracing and the diagnostic fast-seek branch were removed.
+- **Next:** Restart the desktop build and retry the questionnaire. Reproduction command for this local fixture is in
+  `docs/TESTING.md`. Then continue the layout/weather/Treasure Town roadmap.
+
 ## 2026-10-29: report notification clipping and background audio pacing
 
 - **Reported (user):** Bug dump saved notification and its text clipped at both sides; audio glitches while the window is unfocused.

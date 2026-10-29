@@ -218,6 +218,8 @@ from boot. Loading runs unpaced and muted, pauses at the captured frame, checks 
 clock, then offers Resume. Replay never writes cartridge saves, console profiles or player settings. A wrong build/ROM,
 missing checkpoint files or a divergent replay is rejected. Long sessions take longer to reconstruct; external/network
 activity and developer-only memory pokes or environment overrides are not captured and can cause a mismatch.
+For developer verification of a fix, `--ignore-bug-state-version` permits a report from another build. It logs the
+version difference; ROM and emulated RAM/clock verification still apply. Normal report loading retains the build check.
 The local session input recording is removed on a clean exit; an interrupted process can leave one under `sessions/`.
 
 
@@ -232,3 +234,26 @@ For a listening check, restart the desktop build, let music play, switch to anot
 the game), then return. The background window should still animate when visible, with continuous audio. The automated
 check uses dummy audio and cannot verify the user's sound server/device. Optional diagnostics: `--audio-stats --perf-log
 /tmp/audio-focus.csv`; the log marks `background, frame timer` / `foreground, display pacing` with transition frame numbers.
+
+
+## Questionnaire wide-background flicker (user report fixture)
+
+The local git-ignored `scenarios/eos-questionnaire-flicker/report/` is a copy of the user's report from build `f19e7b8`.
+Its checkpoint is frame 6600; the reported error is alternating black bands at the sides of the questionnaire background.
+From `port/`, with `R` set to the local EU ROM:
+
+```sh
+SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy build/game/skypc "$R" \
+  --load-bug-state scenarios/eos-questionnaire-flicker/report/state.sky \
+  --ignore-bug-state-version --verify-bug-state --no-settings --data-dir /tmp/skypc-quiz-replay \
+  --window-size 640x360 --shots /tmp/skypc-quiz-replay/shots 6560 6600 1
+```
+
+Require `frame 6600, memory/clock MATCH`, then inspect all 41 consecutive PNGs. Before the fix, each odd frame has black
+side bands; after, both sides remain filled. In a 640x360 shot, rectangles x=0..40 / x=600..640, y=160..210 sample those
+bands clear of the controls panel and menus. The central region x=84..556, y=150..350 remains pixel-identical to the
+original replay. `--verify-bug-state` exits at the checkpoint; omit it to pause there and offer Resume.
+
+Root cause: comparing the latest map-camera scroll against scanline scroll values from a different frame classified
+an actual map BG as a UI layer every other frame. The ground hook now marks the physical BG by its tilemap-buffer
+identity and hardware scroll register, independently for both engines. The shader uses that stable mask.

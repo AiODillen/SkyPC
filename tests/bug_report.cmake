@@ -72,4 +72,22 @@ execute_process(COMMAND "${FFCC}" "${ROM}" --no-settings --data-dir "${work}/inv
 if(NOT result EQUAL 2 OR NOT err MATCHES "incompatible SkyPC build")
     message(FATAL_ERROR "incompatible checkpoint was accepted: ${err}${out}")
 endif()
-message(STATUS "bug report: UI, multiline text, screenshot, ZIP, fresh-process memory/clock match and read-only saves passed")
+# A developer may replay a report in a changed build, but may not skip the memory verification.
+file(WRITE "${work}/extracted/other-build.sky" "${invalid}")
+execute_process(COMMAND "${FFCC}" "${ROM}" --no-settings --data-dir "${work}/changed-build"
+    --load-bug-state "${work}/extracted/other-build.sky" --ignore-bug-state-version --verify-bug-state
+    RESULT_VARIABLE result ERROR_VARIABLE err OUTPUT_VARIABLE out TIMEOUT 120)
+file(WRITE "${work}/changed-build.log" "${err}${out}")
+if(NOT result EQUAL 0 OR NOT err MATCHES "build differs" OR NOT err MATCHES "memory/clock MATCH")
+    message(FATAL_ERROR "modified-build replay did not verify: ${err}${out}")
+endif()
+string(REGEX REPLACE "([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)" "\\1 \\2 0 \\4" corrupt "${invalid}")
+file(WRITE "${work}/extracted/wrong-memory.sky" "${corrupt}")
+execute_process(COMMAND "${FFCC}" "${ROM}" --no-settings --data-dir "${work}/wrong-memory"
+    --load-bug-state "${work}/extracted/wrong-memory.sky" --ignore-bug-state-version --verify-bug-state
+    RESULT_VARIABLE result ERROR_VARIABLE err OUTPUT_VARIABLE out TIMEOUT 120)
+file(WRITE "${work}/wrong-memory.log" "${err}${out}")
+if(NOT result EQUAL 2 OR NOT err MATCHES "memory/clock MISMATCH")
+    message(FATAL_ERROR "modified-build replay accepted wrong memory: ${err}${out}")
+endif()
+message(STATUS "bug report: capture/ZIP/replay passed; modified-build replay still enforces RAM/clock verification")

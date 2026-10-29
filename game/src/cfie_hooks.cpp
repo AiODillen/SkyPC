@@ -12,7 +12,7 @@
 #include "ntr/nitro.h"
 #include "ntr/recomp.h"
 
-extern "C" int ffcc_map_scroll[2];  // melonDS (patched): the ground map layers' horizontal scroll, for the wide picture
+extern "C" int ffcc_ground_layers[2];  // melonDS (patched): which BGs are ground maps, per engine
 extern "C" int ffcc_map_layers;     // melonDS (patched): engine A layers that continue into the wide picture's sides (the dungeon floor)
 extern "C" int ffcc_wide_3d_sides;  // melonDS (patched): 3D keeps its 4:3 place but may draw into the sides (the dungeon darkness)
 extern "C" int ffcc_wide_obj;       // melonDS (patched): engine A OAM x below 256 + this is to the right of the screen
@@ -75,6 +75,32 @@ extern "C" void eos_os_irq_handler(NtrCpu* c) { ntr::nitro::irq_handler(c, kOsIr
 // each one off centre. They stay 4:3. 286 S07P02A: the title card after Beach Cave (plain stone at x 3, stone with logo at x 267).
 static bool is_still_picture(int bg_id) { return bg_id == 286; }
 
+// Ground maps use persistent bg_screen tilemap buffers. Match those buffers to their hardware scroll
+// registers instead of identifying a layer by its changing scroll value: engine A/B can draw with
+// different camera samples, so comparing offsets at composite time drops alternate frames of the quiz.
+static void mark_ground_layers(NtrCpu* c, uint32_t mr, bool extend) {
+    constexpr uint32_t kGroundBgScreens = 0x023257FC;  // EU ov11_02324CBC: bg_screen[2 engines][2 layers]
+    const uint32_t screens = ntr_rd32(c, kGroundBgScreens);
+    if (screens < 0x02000000 || screens >= 0x02400000) return;
+    const int count = std::clamp(int(int16_t(ntr_rd16(c, mr + 4))), 0, 2);
+    for (int slot = 0; slot < 4; ++slot) {
+        const uint32_t state = screens + uint32_t(slot * 0x1C);
+        const uint32_t tilemap = ntr_rd32(c, state + 0x18);
+        if (!tilemap) continue;
+        bool matches = false;
+        for (int layer = 0; layer < count; ++layer)
+            matches |= tilemap == ntr_rd32(c, mr + 0x2C + uint32_t(layer * 4));
+        if (!matches) continue;
+        const uint32_t reg = ntr_rd32(c, state + 0xC);
+        const int engine = (reg >> 12) & 1;
+        const uint32_t base = 0x04000010 + uint32_t(engine * 0x1000);
+        if (reg < base || reg > base + 12 || (reg & 3)) continue;
+        const int bit = 1 << ((reg - base) / 4);
+        if (extend) ffcc_ground_layers[engine] |= bit;
+        else ffcc_ground_layers[engine] &= ~bit;
+    }
+}
+
 // Ground mode: ov11_022EE9B0(map_render*, camera*) turns one map layer's camera position into the numbers the tilemap
 // renderer works from (map_render + 0x34: x, 0x38: y, 0x3C/0x40: in tiles, 0x44/0x48: the first chunk column/row of the
 // window drawn into the 512 x 256 background tilemap, 0x4C/0x50: the background's scroll within it). It is replaced by
@@ -101,6 +127,7 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
     // The map_render is ground_bg + 0x210 (layer 0, with the backgrounds) or + 0x264 (layer 1); ground_bg + 0x1BE: the bg_list id.
     const uint32_t ground_bg = mr - ((ntr_rd32(c, mr + 4) & 0xFFFF) != 0 ? 0x210 : 0x264);
     const bool picture = mode == 1 && is_still_picture(int16_t(ntr_rd32(c, ground_bg + 0x1BC) >> 16));
+    mark_ground_layers(c, mr, mode == 1 && !picture);
     if (picture) cfie::still_picture = ground_bg;
     else if (cfie::still_picture == ground_bg) cfie::still_picture = 0;
     if (mode == 1 && !picture) {
@@ -131,7 +158,6 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
         ntr_wr32(c, mr + 0x44, uint32_t(col));
         ntr_wr32(c, mr + 0x48, uint32_t(tiles(y) / 3));
         ntr_wr32(c, mr + 0x4C, uint32_t(scroll));
-        ffcc_map_scroll[(mr >> 2) & 1] = picture ? -1 : scroll;  // (the two layers' structs are an odd number of words apart; a picture's neighbour stays out of the sides)
         if (std::getenv("EOS_LOG_CAM")) {
             static int32_t last[2][4] = {};
             int32_t* l = last[(mr >> 2) & 1];

@@ -59,7 +59,7 @@
 #include "team_overlay.hpp"
 #include "video.hpp"
 
-extern "C" int ffcc_map_scroll[2];  // melonDS (patched): the ground map layers' scroll
+extern "C" int ffcc_ground_layers[2];  // melonDS (patched): the ground map BG mask for each engine
 int g_window_w = 0, g_window_h = 0;  // --window-size (0: the layout's default)
 extern "C" int ffcc_map_layers;  // melonDS (patched): engine A layers that continue into the sides (the dungeon floor)
 extern "C" int ffcc_wide_3d_sides;  // melonDS (patched): 3D keeps its 4:3 place but may draw into the sides (dungeons, wide ground maps)
@@ -417,7 +417,7 @@ public:
             const bool ground_changed = ground != ground_;
             if (ground_changed) std::fprintf(stderr, "layout: %s (frame %llu)\n", ground ? "ground mode" : "not ground mode", (unsigned long long)frames_);
             ground_ = ground;
-            if (!ground) ffcc_map_scroll[0] = ffcc_map_scroll[1] = -1, cfie::still_picture = 0;
+            if (!ground) ffcc_ground_layers[0] = ffcc_ground_layers[1] = 0, cfie::still_picture = 0;
             if (!dungeon) ffcc_map_layers = ffcc_wide_3d_sides = ffcc_wide_obj = 0;
             if (wanted_extra() != runtime_->video().wide_extra) {  // (the picture's width follows what is on screen)
                 sync_video();
@@ -1952,6 +1952,7 @@ int main(int argc, char** argv) {
                      "  --crash-at-frame <n>               crash (access violation) at frame n, to see the crash dialog\n"
                      "  --abort-at-frame <n>                 abort at frame n, likewise\n"
                      "  --load-bug-state <state.sky>         reconstruct a captured bug checkpoint (read-only save)\n"
+                     "  --ignore-bug-state-version          debug a report in a modified build; memory check still required\n"
                      "  --verify-bug-state                   exit after verifying the restored memory\n"
                      "  --report-at-frame <n>                make a problem report at frame n, as the menu's Bug dump does\n"
                      "  --ui-script <file>                   drive the start screen and the menu (see src/ui/ui_script.hpp)\n"
@@ -2011,7 +2012,7 @@ int main(int argc, char** argv) {
     std::filesystem::path record_path, bug_state_path;
     uint64_t restore_frame = 0, restore_hash = 0;
     uint32_t restore_rom = 0;
-    bool verify_state_only = false;
+    bool verify_state_only = false, ignore_bug_state_version = false;
     std::vector<CheckpointSettings> restore_settings;
     std::vector<std::pair<uint64_t, int>> restore_widths;
     for (int i = first_option; i < argc; i++) {
@@ -2020,6 +2021,7 @@ int main(int argc, char** argv) {
         if (a == "--load-bug-state" && has_value)
             bug_state_path = argv[++i];
         else if (a == "--verify-bug-state") verify_state_only = true;
+        else if (a == "--ignore-bug-state-version") ignore_bug_state_version = true;
         else if (a == "--trace-calls")
             options.trace_calls = true;
         else if (a == "--trace-threads")
@@ -2239,11 +2241,14 @@ int main(int argc, char** argv) {
         std::getline(in, magic);
         std::getline(in, version);
         size_t count = 0;
-        if (magic != "SKYPC_REPLAY_STATE_1" || version != report::version() ||
+        if (magic != "SKYPC_REPLAY_STATE_1" || (!ignore_bug_state_version && version != report::version()) ||
             !(in >> restore_rom >> restore_frame >> restore_hash >> count) || !restore_frame || !count || count > 10000) {
             std::fprintf(stderr, "invalid bug checkpoint or incompatible SkyPC build\n");
             return 2;
         }
+        if (version != report::version())
+            std::fprintf(stderr, "bug state: build differs (%s -> %s); RAM/clock verification still required\n",
+                         version.c_str(), report::version().c_str());
         const auto dir = bug_state_path.parent_path();
         std::ifstream timeline(dir / "timeline.txt");
         for (size_t i = 0; i < count; ++i) {
