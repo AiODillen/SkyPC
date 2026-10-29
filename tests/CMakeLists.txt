@@ -100,3 +100,9 @@ if(TARGET skypc AND FFCC_ROM)
       -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/eos_bug_report_ui.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/bug_report.cmake)
   set_tests_properties(bug_report PROPERTIES TIMEOUT 260)
 endif()
+
+if(TARGET skypc AND FFCC_ROM)
+  add_test(NAME background_audio COMMAND ${CMAKE_COMMAND} -DFFCC=$<TARGET_FILE:skypc> -DROM=${LEVEL_TEST_ROM}
+      -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/eos_background_audio.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/background_audio.cmake)
+  set_tests_properties(background_audio PROPERTIES TIMEOUT 100)
+endif()

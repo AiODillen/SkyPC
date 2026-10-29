@@ -21,6 +21,7 @@
 //   choose:PATH             answers the file dialog with this file (the real dialog is not shown while scripted)
 //   drop:PATH               a file is dropped on the window
 //   set:key=value          changes a setting (a settings.ini key), as --set-at-frame does
+//   focus:lost/gained       inject a window focus event (background pacing tests)
 //   resize:WxH              resizes the window
 //   timeout:SECONDS         the longest a wait may take from here on (default 30; exit code 3 when it runs out)
 //   until:CONDITION         waits for: game (a game runs), idle (no ROM check or build), frame=N (N game frames),

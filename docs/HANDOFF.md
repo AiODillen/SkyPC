@@ -71,6 +71,10 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
+- Background audio: do not pace an unfocused game on display refreshes. SDL's Wayland swap wait can time out at 50 ms
+  when callbacks are throttled. `SdlHost::set_background` switches to unsynchronised single-frame presentation + `pace()`;
+  returning to focus resets both pacing clocks. `ctest -R background_audio` checks five seconds of background playback.
+- Toast `box-shadow` can paint past the constrained box at 200% UI scale; the toast uses a direct border without a shadow.
 - Addresses in pmd-sky `asm/*.s` labels/comments are **US**; the EU ROM/ELF differ per overlay (ov11 EU = US + 0x940).
   Use `objdump` on `main.elf` for EU addresses.
 - Overlays share addresses: ov0/ov10/ov35 at 0x022bd3c0; ov11/ov29/ov34 at 0x022dcb80; ov1/ov2 at 0x02329d40. Resolve with the
@@ -130,6 +134,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Wide picture: 2026-10-27 Crew Room tested at 16:9/21:9/32:9 (edge gaps fixed 2026-10-27: width capped at 96 px and at what the map has room for); Treasure Town (needs a save past Drenched Bluff: `tests/eos_drenched_bluff_clear.txt` now clears the dungeon, the ending is not scripted yet; save to `scenarios/eos-town/start/game.sav`), map-edge fill
 - [x] Dungeon wide view 2026-10-29: floor ring buffer, darkness, sprites/visibility widened (see EOS_STATUS); [x] tile grid overlay (2026-10-29), [x] HUD/map in a left column (2026-10-29), [ ] weather
 - [x] Dungeon team overlay: native RmlUi panel from guest memory (portrait from kaomado.kao, nickname/Lv/HP/XP bars in the game's window style; no DS screen); 2026-10-29 top-left, floor box, game HUD line hidden (`eos_dungeon_hud`); [x] map leader icon + crop fix (2026-10-29); [ ] ground-mode custom layouts
+- [x] 2026-10-29 fixes: bounded/wrapping report notifications (including 200% UI), background audio uses frame-timer pacing; hardware listening check remains
 - [x] Local bug reporting (2026-10-29): F1 > Screenshot / Bug dump, multiline description, PNG + replay checkpoint folder/ZIP; reload with `--load-bug-state` (see TESTING.md)
 - [x] Controls overlay for testing (2026-10-29: DS buttons with keys/pad, lit while held, touch/stick/frame; Grave key or Settings > Interface)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement

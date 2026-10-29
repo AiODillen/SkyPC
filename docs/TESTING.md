@@ -219,3 +219,16 @@ clock, then offers Resume. Replay never writes cartridge saves, console profiles
 missing checkpoint files or a divergent replay is rejected. Long sessions take longer to reconstruct; external/network
 activity and developer-only memory pokes or environment overrides are not captured and can cause a mismatch.
 The local session input recording is removed on a clean exit; an interrupted process can leave one under `sessions/`.
+
+
+## Background audio / focus pacing
+
+`SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --test-dir build -R '^background_audio$' --output-on-failure`
+runs `tests/eos_background_audio.txt`: paced boot, focus loss for 300 frames, focus regain and a screenshot. It checks
+real emulation/presentation counts and wall time, nonzero audio production while unfocused and resumed display redraw.
+`focus:lost` / `focus:gained` in a UI script inject window events; they do not change the actual desktop focus.
+
+For a listening check, restart the desktop build, let music play, switch to another window (also try covering/minimizing
+the game), then return. The background window should still animate when visible, with continuous audio. The automated
+check uses dummy audio and cannot verify the user's sound server/device. Optional diagnostics: `--audio-stats --perf-log
+/tmp/audio-focus.csv`; the log marks `background, frame timer` / `foreground, display pacing` with transition frame numbers.

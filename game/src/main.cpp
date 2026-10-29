@@ -486,7 +486,13 @@ public:
             shot_path = report_shot_.c_str();  // (the game itself, a few frames after the menu closed)
             report_shot = true;
         }
-        if (runtime_->video().display_rate) {
+        if (background_) {
+            // Compositors throttle refresh callbacks for unfocused/covered windows. Keep a visible
+            // background window animated once per DS frame, without waiting for those callbacks.
+            // The frame timer below keeps emulation and audio at full speed.
+            presenter_.set_vsync(false);
+            present_timed(&frame, shot_path, 0, 0, 0);
+        } else if (runtime_->video().display_rate) {
             present_display_rate(frame, shot_path);
         } else {
             presenter_.set_vsync(false);
@@ -498,11 +504,13 @@ public:
         if (standalone_shot) {
             const bool ok = !report::read_file(standalone_shot_).empty();
             ui::push_toast({ok ? "info" : "error", ok ? "Screenshot saved" : "Screenshot failed",
-                            standalone_shot_, std::chrono::seconds(8)});
+                            ok ? "Saved in the data folder:\nscreenshots/" + std::filesystem::path(standalone_shot_).filename().string()
+                               : standalone_shot_,
+                            std::chrono::seconds(8)});
         }
         pace_late_ms_ = 0;
         if (script_quit_ && frames_ >= script_quit_) return false;
-        if (!unpaced && !runtime_->video().display_rate) pace();
+        if (!unpaced && (background_ || !runtime_->video().display_rate)) pace();
         log_frame(frame);
         return true;
     }
@@ -694,6 +702,19 @@ private:
                 update_layout();
             }
             break;
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            if (e.window.windowID == SDL_GetWindowID(window_)) main_focused_ = e.type == SDL_EVENT_WINDOW_FOCUS_GAINED;
+            else if (window2_ && e.window.windowID == SDL_GetWindowID(window2_)) second_focused_ = e.type == SDL_EVENT_WINDOW_FOCUS_GAINED;
+            else break;
+            set_background(!main_focused_ && !second_focused_);
+            break;
+        case SDL_EVENT_WINDOW_MINIMIZED:
+            if (e.window.windowID == SDL_GetWindowID(window_)) {
+                main_focused_ = false;
+                set_background(!second_focused_);
+            }
+            break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
             update_layout();
             sync_video();
@@ -710,6 +731,18 @@ private:
         default: break;
         }
         return true;
+    }
+
+    void set_background(bool background) {
+        if (background_ == background) return;
+        background_ = background;
+        // Neither presentation clock can reuse a deadline from the other pacing mode.
+        next_frame_ = std::chrono::steady_clock::now();
+        emu_time_ = next_present_ = last_refresh_ = 0;
+        refresh_waited_ = false;
+        std::fprintf(stderr, "presentation: %s (frame %llu)\n",
+                     background ? "background, frame timer" : "foreground, display pacing",
+                     (unsigned long long)frames_);
     }
 
     // The interface closed: what it changed that waits for that takes effect, and the settings are saved.
@@ -928,7 +961,7 @@ private:
         if (!ok || zip.empty()) {
             show_error("Bug dump failed", "Some report files could not be saved. Check free space and permissions in " + report_dir_.string());
         } else {
-            ui::push_toast({"info", "Bug dump saved", zip.string(), std::chrono::seconds(12)});
+            ui::push_toast({"info", "Bug dump saved", "Saved in the data folder:\nreports/" + zip.filename().string(), std::chrono::seconds(12)});
         }
     }
 
@@ -1178,6 +1211,8 @@ private:
             presenter_.close_second();
             SDL_Window* w = window2_;
             window2_ = nullptr;
+            second_focused_ = false;
+            set_background(!main_focused_);
             main_thread::run([w] { SDL_DestroyWindow(w); });
         }
     }
@@ -1611,6 +1646,7 @@ private:
     int frames_since_save_ = 0;
     std::atomic<uint64_t> frames_{0};  // (the main thread reads it for --perf)
 
+    bool background_ = false, main_focused_ = true, second_focused_ = false;
     bool skipping_ = false;
     bool input_active_ = false;
     bool input_hold_ = false;

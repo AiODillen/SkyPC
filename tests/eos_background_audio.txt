@@ -1,0 +1,9 @@
+timeout:60
+until:frame=900
+focus:lost
+until:frame=1200
+focus:gained
+until:frame=1260
+shot:resumed
+wait:10
+quit

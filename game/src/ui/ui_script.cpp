@@ -173,6 +173,12 @@ void run_step(const std::string& step, const Hooks& hooks) {
         sWait = std::max(0, std::atoi(arg.c_str()));
     } else if (verb == "sleep") {
         sSleepUntil = SDL_GetTicks() + static_cast<Uint64>(std::max(0, std::atoi(arg.c_str())));
+    } else if (verb == "focus") {
+        if (arg != "lost" && arg != "gained") { fail("focus:lost or focus:gained"); return; }
+        SDL_Event e{};
+        e.type = arg == "lost" ? SDL_EVENT_WINDOW_FOCUS_LOST : SDL_EVENT_WINDOW_FOCUS_GAINED;
+        e.window.windowID = host::window() ? SDL_GetWindowID(host::window()) : 0;
+        SDL_PushEvent(&e);
     } else if (verb == "key" || verb == "keydown" || verb == "keyup") {
         if (verb != "keyup") {
             SDL_Event e = key_event(arg, true);

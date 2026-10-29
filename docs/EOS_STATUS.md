@@ -1,5 +1,27 @@
 # Explorers of Sky port status
 
+## 2026-10-29: report notification clipping and background audio pacing
+
+- **Reported (user):** Bug dump saved notification and its text clipped at both sides; audio glitches while the window is unfocused.
+- **Done:** Toast width capped at 440dp / 94% of the viewport, with 3% side margins, shrinkable/wrapping title and message,
+  preserved line breaks and smaller padding/text at short heights. Screenshot/report success messages show the relative
+  filename under the data folder instead of an unbroken absolute path. Removed the toast shadow: at 200% UI scale its
+  painted background/border extended beyond the constrained DOM box; the direct border fits correctly.
+- **Done:** Focus loss/minimize switches presentation to one unsynchronised picture per DS frame and a steady frame timer,
+  so audio/emulation keep running without waiting for compositor refresh callbacks. A visible background window still
+  animates. Focus gain restores normal display/interpolation pacing and resets stale deadlines. Both windows are tracked.
+- **Evidence:** Build passed; full offscreen ctest **16/16** (`/tmp/skypc-focus-all-tests.log`). New `background_audio`
+  regression injects focus loss/gain, checks 300 background emulated frames / 300 presentations at **59.706 fps**, five
+  nonzero audio-stat intervals and resumed foreground redraw (`build/tests/background_audio/{run.log,frames.csv}`).
+  No shared player settings/save writes. Existing extracted-ZIP checkpoint round trip still passes.
+- **Evidence:** Inspected `/tmp/skypc-toast-large-ui/toast.png` (640x360, normal scale) and
+  `/tmp/skypc-toast-final-scale200/shots/toast.png` (640x360, 200% UI): title, filename, text and both rounded borders visible.
+  The latter smoke exports a real report at frame 60 and exits normally after the notification screenshot.
+- **Broken / open:** Automated focus events and dummy audio verify pacing and continued sample production, not audible
+  output through the user's audio device/compositor. Actual listening while switching windows remains a user check.
+- **Next:** Restart the desktop build, create a report, then switch away/back while music plays. If audio still glitches,
+  capture a focused/unfocused `--audio-stats --perf-log /tmp/audio-focus.csv` run to investigate device buffering separately.
+
 ## 2026-10-29: local screenshot and bug-report creation, verified checkpoint reload
 
 - **Done:** Existing Dusklight-style F1 menu now has **Screenshot** and **Bug dump**. The latter opens a multiline
