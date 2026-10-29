@@ -121,6 +121,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements
+- Handover 2026-10-29 (wide cutscenes): start with the top section of EOS_STATUS.md. Picture-strip ground backgrounds are listed in `is_still_picture()`
+  (`cfie_hooks.cpp`, only bg 286 so far); a scene showing a neighbouring picture or a seam in the sides needs its id there (`EOS_LOG_CAM=1`). Full-screen fades
+  in wide ground/dungeon rely on `ffcc_wide_3d_sides` + the edge-vertex rule in `third_party/CMakeLists.txt` (GPU3D vertex patch).
 - Handover 2026-10-27 (packaging): Linux AppImage builds and works end to end: `python3 tools/package.py linux --version 0.4.0-alpha`
   (Docker, ~20 min cold, faster cached) -> `dist/FFCCEOT-Recomp-*.AppImage`; check it with `... --smoke "<EU ROM>"` and read
   `dist/smoke-linux.png`. Trap: embedded config is `../config/eosEU/*` (`config_dir()` in `game/src/setup.cpp`); a new region needs its own
