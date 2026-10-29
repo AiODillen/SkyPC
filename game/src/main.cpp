@@ -39,6 +39,8 @@
 #include "ntr/runtime.hpp"
 #include "perf_log.hpp"
 #include "native_ui_observer.hpp"
+#include "native_ui_bridge.hpp"
+#include "ui/game_ui.hpp"
 #include "settings.hpp"
 #include "setup.hpp"
 #include "ui/app.hpp"
@@ -223,6 +225,8 @@ public:
     }
 
     void attach(ntr::Runtime* rt) {
+        eos::native_ui::lifecycle_reset();
+        native_ui_router_.cancel();
         runtime_ = rt;
         sent_video_ = rt->video();
         sync_video();
@@ -233,6 +237,10 @@ public:
 
     // The game is gone (its window stays for the start screen).
     void detach() {
+        eos::native_ui::lifecycle_reset();
+        native_ui_router_.cancel();
+        native_ui_snapshot_.reset();
+        ui::game_ui::publish({});
         runtime_ = nullptr;
     }
 
@@ -278,6 +286,8 @@ public:
                 SDL_Delay(8);
             }
             if (!matches) return false;
+            native_ui_router_.cancel(); ui::game_ui::clear_actions();
+            eos::native_ui::lifecycle_reset();
             input_hold_ = true;
         }
         while (restore_event_ < restore_settings.size() && restore_settings[restore_event_].frame == frames_) {
@@ -390,6 +400,12 @@ public:
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
         eos::observe::frame(*runtime_, frames_);
+        if (settings.native_ui_debug != native_ui_enabled_) {
+            native_ui_enabled_ = settings.native_ui_debug;
+            eos::native_ui::lifecycle_reset(); native_ui_router_.cancel();
+        }
+        native_ui_snapshot_ = native_ui_enabled_ ? eos::native_ui::capture(*runtime_,frames_) : nullptr;
+        ui::game_ui::publish(native_ui_snapshot_);
         while (restore_width_event_ < restore_widths.size() && restore_widths[restore_width_event_].first <= frames_)
             restore_extra_ = restore_widths[restore_width_event_++].second;
         int pw = 0, ph = 0;
@@ -616,6 +632,9 @@ private:
         while (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) > 0) {
             if (!handle_common_event(e)) return false;
             if (window_hotkey(e)) continue;
+            if (runtime_ && (!ui::any_document_visible() || (ui::game_ui::pointer_captured() && e.type == SDL_EVENT_MOUSE_BUTTON_UP))) {
+                if (ui::game_ui::pointer(e,pixel_ratio_)) continue;
+            }
             ui::handle_event(e);
             if (ui::any_document_visible()) {  // the game doesn't see the keys, buttons or clicks meant for the interface
                 input_hold_ = true;
@@ -672,6 +691,7 @@ private:
         }
         const bool ui_open = ui::any_document_visible();
         if (ui_was_open_ && !ui_open) resumed();
+        if (ui_open) { native_ui_router_.cancel(); ui::game_ui::clear_actions(); }
         if (ui_open) input_hold_ = true;  // (the interface has the keys: the game gets nothing while it is open)
         ui_was_open_ = ui_open;
         return true;
@@ -839,6 +859,7 @@ private:
         }
         ui_ready_ = true;
         ui::push_document(std::make_unique<ui::Overlay>(), true, true);
+        ui::push_document(std::make_unique<ui::game_ui::Diagnostic>(), true, true);
         ui::push_document(std::make_unique<ui::MenuBar>(), false);
         if (show_prelaunch) ui::push_document(std::make_unique<ui::Prelaunch>());
     }
@@ -1315,6 +1336,7 @@ private:
         // Mouse on the bottom screen (wherever the layout puts it, picture-in-picture included) = stylus.
         float mx, my, sx = 0, sy = 0;
         const SDL_MouseButtonFlags mb = SDL_GetMouseState(&mx, &my);  // (relative to the window the mouse is in)
+        if (!(mb & SDL_BUTTON_LMASK)) ui::game_ui::release_pointer();
         const bool in_second = window2_ && SDL_GetMouseFocus() == window2_;
         bool touching = !exclusive && (mb & SDL_BUTTON_LMASK) &&
                         (in_second ? presenter_.screen_at_second(mx * pixel_ratio2_, my * pixel_ratio2_, &sx, &sy)
@@ -1371,6 +1393,16 @@ private:
         b &= ~(1u << 31);
         if (exclusive) presses_ = 0;
         script_input(b, touching, sx, sy);
+        if (!exclusive && ui::game_ui::pointer_captured()) touching = false;
+        const auto native_action = ui::game_ui::take_action();
+        if (native_ui_snapshot_) {
+            if (native_action && !exclusive && !input_hold_ && !ui::any_document_visible())
+                native_ui_router_.request(*native_ui_snapshot_,*native_action);
+            auto sample = native_ui_router_.resolve(*native_ui_snapshot_,{b,presses_,touching,stick.x,stick.y},
+                ui::any_document_visible(),input_hold_,exclusive);
+            b = sample.held; presses_ = sample.pressed; touching = sample.touch;
+            stick.x = sample.ax; stick.y = sample.ay; cfie::stick = stick;
+        } else native_ui_router_.cancel();
         const int tx = std::clamp(int(sx), 0, kScreenW - 1), ty = std::clamp(int(sy), 0, kScreenH - 1);
         recorder.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
         checkpoint_recorder_.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
@@ -1677,6 +1709,9 @@ private:
     bool background_ = false, main_focused_ = true, second_focused_ = false;
     bool skipping_ = false;
     bool input_active_ = false;
+    bool native_ui_enabled_ = false;
+    std::shared_ptr<const eos::native_ui::Snapshot> native_ui_snapshot_;
+    eos::native_ui::Router native_ui_router_;
     bool input_hold_ = false;
     bool app_down_[input::kActionCount] = {};  // app action inputs held last frame
     uint32_t presses_ = 0;  // DS buttons that went down (input events) since the last update_input

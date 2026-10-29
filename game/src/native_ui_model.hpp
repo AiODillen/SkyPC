@@ -1,0 +1,70 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace eos::native_ui {
+constexpr uint32_t window_list = 0x022A921C, window_stride = 0xE0;
+using Read = std::function<bool(uint32_t, uint8_t*, std::size_t)>;
+enum class Kind { Unknown, SimpleMenu, ParentMenu, AdvancedMenu, Inventory, Dialogue, Portrait, Text, Passive };
+const char* kind_name(Kind kind);
+struct Key {
+    uint64_t session = 0, scene = 0, generation = 0;
+    uint8_t screen = 0, slot = 0;
+    bool operator==(const Key&) const = default;
+};
+struct Row { uint64_t identity = 0; int32_t result = 0; std::string label; bool enabled = false; };
+struct Window {
+    Key key;
+    Kind kind = Kind::Unknown;
+    int x = 0, y = 0, width = 0, height = 0, priority = 0;
+    bool original_owns_graphics = true; // N2 must establish complete draw provenance before transfer.
+    bool actionable = false;
+    std::string fallback;
+    uint32_t state = 0, page = 0, pages = 0, selected = 0;
+    std::vector<Row> rows;
+    // Metadata only. Text atoms/committed glyphs remain unsupported until N2.
+    int reveal_offset = -1;
+    uint16_t portrait = 0;
+    uint8_t expression = 0, portrait_layout = 0;
+    bool portrait_flip = false;
+};
+struct Snapshot {
+    uint64_t frame = 0;
+    std::vector<Window> windows;
+    const Window* target() const; // only one unambiguous, fully verified pilot menu
+};
+class Model {
+public:
+    void reset(); // runtime detach/attach, replay restart, mode changes
+    void scene(uint64_t overlays);
+    void invalidate(int slot); // called before delete, clear/rebuild, allocation
+    void invalidate_all();
+    std::shared_ptr<const Snapshot> capture(const Read& read, uint64_t frame);
+private:
+    struct Slot { uint64_t generation = 1; uint32_t contents = 0, update = 0; bool live = false; };
+    std::array<Slot, 20> slots_{};
+    uint64_t session_ = 1, scene_ = 1, overlays_ = 0;
+};
+struct Action { Key key; uint32_t page = 0, row = 0; uint64_t identity = 0; };
+// Exactly the ordinary DS inputs recorded by the existing input recorder.
+struct Sample { uint32_t held = 0, pressed = 0; bool touch = false; float ax = 0, ay = 0; };
+class Router {
+public:
+    bool request(const Snapshot& snapshot, const Action& action);
+    Sample resolve(const Snapshot& snapshot, Sample input, bool application_ui, bool held_release, bool replay);
+    void cancel();
+    bool pending() const { return pending_; }
+private:
+    Action action_{};
+    bool pending_ = false;
+    uint64_t deadline_ = 0, next_pulse_ = 0;
+    int pulses_ = 0;
+};
+struct Panel { int x, y, width, height; bool contains(float px, float py) const; };
+Panel panel(int width, int height, int rows);
+}

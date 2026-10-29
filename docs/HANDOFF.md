@@ -2,14 +2,16 @@
 
 Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants).
 
-## Current handover — 2026-10-29
+## Current handover — 2026-10-30
 
-- **Native presentation N0 complete:** [Inventory](NATIVE_UI_INVENTORY.md), opt-in `EOS_UI_TRACE` observer,
-  summary tool and root/items/paging fixtures. Original input/rendering preserved; 9000 final RAM/clock/picture hashes
-  match with tracing off/on. Title/root = ParentMenu; partner Yes/No = SimpleMenu; frame draws use a copied queue.
-- **Next project work:** **N1** in [Native presentation plan](NATIVE_PRESENTATION_PLAN.md): owned snapshots, allocation
-  generations and separate game-UI input routing. Pilot: partner confirmation at frames 19548–19701. No native game UI
-  replacement/suppression yet; unknown controls/classes remain original. Commands, costs and coverage are in the inventory.
+- **Native presentation N1 complete:** [Foundation/API/commands](NATIVE_UI_FOUNDATION.md). Owned immutable snapshots,
+  allocation/activation generations and bounded two-row SimpleMenu input. Enable opt-in diagnostics with
+  `--set-at-frame 1 interface.native_ui_debug=true --no-settings`; default gameplay keeps original graphics/input.
+  Verified 17/17 tests, F1 cancellation/release, No-row Down/A navigation and 19800 matching RAM/clock replay hashes
+  without diagnostics at a different resolution. N0 inventory remains the source evidence.
+- **Next project work:** **N2** in [Native presentation plan](NATIVE_PRESENTATION_PLAN.md): committed glyph/text atoms,
+  ROM-derived font/icon atlas, portrait expression/flip assets, and complete draw provenance before selective suppression.
+  Pilot remains partner Yes/No (19548–19701). N3 will implement the native visual slice; no suppression exists yet.
 - **Aspect clarification:** title/main menu stays 4:3 by design; dungeon and supported ground/story scenes widen.
   Verified real F1 clicks 4:3/16:9/ultrawide in Beach Cave (extra 0/43/100), desktop exit 0. No runtime change needed.
 - **Latest (F1 display menu):** single-screen Video controls, persistent resolution presets/custom width/height;
@@ -29,7 +31,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   patch in `third_party/CMakeLists.txt`. Ground identity replaces the former scroll-offset comparison.
 - **Open:** actual-device listening during focus loss remains a user check; automated audio tests use the dummy backend.
   Weather/darkness at wider aspects, Treasure Town/later story-map coverage, overlay sizing and packaging remain open.
-- **Next:** execute N1 in docs/NATIVE_PRESENTATION_PLAN.md using docs/NATIVE_UI_INVENTORY.md; keep render/input ownership explicit.
+- **Next:** execute N2 using docs/NATIVE_UI_FOUNDATION.md and docs/NATIVE_UI_INVENTORY.md; keep render/input ownership explicit.
   Weather/layout/Treasure Town coverage remains on the roadmap. Use `--no-settings` and isolated `--data-dir` / read-only saves for automated runs.
 - **Preserved:** no game data committed; no new dependencies; no changes to pmd-sky. Temporary renderer traces and
   experimental fast-seek code removed. Evidence under `/tmp` is ephemeral; the ignored report fixture remains in the workspace.
@@ -43,7 +45,7 @@ Why not finish the decomp: see `../PORTING.md` (2026-10-27 pivot). pmd-sky work 
 
 ### Native replacement priorities (implementation plan available)
 
-Follow [NATIVE_PRESENTATION_PLAN.md](NATIVE_PRESENTATION_PLAN.md), starting with N1 after the completed N0 inventory. Prefer menus/dialogue and adjustable overlays for immediate layout/input/text benefits. A later game-aware 2D renderer
+Follow [NATIVE_PRESENTATION_PLAN.md](NATIVE_PRESENTATION_PLAN.md), starting with N2 after the completed N0 inventory and N1 foundation. Prefer menus/dialogue and adjustable overlays for immediate layout/input/text benefits. A later game-aware 2D renderer
 could remove DS tile/OAM limits but must preserve composition/effects. Profile before promising speedups; melonDS already
 runs as native host code. ARM7/audio/hardware replacement is lower priority while the compatible path works.
 
@@ -120,6 +122,11 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
+- N1 diagnostic clicks become ordinary DS pulses before both recorders. Exclusive replay must preserve scripted touch/analog
+  and discard native host actions. UI clicks carry the displayed snapshot key, then validate against current guest state.
+  Resolved menu flags/states live at contents +0x14/+0xB0 (EU IsMenuOptionActive), not reference config +0x160.
+- Long quiz/UI tests with frame hashes need `timeout:600`; unpaced still includes readback/hash cost. F1 cancels pending
+  diagnostic actions; never make the diagnostic document part of the application modal stack.
 - Native UI observation: `EOS_UI_TRACE=/tmp/ui.trace` logs bounded before-hook events and completed window snapshots;
   `python3 tools/native_ui_trace.py /tmp/ui.trace` summarizes them without printing text. Traces contain game data: never stage.
   Frame descriptors are copied to EU 0x022A881C before drawing; render pointers are queue indices, not window IDs.
@@ -203,7 +210,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Local bug reporting (2026-10-29): F1 > Screenshot / Bug dump, multiline description, PNG + replay checkpoint folder/ZIP; reload with `--load-bug-state` (see TESTING.md)
 - [x] Controls overlay for testing (2026-10-29: DS buttons with keys/pad, lit while held, touch/stick/frame; Grave key or Settings > Interface)
 - [x] Native presentation N0: passive window/text/portrait/draw inventory, repeatable fixtures, unchanged observer hashes (docs/NATIVE_UI_INVENTORY.md)
-- [ ] Native presentation N1 onward: snapshots/input, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
+- [x] Native presentation N1: owned snapshots/lifecycle, passive diagnostics, bounded ordinary-input router, F1/replay guards (docs/NATIVE_UI_FOUNDATION.md)
+- [ ] Native presentation N2 onward: text/portraits/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
   (2026-10-27: start-screen title/colours + FFCC-only settings rows removed from the UI only; underlying code, window title, binary names, art still open)
@@ -255,7 +263,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Handover 2026-10-27: start with the top section of EOS_STATUS.md. Open question to the user was: supply a Treasure Town save, or script a Drenched Bluff clear (slow). Wide gate is `title_seen_ && overlay 11 && !dungeon` in `main.cpp`.
 - Handover: use this same workspace to retain the git-ignored ROM/checkpoints. All three baseline save hashes are
   recorded in TESTING.md / EOS_STATUS.md; they were verified intact at handover. A fresh clone needs local game data regenerated.
-- Next implementation: native presentation N1 (docs/NATIVE_PRESENTATION_PLAN.md), grounded in the N0 inventory.
+- Next implementation: native presentation N2 (docs/NATIVE_PRESENTATION_PLAN.md), grounded in the N0 inventory and N1 foundation.
   Use the Crew Room/Beach Cave/Drenched Bluff checkpoints and fresh opening UI fixtures documented there.
 - Update `docs/EOS_STATUS.md` (new dated section on top: done, broken, next) before ending a session; commit in `port/`
   (this repo only; never commit in pmd-sky unless the user asks).

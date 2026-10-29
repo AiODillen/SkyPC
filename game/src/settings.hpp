@@ -53,6 +53,7 @@ struct Settings {
     int window_height = 720;
     Aspect aspect = Aspect::Auto;  // a wider picture (OpenGL renderer)
     bool team_overlay = true;  // dungeons: the team list is drawn by the port over the single screen (see team_overlay.hpp)
+    bool native_ui_debug = false; // passive N1 diagnostics and bounded SimpleMenu input pilot
     bool controls_overlay = false;  // a panel at the top right with the DS buttons, their keys, and which ones the game sees held (testing)
     bool hud_edges = false;   // wider than 4:3: the HUD at the edges of the picture rather than the middle
     int hud_scale = 100;      // the HUD's size in percent (50-200)

@@ -10,6 +10,7 @@
 
 #include "cfie_game.hpp"
 #include "native_ui_observer.hpp"
+#include "native_ui_bridge.hpp"
 #include "ntr/nitro.h"
 #include "ntr/recomp.h"
 
@@ -688,10 +689,10 @@ extern "C" int eos_leader_icon(NtrCpu* c) {
     return 0;
 }
 
-extern "C" void eos_observe_NewWindow(NtrCpu* c) { eos::observe::event(c, "NewWindow"); }
-extern "C" void eos_observe_DeleteWindow(NtrCpu* c) { eos::observe::event(c, "DeleteWindow"); }
+extern "C" void eos_observe_NewWindow(NtrCpu* c) { eos::native_ui::lifecycle_new(c); eos::observe::event(c, "NewWindow"); }
+extern "C" void eos_observe_DeleteWindow(NtrCpu* c) { eos::native_ui::lifecycle_slot(int(c->r[0])); eos::observe::event(c, "DeleteWindow"); }
 extern "C" void eos_observe_UpdateWindow(NtrCpu* c) { eos::observe::event(c, "UpdateWindow"); }
-extern "C" void eos_observe_ClearWindow(NtrCpu* c) { eos::observe::event(c, "ClearWindow"); }
+extern "C" void eos_observe_ClearWindow(NtrCpu* c) { eos::native_ui::lifecycle_slot(int(c->r[0])); eos::observe::event(c, "ClearWindow"); }
 extern "C" void eos_observe_CreateSimpleMenuInternal(NtrCpu* c) { eos::observe::event(c, "CreateSimpleMenuInternal"); }
 extern "C" void eos_observe_CreateDialogueBox(NtrCpu* c) { eos::observe::event(c, "CreateDialogueBox"); }
 extern "C" void eos_observe_ShowStringIdInDialogueBox(NtrCpu* c) { eos::observe::event(c, "ShowStringIdInDialogueBox"); }
@@ -701,6 +702,9 @@ extern "C" void eos_observe_DrawTextInWindow(NtrCpu* c) { eos::observe::event(c,
 extern "C" void eos_observe_DrawChar(NtrCpu* c) { eos::observe::event(c, "DrawChar"); }
 extern "C" void eos_observe_PreprocessString(NtrCpu* c) { eos::observe::event(c, "PreprocessString"); }
 extern "C" void eos_observe_Render3dElement64(NtrCpu* c) { eos::observe::event(c, "Render3dElement64"); }
+
+extern "C" void eos_ui_delete_alt(NtrCpu* c) { eos::native_ui::lifecycle_slot(int(c->r[0])); }
+extern "C" void eos_ui_windows_reset(NtrCpu*) { eos::native_ui::lifecycle_reset(); }
 
 // The frontend features below were written for another game and are inert until EoS versions exist.
 namespace cfie {
@@ -713,6 +717,8 @@ void* find_hook(const char* name) {
         const char* name;
         void* fn;
     } kHooks[] = {
+        {"eos_ui_delete_alt", reinterpret_cast<void*>(&eos_ui_delete_alt)},
+        {"eos_ui_windows_reset", reinterpret_cast<void*>(&eos_ui_windows_reset)},
         {"eos_observe_NewWindow", reinterpret_cast<void*>(&eos_observe_NewWindow)},
         {"eos_observe_DeleteWindow", reinterpret_cast<void*>(&eos_observe_DeleteWindow)},
         {"eos_observe_UpdateWindow", reinterpret_cast<void*>(&eos_observe_UpdateWindow)},

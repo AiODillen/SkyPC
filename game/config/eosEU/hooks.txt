@@ -59,3 +59,11 @@ main 020264f8 before eos_observe_DrawTextInWindow
 main 02026a50 before eos_observe_DrawChar
 main 020225ec before eos_observe_PreprocessString
 main 0201f270 before eos_observe_Render3dElement64
+
+# N1 lifecycle invalidation: alternate deletion and global window initialization.
+main 02028520 before eos_ui_delete_alt
+main 0202716c before eos_ui_windows_reset
+# Resuming a menu revokes actions queued against the previous activation, even at the same address.
+main 0202b784 before eos_ui_delete_alt
+main 0202ac48 before eos_ui_delete_alt
+main 0202bee4 before eos_ui_delete_alt

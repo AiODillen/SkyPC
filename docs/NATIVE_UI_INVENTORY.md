@@ -2,6 +2,7 @@
 
 EU ROM, 2026-10-29. Observer only: original presentation and input remain authoritative.
 This document separates runtime observations, source facts and open questions. No native UI replacement is enabled.
+The implemented N1 model/input foundation is documented in [NATIVE_UI_FOUNDATION.md](NATIVE_UI_FOUNDATION.md).
 
 ## Reproducing the probes
 

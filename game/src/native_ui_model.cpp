@@ -1,0 +1,153 @@
+#include "native_ui_model.hpp"
+#include <algorithm>
+#include <cstring>
+
+namespace eos::native_ui {
+namespace {
+struct Memory {
+    const Read& read;
+    bool ok = true;
+    uint32_t get(uint32_t a, size_t n = 4) {
+        uint8_t b[4]{};
+        if (a < 0x02000000 || a > 0x02400000 - n || !read(a, b, n)) { ok = false; return 0; }
+        uint32_t v = 0;
+        for (size_t i = 0; i < n; ++i) v |= uint32_t(b[i]) << (8*i);
+        return v;
+    }
+};
+Kind classify(uint32_t fn) {
+    switch (fn) {
+    case 0x0202B8BC: return Kind::SimpleMenu;
+    case 0x0202AEF0: return Kind::ParentMenu;
+    case 0x0202C058: case 0x0202CAFC: case 0x0202D90C: case 0x02030DDC: return Kind::AdvancedMenu;
+    case 0x022BD7B4: return Kind::Inventory;
+    case 0x0202F77C: return Kind::Dialogue;
+    case 0x0202FA00: return Kind::Portrait;
+    case 0x0202FD50: return Kind::Text;
+    case 0x02030204: case 0x02030080: return Kind::Passive;
+    default: return Kind::Unknown;
+    }
+}
+bool interactive(Kind k) {
+    return k == Kind::SimpleMenu || k == Kind::ParentMenu || k == Kind::AdvancedMenu || k == Kind::Inventory || k == Kind::Unknown;
+}
+uint64_t identity(const Row& r) {
+    uint64_t h = 14695981039346656037ull;
+    for (unsigned char c : r.label) h = (h ^ c) * 1099511628211ull;
+    return (h ^ uint32_t(r.result)) * 1099511628211ull;
+}
+bool matches(const Snapshot& s, const Action& a) {
+    const auto* w = s.target();
+    return w && w->key == a.key && w->page == a.page && a.row < w->rows.size()
+        && w->rows[a.row].enabled && w->rows[a.row].identity == a.identity;
+}
+}
+const char* kind_name(Kind k) {
+    switch (k) {
+    case Kind::SimpleMenu: return "SimpleMenu"; case Kind::ParentMenu: return "ParentMenu";
+    case Kind::AdvancedMenu: return "Paged/custom menu"; case Kind::Inventory: return "Inventory";
+    case Kind::Dialogue: return "Dialogue"; case Kind::Portrait: return "Portrait";
+    case Kind::Text: return "TextBox"; case Kind::Passive: return "Info"; default: return "Unknown";
+    }
+}
+const Window* Snapshot::target() const {
+    const Window* result = nullptr;
+    for (const auto& w : windows) if (interactive(w.kind)) {
+        if (result || !w.actionable) return nullptr;
+        result = &w;
+    }
+    return result;
+}
+void Model::invalidate(int slot) {
+    if (slot < 0 || slot >= 20) { invalidate_all(); return; }
+    ++slots_[slot].generation;
+    slots_[slot].live = false;
+}
+void Model::invalidate_all() { ++scene_; for (auto& s : slots_) { ++s.generation; s.live = false; } }
+void Model::reset() { ++session_; invalidate_all(); overlays_ = 0; }
+void Model::scene(uint64_t mask) { if (mask != overlays_) { overlays_ = mask; invalidate_all(); } }
+std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame) {
+    auto out = std::make_shared<Snapshot>(); out->frame = frame;
+    Memory m{read};
+    for (int i = 0; i < 20; ++i) {
+        const uint32_t w = window_list + i * window_stride;
+        const uint32_t valid = m.get(w + 0xB6, 1), fn = m.get(w), ptr = m.get(w + 12), screen = m.get(w+8, 1);
+        auto& slot = slots_[i];
+        if (!m.ok) {
+            invalidate(i); Window failed; failed.key = {session_,scene_,slot.generation,0,uint8_t(i)};
+            failed.fallback = "window header read failed"; out->windows.push_back(std::move(failed)); m.ok = true; continue;
+        }
+        if (!valid) { if (slot.live) invalidate(i); continue; }
+        if (!slot.live || slot.contents != ptr || slot.update != fn) ++slot.generation;
+        slot.live = true; slot.contents = ptr; slot.update = fn;
+        Window v;
+        v.key = {session_, scene_, slot.generation, uint8_t(screen), uint8_t(i)};
+        v.kind = classify(fn);
+        if (v.kind == Kind::Inventory && !(overlays_ & (uint64_t(1)<<10))) v.kind = Kind::Unknown;
+        v.x = 8*m.get(w+4,1); v.y = 8*m.get(w+5,1); v.width = 8*m.get(w+6,1); v.height = 8*m.get(w+7,1);
+        v.priority = m.get(w+0xB4,1);
+        v.fallback = "original graphics; adapter pending";
+        if (screen > 1 || valid > 3 || ptr < 0x02000000 || ptr > 0x02400000-4) {
+            v.kind = Kind::Unknown; v.fallback = "invalid window/contents";
+        } else if (v.kind == Kind::SimpleMenu) {
+            v.state = m.get(ptr+0x19C); v.selected = m.get(ptr+0xC0); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0);
+            const uint32_t count = m.get(ptr+0xD4), visible = m.get(ptr+0xC4), items = m.get(ptr+0x198), flags = m.get(ptr+0x14);
+            // EU IsMenuOptionActive reads input flags +0x10 and resolved option-state pointer +0xAC (ctx = contents+4).
+            const uint32_t states = m.get(ptr+0xB0);
+            bool safe = valid == 2 && v.state == 4 && count == 2 && visible == 2 && v.pages == 1 && v.page == 0 && v.selected < 2
+                && (flags & 1) && !(flags & (0x400000 | 0x800000 | 0x1000000 | 0x4000000 | 0x8000000 | 0x10000000))
+                && items >= 0x02000000 && items <= 0x02400000 - 3*260;
+            if (safe) for (uint32_t r = 0; r < count; ++r) {
+                Row row; bool ended = false;
+                for (uint32_t k = 0; k < 256; ++k) {
+                    const auto c = m.get(items+r*260+k,1);
+                    if (!c) { ended = true; break; }
+                    if (c < 32 || c > 126 || c == '[') { safe = false; break; }
+                    row.label += char(c);
+                }
+                safe &= ended && !row.label.empty();
+                row.result = int32_t(m.get(items+r*260+256));
+                row.enabled = !(flags & 0x200) || (states >= 0x02000000 && states <= 0x02400000-count && m.get(states+r,1) == 0);
+                row.identity = identity(row); v.rows.push_back(std::move(row));
+            }
+            v.actionable = safe && m.ok;
+            v.fallback = v.actionable ? "pilot input ready; original graphics" : "unsupported menu state/rows/flags";
+        } else if (v.kind == Kind::Dialogue) {
+            v.state = m.get(ptr+4);
+            const auto start = m.get(ptr+0x94), cursor = m.get(ptr+0x98);
+            if (v.state == 2 && start == ptr+0x128 && cursor >= start && cursor <= start+1024) v.reveal_offset = int(cursor-start);
+        } else if (v.kind == Kind::Portrait) {
+            const auto p = m.get(ptr+8); v.portrait = p & 0xFFFF; v.expression = (p>>16)&255; v.portrait_layout = p>>24;
+            v.portrait_flip = m.get(ptr+0x16,1) != 0;
+        }
+        if (!m.ok) { v.actionable = false; v.kind = Kind::Unknown; v.fallback = "bounded read failed"; m.ok = true; }
+        out->windows.push_back(std::move(v));
+    }
+    return out;
+}
+void Router::cancel() { pending_ = false; pulses_ = 0; }
+bool Router::request(const Snapshot& s, const Action& a) {
+    cancel();
+    if (!matches(s,a)) return false;
+    action_ = a; deadline_ = s.frame+90; next_pulse_ = s.frame+1; pending_ = true; return true;
+}
+Sample Router::resolve(const Snapshot& s, Sample in, bool application, bool release, bool replay) {
+    if (replay) { cancel(); return in; } // input is already the recorded final DS stream
+    if (application || release) { cancel(); return {}; }
+    if (!pending_) return in;
+    if (in.held || in.pressed || in.touch || in.ax || in.ay || s.frame > deadline_ || !matches(s,action_)) { cancel(); return in; }
+    // Neutral frames are mandatory between ordinary key pulses. Re-check guest selection each time.
+    if (s.frame < next_pulse_) return {};
+    if (++pulses_ > 16) { cancel(); return {}; }
+    const auto& w = *s.target();
+    const uint32_t bit = w.selected == action_.row ? 1u : w.selected < action_.row ? 128u : 64u;
+    next_pulse_ = s.frame+4;
+    if (bit == 1) cancel();
+    return {bit, bit, false, 0, 0};
+}
+bool Panel::contains(float px, float py) const { return px >= x && py >= y && px < x+width && py < y+height; }
+Panel panel(int w, int h, int rows) {
+    const int width = std::min(300, std::max(160,w-16));
+    return {std::max(0,w-width-8), 8, width, std::min(std::max(64,h-16), 104 + rows*28)};
+}
+}

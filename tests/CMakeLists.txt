@@ -106,3 +106,9 @@ if(TARGET skypc AND FFCC_ROM)
       -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/eos_background_audio.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/background_audio.cmake)
   set_tests_properties(background_audio PROPERTIES TIMEOUT 100)
 endif()
+
+# Owned guest UI snapshots and ordinary-input routing; synthetic RAM and labels only.
+add_executable(test_native_ui test_native_ui.cpp ${PROJECT_SOURCE_DIR}/game/src/native_ui_model.cpp ${PROJECT_SOURCE_DIR}/game/src/input_script.cpp)
+target_include_directories(test_native_ui PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+target_link_libraries(test_native_ui PRIVATE ntr_runtime ntr_common)
+add_test(NAME native_ui COMMAND test_native_ui)

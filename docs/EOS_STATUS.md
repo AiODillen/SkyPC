@@ -1,5 +1,30 @@
 # Explorers of Sky port status
 
+## 2026-10-30: N1 owned UI snapshots and replay-safe input foundation complete
+
+- **Done:** `native_ui_model.*` / `native_ui_bridge.*`: owned const frame snapshots of both engines, session/scene/
+  allocation generations, bounded menu rows and portrait/reveal metadata. Lifecycle invalidation covers constructor,
+  both delete paths, clear, global reset, menu resumption, overlays, runtime detach/restart and checkpoint resume.
+- **Done:** Opt-in `interface.native_ui_debug` passive diagnostic panel and ordinary-input router. Default is off;
+  original graphics own all windows. Only unambiguous two-row/single-page SimpleMenus accept diagnostic row actions.
+  Stale/disabled/unknown targets fail closed; F1 cancels actions, held inputs release, manual controls win. Final Up/Down/A
+  pulses enter both existing recorders before Runtime::set_buttons. See docs/NATIVE_UI_FOUNDATION.md for API/commands.
+- **Evidence:** `/tmp/skypc-n1/pilot-checked/`: 19801-frame fresh quiz/pilot run, exit 0, no UI warnings. Inspected pilot,
+  F1, returned and after-click PNGs. A No click queued before F1 produces no guest input; after closing F1, Yes stays
+  selected. A second No click records Down at 19598, A at 19602; SimpleMenu closes at 19603 and partner list returns.
+- **Evidence:** Fresh process `/tmp/skypc-n1/replay/`, 512x384 instead of 640x480, no diagnostic view or UI script:
+  exit 0 and all **19800 RAM/clock rows match**, final hash `038a825ac9b54b36`. Inspected final partner-list PNG.
+  Picture hashes intentionally differ with UI/viewport. Default-off N1 also matches all 9000 N0 RAM/clock/picture rows.
+- **Checks:** Final build passes; full ctest **17/17**, `/tmp/skypc-n1/final-tests.log` (including real bug-report replay,
+  audio and synthetic lifecycle/input tests). Settings default/round-trip, immutable copies, same-address reuse, both
+  screens, nested/disabled/paged targets, bad reads/pointers/tokens, stale/F1/manual/exclusive replay cases covered.
+  Beach Cave/Crew Room save hashes unchanged; no dependencies, assets or pmd-sky changes.
+- **Broken / open:** No native graphics replacement/suppression yet. Text atoms/committed glyphs, complete locale/control
+  decoding, portrait asset variants and copied draw-queue/cursor ownership are N2. Physical devices, secondary-window
+  input and live high-DPI/resize interaction remain manual coverage; automated UI clicks use the RmlUi event path.
+- **Next:** N2 using docs/NATIVE_UI_FOUNDATION.md and docs/NATIVE_UI_INVENTORY.md: text/reveal + ROM font/icon atlas,
+  expression-aware portraits and complete render ownership, retaining original output until verified. N3 visual adapter follows.
+
 ## 2026-10-29: N0 native UI inventory and passive observer complete
 
 - **Done:** Opt-in `EOS_UI_TRACE` before-hook events and bounded frame snapshots for both engines, text/portrait/menu

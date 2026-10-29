@@ -1,0 +1,13 @@
+timeout:600
+until:frame=19555
+shot:pilot
+click:[id=native-ui-row-1]
+key:F1
+wait:8
+shot:application
+key:F1
+wait:8
+shot:returned
+click:[id=native-ui-row-1]
+wait:30
+shot:after-click
