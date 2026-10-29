@@ -35,6 +35,17 @@ the DS hardware (ARM7, GPU, SPU, cart). Function boundaries come from the pmd-sk
 one AppImage / exe / dmg, user supplies a ROM, single-screen layouts, widescreen, nicer menu layouts.
 Why not finish the decomp: see `../PORTING.md` (2026-10-27 pivot). pmd-sky work continues only as a name/replacement source.
 
+### Current rendering boundary
+
+Recompiled ARM9 game functions still write DS VRAM, OAM, GPU registers and GX commands. Our patched melonDS core
+renders/composites the two DS engines with its OpenGL backend (software fallback). `RuntimeImpl::end_frame` hands the
+screen texture to `video::Presenter`, which selects/places the game view, scales/filters it and adds the RmlUi overlay.
+Widescreen combines game hooks (more tiles, camera/culling) and melonDS renderer/compositor patches. Team cards, floor,
+native minimap and F1 UI are our own drawing; most game graphics and dialogue/menu windows still use the DS pipeline.
+melonDS also supplies the interpreted ARM7, sound mixer, memory/I/O, timers, DMA, IPC and cartridge/backup hardware;
+our runtime supplies native dispatch, thread/task fibers and high-level BIOS/IRQ handling. No melonDS desktop frontend
+or JIT is used. `docs/ARCHITECTURE.md` contains inherited FFCC plans: prefer current code for the actual EoS implementation.
+
 ## Layout (repo = `port/`, its own git repo; parent `SkyPC/` is not a repo)
 | Path | What |
 |---|---|

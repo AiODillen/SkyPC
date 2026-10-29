@@ -1,5 +1,14 @@
 # Explorers of Sky port status
 
+## 2026-10-29: rendering/runtime architecture clarified
+
+- **Done:** Added the current rendering boundary to HANDOFF: native recompiled ARM9 -> DS graphics state/commands ->
+  patched melonDS OpenGL renderer/compositor -> our presenter and RmlUi overlays. ARM7 and most DS hardware remain emulated.
+- **Evidence:** Source audit of `runtime/src/runtime.cpp` (`advance`, `end_frame`, `apply_video`), `game/src/video.cpp`,
+  `game/src/cfie_hooks.cpp` and `third_party/CMakeLists.txt`. Documentation only; no new runtime tests needed.
+- **Broken / open:** Inherited ARCHITECTURE text includes FFCC targets/plans that are not current SkyPC behavior.
+- **Next:** Use HANDOFF's rendering boundary and current source when planning additional native UI/renderer replacements.
+
 ## 2026-10-29: aspect-ratio control verified; title menu intentionally stays 4:3
 
 - **Done:** Investigated reported aspect-ratio failure. User clarified they were checking the title/main menu, which is
