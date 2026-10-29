@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-10-29: tile grid (Y) as wide as the floor; low-HP blink verified; team panel steps aside for game windows
+
+- **Done:**
+  1. **Tile grid:** `DrawTileGrid` (ov29 EU `0x02337FF8`) and `HideTileGrid` (`0x0233836C`) replaced (`eos_tile_grid_draw`/`eos_tile_grid_hide`, `cfie_hooks.cpp`). The grid is engine A
+     **BG2** (64 x 32 ring buffer, same scroll as the floor BG3, `sub_02051D8C` layer 0); it is now drawn 33 + 2*ceil(extra/8) columns from the camera column minus the extra, with the
+     game's rules (3 x 3 entry sets at dungeon + `0x1212C` blank / `0x1213E` grid / `0x12150` highlighted; blank where CannotStandOnTileNoMonsterCheck or !CanSeePosition; 6 tiles
+     along the facing direction highlighted; grid only with GetGridsOption). Hide clears all 64 columns (the game's clears 32). `ffcc_map_layers` now continues BG2 as well as BG3.
+  2. **Low-HP blink tested:** leader HP poked to 5 (`--poke-at-frame 5500 0x021BAE78 5`): card bar red "5/33"; with the main menu open the game's window frames alternate pink/blue every
+     16 frames, as with the original HUD.
+  3. **Panel vs. game windows:** the main menu opens at the top left under the team panel (Moves/Items/Team were covered). `eos::read_main_windows` (`team_overlay.cpp`, WINDOW_LIST
+     EU `0x022A921C`, 20 x 0xE0, x/y/w/h at +4 in 8-px units, screen at +8, valid at +0xB6) + `ui::team_panel_box` (same metrics as the panel): `main.cpp` `panel_under_window()` hides
+     the panel while a SCREEN_MAIN window overlaps it.
+- **Evidence:** `tests/eos_tile_grid_smoke.txt` (header has the command; `EOS_WARP_OFFSET=-3,0`, 21:9): grid reaches the room's right wall in the side, old build stops at the 4:3 edge
+  (`/tmp/gw_5800.png`, old top / new bottom). Corridor tiles in the dark stay blank, as in the original (CanSeePosition). Beach Cave clear at 16:9 with the grid hooks: 45001 frames,
+  exit 0, 0 interpreter calls (`/tmp/grid-clear/sheet.png`). `tests/eos_low_hp_menu.txt`: `/tmp/hp4/sheet.png` (panel hidden under the menu, blink), panel back after B (`/tmp/hp5/close.png`). ctest 13/13.
+- **Open:** With 4 team members the panel (~140 DS px tall) reaches the bottom message box (y 128+), so it will hide during battle messages; 1-2 members do not. Window anchoring flags
+  (`x_offset_end`/`y_offset_end` in the trailer) are ignored: a right/bottom-anchored window could be placed wrong in the test. Empty-belly blink still untested (poke belly at info + 0x146).
+- **Next:** (1) better panel placement than hiding: move it into the left side when the side is wide enough (>= panel width), and/or shrink it for 3-4 members; (2) fog/sandstorm and
+  dark floors at 21:9 (`RenderWeather3D`); (3) minimap at the picture's edges (P1); (4) Treasure Town save (script the Drenched Bluff ending).
+
 ## 2026-10-29: dungeon HUD: the game's top line is gone, its data is in the port's team panel (top left)
 
 - **Asked (user):** remove the game's own dungeon HUD, put its data in the custom team panel, move the panel to the top left.

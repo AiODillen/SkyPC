@@ -1,0 +1,12 @@
+# EU EoS: Beach Cave B1F quicksave; leader HP poked to 5 (low-HP window blink), main menu open 5650-5800 (team panel hidden under it):
+# EOS_LAYOUT=default EOS_SAVE=scenarios/eos-beach-cave/start/game.sav bash tools/eos_smoke.sh tests/eos_low_hp_menu.txt 5901 /tmp/hp 8 --scale 1 --aspect 16:9 --poke-at-frame 5500 0x021BAE78 5
+# require cpu_speed=4 fast_loading=1
+3100 press A 2
+3400 press Start 2
+3800 press A 2
+4200 press A 2
+4500 press A 2
+4800 press A 2
+5100 press A 2
+5650 press X 2
+5800 press B 2

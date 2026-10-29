@@ -238,6 +238,21 @@ public:
         return true;
     }
 
+    // The game's menus and message boxes come first: the panel is hidden while one of them overlaps it (the dungeon's main
+    // menu opens at the top left, where the panel is). The picture maps to DS x -extra..256+extra, y 0..192.
+    bool panel_under_window(const ui::TeamPanelView& view) {
+        if (view.h <= 0) return false;
+        eos::WindowRect windows[20];
+        const int n = eos::read_main_windows(*runtime_, windows);
+        if (n == 0) return false;
+        const ui::TeamPanelBox b = ui::team_panel_box(view);
+        const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
+        const float x0 = (b.x - view.x) / s - extra, x1 = x0 + b.w / s, y0 = (b.y - view.y) / s, y1 = y0 + b.h / s;
+        for (int i = 0; i < n; i++)
+            if (windows[i].x0 < x1 && x0 < windows[i].x1 && windows[i].y0 < y1 && y0 < windows[i].y1) return true;
+        return false;
+    }
+
     // Dungeons: the team's names and numbers are read from the game's memory (eos::read_team) for the UI's own team panel
     // (ui::TeamPanelView): nothing is taken from either DS screen.
     void team_update(bool dungeon) {
@@ -278,6 +293,7 @@ public:
         if (view.count > 0 && presenter_.view_count() > 0) {
             const auto& r = presenter_.main_rect();
             view.x = r.x, view.y = r.y, view.w = r.w, view.h = r.h;
+            if (panel_under_window(view)) view.count = 0;
         } else {
             view.count = 0;
         }

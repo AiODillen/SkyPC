@@ -26,4 +26,11 @@ constexpr uint32_t kTeamMemberTablePtr = 0x020B138C;  // TEAM_MEMBER_TABLE_PTR (
 // The team members of the running dungeon (up to four), from the monster slots of the entity table. Returns how many.
 int read_team(ntr::Runtime& rt, TeamMember out[4]);
 
+// The open windows (menus, message boxes) on the dungeon's screen (SCREEN_MAIN, engine A), as DS pixel rectangles
+// [x0, x1) x [y0, y1) of the 256 x 192 screen, from WINDOW_LIST. Returns how many (up to 20).
+struct WindowRect {
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+};
+int read_main_windows(ntr::Runtime& rt, WindowRect out[20]);
+
 }  // namespace eos

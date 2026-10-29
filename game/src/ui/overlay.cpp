@@ -99,7 +99,23 @@ void remove_element(Rml::Element*& elem) noexcept {
     elem = nullptr;
 }
 
+// The team panel's sizes, from the main picture's size (view.w, view.h).
+struct TeamPanelMetrics {
+    float card_h, gap, card_w, font, margin;
+    explicit TeamPanelMetrics(const TeamPanelView& view)
+        : card_h(view.h * 0.150f), gap(view.h * 0.016f), card_w(std::min(view.w * 0.32f, view.h * 0.82f)),
+          font(view.h * 0.031f), margin(view.h * 0.02f) {}
+};
+
 }  // namespace
+
+TeamPanelBox team_panel_box(const TeamPanelView& view) noexcept {
+    const TeamPanelMetrics m(view);
+    const int n = std::clamp(view.count, 0, 4);
+    float h = n * m.card_h + std::max(n - 1, 0) * m.gap;
+    if (view.floor > 0) h += m.gap + m.font * 2.1f;  // (the floor box: one line of 1.15em text, padding and frame)
+    return {view.x + m.margin, view.y + m.margin, m.card_w, h};
+}
 
 Overlay::Overlay() : Document(kDocumentSource, true, DocumentScope::Overlay) {
     listen(mDocument, Rml::EventId::Transitionend, [this](Rml::Event& event) {
@@ -175,9 +191,8 @@ void Overlay::update_team_panel() {
     }
     mTeamPanel->SetProperty("display", "block");
     const auto px = [](float v) { return std::to_string(std::lround(v)) + "px"; };
-    const float card_h = view.h * 0.150f, gap = view.h * 0.016f, card_w = std::min(view.w * 0.32f, view.h * 0.82f);
-    const float font = view.h * 0.031f;
-    const float margin = view.h * 0.02f;
+    const TeamPanelMetrics metrics(view);
+    const float card_h = metrics.card_h, gap = metrics.gap, card_w = metrics.card_w, font = metrics.font, margin = metrics.margin;
     mTeamPanel->SetProperty("left", px(view.x + margin));
     mTeamPanel->SetProperty("top", px(view.y + margin));
     mTeamPanel->SetProperty("width", px(card_w));

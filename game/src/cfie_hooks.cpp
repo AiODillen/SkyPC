@@ -247,13 +247,92 @@ void draw_whole_floor(NtrCpu* c) {
     const int e = floor_extra_cols();
     draw_floor(c, (cx >> 3) - e, (cy >> 3) - 1, 33 + 2 * e, 27);
     floor_drawn_cols = e;
-    ffcc_map_layers = e ? 1 << 3 : 0;  // (the compositor continues background 3 into the sides)
+    ffcc_map_layers = e ? 1 << 3 | 1 << 2 : 0;  // (the compositor continues backgrounds 3 and 2, the tile grid, into the sides)
     ffcc_wide_3d_sides = e ? 1 : 0;
     ffcc_wide_obj = e ? std::clamp(cfie::wide_extra, 0, cfie::kMaxWideObj) : 0;  // (sprites: see eos_obj_offscreen)
 }
 }  // namespace
 
 extern "C" void eos_dungeon_floor_draw(NtrCpu* c) { draw_whole_floor(c); }
+
+// Tile grid (Y held): DrawTileGrid(pos, dir, only_pos, flag) (overlay 29 0x02337FF8) draws engine A background 2, a 64 x 32
+// ring buffer scrolled like the floor, for 33 columns x 25 rows from the camera's 8-pixel column. Each map tile gets one of
+// three 3 x 3 entry sets (dungeon + 0x1212C blank, + 0x1213E grid, + 0x12150 highlighted): with only_pos just pos is
+// highlighted and the rest blank; otherwise tiles the leader cannot stand on or see are blank, the 6 tiles from pos in
+// direction dir are highlighted and the rest show the grid if the Grids option is on. The same, as wide as the floor.
+// HideTileGrid (0x0233836C) clears the buffer with blank entries: all 64 columns here (the game's clears 32).
+extern "C" void eos_tile_grid_draw(NtrCpu* c) {
+    constexpr uint32_t kDirections = 0x02352328, kGetLeader = 0x022E9F30, kCannotStand = 0x02300384, kCanSee = 0x022E3270,
+                       kGridsOption = 0x0204B208;
+    const uint32_t pos = c->r[0], dir = c->r[1], only_pos = c->r[2], flag = c->r[3] & 0xFF;
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    if (!d) return;
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    c->r[13] = (c->r[13] - 16) & ~7u;
+    const uint32_t sp = c->r[13], tile = sp + 8;  // (a position for the callees)
+    ntr_wr8(c, d + 0x1A251, flag);
+    ntr_call(c, kGetLeader);
+    const uint32_t leader = c->r[0];
+    const int px = int16_t(ntr_rd16(c, pos)), py = int16_t(ntr_rd16(c, pos + 2));
+    const int dx = int16_t(ntr_rd16(c, kDirections + dir * 4)), dy = int16_t(ntr_rd16(c, kDirections + dir * 4 + 2));
+    auto entry_set = [&](int x, int y) {
+        constexpr uint32_t kBlank = 0x1212C, kGrid = 0x1213E, kLit = 0x12150;
+        if (only_pos) return d + (x == px && y == py ? kLit : kBlank);
+        ntr_wr16(c, tile, uint32_t(x));
+        ntr_wr16(c, tile + 2, uint32_t(y));
+        auto ask = [&](uint32_t f) {  // f(leader, &tile)
+            c->r[0] = leader;
+            c->r[1] = tile;
+            ntr_call(c, f);
+            return (c->r[0] & 0xFF) != 0;
+        };
+        if (ask(kCannotStand) || !ask(kCanSee)) return d + kBlank;
+        for (int i = 0; i < 6; i++)
+            if (x == px + i * dx && y == py + i * dy) return d + kLit;
+        ntr_call(c, kGridsOption);
+        return d + ((c->r[0] & 0xFF) ? kGrid : kBlank);
+    };
+    const int cx = int16_t(ntr_rd16(c, d + kCameraPixelX)), cy = int16_t(ntr_rd16(c, d + kCameraPixelY));
+    const int e = floor_extra_cols(), col0 = (cx >> 3) - e, row0 = cy >> 3;
+    for (int i = 0; i < 33 + 2 * e; i++) {
+        const int x = col0 + i, map_x = floor_div(x, 3), tx = x - map_x * 3;
+        uint32_t set = 0;
+        int set_y = INT32_MIN;
+        for (int j = 0; j < 25; j++) {
+            const int y = row0 + j, map_y = floor_div(y, 3), ty = y - map_y * 3;
+            if (map_y != set_y) set = entry_set(map_x, set_y = map_y);
+            c->r[0] = uint32_t(x & 0x3F);  // sub_02051D8C(x, y, entry, 0, 0): background 2 of engine A
+            c->r[1] = uint32_t(y & 0x1F);
+            c->r[2] = ntr_rd16(c, set + 2u * uint32_t(tx + ty * 3));
+            c->r[3] = 0;
+            ntr_wr32(c, sp, 0);
+            ntr_call(c, kPutMapEntry);
+        }
+    }
+    c->r[0] = c->r[1] = 0;
+    ntr_call(c, kFlushMap);
+    std::memcpy(c->r, saved, sizeof saved);
+}
+
+extern "C" void eos_tile_grid_hide(NtrCpu* c) {
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    c->r[13] = (c->r[13] - 8) & ~7u;
+    const uint32_t sp = c->r[13];
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 64; x++) {
+            c->r[0] = uint32_t(x);
+            c->r[1] = uint32_t(y);
+            c->r[2] = c->r[3] = 0;
+            ntr_wr32(c, sp, 0);
+            ntr_call(c, kPutMapEntry);
+        }
+    c->r[0] = c->r[1] = 0;
+    ntr_call(c, kFlushMap);
+    if (const uint32_t d = ntr_rd32(c, kDungeonPtr)) ntr_wr8(c, d + 0x1A251, 0);
+    std::memcpy(c->r, saved, sizeof saved);
+}
 
 // Sprites: sub_0201B9B0(x) is AddWanFragmentToOam's test for a sprite piece left of -64 or right of the screen (x >= 256),
 // which is then not put in OAM. With a wide dungeon picture (ffcc_wide_obj) the sides count as on screen. OAM's 9-bit x
@@ -572,6 +651,8 @@ void* find_hook(const char* name) {
         {"eos_dungeon_floor_draw", reinterpret_cast<void*>(&eos_dungeon_floor_draw)},
         {"eos_dungeon_floor_column", reinterpret_cast<void*>(&eos_dungeon_floor_column)},
         {"eos_dungeon_floor_row", reinterpret_cast<void*>(&eos_dungeon_floor_row)},
+        {"eos_tile_grid_draw", reinterpret_cast<void*>(&eos_tile_grid_draw)},
+        {"eos_tile_grid_hide", reinterpret_cast<void*>(&eos_tile_grid_hide)},
         {"eos_dungeon_tasks_reset", reinterpret_cast<void*>(&eos_dungeon_tasks_reset)},
         {"eos_dungeon_task_init", reinterpret_cast<void*>(&eos_dungeon_task_init)},
         {"eos_dungeon_tasks_dispatch", reinterpret_cast<void*>(&eos_dungeon_tasks_dispatch)},

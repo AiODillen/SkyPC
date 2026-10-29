@@ -24,6 +24,9 @@ ov011 022ef900 replace eos_map_render_2w      # ov11_022EEFC0
 ov029 02337b1c replace eos_dungeon_floor_draw    # UpdateTrapsVisibility
 ov029 02337cec replace eos_dungeon_floor_column  # ov29_0233711C(dx, dy): the column at the left or right edge
 ov029 02337e74 replace eos_dungeon_floor_row     # ov29_023372A4(dx, dy): the row at the top or bottom edge
+# Tile grid (Y held, background 2): as wide as the floor; hiding clears all 64 columns of its ring buffer.
+ov029 02337ff8 replace eos_tile_grid_draw        # DrawTileGrid(pos, dir, only_pos, flag)
+ov029 0233836c replace eos_tile_grid_hide        # HideTileGrid
 # Dungeon darkness (3D rectangles around the lit room or the leader's light): out to the wide picture's edges.
 ov029 022edb34 replace eos_dungeon_darkness      # ov29_022ED184(rooms, room, display_data)
 # Dungeon HUD line (floor, Lv, HP, bar): not drawn while the port's team panel shows it; window blinking kept.

@@ -135,6 +135,11 @@ struct TeamPanelView {
     float x = 0, y = 0, w = 0, h = 0;
 };
 void set_team_panel(const TeamPanelView& view) noexcept;
+// Where the team panel for this view is drawn (window coordinates; the same layout as the panel itself).
+struct TeamPanelBox {
+    float x = 0, y = 0, w = 0, h = 0;
+};
+TeamPanelBox team_panel_box(const TeamPanelView& view) noexcept;
 // A portrait (40 x 40 RGBA, read from the game's data) the UI can show: a decorator image named portrait_source(species) reads it.
 // Set before the card that shows it is updated; the texture is made the first time it is drawn.
 void set_portrait_image(int species, const uint8_t* rgba) noexcept;
