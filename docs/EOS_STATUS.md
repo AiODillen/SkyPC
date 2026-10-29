@@ -1,5 +1,12 @@
 # Explorers of Sky port status
 
+## 2026-10-29: desktop launcher
+
+- **Done:** `~/Desktop/skypc.desktop` (and the same file in `~/.local/share/applications`) starts the dev build `build/game/skypc` with the EU ROM, icon from
+  `game/res/skypc.ico`. Evidence: its Exec line run with `--exit-after-frames 300 --read-only-save` boots the cart and exits 0.
+- **Open:** the launcher runs the dev build, not the AppImage (`dist/` is 0.4.0-alpha from 10-27). The packaged AppImage still has its own `skypc.desktop`.
+- **Next:** unchanged; see the next section.
+
 ## 2026-10-29: dungeon overlays work at any window size, aspect and live resize
 
 - **Asked (user):** the overlay column must work in every supported resolution; fully dynamic resolution.

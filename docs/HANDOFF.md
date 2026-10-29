@@ -53,6 +53,8 @@ cmake --build build --target test_decode test_stack_context -j12
 ctest --test-dir build -R '^(decode|stack_context)$' --output-on-failure
 # stack_context uses the local FFCC_ROM, synthetic task functions and software rendering (no display needed).
 ```
+Local launcher (this machine, not in git): `~/Desktop/skypc.desktop` + `~/.local/share/applications/skypc.desktop` run `build/game/skypc` with the EU ROM
+(normal save, real settings), icon `~/.local/share/icons/hicolor/256x256/apps/skypc.png` from `game/res/skypc.ico`. Rebuild `build/` and the icon plays the new build.
 Never run `build/game/skypc` without a ROM argument in automation: it opens the GUI and blocks.
 `-DFFCC_TRACE_ENTRY=ON` (already on in `build/`) prints the last 64 function entries (addr, lr, sp) on a fatal error.
 Recompiler alone: `cmake -S . -B build-rc -DFFCC_BUILD_GAME=OFF`; `build-rc/recompiler/ntr-recomp --rom R --config game/config/eosEU --out /tmp/gen --report /tmp/r.txt`.
