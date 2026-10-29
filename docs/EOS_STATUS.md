@@ -1,5 +1,17 @@
 # Explorers of Sky port status
 
+## 2026-10-29: native menus, adjustable HUD and selective world-rendering plan
+
+- **Done:** Added docs/NATIVE_PRESENTATION_PLAN.md: current source findings/EU hook candidates; snapshot/lifecycle,
+  input/replay and render ownership contracts; dependency graph; N0–N3 UI, H1 HUD and W0–W3 renderer work packets;
+  acceptance/fallback gates, test commands and a copyable first-agent brief. No implementation started.
+- **Evidence:** Audited actual window/text/menu types/functions, hook emission, input recording/F1 blocking, portrait cache,
+  HUD geometry and ground/dungeon/OAM/compositor paths. Checked every listed function address against functions.txt and
+  verified 14 existing source/test entry points. Documentation only; no new runtime behavior or runtime tests.
+- **Broken / open:** Guest reveal/control codes, window/cursor draw ownership, title/menu classes and compositor layer API
+  still need N0 runtime verification. These are explicit discovery gates, not assumed working interfaces.
+- **Next:** Another agent starts N0 using section 8's brief; write docs/NATIVE_UI_INVENTORY.md before freezing N1 contracts.
+
 ## 2026-10-29: native replacement tradeoffs discussed
 
 - **Done:** Assessed selective native replacements against the existing rendering boundary. Best immediate product gains:

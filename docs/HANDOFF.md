@@ -4,6 +4,9 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-10-29
 
+- **Next project work:** [Native presentation plan](NATIVE_PRESENTATION_PLAN.md), requested analysis for menus/dialogue,
+  adjustable HUD/map and selective world rendering. Implementation has not started. First agent executes **N0**
+  (runtime inventory/fixtures); the plan includes source entry points, task dependencies, ownership and acceptance gates.
 - **Aspect clarification:** title/main menu stays 4:3 by design; dungeon and supported ground/story scenes widen.
   Verified real F1 clicks 4:3/16:9/ultrawide in Beach Cave (extra 0/43/100), desktop exit 0. No runtime change needed.
 - **Latest (F1 display menu):** single-screen Video controls, persistent resolution presets/custom width/height;
@@ -23,8 +26,8 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   patch in `third_party/CMakeLists.txt`. Ground identity replaces the former scroll-offset comparison.
 - **Open:** actual-device listening during focus loss remains a user check; automated audio tests use the dummy backend.
   Weather/darkness at wider aspects, Treasure Town/later story-map coverage, overlay sizing and packaging remain open.
-- **Next:** restart the desktop game and confirm questionnaire + background audio. Then resume the weather/layout/Treasure
-  Town roadmap. Use `--no-settings` and isolated `--data-dir` / read-only saves for automated runs.
+- **Next:** execute N0 in docs/NATIVE_PRESENTATION_PLAN.md before implementing native menus/dialogue or world passes.
+  Weather/layout/Treasure Town coverage remains on the roadmap. Use `--no-settings` and isolated `--data-dir` / read-only saves for automated runs.
 - **Preserved:** no game data committed; no new dependencies; no changes to pmd-sky. Temporary renderer traces and
   experimental fast-seek code removed. Evidence under `/tmp` is ephemeral; the ignored report fixture remains in the workspace.
 
@@ -35,9 +38,9 @@ the DS hardware (ARM7, GPU, SPU, cart). Function boundaries come from the pmd-sk
 one AppImage / exe / dmg, user supplies a ROM, single-screen layouts, widescreen, nicer menu layouts.
 Why not finish the decomp: see `../PORTING.md` (2026-10-27 pivot). pmd-sky work continues only as a name/replacement source.
 
-### Native replacement priorities (discussion, not an implementation commitment)
+### Native replacement priorities (implementation plan available)
 
-Prefer menus/dialogue and adjustable overlays for immediate layout/input/text benefits. A later game-aware 2D renderer
+Follow [NATIVE_PRESENTATION_PLAN.md](NATIVE_PRESENTATION_PLAN.md), starting with N0. Prefer menus/dialogue and adjustable overlays for immediate layout/input/text benefits. A later game-aware 2D renderer
 could remove DS tile/OAM limits but must preserve composition/effects. Profile before promising speedups; melonDS already
 runs as native host code. ARM7/audio/hardware replacement is lower priority while the compatible path works.
 
@@ -62,7 +65,7 @@ or JIT is used. `docs/ARCHITECTURE.md` contains inherited FFCC plans: prefer cur
 | `tools/import_pmdsky.py` | Builds `functions.txt` from a pmd-sky `main.elf`. Handles bogus sizes and mid-function fragments. |
 | `common/src/known_roms.cpp` | Known ROM SHA-1s (only EU `c838a5ad...` so far). |
 | `docs/LICENSING.md` | Every component and licence. Update it before adding any dependency or copied code. |
-| `docs/ARCHITECTURE.md` | Upstream FFCC design doc; still accurate for recompiler/runtime/video. |
+| `docs/ARCHITECTURE.md` | Inherited FFCC architecture/plans; use current source and this guide for EoS behavior. |
 
 ## Build and run
 ```sh
@@ -191,6 +194,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] 2026-10-29 F1 Video: remove DS layout/inset rows; persistent resolution presets/custom size, desktop fullscreen
 - [x] Local bug reporting (2026-10-29): F1 > Screenshot / Bug dump, multiline description, PNG + replay checkpoint folder/ZIP; reload with `--load-bug-state` (see TESTING.md)
 - [x] Controls overlay for testing (2026-10-29: DS buttons with keys/pad, lit while held, touch/stick/frame; Grave key or Settings > Interface)
+- [ ] Native presentation: execute N0 onward in docs/NATIVE_PRESENTATION_PLAN.md (menus/dialogue, HUD scaling, selective world passes)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
   (2026-10-27: start-screen title/colours + FFCC-only settings rows removed from the UI only; underlying code, window title, binary names, art still open)
