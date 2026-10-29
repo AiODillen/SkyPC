@@ -127,7 +127,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] 2026-10-29 Beach Cave ending at 16:9: narration/fades cover the sides, title card (picture strip) stays 4:3
 - [ ] Wide picture: 2026-10-27 Crew Room tested at 16:9/21:9/32:9 (edge gaps fixed 2026-10-27: width capped at 96 px and at what the map has room for); Treasure Town (needs a save past Drenched Bluff: `tests/eos_drenched_bluff_clear.txt` now clears the dungeon, the ending is not scripted yet; save to `scenarios/eos-town/start/game.sav`), map-edge fill
 - [x] Dungeon wide view 2026-10-29: floor ring buffer, darkness, sprites/visibility widened (see EOS_STATUS); [x] tile grid overlay (2026-10-29), [x] HUD/map in a left column (2026-10-29), [ ] weather
-- [x] Dungeon team overlay: native RmlUi panel from guest memory (portrait from kaomado.kao, nickname/Lv/HP/XP bars in the game's window style; no DS screen); 2026-10-29 top-left, floor box, game HUD line hidden (`eos_dungeon_hud`); [ ] ground-mode custom layouts
+- [x] Dungeon team overlay: native RmlUi panel from guest memory (portrait from kaomado.kao, nickname/Lv/HP/XP bars in the game's window style; no DS screen); 2026-10-29 top-left, floor box, game HUD line hidden (`eos_dungeon_hud`); [x] map leader icon + crop fix (2026-10-29); [ ] ground-mode custom layouts
+- [x] Controls overlay for testing (2026-10-29: DS buttons with keys/pad, lit while held, touch/stick/frame; Grave key or Settings > Interface)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
   (2026-10-27: start-screen title/colours + FFCC-only settings rows removed from the UI only; underlying code, window title, binary names, art still open)
@@ -136,6 +137,17 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements
+- Handover 2026-10-29 (session: desktop launcher, controls overlay, map leader icon, map crop). Read the top four EOS_STATUS sections.
+  Launcher: `~/Desktop/skypc.desktop` runs `build/game/skypc` + EU ROM with the user's real settings/save (so a rebuild is what the user plays).
+  Controls overlay: `settings.controls_overlay` + bindable `Action::ShowControls` (default Grave/`^`); `main.cpp` `controls_update` -> `ui::set_controls_view`
+  (mutex) -> `Overlay::update_controls`, top right. The user has it switched on in their settings.ini.
+  Map leader icon: game sprite from `FlashLeaderIcon` (EU 0x0233A5F4), suppressed by `eos_leader_icon` (r0 = 1), redrawn as `.map-leader`; map pixel of
+  floor tile (x, y) = (4x, 4y + `eos::kMinimapTileY` (-8)), used by the crop and the icon.
+  Test runs: always pass `--no-settings` to `tools/eos_smoke.sh` (it otherwise saves `--scale`/`--set-at-frame` into the user's settings.ini; happened once
+  this session, graphics.scale was put back to auto).
+  Next, in order: (1) user look at the overlay column at their window size, maybe an overlay size setting (scale into `overlay::Input`); (2) `team_overlay`
+  off -> game HUD + map back (untested); (3) controls overlay in ground mode (does it cover game windows top right?); (4) fog/dark floors at 21:9;
+  (5) Treasure Town save.
 - Handover 2026-10-29 (session: tile grid, overlay column, dynamic resolution). Read the top three EOS_STATUS sections. Where things live:
   tile grid `eos_tile_grid_draw/hide` (`cfie_hooks.cpp`, BG2); game map hidden by `eos_minimap_entry` (`instead` on ov29 0x0233AAFC) and redrawn natively:
   `cfie::minimap_cells` -> `eos::read_minimap`/`read_floor_extent` (`team_overlay.cpp`) -> `ui::set_minimap_image` -> `Renderer::update_minimap` (`ui/host.cpp`);
