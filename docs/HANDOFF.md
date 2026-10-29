@@ -139,6 +139,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Handover 2026-10-29 (session: tile grid, overlay column, dynamic resolution). Read the top three EOS_STATUS sections. Where things live:
   tile grid `eos_tile_grid_draw/hide` (`cfie_hooks.cpp`, BG2); game map hidden by `eos_minimap_entry` (`instead` on ov29 0x0233AAFC) and redrawn natively:
   `cfie::minimap_cells` -> `eos::read_minimap`/`read_floor_extent` (`team_overlay.cpp`) -> `ui::set_minimap_image` -> `Renderer::update_minimap` (`ui/host.cpp`);
+  leader icon: a sprite (`FlashLeaderIcon`), suppressed by `eos_leader_icon` and drawn as `.map-leader` over the native map;
   geometry `overlay::layout` (`overlay_layout.cpp`, pure, ctest `overlay_layout`; change rules there, not in `ui/overlay.cpp`); hiding under game windows `under_window` (`main.cpp`).
   Test at any size: `SDL_VIDEO_DRIVER=offscreen ... --window-size WxH`, `EOS_FAKE_TEAM=4`; live resize only in a real window (`--resize-at-frame`).
   Next, in order: (1) the user looks at their own window size, maybe an overlay size setting (scale into `overlay::Input`); (2) `team_overlay` off -> game HUD + map back

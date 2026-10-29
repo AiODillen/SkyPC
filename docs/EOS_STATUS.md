@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-10-29: the map's blinking leader icon moved into the native map
+
+- **Reported (user):** with the map at the bottom left, the blinking leader dot still showed in the middle of the game picture.
+- **Cause:** the icon is not a map tile but a sprite: `FlashLeaderIcon(only_top_screen)` (ov29 EU `0x0233A5F4`) calls `AddSimpleObjToOam` every frame,
+  visible 8 of every 16 (counter EU `0x0237DBB9`), at the leader's map cell (`ov29_0235376C` = EU `0x02354384`, s16 x at +2, y at +4; x >= 100: none).
+  Second sprite (dungeon screen) only when r0 = 0. `eos_minimap_entry` only blanks BG1, so the sprite stayed.
+- **Done:** `instead` hook `eos_leader_icon` (`cfie_hooks.cpp`): while `native_minimap`, reports the cell (`cfie::leader_icon_x/y/calls`) and sets r0 = 1, so the
+  game keeps its blink counter and the top-screen icon but draws nothing over the dungeon. `team_update` passes it as `TeamPanelView::leader_x/y`
+  (map image px: 4x, 4y - 8; measured against the game's own sprite at DS 84,88 for cell 19,22); `Overlay` draws `.map-leader` (blue ring #0060b0 round
+  cream #f8e098, 4 x 4 map px) over the map, blinking 8/16 at 60 Hz wall clock. Team overlay off = the game's own icon, unchanged.
+- **Evidence:** `/tmp/dot2` (hook only): no icon pixels in 6 consecutive shots, before 4 of 6 had it. `/tmp/dot3/maps.png`: icon in our map above the yellow
+  team dot, same offset as the game's (`/tmp/dot4/zoom.png`, overlay off). Beach Cave clear 45001 frames, exit 0, interpreter 0 calls; icon colour only inside the map.
+- **Open:** blink is wall-clock, not the game's counter (not in phase with it; fine at 60 fps). Upward dungeons and the top-screen map option untested.
+- **Next:** unchanged; see below.
+
 ## 2026-10-29: controls overlay (key legend + live input)
 
 - **Asked (user):** a control overlay to make testing easier (chosen: key legend with live input, not a debug panel).

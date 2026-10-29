@@ -35,6 +35,8 @@ std::atomic<uint32_t> hud_calls{0};
 std::atomic<bool> native_minimap{false};
 uint16_t minimap_cells[32][32] = {};
 std::atomic<uint32_t> minimap_writes{0};
+std::atomic<int> leader_icon_x{-1}, leader_icon_y{-1};
+std::atomic<uint32_t> leader_icon_calls{0};
 int camera_hook_calls = 0;
 int map_layer_calls = 0;
 Stick stick;
@@ -643,6 +645,22 @@ extern "C" int eos_minimap_entry(NtrCpu* c) {
     return 0;
 }
 
+// The map's blinking leader icon: FlashLeaderIcon(only_top_screen) (overlay 29 0x0233A5F4) adds it as a sprite every other 8
+// frames, at the leader's map cell (ov29_0235376C + 2/+4, EU 0x02354384; x >= 100: none), on the top screen's map (top screen
+// option 3) and, with r0 = 0 and the map open, over the dungeon's screen. While the port draws the map, the call keeps the top-screen
+// icon and its blink counter (r0 = 1) and only reports the cell, for the port's own icon.
+extern "C" int eos_leader_icon(NtrCpu* c) {
+    if (!cfie::native_minimap.load(std::memory_order_relaxed)) return 0;
+    constexpr uint32_t kLeaderCell = 0x02354384;
+    const int x = int16_t(ntr_rd16(c, kLeaderCell + 2)), y = int16_t(ntr_rd16(c, kLeaderCell + 4));
+    cfie::leader_icon_x.store(x < 100 ? x : -1, std::memory_order_relaxed);
+    cfie::leader_icon_y.store(y, std::memory_order_relaxed);
+    cfie::leader_icon_calls.fetch_add(1, std::memory_order_relaxed);
+    if (std::getenv("EOS_LOG_ICON") && cfie::leader_icon_calls % 60 == 0) std::fprintf(stderr, "leader icon: %d,%d r0=%u\n", x, y, c->r[0]);
+    c->r[0] = 1;
+    return 0;
+}
+
 // The frontend features below were written for another game and are inert until EoS versions exist.
 namespace cfie {
 void queue_sound(uint16_t) {}
@@ -662,6 +680,7 @@ void* find_hook(const char* name) {
         {"eos_map_render_2w", reinterpret_cast<void*>(&eos_map_render_2w)},
         {"eos_dungeon_hud", reinterpret_cast<void*>(&eos_dungeon_hud)},
         {"eos_minimap_entry", reinterpret_cast<void*>(&eos_minimap_entry)},
+        {"eos_leader_icon", reinterpret_cast<void*>(&eos_leader_icon)},
         {"eos_dungeon_darkness", reinterpret_cast<void*>(&eos_dungeon_darkness)},
         {"eos_visible_on_screen", reinterpret_cast<void*>(&eos_visible_on_screen)},
         {"eos_obj_offscreen", reinterpret_cast<void*>(&eos_obj_offscreen)},

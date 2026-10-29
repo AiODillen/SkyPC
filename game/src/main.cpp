@@ -302,6 +302,13 @@ public:
             if (map_shown_) ui::set_minimap_image(rgba);
         }
         view.map = dungeon && settings.team_overlay && map_shown_;
+        // The leader icon, while the game would show it (it calls the hook every frame then; see eos_leader_icon).
+        const uint32_t icon_calls = cfie::leader_icon_calls.load(std::memory_order_relaxed);
+        if (view.map && icon_calls != icon_calls_seen_ && cfie::leader_icon_x.load(std::memory_order_relaxed) >= 0) {
+            view.leader_x = 4 * cfie::leader_icon_x.load(std::memory_order_relaxed);
+            view.leader_y = 4 * cfie::leader_icon_y.load(std::memory_order_relaxed) - 8;  // (as on the DS: the sprite sits 8 px above the cell's map pixels)
+        }
+        icon_calls_seen_ = icon_calls;
         if (view.floor > 0 && view.floor != extent_floor_) floor_extent_known_ = false, extent_floor_ = view.floor;  // (a new floor)
         if (view.map && (frames_ % 60 == 0 || !floor_extent_known_)) floor_extent_known_ = eos::read_floor_extent(*runtime_, floor_extent_);
         if (!dungeon) floor_extent_known_ = false;
@@ -1556,6 +1563,7 @@ public:
     bool floor_extent_known_ = false;
     int extent_floor_ = 0;           // the floor the extent was read on
     uint32_t hud_calls_seen_ = 0;  // cfie::hud_calls at the last team_update
+    uint32_t icon_calls_seen_ = 0;  // cfie::leader_icon_calls at the last team_update
     float stylus_x_ = 128, stylus_y_ = 96;  // the gamepad stylus (DS pixels on the bottom screen)
     int stylus_idle_ = 0;
     bool stylus_on_ = false;

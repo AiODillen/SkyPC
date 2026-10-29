@@ -136,6 +136,7 @@ struct TeamPanelView {
     bool floor_up = false;  // a dungeon that goes up: "3F", else "B3F"
     bool map = false;         // the dungeon map is shown (set_minimap_image), at the bottom left
     float map_crop[4] = {0, 0, 224, 128};  // the part of the map image to show (x, y, w, h in its pixels)
+    int leader_x = -1, leader_y = -1;      // the map's blinking leader icon (4 x 4 map image pixels, top left), -1: none
     bool hide_cards = false;  // a game window is where the cards are
     bool hide_map = false;    // a game window is where the map (and the floor) is
     float x = 0, y = 0, w = 0, h = 0;      // the main picture (window pixels)

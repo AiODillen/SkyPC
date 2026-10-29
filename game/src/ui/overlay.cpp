@@ -189,6 +189,8 @@ void Overlay::update_team_panel() {
         mTeamMapImage = append(view, "div");
         mTeamMapImage->SetClass("map-image", true);
         mTeamMapImage->SetProperty("decorator", std::string("image(") + minimap_source() + " fill)");
+        mTeamMapLeader = append(view, "div");
+        mTeamMapLeader->SetClass("map-leader", true);
     }
     if (view.count <= 0 || view.h <= 0) {
         mTeamPanel->SetProperty("display", "none");
@@ -216,6 +218,14 @@ void Overlay::update_team_panel() {
     // The whole map image, placed so that the floor's part (map_crop) fills the map's inside, which clips the rest.
     const float scale = (l.map.w - 2 * l.pad) / std::max(view.map_crop[2], 1.0f);
     place(mTeamMapImage, {-view.map_crop[0] * scale, -view.map_crop[1] * scale, kMinimapW * scale, kMinimapH * scale}, view.map, "block", true);
+    // The leader icon blinks as the game's: 8 frames shown, 8 hidden.
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now().time_since_epoch()).count();
+    const bool icon = view.map && view.leader_x >= 0 && (ms * 60 / 1000) % 16 < 8;
+    place(mTeamMapLeader, {(view.leader_x - view.map_crop[0]) * scale, (view.leader_y - view.map_crop[1]) * scale, 4 * scale, 4 * scale}, icon, "block", true);
+    if (icon) {
+        mTeamMapLeader->SetProperty("border-width", px(std::max(scale, 1.0f)));
+        mTeamMapLeader->SetProperty("border-radius", px(std::max(scale, 1.0f)));
+    }
     for (int i = 0; i < 4; i++) {
         TeamCard& c = mTeamCards[i];
         if (i >= view.count) {

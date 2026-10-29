@@ -33,6 +33,8 @@ ov029 022edb34 replace eos_dungeon_darkness      # ov29_022ED184(rooms, room, di
 ov029 0233645c instead eos_dungeon_hud           # DisplayUi
 # Dungeon map (background 1): entries kept for the port's own map; the layer gets blanks while the port draws it.
 ov029 0233aafc instead eos_minimap_entry         # ov29_02339F2C(x, y, entry, screen)
+# Its blinking leader icon is a sprite: not drawn on the dungeon's screen while the port draws the map (the port draws it there).
+ov029 0233a5f4 instead eos_leader_icon           # FlashLeaderIcon(only_top_screen)
 # Sprites: the off-screen test of a sprite piece counts the wide picture's sides as on screen (in a wide dungeon).
 main 0201ba4c replace eos_obj_offscreen         # sub_0201B9B0(x)
 ov029 022e3624 replace eos_visible_on_screen     # IsPositionVisibleAndOnScreen(pos): monsters in the sides are drawn

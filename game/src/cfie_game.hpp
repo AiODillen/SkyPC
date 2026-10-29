@@ -47,6 +47,10 @@ extern std::atomic<uint32_t> hud_calls;
 extern std::atomic<bool> native_minimap;
 extern uint16_t minimap_cells[32][32];
 extern std::atomic<uint32_t> minimap_writes;
+// The map's leader icon (eos_leader_icon, every frame the map shows it): the leader's map cell (x, y; 4 DS pixels each, the icon's
+// top left is at map pixel 4x, 4y) and a count of the calls. With native_minimap set the game's own icon sprite is not drawn.
+extern std::atomic<int> leader_icon_x, leader_icon_y;
+extern std::atomic<uint32_t> leader_icon_calls;
 // The most extra pixels the 512-pixel ground tilemap can hold on each side.
 constexpr int kMaxWideExtra = 96;
 // The most the dungeon floor's 64-column ring buffer can show on each side (the window plus the column drawn next must fit in it).

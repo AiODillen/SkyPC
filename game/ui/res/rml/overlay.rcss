@@ -161,6 +161,14 @@ toast icon {
     position: absolute;
 }
 
+/* The leader's icon on the map, in the game's colours: a blue ring round a cream middle (its 4 x 4 pixel sprite, corners clear). */
+.team-map .map-leader {
+    position: absolute;
+    box-sizing: border-box;
+    border-color: #0060b0;
+    background-color: #f8e098;
+}
+
 .team-card {
     display: flex;
     flex-direction: row;

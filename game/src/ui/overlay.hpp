@@ -31,6 +31,7 @@ private:
     Rml::Element* mTeamFloor = nullptr;     // over the map: the dungeon floor ("B1F"), in place of the game's HUD line
     Rml::Element* mTeamMap = nullptr;       // the dungeon map, bottom left
     Rml::Element* mTeamMapImage = nullptr;  // the whole map image in it, moved and clipped to the floor's part
+    Rml::Element* mTeamMapLeader = nullptr;  // the blinking leader icon over it (the game's own is a sprite, not in the image)
     Rml::Element* mControls = nullptr;  // the controls overlay (see ControlsView), made when first shown
     struct ControlsButton {
         Rml::Element *root, *key, *pad;
