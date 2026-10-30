@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-10-30: portrait visibility investigation started (no result yet)
+
+- **Done:** dialogue icons checked: the icons in screen-0 dialogue are page-wait markers (13x13, 3x3), so the native box loses no text; left as is.
+  `EOS_UI_MAP_TRACE` lines now carry the frame (`MAP f=<frame> slot=...`) so text-map writes of the portrait window (fn 0x0202FA00, 5x5 cells at rect 2,9 / 25,9)
+  can be matched to screenshots. First trace: the write's `flag` (entry[1]) alternates 0/1 per window, meaning not yet established.
+- **Open:** whether `flag`/the map writes give a visibility signal that separates frame 38374 (asset retained, nothing shown) from frame 43250 (portrait shown).
+  Re-run: `EOS_UI_MAP_TRACE=1 ... tools/eos_smoke.sh tests/eos_opening_smoke.txt 38500 /tmp/skypc-pt 250 --no-settings --scale 1 --set-at-frame 1 interface.native_ui=supported`,
+  then `grep "^MAP" /tmp/skypc-pt/run.log | grep fa00` (a 43250 run needs 43300 frames).
+- **Next:** decide the signal, add portrait to the snapshot + native draw (portrait_table key), claim rule for 0x0202FA00; then styling, off-mode hash vs pre-N3 build.
+
 ## 2026-10-30: TextBox vanish bug found (nickname keyboard) and fixed
 
 - **Found:** full new-game replay (`tests/eos_opening_smoke.txt`, 64500 frames, supported mode, `EOS_UI_GLYPH_TRACE`): at frame 19750 the name-entry keyboard

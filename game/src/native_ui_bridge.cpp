@@ -155,7 +155,7 @@ void text_map_completed(NtrCpu* c,const uint32_t* entry) {
     const uint32_t w=window_list+slot*window_stride;
     TextMap map;map.screen=ntr_rd8(c,w+8);map.x=ntr_rd8(c,w+4);map.y=ntr_rd8(c,w+5);map.w=ntr_rd8(c,w+6);map.h=ntr_rd8(c,w+7);
     map.base=ntr_rd16(c,w+0x30);map.vertical=ntr_rd8(c,w+0x11)!=0;map.visible_arg=entry[1]!=0;
-    if(std::getenv("EOS_UI_MAP_TRACE"))std::fprintf(stderr,"MAP slot=%d fn=%08x contents=%08x state=%u count=%u scr=%u rect=%u,%u %ux%u base=%x flag=%u lr=%08x\n",slot,fn,ptr,ntr_rd32(c,ptr+0x19C),ntr_rd32(c,ptr+0xD4),map.screen,map.x,map.y,map.w,map.h,map.base,entry[1],c->r[14]);
+    if(std::getenv("EOS_UI_MAP_TRACE"))std::fprintf(stderr,"MAP f=%llu slot=%d fn=%08x contents=%08x state=%u count=%u scr=%u rect=%u,%u %ux%u base=%x flag=%u lr=%08x\n",(unsigned long long)(trace().frame+1),slot,fn,ptr,ntr_rd32(c,ptr+0x19C),ntr_rd32(c,ptr+0xD4),map.screen,map.x,map.y,map.w,map.h,map.base,entry[1],c->r[14]);
     model.record_text_map(slot,ptr,fn,map);
 }
 void window_created(NtrCpu* c,const uint32_t*) {
