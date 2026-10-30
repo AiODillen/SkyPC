@@ -60,6 +60,19 @@ int main() {
     s=model.capture(fail,21);CHECK(!s->target()); // a missing header cannot expose a menu underneath
     f.put(0x02100400,'[',1);s=model.capture(f.reader(),22);CHECK(!s->target()); // unknown text atoms retain original UI
     f.window(0,0);s=model.capture(f.reader(),23);old=action(*s);f.window(0,1);s=model.capture(f.reader(),24);CHECK(!router.request(*s,old));
+    // Render/request portrait fields differ. Only stable state 3 is a committed portrait candidate.
+    f.window(0,0,0x0202FA00); f.put(0x02100004,3); f.put(0x02100008,25 | (4u<<16) | (7u<<24));
+    f.put(0x02100014,0x01000101); f.put(0x02100018,99); f.put(0x02100029,0,1);
+    s=model.capture(f.reader(),25); const auto portrait=s->windows[0];
+    CHECK(portrait.portrait==25 && portrait.expression==4 && portrait.portrait_layout==7);
+    CHECK(portrait.portrait_try_flip && portrait.portrait_has_flip && !portrait.portrait_flip && portrait.portrait_allow_default);
+    CHECK(portrait.portrait_asset_candidate && portrait.original_owns_graphics);
+    f.put(0x02100029,1,1);s=model.capture(f.reader(),26);CHECK(!s->windows[0].portrait_asset_candidate);
+    CHECK(portrait.portrait_asset_candidate); // immutable metadata
+    f.put(0x02100029,0,1);f.put(0x02100004,2);s=model.capture(f.reader(),27);CHECK(!s->windows[0].portrait_asset_candidate);
+    f.put(0x02100004,3);
+    Read bad_portrait=[&](uint32_t a,uint8_t* p,size_t n){return a==0x02100029 ? false : good(a,p,n);};
+    s=model.capture(bad_portrait,28);CHECK(!s->windows[0].portrait_asset_candidate && s->windows[0].kind==Kind::Unknown);
     for(auto [w,h]:{std::pair{640,360},std::pair{1280,720},std::pair{3840,2160}}){auto p=panel(w,h,2);CHECK(p.x>=0&&p.y>=0&&p.x+p.width<=w&&p.y+p.height<=h);}
     std::cout<<"native UI identity, bounds, input priority/replay tests passed\n";
 }

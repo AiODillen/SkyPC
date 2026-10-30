@@ -1,5 +1,38 @@
 # Explorers of Sky port status
 
+## 2026-10-30: N2 portrait assets and resolved texture identities
+
+- **Done:** PortraitTable now resolves interleaved normal/flipped expression pairs, signed asset boundaries,
+  species-600 inheritance before optional default-expression fallback, and hardware mirroring. Bounded AT4PX decoding
+  rejects malformed lengths/assets. Texture keys include resolved species/expression and both flip choices throughout
+  the UI store/loader/team cards. Runtime reload clears successful/failed decode caches. No dependencies/assets added.
+- **Done:** Owned snapshots distinguish rendered try/has/hardware flip, allow-default and stable asset-candidate state from
+  pending portrait requests. Original windows retain graphics ownership. API/format facts and repeatable guest-buffer
+  audit commands: docs/NATIVE_UI_ASSETS.md.
+- **Evidence:** Local EU ROM test: **3,878** distinct resolved variants (**1,828** mirrored, **111** dedicated flipped),
+  zero failures; normal-expression lookup returns 1,153 species including inheritance. Inspected expression/flip contact
+  sheet `/tmp/skypc-n2/portraits/variants.png`. Synthetic tests cover ordering, mirrored pixels, signed/truncated/oversized
+  bounds, invalid IDs, texture identities and reload invalidation; native_ui covers render/request/candidate state.
+- **Evidence:** 9001-frame original-graphics gate exits 0: all **9000 RAM/clock and picture hash rows** exactly match N0
+  (`/tmp/skypc-n0/gate/off/hashes.txt` vs `/tmp/skypc-n2/gate/hashes.txt`); inspected frame-9000 PNG. Final team-card
+  build exits 0 at 6001; inspected `/tmp/skypc-n2/team/shots/frame_006000.png`, both native portraits correct.
+- **Evidence:** Story run exits 0 at **45301**. Guest-buffer audit checks every RGB pixel: frame 19560 species 428 /
+  expression 1, 38374 expression 0 mirrored, 45280 expression 4 mirrored all match. Inspected all three PNGs under
+  `/tmp/skypc-n2/story/`; audit output `/tmp/skypc-n2/portrait-audit.log`. Frame 38374 retains a valid loaded asset while
+  its window is absent from the picture: asset-candidate metadata explicitly makes no visibility/ownership promise.
+- **Checks:** Final build passes; 17 ctest cases passed (`/tmp/skypc-n2/tests.log`), final affected tests 3/3
+  (`final-affected-tests.log`); background_audio also passes separately (`background-audio.log`): all **18/18** cases
+  have passed. Baseline
+  Beach Cave/Crew Room SHA-256 values unchanged. No dependencies, pmd-sky changes or game data staged.
+- **Broken / open:** N2 is partial: committed text/glyphs, ROM font/icon metrics, complete queue/cursor/content/portrait
+  provenance and selective suppression remain. No native dialogue/menu replacement yet; candidate/state metadata alone
+  cannot establish successful loading/complete draw ownership. Dedicated flip assets have synthetic and ROM decode
+  coverage; their live scene coverage is still open. Full texture-context/ROM-switch lifecycle is subsequent adapter work.
+- **Next:** Start with `game/src/native_ui_observer.cpp` and the DrawChar/AnalyzeText hooks: observe bounded committed
+  glyphs (including stack color/font metrics), semantic reset/page boundaries, accents/names/icons/waits; derive ROM
+  glyph/icon assets. Then propagate window identity through EU 0x022A881C's copied descriptor queue and cursor producers
+  before any selective suppression. Keep the original renderer and N1 input/replay contracts.
+
 ## 2026-10-30: N1 owned UI snapshots and replay-safe input foundation complete
 
 - **Done:** `native_ui_model.*` / `native_ui_bridge.*`: owned const frame snapshots of both engines, session/scene/

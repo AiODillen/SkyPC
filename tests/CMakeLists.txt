@@ -80,6 +80,12 @@ endif()
 add_test(NAME overlay_layout COMMAND test_overlay_layout)
 
 # The level-up experience tables of every species decode (needs the local ROM, like stack_context).
+add_executable(test_portrait_variants test_portrait_variants.cpp ${PROJECT_SOURCE_DIR}/game/src/portrait_table.cpp
+               ${PROJECT_SOURCE_DIR}/game/src/level_table.cpp)
+target_include_directories(test_portrait_variants PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+target_link_libraries(test_portrait_variants PRIVATE ntr_common)
+add_test(NAME portrait_variants COMMAND test_portrait_variants)
+
 if(FFCC_ROM)
   add_executable(test_level_table test_level_table.cpp ${PROJECT_SOURCE_DIR}/game/src/level_table.cpp)
   target_include_directories(test_level_table PRIVATE ${PROJECT_SOURCE_DIR}/game/src)

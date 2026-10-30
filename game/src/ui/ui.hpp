@@ -1,6 +1,7 @@
 // Adapted from Dusklight (CC0), src/dusk/ui/ui.hpp
 #pragma once
 
+#include "../portrait_table.hpp"
 #include "../overlay_layout.hpp"
 
 #include <RmlUi/Core.h>
@@ -123,7 +124,8 @@ bool consume_menu_notification_request() noexcept;
 // The dungeon team panel (drawn by the overlay from the game's memory, see team_overlay.hpp): up to four cards over the left of
 // the main picture, whose rectangle (window pixels) it is placed and sized by. count 0 hides it.
 struct TeamCardView {
-    int species = 0;  // the monster id: its portrait is portrait_source(species)
+    int species = 0;
+    eos::PortraitKey portrait; // Resolved asset, including species inheritance.
     char name[11] = {};
     int level = 0, hp = 0, max_hp = 0;
     float xp = -1;  // 0-1 through this level, or -1 when not known
@@ -151,11 +153,12 @@ constexpr int kMinimapW = 224, kMinimapH = 128;
 void set_minimap_image(const uint8_t* rgba) noexcept;
 bool take_minimap_image(std::vector<uint8_t>& out) noexcept;
 const char* minimap_source() noexcept;
-// A portrait (40 x 40 RGBA, read from the game's data) the UI can show: a decorator image named portrait_source(species) reads it.
+// A portrait (40 x 40 RGBA, read from the game's data) the UI can show. Keys include resolved species/expression,
+// ROM flip variant and hardware mirror; portrait_source serializes the complete texture identity.
 // Set before the card that shows it is updated; the texture is made the first time it is drawn.
-void set_portrait_image(int species, const uint8_t* rgba) noexcept;
-const std::vector<uint8_t>* get_portrait_image(int species) noexcept;
-std::string portrait_source(int species);
+void set_portrait_image(eos::PortraitKey key, const uint8_t* rgba) noexcept;
+const std::vector<uint8_t>* get_portrait_image(eos::PortraitKey key) noexcept;
+std::string portrait_source(eos::PortraitKey key);
 const TeamPanelView& get_team_panel() noexcept;
 
 // The controls overlay (settings.controls_overlay, toggled by the "Show controls" key): the twelve DS buttons in the order of

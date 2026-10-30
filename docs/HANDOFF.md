@@ -9,8 +9,11 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   `--set-at-frame 1 interface.native_ui_debug=true --no-settings`; default gameplay keeps original graphics/input.
   Verified 17/17 tests, F1 cancellation/release, No-row Down/A navigation and 19800 matching RAM/clock replay hashes
   without diagnostics at a different resolution. N0 inventory remains the source evidence.
-- **Next project work:** **N2** in [Native presentation plan](NATIVE_PRESENTATION_PLAN.md): committed glyph/text atoms,
-  ROM-derived font/icon atlas, portrait expression/flip assets, and complete draw provenance before selective suppression.
+- **N2 in progress:** [Portrait asset contract/checks](NATIVE_UI_ASSETS.md): interleaved expression/flip assets,
+  species/default fallback, bounded decoding and complete texture keys; team cards use resolved keys.
+  Verified 3,878 ROM variants, three pixel-exact guest-buffer audits through frame 45301, unchanged 9000 N0 hash rows
+  and intact team-card portraits. Asset-candidate state does not imply visible drawing (frame 38374).
+  Next: committed glyph/text atoms, ROM-derived font/icon atlas and complete draw provenance before selective suppression.
   Pilot remains partner Yes/No (19548–19701). N3 will implement the native visual slice; no suppression exists yet.
 - **Aspect clarification:** title/main menu stays 4:3 by design; dungeon and supported ground/story scenes widen.
   Verified real F1 clicks 4:3/16:9/ultrawide in Beach Cave (extra 0/43/100), desktop exit 0. No runtime change needed.
@@ -125,6 +128,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - N1 diagnostic clicks become ordinary DS pulses before both recorders. Exclusive replay must preserve scripted touch/analog
   and discard native host actions. UI clicks carry the displayed snapshot key, then validate against current guest state.
   Resolved menu flags/states live at contents +0x14/+0xB0 (EU IsMenuOptionActive), not reference config +0x160.
+- KAO entries are interleaved normal/flipped pairs (`2*expression`); negative pointers mark absent assets and supply
+  absolute end boundaries. Search species-600 before default emotion. Portrait render params +8 differ from request +0x18;
+  try/has/hardware flip bytes are contents +0x14/+0x15/+0x16. See NATIVE_UI_ASSETS.md and optional guest-buffer audit.
 - Long quiz/UI tests with frame hashes need `timeout:600`; unpaced still includes readback/hash cost. F1 cancels pending
   diagnostic actions; never make the diagnostic document part of the application modal stack.
 - Native UI observation: `EOS_UI_TRACE=/tmp/ui.trace` logs bounded before-hook events and completed window snapshots;
@@ -211,7 +217,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Controls overlay for testing (2026-10-29: DS buttons with keys/pad, lit while held, touch/stick/frame; Grave key or Settings > Interface)
 - [x] Native presentation N0: passive window/text/portrait/draw inventory, repeatable fixtures, unchanged observer hashes (docs/NATIVE_UI_INVENTORY.md)
 - [x] Native presentation N1: owned snapshots/lifecycle, passive diagnostics, bounded ordinary-input router, F1/replay guards (docs/NATIVE_UI_FOUNDATION.md)
-- [ ] Native presentation N2 onward: text/portraits/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
+- [x] Native presentation N2 portrait asset portion: expressions, dedicated/hardware flips, bounded asset lookup and texture keys (docs/NATIVE_UI_ASSETS.md)
+- [ ] Native presentation N2 remainder onward: committed text/font/icons/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
   (2026-10-27: start-screen title/colours + FFCC-only settings rows removed from the UI only; underlying code, window title, binary names, art still open)

@@ -117,10 +117,16 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame)
             const auto start = m.get(ptr+0x94), cursor = m.get(ptr+0x98);
             if (v.state == 2 && start == ptr+0x128 && cursor >= start && cursor <= start+1024) v.reveal_offset = int(cursor-start);
         } else if (v.kind == Kind::Portrait) {
+            v.state = m.get(ptr+4);
             const auto p = m.get(ptr+8); v.portrait = p & 0xFFFF; v.expression = (p>>16)&255; v.portrait_layout = p>>24;
+            v.portrait_try_flip = m.get(ptr+0x14,1) != 0;
+            v.portrait_has_flip = m.get(ptr+0x15,1) != 0;
             v.portrait_flip = m.get(ptr+0x16,1) != 0;
+            v.portrait_allow_default = m.get(ptr+0x17,1) != 0;
+            v.portrait_asset_candidate = v.state == 3 && m.get(ptr+0x29,1) == 0;
         }
-        if (!m.ok) { v.actionable = false; v.kind = Kind::Unknown; v.fallback = "bounded read failed"; m.ok = true; }
+        if (!m.ok) { v.actionable = false; v.portrait_asset_candidate = false;
+            v.kind = Kind::Unknown; v.fallback = "bounded read failed"; m.ok = true; }
         out->windows.push_back(std::move(v));
     }
     return out;

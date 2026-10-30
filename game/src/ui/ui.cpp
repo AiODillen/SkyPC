@@ -28,7 +28,7 @@ namespace {
 TeamPanelView sTeamPanel;
 ControlsView sControls;  // (set by the emulation thread)
 std::mutex sControlsMutex;
-std::map<int, std::vector<uint8_t>> sPortraits;
+std::map<eos::PortraitKey, std::vector<uint8_t>> sPortraits;
 std::mutex sMinimapMutex;
 std::vector<uint8_t> sMinimap;
 bool sMinimapNew = false;
@@ -481,12 +481,12 @@ const TeamPanelView& get_team_panel() noexcept {
     return sTeamPanel;
 }
 
-void set_portrait_image(int species, const uint8_t* rgba) noexcept {
-    sPortraits[species].assign(rgba, rgba + 40 * 40 * 4);
+void set_portrait_image(eos::PortraitKey key, const uint8_t* rgba) noexcept {
+    sPortraits[key].assign(rgba, rgba + 40 * 40 * 4);
 }
 
-const std::vector<uint8_t>* get_portrait_image(int species) noexcept {
-    const auto it = sPortraits.find(species);
+const std::vector<uint8_t>* get_portrait_image(eos::PortraitKey key) noexcept {
+    const auto it = sPortraits.find(key);
     return it == sPortraits.end() ? nullptr : &it->second;
 }
 
@@ -508,8 +508,8 @@ const char* minimap_source() noexcept {
     return "minimap:0";
 }
 
-std::string portrait_source(int species) {
-    return "portrait:" + std::to_string(species);
+std::string portrait_source(eos::PortraitKey key) {
+    return "portrait:" + std::to_string(key.texture_id());
 }
 
 }  // namespace ui

@@ -3,6 +3,7 @@
 #include <RmlUi/Core.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -94,7 +95,12 @@ class Renderer final : public RenderInterface_GL3 {
 public:
     Rml::TextureHandle LoadTexture(Rml::Vector2i& dimensions, const Rml::String& source) override {
         if (const size_t at = source.find("portrait:"); at != Rml::String::npos) {  // a portrait from the game's data (ui::set_portrait_image)
-            const std::vector<uint8_t>* rgba = ui::get_portrait_image(std::atoi(source.c_str() + at + 9));
+            uint32_t id = 0;
+            const char* end = source.data()+source.size();
+            const auto parsed = std::from_chars(source.data()+at+9,end,id);
+            const auto key = eos::PortraitKey::from_texture_id(id);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || !key) return 0;
+            const std::vector<uint8_t>* rgba = ui::get_portrait_image(*key);
             if (!rgba) return 0;
             dimensions = {40, 40};
             return GenerateTexture({reinterpret_cast<const Rml::byte*>(rgba->data()), rgba->size()}, dimensions);

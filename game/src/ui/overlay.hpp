@@ -25,7 +25,7 @@ private:
     Rml::Element* mTeamPanel = nullptr;  // the dungeon team panel (see TeamPanelView), made when first needed
     struct TeamCard {
         Rml::Element *root, *portrait, *name, *level, *hp_text, *hp_fill, *xp_bar, *xp_fill;
-        int species = -1;  // whose portrait the element shows now
+        eos::PortraitKey portrait_key; // The exact asset/transform the element shows now.
     } mTeamCards[4] = {};
     Rml::Element* mTeamCardsBox = nullptr;  // the cards, top left
     Rml::Element* mTeamFloor = nullptr;     // over the map: the dungeon floor ("B1F"), in place of the game's HUD line

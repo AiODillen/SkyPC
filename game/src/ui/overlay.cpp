@@ -238,10 +238,10 @@ void Overlay::update_team_panel() {
         c.root->SetProperty("margin-bottom", i + 1 < view.count ? px(gap) : "0px");
         c.portrait->SetProperty("width", px(card_h - font * 0.9f));
         c.portrait->SetProperty("height", px(card_h - font * 0.9f));
-        if (m.species != c.species) {
-            c.species = m.species;
-            if (get_portrait_image(m.species)) {
-                c.portrait->SetProperty("decorator", "image(" + portrait_source(m.species) + " contain)");
+        if (m.portrait != c.portrait_key) {
+            c.portrait_key = m.portrait;
+            if (get_portrait_image(m.portrait)) {
+                c.portrait->SetProperty("decorator", "image(" + portrait_source(m.portrait) + " contain)");
             } else {
                 c.portrait->RemoveProperty("decorator");
             }

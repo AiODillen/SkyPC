@@ -348,8 +348,10 @@ public:
             ui::TeamCardView& c = view.cards[i];
             std::memcpy(c.name, m.name, sizeof c.name);
             c.species = m.species;
-            if (portraits_sent_.insert(m.species).second) {  // (the portrait goes to the UI the first time a species is seen)
-                if (const auto* rgba = portraits.rgba(m.species)) ui::set_portrait_image(m.species, rgba->data());
+            if (const auto key = portraits.resolve(m.species,0,false,false)) {
+                c.portrait = *key;
+                if (portraits_sent_.insert(*key).second)
+                    if (const auto* rgba = portraits.rgba(*key)) ui::set_portrait_image(*key, rgba->data());
             }
             c.level = m.level;
             c.hp = m.hp;
@@ -1784,7 +1786,7 @@ public:
     bool ground_ = false;  // overlay 11 (ground mode) is loaded
     eos::LevelTable levels;  // loaded from the ROM before the game starts
     eos::PortraitTable portraits;  // likewise (FONT/kaomado.kao)
-    std::set<int> portraits_sent_;  // the species whose portrait the UI has
+    std::set<eos::PortraitKey> portraits_sent_;  // resolved portrait assets already sent to the UI
     eos::TeamMember team_[4];
     int team_count_ = 0;
     bool map_shown_ = false;       // the game's dungeon map has something to show (eos::read_minimap)

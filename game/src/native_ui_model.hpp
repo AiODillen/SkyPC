@@ -32,6 +32,8 @@ struct Window {
     uint16_t portrait = 0;
     uint8_t expression = 0, portrait_layout = 0;
     bool portrait_flip = false;
+    bool portrait_try_flip = false, portrait_has_flip = false, portrait_allow_default = false;
+    bool portrait_asset_candidate = false; // Stable render params only; does not establish window/draw visibility.
 };
 struct Snapshot {
     uint64_t frame = 0;
