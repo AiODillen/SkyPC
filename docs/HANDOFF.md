@@ -4,15 +4,19 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-10-30
 
-- **N3 in progress (start here):** `interface.native_ui=off|shadow|supported` (F1 > Interface has a selector). `supported` truly suppresses
-  the original single-page 1-8 row SimpleMenus on screen 0 (three `instead` hooks gated on `claimed_window` in `native_ui_bridge.cpp`: text map
-  EU 02028758 zeroed, backdrop/border pass 0201F270 skipped, cursor 02029E00 skipped) and draws a native panel (`ui/game_ui.cpp`, placement
-  `place_native_ui` in main.cpp; currently 1.6x the DS window as a layout test). Guest keeps input/results. SimpleMenu result protocol
-  (cancel = terminator row value) is in NATIVE_UI_FOUNDATION.md. Evidence: top 5 EOS_STATUS entries (screenshots under /tmp, ephemeral).
-  Debug env: `EOS_UI_NO_SUPPRESS`, `EOS_UI_MAP_TRACE`, `EOS_UI_RESULT_TRACE`. Repro fixtures: `tests/eos_native_ui_pilot.txt` (Yes/No at frame
-  ~19548, questionnaire menus 6486-7800); append `press DOWN`/`press B` lines for choices. Always pass `--ui-shots`/`--shots` a /tmp folder.
-  Dialogue box now native too (claimed Dialogue 0x0202F77C, text from glyph journal; EOS_STATUS top entry). **Next:** native portrait, text re-wrap, native panel during menu states 0-3, paged menus, ParentMenu/
-  AdvancedMenu, dungeon menus, real styling, toggling the mode redraw. Not re-run since the last change: N0 9000-frame hash gate, bug_report ctest.
+- **N3 in progress (start here):** `interface.native_ui=off|shadow|supported` (F1 > Interface). `supported` suppresses the original window and draws
+  a native one for: 1-8 row single-page Simple/ParentMenus (title menu, Yes/No, quiz, ground root, item actions; rows clickable), the screen-0
+  Dialogue box (text from the glyph journal, re-wrapped), and the ov10 inventory list (title + rows from the journal, paged, rows clickable in idle
+  state 3). Mechanism: `claimed_window` (native_ui_bridge.cpp) gates three `instead` hooks (text map EU 02028758, backdrop pass 0201F270,
+  cursor 02029E00); drawing is `Snapshot::menu()/dialogue()/list()` in `ui/game_ui.cpp`; input stays with the guest (`target()` + router).
+  Placement follows the guest screen's physical view (`Runtime::engine_a_on_top()`, `Presenter::rect_of_screen`). Debug env: `EOS_UI_NO_SUPPRESS`,
+  `EOS_UI_MAP_TRACE`, `EOS_UI_RESULT_TRACE`, `EOS_UI_MENU_TRACE`, `EOS_UI_INV_TRACE`. Fixtures in `tests/eos_native_ui_*.txt` (+ `eos_native_ui_bag_pages.sh`
+  pokes 18 apples for a 3-page bag). Evidence: top ~12 EOS_STATUS entries (screenshots under /tmp are ephemeral).
+  **Trap:** a claimed window with no native draw vanishes; keep claim rules (raw memory, no journal access) in step with `drawable`/`list()`/`dialogue()`.
+  **Next:** native TextBox (0x0202FD50: description/area name; needs a creation-time claim rule, boxes with icons/colours must stay original),
+  native portrait (needs a visibility signal; frame 38374 keeps an asset while nothing shows), page arrows/hover/focus styling and a real style pass,
+  menu states 0-3, off-mode hash vs a pre-N3 build (build df49752 in a /tmp dir). Verified: ctest 21/21 in a trace-OFF build (`/tmp/skypc-build-notrace`,
+  needs `-DSDL_X11_XSCRNSAVER=OFF`), off vs shadow guest state hashes identical over 9001 frames.
 
 - **Native presentation N1 complete:** [Foundation/API/commands](NATIVE_UI_FOUNDATION.md). Owned immutable snapshots,
   allocation/activation generations and bounded two-row SimpleMenu input. Enable opt-in diagnostics with
