@@ -397,7 +397,8 @@ public:
         ui::set_team_panel(view);
     }
 
-    // Shadow mode: the original two-row menu's rectangle on the window (the picture maps DS x -extra..256+extra, y 0..192, as in
+    // Native panel placement. Shadow: beside the original two-row menu. Supported: where it was (the original is suppressed).
+    // The original's rectangle on the window (the picture maps DS x -extra..256+extra, y 0..192, as in
     // under_window); the native copy is drawn beside it, to the right of it or else to its left.
     void place_native_ui() {
         ui::game_ui::Placement p;
@@ -407,11 +408,9 @@ public:
             const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
             p.valid = true; p.w = w->width * s; p.h = w->height * s; p.y = view.y + w->y * s;
             p.x = view.x + (w->x + extra) * s;
-            if (settings.native_ui == NativeUiMode::Supported && !(w->text_map && w->text_map_current)) {
-                p.valid = false;  // original draws it, but its text map is not bound to the current window: leave the original alone
-            } else if (settings.native_ui == NativeUiMode::Supported) {
-                // Covers the original: its frame is drawn 8 DS pixels around the window rectangle (see under_window).
-                p.pad = 8.0f * s; const float m = 4.0f; /* slack for filtering/rounding */ p.x -= p.pad + m; p.y -= p.pad + m; p.w += 2 * (p.pad + m); p.h += 2 * (p.pad + m);
+            if (settings.native_ui == NativeUiMode::Supported) {
+                // The original window is suppressed (claimed_window), so the native panel takes its place exactly.
+                p.pad = 0;
             } else {
                 p.x += p.w + 12.0f;
                 if (p.x + p.w > presenter_.layout_width()) p.x = std::max(0.0f, view.x + (w->x + extra) * s - p.w - 12.0f);
@@ -433,6 +432,7 @@ public:
         auto native_snapshot = (native_ui_enabled_ || glyph_trace) ? eos::native_ui::capture(*runtime_,frames_) : nullptr;
         native_ui_snapshot_ = native_ui_enabled_ ? native_snapshot : nullptr;
         ui::game_ui::publish(native_ui_snapshot_);
+        eos::native_ui::set_suppression(settings.native_ui == NativeUiMode::Supported && std::getenv("EOS_UI_NO_SUPPRESS") == nullptr /* debug: supported without suppression */);
         place_native_ui();
         if (std::getenv("EOS_UI_RESULT_TRACE") && native_snapshot)
             for (const auto& w : native_snapshot->windows)

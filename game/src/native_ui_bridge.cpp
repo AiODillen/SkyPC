@@ -1,3 +1,4 @@
+#include <atomic>
 #include "native_ui_bridge.hpp"
 #include "ntr/recomp.h"
 #include "ntr/runtime.hpp"
@@ -107,6 +108,29 @@ void clear_completed(NtrCpu* c,const uint32_t* entry) {
     uint32_t ptr,fn;const int slot=int32_t(entry[0]);
     if(header(c,slot,ptr,fn))model.clear_text(slot,ptr,fn);
 }
+std::atomic<bool> suppression{false};
+void set_suppression(bool on) { suppression.store(on,std::memory_order_relaxed); }
+// `instead` hook of the EU text-map writer (02028758): for a window the port draws itself, the cells of its rectangle in the screen-0
+// map buffer are zeroed (what a cleared window leaves) instead of being filled with the window's tile ids. Only plain two-row SimpleMenus
+// on screen 0 are claimed; the guest's window/menu state, input and results are untouched.
+bool claimed_window(NtrCpu* c,int slot) {
+    if(!suppression.load(std::memory_order_relaxed) || slot<0 || slot>=20) return false;
+    const uint32_t w=window_list+slot*window_stride;
+    if(ntr_rd8(c,w+0xB6)!=2 || ntr_rd8(c,w+8)!=0 || ntr_rd32(c,w)!=0x0202B8BC || ntr_rd8(c,w+0x11)!=0) return false;
+    const uint32_t ptr=ntr_rd32(c,w+12);
+    if(ptr<0x02000000 || ptr>=0x02400000-0x200) return false;
+    return ntr_rd32(c,ptr+0xD4)==2 && ntr_rd32(c,ptr+0xC4)==2 && ntr_rd32(c,ptr+0xD0)==1;
+}
+bool suppress_text_map(NtrCpu* c,int slot) {
+    if(!claimed_window(c,slot)) return false;
+    const uint32_t w=window_list+slot*window_stride;
+    const uint32_t x=ntr_rd8(c,w+4),y=ntr_rd8(c,w+5),cw=ntr_rd8(c,w+6),ch=ntr_rd8(c,w+7);
+    if(!cw || !ch || x+cw>32) return false;
+    const uint32_t buffer=(ntr_rd16(c,0x020B06B8)^1)&1;
+    const uint32_t map=0x022AA39C+buffer*0x904+0x100;
+    for(uint32_t r=0;r<ch;++r) for(uint32_t col=0;col<cw;++col) ntr_wr16(c,map+((y+r)&31)*0x40+(x+col)*2,0);
+    return true;
+}
 void text_map_completed(NtrCpu* c,const uint32_t* entry) {
     if(!enabled && !trace().file)return;
     uint32_t ptr,fn;const int slot=int32_t(entry[0]);
@@ -114,6 +138,7 @@ void text_map_completed(NtrCpu* c,const uint32_t* entry) {
     const uint32_t w=window_list+slot*window_stride;
     TextMap map;map.screen=ntr_rd8(c,w+8);map.x=ntr_rd8(c,w+4);map.y=ntr_rd8(c,w+5);map.w=ntr_rd8(c,w+6);map.h=ntr_rd8(c,w+7);
     map.base=ntr_rd16(c,w+0x30);map.vertical=ntr_rd8(c,w+0x11)!=0;map.visible_arg=entry[1]!=0;
+    if(std::getenv("EOS_UI_MAP_TRACE"))std::fprintf(stderr,"MAP slot=%d fn=%08x contents=%08x state=%u count=%u scr=%u rect=%u,%u %ux%u base=%x flag=%u lr=%08x\n",slot,fn,ptr,ntr_rd32(c,ptr+0x19C),ntr_rd32(c,ptr+0xD4),map.screen,map.x,map.y,map.w,map.h,map.base,entry[1],c->r[14]);
     model.record_text_map(slot,ptr,fn,map);
 }
 void window_created(NtrCpu* c,const uint32_t*) {

@@ -9,6 +9,9 @@ void lifecycle_clear(int slot);
 void lifecycle_reset();
 void glyph_completed(NtrCpu* cpu,const uint32_t* entry);
 void clear_completed(NtrCpu* cpu,const uint32_t* entry);
+bool claimed_window(NtrCpu* cpu,int slot); // windows the port draws itself (supported mode): original graphics suppressed
+bool suppress_text_map(NtrCpu* cpu,int slot);
+void set_suppression(bool on);
 void text_map_completed(NtrCpu* cpu,const uint32_t* entry);
 void window_created(NtrCpu* cpu,const uint32_t* entry);
 void icon_completed(NtrCpu* cpu,const uint32_t* entry);
@@ -22,6 +25,8 @@ void draw_queue_begin(NtrCpu* cpu);
 void draw_queue_reset(NtrCpu* cpu);
 void draw_pair_copied(NtrCpu* cpu);
 void draw_submit(NtrCpu* cpu);
+bool suppress_draw_pass(NtrCpu* cpu);
+bool suppress_cursor(NtrCpu* cpu);
 void draw_cursor_begin(NtrCpu* cpu);
 void draw_cursor_end(NtrCpu* cpu,const uint32_t* entry);
 void draw_switch_begin(NtrCpu* cpu);

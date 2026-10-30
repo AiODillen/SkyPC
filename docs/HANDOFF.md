@@ -6,7 +6,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 - **N3 started:** `interface.native_ui=off|shadow|supported`; native Yes/No panel (beside / covering the original), SimpleMenu
   result protocol traced (cancel = terminator row value). See NATIVE_UI_FOUNDATION.md and the top EOS_STATUS entry.
-  Text-map ownership is now observed (`Window::text_map_current`) and gates the cover; supported is still a cover, not suppression.
+  `supported` truly suppresses the original Yes/No (text map zeroed, backdrop/border + cursor skipped; `claimed_window`), native panel in its place. Next: generalise to other menus, then relayout.
 
 - **Native presentation N1 complete:** [Foundation/API/commands](NATIVE_UI_FOUNDATION.md). Owned immutable snapshots,
   allocation/activation generations and bounded two-row SimpleMenu input. Enable opt-in diagnostics with

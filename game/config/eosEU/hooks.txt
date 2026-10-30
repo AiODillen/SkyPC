@@ -91,6 +91,9 @@ itcm 01ff8cd8 point eos_ui_draw_texture_copied
 itcm 01ff8a10 before eos_ui_draw_texture_rendered
 
 # N2 text-map ownership: completed BG map write for one window (EU of US sub_02028464; the screen walker 02028AD4 calls it too).
+main 02028758 instead eos_ui_text_map_suppress
+main 0201f270 instead eos_ui_draw_suppress
+main 02029e00 instead eos_ui_cursor_suppress
 main 02028758 after eos_ui_text_map_completed
 
 # N1 lifecycle invalidation: alternate deletion and global window initialization.

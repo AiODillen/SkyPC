@@ -1,5 +1,24 @@
 # Explorers of Sky port status
 
+## 2026-10-30: true suppression of the partner Yes/No (supported mode)
+
+- **Done:** `supported` now suppresses the original window instead of covering it. Three `instead` hooks, all gated on
+  `claimed_window` (supported mode, screen 0, SimpleMenu update fn 0x0202B8BC, 2 rows/1 page, plain orientation; native_ui_bridge.cpp):
+  (1) EU **02028758** (text-map writer): the window's cells in the screen-0 map buffer (`022AA39C + (idx^1)*0x904 + 0x100`, idx = u16 at
+  020B06B8) are zeroed instead of filled; (2) **0201F270** Render3dElement64: skips the owned backdrop/border pair at the queue consumer
+  returns 02029154/0202915C; (3) **02029E00** cursor: skipped for the claimed window's context. Guest menu state/input/results untouched.
+- **Evidence:** `/tmp/skypc-n3k/shots/frame_019600.png` (960x720, --scale 1): original frame, text and cursor gone, scene visible behind
+  the native panel placed at the original's position. Behaviour: result trace unchanged (Down, A: chosen=2 at f19620); frames 20000/20200/20400
+  differ from mode off only inside the host diagnostic panel (pixel diff bbox 332,8-632,112). Off mode: state+picture hashes identical to
+  the previous build over 19700 frames. Unit/ctest (settings, native_ui, layout) pass.
+- **Broken / open:** Only two-row SimpleMenus on screen 0. The panel appears only once the snapshot target is actionable (state 4), so the
+  first frames of a menu show nothing. Toggling the mode while a menu is open does not redraw until the guest next marks its map dirty
+  (flag 020B0670 bit 0). Rotated/vertical windows, screens 1/2 (map via sub_0200B3FC), other menu classes, dialogue box: not done.
+  Not run: 9000-frame N0 hash gate and bug_report ctest.
+- **Next:** (1) generalise `claimed_window` and the native panel to other SimpleMenu sizes/pages and the dialogue box; (2) use the freed
+  scene to relayout the Yes/No (e.g. larger text, different position) as the first flexible-layout test; (3) show the native panel during states 0-3.
+- **Debug env:** `EOS_UI_NO_SUPPRESS=1` (supported without suppression), `EOS_UI_MAP_TRACE=1`, `EOS_UI_RESULT_TRACE=1`.
+
 ## 2026-10-30: N2 text-map ownership bound (evidence); supported cover gated on it
 
 - **Done:** `after` hook on EU **02028758** (US sub_02028464; the screen walker 02028AD4 calls it, so every rewrite is seen). Per slot it

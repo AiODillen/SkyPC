@@ -73,6 +73,19 @@ void draw_submit(NtrCpu* c) {
     const auto owner=live(c,tracker.pair_owner(index));std::array<uint8_t,64> data{};
     if(owner && bytes(c,p,data.data(),64))tracker.submit(index,part,*owner,data);
 }
+// `instead` hooks: skip the original's backdrop/border pass and cursor for windows the port draws itself.
+bool suppress_draw_pass(NtrCpu* c) {
+    if(c->r[14]!=0x02029154 && c->r[14]!=0x0202915C)return false;
+    const uint32_t p=c->r[0];if(p<queue || p>=queue+20*128 || (p-queue)%64)return false;
+    const auto owner=tracker.pair_owner((p-queue)/128);
+    return owner && live(c,owner) && claimed_window(c,owner->slot);
+}
+bool suppress_cursor(NtrCpu* c) {
+    const uint32_t p=c->r[0];
+    if(p<contexts+4 || p>=contexts+20*48+4 || (p-contexts-4)%48)return false;
+    const int index=int((p-contexts-4)/48);
+    return ntr_rd8(c,p-4) && ntr_rd8(c,p+0x26)==0 && claimed_window(c,index);
+}
 void draw_cursor_begin(NtrCpu* c) {
     if(!observing())return;
     const uint32_t p=c->r[0];std::optional<Key> key;

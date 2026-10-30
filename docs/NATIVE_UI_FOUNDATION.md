@@ -40,9 +40,8 @@ N1 does not claim ownership of copied draw-queue descriptors, cursor sprites, po
 
 `interface.native_ui` = `off` (default) | `shadow` | `supported` (replaces the former boolean `native_ui_debug`). Any non-off mode runs
 the N1 observer/input pilot. `shadow` also draws a native copy of the verified two-row SimpleMenu (Yes/No) **beside** the original
-for comparison; `supported` draws it opaque **over** the original's rectangle (window + 8 DS px frame, `place_native_ui` in main.cpp).
-Supported is a cover, not suppression: the guest still draws underneath and still owns input/results. Real hiding needs BG text-map
-ownership (EU 02028758/02028AD4), still open. The setting participates in settings/report serialization. Enable it with
+for comparison; `supported` suppresses the original (see docs/EOS_STATUS.md 2026-10-30 "true suppression": text map zeroed, backdrop/border pass and
+cursor skipped via `instead` hooks gated on `claimed_window`) and draws the native panel at its place; the guest still owns input/results. The setting participates in settings/report serialization. Enable it with
 `--set-at-frame 1 interface.native_ui=shadow` (or `supported`) and `--no-settings` for isolated testing. The passive document lives
 outside F1's modal stack. Its panel shows engine/slot/class/generation metadata and rows for the verified input pilot.
 Closing application documents does not close this game diagnostic view. RML text insertion escapes copied labels.

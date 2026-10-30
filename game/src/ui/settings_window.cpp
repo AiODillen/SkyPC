@@ -554,7 +554,7 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         enum_row(leftPane, rightPane, "Native game menus (experimental)", SETTING(native_ui), {0, 1, 2},
             {"Off (original)", "Shadow (beside original)", "Supported (replaces original)"},
             "Draws the port's own copy of supported game menus (so far only the two-row Yes/No). Shadow shows it beside the "
-            "original for comparison; Supported covers the original. The game still handles the input.");
+            "original for comparison; Supported hides the original and draws only the copy. The game still handles the input.");
         bool_row(leftPane, rightPane, "Controls overlay", SETTING(controls_overlay),
             "Shows the DS buttons at the top right of the window with the key (and gamepad button) for each, lit "
             "while the game gets it, plus the touch position. The \"Show controls overlay\" key (default: the key left "
