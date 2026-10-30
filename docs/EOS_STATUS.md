@@ -1,5 +1,12 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native dialogue text re-wrapped
+
+- **Done:** glyph-journal lines are joined and wrapped by the native box (`white-space: normal`), so text uses the full box width.
+  Evidence: `/tmp/skypc-n3o/frame_006500.png` (single line instead of the DS two-line wrap). Hard `[CR]` breaks are not preserved.
+- **Open/Next:** native portrait is gated on a real visibility signal (frame 38374 keeps an asset while nothing shows; NATIVE_UI_ASSETS.md);
+  then panel in menu states 0-3, paged menus, styling. Other status from the previous entry unchanged.
+
 ## 2026-10-30: native dialogue box (supported mode)
 
 - **Done:** `claimed_window` also claims screen-0 Dialogue windows (update fn EU 0x0202F77C), so the existing three suppression hooks

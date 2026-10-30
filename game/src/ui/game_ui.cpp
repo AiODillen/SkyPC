@@ -19,7 +19,7 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 #native-ui-status { display: block; height: 20px; padding-left: 4px; }
 .native-ui-row { display: block; height: 28px; padding-left: 8px; background: #283c50; }
 #native-dlg { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
- pointer-events: none; box-sizing: border-box; white-space: pre; }
+ pointer-events: none; box-sizing: border-box; white-space: normal; }
 #native-yn { display: none; position: absolute; background: #1b2a6b; border: 2dp #e8ecff; color: #ffffff;
  font-size: 18px; pointer-events: none; box-sizing: border-box; }
 .native-yn-row { display: block; padding-left: 22px; }
@@ -119,7 +119,7 @@ void Diagnostic::update() {
         dialogue_->SetProperty("padding",std::to_string(int(dp.h*0.08f))+"px"); 
         dialogue_->SetProperty("font-size",std::to_string(std::max(12,int(dp.h*0.17f)))+"px");
         dialogue_->SetProperty("line-height",std::to_string(std::max(14,int(dp.h*0.22f)))+"px");
-        std::string t; for (size_t i = 0; i < lines.size(); ++i) t += (i ? "\n" : "") + lines[i];
+        std::string t; for (size_t i = 0; i < lines.size(); ++i) t += (i ? " " : "") + lines[i]; // re-wrapped to the box width (the guest wrapped at the DS width)
         set_text_content(dialogue_,t);
     }
     std::string result;
