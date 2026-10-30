@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-10-30: ground sprite cull inside ov11_022F5460 (game-side)
+
+- **Done:** user screenshots (town, one step left) showed a Pokemon in the wide left side missing before the step: the game itself skips ground sprites whose screen x is outside -64..320 (US asm `overlay_11_022EE5E4.s`, ov11_022F5460, EU 022f5e00; compare block at EU 022f6058). New `point` hook `eos_ground_sprite_cull` (`ov011 022f605c`, hooks.txt) moves r1 (the x tested) to a passing value when it lies within `ffcc_wide_obj` of the range; the draw still uses the real x from the stack. Builds; town dump loads (MATCH at 59581 with `--ignore-bug-state-version`).
+- **Unverified:** the user has not yet confirmed the step-left case; the EU address was derived from the US asm (+0x9A0 function offset), not disassembled from EU. y (-16..240) not widened (not needed for widescreen).
+- **Next:** user confirms; if the sprite still pops, log r1 at the hook for that sprite. Then pan-start slide, clouds, native battle log / pickup TextBox.
+
 ## 2026-10-30: ground sprite margin starts after the dump checkpoint
 
 - **Done:** the ground-mode `ffcc_wide_obj` margin now applies only for `frames_ > restore_frame`, so `--load-bug-state` dumps recorded before the culling change replay to MATCH and the fix is live afterwards. Town dump `bug-20261030-181446-59577` loads with `--ignore-bug-state-version` (build hash differs): "frame 59581, memory/clock MATCH". `EOS_NO_GROUND_OBJ=1` still disables the margin entirely.

@@ -39,6 +39,8 @@ ov029 0233aafc instead eos_minimap_entry         # ov29_02339F2C(x, y, entry, sc
 ov029 0233a5f4 instead eos_leader_icon           # FlashLeaderIcon(only_top_screen)
 # Sprites: the off-screen test of a sprite piece counts the wide picture's sides as on screen (in a wide dungeon).
 main 0201ba4c replace eos_obj_offscreen         # sub_0201B9B0(x)
+# Ground sprites: ov11_022F5460 skips a sprite whose screen x is outside -64..320 (the DS view); with a wide ground picture the margin counts as on screen.
+ov011 022f605c point eos_ground_sprite_cull    # before `mvn r2, #0x3f`; r1 = the sprite's screen x (the draw keeps the real x from the stack)
 ov029 022e3624 replace eos_visible_on_screen     # IsPositionVisibleAndOnScreen(pos): monsters in the sides are drawn
 
 # Dungeon cooperative tasks have guest stacks independent of NitroSDK threads.
