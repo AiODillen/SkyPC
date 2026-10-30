@@ -184,6 +184,11 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
     },draw_capture_window);
     auto& t=trace();
     t.frame=frame;t.fallbacks=0;
+    if(std::getenv("EOS_UI_PORTRAIT_TRACE")) for(const auto& w:snapshot->windows) if(w.kind==Kind::Portrait){
+        uint32_t ptr=0;for(int i=0;i<4;++i)ptr|=uint32_t(rt.peek8(window_list+w.key.slot*window_stride+12+i))<<(8*i);
+        std::fprintf(stderr,"PT f=%llu slot=%u state=%u cand=%d b29=%u b28=%u b2a=%u\n",(unsigned long long)frame,w.key.slot,w.state,w.portrait_asset_candidate,
+            rt.peek8(ptr+0x29),rt.peek8(ptr+0x28),rt.peek8(ptr+0x2A));
+    }
     std::array<bool,20> live{};
     if(t.file) for(const auto& w:snapshot->windows) {
         const auto i=w.key.slot;

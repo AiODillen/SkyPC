@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-10-30: portrait state machine (corrects the previous entry)
+
+- **Finding:** `EOS_UI_PORTRAIT_TRACE=1` (new) prints the Portrait window state per frame. Contents+4: 3 = shown (stable), 2 = one-frame reload on an expression change
+  (+0x28=1), 4 = hiding (+0x29=1), 0 = closed. At 38374-38603 the state stays 3, so the claim holds; the "original portrait returns at 38440" in the last entry was
+  wrong: the native image stays, and the original's animated blue frame ring (a separate producer, not suppressed) is drawn around it from ~38385 on
+  (`/tmp/skypc-pt3/b.png` zoom). Native image sits inside the ring.
+- **Open:** (1) the ring is original graphics; suppress its producer for a fully native portrait, or draw a native ring. (2) state 2 lasts one frame per expression
+  change: the claim/model drop it, so the original portrait may flash one frame; treat state 2 as visible if seen. (3) native border is a thin white CSS frame.
+- **Next:** styling pass (hover/focus/page arrows, portrait ring), off-mode hash vs pre-N3 build (build df49752 in /tmp), then ground/story coverage with the new-game trace.
+
 ## 2026-10-30: native portrait drawn in supported mode
 
 - **Visibility finding:** at 38374 the portrait window is only just created (map write flag=1 then 0); the image appears ~11 frames later (38385, 38440
