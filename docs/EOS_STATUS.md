@@ -1,5 +1,12 @@
 # Explorers of Sky port status
 
+## 2026-10-30: handover (N3 state)
+
+- **State:** see the first bullet of HANDOFF.md: N3 supported mode draws menus, dialogue, bag list, TextBoxes, portrait and the moves list natively, with page arrows, hover and disabled styling;
+  gates (ctest 21/21, off-mode state hash vs pre-N3, vanish scans of three scenarios) pass. Everything is committed in `port/`.
+- **Open:** menu states 0-3, later-story coverage (needs a checkpoint from the user), moves-panel row clicks, native portrait ring, a real theme.
+- **Next:** read the HANDOFF N3 bullet, then run `EOS_UI_VANISH_TRACE=1` on any new scenario before adding a window class.
+
 ## 2026-10-30: native page arrows on the moves panel
 
 - **Done:** the moves window (0x02030DDC) is `actionable` while its state is 23 and pages 1..16 (`EOS_UI_MOVES_TRACE=1` prints state/page/pages: state stays 23 even while the

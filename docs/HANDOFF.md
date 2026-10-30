@@ -4,19 +4,21 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-10-30
 
-- **N3 in progress (start here):** `interface.native_ui=off|shadow|supported` (F1 > Interface). `supported` suppresses the original window and draws
-  a native one for: 1-8 row single-page Simple/ParentMenus (title menu, Yes/No, quiz, ground root, item actions; rows clickable), the screen-0
-  Dialogue box (text from the glyph journal, re-wrapped), and the ov10 inventory list (title + rows from the journal, paged, rows clickable in idle
-  state 3). Mechanism: `claimed_window` (native_ui_bridge.cpp) gates three `instead` hooks (text map EU 02028758, backdrop pass 0201F270,
-  cursor 02029E00); drawing is `Snapshot::menu()/dialogue()/list()` in `ui/game_ui.cpp`; input stays with the guest (`target()` + router).
-  Placement follows the guest screen's physical view (`Runtime::engine_a_on_top()`, `Presenter::rect_of_screen`). Debug env: `EOS_UI_NO_SUPPRESS`,
-  `EOS_UI_MAP_TRACE`, `EOS_UI_RESULT_TRACE`, `EOS_UI_MENU_TRACE`, `EOS_UI_INV_TRACE`. Fixtures in `tests/eos_native_ui_*.txt` (+ `eos_native_ui_bag_pages.sh`
-  pokes 18 apples for a 3-page bag). Evidence: top ~12 EOS_STATUS entries (screenshots under /tmp are ephemeral).
-  **Trap:** a claimed window with no native draw vanishes; keep claim rules (raw memory, no journal access) in step with `drawable`/`list()`/`dialogue()`.
-  **Next:** moves list is native (coloured runs from the journal; glyph colour byte is decimal 23/28/32). `EOS_UI_VANISH_TRACE` lists claimed-but-undrawn windows (run the new-game replay and fix each); move list needs RAM data. TextBox is drawn (first box only; claim is unconditional, so icon boxes could vanish: verify area-name/load-confirm boxes),
-  native portrait drawn (state 3 + dialogue shown; original frame ring still drawn around it; `EOS_UI_PORTRAIT_TRACE`), hover + page arrows done (D-pad Left/Right injection), gamepad-focus style and a real style pass still open,
-  menu states 0-3 (off-mode state hash vs pre-N3 verified identical, 9001 frames; picture hash is wall-clock noise). Verified: ctest 21/21 in a trace-OFF build (`/tmp/skypc-build-notrace`,
-  needs `-DSDL_X11_XSCRNSAVER=OFF`), off vs shadow guest state hashes identical over 9001 frames.
+- **N3 in progress (start here):** `interface.native_ui=off|shadow|supported` (F1 > Interface). In `supported` the original window is suppressed and a native one is drawn for:
+  1-8 row Simple/ParentMenus (title, Yes/No, quiz, ground root, item actions; hover, disabled style, clickable rows, Shift-JIS arrows in labels), screen-0 Dialogue box, ov10 bag list
+  (paged, `<`/`>` arrows), all screen-0 TextBoxes without icons (up to 4), the portrait (kaomado key incl. expression/flip; original frame ring still drawn around it) and the dungeon moves list
+  (0x02030DDC, coloured text runs from the glyph journal, `<`/`>` arrows). Mechanism: `claimed_window` (native_ui_bridge.cpp) gates three `instead` hooks (text map EU 02028758, backdrop pass
+  0201F270, cursor 02029E00); drawing is `Snapshot::menu()/dialogue()/list()/textboxes()/portrait()/moves()` in `native_ui_model.cpp` + `ui/game_ui.cpp`; placement in `place_native_ui` (main.cpp;
+  menu growth 1.6x stops at sibling windows); input stays with the guest (router injects D-pad/A presses; page actions = D-pad Left/Right).
+  **Golden rule:** a claimed window with no native draw vanishes. Claim rules (raw memory, no journal) must mirror `drawable`/accessors exactly: menus need the same row checks (plain ASCII + 81A8-81AB arrows),
+  TextBoxes are never claimed after an icon or unmapped glyph (`not_drawable[slot]`), the moves window only after no unmapped glyph (`bad_glyph[slot]`). Run `EOS_UI_VANISH_TRACE=1` (logs claimed-but-undrawn
+  windows persisting 20 captures, ignores empty ones) on every new save/scenario; it found the nickname-keyboard and move-actions-menu vanishes.
+  Debug env: `EOS_UI_NO_SUPPRESS`, `EOS_UI_MAP_TRACE` (has frames), `EOS_UI_RESULT_TRACE`, `EOS_UI_MENU_TRACE`, `EOS_UI_LABEL_TRACE`, `EOS_UI_INV_TRACE`, `EOS_UI_PORTRAIT_TRACE`, `EOS_UI_MOVES_TRACE`,
+  `EOS_UI_VANISH_TRACE`, `EOS_UI_GLYPH_TRACE=file` (colour byte is DECIMAL: 23 normal, 28 hero name, 32 move names). Fixtures `tests/eos_native_ui_*.txt|sh`, `eos_ui_dungeon_inventory.txt`, `eos_ui_ground_inventory.txt`;
+  `--ui-script` screenshots go to `--ui-shots DIR`. Gates passed: ctest 21/21, off-mode guest state hash identical to pre-N3 over 9001 frames (picture hash is wall-clock noise), full new-game replay
+  (64500 frames) + Drenched Bluff + Crew Room scans clean. Waiting for background runs: use `while kill -0 $PID`, never `pgrep -f` on your own command text.
+  **Next:** menu states 0-3 (menus while opening/closing); coverage on later-story saves (Treasure Town, shops, Kecleon, mission boards: no checkpoint exists, ask the user); click-to-select on the moves panel;
+  native ring for the portrait; more colour indices for `runs()`; reuse `runs()` for status/summary windows; two simultaneous Simple/ParentMenus (`menu()` returns null) not yet seen; real style pass (theme is placeholder).
 
 - **Native presentation N1 complete:** [Foundation/API/commands](NATIVE_UI_FOUNDATION.md). Owned immutable snapshots,
   allocation/activation generations and bounded two-row SimpleMenu input. Enable opt-in diagnostics with
