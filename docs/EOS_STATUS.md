@@ -1,5 +1,16 @@
 # Explorers of Sky port status
 
+## 2026-10-30: bug_report failure is not N3 and not the trace flag
+
+- **Done:** trace-OFF build in `/tmp/skypc-build-notrace` (`cmake -S . -B ... -G Ninja -DSDL_X11_XSCRNSAVER=OFF -DFFCC_TRACE_ENTRY=OFF -DFFCC_BUILD_TESTS=ON -DFFCC_ROM=...`).
+  `ctest -R bug_report` still fails there ("ui-script: timed out waiting for sel=[id=bug-description]", 92 s; menu.png shows only the F1 menu bar over a
+  black game at frame 1000), with offscreen and with the real display, and **also at the pre-N3 commit df49752**. So the earlier "passes in a
+  trace-OFF build / fails only with FFCC_TRACE_ENTRY" note (entry for 9363f14) no longer holds on this machine today; cause unknown (the
+  F1 menu-bar `bug-dump` click does not open the description modal). N3 changes are ruled out as the cause.
+- **Open:** find why `click:[id=bug-dump]` no longer reaches the modal (try `--shots` at each step, check recent F1/menu_bar changes, e.g. the
+  F1 display-menu commit before N2); 20/21 other ctests pass.
+- **Next:** debug bug_report on its own (bisect df49752 backwards with the /tmp build dir: incremental rebuilds are fast), then native TextBox, portrait, styling.
+
 ## 2026-10-30: N3 regression gates
 
 - **Done:** full `ctest` (21 tests, offscreen): 20 pass; `bug_report` fails with the known `FFCC_TRACE_ENTRY=ON` trap ("ui-script: timed out
