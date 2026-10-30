@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-10-30: sprite margin also for the ground engine (engine B)
+
+- **Done:** user reported sprites still popping at the edges. The melonDS OAM patch (third_party/CMakeLists.txt, `ffcc_wide_obj`) applied to engine A only; ground maps may be drawn by either engine (`ffcc_ground_layers[engine]`). Condition is now `GPU2D.Num == 0 || ffcc_ground_layers[GPU2D.Num]`. Builds, ctest 21/21.
+- **Unverified:** no pan reproduced headless; the user is testing a fresh Crew Room window (`/tmp/skypc-play/game2.sav`). If it still pops, the cull is a game-side test in ov11 (unnamed ground-entity visibility), find it by logging OAM x of a sprite crossing the edge.
+- **Next:** user feedback, then pan-start slide, clouds.
+
 ## 2026-10-30: replaying old dumps vs the ground culling change
 
 - **Done:** `EOS_NO_GROUND_OBJ=1` disables the ground-mode sprite cull margin (`ffcc_wide_obj`, main.cpp). Dumps recorded before that change (e.g. town `bug-20261030-181446-59577`) report `memory/clock MISMATCH` without it, because the margin changes which sprites reach OAM; with it they load and print MATCH (verified, frame 59581).
