@@ -28,13 +28,14 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 #native-list-page { display: block; text-align: right; padding-right: 8px; }
 #native-dlg { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
  pointer-events: none; box-sizing: border-box; white-space: normal; }
-#native-portrait { display: none; position: absolute; background: #1b2a6b; border: 2dp #e8ecff; box-sizing: border-box; pointer-events: none; }
+#native-portrait { display: none; position: absolute; background: #1b2a6b; border: 3dp #9ec4ff; border-radius: 4dp; box-sizing: border-box; pointer-events: none; }
 .native-txt { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
  pointer-events: none; box-sizing: border-box; white-space: pre-wrap; }
 #native-yn { display: none; position: absolute; background: #1b2a6b; border: 2dp #e8ecff; color: #ffffff;
  font-size: 18px; pointer-events: none; box-sizing: border-box; }
 .native-yn-row { display: block; padding-left: 22px; pointer-events: auto; }
 .native-yn-row.sel { color: #ffe36a; }
+.native-yn-row:hover, .native-list-row:hover { background: #3a52b8; cursor: pointer; }
 </style></head><body><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
 @@DROWS@@
 </div>

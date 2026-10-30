@@ -1,5 +1,13 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native hover styling, portrait frame
+
+- **Done:** `:hover` highlight (`#3a52b8`, pointer cursor) on native menu and list rows; portrait frame now 3dp light blue with rounded corners. Evidence: title menu with
+  `hover:[id=native-yn-1]` (`/tmp/skypc-hv/shots/hover.png`, "Other" highlighted, "New Game" keeps the selection colour). ctest native_ui/ui_smoke/bug_report pass.
+- **Trap:** `--ui-script` screenshots go to `--ui-shots DIR`, not `--shots`.
+- **Open:** no native page arrows (L/R only via guest input), no gamepad-focus style distinct from selection, original portrait frame ring still drawn, theme is placeholder blue.
+- **Next:** menu states 0-3 panel, page arrows via injected L/R, ground/story coverage with the new-game trace.
+
 ## 2026-10-30: off-mode regression gate vs pre-N3 build passes
 
 - **Done:** built df49752 (pre-N3) in a throwaway worktree (`git worktree add /tmp/skypc-pre df49752`, melonDS symlinked, ~10 min build), ran `tests/eos_resume_smoke.txt`
