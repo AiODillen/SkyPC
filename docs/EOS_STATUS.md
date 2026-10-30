@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-10-30: nested windows and disabled row verified on the Crew Room ground menu
+
+- **Done:** `tests/eos_ui_ground_inventory.txt` on the guild save (9000 frames, supported, vanish trace): zero persistent vanishes. Screens: root menu with the greyed "Job List" row
+  (disabled style seen for the first time, `/tmp/skypc-gn/frame_005700.png`); native bag list + native item-action menu (Give/Trash/Info/Exit) together
+  (`frame_006900.png`): two simultaneous native windows work because the list and the menu come from different accessors (`list()` and `menu()`).
+- **Trace change:** `EOS_UI_VANISH_TRACE` ignores claimed windows with no glyphs and no icons (empty TextBox/Dialogue; the original draws nothing for them either), which had caused
+  two false positives (slot 4 TextBox f5602, f7405).
+- **Open:** two *menus* at once (`menu()` returns null when two Simple/ParentMenus are drawable) not seen yet; moves-panel arrows/clicks; menu states 0-3; later-story saves.
+- **Next:** later-story coverage (Treasure Town, shops, Kecleon) needs new saves: ask the user for a checkpoint or script one; then moves-panel arrows and menu states 0-3.
+
 ## 2026-10-30: N3 gate items: ParentMenu cancel verified, disabled-row style
 
 - **Done:** `tests/eos_native_ui_title_cancel.txt` (title input + Down/A on "Other" at f3605/3612, B at f3800, supported mode, `EOS_UI_RESULT_TRACE=1`, 4000 frames):

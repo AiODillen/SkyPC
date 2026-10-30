@@ -207,8 +207,9 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         if(auto* w=snapshot->portrait())drawn[w->key.slot]=true;
         if(auto* w=snapshot->moves())drawn[w->key.slot]=true;
         for(auto* w:snapshot->textboxes())drawn[w->key.slot]=true;
+        bool empty[20]{};for(const auto& w:snapshot->windows)if(w.text.glyphs.empty()&&w.text.icons.empty())empty[w.key.slot]=true; // nothing to draw: not a loss
         static uint32_t last[20]{};static int run[20]{};
-        for(int i=0;i<20;++i){const uint32_t fn=claimed_fn[i];const uint32_t now=fn&&!drawn[i]?fn:0;
+        for(int i=0;i<20;++i){const uint32_t fn=claimed_fn[i];const uint32_t now=fn&&!drawn[i]&&!empty[i]?fn:0;
             run[i]=now&&now==last[i]?run[i]+1:(now?1:0);
             if(run[i]==20)std::fprintf(stderr,"VANISH f=%llu slot=%d fn=%08x (undrawn for 20 captures)\n",(unsigned long long)(frame-19),i,now);
             last[i]=now;}
