@@ -73,6 +73,12 @@ std::vector<const Window*> Snapshot::textboxes() const {
         if (w.kind == Kind::Text && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.text.icons.empty() && w.width > 0 && w.height > 0 && out.size() < 4) out.push_back(&w);
     return out;
 }
+const Window* Snapshot::portrait() const {
+    if (!dialogue()) return nullptr;
+    for (const auto& w : windows)
+        if (w.kind == Kind::Portrait && w.key.screen == 0 && w.portrait_asset_candidate && w.width > 0 && w.height > 0) return &w;
+    return nullptr;
+}
 const Window* Snapshot::dialogue() const {
     for (const auto& w : windows)
         if (w.kind == Kind::Dialogue && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;

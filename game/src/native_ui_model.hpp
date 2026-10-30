@@ -69,6 +69,7 @@ struct Snapshot {
     const Window* menu() const; // the one actionable Simple/ParentMenu the port draws; unlike target() other unknown windows do not block drawing (input still needs target())
     const Window* list() const; // the screen-0 ov10 inventory list the port draws itself: title + rows from its glyph journal
     std::vector<const Window*> textboxes() const; // first screen-0 TextBox (0x0202FD50, description/area name) with a plain glyph journal
+    const Window* portrait() const; // screen-0 portrait window with a stable asset while a dialogue is shown (supported mode)
     const Window* dialogue() const; // the screen-0 dialogue box the port draws itself (supported mode): drawn glyphs only, no unsupported raster
     static std::vector<std::string> dialogue_lines(const Window& w); // glyph journal -> UTF-8 lines (raw codes read as Latin-1)
 };

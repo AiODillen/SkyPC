@@ -14,7 +14,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   pokes 18 apples for a 3-page bag). Evidence: top ~12 EOS_STATUS entries (screenshots under /tmp are ephemeral).
   **Trap:** a claimed window with no native draw vanishes; keep claim rules (raw memory, no journal access) in step with `drawable`/`list()`/`dialogue()`.
   **Next:** TextBox is drawn (first box only; claim is unconditional, so icon boxes could vanish: verify area-name/load-confirm boxes),
-  native portrait (needs a visibility signal; frame 38374 keeps an asset while nothing shows; MAP trace now has frames, see EOS_STATUS top), page arrows/hover/focus styling and a real style pass,
+  native portrait drawn (state 3 + dialogue shown; stays original at 38440, see EOS_STATUS top), page arrows/hover/focus styling and a real style pass,
   menu states 0-3, off-mode hash vs a pre-N3 build (build df49752 in a /tmp dir). Verified: ctest 21/21 in a trace-OFF build (`/tmp/skypc-build-notrace`,
   needs `-DSDL_X11_XSCRNSAVER=OFF`), off vs shadow guest state hashes identical over 9001 frames.
 

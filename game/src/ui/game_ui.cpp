@@ -1,5 +1,6 @@
 #include "game_ui.hpp"
 #include "host.hpp"
+#include "ui.hpp"
 #include <mutex>
 #include <sstream>
 namespace ui::game_ui {
@@ -9,6 +10,7 @@ std::shared_ptr<const Snapshot> latest, displayed;
 Panel displayed_panel{};
 bool panel_visible = false;
 std::optional<Action> queued;
+PortraitView portrait_view;
 bool captured = false;
 Placement placement, dialogue_placement, list_placement; std::vector<Placement> text_placement;
 const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><style>
@@ -26,6 +28,7 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 #native-list-page { display: block; text-align: right; padding-right: 8px; }
 #native-dlg { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
  pointer-events: none; box-sizing: border-box; white-space: normal; }
+#native-portrait { display: none; position: absolute; background: #1b2a6b; border: 2dp #e8ecff; box-sizing: border-box; pointer-events: none; }
 .native-txt { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
  pointer-events: none; box-sizing: border-box; white-space: pre-wrap; }
 #native-yn { display: none; position: absolute; background: #1b2a6b; border: 2dp #e8ecff; color: #ffffff;
@@ -36,7 +39,7 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 @@DROWS@@
 </div>
 <div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/></div>
-<div id="native-dlg"/>
+<div id="native-dlg"/><div id="native-portrait"/>
 <div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/>
 <div id="native-yn">@@NROWS@@</div>
 </body></rml>)"; 
@@ -50,6 +53,7 @@ void queue(const std::shared_ptr<const Snapshot>& s, int r) {
 }
 }
 void set_placement(const Placement& p,const Placement& d,const Placement& l,const std::vector<Placement>& t) { std::lock_guard lock(mutex); text_placement = t; placement = p; dialogue_placement = d; list_placement = l; }
+void set_portrait(const PortraitView& v) { std::lock_guard lock(mutex); portrait_view = v; }
 void publish(std::shared_ptr<const Snapshot> s) { std::lock_guard lock(mutex); latest = std::move(s); if (!latest) queued.reset(); }
 std::optional<Action> take_action() { std::lock_guard lock(mutex); auto a = queued; queued.reset(); return a; }
 void clear_actions() { std::lock_guard lock(mutex); queued.reset(); }
@@ -76,7 +80,7 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     panel_ = mDocument->GetElementById("native-ui-panel");
     summary_ = mDocument->GetElementById("native-ui-summary"); status_ = mDocument->GetElementById("native-ui-status");
     native_ = mDocument->GetElementById("native-yn");
-    dialogue_ = mDocument->GetElementById("native-dlg"); for (int i = 0; i < 4; ++i) textbox_[i] = mDocument->GetElementById("native-txt"+std::to_string(i));
+    dialogue_ = mDocument->GetElementById("native-dlg"); portrait_ = mDocument->GetElementById("native-portrait"); for (int i = 0; i < 4; ++i) textbox_[i] = mDocument->GetElementById("native-txt"+std::to_string(i));
     list_ = mDocument->GetElementById("native-list"); list_title_ = mDocument->GetElementById("native-list-title");
     list_page_ = mDocument->GetElementById("native-list-page");
     for (uint32_t i = 0; i < 16; ++i) {
@@ -168,6 +172,14 @@ void Diagnostic::update() {
         dialogue_->SetProperty("line-height",std::to_string(std::max(14,int(dp.h*0.22f)))+"px");
         std::string t; for (size_t i = 0; i < lines.size(); ++i) t += (i ? " " : "") + lines[i]; // re-wrapped to the box width (the guest wrapped at the DS width)
         set_text_content(dialogue_,t);
+    }
+    PortraitView pv; { std::lock_guard lock(mutex); pv = portrait_view; }
+    const bool pon = pv.valid && shown_->portrait() && get_portrait_image(pv.key) && !any_document_visible();
+    set_display(portrait_,pon ? Rml::Style::Display::Block : Rml::Style::Display::None);
+    if (pon) {
+        portrait_->SetProperty("left",std::to_string(int(pv.place.x))+"px"); portrait_->SetProperty("top",std::to_string(int(pv.place.y))+"px");
+        portrait_->SetProperty("width",std::to_string(int(pv.place.w))+"px"); portrait_->SetProperty("height",std::to_string(int(pv.place.h))+"px");
+        portrait_->SetProperty("decorator","image("+portrait_source(pv.key)+" contain)");
     }
     const auto tbs = shown_->textboxes();
     std::vector<Placement> tps; { std::lock_guard lock(mutex); tps = text_placement; }

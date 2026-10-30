@@ -452,6 +452,18 @@ public:
             }
             t.push_back(q);
         }
+        ui::game_ui::PortraitView pv;
+        const auto* pw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->portrait() : nullptr;
+        if (const auto* pr = pw ? rect_for(pw->key.screen) : nullptr; pr && pr->h > 0) {
+            if (const auto key = portraits.resolve(pw->portrait,pw->expression,pw->portrait_try_flip,pw->portrait_allow_default)) {
+                if (portraits_sent_.insert(*key).second)
+                    if (const auto* rgba = portraits.rgba(*key)) ui::set_portrait_image(*key, rgba->data());
+                const float s = pr->h / 192.0f, extra = (pr->w / s - 256.0f) / 2.0f;
+                pv.valid = true; pv.key = *key;
+                pv.place.w = pw->width * s; pv.place.h = pw->height * s; pv.place.y = pr->y + pw->y * s; pv.place.x = pr->x + (pw->x + extra) * s;
+            }
+        }
+        ui::game_ui::set_portrait(pv);
         ui::game_ui::set_placement(p,d,l,t);
     }
 

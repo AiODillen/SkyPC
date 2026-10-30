@@ -1,5 +1,16 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native portrait drawn in supported mode
+
+- **Visibility finding:** at 38374 the portrait window is only just created (map write flag=1 then 0); the image appears ~11 frames later (38385, 38440
+  screenshots), so "nothing shows" at 38374 was the creation frame. The map-write `flag` does not separate cases.
+- **Done:** `Snapshot::portrait()` (screen 0, Kind::Portrait, state 3 and +0x29 clear, only while a Dialogue is shown), claim rule for 0x0202FA00 with the same
+  state test, `PortraitView` + `#native-portrait` (kaomado key from `PortraitTable::resolve`, mirror/expression included). Evidence `/tmp/skypc-pt3/{a,b,c}.png`:
+  Piplup at 38374 (native), Shinx mirrored at 43250 (native).
+- **Open:** at 38440 the original portrait (animated blue frame) shows again: the claim/model test (state 3, +0x29) is false there, so the original is not suppressed
+  (consistent, no vanish). Border is a plain CSS frame, not the DS animation. Only screen-0 portraits; a Portrait outside a Dialogue stays original.
+- **Next:** find why state/+0x29 leaves the stable window state around 38440 (portrait animation phase?) and keep the native one through it; styling pass; off-mode hash vs pre-N3 build.
+
 ## 2026-10-30: portrait visibility investigation started (no result yet)
 
 - **Done:** dialogue icons checked: the icons in screen-0 dialogue are page-wait markers (13x13, 3x3), so the native box loses no text; left as is.

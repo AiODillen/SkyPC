@@ -123,6 +123,9 @@ bool claimed_window(NtrCpu* c,int slot) {
     if(ntr_rd8(c,w+8)!=0 || ntr_rd8(c,w+0x11)!=0) return false;
     // Dialogue box (EU 0x0202F77C): text comes from the glyph journal; the portrait window beside it stays original.
     if(ntr_rd32(c,w)==0x0202F77C) return true;
+    // Portrait window (0x0202FA00): drawn from the kaomado asset when the render parameters are stable (state 3, +0x29 clear), as in the model.
+    if(ntr_rd32(c,w)==0x0202FA00){const uint32_t p=ntr_rd32(c,w+12);
+        return p>=0x02000000 && p<0x02400000-0x200 && ntr_rd32(c,p+4)==3 && ntr_rd8(c,p+0x29)==0;}
     // TextBox (0x0202FD50): description / area-name boxes. Claimed only if the model would draw it, so a box with icons stays original.
     if(ntr_rd32(c,w)==0x0202FD50) return !not_drawable[slot];
     // ov10 inventory list (0x022BD7B4): title/rows from the glyph journal.
