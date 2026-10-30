@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-10-30: town "pop-in on the left": most likely the picture's width cap, not a cull (hypothesis)
+
+- **Evidence:** live town window after the user's step (`/tmp/skypc-play/town5.log`, `ENT` lines): the two characters on the left (entities 02113 56c / 021137bc, y=148) walk in from screen x=-46 / -78 while the picture is only **32 px** wider per side (`layout: picture is 32 px wider on each side`, capped by what the ground map has room for, see HANDOFF/EOS_STATUS 2026-10-27). Anything left of x=-32 is outside the picture, so a character appears when the camera/step brings it past x=-32. The game's cull (-64..320) passes them and the hook fires (`e=32`), the renderer draws sprites left of 0 (user screenshot 2 shows the bird at x ~ -17).
+- **Not done / not proven:** I could not screenshot the frame before the step (headless `--load-bug-state` stops at the checkpoint, no frames run after MATCH). If this is the cause the fix is a larger picture margin at the map edge (the map layer has no tiles beyond its edge) or hiding/holding entities, not the cull hooks (`eos_ground_sprite_cull` is harmless: the function it hooks draws other objects).
+- **Next:** ask the user whether a screenshot before/after the step shows the bird fully outside the left picture edge; if so decide how to treat the map edge (fill/mirror the map beyond its edge, or accept).
+
 ## 2026-10-30: ground sprite pop-in: hook fires, the culprit is elsewhere
 
 - **Done:** user's live town window with `EOS_CULL_TRACE=1` showed `eos_ground_sprite_cull` firing with `e=32` after the checkpoint (16731 calls), so the point hook and `ffcc_wide_obj` work. Sprites at x=-45 / -13 pass the game's -64..320 test anyway: the missing Pokemon on the left is NOT culled by that test. Renderer sprite loop (GPU2D_OpenGL.cpp 1337-1353) only skips `xpos <= -boundwidth`, also fine.
