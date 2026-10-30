@@ -4,9 +4,15 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-10-30
 
-- **N3 started:** `interface.native_ui=off|shadow|supported`; native Yes/No panel (beside / covering the original), SimpleMenu
-  result protocol traced (cancel = terminator row value). See NATIVE_UI_FOUNDATION.md and the top EOS_STATUS entry.
-  `supported` truly suppresses the original Yes/No (text map zeroed, backdrop/border + cursor skipped; `claimed_window`), native panel in its place. Next: generalise to other menus, then relayout.
+- **N3 in progress (start here):** `interface.native_ui=off|shadow|supported` (F1 > Interface has a selector). `supported` truly suppresses
+  the original single-page 1-8 row SimpleMenus on screen 0 (three `instead` hooks gated on `claimed_window` in `native_ui_bridge.cpp`: text map
+  EU 02028758 zeroed, backdrop/border pass 0201F270 skipped, cursor 02029E00 skipped) and draws a native panel (`ui/game_ui.cpp`, placement
+  `place_native_ui` in main.cpp; currently 1.6x the DS window as a layout test). Guest keeps input/results. SimpleMenu result protocol
+  (cancel = terminator row value) is in NATIVE_UI_FOUNDATION.md. Evidence: top 5 EOS_STATUS entries (screenshots under /tmp, ephemeral).
+  Debug env: `EOS_UI_NO_SUPPRESS`, `EOS_UI_MAP_TRACE`, `EOS_UI_RESULT_TRACE`. Repro fixtures: `tests/eos_native_ui_pilot.txt` (Yes/No at frame
+  ~19548, questionnaire menus 6486-7800); append `press DOWN`/`press B` lines for choices. Always pass `--ui-shots`/`--shots` a /tmp folder.
+  **Next:** native dialogue box (same recipe; TextPage journals + portrait), native panel during menu states 0-3, paged menus, ParentMenu/
+  AdvancedMenu, dungeon menus, real styling, toggling the mode redraw. Not re-run since the last change: N0 9000-frame hash gate, bug_report ctest.
 
 - **Native presentation N1 complete:** [Foundation/API/commands](NATIVE_UI_FOUNDATION.md). Owned immutable snapshots,
   allocation/activation generations and bounded two-row SimpleMenu input. Enable opt-in diagnostics with
