@@ -25,6 +25,13 @@ int main() {
     Fixture f; Model model; f.window(0,0);
     auto s=model.capture(f.reader(),1); CHECK(s->target());CHECK(s->target()->rows[1].result==72);
     CHECK(model.key_for(f.reader(),0)==s->target()->key);
+    {   Fixture f;Model model;f.window(0,0); // Multi-row single-page SimpleMenus (questionnaire) are targets too; oversize/page mismatches are not.
+        const uint32_t p=0x02100000,items=p+0x400;
+        f.put(items+2*260,'C',1);f.put(items+2*260+256,73);f.put(p+0xD4,3);f.put(p+0xC4,3);
+        auto r=model.capture(f.reader(),1);CHECK(r->target()&&r->target()->rows.size()==3&&r->target()->rows[2].result==73);
+        f.put(p+0xC4,2);r=model.capture(f.reader(),1);CHECK(!r->target()); // visible != count: paginated/scrolling
+        f.put(p+0xC4,9);f.put(p+0xD4,9);r=model.capture(f.reader(),1);CHECK(!r->target()); // beyond kMaxRows
+    }
     {   Fixture f;Model model;f.window(0,0); // Text-map ownership: a completed map write binds to the live allocation and stays current only while the rectangle matches.
         const uint32_t w=window_list,p=0x02100000;
         f.put(w+4,5,1);f.put(w+5,6,1);f.put(w+6,4,1);f.put(w+7,3,1);f.put(w+0x30,0x20,2);

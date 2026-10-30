@@ -25,7 +25,7 @@ protected:
     bool handle_nav_command(Rml::Event&, NavCommand) override { return false; }
 private:
     std::shared_ptr<const Snapshot> shown_;
-    Rml::Element *native_ = nullptr, *native_rows_[2]{}, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
-    Rml::Element* rows_[2]{};
+    Rml::Element *native_ = nullptr, *native_rows_[kMaxRows]{}, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
+    Rml::Element* rows_[kMaxRows]{};
 };
 }

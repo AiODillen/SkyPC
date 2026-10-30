@@ -11,7 +11,7 @@ bool panel_visible = false;
 std::optional<Action> queued;
 bool captured = false;
 Placement placement;
-constexpr const char* source = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><style>
+const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><style>
 body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family: var(--font-family-body); }
 #native-ui-panel { display: block; position: absolute; background: #141c28ee; color: #ffffff;
  padding: 0px; font-size: 14px; pointer-events: auto; overflow: hidden; }
@@ -23,10 +23,12 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 .native-yn-row { display: block; padding-left: 22px; }
 .native-yn-row.sel { color: #ffe36a; }
 </style></head><body><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
-<div id="native-ui-row-0" class="native-ui-row"/><div id="native-ui-row-1" class="native-ui-row"/>
+@@DROWS@@
 </div>
-<div id="native-yn"><div id="native-yn-0" class="native-yn-row"/><div id="native-yn-1" class="native-yn-row"/></div>
-</body></rml>)";
+<div id="native-yn">@@NROWS@@</div>
+</body></rml>)"; 
+  std::string d, n; for (uint32_t i = 0; i < kMaxRows; ++i) { d += "<div id=\"native-ui-row-"+std::to_string(i)+"\" class=\"native-ui-row\"/>"; n += "<div id=\"native-yn-"+std::to_string(i)+"\" class=\"native-yn-row\"/>"; }
+  s.replace(s.find("@@DROWS@@"),9,d); s.replace(s.find("@@NROWS@@"),9,n); return s; }();
 void queue(const std::shared_ptr<const Snapshot>& s, int r) {
     if (!s || r < 0) return;
     const auto* w = s->target();
@@ -61,8 +63,8 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     panel_ = mDocument->GetElementById("native-ui-panel");
     summary_ = mDocument->GetElementById("native-ui-summary"); status_ = mDocument->GetElementById("native-ui-status");
     native_ = mDocument->GetElementById("native-yn");
-    for (int i = 0; i < 2; ++i) native_rows_[i] = mDocument->GetElementById("native-yn-"+std::to_string(i));
-    for (int i = 0; i < 2; ++i) {
+    for (uint32_t i = 0; i < kMaxRows; ++i) native_rows_[i] = mDocument->GetElementById("native-yn-"+std::to_string(i));
+    for (uint32_t i = 0; i < kMaxRows; ++i) {
         rows_[i] = mDocument->GetElementById("native-ui-row-"+std::to_string(i));
         listen(rows_[i],Rml::EventId::Click,[this,i](Rml::Event& e) {
             if (!any_document_visible()) { std::lock_guard lock(mutex); queue(shown_,i); }
@@ -85,16 +87,18 @@ void Diagnostic::update() {
     for (const auto& v : shown_->windows) text << int(v.key.screen) << ':' << int(v.key.slot) << ' ' << kind_name(v.kind) << " g" << v.key.generation << "  ";
     set_text_content(summary_,text.str());
     Placement pl; { std::lock_guard lock(mutex); pl = placement; }
-    const bool yn = w && pl.valid && w->rows.size() == 2 && !any_document_visible();
+    const bool yn = w && pl.valid && !w->rows.empty() && !any_document_visible();
     set_display(native_,yn ? Rml::Style::Display::Block : Rml::Style::Display::None);
     if (yn) {
         // Mirrors the DS window: same size, same row order; drawn from the snapshot only (labels, selection, enabled state).
         native_->SetProperty("left",std::to_string(int(pl.x))+"px"); native_->SetProperty("top",std::to_string(int(pl.y))+"px");
         native_->SetProperty("width",std::to_string(int(pl.w))+"px"); native_->SetProperty("height",std::to_string(int(pl.h))+"px");
         native_->SetProperty("padding",std::to_string(int(pl.pad))+"px");
-        const int rowh = int((pl.h-2*pl.pad-4)/2);
+        const int rowh = int((pl.h-2*pl.pad-4)/int(w->rows.size()));
         native_->SetProperty("font-size",std::to_string(std::max(12,int(rowh*0.42f)))+"px");
-        for (int i = 0; i < 2; ++i) {
+        for (uint32_t i = 0; i < kMaxRows; ++i) {
+            set_display(native_rows_[i],i < w->rows.size() ? Rml::Style::Display::Block : Rml::Style::Display::None);
+            if (i >= w->rows.size()) continue;
             native_rows_[i]->SetProperty("height",std::to_string(rowh)+"px"); native_rows_[i]->SetProperty("line-height",std::to_string(rowh)+"px");
             native_rows_[i]->SetClass("sel",w->selected == uint32_t(i));
             set_text_content(native_rows_[i],std::string(w->selected == uint32_t(i) ? "> " : "  ")+w->rows[i].label);
@@ -106,9 +110,10 @@ void Diagnostic::update() {
         if (w->has_result && !w->cancelled) result += ", chosen " + std::to_string(w->chosen_result);
     }
     set_text_content(status_,w ? (result.empty() ? "Click a row: ordinary guest input" : result) : "Original UI; no verified input target");
-    for (int i = 0; i < 2; ++i) {
-        set_display(rows_[i],w ? Rml::Style::Display::Block : Rml::Style::Display::None);
-        if (w) set_text_content(rows_[i],std::string(w->selected == uint32_t(i) ? "> " : "  ")+w->rows[i].label+(w->rows[i].enabled ? "" : " (disabled)"));
+    for (uint32_t i = 0; i < kMaxRows; ++i) {
+        const bool row = w && i < w->rows.size();
+        set_display(rows_[i],row ? Rml::Style::Display::Block : Rml::Style::Display::None);
+        if (row) set_text_content(rows_[i],std::string(w->selected == uint32_t(i) ? "> " : "  ")+w->rows[i].label+(w->rows[i].enabled ? "" : " (disabled)"));
     }
 }
 }

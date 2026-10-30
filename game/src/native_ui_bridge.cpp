@@ -119,7 +119,8 @@ bool claimed_window(NtrCpu* c,int slot) {
     if(ntr_rd8(c,w+0xB6)!=2 || ntr_rd8(c,w+8)!=0 || ntr_rd32(c,w)!=0x0202B8BC || ntr_rd8(c,w+0x11)!=0) return false;
     const uint32_t ptr=ntr_rd32(c,w+12);
     if(ptr<0x02000000 || ptr>=0x02400000-0x200) return false;
-    return ntr_rd32(c,ptr+0xD4)==2 && ntr_rd32(c,ptr+0xC4)==2 && ntr_rd32(c,ptr+0xD0)==1;
+    const uint32_t count=ntr_rd32(c,ptr+0xD4);
+    return count>=1 && count<=kMaxRows && ntr_rd32(c,ptr+0xC4)==count && ntr_rd32(c,ptr+0xD0)==1;
 }
 bool suppress_text_map(NtrCpu* c,int slot) {
     if(!claimed_window(c,slot)) return false;

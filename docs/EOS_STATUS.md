@@ -1,5 +1,19 @@
 # Explorers of Sky port status
 
+## 2026-10-30: suppression/native panel generalised to 1-8 row SimpleMenus
+
+- **Done:** `claimed_window` (suppression) and the snapshot target now accept single-page SimpleMenus with `1..kMaxRows(8)` rows where
+  visible == count (was exactly 2). Native panel and diagnostic panel render N rows; row height = window height / rows. Unit test: 3 rows
+  targeted, visible != count and >8 rows rejected.
+- **Evidence:** fresh-story run (`tests/eos_native_ui_pilot.txt`, supported, 960x720 --scale 1, `/tmp/skypc-n3m/shots/`): frame 6540 (2-row
+  "Did you play..." questionnaire) and frame 7420 (3-row "Being busy / Free time! / In between.") show no original menu, native panel in its
+  place, dialogue box untouched; frame 6980 shows the story continuing after the answers. ctest settings/native_ui/layout pass.
+- **Broken / open:** Dialogue box, paginated/scrolling menus, ParentMenu/AdvancedMenu, screens 1/2 and dungeon menus are still original.
+  Native panel only grows 1.6x from the original's bottom-right (can touch the top edge with many rows; clamped at y=0). The diagnostic panel
+  clips the 3rd row (cosmetic, debug-only). Not re-run: N0 9000-frame hash gate, bug_report ctest, full off-mode hash comparison after this change.
+- **Next:** (1) native dialogue box (text from `TextPage` journals, portrait) with the same suppression recipe; (2) panel during menu states
+  0-3; (3) paged menus; (4) real styling.
+
 ## 2026-10-30: first flexible-layout test (Yes/No relayout)
 
 - **Done:** In `supported` mode the native Yes/No is 1.6x the DS window size (bottom-right corner kept) with text sized from the row height

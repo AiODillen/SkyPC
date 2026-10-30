@@ -404,7 +404,7 @@ public:
         ui::game_ui::Placement p;
         const auto* w = native_ui_snapshot_ ? native_ui_snapshot_->target() : nullptr;
         const auto& view = presenter_.main_rect();
-        if (settings.native_ui != NativeUiMode::Off && w && w->rows.size() == 2 && w->width > 0 && w->height > 0 && view.h > 0) {
+        if (settings.native_ui != NativeUiMode::Off && w && !w->rows.empty() && w->width > 0 && w->height > 0 && view.h > 0) {
             const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
             p.valid = true; p.w = w->width * s; p.h = w->height * s; p.y = view.y + w->y * s;
             p.x = view.x + (w->x + extra) * s;
@@ -413,6 +413,7 @@ public:
                 // First flexible-layout test: 1.6x larger than the DS window, keeping its bottom-right corner.
                 constexpr float kGrow = 1.6f;
                 p.pad = 0; p.x -= (kGrow - 1) * p.w; p.y -= (kGrow - 1) * p.h; p.w *= kGrow; p.h *= kGrow;
+                if (p.y < 0) p.y = 0;
             } else {
                 p.x += p.w + 12.0f;
                 if (p.x + p.w > presenter_.layout_width()) p.x = std::max(0.0f, view.x + (w->x + extra) * s - p.w - 12.0f);

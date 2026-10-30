@@ -11,6 +11,7 @@
 
 namespace eos::native_ui {
 constexpr uint32_t window_list = 0x022A921C, window_stride = 0xE0;
+constexpr uint32_t kMaxRows = 8; // single-page SimpleMenus up to this many rows are supported by the pilot adapter
 enum class Kind { Unknown, SimpleMenu, ParentMenu, AdvancedMenu, Inventory, Dialogue, Portrait, Text, Passive };
 const char* kind_name(Kind kind);
 struct Row { uint64_t identity = 0; int32_t result = 0; std::string label; bool enabled = false; };

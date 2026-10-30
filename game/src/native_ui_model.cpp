@@ -187,9 +187,9 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             const uint32_t count = m.get(ptr+0xD4), visible = m.get(ptr+0xC4), items = m.get(ptr+0x198), flags = m.get(ptr+0x14);
             // EU IsMenuOptionActive reads input flags +0x10 and resolved option-state pointer +0xAC (ctx = contents+4).
             const uint32_t states = m.get(ptr+0xB0);
-            bool safe = valid == 2 && v.state == 4 && count == 2 && visible == 2 && v.pages == 1 && v.page == 0 && v.selected < 2
+            bool safe = valid == 2 && v.state == 4 && count >= 1 && count <= kMaxRows && visible == count && v.pages == 1 && v.page == 0 && v.selected < count
                 && (flags & 1) && !(flags & (0x400000 | 0x800000 | 0x1000000 | 0x4000000 | 0x8000000 | 0x10000000))
-                && items >= 0x02000000 && items <= 0x02400000 - 3*260;
+                && items >= 0x02000000 && items <= 0x02400000 - (count+1)*260;
             if (safe) for (uint32_t r = 0; r < count; ++r) {
                 Row row; bool ended = false;
                 for (uint32_t k = 0; k < 256; ++k) {
