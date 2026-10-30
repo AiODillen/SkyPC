@@ -25,6 +25,9 @@
 namespace ntr {
 
 using melonDS::CPUExecuteMode;
+uint64_t execution_context(NtrCpu* c) {
+    return c && c->runtime ? (uint64_t(rt(c).current_token())<<5) | (c->cpsr_ctrl&31) : 0;
+}
 
 void log(const char* fmt, ...) {
     va_list ap;

@@ -131,3 +131,7 @@ add_test(NAME native_ui COMMAND test_native_ui)
 add_executable(test_native_ui_text test_native_ui_text.cpp ${PROJECT_SOURCE_DIR}/game/src/native_ui_text.cpp)
 target_include_directories(test_native_ui_text PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
 add_test(NAME native_ui_text COMMAND test_native_ui_text)
+
+add_executable(test_native_ui_draw test_native_ui_draw.cpp ${PROJECT_SOURCE_DIR}/game/src/native_ui_draw.cpp)
+target_include_directories(test_native_ui_draw PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+add_test(NAME native_ui_draw COMMAND test_native_ui_draw)

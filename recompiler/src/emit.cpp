@@ -115,6 +115,9 @@ public:
                 line(fmt("c->cycles += %zu;", n));
             }
             if (fn_.labels.count(in.addr)) known_.clear();
+            if(auto hook=fn_.point_hooks.find(in.addr);hook!=fn_.point_hooks.end()) {
+                line(hook->second+"(c);");known_.clear();
+            }
             cur_ = &in;
             if (in.thumb)
                 emit_thumb(in);
@@ -774,6 +777,7 @@ EmitStats emit_c(const Program& program, const Analysis& analysis, const std::fi
             if (!f->hook_before.empty()) hooks.insert(f->hook_before);
             if (!f->hook_instead.empty()) instead_hooks.insert(f->hook_instead);
             if (!f->hook_after.empty()) after_hooks.insert(f->hook_after);
+            for(const auto& [address,name]:f->point_hooks)hooks.insert(name);
         }
         // The hooks live in the host: the module calls them through pointers that ntr_game_load fills in by name.
         for (const std::string& hk : hooks)

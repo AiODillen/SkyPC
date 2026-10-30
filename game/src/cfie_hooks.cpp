@@ -705,12 +705,30 @@ extern "C" void eos_ui_glyph_completed(NtrCpu* c,const uint32_t* entry) { eos::n
 extern "C" void eos_ui_clear_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::clear_completed(c,entry); }
 extern "C" void eos_ui_window_created(NtrCpu* c,const uint32_t* entry) { eos::native_ui::window_created(c,entry); }
 extern "C" void eos_ui_icon_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::icon_completed(c,entry); }
-extern "C" void eos_ui_transfer_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::transfer_completed(c,entry); }
+extern "C" void eos_ui_transfer_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::transfer_completed(c,entry); eos::native_ui::draw_oam_transfer(c,entry); }
 extern "C" void eos_observe_PreprocessString(NtrCpu* c) { eos::observe::event(c, "PreprocessString"); }
-extern "C" void eos_observe_Render3dElement64(NtrCpu* c) { eos::observe::event(c, "Render3dElement64"); }
+extern "C" void eos_observe_Render3dElement64(NtrCpu* c) { eos::native_ui::draw_submit(c); eos::observe::event(c, "Render3dElement64"); }
 
 extern "C" void eos_ui_delete_alt(NtrCpu* c) { eos::native_ui::lifecycle_slot(int(c->r[0])); }
 extern "C" void eos_ui_windows_reset(NtrCpu*) { eos::native_ui::lifecycle_reset(); }
+
+extern "C" void eos_ui_draw_queue_begin(NtrCpu* c) { eos::native_ui::draw_queue_begin(c); }
+extern "C" void eos_ui_draw_queue_reset(NtrCpu* c) { eos::native_ui::draw_queue_reset(c); }
+extern "C" void eos_ui_draw_pair_copied(NtrCpu* c) { eos::native_ui::draw_pair_copied(c); }
+extern "C" void eos_ui_draw_cursor_begin(NtrCpu* c) { eos::native_ui::draw_cursor_begin(c); }
+extern "C" void eos_ui_draw_switch_begin(NtrCpu* c) { eos::native_ui::draw_switch_begin(c); }
+extern "C" void eos_ui_draw_animation_begin(NtrCpu* c) { eos::native_ui::draw_animation_begin(c); }
+extern "C" void eos_ui_draw_gpu_allocate(NtrCpu* c) { eos::native_ui::draw_gpu_allocate(c); }
+extern "C" void eos_ui_draw_texture_copied(NtrCpu* c) { eos::native_ui::draw_texture_copied(c); }
+extern "C" void eos_ui_draw_texture_rendered(NtrCpu* c) { eos::native_ui::draw_texture_rendered(c); }
+extern "C" void eos_ui_draw_cursor_end(NtrCpu* c,const uint32_t* e) { eos::native_ui::draw_cursor_end(c,e); }
+extern "C" void eos_ui_draw_switch_end(NtrCpu* c,const uint32_t* e) { eos::native_ui::draw_switch_end(c,e); }
+extern "C" void eos_ui_draw_animation_end(NtrCpu* c,const uint32_t* e) { eos::native_ui::draw_animation_end(c,e); }
+extern "C" void eos_ui_draw_oam_begin(NtrCpu* c) { eos::native_ui::draw_oam_begin(c); }
+extern "C" void eos_ui_draw_oam_object(NtrCpu* c) { eos::native_ui::draw_oam_object(c); }
+extern "C" void eos_ui_draw_oam_group_begin(NtrCpu* c) { eos::native_ui::draw_oam_group_begin(c); }
+extern "C" void eos_ui_draw_oam_grouped(NtrCpu* c) { eos::native_ui::draw_oam_grouped(c); }
+extern "C" void eos_ui_draw_oam_completed(NtrCpu* c,const uint32_t* e) { eos::native_ui::draw_oam_completed(c,e); }
 
 // The frontend features below were written for another game and are inert until EoS versions exist.
 namespace cfie {
@@ -723,6 +741,23 @@ void* find_hook(const char* name) {
         const char* name;
         void* fn;
     } kHooks[] = {
+        {"eos_ui_draw_queue_begin", reinterpret_cast<void*>(&eos_ui_draw_queue_begin)},
+        {"eos_ui_draw_queue_reset", reinterpret_cast<void*>(&eos_ui_draw_queue_reset)},
+        {"eos_ui_draw_pair_copied", reinterpret_cast<void*>(&eos_ui_draw_pair_copied)},
+        {"eos_ui_draw_cursor_begin", reinterpret_cast<void*>(&eos_ui_draw_cursor_begin)},
+        {"eos_ui_draw_switch_begin", reinterpret_cast<void*>(&eos_ui_draw_switch_begin)},
+        {"eos_ui_draw_animation_begin", reinterpret_cast<void*>(&eos_ui_draw_animation_begin)},
+        {"eos_ui_draw_gpu_allocate", reinterpret_cast<void*>(&eos_ui_draw_gpu_allocate)},
+        {"eos_ui_draw_texture_copied", reinterpret_cast<void*>(&eos_ui_draw_texture_copied)},
+        {"eos_ui_draw_texture_rendered", reinterpret_cast<void*>(&eos_ui_draw_texture_rendered)},
+        {"eos_ui_draw_cursor_end", reinterpret_cast<void*>(&eos_ui_draw_cursor_end)},
+        {"eos_ui_draw_switch_end", reinterpret_cast<void*>(&eos_ui_draw_switch_end)},
+        {"eos_ui_draw_animation_end", reinterpret_cast<void*>(&eos_ui_draw_animation_end)},
+        {"eos_ui_draw_oam_begin", reinterpret_cast<void*>(&eos_ui_draw_oam_begin)},
+        {"eos_ui_draw_oam_object", reinterpret_cast<void*>(&eos_ui_draw_oam_object)},
+        {"eos_ui_draw_oam_group_begin", reinterpret_cast<void*>(&eos_ui_draw_oam_group_begin)},
+        {"eos_ui_draw_oam_grouped", reinterpret_cast<void*>(&eos_ui_draw_oam_grouped)},
+        {"eos_ui_draw_oam_completed", reinterpret_cast<void*>(&eos_ui_draw_oam_completed)},
         {"eos_ui_delete_alt", reinterpret_cast<void*>(&eos_ui_delete_alt)},
         {"eos_ui_glyph_completed", reinterpret_cast<void*>(&eos_ui_glyph_completed)},
         {"eos_ui_clear_completed", reinterpret_cast<void*>(&eos_ui_clear_completed)},

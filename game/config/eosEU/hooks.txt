@@ -4,6 +4,7 @@
 #   before:  the C function is called on entry, then the recompiled body runs.
 #   instead: the C function (returning int) is called on entry; the recompiled body runs if it returns 0.
 #   after: called after normal host return with (NtrCpu*, const uint32_t entry_registers[16]).
+#   point: on reaching an existing decoded instruction, before its condition; (NtrCpu*). Never creates a function seed.
 
 # NitroSDK thread context switches: guest threads run on host fibers (runtime/src/nitro.cpp).
 main 0207a0a0 replace ntr_nitro_save_context   # OS_SaveContext
@@ -69,6 +70,25 @@ main 02026e00 after eos_ui_icon_completed
 main 0200330c after eos_ui_transfer_completed
 main 020225ec before eos_observe_PreprocessString
 main 0201f270 before eos_observe_Render3dElement64
+
+# N2 provenance: exact completed inline pair copy; cursor producer/animation scopes; successful texture copy and draw.
+main 02028d58 before eos_ui_draw_queue_begin
+main 02029120 before eos_ui_draw_queue_reset
+main 02028eb4 point eos_ui_draw_pair_copied
+main 02029e00 before eos_ui_draw_cursor_begin
+main 02029e00 after eos_ui_draw_cursor_end
+main 0201cff8 before eos_ui_draw_switch_begin
+main 0201cff8 after eos_ui_draw_switch_end
+main 0201c660 before eos_ui_draw_animation_begin
+main 0201c660 after eos_ui_draw_animation_end
+main 0201b770 before eos_ui_draw_oam_begin
+main 0201b770 after eos_ui_draw_oam_completed
+main 0200b75c point eos_ui_draw_oam_object
+main 0200b57c before eos_ui_draw_oam_group_begin
+main 0200b608 point eos_ui_draw_oam_grouped
+itcm 01ff8c78 before eos_ui_draw_gpu_allocate
+itcm 01ff8cd8 point eos_ui_draw_texture_copied
+itcm 01ff8a10 before eos_ui_draw_texture_rendered
 
 # N1 lifecycle invalidation: alternate deletion and global window initialization.
 main 02028520 before eos_ui_delete_alt

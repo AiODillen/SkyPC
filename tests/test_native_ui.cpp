@@ -24,6 +24,11 @@ Action action(const Snapshot& s,int row=0) { const auto& w=*s.target();return {w
 int main() {
     Fixture f; Model model; f.window(0,0);
     auto s=model.capture(f.reader(),1); CHECK(s->target());CHECK(s->target()->rows[1].result==72);
+    CHECK(model.key_for(f.reader(),0)==s->target()->key);
+    CHECK(!model.key_for(f.reader(),-1) && !model.key_for(f.reader(),20) && !model.key_for(f.reader(),1));
+    auto same=model.capture(f.reader(),1,{},[](Window& w){w.draw.cursor_calls=7;});
+    CHECK(same->target()->key==s->target()->key && same->target()->draw.cursor_calls==7);
+    CHECK(s->target()->draw.cursor_calls==0); // Decoration owns its result and does not mutate old snapshots.
     auto a=action(*s,1); Router router;CHECK(router.request(*s,a));
     auto retained=s; f.put(0x02100400,'Z',1);s=model.capture(f.reader(),2);
     CHECK(retained->target()->rows[0].label=="A"); // copied, immutable data

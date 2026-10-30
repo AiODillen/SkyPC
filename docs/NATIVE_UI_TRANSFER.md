@@ -74,5 +74,6 @@ Final gate: all **9000** N0 RAM/clock and picture hash rows match; baseline save
 audio, final affected C++ reruns and separate audio pass: all 20 ctest cases have passed. Two Python synthetic tests cover
 pending-vs-committed selection, mixed zero writes, tile boundaries, full-hash mutation, deletion, malformed and legacy traces.
 
-Next: propagate window identity through the **022A881C** copied descriptor queue and cursor producers, then verify
-visibility and palette/composition on the pilot. Retain whole-window fallback until every owned draw producer is known.
+Copied descriptor/cursor provenance is now implemented: see [NATIVE_UI_DRAW.md](NATIVE_UI_DRAW.md). Next: bind BG
+text-map placement/order and OBJ tile/palette pixels, then verify visibility and palette/composition on the pilot.
+Retain whole-window fallback until every owned draw producer is known.

@@ -1,5 +1,6 @@
 #pragma once
 #include "native_ui_text.hpp"
+#include "native_ui_draw.hpp"
 #include <array>
 #include <cstdint>
 #include <cstddef>
@@ -12,11 +13,6 @@ namespace eos::native_ui {
 constexpr uint32_t window_list = 0x022A921C, window_stride = 0xE0;
 enum class Kind { Unknown, SimpleMenu, ParentMenu, AdvancedMenu, Inventory, Dialogue, Portrait, Text, Passive };
 const char* kind_name(Kind kind);
-struct Key {
-    uint64_t session = 0, scene = 0, generation = 0;
-    uint8_t screen = 0, slot = 0;
-    bool operator==(const Key&) const = default;
-};
 struct Row { uint64_t identity = 0; int32_t result = 0; std::string label; bool enabled = false; };
 struct RasterCommit {
     uint64_t serial=0;
@@ -44,6 +40,7 @@ struct Window {
     TextPage text;
     std::shared_ptr<const RasterCommit> transferred;
     bool raster_current=false; // Exact bytes/geometry still match mapped VRAM; does not establish visibility/ownership.
+    DrawEvidence draw;
 };
 struct Snapshot {
     uint64_t frame = 0;
@@ -61,7 +58,8 @@ public:
     void record_glyph(int slot,uint32_t contents,uint32_t update,GlyphAtom atom);
     void record_icon(int slot,uint32_t contents,uint32_t update,IconAtom atom);
     bool transfer(const Read& read,const Read& video,uint32_t source,uint32_t destination,uint32_t length);
-    std::shared_ptr<const Snapshot> capture(const Read& read, uint64_t frame,const Read& video={});
+    std::optional<Key> key_for(const Read& read,int slot);
+    std::shared_ptr<const Snapshot> capture(const Read& read, uint64_t frame,const Read& video={},const std::function<void(Window&)>& decorate={});
 private:
     struct Slot { uint64_t generation = 1; uint32_t contents = 0, update = 0, destination=0;
         bool live = false; TextPage text;std::shared_ptr<const RasterCommit> transferred; };

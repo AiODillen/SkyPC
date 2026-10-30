@@ -129,7 +129,16 @@ bool Model::transfer(const Read& read,const Read& video,uint32_t source,uint32_t
 }
 void Model::reset() { ++session_; invalidate_all(); overlays_ = 0; }
 void Model::scene(uint64_t mask) { if (mask != overlays_) { overlays_ = mask; invalidate_all(); } }
-std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,const Read& video) {
+std::optional<Key> Model::key_for(const Read& read,int i) {
+    if(i<0 || i>=20)return {};
+    Memory m{read};const uint32_t w=window_list+i*window_stride;
+    const auto valid=m.get(w+0xB6,1),fn=m.get(w),ptr=m.get(w+12),screen=m.get(w+8,1);
+    if(!m.ok || !valid || valid>3 || screen>1 || ptr<0x02000000 || ptr>0x02400000-4)return {};
+    auto& s=slots_[i];
+    if(!s.live || s.contents!=ptr || s.update!=fn){invalidate(i);s.contents=ptr;s.update=fn;}
+    s.live=true;return Key{session_,scene_,s.generation,uint8_t(screen),uint8_t(i)};
+}
+std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,const Read& video,const std::function<void(Window&)>& decorate) {
     auto out = std::make_shared<Snapshot>(); out->frame = frame;
     Memory m{read};
     for (int i = 0; i < 20; ++i) {
@@ -200,6 +209,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
         if (!m.ok) { v.actionable = false; v.portrait_asset_candidate = false;v.text={};v.text.unsupported=true;
             v.transferred.reset();v.raster_current=false;
             v.kind = Kind::Unknown; v.fallback = "bounded read failed"; m.ok = true; }
+        if(decorate)decorate(v);
         out->windows.push_back(std::move(v));
     }
     return out;

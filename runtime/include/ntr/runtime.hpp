@@ -13,6 +13,8 @@
 #include "ntr/recomp.h"
 
 namespace ntr {
+// Host-only identity for passive hook scopes: native guest fiber and CPU mode. Does not alter the game-module ABI.
+uint64_t execution_context(NtrCpu* cpu);
 
 // Recompiled code tables (from the generated func_table.c).
 struct GameCode {

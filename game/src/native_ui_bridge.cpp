@@ -65,7 +65,8 @@ void lifecycle_new(NtrCpu* c) {
 }
 void lifecycle_slot(int slot) { model.invalidate(slot); }
 void lifecycle_clear(int slot) { model.begin_clear(slot); }
-void lifecycle_reset() { model.reset();atlas.reset();icons.reset();enabled=false; }
+void lifecycle_reset() { model.reset();atlas.reset();icons.reset();enabled=false;draw_reset(); }
+std::optional<Key> current_key(NtrCpu* c,int slot){return model.key_for(reader(c),slot);}
 void glyph_completed(NtrCpu* c,const uint32_t* entry) {
     if(!enabled && !trace().file)return;
     const int slot=int32_t(entry[0]);uint32_t ptr,fn;
@@ -114,6 +115,7 @@ void window_created(NtrCpu* c,const uint32_t*) {
 }
 std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
     enabled=true;
+    draw_capture_begin(rt,frame);
     uint64_t overlays = 0;
     for (int i = 0; i < 36; ++i) if (rt.overlay_loaded(i)) overlays |= uint64_t(1)<<i;
     model.scene(overlays);
@@ -125,7 +127,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         if(!video_range(a,n))return false;
         for(size_t i=0;i<n;++i)dst[i]=rt.peek8(a+uint32_t(i));
         return true;
-    });
+    },draw_capture_window);
     auto& t=trace();
     t.frame=frame;t.fallbacks=0;
     std::array<bool,20> live{};
@@ -155,6 +157,6 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
     if(t.file) for(size_t i=0;i<20;++i) if(!live[i] && t.keys[i].session) {
         std::fprintf(t.file,"D %llu %zu\n",(unsigned long long)frame,i);t.keys[i]={};t.counts[i]=0;t.icon_counts[i]=0;t.commits[i]=0;t.current[i]=false;
     }
-    return snapshot;
+    draw_capture_end();return snapshot;
 }
 }

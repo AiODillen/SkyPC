@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <deque>
+#include <stdexcept>
 
 #include "recomp/recomp.hpp"
 
@@ -208,6 +209,7 @@ Analysis analyze(const Program& program) {
         out.functions[i].extent = s.size;
     }
     for (const Hook& h : program.config.hooks) {
+        if(h.point)continue;
         auto it = out.index.find({h.module, h.addr});
         if (it == out.index.end()) {
             out.warnings.push_back("hook target is not a known function: " + hex(h.addr));
@@ -232,6 +234,16 @@ Analysis analyze(const Program& program) {
     for (size_t i = 0; i < known; i++) b.explore(i);
     drain();
     out.discovered = out.functions.size() - seeds;
+    for(const Hook& h:program.config.hooks) if(h.point) {
+        Function* owner=nullptr;
+        for(auto& f:out.functions) if(f.module==h.module && f.instrs.count(h.addr)) {
+            if(owner)throw std::runtime_error("ambiguous instruction hook: "+hex(h.addr));
+            owner=&f;
+        }
+        if(!owner)throw std::runtime_error("instruction hook is not a decoded instruction: "+hex(h.addr));
+        if(!owner->point_hooks.emplace(h.addr,h.replacement).second)
+            throw std::runtime_error("duplicate instruction hook: "+hex(h.addr));
+    }
     return out;
 }
 

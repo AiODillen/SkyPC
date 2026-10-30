@@ -1,5 +1,38 @@
 # Explorers of Sky port status
 
+## 2026-10-30: N2 copied window draws and cursor OAM provenance
+
+- **Done:** Exact copied descriptors now retain live window keys through compact queue **022A881C** and submissions at
+  **02029154/0202915C**. Queue index differs from window slot (pilot slot 1 → pair 2, portrait slot 2 → pair 1).
+  Snapshot payloads own descriptor bytes; duplicate/stale/mismatched identities fail closed. API: docs/NATIVE_UI_DRAW.md.
+- **Done:** Fiber/CPU-mode-isolated cursor/animation scopes follow successful OAM appends **0200B75C**, priority grouping
+  **0200B608**, final hardware copy return **0200B670** and current hardware attributes at frame capture. Unknown objects
+  overwrite tags. The alternative 3D texture queue has separate enqueue/render checks; it was not used by observed cursors.
+- **Done:** Recompiler `point` hooks instrument existing decoded instructions without seeding/splitting functions or changing
+  clocks. Synthetic emitted-C regression executes conditional and nested sites; invalid/duplicate sites are rejected.
+  Bounded trackers/scopes retain immutable evidence only; original guest bodies/input remain active.
+- **Finding:** Two 64-byte window descriptors draw **backdrop + border**, not BG text. Text-map producer EU **02028758**
+  and screen walker **02028AD4** remain a separate ownership gate. WAN return 0 can mean a full/no-append path; only the
+  successful append/group/hardware chain proves a submitted slot. OBJ tile/palette pixels/affine transforms remain open.
+- **Evidence:** Independent `/tmp/skypc-n2-draw/ram-audit.json` matches all **6 descriptors** against both queue and original
+  window RAM, plus **3 cursor contexts**, at pilot frame **19560**. Early live hardware audit: frame **3504**, slot 1's
+  cursor → engine A OAM 0, position **(16,18)**, tile 1016/palette 15; current bytes match. PNGs inspected.
+- **Evidence:** Final `/tmp/skypc-n2-draw/gate-scale1/`, **9001 frames**, exit 0: all **9000 RAM/clock and picture hash
+  rows** match N0 exactly; inspected frame 9000. Trace reports 3,618 root passes, 365 hardware cursor slots, zero unsupported
+  flags and 796 passes whose queue index differs from window slot. Earlier fresh story **19801** and dungeon **11201**
+  runs also exit 0. N0 image matching requires the original **--scale 1**; 2x retains identical state with different pixels.
+- **Evidence:** Final software dungeon **7801 frames**, exit 0 (`dungeon-final/`); inspected pages at 6600/7800.
+  Slot 2 cursor reaches engine A hardware slot **4**, position **(16,36)**, tile 1016/palette 15; 2,087 hardware records,
+  zero unsupported flags. At 7800 the list remains visible with zero accepted root passes: empty evidence is not invisibility.
+- **Checks:** Full ctest **20/20** excluding audio plus separate audio pass; final affected **5/5** pass: all **21 cases**
+  have passed. Two existing glyph-audit and two new draw-trace Python tests pass. Build and diff checks pass.
+  No dependencies, copied code, game data or pmd-sky changes.
+- **Broken / open:** No complete native visual adapter or selective suppression. BG map placement/visibility, OBJ tile/
+  palette content, brightness/transparency and native shadow composition remain unowned. Both-engine OAM indexing has
+  synthetic coverage; live cursor evidence currently covers engine A. N2 remains in progress.
+- **Next:** Start at docs/NATIVE_UI_DRAW.md and EU **02028758/02028AD4**. Bind the pilot's BG text-map placement/order,
+  current palette/OBJ assets and composition, then validate full shadow drawing before complete-window filtering.
+
 ## 2026-10-30: N2 actual VRAM commits, indexed bitmaps and DTCM colour arguments
 
 - **Done:** Owned `RasterCommit` snapshots at the actual EU window copy (Memcpy32 return **0x02028F8C**), independent of
