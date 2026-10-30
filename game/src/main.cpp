@@ -442,13 +442,15 @@ public:
             const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
             l.valid = true; l.w = lst->width * s; l.h = lst->height * s; l.y = view.y + lst->y * s; l.x = view.x + (lst->x + extra) * s;
         }
-        ui::game_ui::Placement t;
-        const auto* tb = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->textbox() : nullptr;
-        const auto* tb_rect = tb ? rect_for(tb->key.screen) : nullptr;
-        if (tb_rect && tb_rect->h > 0) {
-            const auto& view = *tb_rect;
-            const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
-            t.valid = true; t.w = tb->width * s; t.h = tb->height * s; t.y = view.y + tb->y * s; t.x = view.x + (tb->x + extra) * s;
+        std::vector<ui::game_ui::Placement> t;
+        if (native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported) for (const auto* tb : native_ui_snapshot_->textboxes()) {
+            ui::game_ui::Placement q;
+            const auto* tb_rect = rect_for(tb->key.screen);
+            if (tb_rect && tb_rect->h > 0) {
+                const float s = tb_rect->h / 192.0f, extra = (tb_rect->w / s - 256.0f) / 2.0f;
+                q.valid = true; q.w = tb->width * s; q.h = tb->height * s; q.y = tb_rect->y + tb->y * s; q.x = tb_rect->x + (tb->x + extra) * s;
+            }
+            t.push_back(q);
         }
         ui::game_ui::set_placement(p,d,l,t);
     }

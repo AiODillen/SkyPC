@@ -1,5 +1,13 @@
 # Explorers of Sky port status
 
+## 2026-10-30: all screen-0 TextBoxes drawn (up to 4), line breaks kept
+
+- **Done:** `Snapshot::textboxes()`; `#native-txt0..3` with `white-space: pre-wrap`, one guest glyph row per line. Load confirmation (frame 3900,
+  `/tmp/skypc-n3U/frame_003900.png`): Adventure Record box lines + the "OK to resume the saved adventure?" prompt (previously vanished as only the first box drew).
+  ctest native_ui passes.
+- **Open:** icon boxes still vanish (claim unconditional); area-name box not checked; no colours.
+- **Next:** area-name/icon box check, portrait visibility, styling, off-mode hash vs pre-N3 build.
+
 ## 2026-10-30: native TextBox (description box) drawn in supported mode
 
 - **Done:** `Snapshot::textbox()` (screen 0, Kind::Text 0x0202FD50, plain glyph journal, no icons), claim rule in `claimed_window` (every 0x0202FD50 window),

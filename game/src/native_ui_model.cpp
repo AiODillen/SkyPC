@@ -67,10 +67,11 @@ const Window* Snapshot::list() const {
             && w.visible >= 1 && w.visible <= 16 && w.selected < w.visible) return &w;
     return nullptr;
 }
-const Window* Snapshot::textbox() const {
+std::vector<const Window*> Snapshot::textboxes() const {
+    std::vector<const Window*> out;
     for (const auto& w : windows)
-        if (w.kind == Kind::Text && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.text.icons.empty() && w.width > 0 && w.height > 0) return &w;
-    return nullptr;
+        if (w.kind == Kind::Text && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.text.icons.empty() && w.width > 0 && w.height > 0 && out.size() < 4) out.push_back(&w);
+    return out;
 }
 const Window* Snapshot::dialogue() const {
     for (const auto& w : windows)
