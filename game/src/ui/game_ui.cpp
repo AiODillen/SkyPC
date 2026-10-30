@@ -10,7 +10,7 @@ Panel displayed_panel{};
 bool panel_visible = false;
 std::optional<Action> queued;
 bool captured = false;
-Placement placement, dialogue_placement, list_placement;
+Placement placement, dialogue_placement, list_placement, text_placement;
 const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><style>
 body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family: var(--font-family-body); }
 #native-ui-panel { display: block; position: absolute; background: #141c28ee; color: #ffffff;
@@ -26,6 +26,8 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 #native-list-page { display: block; text-align: right; padding-right: 8px; }
 #native-dlg { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
  pointer-events: none; box-sizing: border-box; white-space: normal; }
+#native-txt { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
+ pointer-events: none; box-sizing: border-box; white-space: normal; }
 #native-yn { display: none; position: absolute; background: #1b2a6b; border: 2dp #e8ecff; color: #ffffff;
  font-size: 18px; pointer-events: none; box-sizing: border-box; }
 .native-yn-row { display: block; padding-left: 22px; pointer-events: auto; }
@@ -35,6 +37,7 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 </div>
 <div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/></div>
 <div id="native-dlg"/>
+<div id="native-txt"/>
 <div id="native-yn">@@NROWS@@</div>
 </body></rml>)"; 
   std::string d, n; for (uint32_t i = 0; i < kMaxRows; ++i) { d += "<div id=\"native-ui-row-"+std::to_string(i)+"\" class=\"native-ui-row\"/>"; n += "<div id=\"native-yn-"+std::to_string(i)+"\" class=\"native-yn-row\"/>"; }
@@ -46,7 +49,7 @@ void queue(const std::shared_ptr<const Snapshot>& s, int r) {
     queued = Action{w->key,w->page,uint32_t(r),w->rows[r].identity};
 }
 }
-void set_placement(const Placement& p,const Placement& d,const Placement& l) { std::lock_guard lock(mutex); placement = p; dialogue_placement = d; list_placement = l; }
+void set_placement(const Placement& p,const Placement& d,const Placement& l,const Placement& t) { std::lock_guard lock(mutex); text_placement = t; placement = p; dialogue_placement = d; list_placement = l; }
 void publish(std::shared_ptr<const Snapshot> s) { std::lock_guard lock(mutex); latest = std::move(s); if (!latest) queued.reset(); }
 std::optional<Action> take_action() { std::lock_guard lock(mutex); auto a = queued; queued.reset(); return a; }
 void clear_actions() { std::lock_guard lock(mutex); queued.reset(); }
@@ -73,7 +76,7 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     panel_ = mDocument->GetElementById("native-ui-panel");
     summary_ = mDocument->GetElementById("native-ui-summary"); status_ = mDocument->GetElementById("native-ui-status");
     native_ = mDocument->GetElementById("native-yn");
-    dialogue_ = mDocument->GetElementById("native-dlg");
+    dialogue_ = mDocument->GetElementById("native-dlg"); textbox_ = mDocument->GetElementById("native-txt");
     list_ = mDocument->GetElementById("native-list"); list_title_ = mDocument->GetElementById("native-list-title");
     list_page_ = mDocument->GetElementById("native-list-page");
     for (uint32_t i = 0; i < 16; ++i) {
@@ -165,6 +168,20 @@ void Diagnostic::update() {
         dialogue_->SetProperty("line-height",std::to_string(std::max(14,int(dp.h*0.22f)))+"px");
         std::string t; for (size_t i = 0; i < lines.size(); ++i) t += (i ? " " : "") + lines[i]; // re-wrapped to the box width (the guest wrapped at the DS width)
         set_text_content(dialogue_,t);
+    }
+    const auto* tb = shown_->textbox();
+    Placement tp; { std::lock_guard lock(mutex); tp = text_placement; }
+    set_display(textbox_,tb && tp.valid && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
+    if (tb && tp.valid) {
+        const auto lines = Snapshot::dialogue_lines(*tb);
+        textbox_->SetProperty("left",std::to_string(int(tp.x))+"px"); textbox_->SetProperty("top",std::to_string(int(tp.y))+"px");
+        textbox_->SetProperty("width",std::to_string(int(tp.w))+"px"); textbox_->SetProperty("height",std::to_string(int(tp.h))+"px");
+        const float line = tp.h / float(std::max<size_t>(lines.size(),1)+0.6f);
+        textbox_->SetProperty("padding",std::to_string(int(line*0.2f))+"px");
+        textbox_->SetProperty("font-size",std::to_string(std::max(12,int(line*0.62f)))+"px");
+        textbox_->SetProperty("line-height",std::to_string(std::max(14,int(line)))+"px");
+        std::string t; for (size_t i = 0; i < lines.size(); ++i) t += (i ? " " : "") + lines[i];
+        set_text_content(textbox_,t);
     }
     std::string result;
     if (w && w->has_cancel_result) {

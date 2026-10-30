@@ -67,6 +67,11 @@ const Window* Snapshot::list() const {
             && w.visible >= 1 && w.visible <= 16 && w.selected < w.visible) return &w;
     return nullptr;
 }
+const Window* Snapshot::textbox() const {
+    for (const auto& w : windows)
+        if (w.kind == Kind::Text && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.text.icons.empty() && w.width > 0 && w.height > 0) return &w;
+    return nullptr;
+}
 const Window* Snapshot::dialogue() const {
     for (const auto& w : windows)
         if (w.kind == Kind::Dialogue && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;

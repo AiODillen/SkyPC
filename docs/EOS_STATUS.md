@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native TextBox (description box) drawn in supported mode
+
+- **Done:** `Snapshot::textbox()` (screen 0, Kind::Text 0x0202FD50, plain glyph journal, no icons), claim rule in `claimed_window` (every 0x0202FD50 window),
+  placement in `place_native_ui`, element `#native-txt` in `ui/game_ui.cpp`. Evidence: `tests/eos_native_ui_bag_pages.sh /tmp/skypc-n3T`, `frame_006500.png`
+  shows the bag with native "Fills the Belly somewhat." box. ctest 21/21 (trace-OFF build).
+- **Open / trap:** the claim is unconditional by function pointer (made at text-map time, before icons/colours are known), but `textbox()` rejects boxes
+  with icons or an unsupported raster: such a box would vanish. Not seen yet; check area-name and load-confirmation boxes (frames 3804-4202) and tighten the claim.
+  Only the first TextBox is drawn. Colours are not styled.
+- **Next:** check other TextBox sites for vanishing, portrait visibility, hover/focus/page-arrow styling, menu states 0-3, off-mode hash vs pre-N3 build.
+
 ## 2026-10-30: bug_report test fixed (UI-script timing, not code)
 
 - **Cause:** on this fast machine `--unpaced` runs frames much faster than the F1 menu's wall-clock open animation, so `wait:30` (frames)

@@ -13,7 +13,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   `EOS_UI_MAP_TRACE`, `EOS_UI_RESULT_TRACE`, `EOS_UI_MENU_TRACE`, `EOS_UI_INV_TRACE`. Fixtures in `tests/eos_native_ui_*.txt` (+ `eos_native_ui_bag_pages.sh`
   pokes 18 apples for a 3-page bag). Evidence: top ~12 EOS_STATUS entries (screenshots under /tmp are ephemeral).
   **Trap:** a claimed window with no native draw vanishes; keep claim rules (raw memory, no journal access) in step with `drawable`/`list()`/`dialogue()`.
-  **Next:** native TextBox (0x0202FD50: description/area name; needs a creation-time claim rule, boxes with icons/colours must stay original),
+  **Next:** TextBox is drawn (first box only; claim is unconditional, so icon boxes could vanish: verify area-name/load-confirm boxes),
   native portrait (needs a visibility signal; frame 38374 keeps an asset while nothing shows), page arrows/hover/focus styling and a real style pass,
   menu states 0-3, off-mode hash vs a pre-N3 build (build df49752 in a /tmp dir). Verified: ctest 21/21 in a trace-OFF build (`/tmp/skypc-build-notrace`,
   needs `-DSDL_X11_XSCRNSAVER=OFF`), off vs shadow guest state hashes identical over 9001 frames.

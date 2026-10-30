@@ -442,7 +442,15 @@ public:
             const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
             l.valid = true; l.w = lst->width * s; l.h = lst->height * s; l.y = view.y + lst->y * s; l.x = view.x + (lst->x + extra) * s;
         }
-        ui::game_ui::set_placement(p,d,l);
+        ui::game_ui::Placement t;
+        const auto* tb = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->textbox() : nullptr;
+        const auto* tb_rect = tb ? rect_for(tb->key.screen) : nullptr;
+        if (tb_rect && tb_rect->h > 0) {
+            const auto& view = *tb_rect;
+            const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
+            t.valid = true; t.w = tb->width * s; t.h = tb->height * s; t.y = view.y + tb->y * s; t.x = view.x + (tb->x + extra) * s;
+        }
+        ui::game_ui::set_placement(p,d,l,t);
     }
 
     bool show_frame(const ntr::Frame& frame) {
