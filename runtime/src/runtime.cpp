@@ -1065,6 +1065,7 @@ uint64_t RuntimeImpl::state_hash() const {
 u32 RuntimeImpl::peek32(u32 a) { return ntr_rd32(&cpu, a); }
 u32 RuntimeImpl::peek16(u32 a) { return ntr_rd16(&cpu, a); }
 u32 RuntimeImpl::peek8(u32 a) { return ntr_rd8(&cpu, a); }
+bool RuntimeImpl::engine_a_on_top() const { return nds->GPU.ScreenSwap; }
 void RuntimeImpl::poke8(u32 a, u32 v) { ntr_wr8(&cpu, a, v); }
 u32 RuntimeImpl::peek_bg_ext_palette(u32 offset) {  // (as GPU::ReadVRAM_ABGExtPal, which is private)
     const melonDS::GPU& g = nds->GPU;

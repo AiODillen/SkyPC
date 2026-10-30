@@ -147,6 +147,8 @@ public:
     virtual uint32_t peek32(uint32_t addr) = 0;
     virtual uint32_t peek16(uint32_t addr) = 0;
     virtual uint32_t peek8(uint32_t addr) = 0;
+    // POWCNT1 bit 15: engine A (guest "screen 0") is on the physical top screen. Frontend-only read; the guest alone writes it.
+    virtual bool engine_a_on_top() const = 0;
     virtual void poke8(uint32_t addr, uint32_t v) = 0;
     // Engine A's background extended palettes (VRAM banks E/F/G mapped as slots 0-3, 8 KB each): the colour at byte `offset`.
     virtual uint32_t peek_bg_ext_palette(uint32_t offset) = 0;

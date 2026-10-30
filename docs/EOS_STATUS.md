@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native title menu (ParentMenu) + engine-aware placement
+
+- **Done:** single-page ParentMenus (update fn EU 0x0202AEF0, e.g. title "New Game / Other") use the SimpleMenu row parser and are claimed
+  (suppressed) the same way: same input-context layout (items +0x198, state +0x19C, count +0xD4). ParentMenu differences: +0xD0 is not a
+  page count (garbage) and flag 0x400000 only keeps the menu open, so both are ignored for it. `claimed_window` now also checks the input flags
+  like the model. Debug env `EOS_UI_MENU_TRACE` prints the parse inputs per frame.
+- **Fixed:** native panels/dialogue were always placed on the physical top view. Guest screen 0 = engine A, which is on top only while POWCNT1
+  bit 15 is set (title and quiz scenes swap it), so they appeared on the wrong screen. New `Runtime::engine_a_on_top()`,
+  `Presenter::rect_of_screen()`; `place_native_ui` uses the window's own screen and clamps the grown panel to it.
+- **Evidence:** `tests/eos_native_ui_pilot.txt`, supported, 960x720 --scale 1, `/tmp/skypc-n3r/frame_003600.png` (title: original menu gone,
+  native New Game/Other on the right screen, native help dialogue) and `frame_006500.png` (questionnaire on the correct screen). ctest 6/6.
+- **Open:** result semantics of the title ParentMenu (stored row value, cancel) untraced; click on the native title menu untested; the
+  "Controls" info window (screen 1) and other ParentMenus (multi-row root menus, nested) are original/unverified; the 1.6x grow is still a test.
+- **Next:** trace ParentMenu result/cancel + test click; ground root menu; native portrait (needs visibility signal); menu states 0-3.
+
 ## 2026-10-30: native dialogue text re-wrapped
 
 - **Done:** glyph-journal lines are joined and wrapped by the native box (`white-space: normal`), so text uses the full box width.

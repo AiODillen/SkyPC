@@ -403,8 +403,14 @@ public:
     void place_native_ui() {
         ui::game_ui::Placement p;
         const auto* w = native_ui_snapshot_ ? native_ui_snapshot_->target() : nullptr;
-        const auto& view = presenter_.main_rect();
-        if (settings.native_ui != NativeUiMode::Off && w && !w->rows.empty() && w->width > 0 && w->height > 0 && view.h > 0) {
+        // Guest screen 0 is engine A: physical top only while POWCNT1 bit 15 is set (the title/quiz screens swap it).
+        const auto rect_for = [&](uint8_t guest) {
+            const bool top = runtime_->engine_a_on_top() == (guest == 0);
+            return presenter_.rect_of_screen(top ? 0 : 1);
+        };
+        const auto* menu_rect = w ? rect_for(w->key.screen) : nullptr;
+        if (settings.native_ui != NativeUiMode::Off && w && !w->rows.empty() && w->width > 0 && w->height > 0 && menu_rect && menu_rect->h > 0) {
+            const auto& view = *menu_rect;
             const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
             p.valid = true; p.w = w->width * s; p.h = w->height * s; p.y = view.y + w->y * s;
             p.x = view.x + (w->x + extra) * s;
@@ -413,7 +419,7 @@ public:
                 // First flexible-layout test: 1.6x larger than the DS window, keeping its bottom-right corner.
                 constexpr float kGrow = 1.6f;
                 p.pad = 0; p.x -= (kGrow - 1) * p.w; p.y -= (kGrow - 1) * p.h; p.w *= kGrow; p.h *= kGrow;
-                if (p.y < 0) p.y = 0;
+                p.x = std::max(p.x, view.x); p.y = std::max(p.y, view.y);  // stay on the menu's own screen
             } else {
                 p.x += p.w + 12.0f;
                 if (p.x + p.w > presenter_.layout_width()) p.x = std::max(0.0f, view.x + (w->x + extra) * s - p.w - 12.0f);
@@ -421,8 +427,10 @@ public:
         }
         ui::game_ui::Placement d;
         const auto* dlg = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->dialogue() : nullptr;
-        if (dlg && view.h > 0) {
+        const auto* dlg_rect = dlg ? rect_for(dlg->key.screen) : nullptr;
+        if (dlg_rect && dlg_rect->h > 0) {
             // Dialogue box: exactly the original rectangle (the original is suppressed), widened layouts come with the layout work.
+            const auto& view = *dlg_rect;
             const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
             d.valid = true; d.w = dlg->width * s; d.h = dlg->height * s; d.y = view.y + dlg->y * s; d.x = view.x + (dlg->x + extra) * s;
         }

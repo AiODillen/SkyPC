@@ -1,6 +1,8 @@
 #include "native_ui_model.hpp"
 #include <algorithm>
 #include <map>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace eos::native_ui {
@@ -206,13 +208,18 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
         v.fallback = "original graphics; adapter pending";
         if (screen > 1 || valid > 3 || ptr < 0x02000000 || ptr > 0x02400000-4) {
             v.kind = Kind::Unknown; v.fallback = "invalid window/contents";v.transferred.reset();v.raster_current=false;
-        } else if (v.kind == Kind::SimpleMenu) {
+        } else if (v.kind == Kind::SimpleMenu || v.kind == Kind::ParentMenu) {
             v.state = m.get(ptr+0x19C); v.selected = m.get(ptr+0xC0); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0);
             const uint32_t count = m.get(ptr+0xD4), visible = m.get(ptr+0xC4), items = m.get(ptr+0x198), flags = m.get(ptr+0x14);
             // EU IsMenuOptionActive reads input flags +0x10 and resolved option-state pointer +0xAC (ctx = contents+4).
             const uint32_t states = m.get(ptr+0xB0);
+            if (std::getenv("EOS_UI_MENU_TRACE")) std::fprintf(stderr,"MENU f=%llu slot=%d kind=%d valid=%u state=%u count=%u visible=%u pages=%u page=%u sel=%u flags=%x items=%08x\n",(unsigned long long)frame,i,int(v.kind),valid,v.state,count,visible,v.pages,v.page,v.selected,flags,items);
+            // ParentMenu: +0xD0 is not a page count there (garbage seen), and flag 0x400000 only keeps the menu open after a pick.
+            const bool parent = v.kind == Kind::ParentMenu;
+            if (parent) { v.pages = 1; v.page = 0; }
+            const uint32_t bad_flags = 0x800000 | 0x1000000 | 0x4000000 | 0x8000000 | 0x10000000 | (parent ? 0 : 0x400000);
             bool safe = valid == 2 && v.state == 4 && count >= 1 && count <= kMaxRows && visible == count && v.pages == 1 && v.page == 0 && v.selected < count
-                && (flags & 1) && !(flags & (0x400000 | 0x800000 | 0x1000000 | 0x4000000 | 0x8000000 | 0x10000000))
+                && (flags & 1) && !(flags & bad_flags)
                 && items >= 0x02000000 && items <= 0x02400000 - (count+1)*260;
             if (safe) for (uint32_t r = 0; r < count; ++r) {
                 Row row; bool ended = false;

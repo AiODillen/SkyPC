@@ -119,11 +119,16 @@ bool claimed_window(NtrCpu* c,int slot) {
     if(ntr_rd8(c,w+8)!=0 || ntr_rd8(c,w+0x11)!=0) return false;
     // Dialogue box (EU 0x0202F77C): text comes from the glyph journal; the portrait window beside it stays original.
     if(ntr_rd32(c,w)==0x0202F77C) return true;
-    if(ntr_rd8(c,w+0xB6)!=2 || ntr_rd32(c,w)!=0x0202B8BC) return false;
+    // Single-page Simple (0x0202B8BC) and Parent (0x0202AEF0, e.g. the title menu) menus share the input context layout; same flag gate as the model.
+    const uint32_t fn=ntr_rd32(c,w);
+    if(ntr_rd8(c,w+0xB6)!=2 || (fn!=0x0202B8BC && fn!=0x0202AEF0)) return false;
     const uint32_t ptr=ntr_rd32(c,w+12);
     if(ptr<0x02000000 || ptr>=0x02400000-0x200) return false;
+    const uint32_t flags=ntr_rd32(c,ptr+0x14);
+    const bool parent=fn==0x0202AEF0;
+    if(!(flags&1) || (flags&(0x800000|0x1000000|0x4000000|0x8000000|0x10000000|(parent?0:0x400000)))) return false;
     const uint32_t count=ntr_rd32(c,ptr+0xD4);
-    return count>=1 && count<=kMaxRows && ntr_rd32(c,ptr+0xC4)==count && ntr_rd32(c,ptr+0xD0)==1;
+    return count>=1 && count<=kMaxRows && ntr_rd32(c,ptr+0xC4)==count && (parent || ntr_rd32(c,ptr+0xD0)==1);
 }
 bool suppress_text_map(NtrCpu* c,int slot) {
     if(!claimed_window(c,slot)) return false;

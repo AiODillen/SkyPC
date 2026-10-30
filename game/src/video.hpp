@@ -120,6 +120,11 @@ public:
     // Set the overlay items for the next frames' draw (kept until replaced; empty clears).
     void set_items(std::vector<OverlayItem> items) { items_ = std::move(items); }
     const Rect& main_rect() const { return views_[0].rect; }
+    // The rectangle showing physical screen 0 (top) or 1 (bottom); null when that screen is not visible.
+    const Rect* rect_of_screen(int physical) const {
+        for (int i = 0; i < view_count_; i++) if (views_[i].screen == physical && !views_[i].framed) return &views_[i].rect;
+        return nullptr;
+    }
     // The window size of the last layout() (pixels).
     int layout_width() const { return layout_w_; }
     int layout_height() const { return layout_h_; }

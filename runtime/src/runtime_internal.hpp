@@ -63,6 +63,7 @@ public:
     u32 peek32(u32 a) override;
     u32 peek16(u32 a) override;
     u32 peek8(u32 a) override;
+    bool engine_a_on_top() const override;
     void poke8(u32 a, u32 v) override;
     u32 peek_bg_ext_palette(u32 offset) override;
     void set_video(const VideoSettings& settings) override;
