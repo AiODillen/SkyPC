@@ -552,6 +552,7 @@ public:
             }
             // (a wide ground map: 3D keeps its 4:3 place but may reach the sides, so a full-screen fade covers them too)
             if (!dungeon) ffcc_wide_3d_sides = ground && runtime_->video().wide_extra > 0;
+            if (!dungeon) ffcc_wide_obj = ground ? std::clamp(runtime_->video().wide_extra, 0, cfie::kMaxWideObj) : 0;  // (sprites in the wide picture's sides are not culled at the DS edge)
         } else if (frames_ % 3 == 0 && presenter_.dungeon() && settings.team_overlay) {
             team_update(true);
         }

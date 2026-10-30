@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-10-30: ground sprite culling margin (unverified in a pan)
+
+- **Change:** `ffcc_wide_obj` was forced to 0 outside dungeons (main.cpp, every 6 frames), so in guild/town both melonDS's OAM test and `eos_obj_offscreen` (sub_0201B9B0) culled sprite pieces at the DS edge while the picture was wider: matches the user's "pokemon culled before leaving the camera during pans". It is now `clamp(wide_extra, 0, 96)` in ground mode.
+- **Evidence:** town dump `bug-20261030-181446-59577` renders normally (`/tmp/town.png`), ctest 21/21. NOT confirmed on a real pan: needs the guild food scene or a town camera pan, wide window; if sprites still vanish, the cut is in an ov11 ground-entity visibility test, not OAM.
+- **Still open:** pan-start slide (sprites move opposite for a few frames), cloud shadows popping at DS range.
+
 ## 2026-10-30: dialogue page-turn garble fixed; user playtest notes (supported mode)
 
 - **Fixed:** two dialogue pages drawn on top of each other (bug dump `bug-20261030-180127-11940`, replay: `--load-bug-state .../state.sky --set-at-frame 1 interface.native_ui=supported --unpaced --screenshot-at-frame 11940`).
