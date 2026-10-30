@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native inventory rows are clickable; dungeon bag checked
+
+- **Done:** ov10 inventory windows in the idle state (**state 3**, not 4: cf. `IsInventoryMenuState3`; 5 = item chosen, 8 = closing) with a single
+  page, `visible == count <= 16` and a journal of exactly count+1 lines get synthesized `rows` (label = journal line) and become actionable, so
+  `target()`, the router (D-pad to the row, then A) and click listeners on `#native-list-N` work. Fixture `tests/eos_native_ui_bag_ui.txt`.
+- **Evidence:** ground bag, `--input-script tests/eos_ui_ground_inventory.txt --ui-script tests/eos_native_ui_bag_ui.txt` (supported, 960x720
+  --scale 1, 6560 frames): click on native row 1 at f6400 -> `sel=1` f6409, state 5 f6413 (item chosen), native Give/Trash/Info/Exit opens,
+  original description box shows the bow text (`/tmp/skypc-n3B/shots/after.png`). Dungeon bag (`tests/eos_ui_dungeon_items.txt`,
+  Drenched Bluff save) draws the same native list over the dungeon scene (`/tmp/skypc-n3A/frame_006600.png`). ctest 6/6.
+- **Open:** only 2-item bags exist in the fixtures: multi-page bags (pages>1, Left/Right paging) are not clickable and not paged natively;
+  `EOS_UI_INV_TRACE` dumps parse; diagnostic panel shows only the first 8 rows. Description TextBox, area name, portrait still original.
+- **Next:** multi-page bag fixture (needs a save with >N items), native TextBox boxes (needs creation-time claim data, see note below), portrait,
+  hover/focus styling, real styling pass.
+- **Note (TextBox):** claiming 0x0202FD50 boxes by update fn alone would also take icon/colour boxes (rank card, coin); the claim hook cannot see
+  the glyph journal, so a safe rule needs per-window data from the creation path (text map write happens after glyphs are drawn: check the
+  guest tile buffer or journal there).
+
 ## 2026-10-30: native ov10 inventory list (Treasure Bag)
 
 - **Done:** EU 0x022BD7B4 (ov10 UpdateInventoryMenu) windows are claimed (only while overlay 10 is loaded: bridge keeps the captured overlay mask)

@@ -21,7 +21,7 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 #native-list { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
  pointer-events: none; box-sizing: border-box; }
 #native-list-title { display: block; border-bottom: 1dp #e8ecff; padding-left: 8px; }
-.native-list-row { display: block; padding-left: 22px; white-space: pre; }
+.native-list-row { display: block; padding-left: 22px; white-space: pre; pointer-events: auto; }
 .native-list-row.sel { color: #ffe36a; }
 #native-list-page { display: block; text-align: right; padding-right: 8px; }
 #native-dlg { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
@@ -76,7 +76,13 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     dialogue_ = mDocument->GetElementById("native-dlg");
     list_ = mDocument->GetElementById("native-list"); list_title_ = mDocument->GetElementById("native-list-title");
     list_page_ = mDocument->GetElementById("native-list-page");
-    for (uint32_t i = 0; i < 16; ++i) list_rows_[i] = mDocument->GetElementById("native-list-"+std::to_string(i));
+    for (uint32_t i = 0; i < 16; ++i) {
+        list_rows_[i] = mDocument->GetElementById("native-list-"+std::to_string(i));
+        listen(list_rows_[i],Rml::EventId::Click,[this,i](Rml::Event& e) {
+            if (!any_document_visible()) { std::lock_guard lock(mutex); queue(shown_,i); }
+            e.StopPropagation();
+        });
+    }
     for (uint32_t i = 0; i < kMaxRows; ++i) native_rows_[i] = mDocument->GetElementById("native-yn-"+std::to_string(i));
     for (uint32_t i = 0; i < kMaxRows; ++i) {
         // A click on a native row is the same queued action as a click on the diagnostic row: the router turns it into ordinary DS input.

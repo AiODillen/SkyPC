@@ -1,0 +1,6 @@
+timeout:900
+until:frame=6400
+shot:before
+click:[id=native-list-1]
+wait:90
+shot:after
