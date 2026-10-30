@@ -262,13 +262,19 @@ public:
                          matches ? "MATCH" : "MISMATCH");
             restore_ok = matches;
             script.clear();
+            if (const char* post = std::getenv("EOS_POST_SCRIPT")) {  // testing: an input script (absolute frames) that starts at the checkpoint
+                input_script::Script post_script;
+                std::string error;
+                if (input_script::load(post, post_script, error)) script = post_script.steps;
+                else std::fprintf(stderr, "EOS_POST_SCRIPT: %s\n", error.c_str());
+            }
             script_quit_ = 0;
             restore_frame = 0;
             restore_extra_ = -1;
             restore_widths.clear();
             unpaced = restore_was_unpaced;
             if (verify_state_only) return false;
-            bool waiting = true;
+            bool waiting = !std::getenv("EOS_RESTORE_AUTORESUME");  // (testing: no dialog)
             ui::close_all_documents();
             ui::push_document(std::make_unique<ui::Modal>(ui::Modal::Props{
                 .title = matches ? "Bug checkpoint loaded" : "Checkpoint replay differed",

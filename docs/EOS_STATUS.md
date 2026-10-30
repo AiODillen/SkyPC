@@ -1,5 +1,12 @@
 # Explorers of Sky port status
 
+## 2026-10-30: pop-in analysis, clouds, headless replay after a bug dump
+
+- **Done (tooling):** `EOS_RESTORE_AUTORESUME=1` (no "Resume" dialog) and `EOS_POST_SCRIPT=<input script>` (absolute frame numbers, loaded when `--load-bug-state` reaches its checkpoint) let a bug dump be driven headless: e.g. `EOS_RESTORE_AUTORESUME=1 EOS_POST_SCRIPT=/tmp/post.txt SDL_VIDEO_DRIVER=offscreen build/game/skypc ROM --load-bug-state DIR/state.sky --ignore-bug-state-version --set-at-frame 1 interface.native_ui=supported --window-size 2560x1080 --unpaced --mix-real-input` with lines like `59620 press Left 10`, `59640 shot /tmp/s1.png`, `59800 quit`. The dialog stays drawn in shots (harmless).
+- **Pop-in finding:** in the town dump the two characters on the left (entities 0211356c / 021137bc, y=148) are scripted walk-ins starting at screen x=-46 / -78, i.e. just beyond the DS screen. With the wide picture they start inside it (picture 40 px wider here) and appear out of nowhere. The game's cull, the OAM margin and the map edge are not the cause (all fixed/checked; the 4 fixes stay). Not reproduced as a screenshot: in my headless runs the bird never shows within 200 frames after the checkpoint.
+- **Clouds:** not sprites (the ov11_022F5460 entity list has only small characters/effects). The town map is mode 1 with 2 backgrounds (`ov11_022EED98`, 28x21 chunks, max 416x312): the cloud shadows are most likely the second background layer or tile animation. Not located yet.
+- **Next:** ask the user for a bug dump taken at a cloud pop and one at the bird pop (dump has screenshot.png + inputs); to stop scripted walk-ins appearing mid-picture, either offset the spawn x in the script/actor placement by the picture's extra, or fade actors in at the picture edge.
+
 ## 2026-10-30: ground picture goes past the map edge (mirrored)
 
 - **Done:** `eos_ground_camera` no longer clamps the camera inside the map and `map_extra_limit` no longer follows the map size (up to `kMaxWideExtra` 96 px per side). `draw_map_window` draws chunk columns outside [0, width_chunks) as the map's edge chunks mirrored (column order reversed, tile h-flip bit 0x400 toggled), so characters standing at the map edge are inside the picture. `cfie::mirror_edges` is false while a bug dump is replayed (`frames_ <= restore_frame`) so old dumps still match: town dump 59577 loads (MATCH at 59581). ctest 21/21.
