@@ -200,6 +200,8 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
         v.key = {session_, scene_, slot.generation, uint8_t(screen), uint8_t(i)};
         v.kind = classify(fn);
         if (v.kind == Kind::Inventory && !(overlays_ & (uint64_t(1)<<10))) v.kind = Kind::Unknown;
+        // ov11 ground team-info box: display only. Overlay code shares the address space, so it counts only while overlay 11 is loaded.
+        if (fn == 0x022FF944 && (overlays_ & (uint64_t(1)<<11))) v.kind = Kind::Passive;
         v.x = 8*m.get(w+4,1); v.y = 8*m.get(w+5,1); v.width = 8*m.get(w+6,1); v.height = 8*m.get(w+7,1);
         v.priority = m.get(w+0xB4,1);
         v.text=slot.text;

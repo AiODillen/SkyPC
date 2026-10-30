@@ -1,0 +1,6 @@
+timeout:900
+until:frame=5800
+shot:before
+click:[id=native-yn-1]
+wait:60
+shot:after

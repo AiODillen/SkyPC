@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-10-30: ground team-info window classified; native ground menu clickable
+
+- **Done:** EU 0x022FF944 (ov11 ground team-info box, the `Unknown` 0:3 that blocked `target()`) is `Passive` while overlay 11 is loaded.
+  `target()` is now non-null in the Crew Room, so native rows take clicks there. New ui fixture `tests/eos_native_ui_ground_ui.txt`.
+- **Evidence:** `tests/eos_ui_ground_inventory.txt` input + that ui script (Crew Room save, supported, 960x720 --scale 1, 6300 frames):
+  click on native row 1 (Team) at f5809 -> `result f5813 state=5 has=1 chosen=3`; chosen values: Items 2, Team 3. `/tmp/skypc-n3x/shots/`.
+- **Open:** 0:4 `TextBox` 0x0202FD50 (static text boxes incl. area name/help) are Kind::Text, not interactive, still original. Inventory list
+  (ov10), description box, menu states 0-3 (rows drawn from state<=9 already), portrait, styling remain.
+- **Next:** Inventory (ov10 0x022BD7B4) adapter, native TextBox (Kind::Text) boxes, portrait visibility, styling/hover.
+
 ## 2026-10-30: native ground root menu + item-action ParentMenu; claim/draw mismatch fixed
 
 - **Bug found/fixed:** in the Crew Room the claimed ground root ParentMenu was hidden with NO native menu drawn, because `Snapshot::target()`
