@@ -1,5 +1,13 @@
 # Explorers of Sky port status
 
+## 2026-10-30: vanish trace now filters one-frame gaps
+
+- **Done:** first full new-game run gave 70 `VANISH` lines (dialogue 0x0202F77C x17, portrait 0x0202FA00 x31, SimpleMenu 0x0202B8BC x13, TextBox 0x0202FD50 x8...), but each
+  was logged when a gap began, so one-frame gaps at window creation (claim precedes the first journal commit) were mixed in with real vanishes. `EOS_UI_VANISH_TRACE` now logs
+  only a claimed window that stays undrawn for 20 captures in a row (`VANISH f=<start> slot fn (undrawn for 20 captures)`).
+- **Open:** re-run in progress (`/tmp/skypc-vn/run.log`, PID in `/tmp/vn.pid`); the persistent lines are the real vanish bugs to fix.
+- **Next:** read the filtered lines, fix each, then the structured move list and menu states 0-3.
+
 ## 2026-10-30: vanish trace added; move list is not glyph-drawable; coverage run pending
 
 - **Done:** `EOS_UI_VANISH_TRACE=1` logs `VANISH f=<frame> slot=<n> fn=<addr>` whenever a window the port suppressed (`claimed_fn[slot]`, set in `claimed_window`,
