@@ -478,7 +478,9 @@ extern "C" int eos_ground_clouds(NtrCpu* c) {
             if (std::abs(x - prev[i]) > 24 && ((x > -e - 260 && x < 256 + e) && (prev[i] > -e - 260 && prev[i] < 256 + e))) std::fprintf(stderr, "CLOUDJUMP #%u %d -> %d\n", i, prev[i], x);
             prev[i] = x;
         }
-        if (x > 256 + e) x = 0x400;  // (parked, off the picture)
+        if (std::getenv("EOS_CLOUD_LIST")) { static int calls = 0; if (i == 0) ++calls; if (calls == 60 && x <= 256 + e && y >= -256 && y <= 256) std::fprintf(stderr, "CLOUDAT #%u x=%d y=%d\n", i, x, y); }
+        if (const char* t = std::getenv("EOS_CLOUD_TEST_X")) { x = i == 0 ? std::atoi(t) : 0x400; y = i == 0 ? 0 : 300; }  // testing: one cloud at a fixed place
+        if ((x > 256 + e && !std::getenv("EOS_CLOUD_TEST_X")) || std::getenv("EOS_CLOUD_OFF")) x = 0x400;  // (parked, off the picture)
         if (y > 256 || y < -256) y = 300;
         ntr_wr32(c, ent, uint32_t(x));
         ntr_wr32(c, ent + 4, uint32_t(y));
@@ -493,6 +495,7 @@ extern "C" int eos_ground_clouds(NtrCpu* c) {
         c->r[3] = ntr_rd32(c, T1 + 0x118 + 4 * i);
         ntr_call(c, kInitElement);
         c->r[13] = saved[13];
+        if (std::getenv("EOS_CLOUD_LIST") && i < 3) { static int dumps = 0; if (dumps++ < 6) { std::fprintf(stderr, "CLOUDELEM #%u:", i); for (int k = 0; k < 24; ++k) std::fprintf(stderr, " %d", int16_t(ntr_rd16(c, ent + 8 + 2 * k))); std::fprintf(stderr, "\n"); } }
         ntr_wr16(c, ent + 8, uint16_t(x));
         ntr_wr16(c, ent + 0xA, uint16_t(y));
         ntr_wr8(c, ent + 0x37, 0x34);

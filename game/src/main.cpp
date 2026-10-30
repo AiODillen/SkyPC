@@ -1243,7 +1243,7 @@ private:
     // The picture's extra width on each side: from the preset, or (Auto) from the window's shape, for a layout where the
     // main screen has the whole window.
     int wanted_extra() const {
-        if (const char* force = std::getenv("EOS_FORCE_EXTRA"); force && settings.aspect == Aspect::Auto) {  // testing: a fixed width in any layout, from the frame EOS_GROUND_AT (0 = always)
+        if (const char* force = std::getenv("EOS_FORCE_EXTRA"); force && settings.aspect == Aspect::Auto && !restore_frame) {  // testing: a fixed width in any layout, from the frame EOS_GROUND_AT (0 = always)
             const char* at = std::getenv("EOS_GROUND_AT");
             if (const char* dip = std::getenv("EOS_WIDE_DIP")) {
                 unsigned long long a = 0, b = 0;

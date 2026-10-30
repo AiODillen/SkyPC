@@ -1,5 +1,13 @@
 # Explorers of Sky port status
 
+## 2026-10-31: clouds in fullscreen (e large): not solved, tooling added
+
+- **User report:** with a DS-sized window the clouds are perfect; fullscreen: clouds spawn in the middle and there are far more. 
+- **Verified numerically:** `eos_ground_clouds` (set 1) gives continuous motion with no jump for any visible cloud at e=40 and e=96 (`EOS_CLOUD_TRACE=1`: 1314 frames at e=96, `CLOUDJUMP` none). Cloud elements are 256x256 `render_3d_texture`s translated by x,y (translation is a matrix term, not 16-bit vertices: no overflow). More clouds in fullscreen is just the bigger picture showing more of the 1152-px period.
+- **Open (suspected, not proven):** the 3D layer shows nothing right of about the old 4:3 edge: A/B diff of a frame with clouds on/off at e=96 (`EOS_FORCE_EXTRA=96`, cloud mask from `/tmp/C_on.png` vs `C_off.png`) covered screen x 37..958 of 1280 and nothing right of it, although cloud elements sat at x=196 and 197 (should reach the right edge). One cloud placed with `EOS_CLOUD_TEST_X=<x>` (all others parked) is drawn at -90/100/250 but 330 was not obviously visible. So the right margin of the 3D layer looks clipped (compositor / `ffcc_wide_3d_sides`), which would make clouds appear to spawn in the middle of a wide picture.
+- **Tooling:** `EOS_FORCE_EXTRA=<px>` now applies only after a bug-dump checkpoint (so the replay still matches); `EOS_CLOUD_LIST=1` (cloud x/y at call 60, element dump), `EOS_CLOUD_OFF=1` (park all), `EOS_CLOUD_TEST_X=<x>`, `EOS_CLOUD_TRACE=1`.
+- **Next:** the user makes an F1 bug dump in fullscreen at a cloud pop (the dump stores the real width, so the replay reproduces their e); then compare the 3D layer's right margin with `EOS_CLOUD_OFF` and look at the 3D wide path (GPU3D squeeze / `ffcc_edge`, GPU3D_OpenGL width).
+
 ## 2026-10-30: cloud hook was never active (pointer range), now fixed
 
 - **Bug found:** `eos_ground_clouds` rejected the scroll pointer r1=0x027e3670 (main-RAM mirror above 0x02400000: valid range is 0x02000000..0x02800000), so the game's own cloud code ran: the user's "still spawning in the viewport" was the old code. Check relaxed; with it the replacement runs (`EOS_CLOUD_TRACE=1` prints `CLOUDCALL/CLOUD vx vy cam e` and `CLOUDJUMP #i a -> b` for a visible cloud that jumps >24 px between frames: none in 360 frames after the checkpoint; town dump MATCH).
