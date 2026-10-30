@@ -472,6 +472,13 @@ public:
                 pv.place.w = pw->width * s; pv.place.h = pw->height * s; pv.place.y = pr->y + pw->y * s; pv.place.x = pr->x + (pw->x + extra) * s;
             }
         }
+        ui::game_ui::Placement mvp;
+        const auto* mvw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->moves() : nullptr;
+        if (const auto* mr = mvw ? rect_for(mvw->key.screen) : nullptr; mr && mr->h > 0) {
+            const float s = mr->h / 192.0f, extra = (mr->w / s - 256.0f) / 2.0f;
+            mvp.valid = true; mvp.w = mvw->width * s; mvp.h = mvw->height * s; mvp.y = mr->y + mvw->y * s; mvp.x = mr->x + (mvw->x + extra) * s;
+        }
+        ui::game_ui::set_moves_placement(mvp);
         ui::game_ui::set_portrait(pv);
         ui::game_ui::set_placement(p,d,l,t);
     }

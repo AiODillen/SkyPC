@@ -1,5 +1,16 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native moves list (coloured text panel from the glyph journal)
+
+- **Approach changed:** no RAM move table needed. The journal already has header and rows with a colour byte per glyph and exact positions, so a generic coloured-run renderer
+  draws the 0x02030DDC window: `Window::fn`, `Snapshot::moves()` (screen 0, glyphs, no unmapped glyph) and `Snapshot::runs()` (contiguous same-colour stretches), selection from
+  contents +0xC0 (line 0 = header, then one line per move), `#native-moves` in `ui/game_ui.cpp`, claim `fn==0x02030DDC && !bad_glyph[slot]` (icons alone no longer block this window).
+- **Colours:** the glyph trace prints the colour byte in DECIMAL: 23 normal, 28 hero name (blue), 32 move names/PP (green). Only these three are mapped; others fall back to white.
+- **Evidence:** `/tmp/skypc-vb/n1.png` (moves 1/2) and `n2.png` (with the native Use/Set/Shift/Info/Exit menu beside it), Drenched Bluff, `tests/eos_ui_dungeon_inventory.txt`; vanish trace clean; ctest full suite passes.
+- **Open:** the window's icons (page arrows, P button, close box, bullets) are dropped, so there are no native page arrows or click targets on this panel (paging stays guest D-pad);
+  the action menu result flow is unchanged; other palette indices need mapping when seen.
+- **Next:** native arrows/click for the moves panel (needs it to count as an actionable target), menu states 0-3, later-story saves for coverage, and reuse `runs()` for other coloured windows (status, ground info).
+
 ## 2026-10-30: native menu growth stops at sibling windows
 
 - **Done:** in supported mode the menu's 1.6x growth (bottom-right anchored) now steps down by 0.1 to 1.0 until its rectangle no longer intersects any other window of the same guest

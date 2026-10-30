@@ -7,6 +7,7 @@
 namespace eos::native_ui {
 namespace {
 std::atomic<uint32_t> claimed_fn[20]; // function pointer of the window the port suppressed in this slot (0 = none); cleared with the slot, read by EOS_UI_VANISH_TRACE
+std::atomic<bool> bad_glyph[20]; // an unmapped glyph was drawn in the slot (icons alone do not set this)
 std::atomic<bool> not_drawable[20]; // slot has drawn an icon or an unmapped glyph since it was created/cleared: the port cannot draw it, so it is never claimed
 Model model;GlyphAtlas atlas;IconAtlas icons;bool enabled=false;
 struct Trace {
@@ -63,11 +64,11 @@ bool header(NtrCpu* c,int slot,uint32_t& contents,uint32_t& update) {
 }
 void lifecycle_new(NtrCpu* c) {
     // NewWindow uses the first free slot. Conservatively revoke even if an allocation later fails.
-    for (int i = 0; i < 20; ++i) if (!ntr_rd8(c,window_list+i*window_stride+0xB6)) { claimed_fn[i]=0; not_drawable[i]=false; model.invalidate(i); return; }
+    for (int i = 0; i < 20; ++i) if (!ntr_rd8(c,window_list+i*window_stride+0xB6)) { claimed_fn[i]=0; not_drawable[i]=false;bad_glyph[i]=false; model.invalidate(i); return; }
     model.invalidate_all();
 }
-void lifecycle_slot(int slot) { if(slot>=0&&slot<20)claimed_fn[slot]=0; not_drawable[slot]=false; model.invalidate(slot); }
-void lifecycle_clear(int slot) { if(slot>=0&&slot<20)claimed_fn[slot]=0; not_drawable[slot]=false; model.begin_clear(slot); }
+void lifecycle_slot(int slot) { if(slot>=0&&slot<20){claimed_fn[slot]=0;not_drawable[slot]=false;bad_glyph[slot]=false;} model.invalidate(slot); }
+void lifecycle_clear(int slot) { if(slot>=0&&slot<20){claimed_fn[slot]=0;not_drawable[slot]=false;bad_glyph[slot]=false;} model.begin_clear(slot); }
 void lifecycle_reset() { model.reset();atlas.reset();icons.reset();enabled=false;draw_reset(); }
 std::optional<Key> current_key(NtrCpu* c,int slot){return model.key_for(reader(c),slot);}
 void glyph_completed(NtrCpu* c,const uint32_t* entry) {
@@ -84,7 +85,7 @@ void glyph_completed(NtrCpu* c,const uint32_t* entry) {
         return true;
     },entry[13],atom.colour))atom.asset=atlas.lookup(read,entry[3]);
     if(atom.asset && atom.advance!=atom.asset->advance())atom.asset.reset();
-    if(!atom.asset && slot>=0 && slot<20)not_drawable[slot]=true;
+    if(!atom.asset && slot>=0 && slot<20)not_drawable[slot]=bad_glyph[slot]=true;
     auto& t=trace();
     if(!atom.asset && t.file && t.fallbacks++<16)std::fprintf(t.file,"U %llu %d glyph=%x advance=%d stack=%08x mode=%u\n",
         (unsigned long long)(t.frame+1),slot,entry[3],atom.advance,entry[13],mode);
@@ -129,6 +130,8 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
         return p>=0x02000000 && p<0x02400000-0x200 && ntr_rd32(c,p+4)==3 && ntr_rd8(c,p+0x29)==0;}
     // TextBox (0x0202FD50): description / area-name boxes. Claimed only if the model would draw it, so a box with icons stays original.
     if(ntr_rd32(c,w)==0x0202FD50) return !not_drawable[slot];
+    // Moves list (0x02030DDC): coloured text panel from the journal; its icons (page arrows, buttons) are replaced by native ones.
+    if(ntr_rd32(c,w)==0x02030DDC) return !bad_glyph[slot];
     // ov10 inventory list (0x022BD7B4): title/rows from the glyph journal.
     if(ntr_rd32(c,w)==0x022BD7B4) return (loaded_overlays.load(std::memory_order_relaxed)>>10)&1;
     // Single-page Simple (0x0202B8BC) and Parent (0x0202AEF0, e.g. the title menu) menus share the input context layout; same flag gate as the model.
@@ -202,6 +205,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         if(auto* w=snapshot->list())drawn[w->key.slot]=true;
         if(auto* w=snapshot->dialogue())drawn[w->key.slot]=true;
         if(auto* w=snapshot->portrait())drawn[w->key.slot]=true;
+        if(auto* w=snapshot->moves())drawn[w->key.slot]=true;
         for(auto* w:snapshot->textboxes())drawn[w->key.slot]=true;
         static uint32_t last[20]{};static int run[20]{};
         for(int i=0;i<20;++i){const uint32_t fn=claimed_fn[i];const uint32_t now=fn&&!drawn[i]?fn:0;

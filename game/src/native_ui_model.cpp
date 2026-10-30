@@ -80,6 +80,32 @@ const Window* Snapshot::portrait() const {
         if (w.kind == Kind::Portrait && w.key.screen == 0 && w.portrait_asset_candidate && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
+const Window* Snapshot::moves() const {
+    for (const auto& w : windows)
+        if (w.fn == 0x02030DDC && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
+    return nullptr;
+}
+std::vector<TextRun> Snapshot::runs(const Window& w) {
+    std::map<int,std::vector<const GlyphAtom*>> rows;
+    for (const auto& g : w.text.glyphs) rows[g.y].push_back(&g);
+    std::vector<TextRun> out;
+    for (auto& [y,atoms] : rows) {
+        std::stable_sort(atoms.begin(),atoms.end(),[](auto* a,auto* b){ return a->x < b->x; });
+        TextRun cur; int end = 0; bool open = false;
+        for (const auto* g : atoms) {
+            const uint32_t c = g->requested_code;
+            if (c < 0x20) continue;
+            if (open && (g->colour != cur.colour || g->x > end + 6)) { out.push_back(cur); open = false; }
+            if (!open) { cur = {g->x,y,g->colour,{}}; open = true; }
+            if (c < 0x80) cur.text += char(c);
+            else if (c < 0x100) { cur.text += char(0xC0 | (c>>6)); cur.text += char(0x80 | (c&63)); }
+            else cur.text += '?';
+            end = g->x + g->advance;
+        }
+        if (open) out.push_back(cur);
+    }
+    return out;
+}
 const Window* Snapshot::dialogue() const {
     for (const auto& w : windows)
         if (w.kind == Kind::Dialogue && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
@@ -217,7 +243,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
         slot.live = true; slot.contents = ptr; slot.update = fn;
         Window v;
         v.key = {session_, scene_, slot.generation, uint8_t(screen), uint8_t(i)};
-        v.kind = classify(fn);
+        v.kind = classify(fn); v.fn = fn;
         if (v.kind == Kind::Inventory && !(overlays_ & (uint64_t(1)<<10))) v.kind = Kind::Unknown;
         // ov11 ground team-info box: display only. Overlay code shares the address space, so it counts only while overlay 11 is loaded.
         if (fn == 0x022FF944 && (overlays_ & (uint64_t(1)<<11))) v.kind = Kind::Passive;
@@ -299,6 +325,9 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                 }
                 v.actionable = true;
             }
+        } else if (v.kind == Kind::AdvancedMenu && fn == 0x02030DDC) {
+            // Same input-context layout as the other menus (contents+4): state +0x19C, selection +0xC0, page +0xCC, pages +0xD0.
+            v.state = m.get(ptr+0x19C); v.selected = m.get(ptr+0xC0); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0); v.count = m.get(ptr+0xD4);
         } else if (v.kind == Kind::Dialogue) {
             v.state = m.get(ptr+4);
             const auto start = m.get(ptr+0x94), cursor = m.get(ptr+0x98);

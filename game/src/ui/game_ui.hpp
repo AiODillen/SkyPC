@@ -11,6 +11,7 @@ void publish(std::shared_ptr<const Snapshot> snapshot);
 struct Placement { bool valid = false; float x = 0, y = 0, w = 0, h = 0, pad = 0; };
 struct PortraitView { bool valid = false; Placement place; eos::PortraitKey key; };
 void set_portrait(const PortraitView& view);
+void set_moves_placement(const Placement& placement); // the coloured moves panel (supported mode)
 void set_placement(const Placement& placement,const Placement& dialogue = {}, const Placement& list = {}, const std::vector<Placement>& text = {});
 std::optional<Action> take_action();
 void clear_actions();
@@ -27,7 +28,8 @@ protected:
     bool handle_nav_command(Rml::Event&, NavCommand) override { return false; }
 private:
     std::shared_ptr<const Snapshot> shown_;
-    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *portrait_ = nullptr, *textbox_[4]{}, *native_ = nullptr, *native_rows_[kMaxRows]{}, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
+    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *portrait_ = nullptr, *moves_ = nullptr, *textbox_[4]{}, *native_ = nullptr, *native_rows_[kMaxRows]{}, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
     Rml::Element* rows_[kMaxRows]{};
+    std::string moves_html_;
 };
 }

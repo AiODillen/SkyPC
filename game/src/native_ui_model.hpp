@@ -31,8 +31,10 @@ struct TextMap {
     bool vertical = false; // header +0x11
     bool visible_arg = false; // r1: the show flag passed by the caller
 };
+struct TextRun { int x = 0, y = 0; uint8_t colour = 0; std::string text; };
 struct Window {
     Key key;
+    uint32_t fn = 0; // window update function (header +0)
     Kind kind = Kind::Unknown;
     int x = 0, y = 0, width = 0, height = 0, priority = 0;
     bool original_owns_graphics = true; // N2 must establish complete draw provenance before transfer.
@@ -70,6 +72,8 @@ struct Snapshot {
     const Window* list() const; // the screen-0 ov10 inventory list the port draws itself: title + rows from its glyph journal
     std::vector<const Window*> textboxes() const; // first screen-0 TextBox (0x0202FD50, description/area name) with a plain glyph journal
     const Window* portrait() const; // screen-0 portrait window with a stable asset while a dialogue is shown (supported mode)
+    const Window* moves() const; // the dungeon moves list (0x02030DDC) drawn as a coloured text panel from its glyph journal
+    static std::vector<TextRun> runs(const Window& w); // journal -> positioned runs (one per contiguous same-colour stretch of a row)
     const Window* dialogue() const; // the screen-0 dialogue box the port draws itself (supported mode): drawn glyphs only, no unsupported raster
     static std::vector<std::string> dialogue_lines(const Window& w); // glyph journal -> UTF-8 lines (raw codes read as Latin-1)
 };
