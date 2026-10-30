@@ -244,6 +244,11 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             const uint32_t states = m.get(ptr+0xB0);
             if (std::getenv("EOS_UI_MENU_TRACE")) std::fprintf(stderr,"MENU f=%llu slot=%d kind=%d valid=%u state=%u count=%u visible=%u pages=%u page=%u sel=%u flags=%x items=%08x\n",(unsigned long long)frame,i,int(v.kind),valid,v.state,count,visible,v.pages,v.page,v.selected,flags,items);
             // ParentMenu: +0xD0 is not a page count there (garbage seen), and flag 0x400000 only keeps the menu open after a pick.
+            if (std::getenv("EOS_UI_LABEL_TRACE") && count >= 1 && count <= kMaxRows && items >= 0x02000000 && items <= 0x02400000-(count+1)*260)
+                for (uint32_t r = 0; r < count; ++r) {
+                    std::string t; for (uint32_t k = 0; k < 64; ++k) { const auto c = m.get(items+r*260+k,1); if (!c) break; char b[8]; std::snprintf(b,sizeof b,(c>=32&&c<127)?"%c":"\\x%02x",unsigned(c)); t += b; }
+                    std::fprintf(stderr,"LABEL f=%llu slot=%d row=%u %s\n",(unsigned long long)frame,i,r,t.c_str());
+                }
             const bool parent = v.kind == Kind::ParentMenu;
             if (parent) { v.pages = 1; v.page = 0; }
             const uint32_t bad_flags = 0x800000 | 0x1000000 | 0x4000000 | 0x8000000 | 0x10000000 | (parent ? 0 : 0x400000);
@@ -255,6 +260,12 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                 for (uint32_t k = 0; k < 256; ++k) {
                     const auto c = m.get(items+r*260+k,1);
                     if (!c) { ended = true; break; }
+                    if (c == 0x81 && k+1 < 256) {  // Shift-JIS arrows the game uses in labels: 81A8 right, 81A9 left, 81AA up, 81AB down
+                        const auto d = m.get(items+r*260+k+1,1);
+                        static const char* const arrows[4] = {"\u2192","\u2190","\u2191","\u2193"};
+                        if (d < 0xA8 || d > 0xAB) { safe = false; break; }
+                        row.label += arrows[d-0xA8]; ++k; continue;
+                    }
                     if (c < 32 || c > 126 || c == '[') { safe = false; break; }
                     row.label += char(c);
                 }

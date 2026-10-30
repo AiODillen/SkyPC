@@ -146,7 +146,7 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     if(items<0x02000000 || items>0x02400000-(count+1)*260) return false;
     if(ntr_rd32(c,ptr+0x19C)>9 || ntr_rd32(c,ptr+0xC0)>=count) return false;
     for(uint32_t r=0;r<count;++r){bool ended=false;uint32_t n=0;
-        for(uint32_t k=0;k<256;++k){const uint8_t ch=ntr_rd8(c,items+r*260+k);if(!ch){ended=true;break;}if(ch<32||ch>126||ch=='[')return false;++n;}
+        for(uint32_t k=0;k<256;++k){const uint8_t ch=ntr_rd8(c,items+r*260+k);if(!ch){ended=true;break;}if(ch==0x81&&k+1<256){const uint8_t d=ntr_rd8(c,items+r*260+k+1);if(d<0xA8||d>0xAB)return false;++k;++n;continue;}if(ch<32||ch>126||ch=='[')return false;++n;}
         if(!ended||!n)return false;}
     return true;
 }

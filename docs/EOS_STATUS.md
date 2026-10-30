@@ -1,5 +1,14 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native menu labels decode Shift-JIS arrows
+
+- **Finding:** `EOS_UI_LABEL_TRACE=1` (new) prints raw menu labels. The move-actions menu labels are plain ASCII plus Shift-JIS arrow pairs (`81 AA` = up, `81 AB` = down;
+  `81 A8` right, `81 A9` left), not `[..]` colour tokens as I guessed.
+- **Done:** model decodes those four pairs to UTF-8 arrows; `claimed_window_impl` accepts the same bytes (the two must stay identical). The Use/Set/Shift/Info/Exit menu now draws
+  natively (`/tmp/skypc-vb/m3.png`); vanish trace clean on `tests/eos_ui_dungeon_inventory.txt` frames 6800-6900; ctest full suite passes.
+- **Open:** the native menu (1.6x grow, bottom-right anchored) covers part of the original moves box beside it; other `81xx`/multi-byte labels still keep the menu original.
+- **Next:** structured move list from RAM, menu states 0-3, later-story saves for coverage, a placement that does not overlap sibling boxes.
+
 ## 2026-10-30: Drenched Bluff scan: move-actions menu vanished; claim now mirrors the model's row safety
 
 - **Found:** vanish trace on `tests/eos_ui_dungeon_inventory.txt` (Drenched Bluff save, 11000 frames): one persistent vanish, ParentMenu 0x0202AEF0 slot 3 from f6802 (the Use/Set/Shift/Info/Exit
