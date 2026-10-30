@@ -1,5 +1,12 @@
 # Explorers of Sky port status
 
+## 2026-10-30: Treasure Town clouds: own placement over the whole wide picture
+
+- **Finding (supersedes the earlier "move with the camera" note):** `EOS_CLOUD_TRACE`-style trace of `ov11_022F2B28` in the town: mode (set) 1, scroll vx falls 0.5/frame, vy rises 0.25/frame, so clouds drift right/up by themselves. Cloud i is at x = T1[i] - vx % 1152, y = T1[i+35] - vy % 1180 (C remainders) and parked at 300 unless -256..256; each cloud wraps at its own x (off the 4:3 screen but inside a wide picture, hence the spawning in the middle). Literal pool at EU 022f34cc+0x3DC verified at runtime: S=02325810, 0x49C, array 02389de0, T1=02321c04.
+- **Change:** `ov011 022f34cc instead eos_ground_clouds` (cfie_hooks.cpp) replaces set 1 when `ffcc_wide_obj > 0`: same positions modulo 1152, wrapped at x = -512-e / 640-e (far off both sides of the wide picture), parked beyond 256+e; y as the game; then the game's `sub_0201E7D8` per cloud (EU 0201e874) and `Render3dElement64` (0201f270) as in the original. Other sets and `ffcc_wide_obj == 0` (incl. replaying old dumps) run the game's code. The three `eos_ground_cloud_x` point hooks stay for sets 2/3. Town dump replay: MATCH at 59581; clouds cover the full width in 6 shots (`/tmp/msheet.png`); ctest 21/21.
+- **Unverified:** whether it looks right while walking / no pop at the sides; sets 2 and 3 not widened beyond the +-256 limit by e.
+- **Next:** user checks; then the pan-start slide and native battle log / item-pickup TextBox.
+
 ## 2026-10-30: clouds are 3D elements: range widened (unverified)
 
 - **Finding:** town clouds are not tiles or sprites. Engine A's BG0 is the 3D layer (DISPCNT bit 3; `EOS_BG_TRACE=1` prints both engines' DISPCNT/BLDCNT: BLDCNT 3e41, alpha 12/3, BG0 blended over everything). `ov11_022F2B28` (EU 022f34cc) keeps 3 cloud sets (35/25/25 `Render3dElement64` at ov11_023892A0, 0x48 bytes each): x = table[i] - camera % period; a cloud is placed only for -256 <= x <= 256 (y likewise), else parked at x=300. The port keeps the ground 3D layer in its 4:3 place, which fits "clouds pop in/out in the middle".

@@ -447,6 +447,60 @@ extern "C" void eos_ground_cloud_x(NtrCpu* c) {
     else if (x < -256 && x >= -256 - e) c->r[0] = uint32_t(-256);
 }
 
+// Ground clouds, set 1 (Treasure Town; ov11_022F2B28, EU 022f34cc): 35 3D elements (ov11_023892A0, 0x48 bytes each). The game puts cloud i at
+// x = T1[i] - vx % 1152 and y = T1[i + 35] - vy % 1180 (C remainders; vx, the scroll, falls by 0.5 a frame, so clouds drift right and up) and
+// parks it at 300 unless -256..256. Each cloud wraps at its own place, which is off the 4:3 screen but inside a wide picture. This version wraps
+// all clouds at one place far outside the wide picture on each side (x in [-512-e, 640-e)), so clouds drift in from the left edge and out of the
+// right edge of the whole picture. The same positions modulo 1152; y as the game has it. Only used with a wide picture (ffcc_wide_obj > 0)
+// and for set 1: else the game's own code runs (and old bug dumps replay exactly).
+extern "C" int eos_ground_clouds(NtrCpu* c) {
+    constexpr uint32_t kInitElement = 0x0201E874, kRenderElement = 0x0201F270, kLiterals = 0x022F34CC + 0x3DC;
+    const int e = ffcc_wide_obj;
+    if (e <= 0) return 0;
+    const uint32_t S = ntr_rd32(c, kLiterals), arr = ntr_rd32(c, kLiterals + 8), T1 = ntr_rd32(c, kLiterals + 12), scroll = c->r[1];
+    if (ntr_rd32(c, kLiterals + 4) != 0x49C || S < 0x02000000 || S >= 0x02400000 || arr < 0x02000000 || arr >= 0x02400000 || T1 < 0x02000000 ||
+        scroll < 0x02000000 || scroll >= 0x02400000 || ntr_rd32(c, S + 0xC) != 1)
+        return 0;
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    const int32_t vx = int32_t(ntr_rd32(c, scroll)), vy = int32_t(ntr_rd32(c, scroll + 4)), left = -512 - e;
+    for (uint32_t i = 0; i < 35; ++i) {
+        const uint32_t ent = arr + 0x48 * i;
+        int64_t u = int64_t(int32_t(ntr_rd32(c, T1 + 4 * i))) - vx - left;
+        int32_t x = left + int32_t(((u % 1152) + 1152) % 1152);
+        int32_t y = int32_t(ntr_rd32(c, T1 + 0x8C + 4 * i)) - vy % 0x49C;
+        if (x > 256 + e) x = 0x400;  // (parked, off the picture)
+        if (y > 256 || y < -256) y = 300;
+        ntr_wr32(c, ent, uint32_t(x));
+        ntr_wr32(c, ent + 4, uint32_t(y));
+        ntr_wr8(c, ent + 0x44, 0);
+        const uint32_t sp = saved[13] - 16;
+        ntr_wr32(c, sp, 0);
+        ntr_wr32(c, sp + 4, 0);
+        c->r[13] = sp;
+        c->r[0] = ent + 8;
+        c->r[1] = ntr_rd32(c, S + 8);
+        c->r[2] = 0;
+        c->r[3] = ntr_rd32(c, T1 + 0x118 + 4 * i);
+        ntr_call(c, kInitElement);
+        c->r[13] = saved[13];
+        ntr_wr16(c, ent + 8, uint16_t(x));
+        ntr_wr16(c, ent + 0xA, uint16_t(y));
+        ntr_wr8(c, ent + 0x37, 0x34);
+        ntr_wr8(c, ent + 0x45, uint8_t(ntr_rd8(c, ent + 0x45) & ~2));
+        ntr_wr8(c, ent + 0x46, 0x3F);
+        ntr_wr16(c, ent + 0x32, 0x7E);
+    }
+    for (uint32_t i = 0; i < 0x30; ++i) {
+        const uint32_t ent = arr + 0x48 * i;
+        if (ntr_rd8(c, ent + 0x45) & 2) continue;
+        c->r[0] = ent + 8;
+        ntr_call(c, kRenderElement);
+    }
+    std::memcpy(c->r, saved, sizeof saved);
+    return 1;
+}
+
 extern "C" void eos_obj_offscreen(NtrCpu* c) {
     const int x = int32_t(c->r[0]), e = ffcc_wide_obj;
     c->r[0] = x < -64 - e || x >= 256 + e;
@@ -795,6 +849,7 @@ void* find_hook(const char* name) {
         {"eos_ui_draw_pair_copied", reinterpret_cast<void*>(&eos_ui_draw_pair_copied)},
         {"eos_ground_sprite_cull", reinterpret_cast<void*>(&eos_ground_sprite_cull)},
         {"eos_ground_cloud_x", reinterpret_cast<void*>(&eos_ground_cloud_x)},
+        {"eos_ground_clouds", reinterpret_cast<void*>(&eos_ground_clouds)},
         {"eos_ui_draw_cursor_begin", reinterpret_cast<void*>(&eos_ui_draw_cursor_begin)},
         {"eos_ui_draw_switch_begin", reinterpret_cast<void*>(&eos_ui_draw_switch_begin)},
         {"eos_ui_draw_animation_begin", reinterpret_cast<void*>(&eos_ui_draw_animation_begin)},
