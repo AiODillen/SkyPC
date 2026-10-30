@@ -328,6 +328,10 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
         } else if (v.kind == Kind::AdvancedMenu && fn == 0x02030DDC) {
             // Same input-context layout as the other menus (contents+4): state +0x19C, selection +0xC0, page +0xCC, pages +0xD0.
             v.state = m.get(ptr+0x19C); v.selected = m.get(ptr+0xC0); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0); v.count = m.get(ptr+0xD4);
+            // Idle with one page-able list: the input target only while no other interactive window exists (target() requires exactly one), so page
+            // presses can never reach an action submenu opened from it. Rows stay empty: only page actions match.
+            v.actionable = v.state == 23 && v.pages >= 1 && v.pages <= 16 && v.page < v.pages;
+            if (std::getenv("EOS_UI_MOVES_TRACE")) std::fprintf(stderr,"MOVES f=%llu slot=%d state=%u sel=%u page=%u pages=%u count=%u\n",(unsigned long long)frame,i,v.state,v.selected,v.page,v.pages,v.count);
         } else if (v.kind == Kind::Dialogue) {
             v.state = m.get(ptr+4);
             const auto start = m.get(ptr+0x94), cursor = m.get(ptr+0x98);

@@ -34,6 +34,9 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 #native-dlg { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
  pointer-events: none; box-sizing: border-box; white-space: normal; }
 #native-moves { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff; pointer-events: none; box-sizing: border-box; overflow: hidden; }
+.native-moves-arrow { display: none; position: absolute; bottom: 2px; width: 28px; text-align: center; pointer-events: auto; color: #ffffff; }
+.native-moves-arrow:hover { background: #3a52b8; cursor: pointer; }
+
 #native-moves .run { position: absolute; white-space: pre; }
 #native-moves .selrow { position: absolute; left: 0px; right: 0px; background: #3a52b866; }
 #native-portrait { display: none; position: absolute; background: #1b2a6b; border: 3dp #9ec4ff; border-radius: 4dp; box-sizing: border-box; pointer-events: none; }
@@ -50,7 +53,7 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 @@DROWS@@
 </div>
 <div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/><div id="native-list-prev" class="native-list-arrow">&lt;</div><div id="native-list-next" class="native-list-arrow">&gt;</div></div>
-<div id="native-dlg"/><div id="native-portrait"/><div id="native-moves"/>
+<div id="native-dlg"/><div id="native-portrait"/><div id="native-moves"></div><div id="native-moves-prev" class="native-moves-arrow">&lt;</div><div id="native-moves-next" class="native-moves-arrow">&gt;</div>
 <div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/>
 <div id="native-yn">@@NROWS@@</div>
 </body></rml>)"; 
@@ -98,7 +101,10 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     panel_ = mDocument->GetElementById("native-ui-panel");
     summary_ = mDocument->GetElementById("native-ui-summary"); status_ = mDocument->GetElementById("native-ui-status");
     native_ = mDocument->GetElementById("native-yn");
-    dialogue_ = mDocument->GetElementById("native-dlg"); portrait_ = mDocument->GetElementById("native-portrait"); moves_ = mDocument->GetElementById("native-moves"); for (int i = 0; i < 4; ++i) textbox_[i] = mDocument->GetElementById("native-txt"+std::to_string(i));
+    dialogue_ = mDocument->GetElementById("native-dlg"); portrait_ = mDocument->GetElementById("native-portrait"); moves_ = mDocument->GetElementById("native-moves");
+    moves_prev_ = mDocument->GetElementById("native-moves-prev"); moves_next_ = mDocument->GetElementById("native-moves-next");
+    listen(moves_prev_,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_page(shown_,false); } e.StopPropagation(); });
+    listen(moves_next_,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_page(shown_,true); } e.StopPropagation(); }); for (int i = 0; i < 4; ++i) textbox_[i] = mDocument->GetElementById("native-txt"+std::to_string(i));
     list_ = mDocument->GetElementById("native-list"); list_title_ = mDocument->GetElementById("native-list-title");
     list_page_ = mDocument->GetElementById("native-list-page");
     list_prev_ = mDocument->GetElementById("native-list-prev"); list_next_ = mDocument->GetElementById("native-list-next");
@@ -210,6 +216,7 @@ void Diagnostic::update() {
     const auto* mv = shown_->moves();
     Placement mp; { std::lock_guard lock(mutex); mp = moves_placement; }
     set_display(moves_,mv && mp.valid && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
+    if (!(mv && mp.valid && !any_document_visible())) { set_display(moves_prev_,Rml::Style::Display::None); set_display(moves_next_,Rml::Style::Display::None); }
     if (mv && mp.valid) {
         moves_->SetProperty("left",std::to_string(int(mp.x))+"px"); moves_->SetProperty("top",std::to_string(int(mp.y))+"px");
         moves_->SetProperty("width",std::to_string(int(mp.w))+"px"); moves_->SetProperty("height",std::to_string(int(mp.h))+"px");
@@ -226,6 +233,14 @@ void Diagnostic::update() {
             html += "<div class=\"run\" style=\"left:"+std::to_string(int(r.x*s))+"px;top:"+std::to_string(int((r.y-1)*s))+"px;font-size:"+std::to_string(int(11*s))
                 + "px;color:"+rgb(r.colour)+"\">"+t+"</div>";
         }
+        // The arrows sit outside the panel element (it clips): at its bottom right, shown only while the page action would be accepted.
+        const auto* tgt = shown_->target();
+        for (auto* e : {moves_prev_,moves_next_}) {
+            set_display(e,tgt == mv && mv->pages > 1 ? Rml::Style::Display::Block : Rml::Style::Display::None);
+            e->SetProperty("top",std::to_string(int(mp.y+mp.h-int(16*s)-4))+"px"); e->SetProperty("height",std::to_string(int(16*s))+"px"); e->SetProperty("line-height",std::to_string(int(16*s))+"px");
+            e->SetProperty("font-size",std::to_string(int(11*s))+"px");
+        }
+        moves_prev_->SetProperty("left",std::to_string(int(mp.x+mp.w-68))+"px"); moves_next_->SetProperty("left",std::to_string(int(mp.x+mp.w-34))+"px");
         if (html != moves_html_) { moves_html_ = html; moves_->SetInnerRML(html); }
     }
     const auto tbs = shown_->textboxes();

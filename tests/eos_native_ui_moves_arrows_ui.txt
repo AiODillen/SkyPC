@@ -1,0 +1,9 @@
+timeout:900
+until:frame=6400
+shot:m1
+click:[id=native-moves-next]
+wait:60
+shot:m2
+click:[id=native-moves-prev]
+wait:60
+shot:m3

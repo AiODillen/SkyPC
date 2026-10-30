@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native page arrows on the moves panel
+
+- **Done:** the moves window (0x02030DDC) is `actionable` while its state is 23 and pages 1..16 (`EOS_UI_MOVES_TRACE=1` prints state/page/pages: state stays 23 even while the
+  action submenu has focus), so `Snapshot::target()` returns it only when no other interactive window exists; with the action submenu open there are two, target() is null and
+  page actions are refused (no press can reach the submenu). `<` / `>` buttons at the panel's bottom right queue the existing `kPagePrev/kPageNext` D-pad Left/Right action.
+  Evidence: `tests/eos_native_ui_moves_arrows_ui.txt` with `tests/eos_ui_dungeon_inventory.txt` (Drenched Bluff, `--mix-real-input --ui-script ... --ui-shots`): 1/2 -> 2/2 (Piplup's moves)
+  -> 1/2 (`/tmp/skypc-ma/ui/m1..m3.png`). ctest 21/21.
+- **Open:** row selection by click on the moves panel (rows are empty; guest selection moves with D-pad only); the P button / close box icons are not drawn natively (B cancels).
+- **Next:** menu states 0-3, later-story saves (ask the user for a checkpoint), reuse `runs()` for status/summary windows.
+
 ## 2026-10-30: nested windows and disabled row verified on the Crew Room ground menu
 
 - **Done:** `tests/eos_ui_ground_inventory.txt` on the guild save (9000 frames, supported, vanish trace): zero persistent vanishes. Screens: root menu with the greyed "Job List" row
