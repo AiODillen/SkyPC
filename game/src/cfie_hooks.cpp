@@ -28,6 +28,7 @@ AnalogMovement analog_movement = AnalogMovement::SinglePlayer;
 uint16_t aspect = 0x1555;
 int wide_extra = 0;
 int map_extra_limit = kMaxWideExtra;
+bool mirror_edges = true;
 uint32_t still_picture = 0;
 std::atomic<bool> request_warp{false};
 std::atomic<bool> track_stairs{false};
@@ -134,18 +135,26 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
     mark_ground_layers(c, mr, mode == 1 && !picture);
     if (picture) cfie::still_picture = ground_bg;
     else if (cfie::still_picture == ground_bg) cfie::still_picture = 0;
-    if (mode == 1 && !picture) {
-        const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
-        if (max_x >= 0 && max_x <= 4096) cfie::map_extra_limit = std::clamp(max_x / 2 / 8 * 8, 0, cfie::kMaxWideExtra);
-    }
-    if (extra > 0 && mode == 1 && !picture) {
-        const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
-        if (max_x >= 0 && max_x <= 4096) {
-            x = max_x < 2 * extra ? max_x / 2 : std::clamp(x, extra, max_x - extra);
-            ntr_wr32(c, pos, uint32_t(x));
-            cfie::camera_hook_calls++;
+    // Past the map's left/right edge the picture shows the map mirrored (draw_map_window), so the camera stays where the game put it
+    // and the picture's width is not limited by the map's size.
+    if (!cfie::mirror_edges) {  // (replaying a bug dump recorded before the mirrored edges: the camera is clamped inside the map, as then)
+        if (mode == 1 && !picture) {
+            const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
+            if (max_x >= 0 && max_x <= 4096) cfie::map_extra_limit = std::clamp(max_x / 2 / 8 * 8, 0, cfie::kMaxWideExtra);
+        }
+        if (extra > 0 && mode == 1 && !picture) {
+            const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
+            if (max_x >= 0 && max_x <= 4096) {
+                x = max_x < 2 * extra ? max_x / 2 : std::clamp(x, extra, max_x - extra);
+                ntr_wr32(c, pos, uint32_t(x));
+                cfie::camera_hook_calls++;
+            } else extra = 0;
         } else extra = 0;
-    } else extra = 0;
+    } else {
+        cfie::map_extra_limit = cfie::kMaxWideExtra;
+        if (extra > 0 && mode == 1 && !picture) cfie::camera_hook_calls++;
+        else extra = 0;
+    }
     auto tiles = [](int32_t v) { return (v + ((v >> 2) >> 29 & 7)) >> 3; };  // the game's signed divide by 8
     ntr_wr32(c, mr + 0x34, uint32_t(x));
     ntr_wr32(c, mr + 0x3C, uint32_t(tiles(x)));
@@ -156,7 +165,7 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
     } else if (mode == 1) {
         int32_t col = tiles(x) / 3, scroll = x % 24 + 16;
         if (extra > 0) {
-            col = std::max(0, (x - extra) / 24);
+            col = x - extra >= 0 ? (x - extra) / 24 : (cfie::mirror_edges ? -((extra - x + 23) / 24) : 0);  // (floor: may start left of the map)
             scroll = x - col * 24 + 16;
         }
         ntr_wr32(c, mr + 0x44, uint32_t(col));
@@ -197,13 +206,23 @@ static void draw_map_window(NtrCpu* c, uint32_t mr, int layers, bool wrap) {
         for (int r = 0; r < 9; r++) {
             const int32_t cy = wrap ? (row + r) % height : row + r;
             for (int i = 0; i < chunks; i++) {
-                const int32_t cx = wrap ? (col + i) % width : col + i;
+                int32_t cx = wrap ? (col + i) % width : col + i;
+                bool mirrored = false;  // past the map's left/right edge: the map's edge chunks, mirrored (columns reversed, tiles flipped)
+                if (!wrap && width > 0 && cfie::mirror_edges) {
+                    if (cx < 0) cx = -cx - 1, mirrored = true;
+                    if (cx >= width) cx = 2 * width - 1 - cx, mirrored = !mirrored;
+                    cx = std::clamp(cx, 0, width - 1);
+                }
                 const uint32_t src = tileset + 18u * ntr_rd16(c, chunk_map + 2u * uint32_t(cx + cy * 64));
                 const int tile_col = 2 + 3 * i;
                 for (int k = 0; k < 3; k++) {
                     const int tile_row = 3 * r + k;
                     const uint32_t dst = tilemap + 2u * uint32_t((tile_col / 32) * 1024 + tile_row * 32 + tile_col % 32);
-                    for (int t = 0; t < 3; t++) ntr_wr16(c, dst + 2u * t, ntr_rd16(c, src + 6u * k + 2u * t));
+                    for (int t = 0; t < 3; t++) {
+                        uint16_t e = ntr_rd16(c, src + 6u * k + 2u * (mirrored ? 2 - t : t));
+                        if (mirrored) e ^= 0x400;  // horizontal flip
+                        ntr_wr16(c, dst + 2u * t, e);
+                    }
                 }
             }
         }

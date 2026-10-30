@@ -521,6 +521,7 @@ public:
         if (const auto r = resizes.find(frames_); r != resizes.end())  // (testing)
             main_thread::run([&] { SDL_SetWindowSize(window_, r->second.first, r->second.second); });
         cfie::wide_extra = runtime_->video().wide_extra;
+        cfie::mirror_edges = frames_ > restore_frame;
         if (log_touch && frames_ % 600 == 0) std::fprintf(stderr, "camera hook: %d calls, extra %d\n", cfie::camera_hook_calls, cfie::wide_extra);
         if (log_touch && frames_ % 300 == 0) {  // debugging: which overlays are loaded
             std::string o;

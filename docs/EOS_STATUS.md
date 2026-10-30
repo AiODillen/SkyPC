@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-10-30: ground picture goes past the map edge (mirrored)
+
+- **Done:** `eos_ground_camera` no longer clamps the camera inside the map and `map_extra_limit` no longer follows the map size (up to `kMaxWideExtra` 96 px per side). `draw_map_window` draws chunk columns outside [0, width_chunks) as the map's edge chunks mirrored (column order reversed, tile h-flip bit 0x400 toggled), so characters standing at the map edge are inside the picture. `cfie::mirror_edges` is false while a bug dump is replayed (`frames_ <= restore_frame`) so old dumps still match: town dump 59577 loads (MATCH at 59581). ctest 21/21.
+- **Unverified:** the user has not yet looked at it (town, left end); mirrored scenery may look odd at cliffs/buildings; only horizontal edges (the game does not need vertical widening).
+- **Next:** user feedback on the town left edge and the guild; then pan-start slide, cloud shadows, native battle log / item-pickup TextBox.
+
 ## 2026-10-30: town "pop-in on the left": most likely the picture's width cap, not a cull (hypothesis)
 
 - **Evidence:** live town window after the user's step (`/tmp/skypc-play/town5.log`, `ENT` lines): the two characters on the left (entities 02113 56c / 021137bc, y=148) walk in from screen x=-46 / -78 while the picture is only **32 px** wider per side (`layout: picture is 32 px wider on each side`, capped by what the ground map has room for, see HANDOFF/EOS_STATUS 2026-10-27). Anything left of x=-32 is outside the picture, so a character appears when the camera/step brings it past x=-32. The game's cull (-64..320) passes them and the hook fires (`e=32`), the renderer draws sprites left of 0 (user screenshot 2 shows the bird at x ~ -17).
