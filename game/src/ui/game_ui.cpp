@@ -43,6 +43,8 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
  font-size: 18px; pointer-events: none; box-sizing: border-box; }
 .native-yn-row { display: block; padding-left: 22px; pointer-events: auto; }
 .native-yn-row.sel { color: #ffe36a; }
+.native-yn-row.disabled { color: #8a92ad; }
+.native-yn-row.disabled:hover { background: transparent; cursor: default; }
 .native-yn-row:hover, .native-list-row:hover { background: #3a52b8; cursor: pointer; }
 </style></head><body><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
 @@DROWS@@
@@ -153,6 +155,7 @@ void Diagnostic::update() {
             if (i >= nm->rows.size()) continue;
             native_rows_[i]->SetProperty("height",std::to_string(rowh)+"px"); native_rows_[i]->SetProperty("line-height",std::to_string(rowh)+"px");
             native_rows_[i]->SetClass("sel",nm->selected == uint32_t(i));
+            native_rows_[i]->SetClass("disabled",!nm->rows[i].enabled);
             set_text_content(native_rows_[i],std::string(nm->selected == uint32_t(i) ? "> " : "  ")+nm->rows[i].label);
         }
     }

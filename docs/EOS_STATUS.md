@@ -1,5 +1,16 @@
 # Explorers of Sky port status
 
+## 2026-10-30: N3 gate items: ParentMenu cancel verified, disabled-row style
+
+- **Done:** `tests/eos_native_ui_title_cancel.txt` (title input + Down/A on "Other" at f3605/3612, B at f3800, supported mode, `EOS_UI_RESULT_TRACE=1`, 4000 frames):
+  Other chosen f3612 state 5 -> 9, submenu open f3624, B at f3800: `has=1 cancelled=1 cancel_value=1` (terminator row), state 8, back to the title menu at f3812 with "Other"
+  still selected; native title menu redrawn (`/tmp/skypc-tc/frame_003900.png`). Native menu rows get a `disabled` class (grey, no hover, click already refused). ctest 21/21.
+- **Not verified:** a disabled row on screen (no fixture reaches one yet: look for a greyed entry in the ground root menu or shops); gamepad focus uses the guest selection (yellow `>`),
+  which is the same as keyboard/pad navigation, so no separate focus style is needed.
+- **Open vs the N3 gate:** nested menus on one screen (menu() draws only one drawable menu: with two it returns null and both stay claimed -> check with the vanish trace), mouse click on
+  moves-panel arrows, menu states 0-3.
+- **Next:** nested-menu case (two simultaneous drawable menus), moves panel arrows/clicks, menu states 0-3, later-story saves.
+
 ## 2026-10-30: native moves list (coloured text panel from the glyph journal)
 
 - **Approach changed:** no RAM move table needed. The journal already has header and rows with a colour byte per glyph and exact positions, so a generic coloured-run renderer

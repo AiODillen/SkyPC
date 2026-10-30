@@ -1,0 +1,5 @@
+3100 press A 2
+3400 press Start 2
+3605 press Down 2
+3612 press A 2
+3800 press B 2
