@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-10-30: N2 text-map ownership bound (evidence); supported cover gated on it
+
+- **Done:** `after` hook on EU **02028758** (US sub_02028464; the screen walker 02028AD4 calls it, so every rewrite is seen). Per slot it
+  records `TextMap` {rect tiles, screen, tile base +0x30, vertical +0x11, show arg}. `Window::text_map_current` is true only while the
+  window header still equals that record and the allocation is unchanged. Unit test added (bind, rect change, invalidate, contents change).
+- **Done:** `supported` covers the Yes/No only when `text_map_current`; otherwise the original is left alone. Live: pilot slot 1 reports
+  map=1/1 at frames 19548-19620 (`/tmp/skypc-n3f`), cover verified in `/tmp/skypc-n3f/shots/frame_019600.png` (frame fully hidden now).
+- **Evidence:** off vs shadow pilot runs, 19700 frames each: all guest state hashes identical (column 2); picture hashes differ from
+  frame 901 (host diagnostic overlay is composited into the hashed picture; not compared further).
+- **Finding (EU/US asm):** for screen 0 the map is NOT written to VRAM directly: 02029xxx (US sub_020291FC, EU ~020294F0) fills a RAM
+  32x32 u16 map (double-buffered, `_022A9A5C`-based + 0x100) with consecutive tile ids and queues a rect record; the VRAM copy is later.
+  Screens 1/2 write via sub_0200B3FC. True suppression would be an `instead` hook there, but the map is written at creation/update,
+  before the menu is classified, and border/backdrop 3D passes plus the OBJ cursor need separate suppression.
+- **Open:** true suppression (above), OBJ pixel/palette ownership, brightness composition; panel is two-row only.
+- **Next:** (1) generalise the panel to other SimpleMenu sizes + dialogue box using `text_map`; (2) decide whether true suppression is worth it
+  vs keeping the opaque cover (cover is correct visually; only DS-picture screenshots/hashes still contain the original).
+
 ## 2026-10-30: N3 start: native mode setting, shadow/supported Yes/No panel, result/cancel trace
 
 - **Done:** `interface.native_ui = off|shadow|supported` replaces `native_ui_debug` (settings, report, tests, docs updated).

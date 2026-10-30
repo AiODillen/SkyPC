@@ -15,7 +15,8 @@ Queue builds/reset invalidate tags; duplicate ownership fails closed until the n
 pair/part alignment, current identity and matching copied 64-byte payload. Per-window passes retain queue index, part,
 build serial and owned descriptor bytes (maximum 64 per frame). These are backdrop (type 2) and border (type 6) passes.
 **Text is a separate BG tile-map path**, not part of either descriptor. EU **02028758** (`sub_02028464` in the US decomp)
-and **02028AD4** (`sub_020287E0`) are the next producer/ordering sites to investigate. VRAM commits alone do not prove
+and **02028AD4** (`sub_020287E0`) are the producer/ordering sites; **02028758 is now observed** (after hook `eos_ui_text_map_completed`, `Window::text_map`/`text_map_current`),
+which proves the original draws that window's text from the BG map, not that the map is displayed. VRAM commits alone do not prove
 that the corresponding text map is currently displayed.
 
 ## Cursor to hardware OAM

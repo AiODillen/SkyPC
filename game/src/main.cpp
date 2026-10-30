@@ -407,7 +407,9 @@ public:
             const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
             p.valid = true; p.w = w->width * s; p.h = w->height * s; p.y = view.y + w->y * s;
             p.x = view.x + (w->x + extra) * s;
-            if (settings.native_ui == NativeUiMode::Supported) {
+            if (settings.native_ui == NativeUiMode::Supported && !(w->text_map && w->text_map_current)) {
+                p.valid = false;  // original draws it, but its text map is not bound to the current window: leave the original alone
+            } else if (settings.native_ui == NativeUiMode::Supported) {
                 // Covers the original: its frame is drawn 8 DS pixels around the window rectangle (see under_window).
                 p.pad = 8.0f * s; const float m = 4.0f; /* slack for filtering/rounding */ p.x -= p.pad + m; p.y -= p.pad + m; p.w += 2 * (p.pad + m); p.h += 2 * (p.pad + m);
             } else {
@@ -435,8 +437,8 @@ public:
         if (std::getenv("EOS_UI_RESULT_TRACE") && native_snapshot)
             for (const auto& w : native_snapshot->windows)
                 if (w.kind == eos::native_ui::Kind::SimpleMenu && w.has_cancel_result)
-                    std::fprintf(stderr, "result f%llu slot%d state=%u sel=%u has=%d cancelled=%d chosen=%d cancel_value=%d\n", (unsigned long long)frames_,
-                                 w.key.slot, w.state, w.selected, w.has_result, w.cancelled, w.chosen_result, w.cancel_result);
+                    std::fprintf(stderr, "result f%llu slot%d state=%u sel=%u has=%d cancelled=%d chosen=%d cancel_value=%d map=%d/%d\n", (unsigned long long)frames_,
+                                 w.key.slot, w.state, w.selected, w.has_result, w.cancelled, w.chosen_result, w.cancel_result, w.text_map != nullptr, w.text_map_current);
         while (restore_width_event_ < restore_widths.size() && restore_widths[restore_width_event_].first <= frames_)
             restore_extra_ = restore_widths[restore_width_event_++].second;
         int pw = 0, ph = 0;

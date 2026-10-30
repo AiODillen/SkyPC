@@ -21,6 +21,15 @@ struct RasterCommit {
     TextPage text;
     std::vector<uint8_t> tiles; // Owned 8bpp tile bytes after the actual guest VRAM copy, including all raster producers.
 };
+// The completed BG text-map write of EU 02028758 (US sub_02028464): the window rectangle (tiles) filled with consecutive tile ids from
+// the window's tile base (+0x30; a rotated fill when +0x11). Observed only; the guest alone writes the map.
+struct TextMap {
+    uint64_t serial = 0;
+    uint8_t x = 0, y = 0, w = 0, h = 0, screen = 0;
+    uint16_t base = 0;
+    bool vertical = false; // header +0x11
+    bool visible_arg = false; // r1: the show flag passed by the caller
+};
 struct Window {
     Key key;
     Kind kind = Kind::Unknown;
@@ -46,6 +55,10 @@ struct Window {
     std::shared_ptr<const RasterCommit> transferred;
     bool raster_current=false; // Exact bytes/geometry still match mapped VRAM; does not establish visibility/ownership.
     DrawEvidence draw;
+    // Latest completed map write for this allocation, and whether it still equals the window's current rectangle/tile base.
+    // Establishes that the original draws this window's text from the BG map; not that the map is displayed or unobscured.
+    std::shared_ptr<const TextMap> text_map;
+    bool text_map_current = false;
 };
 struct Snapshot {
     uint64_t frame = 0;
@@ -62,15 +75,16 @@ public:
     void begin_clear(int slot); // Revokes actions/pending text but preserves the last VRAM copy until a new transfer.
     void record_glyph(int slot,uint32_t contents,uint32_t update,GlyphAtom atom);
     void record_icon(int slot,uint32_t contents,uint32_t update,IconAtom atom);
+    void record_text_map(int slot,uint32_t contents,uint32_t update,const TextMap& map);
     bool transfer(const Read& read,const Read& video,uint32_t source,uint32_t destination,uint32_t length);
     std::optional<Key> key_for(const Read& read,int slot);
     std::shared_ptr<const Snapshot> capture(const Read& read, uint64_t frame,const Read& video={},const std::function<void(Window&)>& decorate={});
 private:
     struct Slot { uint64_t generation = 1; uint32_t contents = 0, update = 0, destination=0;
-        bool live = false; TextPage text;std::shared_ptr<const RasterCommit> transferred; };
+        bool live = false; TextPage text;std::shared_ptr<const TextMap> map;std::shared_ptr<const RasterCommit> transferred; };
     std::array<Slot, 20> slots_{};
     uint64_t session_ = 1, scene_ = 1, overlays_ = 0;
-    uint64_t transfer_serial_=0;
+    uint64_t transfer_serial_=0,text_map_serial_=0;
 };
 struct Action { Key key; uint32_t page = 0, row = 0; uint64_t identity = 0; };
 // Exactly the ordinary DS inputs recorded by the existing input recorder.

@@ -693,6 +693,7 @@ extern "C" void eos_observe_NewWindow(NtrCpu* c) { eos::native_ui::lifecycle_new
 extern "C" void eos_observe_DeleteWindow(NtrCpu* c) { eos::native_ui::lifecycle_slot(int(c->r[0])); eos::observe::event(c, "DeleteWindow"); }
 extern "C" void eos_observe_UpdateWindow(NtrCpu* c) { eos::observe::event(c, "UpdateWindow"); }
 extern "C" void eos_observe_ClearWindow(NtrCpu* c) { eos::native_ui::lifecycle_clear(int(c->r[0])); eos::observe::event(c, "ClearWindow"); }
+extern "C" void eos_ui_text_map_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::text_map_completed(c,entry); }
 extern "C" void eos_ui_clear_begin(NtrCpu* c) { eos::native_ui::lifecycle_clear(int(c->r[0])); }
 extern "C" void eos_observe_CreateSimpleMenuInternal(NtrCpu* c) { eos::observe::event(c, "CreateSimpleMenuInternal"); }
 extern "C" void eos_observe_CreateDialogueBox(NtrCpu* c) { eos::observe::event(c, "CreateDialogueBox"); }
@@ -762,6 +763,7 @@ void* find_hook(const char* name) {
         {"eos_ui_glyph_completed", reinterpret_cast<void*>(&eos_ui_glyph_completed)},
         {"eos_ui_clear_completed", reinterpret_cast<void*>(&eos_ui_clear_completed)},
         {"eos_ui_window_created", reinterpret_cast<void*>(&eos_ui_window_created)},
+        {"eos_ui_text_map_completed", reinterpret_cast<void*>(&eos_ui_text_map_completed)},
         {"eos_ui_clear_begin", reinterpret_cast<void*>(&eos_ui_clear_begin)},
         {"eos_ui_icon_completed", reinterpret_cast<void*>(&eos_ui_icon_completed)},
         {"eos_ui_transfer_completed", reinterpret_cast<void*>(&eos_ui_transfer_completed)},

@@ -62,10 +62,18 @@ void Model::invalidate(int slot) {
     if (slot < 0 || slot >= 20) { invalidate_all(); return; }
     ++slots_[slot].generation;
     slots_[slot].live = false;
-    slots_[slot].text={};
+    slots_[slot].text={};slots_[slot].map.reset();
     slots_[slot].transferred.reset();slots_[slot].destination=0;
 }
 void Model::invalidate_all() { ++scene_; for (int i=0;i<20;++i) invalidate(i); }
+void Model::record_text_map(int slot,uint32_t contents,uint32_t update,const TextMap& map) {
+    if(slot<0 || slot>=20) return;
+    auto& s=slots_[slot];
+    if(s.contents!=contents || s.update!=update) {invalidate(slot);s.contents=contents;s.update=update;}
+    s.live=true;
+    auto record=std::make_shared<TextMap>(map);record->serial=++text_map_serial_;
+    s.map=std::move(record);
+}
 void Model::begin_clear(int i) {
     if(i<0 || i>=20){invalidate_all();return;}
     ++slots_[i].generation;slots_[i].text={};
@@ -151,7 +159,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
         }
         if (!valid) { if (slot.live) invalidate(i); continue; }
         if (!slot.live || slot.contents != ptr || slot.update != fn) {
-            ++slot.generation;slot.text={};slot.transferred.reset();slot.destination=0;
+            ++slot.generation;slot.text={};slot.map.reset();slot.transferred.reset();slot.destination=0;
         }
         slot.live = true; slot.contents = ptr; slot.update = fn;
         Window v;
@@ -161,6 +169,10 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
         v.x = 8*m.get(w+4,1); v.y = 8*m.get(w+5,1); v.width = 8*m.get(w+6,1); v.height = 8*m.get(w+7,1);
         v.priority = m.get(w+0xB4,1);
         v.text=slot.text;
+        v.text_map=slot.map;
+        if(v.text_map) v.text_map_current = v.text_map->screen==screen && v.text_map->x==m.get(w+4,1) && v.text_map->y==m.get(w+5,1)
+            && v.text_map->w==m.get(w+6,1) && v.text_map->h==m.get(w+7,1) && v.text_map->base==m.get(w+0x30,2)
+            && v.text_map->vertical==(m.get(w+0x11,1)!=0);
         v.transferred=slot.transferred;
         if(video && v.transferred && screen==v.transferred->screen && v.width==v.transferred->width && v.height==v.transferred->height
             && slot.destination==m.get(w+0x18)) {

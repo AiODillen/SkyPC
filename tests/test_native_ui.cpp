@@ -25,6 +25,19 @@ int main() {
     Fixture f; Model model; f.window(0,0);
     auto s=model.capture(f.reader(),1); CHECK(s->target());CHECK(s->target()->rows[1].result==72);
     CHECK(model.key_for(f.reader(),0)==s->target()->key);
+    {   Fixture f;Model model;f.window(0,0); // Text-map ownership: a completed map write binds to the live allocation and stays current only while the rectangle matches.
+        const uint32_t w=window_list,p=0x02100000;
+        f.put(w+4,5,1);f.put(w+5,6,1);f.put(w+6,4,1);f.put(w+7,3,1);f.put(w+0x30,0x20,2);
+        CHECK(!model.capture(f.reader(),1)->windows[0].text_map);
+        model.record_text_map(0,p,0x0202B8BC,{0,5,6,4,3,0,0x20,false,true});
+        auto r=model.capture(f.reader(),1);CHECK(r->windows[0].text_map&&r->windows[0].text_map_current);
+        f.put(w+6,5,1);r=model.capture(f.reader(),1);CHECK(r->windows[0].text_map&&!r->windows[0].text_map_current);
+        f.put(w+6,4,1);model.invalidate(0);r=model.capture(f.reader(),1);CHECK(!r->windows[0].text_map);
+        model.record_text_map(0,p,0x0202B8BC,{0,5,6,4,3,0,0x20,false,true});
+        model.record_text_map(0,p+4,0x0202B8BC,{0,5,6,4,3,0,0x20,false,true}); // contents changed: previous allocation revoked
+        CHECK(!model.capture(f.reader(),1)->windows[0].text_map_current);
+        model.invalidate(0);
+    }
     {   // Result protocol: terminator row (empty label) holds the cancel value; +0x1A0/+0x1A1 flag a choice / a cancel.
         f.put(0x02100400+2*260+256,2);
         auto r=model.capture(f.reader(),1);const auto& w=*r->target();

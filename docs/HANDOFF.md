@@ -6,7 +6,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 - **N3 started:** `interface.native_ui=off|shadow|supported`; native Yes/No panel (beside / covering the original), SimpleMenu
   result protocol traced (cancel = terminator row value). See NATIVE_UI_FOUNDATION.md and the top EOS_STATUS entry.
-  Supported is a cover, not suppression, until BG text-map ownership is bound. Next: that binding.
+  Text-map ownership is now observed (`Window::text_map_current`) and gates the cover; supported is still a cover, not suppression.
 
 - **Native presentation N1 complete:** [Foundation/API/commands](NATIVE_UI_FOUNDATION.md). Owned immutable snapshots,
   allocation/activation generations and bounded two-row SimpleMenu input. Enable opt-in diagnostics with
@@ -147,7 +147,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
   Use for completed inline copies; exact sites must resolve uniquely. Existing `after` hooks observe actual returns.
 - Cursor WAN success does not prove an OAM append (full queues can return 0). Follow logical append → priority grouping
   → hardware copy; group indices differ from append indices. Hardware attributes still need OBJ pixels/palette ownership.
-- Copied window descriptor pairs are backdrop/border; BG text maps are separate (EU 02028758/02028AD4).
+- Copied window descriptor pairs are backdrop/border; BG text maps are separate: EU 02028758 is observed per window (`text_map`), screen 0 fills a RAM map first (VRAM copy later).
 - N0 picture-hash gates require **--scale 1**, not just the same window size; 2x has identical state but different pictures.
 - N2 glyph journals need BOTH ClearWindow (EU 0x02027E4C) and clear-and-transfer 0x02027E10; missing the latter
   retains prior messages. After hooks observe completed calls/constructor IDs, not display commits. Glyph raw codes are
