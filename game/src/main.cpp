@@ -268,6 +268,11 @@ public:
                 if (input_script::load(post, post_script, error)) script = post_script.steps;
                 else std::fprintf(stderr, "EOS_POST_SCRIPT: %s\n", error.c_str());
             }
+            if (const char* out = std::getenv("EOS_RESTORE_SAVE_OUT")) {  // testing: from here on, in-game saves of this session go to this file
+                use_save_path(out);
+                read_only_save = false;
+                std::fprintf(stderr, "bug state: saves go to %s\n", out);
+            }
             script_quit_ = 0;
             restore_frame = 0;
             restore_extra_ = -1;

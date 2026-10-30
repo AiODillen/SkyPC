@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-10-30: saving from a bug-dump session
+
+- **Done:** `EOS_RESTORE_SAVE_OUT=<file>` redirects in-game saves of a `--load-bug-state` session (normally read-only, memory only) to that file once the checkpoint is reached; log line `bug state: saves go to <file>`. Town dump 59577 loaded with it pointing at `scenarios/eos-town/start/game.sav` (git-ignored). Use that save later with `EOS_SAVE=scenarios/eos-town/start/game.sav bash tools/eos_smoke.sh ...` or `--save-file`.
+- **Open:** F1 reportedly does not open in a restored session (cause unknown); the user has not saved yet. Clouds and the left-side pop-in are still to be investigated from a normal-session save/dump.
+- **Next:** after the user saves in the town session, load that save headless (`--save-file`), screenshot the cloud spot, find the cloud layer (town map: mode 1, 2 backgrounds, ov11_022EED98).
+
 ## 2026-10-30: OAM check of the left-side character; F1 in a restored session
 
 - **Done:** `EOS_OAM_TRACE=1` (every 30 frames after a restore checkpoint) prints OAM entries with x<0 (`OAM f= eng= #i x= y= a0 a1 a2`). Town dump after the checkpoint: a 32x32 sprite sits at OAM x=-98..-95, y=125 (engine 0) while the 16:9 picture only reaches x=-40 (`picture is 40 px wider`): the left-side character is outside the picture until the camera moves, it is not culled. Entry sprites at x=-63/-87/-55 y=-112 are off the top.
