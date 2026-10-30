@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-10-30: ground sprite margin starts after the dump checkpoint
+
+- **Done:** the ground-mode `ffcc_wide_obj` margin now applies only for `frames_ > restore_frame`, so `--load-bug-state` dumps recorded before the culling change replay to MATCH and the fix is live afterwards. Town dump `bug-20261030-181446-59577` loads with `--ignore-bug-state-version` (build hash differs): "frame 59581, memory/clock MATCH". `EOS_NO_GROUND_OBJ=1` still disables the margin entirely.
+- **Open:** the user has not yet confirmed that sprites stop popping at the edges on a pan; pan-start slide and cloud shadows are untouched.
+- **Next:** user feedback; if it still pops, log OAM x of a sprite crossing the edge to find a game-side ov11 cull.
+
 ## 2026-10-30: sprite margin also for the ground engine (engine B)
 
 - **Done:** user reported sprites still popping at the edges. The melonDS OAM patch (third_party/CMakeLists.txt, `ffcc_wide_obj`) applied to engine A only; ground maps may be drawn by either engine (`ffcc_ground_layers[engine]`). Condition is now `GPU2D.Num == 0 || ffcc_ground_layers[GPU2D.Num]`. Builds, ctest 21/21.
