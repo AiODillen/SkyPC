@@ -402,7 +402,7 @@ public:
     // under_window); the native copy is drawn beside it, to the right of it or else to its left.
     void place_native_ui() {
         ui::game_ui::Placement p;
-        const auto* w = native_ui_snapshot_ ? native_ui_snapshot_->target() : nullptr;
+        const auto* w = native_ui_snapshot_ ? native_ui_snapshot_->menu() : nullptr;
         // Guest screen 0 is engine A: physical top only while POWCNT1 bit 15 is set (the title/quiz screens swap it).
         const auto rect_for = [&](uint8_t guest) {
             const bool top = runtime_->engine_a_on_top() == (guest == 0);

@@ -36,7 +36,8 @@ struct Window {
     Kind kind = Kind::Unknown;
     int x = 0, y = 0, width = 0, height = 0, priority = 0;
     bool original_owns_graphics = true; // N2 must establish complete draw provenance before transfer.
-    bool actionable = false;
+    bool actionable = false; // input allowed: drawable and the menu is waiting (state 4)
+    bool drawable = false;   // rows parsed safely in any state of a live (valid==2) menu: the native draw may replace the original
     std::string fallback;
     uint32_t state = 0, page = 0, pages = 0, selected = 0;
     std::vector<Row> rows;
@@ -65,6 +66,7 @@ struct Snapshot {
     uint64_t frame = 0;
     std::vector<Window> windows;
     const Window* target() const; // only one unambiguous, fully verified pilot menu
+    const Window* menu() const; // the one actionable Simple/ParentMenu the port draws; unlike target() other unknown windows do not block drawing (input still needs target())
     const Window* dialogue() const; // the screen-0 dialogue box the port draws itself (supported mode): drawn glyphs only, no unsupported raster
     static std::vector<std::string> dialogue_lines(const Window& w); // glyph journal -> UTF-8 lines (raw codes read as Latin-1)
 };

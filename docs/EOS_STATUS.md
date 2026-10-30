@@ -1,5 +1,19 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native ground root menu + item-action ParentMenu; claim/draw mismatch fixed
+
+- **Bug found/fixed:** in the Crew Room the claimed ground root ParentMenu was hidden with NO native menu drawn, because `Snapshot::target()`
+  is null whenever any interactive window (here an `Unknown` 0:3) is not actionable, and rows were only parsed in state 4 (the nested item
+  menu vanished in state 5). New `Window::drawable` (rows parse safely, valid==2, state<=9) and `Snapshot::menu()` (the one drawable
+  Simple/ParentMenu) now drive drawing and placement; `actionable`/`target()` (state 4, no unknown interactive windows) still gate input only.
+- **Evidence:** `EOS_SAVE=scenarios/eos-guild/start/game.sav tools/eos_smoke.sh tests/eos_ui_ground_inventory.txt 7700 /tmp/skypc-n3v 200
+  --no-settings --scale 1 --set-at-frame 1 interface.native_ui=supported`: frame 5800 and 7600 native root (Items/Team/Job List/Others/Exit),
+  frame 6800 native item actions (Give/Trash/Info/Exit) over the still-original Treasure Bag. ctest settings/native_ui/layout 6/6.
+- **Open:** native rows are only clickable when `target()` is non-null (not in these scenes, which contain an Unknown interactive window);
+  keyboard/pad input is unaffected (guest). Inventory list (ov10) and the description box are original. If two drawable menus coexist
+  `menu()` returns null and a claimed one would vanish (not seen yet). Unknown windows 0:3/0:4 (area name?) not classified.
+- **Next:** classify those Unknown windows so `target()` works in the ground scene; Inventory adapter; menu states 0-3; portrait; styling.
+
 ## 2026-10-30: native menu rows are clickable; title ParentMenu result traced
 
 - **Done:** native rows (`#native-yn-N`) now take clicks (pointer-events auto + Click listener -> same queued action/router as the

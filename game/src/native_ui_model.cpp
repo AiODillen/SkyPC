@@ -53,6 +53,14 @@ const char* kind_name(Kind k) {
     case Kind::Text: return "TextBox"; case Kind::Passive: return "Info"; default: return "Unknown";
     }
 }
+const Window* Snapshot::menu() const {
+    const Window* result = nullptr;
+    for (const auto& w : windows) if ((w.kind == Kind::SimpleMenu || w.kind == Kind::ParentMenu) && w.drawable) {
+        if (result) return nullptr;
+        result = &w;
+    }
+    return result;
+}
 const Window* Snapshot::dialogue() const {
     for (const auto& w : windows)
         if (w.kind == Kind::Dialogue && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
@@ -218,7 +226,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             const bool parent = v.kind == Kind::ParentMenu;
             if (parent) { v.pages = 1; v.page = 0; }
             const uint32_t bad_flags = 0x800000 | 0x1000000 | 0x4000000 | 0x8000000 | 0x10000000 | (parent ? 0 : 0x400000);
-            bool safe = valid == 2 && v.state == 4 && count >= 1 && count <= kMaxRows && visible == count && v.pages == 1 && v.page == 0 && v.selected < count
+            bool safe = valid == 2 && v.state <= 9 && count >= 1 && count <= kMaxRows && visible == count && v.pages == 1 && v.page == 0 && v.selected < count
                 && (flags & 1) && !(flags & bad_flags)
                 && items >= 0x02000000 && items <= 0x02400000 - (count+1)*260;
             if (safe) for (uint32_t r = 0; r < count; ++r) {
@@ -240,7 +248,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                 v.cancel_result = int32_t(m.get(items+count*260+256)); v.has_cancel_result = m.ok && m.get(items+count*260,1) == 0;
                 if (v.selected < count) v.chosen_result = int32_t(m.get(items+v.selected*260+256));
             }
-            v.actionable = safe && m.ok;
+            v.drawable = safe && m.ok; v.actionable = v.drawable && v.state == 4;
             v.fallback = v.actionable ? "pilot input ready; original graphics" : "unsupported menu state/rows/flags";
         } else if (v.kind == Kind::Dialogue) {
             v.state = m.get(ptr+4);
@@ -255,7 +263,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             v.portrait_allow_default = m.get(ptr+0x17,1) != 0;
             v.portrait_asset_candidate = v.state == 3 && m.get(ptr+0x29,1) == 0;
         }
-        if (!m.ok) { v.actionable = false; v.portrait_asset_candidate = false;v.text={};v.text.unsupported=true;
+        if (!m.ok) { v.actionable = false; v.drawable = false; v.portrait_asset_candidate = false;v.text={};v.text.unsupported=true;
             v.transferred.reset();v.raster_current=false;
             v.kind = Kind::Unknown; v.fallback = "bounded read failed"; m.ok = true; }
         if(decorate)decorate(v);

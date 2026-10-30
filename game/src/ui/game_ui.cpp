@@ -96,21 +96,22 @@ void Diagnostic::update() {
     for (const auto& v : shown_->windows) text << int(v.key.screen) << ':' << int(v.key.slot) << ' ' << kind_name(v.kind) << " g" << v.key.generation << "  ";
     set_text_content(summary_,text.str());
     Placement pl; { std::lock_guard lock(mutex); pl = placement; }
-    const bool yn = w && pl.valid && !w->rows.empty() && !any_document_visible();
+    const auto* nm = shown_->menu();
+    const bool yn = nm && pl.valid && !nm->rows.empty() && !any_document_visible();
     set_display(native_,yn ? Rml::Style::Display::Block : Rml::Style::Display::None);
     if (yn) {
         // Mirrors the DS window: same size, same row order; drawn from the snapshot only (labels, selection, enabled state).
         native_->SetProperty("left",std::to_string(int(pl.x))+"px"); native_->SetProperty("top",std::to_string(int(pl.y))+"px");
         native_->SetProperty("width",std::to_string(int(pl.w))+"px"); native_->SetProperty("height",std::to_string(int(pl.h))+"px");
         native_->SetProperty("padding",std::to_string(int(pl.pad))+"px");
-        const int rowh = int((pl.h-2*pl.pad-4)/int(w->rows.size()));
+        const int rowh = int((pl.h-2*pl.pad-4)/int(nm->rows.size()));
         native_->SetProperty("font-size",std::to_string(std::max(12,int(rowh*0.42f)))+"px");
         for (uint32_t i = 0; i < kMaxRows; ++i) {
-            set_display(native_rows_[i],i < w->rows.size() ? Rml::Style::Display::Block : Rml::Style::Display::None);
-            if (i >= w->rows.size()) continue;
+            set_display(native_rows_[i],i < nm->rows.size() ? Rml::Style::Display::Block : Rml::Style::Display::None);
+            if (i >= nm->rows.size()) continue;
             native_rows_[i]->SetProperty("height",std::to_string(rowh)+"px"); native_rows_[i]->SetProperty("line-height",std::to_string(rowh)+"px");
-            native_rows_[i]->SetClass("sel",w->selected == uint32_t(i));
-            set_text_content(native_rows_[i],std::string(w->selected == uint32_t(i) ? "> " : "  ")+w->rows[i].label);
+            native_rows_[i]->SetClass("sel",nm->selected == uint32_t(i));
+            set_text_content(native_rows_[i],std::string(nm->selected == uint32_t(i) ? "> " : "  ")+nm->rows[i].label);
         }
     }
     const auto* dlg = shown_->dialogue();
