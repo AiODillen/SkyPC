@@ -1,5 +1,14 @@
 # Explorers of Sky port status
 
+## 2026-10-30: clouds are 3D elements: range widened (unverified)
+
+- **Finding:** town clouds are not tiles or sprites. Engine A's BG0 is the 3D layer (DISPCNT bit 3; `EOS_BG_TRACE=1` prints both engines' DISPCNT/BLDCNT: BLDCNT 3e41, alpha 12/3, BG0 blended over everything). `ov11_022F2B28` (EU 022f34cc) keeps 3 cloud sets (35/25/25 `Render3dElement64` at ov11_023892A0, 0x48 bytes each): x = table[i] - camera % period; a cloud is placed only for -256 <= x <= 256 (y likewise), else parked at x=300. The port keeps the ground 3D layer in its 4:3 place, which fits "clouds pop in/out in the middle".
+- **Change:** `ov011 022f355c/022f3684/022f37d8 point eos_ground_cloud_x` (before the three `cmp r0, #0x100`): for x within `ffcc_wide_obj` beyond +-256 r0 is moved to the edge value so the test passes; the real x is stored. EU addresses derived from the US asm with the function's own offset (+0x9A4), not disassembled from EU. ctest 21/21.
+- **Unverified:** stills of the town dump (`/tmp/k1.png`) cannot show popping; the user has to look. Clouds that are wider than 256 can still vanish at the +-256 limit (left cut): if so extend the lower bound by more.
+- **Not done (asked):** clouds drifting in from outside the picture over the whole field. They only move with the camera (x = table - camera), no own drift; adding one means an extra per-cloud offset that grows with the frame counter.
+- **Debug:** `EOS_BG_TRACE=1`, `EOS_OAM_TRACE=1`, `EOS_CULL_TRACE=1`. Also the town save from the dump loads into the bedroom (the game saves only there): not usable to reach town; use the dump replay.
+- **Next:** user checks the clouds; then drifting clouds, pan-start slide, native battle log / pickup TextBox.
+
 ## 2026-10-30: saving from a bug-dump session
 
 - **Done:** `EOS_RESTORE_SAVE_OUT=<file>` redirects in-game saves of a `--load-bug-state` session (normally read-only, memory only) to that file once the checkpoint is reached; log line `bug state: saves go to <file>`. Town dump 59577 loaded with it pointing at `scenarios/eos-town/start/game.sav` (git-ignored). Use that save later with `EOS_SAVE=scenarios/eos-town/start/game.sav bash tools/eos_smoke.sh ...` or `--save-file`.

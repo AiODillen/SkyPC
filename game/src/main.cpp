@@ -533,6 +533,15 @@ public:
             main_thread::run([&] { SDL_SetWindowSize(window_, r->second.first, r->second.second); });
         cfie::wide_extra = runtime_->video().wide_extra;
         cfie::mirror_edges = frames_ > restore_frame;
+        if (std::getenv("EOS_BG_TRACE") && frames_ > restore_frame && frames_ % 20 == 0) {  // testing: both engines' DISPCNT, BG control and scroll, blend
+            for (int eng = 0; eng < 2; ++eng) {
+                const uint32_t b = 0x04000000 + eng * 0x1000;
+                std::fprintf(stderr, "BG f=%llu eng=%d dispcnt=%08x bldcnt=%04x bldalpha=%04x", (unsigned long long)frames_, eng, runtime_->peek32(b), runtime_->peek16(b + 0x50), runtime_->peek16(b + 0x52));
+                for (int i = 0; i < 4; ++i)
+                    std::fprintf(stderr, " | bg%d cnt=%04x h=%d v=%d", i, runtime_->peek16(b + 8 + 2 * i), int(runtime_->peek16(b + 0x10 + 4 * i) & 0x1FF), int(runtime_->peek16(b + 0x12 + 4 * i) & 0x1FF));
+                std::fprintf(stderr, "\n");
+            }
+        }
         if (std::getenv("EOS_OAM_TRACE") && frames_ > restore_frame && frames_ % 30 == 0) {  // testing: OAM entries left of the screen (both engines)
             for (int eng = 0; eng < 2; ++eng)
                 for (int i = 0; i < 128; ++i) {

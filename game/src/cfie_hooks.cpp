@@ -438,6 +438,15 @@ extern "C" void eos_ground_sprite_cull(NtrCpu* c) {
     else if (x >= 320 && x < 320 + e) c->r[1] = 319;
 }
 
+// Ground clouds: ov11_022F2B28 places each cloud (a 3D element) at x = table - camera and parks it at x=300 unless -256 <= x <= 256. For a
+// cloud in the wide picture's sides r0 (the x just before the test) is moved to the nearest passing value; the real x is stored.
+extern "C" void eos_ground_cloud_x(NtrCpu* c) {
+    const int x = int32_t(c->r[0]), e = ffcc_wide_obj;
+    if (e <= 0) return;
+    if (x > 256 && x <= 256 + e) c->r[0] = 256;
+    else if (x < -256 && x >= -256 - e) c->r[0] = uint32_t(-256);
+}
+
 extern "C" void eos_obj_offscreen(NtrCpu* c) {
     const int x = int32_t(c->r[0]), e = ffcc_wide_obj;
     c->r[0] = x < -64 - e || x >= 256 + e;
@@ -785,6 +794,7 @@ void* find_hook(const char* name) {
         {"eos_ui_draw_queue_reset", reinterpret_cast<void*>(&eos_ui_draw_queue_reset)},
         {"eos_ui_draw_pair_copied", reinterpret_cast<void*>(&eos_ui_draw_pair_copied)},
         {"eos_ground_sprite_cull", reinterpret_cast<void*>(&eos_ground_sprite_cull)},
+        {"eos_ground_cloud_x", reinterpret_cast<void*>(&eos_ground_cloud_x)},
         {"eos_ui_draw_cursor_begin", reinterpret_cast<void*>(&eos_ui_draw_cursor_begin)},
         {"eos_ui_draw_switch_begin", reinterpret_cast<void*>(&eos_ui_draw_switch_begin)},
         {"eos_ui_draw_animation_begin", reinterpret_cast<void*>(&eos_ui_draw_animation_begin)},
