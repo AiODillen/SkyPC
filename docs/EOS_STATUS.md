@@ -1,5 +1,9 @@
 # Explorers of Sky port status
 
+## 2026-10-31: replaying dumps made with the new ground behaviour
+
+- Bug dumps made by a build with the mirrored map edges / ground sprite margin / clouds replay from boot WITH those behaviours (they changed guest memory during the recording). `EOS_REPLAY_NEW=1` keeps them on during the replay (`mirror_edges`, `ffcc_wide_obj` in main.cpp); without it (default) they start after the checkpoint so older dumps (town 59577) still match. Use `EOS_REPLAY_NEW=1 ... --load-bug-state DIR/state.sky --ignore-bug-state-version` for dumps made after 2026-10-30 evening; if it says MISMATCH try without.
+
 ## 2026-10-31: clouds in fullscreen (e large): not solved, tooling added
 
 - **User report:** with a DS-sized window the clouds are perfect; fullscreen: clouds spawn in the middle and there are far more. 
