@@ -1,5 +1,38 @@
 # Explorers of Sky port status
 
+## 2026-10-30: N2 completed glyph journals and ROM-loaded font masks
+
+- **Done:** Recompiler `after` hooks preserve entry registers on the host stack and observe actual return state after
+  conditional/nested/tail calls. Executed emitted-C regression covers these paths. EU DrawChar completion now feeds
+  bounded owned per-window glyph journals: raw code, position, palette index, returned advance and immutable font mask.
+- **Done:** Normal/small ROM-loaded font lookup preserves record metrics, mode, height, shadow metadata, private-code
+  indexing and fallback glyphs; bad reads/modes/records/metrics fail closed. Assets use content keys and survive snapshot
+  lifetime independently of guest memory. Constructor completion and both clear paths reset journals; lifecycle/scene/
+  session changes discard them. Docs/API/commands: docs/NATIVE_UI_TEXT.md.
+- **Finding/fix:** Dialogue clears through EU **0x02027E10**, distinct from ClearWindow 0x02027E4C. Omitting this retained
+  the preceding Welcome atoms over the next message (55 pixel mismatches). Both completion/reset paths now bind the
+  actual window header; NewWindow completion supplies its real returned ID. All original guest bodies still execute.
+- **Evidence:** Final `/tmp/skypc-n2-text/final-story/`, **19801 frames**, exit 0. Independent tiled-RAM audit: early text
+  **701**, page wait **314**, coloured name prompt **239**, Yes/No rows **72** foreground pixels, all **1326 match**.
+  Inspected originals and mask previews; accented E9 and name colour are covered. `audit.json` records the checks.
+- **Evidence:** Journals unchanged for all **45/60/90** timed-wait frames; resume at 12865/12949/13060. Page-wait atoms
+  remain unchanged from 17736 through 17920, resume at 17921 after A at 17900. Host never parses/executes control codes.
+- **Evidence:** Final `/tmp/skypc-n2-text/final-gate/` exits 0 at **9001** with all **9000 RAM/clock and picture rows**
+  identical to N0 (`/tmp/skypc-n0/gate/off/hashes.txt`); inspected frame 9000. Original guest HUD/map stay enabled.
+- **Evidence:** N1 interaction rerun `/tmp/skypc-n2-text/input/`, **19801 frames**, exit 0: F1 cancels the first No click;
+  returned PNG still selects Yes. Second No click records Down at **19598**, A at **19602**, returns to partner selection.
+  Inspected returned/after-click PNGs. Beach Cave/Crew Room baseline save hashes remain unchanged.
+- **Checks:** Final build passes; ctest **19/19** excluding background_audio (`/tmp/skypc-n2-text/tests.log`), audio passes
+  separately (`background-audio.log`): **20/20 cases passed**. Python pixel-audit synthetic tile-boundary/mismatch checks
+  pass. No dependencies, copied code, shipped game assets or pmd-sky changes.
+- **Broken / open:** This is completed CPU drawing evidence, not full semantic text, Unicode mapping, VRAM/display commit
+  or proof of visibility. Font modes 2/3, icons/custom drawing, full shadow/composition reproduction, transfer/visible-page
+  boundaries and copied queue/cursor/portrait ownership remain open. Original windows still own every graphic.
+- **Next:** Start from docs/NATIVE_UI_TEXT.md and `game/src/native_ui_bridge.cpp`: establish transfer/visible-page
+  commitment at UpdateWindow **0x02027DE4** and its transfer consumer, capture icon producer **0x02026F4C**
+  (`sub_02026C68`) and other content producers, then propagate window identity through the EU
+  **0x022A881C** compact descriptor queue and cursor draws. Keep unknown drawing as a complete-window fallback.
+
 ## 2026-10-30: N2 portrait assets and resolved texture identities
 
 - **Done:** PortraitTable now resolves interleaved normal/flipped expression pairs, signed asset boundaries,

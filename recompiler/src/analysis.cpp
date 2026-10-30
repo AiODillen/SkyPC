@@ -214,7 +214,7 @@ Analysis analyze(const Program& program) {
             continue;
         }
         Function& f = out.functions[it->second];
-        (h.instead ? f.hook_instead : h.before ? f.hook_before : f.hook) = h.replacement;
+        (h.after ? f.hook_after : h.instead ? f.hook_instead : h.before ? f.hook_before : f.hook) = h.replacement;
     }
     size_t seeds = out.functions.size();
 

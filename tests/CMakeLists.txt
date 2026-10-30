@@ -7,6 +7,15 @@ add_executable(test_decode test_decode.cpp)
 target_link_libraries(test_decode PRIVATE ntr_recomp)
 add_test(NAME decode COMMAND test_decode)
 
+add_executable(generate_after_fixture generate_after_fixture.cpp)
+target_link_libraries(generate_after_fixture PRIVATE ntr_recomp)
+set(AFTER_FIXTURE ${CMAKE_CURRENT_BINARY_DIR}/after_fixture)
+add_custom_command(OUTPUT ${AFTER_FIXTURE}/funcs_000.c ${AFTER_FIXTURE}/func_table.c ${AFTER_FIXTURE}/funcs.h
+    COMMAND generate_after_fixture ${AFTER_FIXTURE} DEPENDS generate_after_fixture VERBATIM)
+add_executable(test_after_hook test_after_hook.c ${AFTER_FIXTURE}/funcs_000.c ${AFTER_FIXTURE}/func_table.c)
+target_include_directories(test_after_hook PRIVATE ${AFTER_FIXTURE} ${PROJECT_SOURCE_DIR}/runtime/include)
+add_test(NAME after_hook COMMAND test_after_hook)
+
 if(TARGET ntr_runtime)
   add_executable(test_stack_context test_stack_context.cpp)
   target_link_libraries(test_stack_context PRIVATE ntr_runtime)
@@ -118,3 +127,7 @@ add_executable(test_native_ui test_native_ui.cpp ${PROJECT_SOURCE_DIR}/game/src/
 target_include_directories(test_native_ui PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
 target_link_libraries(test_native_ui PRIVATE ntr_runtime ntr_common)
 add_test(NAME native_ui COMMAND test_native_ui)
+
+add_executable(test_native_ui_text test_native_ui_text.cpp ${PROJECT_SOURCE_DIR}/game/src/native_ui_text.cpp)
+target_include_directories(test_native_ui_text PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+add_test(NAME native_ui_text COMMAND test_native_ui_text)

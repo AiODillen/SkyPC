@@ -62,8 +62,24 @@ void Model::invalidate(int slot) {
     if (slot < 0 || slot >= 20) { invalidate_all(); return; }
     ++slots_[slot].generation;
     slots_[slot].live = false;
+    slots_[slot].text={};
 }
-void Model::invalidate_all() { ++scene_; for (auto& s : slots_) { ++s.generation; s.live = false; } }
+void Model::invalidate_all() { ++scene_; for (int i=0;i<20;++i) invalidate(i); }
+void Model::clear_text(int slot,uint32_t contents,uint32_t update) {
+    // The before hook already revoked identity. Bind the completed reset to the actual live header.
+    if (slot<0 || slot>=20) { invalidate_all();return; }
+    auto& s=slots_[slot];s.contents=contents;s.update=update;s.live=true;
+    s.text={};s.text.from_clear=true;
+}
+void Model::record_glyph(int i,uint32_t contents,uint32_t update,GlyphAtom atom) {
+    if(i<0 || i>=20) return;
+    auto& s=slots_[i];
+    if(s.contents!=contents || s.update!=update) {invalidate(i);++s.generation;s.contents=contents;s.update=update;}
+    s.live=true;
+    if(!atom.asset || atom.advance<0 || atom.advance>64) {s.text.unsupported=true;return;}
+    if(s.text.glyphs.size()>=2048) {s.text.unsupported=true;return;}
+    s.text.glyphs.push_back(std::move(atom));
+}
 void Model::reset() { ++session_; invalidate_all(); overlays_ = 0; }
 void Model::scene(uint64_t mask) { if (mask != overlays_) { overlays_ = mask; invalidate_all(); } }
 std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame) {
@@ -78,7 +94,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame)
             failed.fallback = "window header read failed"; out->windows.push_back(std::move(failed)); m.ok = true; continue;
         }
         if (!valid) { if (slot.live) invalidate(i); continue; }
-        if (!slot.live || slot.contents != ptr || slot.update != fn) ++slot.generation;
+        if (!slot.live || slot.contents != ptr || slot.update != fn) { ++slot.generation;slot.text={}; }
         slot.live = true; slot.contents = ptr; slot.update = fn;
         Window v;
         v.key = {session_, scene_, slot.generation, uint8_t(screen), uint8_t(i)};
@@ -86,6 +102,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame)
         if (v.kind == Kind::Inventory && !(overlays_ & (uint64_t(1)<<10))) v.kind = Kind::Unknown;
         v.x = 8*m.get(w+4,1); v.y = 8*m.get(w+5,1); v.width = 8*m.get(w+6,1); v.height = 8*m.get(w+7,1);
         v.priority = m.get(w+0xB4,1);
+        v.text=slot.text;
         v.fallback = "original graphics; adapter pending";
         if (screen > 1 || valid > 3 || ptr < 0x02000000 || ptr > 0x02400000-4) {
             v.kind = Kind::Unknown; v.fallback = "invalid window/contents";
@@ -125,7 +142,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame)
             v.portrait_allow_default = m.get(ptr+0x17,1) != 0;
             v.portrait_asset_candidate = v.state == 3 && m.get(ptr+0x29,1) == 0;
         }
-        if (!m.ok) { v.actionable = false; v.portrait_asset_candidate = false;
+        if (!m.ok) { v.actionable = false; v.portrait_asset_candidate = false;v.text={};v.text.unsupported=true;
             v.kind = Kind::Unknown; v.fallback = "bounded read failed"; m.ok = true; }
         out->windows.push_back(std::move(v));
     }

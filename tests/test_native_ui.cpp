@@ -73,6 +73,19 @@ int main() {
     f.put(0x02100004,3);
     Read bad_portrait=[&](uint32_t a,uint8_t* p,size_t n){return a==0x02100029 ? false : good(a,p,n);};
     s=model.capture(bad_portrait,28);CHECK(!s->windows[0].portrait_asset_candidate && s->windows[0].kind==Kind::Unknown);
+    // Only completed glyph events enter owned snapshots. Clear/reallocation cannot retain a previous page's atoms.
+    f.window(0,0);model.invalidate(0);model.clear_text(0,0x02100000,0x0202B8BC);
+    auto asset=std::make_shared<GlyphAsset>();asset->record[2]=6;
+    GlyphAtom g;g.requested_code=65;g.advance=6;g.asset=asset;
+    model.record_glyph(0,0x02100000,0x0202B8BC,g);s=model.capture(f.reader(),29);
+    CHECK(s->windows[0].text.from_clear && s->windows[0].text.glyphs.size()==1);
+    auto page=s;model.invalidate(0);model.clear_text(0,0x02100000,0x0202B8BC);s=model.capture(f.reader(),30);
+    CHECK(s->windows[0].text.glyphs.empty() && page->windows[0].text.glyphs.size()==1);
+    model.record_glyph(0,0x02100000,0x0202B8BC,g);model.invalidate(0);s=model.capture(f.reader(),31);
+    CHECK(s->windows[0].text.glyphs.empty() && !s->windows[0].text.from_clear);
+    for(int i=0;i<2050;++i)model.record_glyph(0,0x02100000,0x0202B8BC,g);
+    s=model.capture(f.reader(),32);CHECK(s->windows[0].text.unsupported && s->windows[0].text.glyphs.size()==2048);
+    model.reset();s=model.capture(f.reader(),33);CHECK(s->windows[0].text.glyphs.empty());
     for(auto [w,h]:{std::pair{640,360},std::pair{1280,720},std::pair{3840,2160}}){auto p=panel(w,h,2);CHECK(p.x>=0&&p.y>=0&&p.x+p.width<=w&&p.y+p.height<=h);}
     std::cout<<"native UI identity, bounds, input priority/replay tests passed\n";
 }

@@ -406,7 +406,9 @@ public:
             native_ui_enabled_ = settings.native_ui_debug;
             eos::native_ui::lifecycle_reset(); native_ui_router_.cancel();
         }
-        native_ui_snapshot_ = native_ui_enabled_ ? eos::native_ui::capture(*runtime_,frames_) : nullptr;
+        const bool glyph_trace = std::getenv("EOS_UI_GLYPH_TRACE") != nullptr;
+        auto native_snapshot = (native_ui_enabled_ || glyph_trace) ? eos::native_ui::capture(*runtime_,frames_) : nullptr;
+        native_ui_snapshot_ = native_ui_enabled_ ? native_snapshot : nullptr;
         ui::game_ui::publish(native_ui_snapshot_);
         while (restore_width_event_ < restore_widths.size() && restore_widths[restore_width_event_].first <= frames_)
             restore_extra_ = restore_widths[restore_width_event_++].second;

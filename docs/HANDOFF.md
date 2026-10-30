@@ -13,7 +13,9 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   species/default fallback, bounded decoding and complete texture keys; team cards use resolved keys.
   Verified 3,878 ROM variants, three pixel-exact guest-buffer audits through frame 45301, unchanged 9000 N0 hash rows
   and intact team-card portraits. Asset-candidate state does not imply visible drawing (frame 38374).
-  Next: committed glyph/text atoms, ROM-derived font/icon atlas and complete draw provenance before selective suppression.
+  [Completed glyph journals/ROM font masks](NATIVE_UI_TEXT.md) now capture returned metrics, raw codes, colours and
+  owned normal/small font bits. All 1,326 audited foreground pixels match; waits/page resume preserve guest timing.
+  Next: visible-page/transfer commitments, icons and complete draw provenance before selective suppression.
   Pilot remains partner Yes/No (19548–19701). N3 will implement the native visual slice; no suppression exists yet.
 - **Aspect clarification:** title/main menu stays 4:3 by design; dungeon and supported ground/story scenes widen.
   Verified real F1 clicks 4:3/16:9/ultrawide in Beach Cave (extra 0/43/100), desktop exit 0. No runtime change needed.
@@ -23,7 +25,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 - **Previously shipped:** `74c8444` screenshot/bug-report menu and verified replay checkpoints; `f19e7b8` clipped toast and
   background audio pacing fixes; `d6ee3ae` questionnaire widescreen flicker fix. Desktop launcher uses the current rebuilt
   `build/game/skypc`, including this session's F1 changes. Packaging is still older.
-- **Verification:** full ctest 16/16; expanded report integrity regression passes. User dump restores at frame 6600 with
+- **Verification:** current ctest 20/20 across the full run and separate audio check; expanded report integrity regression passes. User dump restores at frame 6600 with
   exact RAM/clock match; black side-band frames fell from 20/41 to 0/41. Foreground check: 74 images, including 43
   intermediate frames, all filled. Crew Room resume: 9001 frames, exit 0. Details/evidence: top EOS_STATUS sections.
 - **Replay fixture:** `scenarios/eos-questionnaire-flicker/report/` (git-ignored). It was captured with f19e7b8; use
@@ -131,6 +133,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - KAO entries are interleaved normal/flipped pairs (`2*expression`); negative pointers mark absent assets and supply
   absolute end boundaries. Search species-600 before default emotion. Portrait render params +8 differ from request +0x18;
   try/has/hardware flip bytes are contents +0x14/+0x15/+0x16. See NATIVE_UI_ASSETS.md and optional guest-buffer audit.
+- N2 glyph journals need BOTH ClearWindow (EU 0x02027E4C) and clear-and-transfer 0x02027E10; missing the latter
+  retains prior messages. After hooks observe completed calls/constructor IDs, not display commits. Glyph raw codes are
+  not Unicode. `EOS_UI_GLYPH_TRACE` and `tools/native_ui_glyphs.py` audit font bits against tiled RAM; see NATIVE_UI_TEXT.md.
 - Long quiz/UI tests with frame hashes need `timeout:600`; unpaced still includes readback/hash cost. F1 cancels pending
   diagnostic actions; never make the diagnostic document part of the application modal stack.
 - Native UI observation: `EOS_UI_TRACE=/tmp/ui.trace` logs bounded before-hook events and completed window snapshots;
@@ -218,7 +223,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Native presentation N0: passive window/text/portrait/draw inventory, repeatable fixtures, unchanged observer hashes (docs/NATIVE_UI_INVENTORY.md)
 - [x] Native presentation N1: owned snapshots/lifecycle, passive diagnostics, bounded ordinary-input router, F1/replay guards (docs/NATIVE_UI_FOUNDATION.md)
 - [x] Native presentation N2 portrait asset portion: expressions, dedicated/hardware flips, bounded asset lookup and texture keys (docs/NATIVE_UI_ASSETS.md)
-- [ ] Native presentation N2 remainder onward: committed text/font/icons/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
+- [x] Native presentation N2 completed glyph journals + bounded ROM normal/small font masks; waits/resets/pixel audits (docs/NATIVE_UI_TEXT.md)
+- [ ] Native presentation N2 remainder onward: visible-page/transfer commitments, icons/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
   (2026-10-27: start-screen title/colours + FFCC-only settings rows removed from the UI only; underlying code, window title, binary names, art still open)

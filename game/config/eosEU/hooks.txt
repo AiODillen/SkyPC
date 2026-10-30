@@ -3,6 +3,7 @@
 #   replace: the recompiled body is replaced by a call to the C function.
 #   before:  the C function is called on entry, then the recompiled body runs.
 #   instead: the C function (returning int) is called on entry; the recompiled body runs if it returns 0.
+#   after: called after normal host return with (NtrCpu*, const uint32_t entry_registers[16]).
 
 # NitroSDK thread context switches: guest threads run on host fibers (runtime/src/nitro.cpp).
 main 0207a0a0 replace ntr_nitro_save_context   # OS_SaveContext
@@ -47,6 +48,7 @@ ov029 022de838 replace eos_dungeon_task_yield
 
 # Passive native UI inventory (host logging only when EOS_UI_TRACE is set).
 main 020279b4 before eos_observe_NewWindow
+main 020279b4 after eos_ui_window_created
 main 02028488 before eos_observe_DeleteWindow
 main 02027de4 before eos_observe_UpdateWindow
 main 02027e4c before eos_observe_ClearWindow
@@ -57,6 +59,11 @@ main 0202f530 before eos_observe_ShowStringInDialogueBox
 main 0202f984 before eos_observe_ShowPortraitInPortraitBox
 main 020264f8 before eos_observe_DrawTextInWindow
 main 02026a50 before eos_observe_DrawChar
+main 02026a50 after eos_ui_glyph_completed
+main 02027e4c after eos_ui_clear_completed
+# Dialogue's clear-and-transfer path is distinct from ClearWindow.
+main 02027e10 before eos_ui_delete_alt
+main 02027e10 after eos_ui_clear_completed
 main 020225ec before eos_observe_PreprocessString
 main 0201f270 before eos_observe_Render3dElement64
 

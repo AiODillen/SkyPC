@@ -1,4 +1,5 @@
 #pragma once
+#include "native_ui_text.hpp"
 #include <array>
 #include <cstdint>
 #include <cstddef>
@@ -9,7 +10,6 @@
 
 namespace eos::native_ui {
 constexpr uint32_t window_list = 0x022A921C, window_stride = 0xE0;
-using Read = std::function<bool(uint32_t, uint8_t*, std::size_t)>;
 enum class Kind { Unknown, SimpleMenu, ParentMenu, AdvancedMenu, Inventory, Dialogue, Portrait, Text, Passive };
 const char* kind_name(Kind kind);
 struct Key {
@@ -34,6 +34,7 @@ struct Window {
     bool portrait_flip = false;
     bool portrait_try_flip = false, portrait_has_flip = false, portrait_allow_default = false;
     bool portrait_asset_candidate = false; // Stable render params only; does not establish window/draw visibility.
+    TextPage text;
 };
 struct Snapshot {
     uint64_t frame = 0;
@@ -46,9 +47,11 @@ public:
     void scene(uint64_t overlays);
     void invalidate(int slot); // called before delete, clear/rebuild, allocation
     void invalidate_all();
+    void clear_text(int slot,uint32_t contents,uint32_t update);
+    void record_glyph(int slot,uint32_t contents,uint32_t update,GlyphAtom atom);
     std::shared_ptr<const Snapshot> capture(const Read& read, uint64_t frame);
 private:
-    struct Slot { uint64_t generation = 1; uint32_t contents = 0, update = 0; bool live = false; };
+    struct Slot { uint64_t generation = 1; uint32_t contents = 0, update = 0; bool live = false; TextPage text; };
     std::array<Slot, 20> slots_{};
     uint64_t session_ = 1, scene_ = 1, overlays_ = 0;
 };

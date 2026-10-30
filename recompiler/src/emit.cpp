@@ -63,6 +63,21 @@ public:
         : prog_(p), an_(a), fn_(f), mod_(*p.find_module(f.module)) {}
 
     std::string run(size_t& instr_count) {
+        if (!fn_.hook_after.empty()) {
+            // Wrap the entire emitted body, so conditional returns, tail calls and nested calls share one exit.
+            // Entry arguments live on the host stack: guest IRQ/task nesting cannot overwrite another invocation.
+            Function body = fn_;
+            body.hook_after.clear();
+            FunctionEmitter inner(prog_,an_,body);
+            std::string code = inner.run(instr_count);
+            const auto name = fn_.c_name();
+            const auto declaration = "void " + name + "(NtrCpu* c)";
+            code.replace(code.find(declaration),declaration.size(),"static void " + name + "_body(NtrCpu* c)");
+            return code + "void " + name + "(NtrCpu* c) {\n"
+                "    uint32_t entry_registers[16];\n"
+                "    for (unsigned i = 0; i < 16; ++i) entry_registers[i] = c->r[i];\n"
+                "    " + name + "_body(c);\n    " + fn_.hook_after + "(c, entry_registers);\n}\n\n";
+        }
         out_ += "void " + fn_.c_name() + "(NtrCpu* c) {\n";
         if (!fn_.name.empty()) out_ = "/* " + fn_.name + " */\n" + out_;
         if (!fn_.hook.empty()) {
@@ -746,27 +761,31 @@ EmitStats emit_c(const Program& program, const Analysis& analysis, const std::fi
         return x->module != y->module ? x->module < y->module : x->entry < y->entry;
     });
 
-    std::set<std::string> hook_names, instead_hook_names;  // the hooks the generated code calls (void and int)
+    std::set<std::string> hook_names, instead_hook_names, after_hook_names;
     {
         std::ofstream h(out_dir / "funcs.h", std::ios::binary);
         h << banner << "#ifndef NTR_RECOMP_FUNCS_H\n#define NTR_RECOMP_FUNCS_H\n#ifndef NTR_GAME_MODULE\n"
           << "#define NTR_GAME_MODULE 1  /* the generated code is a module of its own (see ntr/recomp.h) */\n#endif\n"
           << "#include \"ntr/recomp.h\"\n\n";
-        std::set<std::string> hooks, instead_hooks;
+        std::set<std::string> hooks, instead_hooks, after_hooks;
         for (const Function* f : order) {
             h << "void " << f->c_name() << "(NtrCpu* c);\n";
             if (!f->hook.empty()) hooks.insert(f->hook);
             if (!f->hook_before.empty()) hooks.insert(f->hook_before);
             if (!f->hook_instead.empty()) instead_hooks.insert(f->hook_instead);
+            if (!f->hook_after.empty()) after_hooks.insert(f->hook_after);
         }
         // The hooks live in the host: the module calls them through pointers that ntr_game_load fills in by name.
         for (const std::string& hk : hooks)
             h << "extern void (*ntr_hook_" << hk << ")(NtrCpu* c);\n#define " << hk << " (ntr_hook_" << hk << ")\n";
         for (const std::string& hk : instead_hooks)
             h << "extern int (*ntr_hook_" << hk << ")(NtrCpu* c);\n#define " << hk << " (ntr_hook_" << hk << ")\n";
+        for (const std::string& hk : after_hooks)
+            h << "extern void (*ntr_hook_" << hk << ")(NtrCpu* c, const uint32_t* entry);\n#define " << hk << " (ntr_hook_" << hk << ")\n";
         h << "\n#endif\n";
         hook_names = hooks;
         instead_hook_names = instead_hooks;
+        after_hook_names = after_hooks;
     }
 
     const size_t per_shard = (order.size() + options.shards - 1) / options.shards;
@@ -866,6 +885,7 @@ EmitStats emit_c(const Program& program, const Analysis& analysis, const std::fi
         t << "\n/* ---- the interface to the host ---- */\nNtrHostApi ntr_host;\n";
         for (const std::string& hk : hook_names) t << "void (*ntr_hook_" << hk << ")(NtrCpu* c);\n";
         for (const std::string& hk : instead_hook_names) t << "int (*ntr_hook_" << hk << ")(NtrCpu* c);\n";
+        for (const std::string& hk : after_hook_names) t << "void (*ntr_hook_" << hk << ")(NtrCpu* c, const uint32_t* entry);\n";
         t << "\n#ifdef _WIN32\n#define NTR_GAME_EXPORT __declspec(dllexport)\n#else\n"
              "#define NTR_GAME_EXPORT __attribute__((visibility(\"default\")))\n#endif\n\n"
              "static const NtrGameInfo ntr_game_info = {NTR_ABI_VERSION, ntr_recomp_functions, "
@@ -879,6 +899,8 @@ EmitStats emit_c(const Program& program, const Analysis& analysis, const std::fi
             t << "    if (!(ntr_hook_" << hk << " = (void (*)(NtrCpu*))api->find_hook(\"" << hk << "\"))) return 0;\n";
         for (const std::string& hk : instead_hook_names)
             t << "    if (!(ntr_hook_" << hk << " = (int (*)(NtrCpu*))api->find_hook(\"" << hk << "\"))) return 0;\n";
+        for (const std::string& hk : after_hook_names)
+            t << "    if (!(ntr_hook_" << hk << " = (void (*)(NtrCpu*, const uint32_t*))api->find_hook(\"" << hk << "\"))) return 0;\n";
         t << "    return &ntr_game_info;\n}\n";
         stats.files++;
     }

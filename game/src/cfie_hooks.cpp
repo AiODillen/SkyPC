@@ -700,6 +700,9 @@ extern "C" void eos_observe_ShowStringInDialogueBox(NtrCpu* c) { eos::observe::e
 extern "C" void eos_observe_ShowPortraitInPortraitBox(NtrCpu* c) { eos::observe::event(c, "ShowPortraitInPortraitBox"); }
 extern "C" void eos_observe_DrawTextInWindow(NtrCpu* c) { eos::observe::event(c, "DrawTextInWindow"); }
 extern "C" void eos_observe_DrawChar(NtrCpu* c) { eos::observe::event(c, "DrawChar"); }
+extern "C" void eos_ui_glyph_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::glyph_completed(c,entry); }
+extern "C" void eos_ui_clear_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::clear_completed(c,entry); }
+extern "C" void eos_ui_window_created(NtrCpu* c,const uint32_t* entry) { eos::native_ui::window_created(c,entry); }
 extern "C" void eos_observe_PreprocessString(NtrCpu* c) { eos::observe::event(c, "PreprocessString"); }
 extern "C" void eos_observe_Render3dElement64(NtrCpu* c) { eos::observe::event(c, "Render3dElement64"); }
 
@@ -718,6 +721,9 @@ void* find_hook(const char* name) {
         void* fn;
     } kHooks[] = {
         {"eos_ui_delete_alt", reinterpret_cast<void*>(&eos_ui_delete_alt)},
+        {"eos_ui_glyph_completed", reinterpret_cast<void*>(&eos_ui_glyph_completed)},
+        {"eos_ui_clear_completed", reinterpret_cast<void*>(&eos_ui_clear_completed)},
+        {"eos_ui_window_created", reinterpret_cast<void*>(&eos_ui_window_created)},
         {"eos_ui_windows_reset", reinterpret_cast<void*>(&eos_ui_windows_reset)},
         {"eos_observe_NewWindow", reinterpret_cast<void*>(&eos_observe_NewWindow)},
         {"eos_observe_DeleteWindow", reinterpret_cast<void*>(&eos_observe_DeleteWindow)},

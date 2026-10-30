@@ -1,7 +1,7 @@
 # Native UI assets (N2, in progress)
 
-The portrait asset portion is implemented. Committed text/glyphs, the font/icon atlas, draw ownership and selective
-suppression remain open. Original game windows still own their graphics. N3 has not started.
+The portrait asset portion and [completed glyph journals/ROM font masks](NATIVE_UI_TEXT.md) are implemented.
+Visible-page/transfer commitments, icons, draw ownership and selective suppression remain open. Original game windows still own their graphics. N3 has not started.
 
 ## Portrait contract
 

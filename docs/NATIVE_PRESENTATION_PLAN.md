@@ -3,7 +3,8 @@
 Date: 2026-10-29. Source baseline: d74357b.
 Status: N0 completed (2026-10-29), N1 completed (2026-10-30). See [inventory](NATIVE_UI_INVENTORY.md) and
 [foundation/API](NATIVE_UI_FOUNDATION.md). N2 is in progress: [portrait assets](NATIVE_UI_ASSETS.md) are implemented;
-committed text/font/icon assets and draw ownership/suppression remain next.
+[completed glyph observation/ROM font masks](NATIVE_UI_TEXT.md) are also implemented. Visible-page/transfer commitments,
+icons and draw ownership/suppression remain next.
 Native presentation replacement has not started.
 Scope: (1) native game menus/dialogue, (2) adjustable HUD/map, (3) selective native background/sprite rendering.
 This is the implementation handoff for subsequent agents. Execute one work packet at a time.

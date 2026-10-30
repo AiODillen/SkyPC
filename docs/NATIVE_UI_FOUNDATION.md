@@ -2,7 +2,8 @@
 
 N1 adds an opt-in diagnostic/input foundation. Original game graphics still own every window.
 N2 implements committed text/glyphs, assets and selective suppression; N3 implements the native visual slice.
-N2 portrait assets and resolved flip metadata are now implemented; see [asset contract/checks](NATIVE_UI_ASSETS.md).
+N2 portrait assets/flip metadata and completed glyph journals/font masks are now implemented; see
+[asset contract/checks](NATIVE_UI_ASSETS.md) and [glyph API/checks](NATIVE_UI_TEXT.md).
 See NATIVE_UI_INVENTORY.md for EU source facts and fixtures.
 
 ## Interfaces and lifetime
