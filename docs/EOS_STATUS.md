@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-10-30: ground sprite cull still reported after the ov11 hook (debugging)
+
+- **Done:** `EOS_CULL_TRACE=1` logs `CULL x=<screen x> e=<ffcc_wide_obj>` from `eos_ground_sprite_cull` for every sprite tested with x<0 or >=256. Headless replay of the town dump never gets past the checkpoint (the game pauses there), so it cannot show post-checkpoint behaviour; the user's live window can.
+- **Observed:** user: "still same result" (a Pokemon on the left side missing until one step is taken). In the earlier screenshots it sits at DS x of roughly -30..10, inside -64..320, so the x test I hooked may not be the culprit; the picture was only 32 px wider there (map room).
+- **Next:** read `/tmp/skypc-play/town4.log` after the user's step (fires? e>0? which x?); if the hook never sees that sprite, the sprite is not created or updated by the game (ground entity activation range in ov11), look at the code that decides which entities run per frame.
+
 ## 2026-10-30: ground sprite cull inside ov11_022F5460 (game-side)
 
 - **Done:** user screenshots (town, one step left) showed a Pokemon in the wide left side missing before the step: the game itself skips ground sprites whose screen x is outside -64..320 (US asm `overlay_11_022EE5E4.s`, ov11_022F5460, EU 022f5e00; compare block at EU 022f6058). New `point` hook `eos_ground_sprite_cull` (`ov011 022f605c`, hooks.txt) moves r1 (the x tested) to a passing value when it lies within `ffcc_wide_obj` of the range; the draw still uses the real x from the stack. Builds; town dump loads (MATCH at 59581 with `--ignore-bug-state-version`).

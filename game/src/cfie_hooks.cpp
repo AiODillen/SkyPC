@@ -406,6 +406,7 @@ extern "C" void eos_visible_on_screen(NtrCpu* c) {
 // it to the nearest passing value for sprites inside the wide picture's margin keeps them drawn (the real x is used for drawing).
 extern "C" void eos_ground_sprite_cull(NtrCpu* c) {
     const int x = int32_t(c->r[1]), e = ffcc_wide_obj;
+    if (std::getenv("EOS_CULL_TRACE") && (x < 0 || x >= 256)) std::fprintf(stderr, "CULL x=%d e=%d\n", x, e);
     if (e <= 0) return;
     if (x < -64 && x >= -64 - e) c->r[1] = uint32_t(-64);
     else if (x >= 320 && x < 320 + e) c->r[1] = 319;
