@@ -1,5 +1,16 @@
 # Explorers of Sky port status
 
+## 2026-10-30: vanish trace added; move list is not glyph-drawable; coverage run pending
+
+- **Done:** `EOS_UI_VANISH_TRACE=1` logs `VANISH f=<frame> slot=<n> fn=<addr>` whenever a window the port suppressed (`claimed_fn[slot]`, set in `claimed_window`,
+  cleared with the slot) has no native counterpart in the snapshot (menu/list/dialogue/portrait/textboxes). Built; first use is the full new-game replay
+  (`tests/eos_opening_smoke.txt`, 64500 frames, `/tmp/skypc-vn/run.log`, PID file `/tmp/vn.pid`): result not read yet.
+- **Finding:** the paginated move list (AdvancedMenu 0x02030DDC, Drenched Bluff `tests/eos_ui_dungeon_inventory.txt`, frames 6400-8000) stays original and correct: it has coloured
+  names, PP counters, a pointer icon, arrows and button icons, which the glyph journal cannot represent. A native version needs structured move data from RAM (names, PP, flags).
+- **Next (user chose "all"):** 1) read the VANISH lines from `/tmp/skypc-vn/run.log` and fix each claimed-but-undrawn window; 2) structured move list from RAM;
+  3) menu states 0-3 (menus while opening/closing).
+- **Trap:** wait for a background run with `while kill -0 $PID`, never `pgrep -f` on a pattern in your own command.
+
 ## 2026-10-30: native page arrows on multi-page lists
 
 - **Done:** `<` / `>` buttons in the native list title (shown when pages > 1, hover-styled). A click queues `Action{row=kPagePrev/kPageNext}`; the router sends one ordinary

@@ -6,6 +6,7 @@
 #include <cstdlib>
 namespace eos::native_ui {
 namespace {
+std::atomic<uint32_t> claimed_fn[20]; // function pointer of the window the port suppressed in this slot (0 = none); cleared with the slot, read by EOS_UI_VANISH_TRACE
 std::atomic<bool> not_drawable[20]; // slot has drawn an icon or an unmapped glyph since it was created/cleared: the port cannot draw it, so it is never claimed
 Model model;GlyphAtlas atlas;IconAtlas icons;bool enabled=false;
 struct Trace {
@@ -62,11 +63,11 @@ bool header(NtrCpu* c,int slot,uint32_t& contents,uint32_t& update) {
 }
 void lifecycle_new(NtrCpu* c) {
     // NewWindow uses the first free slot. Conservatively revoke even if an allocation later fails.
-    for (int i = 0; i < 20; ++i) if (!ntr_rd8(c,window_list+i*window_stride+0xB6)) { not_drawable[i]=false; model.invalidate(i); return; }
+    for (int i = 0; i < 20; ++i) if (!ntr_rd8(c,window_list+i*window_stride+0xB6)) { claimed_fn[i]=0; not_drawable[i]=false; model.invalidate(i); return; }
     model.invalidate_all();
 }
-void lifecycle_slot(int slot) { if(slot>=0&&slot<20)not_drawable[slot]=false; model.invalidate(slot); }
-void lifecycle_clear(int slot) { if(slot>=0&&slot<20)not_drawable[slot]=false; model.begin_clear(slot); }
+void lifecycle_slot(int slot) { if(slot>=0&&slot<20)claimed_fn[slot]=0; not_drawable[slot]=false; model.invalidate(slot); }
+void lifecycle_clear(int slot) { if(slot>=0&&slot<20)claimed_fn[slot]=0; not_drawable[slot]=false; model.begin_clear(slot); }
 void lifecycle_reset() { model.reset();atlas.reset();icons.reset();enabled=false;draw_reset(); }
 std::optional<Key> current_key(NtrCpu* c,int slot){return model.key_for(reader(c),slot);}
 void glyph_completed(NtrCpu* c,const uint32_t* entry) {
@@ -117,7 +118,7 @@ void set_suppression(bool on) { suppression.store(on,std::memory_order_relaxed);
 // `instead` hook of the EU text-map writer (02028758): for a window the port draws itself, the cells of its rectangle in the screen-0
 // map buffer are zeroed (what a cleared window leaves) instead of being filled with the window's tile ids. Only plain two-row SimpleMenus
 // on screen 0 are claimed; the guest's window/menu state, input and results are untouched.
-bool claimed_window(NtrCpu* c,int slot) {
+bool claimed_window_impl(NtrCpu* c,int slot) {
     if(!suppression.load(std::memory_order_relaxed) || slot<0 || slot>=20) return false;
     const uint32_t w=window_list+slot*window_stride;
     if(ntr_rd8(c,w+8)!=0 || ntr_rd8(c,w+0x11)!=0) return false;
@@ -140,6 +141,11 @@ bool claimed_window(NtrCpu* c,int slot) {
     if(!(flags&1) || (flags&(0x800000|0x1000000|0x4000000|0x8000000|0x10000000|(parent?0:0x400000)))) return false;
     const uint32_t count=ntr_rd32(c,ptr+0xD4);
     return count>=1 && count<=kMaxRows && ntr_rd32(c,ptr+0xC4)==count && (parent || ntr_rd32(c,ptr+0xD0)==1);
+}
+bool claimed_window(NtrCpu* c,int slot) {
+    const bool r=claimed_window_impl(c,slot);
+    if(r) claimed_fn[slot]=ntr_rd32(c,window_list+slot*window_stride);
+    return r;
 }
 bool suppress_text_map(NtrCpu* c,int slot) {
     if(!claimed_window(c,slot)) return false;
@@ -182,6 +188,18 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         for(size_t i=0;i<n;++i)dst[i]=rt.peek8(a+uint32_t(i));
         return true;
     },draw_capture_window);
+    if(std::getenv("EOS_UI_VANISH_TRACE")) {
+        bool drawn[20]{};
+        if(auto* w=snapshot->menu())drawn[w->key.slot]=true;
+        if(auto* w=snapshot->list())drawn[w->key.slot]=true;
+        if(auto* w=snapshot->dialogue())drawn[w->key.slot]=true;
+        if(auto* w=snapshot->portrait())drawn[w->key.slot]=true;
+        for(auto* w:snapshot->textboxes())drawn[w->key.slot]=true;
+        static uint32_t last[20]{};
+        for(int i=0;i<20;++i){const uint32_t fn=claimed_fn[i];const uint32_t now=fn&&!drawn[i]?fn:0;
+            if(now!=last[i]&&now)std::fprintf(stderr,"VANISH f=%llu slot=%d fn=%08x\n",(unsigned long long)frame,i,now);
+            last[i]=now;}
+    }
     auto& t=trace();
     t.frame=frame;t.fallbacks=0;
     if(std::getenv("EOS_UI_PORTRAIT_TRACE")) for(const auto& w:snapshot->windows) if(w.kind==Kind::Portrait){
