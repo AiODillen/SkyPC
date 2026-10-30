@@ -140,7 +140,15 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     const bool parent=fn==0x0202AEF0;
     if(!(flags&1) || (flags&(0x800000|0x1000000|0x4000000|0x8000000|0x10000000|(parent?0:0x400000)))) return false;
     const uint32_t count=ntr_rd32(c,ptr+0xD4);
-    return count>=1 && count<=kMaxRows && ntr_rd32(c,ptr+0xC4)==count && (parent || ntr_rd32(c,ptr+0xD0)==1);
+    if(!(count>=1 && count<=kMaxRows && ntr_rd32(c,ptr+0xC4)==count && (parent || ntr_rd32(c,ptr+0xD0)==1))) return false;
+    // Same row-safety rule as the model (drawable): plain printable labels only, so a menu the model cannot draw stays original.
+    const uint32_t items=ntr_rd32(c,ptr+0x198);
+    if(items<0x02000000 || items>0x02400000-(count+1)*260) return false;
+    if(ntr_rd32(c,ptr+0x19C)>9 || ntr_rd32(c,ptr+0xC0)>=count) return false;
+    for(uint32_t r=0;r<count;++r){bool ended=false;uint32_t n=0;
+        for(uint32_t k=0;k<256;++k){const uint8_t ch=ntr_rd8(c,items+r*260+k);if(!ch){ended=true;break;}if(ch<32||ch>126||ch=='[')return false;++n;}
+        if(!ended||!n)return false;}
+    return true;
 }
 bool claimed_window(NtrCpu* c,int slot) {
     const bool r=claimed_window_impl(c,slot);

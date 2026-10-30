@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-10-30: Drenched Bluff scan: move-actions menu vanished; claim now mirrors the model's row safety
+
+- **Found:** vanish trace on `tests/eos_ui_dungeon_inventory.txt` (Drenched Bluff save, 11000 frames): one persistent vanish, ParentMenu 0x0202AEF0 slot 3 from f6802 (the Use/Set/Shift/Info/Exit
+  menu opened from the moves list). It passed the claim (flags, count) but the model rejected it (`drawable` false: a label has a byte outside 32..126 or a `[` token, the coloured shift arrows), so
+  the original was suppressed and nothing was drawn. Screenshot before the fix: `/tmp/skypc-vb/m.png`.
+- **Fix:** `claimed_window_impl` now applies the model's row checks (items pointer range, state <= 9, selected < count, every label plain printable ASCII without `[`). After: `/tmp/skypc-vb/m2.png`
+  shows the original menu, zero VANISH lines. ctest full suite run (see commit).
+- **Trap:** claim rules and `drawable` must stay identical for menus; any new `safe` condition in `native_ui_model.cpp` needs the same test in `claimed_window_impl`.
+- **Next:** structured move list + a native action menu with `[..]` token handling (strip colour tokens, map arrow glyphs); menu states 0-3; later-story saves for coverage.
+
 ## 2026-10-30: coverage scan of the full new-game replay: no real vanishes left
 
 - **Done:** `EOS_UI_VANISH_TRACE=1` over `tests/eos_opening_smoke.txt` (64500 frames, supported mode, `/tmp/skypc-vn/run.log`): only two persistent claimed-but-undrawn windows,
