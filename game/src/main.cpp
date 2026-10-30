@@ -434,7 +434,15 @@ public:
             const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
             d.valid = true; d.w = dlg->width * s; d.h = dlg->height * s; d.y = view.y + dlg->y * s; d.x = view.x + (dlg->x + extra) * s;
         }
-        ui::game_ui::set_placement(p,d);
+        ui::game_ui::Placement l;
+        const auto* lst = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->list() : nullptr;
+        const auto* lst_rect = lst ? rect_for(lst->key.screen) : nullptr;
+        if (lst_rect && lst_rect->h > 0) {
+            const auto& view = *lst_rect;
+            const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
+            l.valid = true; l.w = lst->width * s; l.h = lst->height * s; l.y = view.y + lst->y * s; l.x = view.x + (lst->x + extra) * s;
+        }
+        ui::game_ui::set_placement(p,d,l);
     }
 
     bool show_frame(const ntr::Frame& frame) {
@@ -452,6 +460,14 @@ public:
         ui::game_ui::publish(native_ui_snapshot_);
         eos::native_ui::set_suppression(settings.native_ui == NativeUiMode::Supported && std::getenv("EOS_UI_NO_SUPPRESS") == nullptr /* debug: supported without suppression */);
         place_native_ui();
+        if (std::getenv("EOS_UI_INV_TRACE") && native_snapshot)
+            for (const auto& w : native_snapshot->windows)
+                if (w.kind == eos::native_ui::Kind::Inventory) {
+                    std::fprintf(stderr, "inv f%llu slot%d state=%u sel=%u page=%u/%u visible=%u count=%u rect=%d,%d %dx%d glyphs=%zu icons=%zu unsupported=%d\n", (unsigned long long)frames_,
+                                 w.key.slot, w.state, w.selected, w.page, w.pages, w.visible, w.count, w.x, w.y, w.width, w.height, w.text.glyphs.size(), w.text.icons.size(), w.text.unsupported);
+                    for (const auto& l : eos::native_ui::Snapshot::dialogue_lines(w)) std::fprintf(stderr, "  | %s\n", l.c_str());
+                    for (const auto& g : w.text.glyphs) if (g.x < 8) std::fprintf(stderr, "  y=%d\n", g.y);
+                }
         if (std::getenv("EOS_UI_RESULT_TRACE") && native_snapshot)
             for (const auto& w : native_snapshot->windows)
                 if ((w.kind == eos::native_ui::Kind::SimpleMenu || w.kind == eos::native_ui::Kind::ParentMenu) && w.has_cancel_result)

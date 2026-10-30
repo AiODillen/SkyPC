@@ -109,6 +109,7 @@ void clear_completed(NtrCpu* c,const uint32_t* entry) {
     if(header(c,slot,ptr,fn))model.clear_text(slot,ptr,fn);
 }
 std::atomic<bool> suppression{false};
+std::atomic<uint64_t> loaded_overlays{0}; // last captured overlay mask: overlay window callbacks share addresses, so they count only while loaded
 void set_suppression(bool on) { suppression.store(on,std::memory_order_relaxed); }
 // `instead` hook of the EU text-map writer (02028758): for a window the port draws itself, the cells of its rectangle in the screen-0
 // map buffer are zeroed (what a cleared window leaves) instead of being filled with the window's tile ids. Only plain two-row SimpleMenus
@@ -119,6 +120,8 @@ bool claimed_window(NtrCpu* c,int slot) {
     if(ntr_rd8(c,w+8)!=0 || ntr_rd8(c,w+0x11)!=0) return false;
     // Dialogue box (EU 0x0202F77C): text comes from the glyph journal; the portrait window beside it stays original.
     if(ntr_rd32(c,w)==0x0202F77C) return true;
+    // ov10 inventory list (0x022BD7B4): title/rows from the glyph journal.
+    if(ntr_rd32(c,w)==0x022BD7B4) return (loaded_overlays.load(std::memory_order_relaxed)>>10)&1;
     // Single-page Simple (0x0202B8BC) and Parent (0x0202AEF0, e.g. the title menu) menus share the input context layout; same flag gate as the model.
     const uint32_t fn=ntr_rd32(c,w);
     if(ntr_rd8(c,w+0xB6)!=2 || (fn!=0x0202B8BC && fn!=0x0202AEF0)) return false;
@@ -161,7 +164,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
     draw_capture_begin(rt,frame);
     uint64_t overlays = 0;
     for (int i = 0; i < 36; ++i) if (rt.overlay_loaded(i)) overlays |= uint64_t(1)<<i;
-    model.scene(overlays);
+    model.scene(overlays);loaded_overlays.store(overlays,std::memory_order_relaxed);
     auto snapshot=model.capture([&](uint32_t a, uint8_t* dst, size_t n) {
         if (n > 0x400000 || a < 0x02000000 || a > 0x02400000-n) return false;
         for (size_t i = 0; i < n; ++i) dst[i] = rt.peek8(a+uint32_t(i));

@@ -39,7 +39,7 @@ struct Window {
     bool actionable = false; // input allowed: drawable and the menu is waiting (state 4)
     bool drawable = false;   // rows parsed safely in any state of a live (valid==2) menu: the native draw may replace the original
     std::string fallback;
-    uint32_t state = 0, page = 0, pages = 0, selected = 0;
+    uint32_t state = 0, page = 0, pages = 0, selected = 0, visible = 0, count = 0; // visible/count: Inventory list only
     std::vector<Row> rows;
     // SimpleMenu result protocol (EU GetSimpleMenuResult 0x0202B870): contents+0x1A0 = a choice was made, +0x1A1 = it was a
     // cancel. A choice returns rows[selected].result; a cancel returns the terminator row's value (the row after the last, empty
@@ -67,6 +67,7 @@ struct Snapshot {
     std::vector<Window> windows;
     const Window* target() const; // only one unambiguous, fully verified pilot menu
     const Window* menu() const; // the one actionable Simple/ParentMenu the port draws; unlike target() other unknown windows do not block drawing (input still needs target())
+    const Window* list() const; // the screen-0 ov10 inventory list the port draws itself: title + rows from its glyph journal
     const Window* dialogue() const; // the screen-0 dialogue box the port draws itself (supported mode): drawn glyphs only, no unsupported raster
     static std::vector<std::string> dialogue_lines(const Window& w); // glyph journal -> UTF-8 lines (raw codes read as Latin-1)
 };

@@ -61,6 +61,12 @@ const Window* Snapshot::menu() const {
     }
     return result;
 }
+const Window* Snapshot::list() const {
+    for (const auto& w : windows)
+        if (w.kind == Kind::Inventory && w.key.screen == 0 && !w.text.unsupported && w.text.glyphs.size() > 1 && w.width > 0 && w.height > 0
+            && w.visible >= 1 && w.visible <= 16 && w.selected < w.visible) return &w;
+    return nullptr;
+}
 const Window* Snapshot::dialogue() const {
     for (const auto& w : windows)
         if (w.kind == Kind::Dialogue && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
@@ -252,6 +258,10 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             }
             v.drawable = safe && m.ok; v.actionable = v.drawable && v.state == 4;
             v.fallback = v.actionable ? "pilot input ready; original graphics" : "unsupported menu state/rows/flags";
+        } else if (v.kind == Kind::Inventory) {
+            // Same input-context layout as the menus (contents+4): state +0x19C, selection on page +0xC0, visible +0xC4, page +0xCC, pages +0xD0, count +0xD4.
+            v.state = m.get(ptr+0x19C); v.selected = m.get(ptr+0xC0); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0);
+            v.visible = m.get(ptr+0xC4); v.count = m.get(ptr+0xD4);
         } else if (v.kind == Kind::Dialogue) {
             v.state = m.get(ptr+4);
             const auto start = m.get(ptr+0x94), cursor = m.get(ptr+0x98);

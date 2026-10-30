@@ -10,7 +10,7 @@ Panel displayed_panel{};
 bool panel_visible = false;
 std::optional<Action> queued;
 bool captured = false;
-Placement placement, dialogue_placement;
+Placement placement, dialogue_placement, list_placement;
 const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><style>
 body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family: var(--font-family-body); }
 #native-ui-panel { display: block; position: absolute; background: #141c28ee; color: #ffffff;
@@ -18,6 +18,12 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 #native-ui-summary { display: block; height: 76px; padding: 4px; white-space: pre-wrap; }
 #native-ui-status { display: block; height: 20px; padding-left: 4px; }
 .native-ui-row { display: block; height: 28px; padding-left: 8px; background: #283c50; }
+#native-list { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
+ pointer-events: none; box-sizing: border-box; }
+#native-list-title { display: block; border-bottom: 1dp #e8ecff; padding-left: 8px; }
+.native-list-row { display: block; padding-left: 22px; white-space: pre; }
+.native-list-row.sel { color: #ffe36a; }
+#native-list-page { display: block; text-align: right; padding-right: 8px; }
 #native-dlg { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
  pointer-events: none; box-sizing: border-box; white-space: normal; }
 #native-yn { display: none; position: absolute; background: #1b2a6b; border: 2dp #e8ecff; color: #ffffff;
@@ -27,6 +33,7 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 </style></head><body><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
 @@DROWS@@
 </div>
+<div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/></div>
 <div id="native-dlg"/>
 <div id="native-yn">@@NROWS@@</div>
 </body></rml>)"; 
@@ -39,7 +46,7 @@ void queue(const std::shared_ptr<const Snapshot>& s, int r) {
     queued = Action{w->key,w->page,uint32_t(r),w->rows[r].identity};
 }
 }
-void set_placement(const Placement& p,const Placement& d) { std::lock_guard lock(mutex); placement = p; dialogue_placement = d; }
+void set_placement(const Placement& p,const Placement& d,const Placement& l) { std::lock_guard lock(mutex); placement = p; dialogue_placement = d; list_placement = l; }
 void publish(std::shared_ptr<const Snapshot> s) { std::lock_guard lock(mutex); latest = std::move(s); if (!latest) queued.reset(); }
 std::optional<Action> take_action() { std::lock_guard lock(mutex); auto a = queued; queued.reset(); return a; }
 void clear_actions() { std::lock_guard lock(mutex); queued.reset(); }
@@ -67,6 +74,9 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     summary_ = mDocument->GetElementById("native-ui-summary"); status_ = mDocument->GetElementById("native-ui-status");
     native_ = mDocument->GetElementById("native-yn");
     dialogue_ = mDocument->GetElementById("native-dlg");
+    list_ = mDocument->GetElementById("native-list"); list_title_ = mDocument->GetElementById("native-list-title");
+    list_page_ = mDocument->GetElementById("native-list-page");
+    for (uint32_t i = 0; i < 16; ++i) list_rows_[i] = mDocument->GetElementById("native-list-"+std::to_string(i));
     for (uint32_t i = 0; i < kMaxRows; ++i) native_rows_[i] = mDocument->GetElementById("native-yn-"+std::to_string(i));
     for (uint32_t i = 0; i < kMaxRows; ++i) {
         // A click on a native row is the same queued action as a click on the diagnostic row: the router turns it into ordinary DS input.
@@ -113,6 +123,28 @@ void Diagnostic::update() {
             native_rows_[i]->SetClass("sel",nm->selected == uint32_t(i));
             set_text_content(native_rows_[i],std::string(nm->selected == uint32_t(i) ? "> " : "  ")+nm->rows[i].label);
         }
+    }
+    const auto* lst = shown_->list();
+    Placement lp; { std::lock_guard lock(mutex); lp = list_placement; }
+    set_display(list_,lst && lp.valid && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
+    if (lst && lp.valid) {
+        // Line 0 of the glyph journal is the title, the next `visible` lines are the rows of the current page (selection = index on page).
+        const auto lines = Snapshot::dialogue_lines(*lst);
+        const size_t nrows = std::min<size_t>(lines.size() > 0 ? lines.size()-1 : 0,16);
+        list_->SetProperty("left",std::to_string(int(lp.x))+"px"); list_->SetProperty("top",std::to_string(int(lp.y))+"px");
+        list_->SetProperty("width",std::to_string(int(lp.w))+"px"); list_->SetProperty("height",std::to_string(int(lp.h))+"px");
+        const int rowh = std::max(14,int(lp.h/float(std::max<uint32_t>(lst->visible,6)+3)));
+        list_->SetProperty("font-size",std::to_string(std::max(12,int(rowh*0.6f)))+"px");
+        for (auto* e : {list_title_,list_page_}) { e->SetProperty("height",std::to_string(rowh)+"px"); e->SetProperty("line-height",std::to_string(rowh)+"px"); }
+        set_text_content(list_title_,lines.empty() ? "" : lines[0]);
+        for (uint32_t i = 0; i < 16; ++i) {
+            set_display(list_rows_[i],i < nrows ? Rml::Style::Display::Block : Rml::Style::Display::None);
+            if (i >= nrows) continue;
+            list_rows_[i]->SetProperty("height",std::to_string(rowh)+"px"); list_rows_[i]->SetProperty("line-height",std::to_string(rowh)+"px");
+            list_rows_[i]->SetClass("sel",lst->selected == i);
+            set_text_content(list_rows_[i],std::string(lst->selected == i ? "> " : "  ")+lines[1+i]);
+        }
+        set_text_content(list_page_,lst->pages > 1 ? "Page "+std::to_string(lst->page+1)+"/"+std::to_string(lst->pages) : "");
     }
     const auto* dlg = shown_->dialogue();
     Placement dp; { std::lock_guard lock(mutex); dp = dialogue_placement; }

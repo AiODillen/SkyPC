@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native ov10 inventory list (Treasure Bag)
+
+- **Done:** EU 0x022BD7B4 (ov10 UpdateInventoryMenu) windows are claimed (only while overlay 10 is loaded: bridge keeps the captured overlay mask)
+  and drawn natively from the glyph journal: line 0 = title, following lines = rows of the current page, selection = context +0xC0 (same
+  input-context layout as the menus: +0xC4 visible, +0xCC page, +0xD0 pages, +0xD4 count, +0x19C state). `Snapshot::list()`, third Placement,
+  `#native-list` in game_ui.cpp. Entries come from a guest callback (`get_entry`), so the journal is the only safe text source.
+  `EOS_UI_INV_TRACE=1` dumps the parse/lines.
+- **Evidence:** `EOS_SAVE=scenarios/eos-guild/start/game.sav tools/eos_smoke.sh tests/eos_ui_ground_inventory.txt 7700 /tmp/skypc-n3z 200
+  --no-settings --scale 1 --set-at-frame 1 interface.native_ui=supported`: f6600 native Treasure Bag (Zinc Band selected, Silver Bow), original
+  hidden; f6800 native item-action menu over it. ctest settings/native_ui/layout 6/6.
+- **Open:** item icons/quantities/page-arrow icons live in raster icons (not drawn; "Page n/m" text instead), only the ground bag (2 items)
+  seen: scrolling/paged bag, dungeon bag (tests/eos_ui_dungeon_items.txt), sorting and no-input-click support (inventory rows are not clickable,
+  `target()` ignores Inventory rows) untested. Description TextBox (0x0202FD50) still original. Panel alpha looks lower than the CSS (#..f2).
+- **Next:** dungeon items fixture + paged bag check, row clicks for Inventory, native TextBox boxes (description/area name), portrait.
+
 ## 2026-10-30: ground team-info window classified; native ground menu clickable
 
 - **Done:** EU 0x022FF944 (ov11 ground team-info box, the `Unknown` 0:3 that blocked `target()`) is `Passive` while overlay 11 is loaded.
