@@ -1,5 +1,14 @@
 # Explorers of Sky port status
 
+## 2026-10-30: N3 regression gates
+
+- **Done:** full `ctest` (21 tests, offscreen): 20 pass; `bug_report` fails with the known `FFCC_TRACE_ENTRY=ON` trap ("ui-script: timed out
+  waiting for sel=[id=bug-description]", build/ has the flag ON) - not re-verified in a trace-OFF build dir.
+- **Done:** off vs shadow, 9001 frames of `tests/eos_resume_smoke.txt` (beach-cave save, 1280x720, `--frame-hash`): guest `state_hash` identical
+  on all 9001 frames (shadow never alters guest state); picture hashes differ on 8101 frames (host diagnostic overlay is in the hashed picture).
+  Not run: off-mode vs the pre-N3 build (needs a baseline build), supported mode is expected to differ (it zeroes suppressed text-map cells).
+- **Next:** trace-OFF build dir for bug_report; pre-N3 baseline hash comparison for off mode; then native TextBox, portrait, styling.
+
 ## 2026-10-30: multi-page bag (20 items, 3 pages) drawn and clickable
 
 - **Done:** `tests/eos_native_ui_bag_pages.sh OUTDIR` pokes 18 Apples (id 109) into the EU bag at frame 6100 (`--poke-at-frame`; BAG_ITEMS
