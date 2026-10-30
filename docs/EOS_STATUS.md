@@ -1,5 +1,12 @@
 # Explorers of Sky port status
 
+## 2026-10-30: menu states 0-3 / open-close transitions checked
+
+- **Done:** `EOS_UI_VANISH_MIN=N` (default 20) sets the vanish-trace threshold. Crew Room ground run (`tests/eos_ui_ground_inventory.txt`, 9001 frames, supported, `EOS_UI_VANISH_MIN=2`):
+  the only 2-capture gaps are ParentMenu slot 1 at f6202 and f7601, when the menu closes (state 4->5->9->8, `valid` 2->3). The original window is gone then too, so nothing is lost. Menus are drawn in states 0-9 (`state<=9`); only input needs state 4.
+- **Open:** later-story coverage (needs a user checkpoint), moves-panel row clicks, native portrait ring, real theme, two simultaneous menus.
+- **Next:** ask the user for a Treasure Town checkpoint, then run the vanish trace there.
+
 ## 2026-10-30: handover (N3 state)
 
 - **State:** see the first bullet of HANDOFF.md: N3 supported mode draws menus, dialogue, bag list, TextBoxes, portrait and the moves list natively, with page arrows, hover and disabled styling;

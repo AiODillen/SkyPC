@@ -14,10 +14,10 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   TextBoxes are never claimed after an icon or unmapped glyph (`not_drawable[slot]`), the moves window only after no unmapped glyph (`bad_glyph[slot]`). Run `EOS_UI_VANISH_TRACE=1` (logs claimed-but-undrawn
   windows persisting 20 captures, ignores empty ones) on every new save/scenario; it found the nickname-keyboard and move-actions-menu vanishes.
   Debug env: `EOS_UI_NO_SUPPRESS`, `EOS_UI_MAP_TRACE` (has frames), `EOS_UI_RESULT_TRACE`, `EOS_UI_MENU_TRACE`, `EOS_UI_LABEL_TRACE`, `EOS_UI_INV_TRACE`, `EOS_UI_PORTRAIT_TRACE`, `EOS_UI_MOVES_TRACE`,
-  `EOS_UI_VANISH_TRACE`, `EOS_UI_GLYPH_TRACE=file` (colour byte is DECIMAL: 23 normal, 28 hero name, 32 move names). Fixtures `tests/eos_native_ui_*.txt|sh`, `eos_ui_dungeon_inventory.txt`, `eos_ui_ground_inventory.txt`;
+  `EOS_UI_VANISH_TRACE` (`EOS_UI_VANISH_MIN=N` threshold, default 20), `EOS_UI_GLYPH_TRACE=file` (colour byte is DECIMAL: 23 normal, 28 hero name, 32 move names). Fixtures `tests/eos_native_ui_*.txt|sh`, `eos_ui_dungeon_inventory.txt`, `eos_ui_ground_inventory.txt`;
   `--ui-script` screenshots go to `--ui-shots DIR`. Gates passed: ctest 21/21, off-mode guest state hash identical to pre-N3 over 9001 frames (picture hash is wall-clock noise), full new-game replay
   (64500 frames) + Drenched Bluff + Crew Room scans clean. Waiting for background runs: use `while kill -0 $PID`, never `pgrep -f` on your own command text.
-  **Next:** menu states 0-3 (menus while opening/closing); coverage on later-story saves (Treasure Town, shops, Kecleon, mission boards: no checkpoint exists, ask the user); click-to-select on the moves panel;
+  **Next:** coverage on later-story saves (Treasure Town, shops, Kecleon, mission boards: no checkpoint exists, ask the user); click-to-select on the moves panel;
   native ring for the portrait; more colour indices for `runs()`; reuse `runs()` for status/summary windows; two simultaneous Simple/ParentMenus (`menu()` returns null) not yet seen; real style pass (theme is placeholder).
 
 - **Native presentation N1 complete:** [Foundation/API/commands](NATIVE_UI_FOUNDATION.md). Owned immutable snapshots,
