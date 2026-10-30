@@ -1,5 +1,14 @@
 # Explorers of Sky port status
 
+## 2026-10-30: off-mode regression gate vs pre-N3 build passes
+
+- **Done:** built df49752 (pre-N3) in a throwaway worktree (`git worktree add /tmp/skypc-pre df49752`, melonDS symlinked, ~10 min build), ran `tests/eos_resume_smoke.txt`
+  9001 frames with `--frame-hash` on it and on the current build (native_ui off, `--no-settings`, 1280x720, beach-cave save): guest `state_hash` identical on all 9001 frames.
+- **Picture hash is not a gate:** it differs on ~2300 frames even between two runs of the same current build (2314 vs 2290 against pre-N3): the host overlay (team cards, HUD)
+  animates by wall-clock. Compare `state_hash` only.
+- **Trap:** do not wait with `until ! pgrep -f "<pattern>"` inside a Bash call: the pattern matches the waiting shell's own command line and the loop never ends. Wait on a PID or an output file.
+- **Next:** styling pass (hover/focus/page arrows, portrait ring), ground/story coverage with the new-game trace (`/tmp/ng.trace` style runs), menu states 0-3.
+
 ## 2026-10-30: portrait state machine (corrects the previous entry)
 
 - **Finding:** `EOS_UI_PORTRAIT_TRACE=1` (new) prints the Portrait window state per frame. Contents+4: 3 = shown (stable), 2 = one-frame reload on an expression change
