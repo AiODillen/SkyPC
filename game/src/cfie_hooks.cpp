@@ -1,4 +1,6 @@
 // Game-specific glue for the hooks listed in game/config/<release>/hooks.txt (CFIE: USA, CFIP: Europe).
+#include <unordered_map>
+#include <array>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -406,7 +408,12 @@ extern "C" void eos_visible_on_screen(NtrCpu* c) {
 // it to the nearest passing value for sprites inside the wide picture's margin keeps them drawn (the real x is used for drawing).
 extern "C" void eos_ground_sprite_cull(NtrCpu* c) {
     const int x = int32_t(c->r[1]), e = ffcc_wide_obj;
-    if (std::getenv("EOS_CULL_TRACE") && (x < 0 || x >= 256)) std::fprintf(stderr, "CULL x=%d e=%d\n", x, e);
+    if (std::getenv("EOS_CULL_TRACE")) {  // per entity (r5), only when its x/y/flags change
+        static std::unordered_map<uint32_t, std::array<int, 3>> last;
+        const int y = int32_t(c->r[6]), fl = ntr_rd16(c, c->r[5] + 0x90);
+        auto& l = last[c->r[5]];
+        if (l[0] != x || l[1] != y || l[2] != fl) { l = {x, y, fl}; std::fprintf(stderr, "ENT %08x x=%d y=%d flags=%04x e=%d\n", c->r[5], x, y, fl, e); }
+    }
     if (e <= 0) return;
     if (x < -64 && x >= -64 - e) c->r[1] = uint32_t(-64);
     else if (x >= 320 && x < 320 + e) c->r[1] = 319;

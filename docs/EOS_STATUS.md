@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-10-30: ground sprite pop-in: hook fires, the culprit is elsewhere
+
+- **Done:** user's live town window with `EOS_CULL_TRACE=1` showed `eos_ground_sprite_cull` firing with `e=32` after the checkpoint (16731 calls), so the point hook and `ffcc_wide_obj` work. Sprites at x=-45 / -13 pass the game's -64..320 test anyway: the missing Pokemon on the left is NOT culled by that test. Renderer sprite loop (GPU2D_OpenGL.cpp 1337-1353) only skips `xpos <= -boundwidth`, also fine.
+- **Trace now:** `ENT <entity> x= y= flags= e=` lines, printed when an entity's x/y/flags change (hooks `ov11_022F5460` cull block), to identify which entity is the missing one.
+- **Next:** read `/tmp/skypc-play/town5.log` after the user steps left: find the entity that appears at the step (x just inside the margin?); if no entity exists before the step, the game's ground-entity activation range (not draw) is the cull.
+
 ## 2026-10-30: ground sprite cull still reported after the ov11 hook (debugging)
 
 - **Done:** `EOS_CULL_TRACE=1` logs `CULL x=<screen x> e=<ffcc_wide_obj>` from `eos_ground_sprite_cull` for every sprite tested with x<0 or >=256. Headless replay of the town dump never gets past the checkpoint (the game pauses there), so it cannot show post-checkpoint behaviour; the user's live window can.
