@@ -25,6 +25,14 @@ int main() {
     Fixture f; Model model; f.window(0,0);
     auto s=model.capture(f.reader(),1); CHECK(s->target());CHECK(s->target()->rows[1].result==72);
     CHECK(model.key_for(f.reader(),0)==s->target()->key);
+    {   // Result protocol: terminator row (empty label) holds the cancel value; +0x1A0/+0x1A1 flag a choice / a cancel.
+        f.put(0x02100400+2*260+256,2);
+        auto r=model.capture(f.reader(),1);const auto& w=*r->target();
+        CHECK(w.has_cancel_result&&w.cancel_result==2&&!w.has_result&&!w.cancelled&&w.chosen_result==71);
+        f.put(0x021001A0,1,1);f.put(0x021001A1,1,1);f.put(0x021000C0,1);f.put(0x0210019C,5);
+        r=model.capture(f.reader(),1);CHECK(!r->target()&&r->windows[0].has_result&&r->windows[0].cancelled&&r->windows[0].chosen_result==72);
+        f.put(0x021001A0,0,1);f.put(0x021001A1,0,1);f.put(0x021000C0,0);f.put(0x0210019C,4);
+    }
     CHECK(!model.key_for(f.reader(),-1) && !model.key_for(f.reader(),20) && !model.key_for(f.reader(),1));
     auto same=model.capture(f.reader(),1,{},[](Window& w){w.draw.cursor_calls=7;});
     CHECK(same->target()->key==s->target()->key && same->target()->draw.cursor_calls==7);

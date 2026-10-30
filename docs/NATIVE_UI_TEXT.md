@@ -46,7 +46,7 @@ observations; that incomplete window must remain original until a verified reset
 ## Trace, audit and evidence
 
 `EOS_UI_GLYPH_TRACE=/tmp/glyphs.trace` enables extraction without the diagnostic overlay. Default gameplay has no font
-reads/journaling. `interface.native_ui_debug` also enables journals in its snapshots. Both retain original rendering/input.
+reads/journaling. `interface.native_ui` also enables journals in its snapshots. Both retain original rendering/input.
 Trace lines are `P frame slot generation from_clear unsupported count reveal=N screen=N`, followed by a complete ordered
 set of `G frame slot x y requested_hex colour advance mode height shadow record_hex`; `D frame slot` revokes a window.
 Only changed journals are written. Files contain game data: keep traces/RAM/previews outside git.

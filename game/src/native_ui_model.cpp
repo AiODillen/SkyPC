@@ -191,6 +191,12 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                 row.enabled = !(flags & 0x200) || (states >= 0x02000000 && states <= 0x02400000-count && m.get(states+r,1) == 0);
                 row.identity = identity(row); v.rows.push_back(std::move(row));
             }
+            // The result is read in any state (it becomes valid as the menu leaves state 4), independent of row safety.
+            if (count >= 1 && count <= 64 && items >= 0x02000000 && items <= 0x02400000 - (count+1)*260) {
+                v.has_result = m.get(ptr+0x1A0,1) != 0; v.cancelled = m.get(ptr+0x1A1,1) != 0;
+                v.cancel_result = int32_t(m.get(items+count*260+256)); v.has_cancel_result = m.ok && m.get(items+count*260,1) == 0;
+                if (v.selected < count) v.chosen_result = int32_t(m.get(items+v.selected*260+256));
+            }
             v.actionable = safe && m.ok;
             v.fallback = v.actionable ? "pilot input ready; original graphics" : "unsupported menu state/rows/flags";
         } else if (v.kind == Kind::Dialogue) {

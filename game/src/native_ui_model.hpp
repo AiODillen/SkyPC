@@ -30,6 +30,11 @@ struct Window {
     std::string fallback;
     uint32_t state = 0, page = 0, pages = 0, selected = 0;
     std::vector<Row> rows;
+    // SimpleMenu result protocol (EU GetSimpleMenuResult 0x0202B870): contents+0x1A0 = a choice was made, +0x1A1 = it was a
+    // cancel. A choice returns rows[selected].result; a cancel returns the terminator row's value (the row after the last, empty
+    // label), `cancel_result`. Both are observed only; the guest alone writes them.
+    bool has_result = false, cancelled = false, has_cancel_result = false;
+    int32_t cancel_result = 0, chosen_result = 0; // chosen_result: the selected row's stored value (valid when has_result && !cancelled)
     // Reveal/portrait metadata alone does not establish visibility; CPU journals and VRAM commits are separate below.
     int reveal_offset = -1;
     uint16_t portrait = 0;

@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-10-30: N3 start: native mode setting, shadow/supported Yes/No panel, result/cancel trace
+
+- **Done:** `interface.native_ui = off|shadow|supported` replaces `native_ui_debug` (settings, report, tests, docs updated).
+- **Done:** Native Yes/No panel drawn from the snapshot only (`ui/game_ui.cpp`, placement `place_native_ui` in main.cpp). `shadow`:
+  beside the original, which stays visible (`/tmp/skypc-n3a/shots/frame_019600.png`, 960x720 --scale 1, frame 19600).
+  `supported`: opaque cover over window + 8 px frame (`/tmp/skypc-n3c/shots/frame_019600.png`); native cursor follows guest selection.
+- **Done:** Result/cancel traced (frames 19548-19620): Yes=1, No=2, B cancel sets +0x1A1 and returns the terminator row value (2).
+  Snapshot gained `has_result/cancelled/chosen_result/cancel_result`; unit test added. Details in NATIVE_UI_FOUNDATION.md.
+- **Broken / open:** `supported` only covers; original pixels and OBJ cursor still render underneath (BG text-map 02028758/02028AD4,
+  OBJ ownership, brightness composition still unbound, so no true suppression and screenshots/hashes of the DS picture are unchanged).
+  (The ui-script click works: re-run without the immediate F1 selected No and confirmed, chosen=2 at f19563; the shipped
+  pilot script presses F1 right after the click on purpose, which cancels it.) Not run: full N0 9000-frame hash gate and ctest bug_report (guest untouched; only host overlay).
+  Panel is hard-coded for two rows, F1 Interface tab has the mode selector (built, not screenshotted).
+- **Next:** (1) bind text-map ownership (EU 02028758/02028AD4) then truly hide the original for Yes/No; (2) extend panel to other SimpleMenu sizes and the dialogue box.
+
 ## 2026-10-30: N2 draw work committed; N0/N1 audit; N3 prerequisites
 
 - **Done:** Committed the previously uncommitted N2 copied-draw/cursor-OAM work as `9363f14` after re-validating it:
@@ -14,7 +29,7 @@
   descriptors, weather/dark fixtures) are world work, not N0 scope.
 - **N1 audit:** all listed test cases exist in `tests/test_native_ui.cpp` (reuse, nested, both engines, stale click, disabled
   row, F1, held release, replay exclusion) and the F1/No-row pilot gate passed. Gap vs plan: only a boolean
-  `interface.native_ui_debug` exists; the planned off/shadow/supported mode setting does not. Also untested: screenshot/report
+  `interface.native_ui` exists; the planned off/shadow/supported mode setting does not. Also untested: screenshot/report
   capture retaining native game UI (nothing native is drawn yet).
 - **N3 not started:** it is gated on N2's remaining items: BG text-map ownership (EU 02028758/02028AD4), OBJ tile/palette
   pixels, palette/brightness composition, then selective suppression. Without suppression the native menu can only be shown
@@ -158,7 +173,7 @@
 - **Done:** `native_ui_model.*` / `native_ui_bridge.*`: owned const frame snapshots of both engines, session/scene/
   allocation generations, bounded menu rows and portrait/reveal metadata. Lifecycle invalidation covers constructor,
   both delete paths, clear, global reset, menu resumption, overlays, runtime detach/restart and checkpoint resume.
-- **Done:** Opt-in `interface.native_ui_debug` passive diagnostic panel and ordinary-input router. Default is off;
+- **Done:** Opt-in `interface.native_ui` passive diagnostic panel and ordinary-input router. Default is off;
   original graphics own all windows. Only unambiguous two-row/single-page SimpleMenus accept diagnostic row actions.
   Stale/disabled/unknown targets fail closed; F1 cancels actions, held inputs release, manual controls win. Final Up/Down/A
   pulses enter both existing recorders before Runtime::set_buttons. See docs/NATIVE_UI_FOUNDATION.md for API/commands.

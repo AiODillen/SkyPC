@@ -57,6 +57,7 @@ bool parse_enum(const std::string& v, const char* const (&names)[N], E& out) {
 
 const char* const kLayouts[] = {"single", "main-side", "stacked", "side", "windows"};
 const char* const kAspects[] = {"4:3", "16:9", "16:10", "21:9", "32:9", "auto"};
+const char* const kNativeUiModes[] = {"off", "shadow", "supported"};
 const char* const kPacings[] = {"vsync", "variable"};
 const char* const kAligns[] = {"top", "middle", "bottom"};
 const char* const kRenderers[] = {"software", "opengl", "compute"};
@@ -100,7 +101,7 @@ const Field kFields[] = {
     ENUM_FIELD("display.aspect", aspect, kAspects),
     BOOL_FIELD("display.team_overlay", team_overlay),
     BOOL_FIELD("display.controls_overlay", controls_overlay),
-    BOOL_FIELD("interface.native_ui_debug", native_ui_debug),
+    ENUM_FIELD("interface.native_ui", native_ui, kNativeUiModes),
     BOOL_FIELD("display.hud_edges", hud_edges),
     Field{"display.hud_size", [](const Settings& s) { return std::to_string(s.hud_scale); },
           [](Settings& s, const std::string& v) { return parse_int(v, 50, 200, s.hud_scale); }},

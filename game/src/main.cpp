@@ -397,19 +397,46 @@ public:
         ui::set_team_panel(view);
     }
 
+    // Shadow mode: the original two-row menu's rectangle on the window (the picture maps DS x -extra..256+extra, y 0..192, as in
+    // under_window); the native copy is drawn beside it, to the right of it or else to its left.
+    void place_native_ui() {
+        ui::game_ui::Placement p;
+        const auto* w = native_ui_snapshot_ ? native_ui_snapshot_->target() : nullptr;
+        const auto& view = presenter_.main_rect();
+        if (settings.native_ui != NativeUiMode::Off && w && w->rows.size() == 2 && w->width > 0 && w->height > 0 && view.h > 0) {
+            const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
+            p.valid = true; p.w = w->width * s; p.h = w->height * s; p.y = view.y + w->y * s;
+            p.x = view.x + (w->x + extra) * s;
+            if (settings.native_ui == NativeUiMode::Supported) {
+                // Covers the original: its frame is drawn 8 DS pixels around the window rectangle (see under_window).
+                p.pad = 8.0f * s; const float m = 4.0f; /* slack for filtering/rounding */ p.x -= p.pad + m; p.y -= p.pad + m; p.w += 2 * (p.pad + m); p.h += 2 * (p.pad + m);
+            } else {
+                p.x += p.w + 12.0f;
+                if (p.x + p.w > presenter_.layout_width()) p.x = std::max(0.0f, view.x + (w->x + extra) * s - p.w - 12.0f);
+            }
+        }
+        ui::game_ui::set_placement(p);
+    }
+
     bool show_frame(const ntr::Frame& frame) {
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
         eos::observe::frame(*runtime_, frames_);
-        if (settings.native_ui_debug != native_ui_enabled_) {
-            native_ui_enabled_ = settings.native_ui_debug;
+        if ((settings.native_ui != NativeUiMode::Off) != native_ui_enabled_) {
+            native_ui_enabled_ = settings.native_ui != NativeUiMode::Off;
             eos::native_ui::lifecycle_reset(); native_ui_router_.cancel();
         }
         const bool glyph_trace = std::getenv("EOS_UI_GLYPH_TRACE") != nullptr || std::getenv("EOS_UI_DRAW_TRACE") != nullptr;
         auto native_snapshot = (native_ui_enabled_ || glyph_trace) ? eos::native_ui::capture(*runtime_,frames_) : nullptr;
         native_ui_snapshot_ = native_ui_enabled_ ? native_snapshot : nullptr;
         ui::game_ui::publish(native_ui_snapshot_);
+        place_native_ui();
+        if (std::getenv("EOS_UI_RESULT_TRACE") && native_snapshot)
+            for (const auto& w : native_snapshot->windows)
+                if (w.kind == eos::native_ui::Kind::SimpleMenu && w.has_cancel_result)
+                    std::fprintf(stderr, "result f%llu slot%d state=%u sel=%u has=%d cancelled=%d chosen=%d cancel_value=%d\n", (unsigned long long)frames_,
+                                 w.key.slot, w.state, w.selected, w.has_result, w.cancelled, w.chosen_result, w.cancel_result);
         while (restore_width_event_ < restore_widths.size() && restore_widths[restore_width_event_].first <= frames_)
             restore_extra_ = restore_widths[restore_width_event_++].second;
         int pw = 0, ph = 0;

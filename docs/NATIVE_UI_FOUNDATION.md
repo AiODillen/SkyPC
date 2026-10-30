@@ -38,8 +38,12 @@ N1 does not claim ownership of copied draw-queue descriptors, cursor sprites, po
 
 ## Diagnostic input scope
 
-`interface.native_ui_debug` defaults to false and participates in settings/report serialization. Enable it with
-`--set-at-frame 1 interface.native_ui_debug=true` and `--no-settings` for isolated testing. The passive document lives
+`interface.native_ui` = `off` (default) | `shadow` | `supported` (replaces the former boolean `native_ui_debug`). Any non-off mode runs
+the N1 observer/input pilot. `shadow` also draws a native copy of the verified two-row SimpleMenu (Yes/No) **beside** the original
+for comparison; `supported` draws it opaque **over** the original's rectangle (window + 8 DS px frame, `place_native_ui` in main.cpp).
+Supported is a cover, not suppression: the guest still draws underneath and still owns input/results. Real hiding needs BG text-map
+ownership (EU 02028758/02028AD4), still open. The setting participates in settings/report serialization. Enable it with
+`--set-at-frame 1 interface.native_ui=shadow` (or `supported`) and `--no-settings` for isolated testing. The passive document lives
 outside F1's modal stack. Its panel shows engine/slot/class/generation metadata and rows for the verified input pilot.
 Closing application documents does not close this game diagnostic view. RML text insertion escapes copied labels.
 
@@ -76,7 +80,7 @@ SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy LP_NUM_THREADS=2 \
   --input-script tests/eos_native_ui_pilot.txt --mix-real-input \
   --ui-script tests/eos_native_ui_pilot_ui.txt --ui-shots "$label/shots" \
   --renderer software --scale 1 --window-size 640x480 --unpaced \
-  --set-at-frame 1 interface.native_ui_debug=true --exit-after-frames 19801 \
+  --set-at-frame 1 interface.native_ui=shadow --exit-after-frames 19801 \
   --record-input "$label/recorded.txt" --frame-hash "$label/hashes.txt"
 ```
 
@@ -103,3 +107,11 @@ SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy LP_NUM_THREADS=2 \
 
 Compare frame numbers and the second (RAM/clock) column of the two hash files. Picture hashes differ because the
 viewport and diagnostic/application UI differ. Keep any initial `.wfc` profile alongside the save for non-fresh fixtures.
+
+## SimpleMenu result protocol (traced 2026-10-30, EU)
+
+Contents `+0x1A0` = a choice was made, `+0x1A1` = it was a cancel (set when the state leaves 4 → 5). `GetSimpleMenuResult`
+(0x0202B870) returns `rows[selected]` value (row stride 0x104, value at +0x100) for a choice, or the **terminator row's value**
+(row `count`, empty label) for a cancel. Snapshot fields: `has_result`, `cancelled`, `chosen_result`, `cancel_result`
+(read in any state, bounded). Partner Yes/No: Yes=1, No=2, **cancel (B) = 2** (flag +0x1A1 set, same value as No); state 4→5 at the
+frame of A/B, 7 one frame later. Trace with `EOS_UI_RESULT_TRACE=1`. Other menus have their own terminator values (seen 2,3,4).

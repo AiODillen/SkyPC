@@ -4,9 +4,13 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-10-30
 
+- **N3 started:** `interface.native_ui=off|shadow|supported`; native Yes/No panel (beside / covering the original), SimpleMenu
+  result protocol traced (cancel = terminator row value). See NATIVE_UI_FOUNDATION.md and the top EOS_STATUS entry.
+  Supported is a cover, not suppression, until BG text-map ownership is bound. Next: that binding.
+
 - **Native presentation N1 complete:** [Foundation/API/commands](NATIVE_UI_FOUNDATION.md). Owned immutable snapshots,
   allocation/activation generations and bounded two-row SimpleMenu input. Enable opt-in diagnostics with
-  `--set-at-frame 1 interface.native_ui_debug=true --no-settings`; default gameplay keeps original graphics/input.
+  `--set-at-frame 1 interface.native_ui=shadow --no-settings`; default gameplay keeps original graphics/input.
   Verified 17/17 tests, F1 cancellation/release, No-row Down/A navigation and 19800 matching RAM/clock replay hashes
   without diagnostics at a different resolution. N0 inventory remains the source evidence.
 - **N2 in progress:** [Portrait asset contract/checks](NATIVE_UI_ASSETS.md): interleaved expression/flip assets,
@@ -131,6 +135,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
+- `--ui-shots` defaults to the current directory: always pass it a /tmp folder (PNG game art was once committed from `port/`).
 - `build/` has FFCC_TRACE_ENTRY=ON: `ctest bug_report` times out there (slow); passes in a trace-OFF build of the same code.
 - N1 diagnostic clicks become ordinary DS pulses before both recorders. Exclusive replay must preserve scripted touch/analog
   and discard native host actions. UI clicks carry the displayed snapshot key, then validate against current guest state.

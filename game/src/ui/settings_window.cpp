@@ -551,6 +551,10 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         bool_row(leftPane, rightPane, "Skip the main menu at start", SETTING(skip_prelaunch),
             "Starts the game right away when it is set up, without the main menu. The menu is still available in "
             "the game: press F1 or R+Start.");
+        enum_row(leftPane, rightPane, "Native game menus (experimental)", SETTING(native_ui), {0, 1, 2},
+            {"Off (original)", "Shadow (beside original)", "Supported (replaces original)"},
+            "Draws the port's own copy of supported game menus (so far only the two-row Yes/No). Shadow shows it beside the "
+            "original for comparison; Supported covers the original. The game still handles the input.");
         bool_row(leftPane, rightPane, "Controls overlay", SETTING(controls_overlay),
             "Shows the DS buttons at the top right of the window with the key (and gamepad button) for each, lit "
             "while the game gets it, plus the touch position. The \"Show controls overlay\" key (default: the key left "

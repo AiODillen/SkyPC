@@ -24,7 +24,7 @@ void test_eos_layout_defaults() {
     Settings d;
     CHECK(d.layout.swap);      // Explorers of Sky: gameplay is on the bottom screen
     CHECK(!d.layout.second_screen);  // single screen at all times: no inset by default
-    CHECK(!d.native_ui_debug);
+    CHECK(d.native_ui == NativeUiMode::Off);
     CHECK(d.controls.pad_stylus);  // right stick = stylus cursor
     CHECK(d.layout.fill_bars);  // bars beside the main screen show a blurred copy
     CHECK(d.layout.auto_main);  // a blank screen is hidden, the other becomes main
@@ -38,7 +38,7 @@ void test_eos_layout_defaults() {
 void test_round_trip() {
     Settings a;
     a.ui_scale = 125;
-    a.native_ui_debug = true;
+    a.native_ui = NativeUiMode::Shadow;
     a.window_width = 3440;
     a.window_height = 1440;
     a.texture_smoothing = ntr::TextureSmoothing::Sharp;
@@ -55,7 +55,7 @@ void test_round_trip() {
     Settings b;
     CHECK(load_settings(path, b));
     CHECK(b.ui_scale == 125);
-    CHECK(b.native_ui_debug);
+    CHECK(b.native_ui == NativeUiMode::Shadow);
     CHECK(b.window_width == 3440);
     CHECK(b.window_height == 1440);
     CHECK(b.texture_smoothing == ntr::TextureSmoothing::Sharp);
