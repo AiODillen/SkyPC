@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-10-30: coverage scan of the full new-game replay: no real vanishes left
+
+- **Done:** `EOS_UI_VANISH_TRACE=1` over `tests/eos_opening_smoke.txt` (64500 frames, supported mode, `/tmp/skypc-vn/run.log`): only two persistent claimed-but-undrawn windows,
+  both slot 0 Dialogue (0x0202F77C) at f6381 and f8183 with zero glyphs. With `EOS_UI_NO_SUPPRESS=1` the original draws nothing there either (f6410, red backdrop only), so they are empty
+  boxes between texts, not vanishes. The earlier keyboard TextBox bug is the only real one the scan has found; it is fixed.
+- **Open:** the scan covers the opening story, quiz, naming, the first Beach Cave floors and the guild only. Not covered: Treasure Town / later story maps, shops, Kecleon, the
+  Wonder Mail/mission boards, dungeon item menus beyond the bag.
+- **Next:** (1) extend coverage with a longer save (Drenched Bluff / later) and run the vanish trace on it; (2) structured move list from RAM (needs the team move table address);
+  (3) menu states 0-3 (menus while opening/closing).
+
 ## 2026-10-30: vanish trace now filters one-frame gaps
 
 - **Done:** first full new-game run gave 70 `VANISH` lines (dialogue 0x0202F77C x17, portrait 0x0202FA00 x31, SimpleMenu 0x0202B8BC x13, TextBox 0x0202FD50 x8...), but each
