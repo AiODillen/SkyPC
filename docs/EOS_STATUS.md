@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native menu rows are clickable; title ParentMenu result traced
+
+- **Done:** native rows (`#native-yn-N`) now take clicks (pointer-events auto + Click listener -> same queued action/router as the
+  diagnostic rows). `EOS_UI_RESULT_TRACE` also covers ParentMenu. Title menu result protocol equals SimpleMenu: state 4 -> choice sets
+  +0x1A0 (state 5 -> 9), chosen value = stored row value (New Game 3, Other 25), cancel value = terminator row (1). The menu stays open
+  (flag 0x400000) and the next ParentMenu (Send Demo Dungeon / Nintendo WFC / Exit, f3625) is claimed and drawn natively.
+- **Evidence:** fixtures `tests/eos_native_ui_title.txt` + `_ui.txt` (`--ui-script`, `--mix-real-input`, supported, 960x720 --scale 1,
+  `--exit-after-frames 4000`): click on native row 1 at f3609 -> Down+A -> `result f3613 state=5 has=1 chosen=25`;
+  `/tmp/skypc-n3t/shots/after.png` shows the native submenu and help text.
+- **Open:** B/cancel on a ParentMenu not run; hover/pointer selection and gamepad focus styling absent; ground root menu, nested item
+  menus and paged menus untested; portrait still needs a visibility signal.
+- **Next:** ground root ParentMenu (tests/eos_ui_ground_inventory.txt), menu states 0-3 panel, paged menus, styling, portrait.
+
 ## 2026-10-30: native title menu (ParentMenu) + engine-aware placement
 
 - **Done:** single-page ParentMenus (update fn EU 0x0202AEF0, e.g. title "New Game / Other") use the SimpleMenu row parser and are claimed

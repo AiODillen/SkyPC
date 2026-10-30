@@ -454,7 +454,7 @@ public:
         place_native_ui();
         if (std::getenv("EOS_UI_RESULT_TRACE") && native_snapshot)
             for (const auto& w : native_snapshot->windows)
-                if (w.kind == eos::native_ui::Kind::SimpleMenu && w.has_cancel_result)
+                if ((w.kind == eos::native_ui::Kind::SimpleMenu || w.kind == eos::native_ui::Kind::ParentMenu) && w.has_cancel_result)
                     std::fprintf(stderr, "result f%llu slot%d state=%u sel=%u has=%d cancelled=%d chosen=%d cancel_value=%d map=%d/%d\n", (unsigned long long)frames_,
                                  w.key.slot, w.state, w.selected, w.has_result, w.cancelled, w.chosen_result, w.cancel_result, w.text_map != nullptr, w.text_map_current);
         while (restore_width_event_ < restore_widths.size() && restore_widths[restore_width_event_].first <= frames_)

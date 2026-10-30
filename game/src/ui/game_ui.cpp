@@ -22,7 +22,7 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
  pointer-events: none; box-sizing: border-box; white-space: normal; }
 #native-yn { display: none; position: absolute; background: #1b2a6b; border: 2dp #e8ecff; color: #ffffff;
  font-size: 18px; pointer-events: none; box-sizing: border-box; }
-.native-yn-row { display: block; padding-left: 22px; }
+.native-yn-row { display: block; padding-left: 22px; pointer-events: auto; }
 .native-yn-row.sel { color: #ffe36a; }
 </style></head><body><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
 @@DROWS@@
@@ -69,6 +69,11 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     dialogue_ = mDocument->GetElementById("native-dlg");
     for (uint32_t i = 0; i < kMaxRows; ++i) native_rows_[i] = mDocument->GetElementById("native-yn-"+std::to_string(i));
     for (uint32_t i = 0; i < kMaxRows; ++i) {
+        // A click on a native row is the same queued action as a click on the diagnostic row: the router turns it into ordinary DS input.
+        listen(native_rows_[i],Rml::EventId::Click,[this,i](Rml::Event& e) {
+            if (!any_document_visible()) { std::lock_guard lock(mutex); queue(shown_,i); }
+            e.StopPropagation();
+        });
         rows_[i] = mDocument->GetElementById("native-ui-row-"+std::to_string(i));
         listen(rows_[i],Rml::EventId::Click,[this,i](Rml::Event& e) {
             if (!any_document_visible()) { std::lock_guard lock(mutex); queue(shown_,i); }

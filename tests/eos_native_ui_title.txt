@@ -1,0 +1,2 @@
+3100 press A 2
+3400 press Start 2
