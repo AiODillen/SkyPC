@@ -1,5 +1,12 @@
 # Explorers of Sky port status
 
+## 2026-10-30: OAM check of the left-side character; F1 in a restored session
+
+- **Done:** `EOS_OAM_TRACE=1` (every 30 frames after a restore checkpoint) prints OAM entries with x<0 (`OAM f= eng= #i x= y= a0 a1 a2`). Town dump after the checkpoint: a 32x32 sprite sits at OAM x=-98..-95, y=125 (engine 0) while the 16:9 picture only reaches x=-40 (`picture is 40 px wider`): the left-side character is outside the picture until the camera moves, it is not culled. Entry sprites at x=-63/-87/-55 y=-112 are off the top.
+- **Likely side effect fixed by the mirrored map edge (unverified):** the old `eos_ground_camera` clamp moved the background's camera but not the sprites' (the game's own camera), so near map edges sprites and map would slide against each other when a pan starts (user note: "pokemon slide the opposite way at pan start"). The clamp no longer applies after a restore checkpoint / in normal play.
+- **Open:** user says F1 does not open in a `--load-bug-state` window and clouds "pop all the time"; a bug dump cannot be triggered from outside the process (no signal/file trigger). In a restored session the checkpoint recorder may not exist; ask the user to make dumps in a normal session (launcher / Crew Room save).
+- **Next:** user plays a normal session to the cloud/bird spots and makes F1 > bug dump there; replay it with `EOS_RESTORE_AUTORESUME=1 EOS_POST_SCRIPT=...`; locate the cloud layer (town map = mode 1, 2 backgrounds).
+
 ## 2026-10-30: pop-in analysis, clouds, headless replay after a bug dump
 
 - **Done (tooling):** `EOS_RESTORE_AUTORESUME=1` (no "Resume" dialog) and `EOS_POST_SCRIPT=<input script>` (absolute frame numbers, loaded when `--load-bug-state` reaches its checkpoint) let a bug dump be driven headless: e.g. `EOS_RESTORE_AUTORESUME=1 EOS_POST_SCRIPT=/tmp/post.txt SDL_VIDEO_DRIVER=offscreen build/game/skypc ROM --load-bug-state DIR/state.sky --ignore-bug-state-version --set-at-frame 1 interface.native_ui=supported --window-size 2560x1080 --unpaced --mix-real-input` with lines like `59620 press Left 10`, `59640 shot /tmp/s1.png`, `59800 quit`. The dialog stays drawn in shots (harmless).

@@ -528,6 +528,16 @@ public:
             main_thread::run([&] { SDL_SetWindowSize(window_, r->second.first, r->second.second); });
         cfie::wide_extra = runtime_->video().wide_extra;
         cfie::mirror_edges = frames_ > restore_frame;
+        if (std::getenv("EOS_OAM_TRACE") && frames_ > restore_frame && frames_ % 30 == 0) {  // testing: OAM entries left of the screen (both engines)
+            for (int eng = 0; eng < 2; ++eng)
+                for (int i = 0; i < 128; ++i) {
+                    const uint32_t a = 0x07000000 + eng * 0x400 + i * 8;
+                    const uint32_t a0 = runtime_->peek16(a), a1 = runtime_->peek16(a + 2), a2 = runtime_->peek16(a + 4);
+                    if ((a0 >> 8 & 3) == 2) continue;
+                    const int x = int32_t(a1 << 23) >> 23, y = int32_t(a0 << 24) >> 24;
+                    if (x < 0 && x > -128) std::fprintf(stderr, "OAM f=%llu eng=%d #%d x=%d y=%d a0=%04x a1=%04x a2=%04x\n", (unsigned long long)frames_, eng, i, x, y, a0, a1, a2);
+                }
+        }
         if (log_touch && frames_ % 600 == 0) std::fprintf(stderr, "camera hook: %d calls, extra %d\n", cfie::camera_hook_calls, cfie::wide_extra);
         if (log_touch && frames_ % 300 == 0) {  // debugging: which overlays are loaded
             std::string o;
