@@ -114,9 +114,11 @@ static void mark_ground_layers(NtrCpu* c, uint32_t mr, bool extend) {
 //    narrower than the picture is centred), so the picture stays inside the map;
 //  - the window starts early enough that the tilemap holds `extra` pixels of map left of the screen too (the game starts
 //    it at the camera's chunk, which leaves 16 to 40 pixels), and the scroll is moved to match.
+static int32_t last_cam_x = 0, last_cam_y = 0;
 extern "C" void eos_ground_camera(NtrCpu* c) {
     const uint32_t mr = c->r[0], pos = c->r[1];
     int32_t x = int32_t(ntr_rd32(c, pos)), y = int32_t(ntr_rd32(c, pos + 4));
+    if ((ntr_rd32(c, mr) & 0xFFFF) == 1) last_cam_x = x, last_cam_y = y;
     const int32_t raw_x = x;
     const int mode = int16_t(ntr_rd32(c, mr) & 0xFFFF);  // map_render::chunk_dimensions
     if (std::getenv("EOS_LOG_MAP")) {
@@ -456,19 +458,26 @@ extern "C" void eos_ground_cloud_x(NtrCpu* c) {
 extern "C" int eos_ground_clouds(NtrCpu* c) {
     constexpr uint32_t kInitElement = 0x0201E874, kRenderElement = 0x0201F270, kLiterals = 0x022F34CC + 0x3DC;
     const int e = ffcc_wide_obj;
+    if (std::getenv("EOS_CLOUD_TRACE")) { static int n = 0; if (n++ % 120 == 0) std::fprintf(stderr, "CLOUDCALL e=%d mode=%u r1=%08x\n", e, ntr_rd32(c, ntr_rd32(c, kLiterals) + 0xC), c->r[1]); }
     if (e <= 0) return 0;
     const uint32_t S = ntr_rd32(c, kLiterals), arr = ntr_rd32(c, kLiterals + 8), T1 = ntr_rd32(c, kLiterals + 12), scroll = c->r[1];
     if (ntr_rd32(c, kLiterals + 4) != 0x49C || S < 0x02000000 || S >= 0x02400000 || arr < 0x02000000 || arr >= 0x02400000 || T1 < 0x02000000 ||
-        scroll < 0x02000000 || scroll >= 0x02400000 || ntr_rd32(c, S + 0xC) != 1)
+        scroll < 0x02000000 || scroll >= 0x02800000 || ntr_rd32(c, S + 0xC) != 1)
         return 0;
     uint32_t saved[16];
     std::memcpy(saved, c->r, sizeof saved);
     const int32_t vx = int32_t(ntr_rd32(c, scroll)), vy = int32_t(ntr_rd32(c, scroll + 4)), left = -512 - e;
+    if (std::getenv("EOS_CLOUD_TRACE")) std::fprintf(stderr, "CLOUD vx=%d vy=%d cam=%d,%d e=%d\n", vx, vy, last_cam_x, last_cam_y, e);
     for (uint32_t i = 0; i < 35; ++i) {
         const uint32_t ent = arr + 0x48 * i;
         int64_t u = int64_t(int32_t(ntr_rd32(c, T1 + 4 * i))) - vx - left;
         int32_t x = left + int32_t(((u % 1152) + 1152) % 1152);
         int32_t y = int32_t(ntr_rd32(c, T1 + 0x8C + 4 * i)) - vy % 0x49C;
+        if (std::getenv("EOS_CLOUD_TRACE")) {  // a cloud that jumps while any part of it could be inside the picture
+            static int32_t prev[35];
+            if (std::abs(x - prev[i]) > 24 && ((x > -e - 260 && x < 256 + e) && (prev[i] > -e - 260 && prev[i] < 256 + e))) std::fprintf(stderr, "CLOUDJUMP #%u %d -> %d\n", i, prev[i], x);
+            prev[i] = x;
+        }
         if (x > 256 + e) x = 0x400;  // (parked, off the picture)
         if (y > 256 || y < -256) y = 300;
         ntr_wr32(c, ent, uint32_t(x));

@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-10-30: cloud hook was never active (pointer range), now fixed
+
+- **Bug found:** `eos_ground_clouds` rejected the scroll pointer r1=0x027e3670 (main-RAM mirror above 0x02400000: valid range is 0x02000000..0x02800000), so the game's own cloud code ran: the user's "still spawning in the viewport" was the old code. Check relaxed; with it the replacement runs (`EOS_CLOUD_TRACE=1` prints `CLOUDCALL/CLOUD vx vy cam e` and `CLOUDJUMP #i a -> b` for a visible cloud that jumps >24 px between frames: none in 360 frames after the checkpoint; town dump MATCH).
+- **Scroll relation (measured):** the cloud scroll (vx, vy) = camera (x, y) 1:1 + drift (vx -0.5, vy +0.25 per frame). So clouds are fixed to the ground and drift on top of it, as vanilla. The user's "they move with the player" is not confirmed by data; if it persists, decide whether clouds should instead be independent of the camera (parallax) by changing the `vx`/`vy` used in `eos_ground_clouds` to the drift part only (needs the drift counter: vx - camera x).
+- **Next:** user checks the town clouds again (spawn at the picture edge? movement?).
+
 ## 2026-10-30: Treasure Town clouds: own placement over the whole wide picture
 
 - **Finding (supersedes the earlier "move with the camera" note):** `EOS_CLOUD_TRACE`-style trace of `ov11_022F2B28` in the town: mode (set) 1, scroll vx falls 0.5/frame, vy rises 0.25/frame, so clouds drift right/up by themselves. Cloud i is at x = T1[i] - vx % 1152, y = T1[i+35] - vy % 1180 (C remainders) and parked at 300 unless -256..256; each cloud wraps at its own x (off the 4:3 screen but inside a wide picture, hence the spawning in the middle). Literal pool at EU 022f34cc+0x3DC verified at runtime: S=02325810, 0x49C, array 02389de0, T1=02321c04.
