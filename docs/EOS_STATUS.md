@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-10-30: TextBox vanish bug found (nickname keyboard) and fixed
+
+- **Found:** full new-game replay (`tests/eos_opening_smoke.txt`, 64500 frames, supported mode, `EOS_UI_GLYPH_TRACE`): at frame 19750 the name-entry keyboard
+  (screen-0 TextBox, slot 3, 90 glyphs + 1 icon) was claimed (original suppressed) but `textboxes()` rejects icon boxes, so it vanished
+  (`/tmp/skypc-ng/frame_019750.png`). Beach Cave B2F transition (`/tmp/skypc-bc`) has no area-name window; the dungeon floor banner is not a TextBox.
+- **Fix:** `not_drawable[slot]` in `native_ui_bridge.cpp`: set on any icon or unmapped glyph, cleared on slot create/clear; `claimed_window` never claims a TextBox
+  with it set. Verified `/tmp/skypc-ng2/frame_019750.png` (keyboard visible, original). ctest native_ui/resume/bag pass.
+- **Trap:** a box first written before its icon is drawn is claimed once (cells zeroed), then unclaimed on the rewrite; watch for a one-frame flicker.
+- **Next:** portrait visibility, styling, off-mode hash vs pre-N3 build; scan the rest of the new-game trace (`/tmp/ng.trace`) for other vanishing boxes (Dialogue with icons: `dialogue()` does not reject icons).
+
 ## 2026-10-30: all screen-0 TextBoxes drawn (up to 4), line breaks kept
 
 - **Done:** `Snapshot::textboxes()`; `#native-txt0..3` with `white-space: pre-wrap`, one guest glyph row per line. Load confirmation (frame 3900,
