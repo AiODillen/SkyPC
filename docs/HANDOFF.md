@@ -131,6 +131,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
+- `build/` has FFCC_TRACE_ENTRY=ON: `ctest bug_report` times out there (slow); passes in a trace-OFF build of the same code.
 - N1 diagnostic clicks become ordinary DS pulses before both recorders. Exclusive replay must preserve scripted touch/analog
   and discard native host actions. UI clicks carry the displayed snapshot key, then validate against current guest state.
   Resolved menu flags/states live at contents +0x14/+0xB0 (EU IsMenuOptionActive), not reference config +0x160.
@@ -239,6 +240,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Native presentation N2 completed glyph journals + bounded ROM normal/small font masks; waits/resets/pixel audits (docs/NATIVE_UI_TEXT.md)
 - [x] Native presentation N2 actual VRAM commits + indexed bitmap assets, mixed order, DTCM colour arguments, both-engine audits (docs/NATIVE_UI_TRANSFER.md)
 - [x] Native presentation N2 copied descriptor provenance + cursor OAM grouping/hardware attributes (docs/NATIVE_UI_DRAW.md)
+- [ ] N3 prerequisite audit 2026-10-30: add off/shadow/supported setting, trace menu result/cancel sentinels (see EOS_STATUS top)
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)

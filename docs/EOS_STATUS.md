@@ -1,5 +1,28 @@
 # Explorers of Sky port status
 
+## 2026-10-30: N2 draw work committed; N0/N1 audit; N3 prerequisites
+
+- **Done:** Committed the previously uncommitted N2 copied-draw/cursor-OAM work as `9363f14` after re-validating it:
+  clean build with the diff applied passes `ctest -R bug_report` (1/1, 55 s). No game data (`tools/check_no_game_data.py` ok).
+- **Trap found:** `build/` has `FFCC_TRACE_ENTRY=ON`; with it `bug_report` fails ("ui-script: timed out waiting for
+  sel=[id=bug-description]", 90 s script timeout) on the same code that passes in a trace-entry-OFF build. Not a regression.
+  Use a separate trace-OFF build dir for ctest, or expect that one failure.
+- **N0 audit (plan section 4):** all listed scenarios have runtime evidence (title, Yes/No, dialogue+portrait+page wait+names,
+  dungeon root/item/paginated list, ground dialogue/menu), costs profiled, observer hash gate passes, inventory doc exists.
+  Skipped/unknown, carried forward: result/cancel sentinels per menu class (plan unknown #4) were never traced; later towns,
+  shops, scroll boxes, custom script windows, non-English text untested; unknowns #5-#7 (compositor layer API, sprite
+  descriptors, weather/dark fixtures) are world work, not N0 scope.
+- **N1 audit:** all listed test cases exist in `tests/test_native_ui.cpp` (reuse, nested, both engines, stale click, disabled
+  row, F1, held release, replay exclusion) and the F1/No-row pilot gate passed. Gap vs plan: only a boolean
+  `interface.native_ui_debug` exists; the planned off/shadow/supported mode setting does not. Also untested: screenshot/report
+  capture retaining native game UI (nothing native is drawn yet).
+- **N3 not started:** it is gated on N2's remaining items: BG text-map ownership (EU 02028758/02028AD4), OBJ tile/palette
+  pixels, palette/brightness composition, then selective suppression. Without suppression the native menu can only be shown
+  beside the original.
+- **Next (ordered):** (1) add the off/shadow/supported setting (settings.cpp, report timeline); (2) shadow-mode native Yes/No
+  panel (`ui/game_ui.cpp`) drawn from the snapshot with original still visible, compare against the DS picture;
+  (3) trace result/cancel sentinels for SimpleMenu/ParentMenu; (4) BG text-map ownership, then suppression for the pilot only.
+
 ## 2026-10-30: N2 copied window draws and cursor OAM provenance
 
 - **Done:** Exact copied descriptors now retain live window keys through compact queue **022A881C** and submissions at
