@@ -172,6 +172,11 @@ void Model::record_glyph(int i,uint32_t contents,uint32_t update,GlyphAtom atom)
     s.live=true;
     if(!atom.asset || atom.advance<0 || atom.advance>64) {s.text.unsupported=true;return;}
     if(s.text.glyphs.size()+s.text.icons.size()>=2048) {s.text.unsupported=true;return;}
+    // Dialogue / TextBox page turn: the guest wipes the window pixels without ClearWindow, then prints from the top again. A glyph above the previous one
+    // can only be a new page, so the journal restarts (otherwise the old page stays under the new text).
+    if((update==0x0202F77C || update==0x0202FD50) && !s.text.glyphs.empty() && atom.y<s.text.glyphs.back().y) {
+        s.text.glyphs.clear();s.text.icons.clear();
+    }
     atom.ordinal=uint32_t(s.text.glyphs.size()+s.text.icons.size());
     s.text.glyphs.push_back(std::move(atom));
 }

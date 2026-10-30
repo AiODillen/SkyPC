@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-10-30: dialogue page-turn garble fixed; user playtest notes (supported mode)
+
+- **Fixed:** two dialogue pages drawn on top of each other (bug dump `bug-20261030-180127-11940`, replay: `--load-bug-state .../state.sky --set-at-frame 1 interface.native_ui=supported --unpaced --screenshot-at-frame 11940`).
+  Cause: at a page turn the guest wipes the window without ClearWindow/02027e10, so the glyph journal kept the old page. `Model::record_glyph` now restarts the journal for Dialogue/TextBox when a glyph lands above the previous one. Screenshot checked, ctest 21/21.
+  `EOS_UI_GLYPH_TRACE` is now line-buffered (it was lost on exit).
+- **Open, from the user's playtest (not investigated yet):**
+  - TextBox for another Pokemon picking up an item and the dungeon battle log are not native.
+  - Talk portraits sometimes keep the original border.
+  - Widescreen camera: during cutscene camera pans (guild food scene, other guild scenes, town) sprites are culled before leaving the camera; at the pan start sprites slide a few frames the opposite way.
+  - Clouds (ground shadows) pop in and out at the old DS view range.
+  - The user made a second bug dump in town (newest dir under `~/.local/share/SkyPC/ExplorersOfSky/reports/`).
+- **Next:** replay the town dump for the culling/slide/cloud problems (widescreen hooks), then native battle log and item-pickup TextBox.
+
 ## 2026-10-30: menu states 0-3 / open-close transitions checked
 
 - **Done:** `EOS_UI_VANISH_MIN=N` (default 20) sets the vanish-trace threshold. Crew Room ground run (`tests/eos_ui_ground_inventory.txt`, 9001 frames, supported, `EOS_UI_VANISH_MIN=2`):

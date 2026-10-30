@@ -20,7 +20,7 @@ struct Trace {
     uint64_t frame=0;
     unsigned fallbacks=0;
     std::array<bool,20> unsupported{},from_clear{};
-    Trace(){if(const char* p=std::getenv("EOS_UI_GLYPH_TRACE")) {file=std::fopen(p,"w");if(!file)std::perror("EOS_UI_GLYPH_TRACE");}}
+    Trace(){if(const char* p=std::getenv("EOS_UI_GLYPH_TRACE")) {file=std::fopen(p,"w");if(!file)std::perror("EOS_UI_GLYPH_TRACE");else setvbuf(file,nullptr,_IOLBF,0);}}
     ~Trace(){if(file)std::fclose(file);}
 };
 Trace& trace(){static Trace t;return t;}
