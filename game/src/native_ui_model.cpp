@@ -63,12 +63,19 @@ void Model::invalidate(int slot) {
     ++slots_[slot].generation;
     slots_[slot].live = false;
     slots_[slot].text={};
+    slots_[slot].transferred.reset();slots_[slot].destination=0;
 }
 void Model::invalidate_all() { ++scene_; for (int i=0;i<20;++i) invalidate(i); }
+void Model::begin_clear(int i) {
+    if(i<0 || i>=20){invalidate_all();return;}
+    ++slots_[i].generation;slots_[i].text={};
+}
 void Model::clear_text(int slot,uint32_t contents,uint32_t update) {
     // The before hook already revoked identity. Bind the completed reset to the actual live header.
     if (slot<0 || slot>=20) { invalidate_all();return; }
-    auto& s=slots_[slot];s.contents=contents;s.update=update;s.live=true;
+    auto& s=slots_[slot];
+    if(s.contents!=contents || s.update!=update){s.transferred.reset();s.destination=0;}
+    s.contents=contents;s.update=update;s.live=true;
     s.text={};s.text.from_clear=true;
 }
 void Model::record_glyph(int i,uint32_t contents,uint32_t update,GlyphAtom atom) {
@@ -77,12 +84,52 @@ void Model::record_glyph(int i,uint32_t contents,uint32_t update,GlyphAtom atom)
     if(s.contents!=contents || s.update!=update) {invalidate(i);++s.generation;s.contents=contents;s.update=update;}
     s.live=true;
     if(!atom.asset || atom.advance<0 || atom.advance>64) {s.text.unsupported=true;return;}
-    if(s.text.glyphs.size()>=2048) {s.text.unsupported=true;return;}
+    if(s.text.glyphs.size()+s.text.icons.size()>=2048) {s.text.unsupported=true;return;}
+    atom.ordinal=uint32_t(s.text.glyphs.size()+s.text.icons.size());
     s.text.glyphs.push_back(std::move(atom));
+}
+void Model::record_icon(int i,uint32_t contents,uint32_t update,IconAtom atom) {
+    if(i<0 || i>=20)return;
+    auto& s=slots_[i];
+    if(s.contents!=contents || s.update!=update){invalidate(i);s.contents=contents;s.update=update;}
+    s.live=true;
+    if(!atom.asset || atom.advance!=atom.asset->width || s.text.glyphs.size()+s.text.icons.size()>=2048) {
+        s.text.unsupported=true;return;
+    }
+    atom.ordinal=uint32_t(s.text.glyphs.size()+s.text.icons.size());s.text.icons.push_back(std::move(atom));
+}
+bool Model::transfer(const Read& read,const Read& video,uint32_t source,uint32_t destination,uint32_t length) {
+    if(!video || !length)return false;
+    Memory m{read};int match=-1;
+    for(int i=0;i<20;++i) {
+        const uint32_t w=window_list+i*window_stride;
+        const auto active=m.get(w+0xB6,1);
+        if(active && m.get(w+0x24)==source && m.get(w+0x28)==destination && m.get(w+0x2C)==length) {
+            if(match!=-1){slots_[match].transferred.reset();slots_[i].transferred.reset();return false;}
+            match=i;
+        }
+    }
+    if(!m.ok || match<0)return false;
+    auto& s=slots_[match];s.transferred.reset();s.destination=0;
+    const uint32_t w=window_list+match*window_stride;
+    const uint32_t cols=m.get(w+6,1),rows=m.get(w+7,1),screen=m.get(w+8,1);
+    const uint32_t contents=m.get(w+12),update=m.get(w),valid=m.get(w+0xB6,1);
+    const uint32_t base=screen==0 ? 0x06000000 : 0x06200000,limit=screen==0 ? 0x06080000 : 0x06220000;
+    if(!m.ok || valid>3 || screen>1 || !cols || cols>32 || !rows || rows>32 || length!=cols*rows*64
+        || source!=m.get(w+0x14) || length!=m.get(w+0x1C) || destination!=m.get(w+0x18)
+        || source<0x02000000 || source>0x02400000-length || destination<base || destination>limit-length
+        || (destination&3) || contents<0x02000000 || contents>=0x02400000 || !m.ok)return false;
+    auto commit=std::make_shared<RasterCommit>();commit->tiles.resize(length);
+    std::vector<uint8_t> cpu(length);
+    if(!read(source,cpu.data(),length) || !video(destination,commit->tiles.data(),length) || cpu!=commit->tiles)return false;
+    if(s.contents!=contents || s.update!=update){invalidate(match);s.contents=contents;s.update=update;}
+    s.live=true;commit->serial=++transfer_serial_;commit->width=uint16_t(cols*8);commit->height=uint16_t(rows*8);
+    commit->screen=uint8_t(screen);commit->text=s.text;s.destination=destination;s.transferred=std::move(commit);
+    return true;
 }
 void Model::reset() { ++session_; invalidate_all(); overlays_ = 0; }
 void Model::scene(uint64_t mask) { if (mask != overlays_) { overlays_ = mask; invalidate_all(); } }
-std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame) {
+std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,const Read& video) {
     auto out = std::make_shared<Snapshot>(); out->frame = frame;
     Memory m{read};
     for (int i = 0; i < 20; ++i) {
@@ -94,7 +141,9 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame)
             failed.fallback = "window header read failed"; out->windows.push_back(std::move(failed)); m.ok = true; continue;
         }
         if (!valid) { if (slot.live) invalidate(i); continue; }
-        if (!slot.live || slot.contents != ptr || slot.update != fn) { ++slot.generation;slot.text={}; }
+        if (!slot.live || slot.contents != ptr || slot.update != fn) {
+            ++slot.generation;slot.text={};slot.transferred.reset();slot.destination=0;
+        }
         slot.live = true; slot.contents = ptr; slot.update = fn;
         Window v;
         v.key = {session_, scene_, slot.generation, uint8_t(screen), uint8_t(i)};
@@ -103,9 +152,15 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame)
         v.x = 8*m.get(w+4,1); v.y = 8*m.get(w+5,1); v.width = 8*m.get(w+6,1); v.height = 8*m.get(w+7,1);
         v.priority = m.get(w+0xB4,1);
         v.text=slot.text;
+        v.transferred=slot.transferred;
+        if(video && v.transferred && screen==v.transferred->screen && v.width==v.transferred->width && v.height==v.transferred->height
+            && slot.destination==m.get(w+0x18)) {
+            std::vector<uint8_t> current(v.transferred->tiles.size());
+            v.raster_current=video(slot.destination,current.data(),current.size()) && current==v.transferred->tiles;
+        }
         v.fallback = "original graphics; adapter pending";
         if (screen > 1 || valid > 3 || ptr < 0x02000000 || ptr > 0x02400000-4) {
-            v.kind = Kind::Unknown; v.fallback = "invalid window/contents";
+            v.kind = Kind::Unknown; v.fallback = "invalid window/contents";v.transferred.reset();v.raster_current=false;
         } else if (v.kind == Kind::SimpleMenu) {
             v.state = m.get(ptr+0x19C); v.selected = m.get(ptr+0xC0); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0);
             const uint32_t count = m.get(ptr+0xD4), visible = m.get(ptr+0xC4), items = m.get(ptr+0x198), flags = m.get(ptr+0x14);
@@ -143,6 +198,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame)
             v.portrait_asset_candidate = v.state == 3 && m.get(ptr+0x29,1) == 0;
         }
         if (!m.ok) { v.actionable = false; v.portrait_asset_candidate = false;v.text={};v.text.unsupported=true;
+            v.transferred.reset();v.raster_current=false;
             v.kind = Kind::Unknown; v.fallback = "bounded read failed"; m.ok = true; }
         out->windows.push_back(std::move(v));
     }

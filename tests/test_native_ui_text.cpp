@@ -29,5 +29,25 @@ int main() {
     Read fail=[&](uint32_t p,uint8_t* b,size_t n){return p==base ? false : read(p,b,n);};CHECK(!atlas.lookup(fail,65));
     atlas.reset();CHECK(a->coverage()==coverage && atlas.lookup(read,65)!=a);
     CHECK(!atlas.lookup(read,0x10000));
+    // Indexed palette bitmap directory: width, height, signed data offset. Zero bytes are actual writes.
+    constexpr uint32_t bitmap=0x02120000;put(state+8,bitmap);
+    put(bitmap,3,1);put(bitmap+1,2,1);put(bitmap+2,8,2);
+    put(bitmap+4,2,1);put(bitmap+5,2,1);put(bitmap+6,14,2);
+    for(int k=0;k<10;++k)put(bitmap+8+k,k,1);
+    IconAtlas icons;auto icon=icons.lookup(read,0);CHECK(icon && icon->width==3 && icon->height==2);
+    CHECK(icon->pixels==std::vector<uint8_t>({0,1,2,3,4,5}));CHECK(icons.lookup(read,0)==icon);
+    CHECK(icons.lookup(read,1)->pixels==std::vector<uint8_t>({6,7,8,9}));CHECK(!icons.lookup(read,2));
+    put(bitmap+8,22,1);auto changed_icon=icons.lookup(read,0);CHECK(changed_icon!=icon && icon->pixels[0]==0);
+    put(bitmap+6,0xFFFF,2);CHECK(!icons.lookup(read,1));put(bitmap+6,14,2);
+    put(bitmap,65,1);CHECK(!icons.lookup(read,0));put(bitmap,3,1);
+    put(state+8,0x023FFFFC);CHECK(!icons.lookup(read,0));put(state+8,bitmap);
+    icons.reset();CHECK(icon->pixels[0]==0 && icons.lookup(read,0)!=changed_icon);
+    uint8_t colour=0;int calls=0;
+    Read argument=[&](uint32_t a,uint8_t* p,size_t n){++calls;CHECK(n==4);p[0]=a==0x027E2004 ? 25 : 23;return true;};
+    CHECK(stack_colour(argument,0x027E2004,colour) && colour==25);
+    CHECK(stack_colour(argument,0x023FFF00,colour) && colour==23);
+    const int before=calls;
+    for(auto invalid : {0x027DFFFCu,0x027E4000u,0x023FFFFEu,0xFFFFFFFFu,0x06000000u})CHECK(!stack_colour(argument,invalid,colour));
+    CHECK(calls==before);CHECK(!stack_colour([](uint32_t,uint8_t*,size_t){return false;},0x027E2004,colour));
     std::cout<<"ROM-loaded glyph metrics, bits, accents, modes, fallback, cache copies and bounds passed\n";
 }

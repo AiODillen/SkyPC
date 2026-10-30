@@ -1,8 +1,9 @@
 # Native UI glyph observation (N2, in progress)
 
 Completed `DrawChar` calls now feed owned per-window glyph journals. These are observations of CPU tile-buffer writes,
-not a complete semantic page, a Unicode string, a VRAM/display commit or proof of visibility. Original graphics retain
-ownership. Icons, other raster producers, shadows/composition, transfer boundaries and selective suppression remain open.
+not a complete semantic page, a Unicode string or proof of visibility. Original graphics retain ownership.
+[Actual VRAM commits/indexed bitmaps](NATIVE_UI_TRANSFER.md) are now separate owned snapshots. Visibility, other raster
+producer ownership, native palette/shadow/composition and selective suppression remain open.
 
 ## Interfaces and facts
 
@@ -21,7 +22,7 @@ EU lookup follows `sub_02025C7C` at **0x02025F48**. Font state is **0x020B0620**
 tables at **0x022A8394** hold record bases at +0/+4, count pointers +8/+12 and heights +16/+20.
 Normal dictionaries are sorted 28-byte records. The F800 private-code indexing and 82BD special record are separate
 paths; missing dictionary codes use the guest fallback record. Extended code E9 is verified in the English opening.
-Modes 2/3 use a different icon/font path and are unsupported here. Other locales remain unverified.
+Modes 2/3 use the separately observed indexed-bitmap path described in NATIVE_UI_TRANSFER.md. Other locales remain unverified.
 
 ### Completion and resets
 
@@ -75,5 +76,5 @@ inspected. All 20 ctest cases passed (audio separately). Baseline saves are unch
 
 Tests include compiled emitted-C after-hook execution (conditional return, nested arguments, completed tail call),
 synthetic font bits/metrics/modes/accent/private/fallback/bounds/cache lifetime and immutable/reset/overflow journals.
-Next: verify text-buffer transfer/visible-page commitments, observe icon and other content producers, then propagate
-complete per-window draw ownership through the compact queue/cursor paths. Native UI suppression remains disabled.
+Next: use the now-verified VRAM commits and indexed assets to propagate complete per-window draw ownership through the
+compact queue/cursor paths, including visibility and palette/composition. Native UI suppression remains disabled.

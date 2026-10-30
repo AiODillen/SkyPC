@@ -2,6 +2,10 @@
 #include <algorithm>
 
 namespace eos::native_ui {
+bool stack_colour(const Read& read,uint32_t stack,uint8_t& colour) {
+    if((stack&3) || !((stack>=0x02000000 && stack<=0x023FFFFC) || (stack>=0x027E0000 && stack<=0x027E3FFC)))return false;
+    uint8_t bytes[4]{};if(!read(stack,bytes,4))return false;colour=bytes[0];return true;
+}
 namespace {
 struct Memory {
     const Read& read;bool ok=true;
@@ -50,5 +54,23 @@ std::shared_ptr<const GlyphAsset> GlyphAtlas::lookup(const Read& read,uint32_t r
     auto asset=std::make_shared<GlyphAsset>();
     std::copy_n(key.begin(),28,asset->record.begin());asset->mode=key[28];asset->height=key[29];asset->shadow=key[30];
     assets_[key]=asset;return asset;
+}
+std::shared_ptr<const IconAsset> IconAtlas::lookup(const Read& read,uint32_t index) {
+    Memory m{read};
+    const uint32_t base=m.get(0x020B0620+8);
+    if(!m.ok || base<0x02000000 || base>0x02400000-4)return {};
+    // The first record's signed offset bounds the four-byte directory in the loaded mark/staff font.
+    const uint32_t first=m.get(base+2,2);
+    if(!m.ok || first<4 || first>=0x8000 || first%4 || index>=first/4)return {};
+    const uint32_t entry=base+index*4;
+    const uint32_t width=m.get(entry,1),height=m.get(entry+1,1),offset=m.get(entry+2,2);
+    if(!m.ok || !width || width>64 || !height || height>64 || offset<first || offset>=0x8000
+        || base>0x02400000-offset || base+offset>0x02400000-width*height)return {};
+    std::vector<uint8_t> key(2+width*height);key[0]=uint8_t(width);key[1]=uint8_t(height);
+    if(!read(base+offset,key.data()+2,width*height))return {};
+    if(auto it=assets_.find(key);it!=assets_.end())return it->second;
+    if(assets_.size()>=512)return {};
+    auto asset=std::make_shared<IconAsset>();asset->width=key[0];asset->height=key[1];
+    asset->pixels.assign(key.begin()+2,key.end());assets_[key]=asset;return asset;
 }
 }

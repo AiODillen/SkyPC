@@ -18,6 +18,13 @@ struct Key {
     bool operator==(const Key&) const = default;
 };
 struct Row { uint64_t identity = 0; int32_t result = 0; std::string label; bool enabled = false; };
+struct RasterCommit {
+    uint64_t serial=0;
+    uint16_t width=0,height=0;
+    uint8_t screen=0;
+    TextPage text;
+    std::vector<uint8_t> tiles; // Owned 8bpp tile bytes after the actual guest VRAM copy, including all raster producers.
+};
 struct Window {
     Key key;
     Kind kind = Kind::Unknown;
@@ -27,7 +34,7 @@ struct Window {
     std::string fallback;
     uint32_t state = 0, page = 0, pages = 0, selected = 0;
     std::vector<Row> rows;
-    // Metadata only. Text atoms/committed glyphs remain unsupported until N2.
+    // Reveal/portrait metadata alone does not establish visibility; CPU journals and VRAM commits are separate below.
     int reveal_offset = -1;
     uint16_t portrait = 0;
     uint8_t expression = 0, portrait_layout = 0;
@@ -35,6 +42,8 @@ struct Window {
     bool portrait_try_flip = false, portrait_has_flip = false, portrait_allow_default = false;
     bool portrait_asset_candidate = false; // Stable render params only; does not establish window/draw visibility.
     TextPage text;
+    std::shared_ptr<const RasterCommit> transferred;
+    bool raster_current=false; // Exact bytes/geometry still match mapped VRAM; does not establish visibility/ownership.
 };
 struct Snapshot {
     uint64_t frame = 0;
@@ -48,12 +57,17 @@ public:
     void invalidate(int slot); // called before delete, clear/rebuild, allocation
     void invalidate_all();
     void clear_text(int slot,uint32_t contents,uint32_t update);
+    void begin_clear(int slot); // Revokes actions/pending text but preserves the last VRAM copy until a new transfer.
     void record_glyph(int slot,uint32_t contents,uint32_t update,GlyphAtom atom);
-    std::shared_ptr<const Snapshot> capture(const Read& read, uint64_t frame);
+    void record_icon(int slot,uint32_t contents,uint32_t update,IconAtom atom);
+    bool transfer(const Read& read,const Read& video,uint32_t source,uint32_t destination,uint32_t length);
+    std::shared_ptr<const Snapshot> capture(const Read& read, uint64_t frame,const Read& video={});
 private:
-    struct Slot { uint64_t generation = 1; uint32_t contents = 0, update = 0; bool live = false; TextPage text; };
+    struct Slot { uint64_t generation = 1; uint32_t contents = 0, update = 0, destination=0;
+        bool live = false; TextPage text;std::shared_ptr<const RasterCommit> transferred; };
     std::array<Slot, 20> slots_{};
     uint64_t session_ = 1, scene_ = 1, overlays_ = 0;
+    uint64_t transfer_serial_=0;
 };
 struct Action { Key key; uint32_t page = 0, row = 0; uint64_t identity = 0; };
 // Exactly the ordinary DS inputs recorded by the existing input recorder.

@@ -1,5 +1,36 @@
 # Explorers of Sky port status
 
+## 2026-10-30: N2 actual VRAM commits, indexed bitmaps and DTCM colour arguments
+
+- **Done:** Owned `RasterCommit` snapshots at the actual EU window copy (Memcpy32 return **0x02028F8C**), independent of
+  newer CPU glyph journals. Exact full-allocation metadata/RAM/VRAM checks, bounded tile copies and frame-boundary current
+  VRAM checks. CPU-only clears retain the previous commit; partial/ambiguous/bad copies revoke it. Delete/reuse/scene/
+  session changes discard commits. All original bodies/input remain active. API/commands: docs/NATIVE_UI_TRANSFER.md.
+- **Done:** Content-keyed ROM-loaded indexed bitmap assets from EU **0x02026E00**, including actual guest-remapped font
+  indices. Mixed glyph/bitmap ordinals and zero-index writes preserved; mode 2/3 delegated drawing is not double-recorded.
+  Clipped/malformed/unknown paths remain unsupported. Colours/transparency still require palette/composition ownership.
+- **Finding/fix:** Dungeon DrawChar colour arguments can reside on cooperative **DTCM stacks**. Main-RAM-only reads
+  dropped normal glyphs and marked move windows unsupported. Bounded aligned **027E0000–027E3FFF** reads fix this;
+  the final tooltip/list capture 30/59 glyphs with 3/6 bitmaps and no unsupported flag. Normal font reads stay RAM-bounded.
+- **Evidence:** `/tmp/skypc-n2-transfer/audit.json`: **7,122** direct glyph/bitmap write checks, zero mismatches; full
+  transferred tile hashes match across **98,816 bytes** in eight snapshots. Includes early dialogue, page wait, coloured
+  prompt/Yes-No, B-engine controls, dungeon moves/help and page 2. Current-VRAM byte checks are true throughout these audits.
+- **Evidence:** B-engine controls: **112 glyphs + 8 distinct bitmaps**, **35,840 tile bytes**, **2,291** observed writes match.
+  Independent RAM dumps now include `.subbgvram` (B, 128 KiB) alongside legacy `.bgvram` (A, first 64 KiB). Inspected
+  both-screen controls PNG, original dungeon menu and mask previews. Main/B dumps and masks remain under /tmp.
+- **Evidence:** Fresh story **19801**, final dungeon fixture **11201**, both-engine probe **5201** frames, all exit 0.
+  Final `/tmp/skypc-n2-transfer/gate-final/` exits 0 at **9001**: all **9000 RAM/clock and picture hash rows** identical to N0.
+  Baseline Beach Cave/Crew Room save hashes unchanged; no dependencies, game data or pmd-sky changes.
+- **Checks:** Full ctest **19/19** excluding audio (`tests.log`); final affected C++ **3/3**, final model/alias rerun passes;
+  separate audio passes (`background-audio.log`): all **20 cases have passed**. Two Python synthetic tests pass, covering
+  pending/committed separation, mixed zero writes/order, tile boundaries, hash mutation, deletion and malformed/legacy traces.
+- **Broken / open:** Verified VRAM content still does not prove window visibility or render ownership. Palette/brightness/
+  transparency and full native shadow composition remain unconverted. Compact descriptor queue, cursors and unknown custom
+  producers need complete per-window provenance before selective filtering; no native visual adapter/suppression yet.
+- **Next:** Start in `game/src/native_ui_bridge.cpp` and docs/NATIVE_UI_INVENTORY.md. Propagate window keys at EU
+  **0x02028D58**'s compact copy into **0x022A881C**, associate submissions from **0x02029134** and cursor producer contexts
+  (**0x02029D5C/0x02029E00**). Verify pilot visibility/palette/composition; only then enable complete-window filtering.
+
 ## 2026-10-30: N2 completed glyph journals and ROM-loaded font masks
 
 - **Done:** Recompiler `after` hooks preserve entry registers on the host stack and observe actual return state after

@@ -5,11 +5,16 @@
 #include <cstdlib>
 namespace eos::native_ui {
 namespace {
-Model model;GlyphAtlas atlas;bool enabled=false;
+Model model;GlyphAtlas atlas;IconAtlas icons;bool enabled=false;
 struct Trace {
     FILE* file=nullptr;
     std::array<Key,20> keys{};
     std::array<size_t,20> counts{};
+    std::array<size_t,20> icon_counts{};
+    std::array<uint64_t,20> commits{};
+    std::array<bool,20> current{};
+    uint64_t frame=0;
+    unsigned fallbacks=0;
     std::array<bool,20> unsupported{},from_clear{};
     Trace(){if(const char* p=std::getenv("EOS_UI_GLYPH_TRACE")) {file=std::fopen(p,"w");if(!file)std::perror("EOS_UI_GLYPH_TRACE");}}
     ~Trace(){if(file)std::fclose(file);}
@@ -20,6 +25,31 @@ Read reader(NtrCpu* c) { return [c](uint32_t a,uint8_t* p,size_t n){
     for(size_t i=0;i<n;++i)p[i]=ntr_rd8(c,a+uint32_t(i));
     return true;
 };}
+bool video_range(uint32_t a,size_t n) {
+    return n<=65536 && ((a>=0x06000000 && a<=0x06080000-n) || (a>=0x06200000 && a<=0x06220000-n));
+}
+Read video_reader(NtrCpu* c) {return [c](uint32_t a,uint8_t* p,size_t n){
+    if(!video_range(a,n))return false;
+    for(size_t i=0;i<n;++i)p[i]=ntr_rd8(c,a+uint32_t(i));
+    return true;
+};}
+uint64_t pixel_hash(const std::vector<uint8_t>& bytes) {
+    uint64_t h=14695981039346656037ull;
+    for(auto b:bytes)h=(h^b)*1099511628211ull;
+    return h;
+}
+void glyph_line(FILE* f,const char* kind,uint64_t frame,uint8_t slot,const GlyphAtom& g) {
+    std::fprintf(f,"%s %llu %u %d %d %x %u %d %u %u %d ",kind,(unsigned long long)frame,slot,g.x,g.y,
+        g.requested_code,g.colour,g.advance,g.asset->mode,g.asset->height,g.asset->shadow);
+    for(auto b:g.asset->record)std::fprintf(f,"%02x",b);
+    std::fprintf(f," order=%u\n",g.ordinal);
+}
+void icon_line(FILE* f,const char* kind,uint64_t frame,uint8_t slot,const IconAtom& g) {
+    std::fprintf(f,"%s %llu %u %d %d %u %d %u %u ",kind,(unsigned long long)frame,slot,g.x,g.y,g.index,
+        g.advance,g.asset->width,g.asset->height);
+    for(auto b:g.asset->pixels)std::fprintf(f,"%02x",b);
+    std::fprintf(f," order=%u\n",g.ordinal);
+}
 bool header(NtrCpu* c,int slot,uint32_t& contents,uint32_t& update) {
     if(slot<0 || slot>=20)return false;
     const uint32_t w=window_list+slot*window_stride;
@@ -34,16 +64,42 @@ void lifecycle_new(NtrCpu* c) {
     model.invalidate_all();
 }
 void lifecycle_slot(int slot) { model.invalidate(slot); }
-void lifecycle_reset() { model.reset();atlas.reset();enabled=false; }
+void lifecycle_clear(int slot) { model.begin_clear(slot); }
+void lifecycle_reset() { model.reset();atlas.reset();icons.reset();enabled=false; }
 void glyph_completed(NtrCpu* c,const uint32_t* entry) {
     if(!enabled && !trace().file)return;
     const int slot=int32_t(entry[0]);uint32_t ptr,fn;
     if(!header(c,slot,ptr,fn))return;
+    const auto mode=ntr_rd32(c,0x020B0624);
+    if(mode==2 || mode==3)return; // The nested indexed-bitmap producer records the actual remapped asset.
     GlyphAtom atom;atom.requested_code=entry[3];atom.x=int32_t(entry[1]);atom.y=int32_t(entry[2]);atom.advance=int32_t(c->r[0]);
-    auto read=reader(c);uint8_t colour[4]{};
-    if(read(entry[13],colour,4)) {atom.colour=colour[0];atom.asset=atlas.lookup(read,entry[3]);}
+    auto read=reader(c);
+    if(stack_colour([c](uint32_t a,uint8_t* p,size_t n){
+        if(n!=4)return false;
+        const auto value=ntr_rd32(c,a);for(size_t i=0;i<4;++i)p[i]=uint8_t(value>>(8*i));
+        return true;
+    },entry[13],atom.colour))atom.asset=atlas.lookup(read,entry[3]);
     if(atom.asset && atom.advance!=atom.asset->advance())atom.asset.reset();
+    auto& t=trace();
+    if(!atom.asset && t.file && t.fallbacks++<16)std::fprintf(t.file,"U %llu %d glyph=%x advance=%d stack=%08x mode=%u\n",
+        (unsigned long long)(t.frame+1),slot,entry[3],atom.advance,entry[13],mode);
     model.record_glyph(slot,ptr,fn,std::move(atom));
+}
+void icon_completed(NtrCpu* c,const uint32_t* entry) {
+    if(!enabled && !trace().file)return;
+    const int slot=int32_t(entry[0]);uint32_t ptr,fn;
+    if(!header(c,slot,ptr,fn))return;
+    IconAtom atom;atom.index=entry[3];atom.x=int32_t(entry[1]);atom.y=int32_t(entry[2]);atom.advance=int32_t(c->r[0]);
+    atom.asset=icons.lookup(reader(c),entry[3]);
+    const uint32_t w=window_list+slot*window_stride;
+    if(atom.asset && (atom.x<0 || atom.y<0 || int64_t(atom.x)+atom.asset->width>ntr_rd8(c,w+6)*8
+        || int64_t(atom.y)+atom.asset->height>ntr_rd8(c,w+7)*8))atom.asset.reset(); // Clipped source semantics remain original.
+    model.record_icon(slot,ptr,fn,std::move(atom));
+}
+void transfer_completed(NtrCpu* c,const uint32_t* entry) {
+    // Match the copy inside EU sub_02028A64, before its header source/destination advances and pending length clears.
+    if(entry[14]!=0x02028F8C || (!enabled && !trace().file))return;
+    model.transfer(reader(c),video_reader(c),entry[1],entry[0],entry[2]);
 }
 void clear_completed(NtrCpu* c,const uint32_t* entry) {
     if(!enabled && !trace().file)return;
@@ -65,25 +121,39 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         if (n > 0x400000 || a < 0x02000000 || a > 0x02400000-n) return false;
         for (size_t i = 0; i < n; ++i) dst[i] = rt.peek8(a+uint32_t(i));
         return true;
-    },frame);
+    },frame,[&](uint32_t a,uint8_t* dst,size_t n){
+        if(!video_range(a,n))return false;
+        for(size_t i=0;i<n;++i)dst[i]=rt.peek8(a+uint32_t(i));
+        return true;
+    });
     auto& t=trace();
+    t.frame=frame;t.fallbacks=0;
     std::array<bool,20> live{};
     if(t.file) for(const auto& w:snapshot->windows) {
         const auto i=w.key.slot;
         live[i]=true;
-        if(t.keys[i]==w.key && t.counts[i]==w.text.glyphs.size() && t.unsupported[i]==w.text.unsupported && t.from_clear[i]==w.text.from_clear)continue;
-        t.keys[i]=w.key;t.counts[i]=w.text.glyphs.size();t.unsupported[i]=w.text.unsupported;t.from_clear[i]=w.text.from_clear;
-        std::fprintf(t.file,"P %llu %u %llu %d %d %zu reveal=%d screen=%u\n",(unsigned long long)frame,i,
-            (unsigned long long)w.key.generation,w.text.from_clear,w.text.unsupported,w.text.glyphs.size(),w.reveal_offset,w.key.screen);
-        for(const auto& g:w.text.glyphs) {
-            std::fprintf(t.file,"G %llu %u %d %d %x %u %d %u %u %d ",(unsigned long long)frame,i,g.x,g.y,
-                g.requested_code,g.colour,g.advance,g.asset->mode,g.asset->height,g.asset->shadow);
-            for(auto b:g.asset->record)std::fprintf(t.file,"%02x",b);
-            std::fputc('\n',t.file);
+        if(t.keys[i]!=w.key || t.counts[i]!=w.text.glyphs.size() || t.icon_counts[i]!=w.text.icons.size()
+            || t.unsupported[i]!=w.text.unsupported || t.from_clear[i]!=w.text.from_clear) {
+            t.keys[i]=w.key;t.counts[i]=w.text.glyphs.size();t.icon_counts[i]=w.text.icons.size();
+            t.unsupported[i]=w.text.unsupported;t.from_clear[i]=w.text.from_clear;
+            std::fprintf(t.file,"P %llu %u %llu %d %d %zu reveal=%d screen=%u icons=%zu\n",(unsigned long long)frame,i,
+                (unsigned long long)w.key.generation,w.text.from_clear,w.text.unsupported,w.text.glyphs.size(),w.reveal_offset,w.key.screen,w.text.icons.size());
+            for(const auto& g:w.text.glyphs)glyph_line(t.file,"G",frame,i,g);
+            for(const auto& g:w.text.icons)icon_line(t.file,"I",frame,i,g);
+        }
+        const auto serial=w.transferred ? w.transferred->serial : 0;
+        if(t.commits[i]!=serial || t.current[i]!=w.raster_current) {
+            t.commits[i]=serial;t.current[i]=w.raster_current;
+            const auto& r=w.transferred;
+            std::fprintf(t.file,"C %llu %u %llu %u %u %u %d %016llx %zu %zu clear=%d unsupported=%d\n",
+                (unsigned long long)frame,i,(unsigned long long)serial,r ? r->width : 0,r ? r->height : 0,r ? r->screen : 0,
+                w.raster_current,(unsigned long long)(r ? pixel_hash(r->tiles) : 0),r ? r->text.glyphs.size() : 0,
+                r ? r->text.icons.size() : 0,r && r->text.from_clear,r && r->text.unsupported);
+            if(r){for(const auto& g:r->text.glyphs)glyph_line(t.file,"J",frame,i,g);for(const auto& g:r->text.icons)icon_line(t.file,"B",frame,i,g);}
         }
     }
     if(t.file) for(size_t i=0;i<20;++i) if(!live[i] && t.keys[i].session) {
-        std::fprintf(t.file,"D %llu %zu\n",(unsigned long long)frame,i);t.keys[i]={};t.counts[i]=0;
+        std::fprintf(t.file,"D %llu %zu\n",(unsigned long long)frame,i);t.keys[i]={};t.counts[i]=0;t.icon_counts[i]=0;t.commits[i]=0;t.current[i]=false;
     }
     return snapshot;
 }

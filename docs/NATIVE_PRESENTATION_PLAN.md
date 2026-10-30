@@ -3,8 +3,9 @@
 Date: 2026-10-29. Source baseline: d74357b.
 Status: N0 completed (2026-10-29), N1 completed (2026-10-30). See [inventory](NATIVE_UI_INVENTORY.md) and
 [foundation/API](NATIVE_UI_FOUNDATION.md). N2 is in progress: [portrait assets](NATIVE_UI_ASSETS.md) are implemented;
-[completed glyph observation/ROM font masks](NATIVE_UI_TEXT.md) are also implemented. Visible-page/transfer commitments,
-icons and draw ownership/suppression remain next.
+[completed glyph observation/ROM font masks](NATIVE_UI_TEXT.md) and
+[actual VRAM commits/indexed bitmap assets](NATIVE_UI_TRANSFER.md) are also implemented.
+Visibility/palette/composition and draw ownership/suppression remain next.
 Native presentation replacement has not started.
 Scope: (1) native game menus/dialogue, (2) adjustable HUD/map, (3) selective native background/sprite rendering.
 This is the implementation handoff for subsequent agents. Execute one work packet at a time.
@@ -351,8 +352,10 @@ Do not start by hard-coding menu labels/coordinates or writing guest result fiel
 ## 8. Next-agent brief (N2)
 
 Read repository AGENTS.md, skypc-port, HANDOFF/EOS_STATUS, ../GOALS.md, this plan, NATIVE_UI_INVENTORY.md and
-NATIVE_UI_FOUNDATION.md. N0/N1 are complete. Execute N2: observe committed glyph/text atoms and reveal/pages;
-ROM-derived font/icon atlas, expression/flip-aware portrait assets, and complete selective draw ownership.
+NATIVE_UI_FOUNDATION.md. N0/N1 are complete. N2 now has owned portraits, completed glyph journals, font masks, indexed assets
+and actual VRAM commits (NATIVE_UI_ASSETS.md, NATIVE_UI_TEXT.md, NATIVE_UI_TRANSFER.md). Continue N2 with complete selective
+draw ownership, visibility and palette/composition: bind window keys through the copied descriptor queue and cursor producers.
+Keep pending CPU text separate from the immutable transferred raster; current VRAM bytes alone do not establish visibility.
 Use the N1 model and router; do not replace ordinary final-input recording with guest result writes.
 Keep original graphics visible until all owned frame/content/cursor/portrait producers and assets are verified.
 Frame descriptors are copied to a compact queue, not submitted by original slot pointers. Unknown/custom drawing

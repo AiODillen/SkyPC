@@ -62,8 +62,11 @@ main 02026a50 before eos_observe_DrawChar
 main 02026a50 after eos_ui_glyph_completed
 main 02027e4c after eos_ui_clear_completed
 # Dialogue's clear-and-transfer path is distinct from ClearWindow.
-main 02027e10 before eos_ui_delete_alt
+main 02027e10 before eos_ui_clear_begin
 main 02027e10 after eos_ui_clear_completed
+main 02026e00 after eos_ui_icon_completed
+# Only the window consumer's copy return PC (02028F8C) is accepted by this passive hook.
+main 0200330c after eos_ui_transfer_completed
 main 020225ec before eos_observe_PreprocessString
 main 0201f270 before eos_observe_Render3dElement64
 

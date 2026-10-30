@@ -15,7 +15,9 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   and intact team-card portraits. Asset-candidate state does not imply visible drawing (frame 38374).
   [Completed glyph journals/ROM font masks](NATIVE_UI_TEXT.md) now capture returned metrics, raw codes, colours and
   owned normal/small font bits. All 1,326 audited foreground pixels match; waits/page resume preserve guest timing.
-  Next: visible-page/transfer commitments, icons and complete draw provenance before selective suppression.
+  [VRAM commits/indexed bitmaps](NATIVE_UI_TRANSFER.md) now preserve pending/committed separation, mixed draw order
+  and DTCM colour reads. Both engines verified: 7,122 writes and tile hashes covering 98,816 bytes agree; final N0 gate matches.
+  Next: visibility, palette/composition and complete draw provenance before selective suppression.
   Pilot remains partner Yes/No (19548–19701). N3 will implement the native visual slice; no suppression exists yet.
 - **Aspect clarification:** title/main menu stays 4:3 by design; dungeon and supported ground/story scenes widen.
   Verified real F1 clicks 4:3/16:9/ultrawide in Beach Cave (extra 0/43/100), desktop exit 0. No runtime change needed.
@@ -136,6 +138,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - N2 glyph journals need BOTH ClearWindow (EU 0x02027E4C) and clear-and-transfer 0x02027E10; missing the latter
   retains prior messages. After hooks observe completed calls/constructor IDs, not display commits. Glyph raw codes are
   not Unicode. `EOS_UI_GLYPH_TRACE` and `tools/native_ui_glyphs.py` audit font bits against tiled RAM; see NATIVE_UI_TEXT.md.
+- UpdateWindow only schedules a copy; the real window Memcpy32 returns to EU 0x02028F8C. CPU clear must retain the
+  previous VRAM commit. Dungeon glyph colour arguments can use DTCM 027E0000–027E3FFF. `--dump-ram-at-frame` now also
+  emits `.subbgvram`; see NATIVE_UI_TRANSFER.md for committed-vs-pending and both-engine audits.
 - Long quiz/UI tests with frame hashes need `timeout:600`; unpaced still includes readback/hash cost. F1 cancels pending
   diagnostic actions; never make the diagnostic document part of the application modal stack.
 - Native UI observation: `EOS_UI_TRACE=/tmp/ui.trace` logs bounded before-hook events and completed window snapshots;
@@ -224,7 +229,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Native presentation N1: owned snapshots/lifecycle, passive diagnostics, bounded ordinary-input router, F1/replay guards (docs/NATIVE_UI_FOUNDATION.md)
 - [x] Native presentation N2 portrait asset portion: expressions, dedicated/hardware flips, bounded asset lookup and texture keys (docs/NATIVE_UI_ASSETS.md)
 - [x] Native presentation N2 completed glyph journals + bounded ROM normal/small font masks; waits/resets/pixel audits (docs/NATIVE_UI_TEXT.md)
-- [ ] Native presentation N2 remainder onward: visible-page/transfer commitments, icons/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
+- [x] Native presentation N2 actual VRAM commits + indexed bitmap assets, mixed order, DTCM colour arguments, both-engine audits (docs/NATIVE_UI_TRANSFER.md)
+- [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
   (2026-10-27: start-screen title/colours + FFCC-only settings rows removed from the UI only; underlying code, window title, binary names, art still open)

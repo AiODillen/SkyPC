@@ -86,6 +86,47 @@ int main() {
     for(int i=0;i<2050;++i)model.record_glyph(0,0x02100000,0x0202B8BC,g);
     s=model.capture(f.reader(),32);CHECK(s->windows[0].text.unsupported && s->windows[0].text.glyphs.size()==2048);
     model.reset();s=model.capture(f.reader(),33);CHECK(s->windows[0].text.glyphs.empty());
+    // A CPU clear/redraw is not a GPU transfer. Preserve the previous commit until a new full copy completes.
+    Fixture t;Model transfers;t.window(0,0);const uint32_t w=window_list,buffer=0x02110000,dest=0x06000000;
+    t.put(w+6,2,1);t.put(w+7,2,1);t.put(w+0x14,buffer);t.put(w+0x18,dest);t.put(w+0x1C,256);
+    auto pending=[&](uint32_t src,uint32_t dst,uint32_t len){t.put(w+0x24,src);t.put(w+0x28,dst);t.put(w+0x2C,len);};
+    std::vector<uint8_t> video_bytes(0x20000);
+    Read video=[&](uint32_t a,uint8_t* p,size_t n){if(n>video_bytes.size() || a<dest || a>dest+video_bytes.size()-n)return false;
+        std::copy_n(video_bytes.data()+a-dest,n,p);return true;};
+    transfers.clear_text(0,0x02100000,0x0202B8BC);transfers.record_glyph(0,0x02100000,0x0202B8BC,g);
+    pending(buffer,dest,256);t.put(buffer,23,1);video_bytes[0]=23;
+    CHECK(transfers.transfer(t.reader(),video,buffer,dest,256));s=transfers.capture(t.reader(),34,video);
+    CHECK(s->windows[0].raster_current && s->windows[0].transferred->text.glyphs.size()==1);
+    auto committed=s->windows[0].transferred;
+    transfers.begin_clear(0);transfers.clear_text(0,0x02100000,0x0202B8BC);t.put(buffer,0,1);
+    s=transfers.capture(t.reader(),35,video);
+    CHECK(s->windows[0].text.glyphs.empty() && s->windows[0].transferred==committed && s->windows[0].raster_current);
+    auto image=std::make_shared<IconAsset>();image->width=1;image->height=1;image->pixels={9};
+    IconAtom icon;icon.advance=1;icon.asset=image;
+    transfers.record_icon(0,0x02100000,0x0202B8BC,icon);transfers.record_glyph(0,0x02100000,0x0202B8BC,g);
+    s=transfers.capture(t.reader(),36,video);CHECK(s->windows[0].text.icons[0].ordinal==0 && s->windows[0].text.glyphs[0].ordinal==1);
+    CHECK(s->windows[0].transferred==committed);video_bytes[0]=0; // Complete the next actual copy.
+    CHECK(transfers.transfer(t.reader(),video,buffer,dest,256));s=transfers.capture(t.reader(),37,video);
+    CHECK(s->windows[0].transferred->serial>committed->serial && s->windows[0].transferred->text.icons.size()==1);
+    CHECK(committed->tiles[0]==23 && committed->text.glyphs.size()==1); // Immutable old snapshot.
+    video_bytes[5]=1;s=transfers.capture(t.reader(),38,video);CHECK(!s->windows[0].raster_current);video_bytes[5]=0;
+    t.put(w+0x18,dest+256);s=transfers.capture(t.reader(),39,video);CHECK(!s->windows[0].raster_current);t.put(w+0x18,dest);
+    // Partial copies and source/VRAM disagreement must revoke the previous full-image claim.
+    pending(buffer,dest,128);CHECK(!transfers.transfer(t.reader(),video,buffer,dest,128));
+    s=transfers.capture(t.reader(),40,video);CHECK(!s->windows[0].transferred);
+    pending(buffer,dest,256);video_bytes[0]=1;CHECK(!transfers.transfer(t.reader(),video,buffer,dest,256));video_bytes[0]=0;
+    CHECK(transfers.transfer(t.reader(),video,buffer,dest,256));
+    t.put(w+8,1,1);t.put(w+0x18,0x06200000);pending(buffer,0x06200000,256);
+    Read subvideo=[&](uint32_t a,uint8_t* p,size_t n){return a>=0x06200000 ? video(a-0x00200000,p,n) : false;};
+    CHECK(transfers.transfer(t.reader(),subvideo,buffer,0x06200000,256));s=transfers.capture(t.reader(),41,subvideo);
+    CHECK(s->windows[0].transferred->screen==1 && s->windows[0].raster_current);
+    t.window(1,1);const uint32_t alias=window_list+window_stride;
+    t.put(alias+0x24,buffer);t.put(alias+0x28,0x06200000);t.put(alias+0x2C,256);
+    CHECK(!transfers.transfer(t.reader(),subvideo,buffer,0x06200000,256));
+    s=transfers.capture(t.reader(),42,subvideo);CHECK(!s->windows[0].transferred); // Ambiguous alias fails closed.
+    t.put(alias+0xB6,0,1);CHECK(transfers.transfer(t.reader(),subvideo,buffer,0x06200000,256));
+    transfers.invalidate(0);
+    s=transfers.capture(t.reader(),41,video);CHECK(!s->windows[0].transferred);
     for(auto [w,h]:{std::pair{640,360},std::pair{1280,720},std::pair{3840,2160}}){auto p=panel(w,h,2);CHECK(p.x>=0&&p.y>=0&&p.x+p.width<=w&&p.y+p.height<=h);}
     std::cout<<"native UI identity, bounds, input priority/replay tests passed\n";
 }

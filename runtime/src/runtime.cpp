@@ -390,6 +390,14 @@ void RuntimeImpl::end_frame() {
             }
             std::fclose(f);
         }
+        // Native UI audits must also cover engine B's independent tile allocations.
+        if (FILE* f = std::fopen((d.second + ".subbgvram").c_str(), "wb")) {
+            for (u32 a = 0x06200000; a < 0x06220000; a += 4) {
+                const u32 v = ntr_rd32(&cpu, a);
+                std::fwrite(&v, 4, 1, f);
+            }
+            std::fclose(f);
+        }
     }
 
     Frame frame;
