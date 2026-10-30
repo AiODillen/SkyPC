@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-10-30: multi-page bag (20 items, 3 pages) drawn and clickable
+
+- **Done:** `tests/eos_native_ui_bag_pages.sh OUTDIR` pokes 18 Apples (id 109) into the EU bag at frame 6100 (`--poke-at-frame`; BAG_ITEMS
+  0x022A4164, 6-byte items: flags, held_by, quantity u16, id u16) -> count 20, visible 8, pages 3. Findings: inventory context +0xCC page,
+  +0xD0 pages, +0xC4 visible (4 on the last page), +0xD4 total count; the journal title carries the page ("Treasure Bag(2/3)"); journal rows
+  = rows on the current page. Rows/actionable now follow the current page (any pages 1..64, rows <= visible, state 3), so clicks work on
+  every page; the native "Page n/m" footer is gone (title has it); row height is constant (>= 8 rows).
+- **Evidence:** `EOS_UI_INV_TRACE=1 tests/eos_native_ui_bag_pages.sh /tmp/skypc-n3D` (Right at 6400 and 6800, Left at 7200): page 1/3->2/3
+  (`/tmp/skypc-n3D/frame_006500.png`, 8 Apples) -> 3/3 (`frame_006900.png`, 4 Apples, visible=4) -> 2/3. Click fixture
+  `tests/eos_native_ui_bag_pages_ui.txt` (+ `eos_native_ui_bag_pages.txt` input, same poke args): click native row 3 on page 2 at f6450 ->
+  sel 1,2,3 (f6459-6467) -> state 5 at f6471. ctest 6/6.
+- **Open:** no native page arrows (L/R paging only via guest input); item icons/quantities not drawn; Sort (Select), Info (Start) untested;
+  stacked/held-by markers not drawn; description box still original.
+- **Next:** native TextBox boxes (description/area name) with a creation-time claim, portrait visibility, hover/focus styling and a real
+  styling pass, then N0 hash gate / bug_report ctest / off-mode hash regression (not re-run since N3 started).
+
 ## 2026-10-30: native inventory rows are clickable; dungeon bag checked
 
 - **Done:** ov10 inventory windows in the idle state (**state 3**, not 4: cf. `IsInventoryMenuState3`; 5 = item chosen, 8 = closing) with a single

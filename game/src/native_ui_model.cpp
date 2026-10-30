@@ -262,12 +262,15 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             // Same input-context layout as the menus (contents+4): state +0x19C, selection on page +0xC0, visible +0xC4, page +0xCC, pages +0xD0, count +0xD4.
             v.state = m.get(ptr+0x19C); v.selected = m.get(ptr+0xC0); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0);
             v.visible = m.get(ptr+0xC4); v.count = m.get(ptr+0xD4);
-            // Single-page list waiting for input (inventory state 3, cf. IsInventoryMenuState3): rows are the journal's lines after the title; the router moves the guest cursor to the
+            // List page waiting for input (inventory state 3, cf. IsInventoryMenuState3): rows are the journal's lines after the title; the router moves the guest cursor to the
             // row (D-pad) and presses A. Identity covers the label, so a changed list invalidates a queued click.
             const auto lines = Snapshot::dialogue_lines(v);
-            if (m.ok && v.state == 3 && valid == 2 && !v.text.unsupported && v.pages == 1 && v.page == 0 && v.visible == v.count && v.count >= 1
-                && v.count <= 16 && v.selected < v.count && lines.size() == size_t(v.count)+1) {
-                for (uint32_t r = 0; r < v.count; ++r) {
+            // Rows on the current page = journal lines after the title (the last page may be short); `selected` indexes them.
+            const size_t on_page = lines.size() > 1 ? lines.size()-1 : 0;
+            if (m.ok && v.state == 3 && valid == 2 && !v.text.unsupported && v.pages >= 1 && v.pages <= 64 && v.page < v.pages
+                && v.visible >= 1 && v.visible <= 16 && on_page >= 1 && on_page <= v.visible && v.selected < on_page
+                && v.count >= on_page && v.count <= v.pages*v.visible) {
+                for (size_t r = 0; r < on_page; ++r) {
                     Row row; row.label = lines[1+r]; row.enabled = true; row.identity = identity(row); v.rows.push_back(std::move(row));
                 }
                 v.actionable = true;

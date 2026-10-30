@@ -1,0 +1,11 @@
+# Bag paging: run with --poke-at-frame args from tests/eos_native_ui_bag_pages.sh
+3100 press A 2
+3400 press Start 2
+3800 press A 2
+4200 press A 2
+4500 press A 2
+5600 press X 2
+6200 press A 2
+6400 press Right 2
+6800 press Right 2
+7200 press Left 2

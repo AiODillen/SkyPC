@@ -139,7 +139,7 @@ void Diagnostic::update() {
         const size_t nrows = std::min<size_t>(lines.size() > 0 ? lines.size()-1 : 0,16);
         list_->SetProperty("left",std::to_string(int(lp.x))+"px"); list_->SetProperty("top",std::to_string(int(lp.y))+"px");
         list_->SetProperty("width",std::to_string(int(lp.w))+"px"); list_->SetProperty("height",std::to_string(int(lp.h))+"px");
-        const int rowh = std::max(14,int(lp.h/float(std::max<uint32_t>(lst->visible,6)+3)));
+        const int rowh = std::max(14,int(lp.h/float(std::max<uint32_t>(lst->visible,8)+3)));
         list_->SetProperty("font-size",std::to_string(std::max(12,int(rowh*0.6f)))+"px");
         for (auto* e : {list_title_,list_page_}) { e->SetProperty("height",std::to_string(rowh)+"px"); e->SetProperty("line-height",std::to_string(rowh)+"px"); }
         set_text_content(list_title_,lines.empty() ? "" : lines[0]);
@@ -150,7 +150,7 @@ void Diagnostic::update() {
             list_rows_[i]->SetClass("sel",lst->selected == i);
             set_text_content(list_rows_[i],std::string(lst->selected == i ? "> " : "  ")+lines[1+i]);
         }
-        set_text_content(list_page_,lst->pages > 1 ? "Page "+std::to_string(lst->page+1)+"/"+std::to_string(lst->pages) : "");
+        set_text_content(list_page_,"");  // the title line already carries "(page/pages)"
     }
     const auto* dlg = shown_->dialogue();
     Placement dp; { std::lock_guard lock(mutex); dp = dialogue_placement; }
