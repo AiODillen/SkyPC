@@ -417,7 +417,16 @@ public:
             if (settings.native_ui == NativeUiMode::Supported) {
                 // The original window is suppressed (claimed_window), so the native panel takes its place exactly.
                 // First flexible-layout test: 1.6x larger than the DS window, keeping its bottom-right corner.
-                constexpr float kGrow = 1.6f;
+                // The growth stops (down to 1.0 = the original rectangle) before the menu would cover another window of its screen.
+                float kGrow = 1.6f;
+                const auto overlaps = [&](float g) {
+                    const float gx = w->x - (g-1)*w->width, gy = w->y - (g-1)*w->height, gw = w->width*g, gh = w->height*g;
+                    for (const auto& o : native_ui_snapshot_->windows)
+                        if (&o != w && o.key.screen == w->key.screen && o.width > 0 && o.height > 0
+                            && gx < o.x+o.width && o.x < gx+gw && gy < o.y+o.height && o.y < gy+gh) return true;
+                    return false;
+                };
+                while (kGrow > 1.0f && overlaps(kGrow)) kGrow = std::max(1.0f, kGrow - 0.1f);
                 p.pad = 0; p.x -= (kGrow - 1) * p.w; p.y -= (kGrow - 1) * p.h; p.w *= kGrow; p.h *= kGrow;
                 p.x = std::max(p.x, view.x); p.y = std::max(p.y, view.y);  // stay on the menu's own screen
             } else {

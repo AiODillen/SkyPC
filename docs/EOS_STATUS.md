@@ -1,5 +1,12 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native menu growth stops at sibling windows
+
+- **Done:** in supported mode the menu's 1.6x growth (bottom-right anchored) now steps down by 0.1 to 1.0 until its rectangle no longer intersects any other window of the same guest
+  screen in the snapshot (`place_native_ui`, main.cpp). Move-actions menu: ~1.2x, no longer covering the moves box or help box (`/tmp/skypc-vb/m4.png`). ctest full suite passes.
+- **Open:** the check uses DS rectangles of all windows, including empty or invisible ones, so a menu can stay smaller than necessary; the title menu (no neighbours) still grows 1.6x.
+- **Next:** structured move list from RAM, menu states 0-3, later-story saves for coverage.
+
 ## 2026-10-30: native menu labels decode Shift-JIS arrows
 
 - **Finding:** `EOS_UI_LABEL_TRACE=1` (new) prints raw menu labels. The move-actions menu labels are plain ASCII plus Shift-JIS arrow pairs (`81 AA` = up, `81 AB` = down;
