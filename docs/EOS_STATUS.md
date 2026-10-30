@@ -1,5 +1,13 @@
 # Explorers of Sky port status
 
+## 2026-10-30: first flexible-layout test (Yes/No relayout)
+
+- **Done:** In `supported` mode the native Yes/No is 1.6x the DS window size (bottom-right corner kept) with text sized from the row height
+  (`place_native_ui` kGrow, `ui/game_ui.cpp`). With the original suppressed nothing of it shows: `/tmp/skypc-n3l/shots/frame_019600.png`
+  (960x720, --scale 1, frame 19600). Proves suppression gives free layout; behaviour/hooks unchanged from the previous entry.
+- **Open/Next:** same as the previous entry (other menu sizes, dialogue box, panel during states 0-3, mode toggle redraw). The look is a
+  placeholder (flat blue box, system font); real styling/fonts and per-aspect layout rules are not designed yet.
+
 ## 2026-10-30: true suppression of the partner Yes/No (supported mode)
 
 - **Done:** `supported` now suppresses the original window instead of covering it. Three `instead` hooks, all gated on

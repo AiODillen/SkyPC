@@ -93,6 +93,7 @@ void Diagnostic::update() {
         native_->SetProperty("width",std::to_string(int(pl.w))+"px"); native_->SetProperty("height",std::to_string(int(pl.h))+"px");
         native_->SetProperty("padding",std::to_string(int(pl.pad))+"px");
         const int rowh = int((pl.h-2*pl.pad-4)/2);
+        native_->SetProperty("font-size",std::to_string(std::max(12,int(rowh*0.42f)))+"px");
         for (int i = 0; i < 2; ++i) {
             native_rows_[i]->SetProperty("height",std::to_string(rowh)+"px"); native_rows_[i]->SetProperty("line-height",std::to_string(rowh)+"px");
             native_rows_[i]->SetClass("sel",w->selected == uint32_t(i));

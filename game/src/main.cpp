@@ -410,7 +410,9 @@ public:
             p.x = view.x + (w->x + extra) * s;
             if (settings.native_ui == NativeUiMode::Supported) {
                 // The original window is suppressed (claimed_window), so the native panel takes its place exactly.
-                p.pad = 0;
+                // First flexible-layout test: 1.6x larger than the DS window, keeping its bottom-right corner.
+                constexpr float kGrow = 1.6f;
+                p.pad = 0; p.x -= (kGrow - 1) * p.w; p.y -= (kGrow - 1) * p.h; p.w *= kGrow; p.h *= kGrow;
             } else {
                 p.x += p.w + 12.0f;
                 if (p.x + p.w > presenter_.layout_width()) p.x = std::max(0.0f, view.x + (w->x + extra) * s - p.w - 12.0f);
