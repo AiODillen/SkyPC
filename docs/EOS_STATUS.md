@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-10-30: replaying old dumps vs the ground culling change
+
+- **Done:** `EOS_NO_GROUND_OBJ=1` disables the ground-mode sprite cull margin (`ffcc_wide_obj`, main.cpp). Dumps recorded before that change (e.g. town `bug-20261030-181446-59577`) report `memory/clock MISMATCH` without it, because the margin changes which sprites reach OAM; with it they load and print MATCH (verified, frame 59581).
+- **Broken / open:** the culling fix itself is still unconfirmed on a real pan (guild food scene / town); pan-start slide and cloud-shadow popping not investigated.
+- **Next:** user tests a pan on the new build without the env var; if sprites still vanish look at ov11 ground-entity visibility tests. Then native battle log / pickup TextBox.
+
 ## 2026-10-30: ground sprite culling margin (unverified in a pan)
 
 - **Change:** `ffcc_wide_obj` was forced to 0 outside dungeons (main.cpp, every 6 frames), so in guild/town both melonDS's OAM test and `eos_obj_offscreen` (sub_0201B9B0) culled sprite pieces at the DS edge while the picture was wider: matches the user's "pokemon culled before leaving the camera during pans". It is now `clamp(wide_extra, 0, 96)` in ground mode.
