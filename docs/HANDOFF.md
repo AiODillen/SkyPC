@@ -14,7 +14,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   pokes 18 apples for a 3-page bag). Evidence: top ~12 EOS_STATUS entries (screenshots under /tmp are ephemeral).
   **Trap:** a claimed window with no native draw vanishes; keep claim rules (raw memory, no journal access) in step with `drawable`/`list()`/`dialogue()`.
   **Next:** TextBox is drawn (first box only; claim is unconditional, so icon boxes could vanish: verify area-name/load-confirm boxes),
-  native portrait drawn (state 3 + dialogue shown; original frame ring still drawn around it; `EOS_UI_PORTRAIT_TRACE`), page arrows/hover/focus styling and a real style pass,
+  native portrait drawn (state 3 + dialogue shown; original frame ring still drawn around it; `EOS_UI_PORTRAIT_TRACE`), hover + page arrows done (D-pad Left/Right injection), gamepad-focus style and a real style pass still open,
   menu states 0-3 (off-mode state hash vs pre-N3 verified identical, 9001 frames; picture hash is wall-clock noise). Verified: ctest 21/21 in a trace-OFF build (`/tmp/skypc-build-notrace`,
   needs `-DSDL_X11_XSCRNSAVER=OFF`), off vs shadow guest state hashes identical over 9001 frames.
 

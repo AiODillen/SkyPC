@@ -94,6 +94,8 @@ private:
     uint64_t session_ = 1, scene_ = 1, overlays_ = 0;
     uint64_t transfer_serial_=0,text_map_serial_=0;
 };
+// `row` is a list row, or kPagePrev/kPageNext: one ordinary D-pad Left/Right press on a multi-page list (the guest turns the page).
+constexpr uint32_t kPagePrev = 0xFFFFFFFEu, kPageNext = 0xFFFFFFFFu;
 struct Action { Key key; uint32_t page = 0, row = 0; uint64_t identity = 0; };
 // Exactly the ordinary DS inputs recorded by the existing input recorder.
 struct Sample { uint32_t held = 0, pressed = 0; bool touch = false; float ax = 0, ay = 0; };

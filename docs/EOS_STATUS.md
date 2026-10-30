@@ -1,5 +1,14 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native page arrows on multi-page lists
+
+- **Done:** `<` / `>` buttons in the native list title (shown when pages > 1, hover-styled). A click queues `Action{row=kPagePrev/kPageNext}`; the router sends one ordinary
+  D-pad Left (32) / Right (16) press (the bag pages with the D-pad, not the shoulder buttons: first try with L/R bits 512/256 did nothing) and the guest turns the page.
+  Evidence: `tests/eos_native_ui_bag_arrows.sh` (+ `_ui.txt`): Next 2/3 -> 3/3; Prev 2/3 -> 1/3 -> 3/3 (wraps, like the guest). ctest native_ui/ui_smoke pass.
+- **Trap:** the bag fixture's own input script presses Right at 6400/6800, so a UI script that runs past 6800 sees an extra page turn.
+- **Open:** arrows only for the ov10 inventory list; other paged menus (AdvancedMenu 0x0202C058 etc.) are not drawn natively yet.
+- **Next:** menu states 0-3 panel, native AdvancedMenu/paged move list (0x02030DDC), ground/story coverage with the new-game trace.
+
 ## 2026-10-30: native hover styling, portrait frame
 
 - **Done:** `:hover` highlight (`#3a52b8`, pointer cursor) on native menu and list rows; portrait frame now 3dp light blue with rounded corners. Evidence: title menu with

@@ -1,0 +1,12 @@
+timeout:900
+until:frame=6450
+shot:p1
+click:[id=native-list-next]
+wait:90
+shot:p2
+click:[id=native-list-next]
+wait:90
+shot:p3
+click:[id=native-list-prev]
+wait:90
+shot:p2b

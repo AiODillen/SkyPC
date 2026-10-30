@@ -26,6 +26,9 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 .native-list-row { display: block; padding-left: 22px; white-space: pre; pointer-events: auto; }
 .native-list-row.sel { color: #ffe36a; }
 #native-list-page { display: block; text-align: right; padding-right: 8px; }
+.native-list-arrow { display: none; position: absolute; top: 0px; width: 28px; text-align: center; pointer-events: auto; }
+.native-list-arrow:hover { background: #3a52b8; cursor: pointer; }
+#native-list-prev { right: 36px; } #native-list-next { right: 4px; }
 #native-dlg { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
  pointer-events: none; box-sizing: border-box; white-space: normal; }
 #native-portrait { display: none; position: absolute; background: #1b2a6b; border: 3dp #9ec4ff; border-radius: 4dp; box-sizing: border-box; pointer-events: none; }
@@ -39,13 +42,19 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 </style></head><body><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
 @@DROWS@@
 </div>
-<div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/></div>
+<div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/><div id="native-list-prev" class="native-list-arrow">&lt;</div><div id="native-list-next" class="native-list-arrow">&gt;</div></div>
 <div id="native-dlg"/><div id="native-portrait"/>
 <div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/>
 <div id="native-yn">@@NROWS@@</div>
 </body></rml>)"; 
   std::string d, n; for (uint32_t i = 0; i < kMaxRows; ++i) { d += "<div id=\"native-ui-row-"+std::to_string(i)+"\" class=\"native-ui-row\"/>"; n += "<div id=\"native-yn-"+std::to_string(i)+"\" class=\"native-yn-row\"/>"; }
   s.replace(s.find("@@DROWS@@"),9,d); s.replace(s.find("@@NROWS@@"),9,n); return s; }();
+void queue_page(const std::shared_ptr<const Snapshot>& s, bool next) {
+    if (!s) return;
+    const auto* w = s->target();
+    if (!w || w->pages < 2) return;
+    queued = Action{w->key,w->page,next ? kPageNext : kPagePrev,0};
+}
 void queue(const std::shared_ptr<const Snapshot>& s, int r) {
     if (!s || r < 0) return;
     const auto* w = s->target();
@@ -84,6 +93,9 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     dialogue_ = mDocument->GetElementById("native-dlg"); portrait_ = mDocument->GetElementById("native-portrait"); for (int i = 0; i < 4; ++i) textbox_[i] = mDocument->GetElementById("native-txt"+std::to_string(i));
     list_ = mDocument->GetElementById("native-list"); list_title_ = mDocument->GetElementById("native-list-title");
     list_page_ = mDocument->GetElementById("native-list-page");
+    list_prev_ = mDocument->GetElementById("native-list-prev"); list_next_ = mDocument->GetElementById("native-list-next");
+    listen(list_prev_,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_page(shown_,false); } e.StopPropagation(); });
+    listen(list_next_,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_page(shown_,true); } e.StopPropagation(); });
     for (uint32_t i = 0; i < 16; ++i) {
         list_rows_[i] = mDocument->GetElementById("native-list-"+std::to_string(i));
         listen(list_rows_[i],Rml::EventId::Click,[this,i](Rml::Event& e) {
@@ -157,6 +169,10 @@ void Diagnostic::update() {
             list_rows_[i]->SetProperty("height",std::to_string(rowh)+"px"); list_rows_[i]->SetProperty("line-height",std::to_string(rowh)+"px");
             list_rows_[i]->SetClass("sel",lst->selected == i);
             set_text_content(list_rows_[i],std::string(lst->selected == i ? "> " : "  ")+lines[1+i]);
+        }
+        for (auto* e : {list_prev_,list_next_}) {
+            set_display(e,lst->pages > 1 ? Rml::Style::Display::Block : Rml::Style::Display::None);
+            e->SetProperty("height",std::to_string(rowh)+"px"); e->SetProperty("line-height",std::to_string(rowh)+"px");
         }
         set_text_content(list_page_,"");  // the title line already carries "(page/pages)"
     }
