@@ -6,6 +6,7 @@ key:F2
 wait:3
 key:F1
 wait:30
+sleep:800
 set:game.cpu_speed=2
 shot:menu
 click:[id=bug-dump]
@@ -20,7 +21,9 @@ shot:description
 wait:50
 key:F1
 wait:30
+sleep:800
 click:[id=take-screenshot]
 wait:50
+sleep:500
 shot:after
 quit

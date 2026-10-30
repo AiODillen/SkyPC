@@ -1,5 +1,14 @@
 # Explorers of Sky port status
 
+## 2026-10-30: bug_report test fixed (UI-script timing, not code)
+
+- **Cause:** on this fast machine `--unpaced` runs frames much faster than the F1 menu's wall-clock open animation, so `wait:30` (frames)
+  clicked `bug-dump` / `take-screenshot` before the menu was ready ("timed out waiting for sel=[id=bug-description]", then "standalone
+  screenshot ... not created"). Not N3, not FFCC_TRACE_ENTRY (the earlier note blaming the flag was wrong); it failed at 9363f14 and df49752 too.
+- **Fix:** `tests/eos_bug_report_ui.txt` adds `sleep:800` after each `key:F1` (wall-clock) and `sleep:500` after the screenshot click.
+  `ctest -R bug_report` passes (17 s) in the trace-OFF build `/tmp/skypc-build-notrace`; full ctest in that build: 21/21 pass.
+- **Trap:** any `--ui-script` that opens F1 needs `sleep:` (not just `wait:`) before clicking menu items on a fast GPU.
+
 ## 2026-10-30: bug_report failure is not N3 and not the trace flag
 
 - **Done:** trace-OFF build in `/tmp/skypc-build-notrace` (`cmake -S . -B ... -G Ninja -DSDL_X11_XSCRNSAVER=OFF -DFFCC_TRACE_ENTRY=OFF -DFFCC_BUILD_TESTS=ON -DFFCC_ROM=...`).

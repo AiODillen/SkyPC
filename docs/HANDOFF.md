@@ -55,6 +55,8 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 - **Preserved:** no game data committed; no new dependencies; no changes to pmd-sky. Temporary renderer traces and
   experimental fast-seek code removed. Evidence under `/tmp` is ephemeral; the ignored report fixture remains in the workspace.
 
+- **UI-script trap:** after `key:F1` use `sleep:800` (wall-clock) before clicking menu items; frame waits are too short on a fast machine (bug_report test).
+
 ## What this is
 Native PC/Mac/Linux build of Pokemon Mystery Dungeon: Explorers of Sky. Fork of FFCCEOT-Recomp (GPL-3.0): the game's
 ARM9 + overlays are statically recompiled to C from the user's own ROM on their machine; a vendored melonDS provides
