@@ -65,6 +65,8 @@ struct Snapshot {
     uint64_t frame = 0;
     std::vector<Window> windows;
     const Window* target() const; // only one unambiguous, fully verified pilot menu
+    const Window* dialogue() const; // the screen-0 dialogue box the port draws itself (supported mode): drawn glyphs only, no unsupported raster
+    static std::vector<std::string> dialogue_lines(const Window& w); // glyph journal -> UTF-8 lines (raw codes read as Latin-1)
 };
 class Model {
 public:

@@ -10,7 +10,7 @@ Panel displayed_panel{};
 bool panel_visible = false;
 std::optional<Action> queued;
 bool captured = false;
-Placement placement;
+Placement placement, dialogue_placement;
 const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><style>
 body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family: var(--font-family-body); }
 #native-ui-panel { display: block; position: absolute; background: #141c28ee; color: #ffffff;
@@ -18,6 +18,8 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 #native-ui-summary { display: block; height: 76px; padding: 4px; white-space: pre-wrap; }
 #native-ui-status { display: block; height: 20px; padding-left: 4px; }
 .native-ui-row { display: block; height: 28px; padding-left: 8px; background: #283c50; }
+#native-dlg { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
+ pointer-events: none; box-sizing: border-box; white-space: pre; }
 #native-yn { display: none; position: absolute; background: #1b2a6b; border: 2dp #e8ecff; color: #ffffff;
  font-size: 18px; pointer-events: none; box-sizing: border-box; }
 .native-yn-row { display: block; padding-left: 22px; }
@@ -25,6 +27,7 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 </style></head><body><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
 @@DROWS@@
 </div>
+<div id="native-dlg"/>
 <div id="native-yn">@@NROWS@@</div>
 </body></rml>)"; 
   std::string d, n; for (uint32_t i = 0; i < kMaxRows; ++i) { d += "<div id=\"native-ui-row-"+std::to_string(i)+"\" class=\"native-ui-row\"/>"; n += "<div id=\"native-yn-"+std::to_string(i)+"\" class=\"native-yn-row\"/>"; }
@@ -36,7 +39,7 @@ void queue(const std::shared_ptr<const Snapshot>& s, int r) {
     queued = Action{w->key,w->page,uint32_t(r),w->rows[r].identity};
 }
 }
-void set_placement(const Placement& p) { std::lock_guard lock(mutex); placement = p; }
+void set_placement(const Placement& p,const Placement& d) { std::lock_guard lock(mutex); placement = p; dialogue_placement = d; }
 void publish(std::shared_ptr<const Snapshot> s) { std::lock_guard lock(mutex); latest = std::move(s); if (!latest) queued.reset(); }
 std::optional<Action> take_action() { std::lock_guard lock(mutex); auto a = queued; queued.reset(); return a; }
 void clear_actions() { std::lock_guard lock(mutex); queued.reset(); }
@@ -63,6 +66,7 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     panel_ = mDocument->GetElementById("native-ui-panel");
     summary_ = mDocument->GetElementById("native-ui-summary"); status_ = mDocument->GetElementById("native-ui-status");
     native_ = mDocument->GetElementById("native-yn");
+    dialogue_ = mDocument->GetElementById("native-dlg");
     for (uint32_t i = 0; i < kMaxRows; ++i) native_rows_[i] = mDocument->GetElementById("native-yn-"+std::to_string(i));
     for (uint32_t i = 0; i < kMaxRows; ++i) {
         rows_[i] = mDocument->GetElementById("native-ui-row-"+std::to_string(i));
@@ -103,6 +107,20 @@ void Diagnostic::update() {
             native_rows_[i]->SetClass("sel",w->selected == uint32_t(i));
             set_text_content(native_rows_[i],std::string(w->selected == uint32_t(i) ? "> " : "  ")+w->rows[i].label);
         }
+    }
+    const auto* dlg = shown_->dialogue();
+    Placement dp; { std::lock_guard lock(mutex); dp = dialogue_placement; }
+    set_display(dialogue_,dlg && dp.valid && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
+    if (dlg && dp.valid) {
+        // Text is the guest's own glyph journal (what it has drawn so far), one line per glyph row; reveal and page waits follow the guest.
+        const auto lines = Snapshot::dialogue_lines(*dlg);
+        dialogue_->SetProperty("left",std::to_string(int(dp.x))+"px"); dialogue_->SetProperty("top",std::to_string(int(dp.y))+"px");
+        dialogue_->SetProperty("width",std::to_string(int(dp.w))+"px"); dialogue_->SetProperty("height",std::to_string(int(dp.h))+"px");
+        dialogue_->SetProperty("padding",std::to_string(int(dp.h*0.08f))+"px"); 
+        dialogue_->SetProperty("font-size",std::to_string(std::max(12,int(dp.h*0.17f)))+"px");
+        dialogue_->SetProperty("line-height",std::to_string(std::max(14,int(dp.h*0.22f)))+"px");
+        std::string t; for (size_t i = 0; i < lines.size(); ++i) t += (i ? "\n" : "") + lines[i];
+        set_text_content(dialogue_,t);
     }
     std::string result;
     if (w && w->has_cancel_result) {

@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-10-30: native dialogue box (supported mode)
+
+- **Done:** `claimed_window` also claims screen-0 Dialogue windows (update fn EU 0x0202F77C), so the existing three suppression hooks
+  (text map, backdrop/border pass, cursor) hide the original dialogue box. `Snapshot::dialogue()` / `dialogue_lines()` turn the window's
+  glyph journal (what the guest has drawn so far, so reveal/page clears follow the guest) into UTF-8 lines; `game_ui.cpp` draws them in
+  `#native-dlg` at the original rectangle (`place_native_ui`, second Placement). Guest keeps input/timing.
+- **Evidence:** `tests/eos_native_ui_pilot.txt`, supported, 960x720 --scale 1, `/tmp/skypc-n3n/frame_006500.png` and `frame_006700.png`:
+  original dialogue gone, native text box + native Yes/No shown, questionnaire advances. ctest settings/native_ui/layout 6/6.
+- **Broken / open:** Portrait window beside the dialogue is still original (kind Portrait not claimed). Dialogue [W]/[P] marker icons and
+  non-ASCII/icon glyphs are not drawn (codes >=0x100 -> '?'). Text is not re-wrapped (original line breaks, ~2/3 box width). Any
+  unclaimed-but-suppressed case (glyphs unsupported) would show nothing: unverified beyond the opening. Box is a placeholder style.
+  Not re-run: N0 9000-frame hash gate, bug_report ctest, off-mode hash comparison.
+- **Next:** (1) native portrait (expression/flip assets from NATIVE_UI_ASSETS.md) + claim Portrait windows; (2) re-wrap text to box width;
+  (3) panel during menu states 0-3; (4) paged menus; (5) real styling.
+
 ## 2026-10-30: suppression/native panel generalised to 1-8 row SimpleMenus
 
 - **Done:** `claimed_window` (suppression) and the snapshot target now accept single-page SimpleMenus with `1..kMaxRows(8)` rows where

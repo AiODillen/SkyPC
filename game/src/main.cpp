@@ -419,7 +419,14 @@ public:
                 if (p.x + p.w > presenter_.layout_width()) p.x = std::max(0.0f, view.x + (w->x + extra) * s - p.w - 12.0f);
             }
         }
-        ui::game_ui::set_placement(p);
+        ui::game_ui::Placement d;
+        const auto* dlg = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->dialogue() : nullptr;
+        if (dlg && view.h > 0) {
+            // Dialogue box: exactly the original rectangle (the original is suppressed), widened layouts come with the layout work.
+            const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
+            d.valid = true; d.w = dlg->width * s; d.h = dlg->height * s; d.y = view.y + dlg->y * s; d.x = view.x + (dlg->x + extra) * s;
+        }
+        ui::game_ui::set_placement(p,d);
     }
 
     bool show_frame(const ntr::Frame& frame) {

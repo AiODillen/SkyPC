@@ -11,7 +11,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   (cancel = terminator row value) is in NATIVE_UI_FOUNDATION.md. Evidence: top 5 EOS_STATUS entries (screenshots under /tmp, ephemeral).
   Debug env: `EOS_UI_NO_SUPPRESS`, `EOS_UI_MAP_TRACE`, `EOS_UI_RESULT_TRACE`. Repro fixtures: `tests/eos_native_ui_pilot.txt` (Yes/No at frame
   ~19548, questionnaire menus 6486-7800); append `press DOWN`/`press B` lines for choices. Always pass `--ui-shots`/`--shots` a /tmp folder.
-  **Next:** native dialogue box (same recipe; TextPage journals + portrait), native panel during menu states 0-3, paged menus, ParentMenu/
+  Dialogue box now native too (claimed Dialogue 0x0202F77C, text from glyph journal; EOS_STATUS top entry). **Next:** native portrait, text re-wrap, native panel during menu states 0-3, paged menus, ParentMenu/
   AdvancedMenu, dungeon menus, real styling, toggling the mode redraw. Not re-run since the last change: N0 9000-frame hash gate, bug_report ctest.
 
 - **Native presentation N1 complete:** [Foundation/API/commands](NATIVE_UI_FOUNDATION.md). Owned immutable snapshots,

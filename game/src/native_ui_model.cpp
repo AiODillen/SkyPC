@@ -1,5 +1,6 @@
 #include "native_ui_model.hpp"
 #include <algorithm>
+#include <map>
 #include <cstring>
 
 namespace eos::native_ui {
@@ -49,6 +50,29 @@ const char* kind_name(Kind k) {
     case Kind::Dialogue: return "Dialogue"; case Kind::Portrait: return "Portrait";
     case Kind::Text: return "TextBox"; case Kind::Passive: return "Info"; default: return "Unknown";
     }
+}
+const Window* Snapshot::dialogue() const {
+    for (const auto& w : windows)
+        if (w.kind == Kind::Dialogue && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
+    return nullptr;
+}
+std::vector<std::string> Snapshot::dialogue_lines(const Window& w) {
+    std::map<int,std::vector<const GlyphAtom*>> rows;
+    for (const auto& g : w.text.glyphs) rows[g.y].push_back(&g);
+    std::vector<std::string> out;
+    for (auto& [y,atoms] : rows) {
+        std::stable_sort(atoms.begin(),atoms.end(),[](auto* a,auto* b){ return a->x < b->x; });
+        std::string line;
+        for (const auto* g : atoms) {
+            const uint32_t c = g->requested_code;
+            if (c < 0x20) continue;
+            if (c < 0x80) line += char(c);
+            else if (c < 0x100) { line += char(0xC0 | (c>>6)); line += char(0x80 | (c&63)); }
+            else line += '?';
+        }
+        out.push_back(std::move(line));
+    }
+    return out;
 }
 const Window* Snapshot::target() const {
     const Window* result = nullptr;

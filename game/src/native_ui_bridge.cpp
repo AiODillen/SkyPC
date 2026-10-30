@@ -116,7 +116,10 @@ void set_suppression(bool on) { suppression.store(on,std::memory_order_relaxed);
 bool claimed_window(NtrCpu* c,int slot) {
     if(!suppression.load(std::memory_order_relaxed) || slot<0 || slot>=20) return false;
     const uint32_t w=window_list+slot*window_stride;
-    if(ntr_rd8(c,w+0xB6)!=2 || ntr_rd8(c,w+8)!=0 || ntr_rd32(c,w)!=0x0202B8BC || ntr_rd8(c,w+0x11)!=0) return false;
+    if(ntr_rd8(c,w+8)!=0 || ntr_rd8(c,w+0x11)!=0) return false;
+    // Dialogue box (EU 0x0202F77C): text comes from the glyph journal; the portrait window beside it stays original.
+    if(ntr_rd32(c,w)==0x0202F77C) return true;
+    if(ntr_rd8(c,w+0xB6)!=2 || ntr_rd32(c,w)!=0x0202B8BC) return false;
     const uint32_t ptr=ntr_rd32(c,w+12);
     if(ptr<0x02000000 || ptr>=0x02400000-0x200) return false;
     const uint32_t count=ntr_rd32(c,ptr+0xD4);
