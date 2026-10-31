@@ -1,5 +1,10 @@
 # Explorers of Sky port status
 
+## 2026-10-31: bug dump "FAILED" (empty screenshot) fixed
+
+- **Cause:** in display-rate presenting (`present_display_rate`) an emulated frame can show no frame at all or name the shot `...-1.png`, so the dump's `screenshot.png` stayed 0 bytes and `finish_report` marked it FAILED (`ok` needs a non-empty screenshot). Reports `bug-20261031-005915-263247` and `bug-20261031-010057-3534` have everything except the screenshot.
+- **Fix:** the report waits (up to 120 tries) for a non-empty `screenshot.png`, renaming a `-1` variant if that is what was written (main.cpp, `report_shot_tries_`).
+
 ## 2026-10-31: replaying dumps made with the new ground behaviour
 
 - Bug dumps made by a build with the mirrored map edges / ground sprite margin / clouds replay from boot WITH those behaviours (they changed guest memory during the recording). `EOS_REPLAY_NEW=1` keeps them on during the replay (`mirror_edges`, `ffcc_wide_obj` in main.cpp); without it (default) they start after the checkpoint so older dumps (town 59577) still match. Use `EOS_REPLAY_NEW=1 ... --load-bug-state DIR/state.sky --ignore-bug-state-version` for dumps made after 2026-10-30 evening; if it says MISMATCH try without.

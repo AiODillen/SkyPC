@@ -656,7 +656,16 @@ public:
         }
         if (++frames_since_save_ > 120) flush_save();
         if (script_shot) script_shot_.clear();
-        if (report_shot) finish_report();
+        if (report_shot) {
+            // (display-rate presenting may show no frame for this emulated frame or name the file "-1": retry on the next one)
+            std::error_code ec;
+            const auto sized = [&](const std::filesystem::path& f) { return std::filesystem::is_regular_file(f, ec) && std::filesystem::file_size(f, ec) > 0; };
+            std::filesystem::path main_shot(report_shot_), alt = main_shot;
+            alt.replace_filename(main_shot.stem().string() + "-1" + main_shot.extension().string());
+            if (!sized(main_shot) && sized(alt)) std::filesystem::rename(alt, main_shot, ec);
+            if (sized(main_shot) || ++report_shot_tries_ > 120) finish_report();
+            else report_countdown_ = 1;
+        }
         if (standalone_shot) {
             const bool ok = !report::read_file(standalone_shot_).empty();
             ui::push_toast({ok ? "info" : "error", ok ? "Screenshot saved" : "Screenshot failed",
@@ -1085,6 +1094,7 @@ private:
             return;
         }
         report_shot_ = (report_dir_ / "screenshot.png").string();
+        report_shot_tries_ = 0;
         report_countdown_ = 4;
     }
 
@@ -1861,6 +1871,7 @@ private:
                                            ntr::KeyRight};
     static_assert(std::size(kDsBits) == input::kFirstAppAction);
     uint64_t script_quit_ = 0;                 // the frame a script's quit step ends the run (0 = none)
+    int report_shot_tries_ = 0;
     int report_countdown_ = 0;                 // frames until the screenshot for a problem report
     std::string report_shot_, report_stamp_, report_description_;
     std::filesystem::path report_dir_, checkpoint_input_;
