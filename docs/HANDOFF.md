@@ -2,6 +2,10 @@
 
 Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants).
 
+## Current handover — 2026-10-31 (clouds)
+
+- **Start with the top section of `docs/EOS_STATUS.md` ("HANDOVER - town clouds")**: Treasure Town clouds are a 7x5 lattice of 3D tiles drawn by `eos_ground_clouds` (cfie_hooks.cpp); open bug: clouds still appear near existing clouds in a wide picture; newest dump `bug-20261031-025241-7893`.
+
 ## Current handover — 2026-10-30
 
 - **N3 in progress (start here):** `interface.native_ui=off|shadow|supported` (F1 > Interface). In `supported` the original window is suppressed and a native one is drawn for:
