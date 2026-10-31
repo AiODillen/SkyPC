@@ -1,5 +1,12 @@
 # Explorers of Sky port status
 
+## 2026-10-31: clouds were doubled (wrap-around lattice) - fixed
+
+- **Finding (from the user's fullscreen dump `bug-20261031-010322-4348`, frame 4353, e=32):** the 35 cloud elements are a 7 x 5 lattice of identical tiles (x0 = -1152,-862,-573,-284,0,289,578; y0 = 0,297,594,887,1180). Columns 0-2 equal columns 4-6 modulo the 1152 period, so in my wrap-around window every tile was drawn twice (about 2x the clouds, darker overlaps = "way more clouds"). The game never shows both because it cuts each column at x0+1151. `EOS_CLOUD_EQUIV=1` confirmed my x equals the game's wherever the game shows a cloud (0 diffs), plus the duplicates (`CLOUDEXTRA`).
+- **Fix:** `eos_ground_clouds` parks columns 0-2 (`i % 7 < 3`). The lattice is then the game's, without its cut-offs. `EOS_REPLAY_OLDCLOUD=1` replays dumps recorded before this (`...010322-4348` needs it with `EOS_REPLAY_NEW=1`; MATCH verified). ctest 21/21.
+- **Unverified:** the look in fullscreen; the user's DS-sized window runs the game's own code (extra == 0), which pops clouds at its lattice cuts.
+- **Next:** user checks; if the cloud layer still looks off, compare density/gaps with vanilla at extra == 0.
+
 ## 2026-10-31: bug dump "FAILED" (empty screenshot) fixed
 
 - **Cause:** in display-rate presenting (`present_display_rate`) an emulated frame can show no frame at all or name the shot `...-1.png`, so the dump's `screenshot.png` stayed 0 bytes and `finish_report` marked it FAILED (`ok` needs a non-empty screenshot). Reports `bug-20261031-005915-263247` and `bug-20261031-010057-3534` have everything except the screenshot.

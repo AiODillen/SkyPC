@@ -532,6 +532,7 @@ public:
         if (const auto r = resizes.find(frames_); r != resizes.end())  // (testing)
             main_thread::run([&] { SDL_SetWindowSize(window_, r->second.first, r->second.second); });
         cfie::wide_extra = runtime_->video().wide_extra;
+        cfie::after_restore = frames_ > restore_frame;
         cfie::mirror_edges = frames_ > restore_frame || std::getenv("EOS_REPLAY_NEW");
         if (std::getenv("EOS_BG_TRACE") && frames_ > restore_frame && frames_ % 20 == 0) {  // testing: both engines' DISPCNT, BG control and scroll, blend
             for (int eng = 0; eng < 2; ++eng) {

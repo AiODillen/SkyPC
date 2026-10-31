@@ -29,6 +29,7 @@ uint16_t aspect = 0x1555;
 int wide_extra = 0;
 int map_extra_limit = kMaxWideExtra;
 bool mirror_edges = true;
+bool after_restore = true;
 uint32_t still_picture = 0;
 std::atomic<bool> request_warp{false};
 std::atomic<bool> track_stairs{false};
@@ -473,6 +474,12 @@ extern "C" int eos_ground_clouds(NtrCpu* c) {
         int64_t u = int64_t(int32_t(ntr_rd32(c, T1 + 4 * i))) - vx - left;
         int32_t x = left + int32_t(((u % 1152) + 1152) % 1152);
         int32_t y = int32_t(ntr_rd32(c, T1 + 0x8C + 4 * i)) - vy % 0x49C;
+        if (std::getenv("EOS_CLOUD_TABLE")) { static bool once[35]; if (!once[i]) { once[i] = true; std::fprintf(stderr, "CLOUDTABLE #%u x0=%d y0=%d\n", i, int32_t(ntr_rd32(c, T1 + 4 * i)), int32_t(ntr_rd32(c, T1 + 0x8C + 4 * i))); } }
+        if (std::getenv("EOS_CLOUD_EQUIV")) {  // my x equals the game's wherever the game shows the cloud (-256..256)
+            const int32_t xv = int32_t(ntr_rd32(c, T1 + 4 * i)) - vx % 1152;
+            if (xv >= -256 && xv <= 256 && xv != x) std::fprintf(stderr, "CLOUDDIFF #%u game=%d mine=%d vx=%d\n", i, xv, x, vx);
+            if ((xv < -256 || xv > 256) && x >= -256 && x <= 256) std::fprintf(stderr, "CLOUDEXTRA #%u game hides (x=%d) mine shows %d\n", i, xv, x);
+        }
         if (std::getenv("EOS_CLOUD_TRACE")) {  // a cloud that jumps while any part of it could be inside the picture
             static int32_t prev[35];
             if (std::abs(x - prev[i]) > 24 && ((x > -e - 260 && x < 256 + e) && (prev[i] > -e - 260 && prev[i] < 256 + e))) std::fprintf(stderr, "CLOUDJUMP #%u %d -> %d\n", i, prev[i], x);
@@ -480,7 +487,8 @@ extern "C" int eos_ground_clouds(NtrCpu* c) {
         }
         if (std::getenv("EOS_CLOUD_LIST")) { static int calls = 0; if (i == 0) ++calls; if (calls == 60 && x <= 256 + e && y >= -256 && y <= 256) std::fprintf(stderr, "CLOUDAT #%u x=%d y=%d\n", i, x, y); }
         if (const char* t = std::getenv("EOS_CLOUD_TEST_X")) { x = i == 0 ? std::atoi(t) : 0x400; y = i == 0 ? 0 : 300; }  // testing: one cloud at a fixed place
-        if ((x > 256 + e && !std::getenv("EOS_CLOUD_TEST_X")) || std::getenv("EOS_CLOUD_OFF")) x = 0x400;  // (parked, off the picture)
+        if (i % 7 < 3 && (cfie::after_restore || !std::getenv("EOS_REPLAY_OLDCLOUD"))) x = 0x400;  // (columns 0-2 are columns 4-6 one period (1152) to the left: the same tile twice in a wrap-around window)
+        if ((x > 256 + e && !std::getenv("EOS_CLOUD_TEST_X")) || (cfie::after_restore && std::getenv("EOS_CLOUD_OFF"))) x = 0x400;  // (parked, off the picture)
         if (y > 256 || y < -256) y = 300;
         ntr_wr32(c, ent, uint32_t(x));
         ntr_wr32(c, ent + 4, uint32_t(y));
