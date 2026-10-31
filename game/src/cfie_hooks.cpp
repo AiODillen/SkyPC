@@ -468,18 +468,14 @@ extern "C" int eos_ground_clouds(NtrCpu* c) {
     uint32_t saved[16];
     std::memcpy(saved, c->r, sizeof saved);
     const int32_t vx = int32_t(ntr_rd32(c, scroll)), vy = int32_t(ntr_rd32(c, scroll + 4)), left = -512 - e;
+    bool hidden[0x30] = {};  // parked clouds are not drawn at all: the wide 3D layer would still draw a tile parked beside the picture
     if (std::getenv("EOS_CLOUD_TRACE")) std::fprintf(stderr, "CLOUD vx=%d vy=%d cam=%d,%d e=%d\n", vx, vy, last_cam_x, last_cam_y, e);
     for (uint32_t i = 0; i < 35; ++i) {
         const uint32_t ent = arr + 0x48 * i;
         int64_t u = int64_t(int32_t(ntr_rd32(c, T1 + 4 * i))) - vx - left;
         int32_t x = left + int32_t(((u % 1152) + 1152) % 1152);
         int32_t y = int32_t(ntr_rd32(c, T1 + 0x8C + 4 * i)) - vy % 0x49C;
-        if (std::getenv("EOS_CLOUD_TABLE")) { static bool once[35]; if (!once[i]) { once[i] = true; std::fprintf(stderr, "CLOUDTABLE #%u x0=%d y0=%d\n", i, int32_t(ntr_rd32(c, T1 + 4 * i)), int32_t(ntr_rd32(c, T1 + 0x8C + 4 * i))); } }
-        if (std::getenv("EOS_CLOUD_EQUIV")) {  // my x equals the game's wherever the game shows the cloud (-256..256)
-            const int32_t xv = int32_t(ntr_rd32(c, T1 + 4 * i)) - vx % 1152;
-            if (xv >= -256 && xv <= 256 && xv != x) std::fprintf(stderr, "CLOUDDIFF #%u game=%d mine=%d vx=%d\n", i, xv, x, vx);
-            if ((xv < -256 || xv > 256) && x >= -256 && x <= 256) std::fprintf(stderr, "CLOUDEXTRA #%u game hides (x=%d) mine shows %d\n", i, xv, x);
-        }
+        if (std::getenv("EOS_CLOUD_TABLE")) { static bool once[35]; if (!once[i]) { once[i] = true; std::fprintf(stderr, "CLOUDTABLE #%u x0=%d y0=%d param=%08x\n", i, int32_t(ntr_rd32(c, T1 + 4 * i)), int32_t(ntr_rd32(c, T1 + 0x8C + 4 * i)), ntr_rd32(c, T1 + 0x118 + 4 * i)); } }
         if (std::getenv("EOS_CLOUD_TRACE")) {  // a cloud that jumps while any part of it could be inside the picture
             static int32_t prev[35];
             if (std::abs(x - prev[i]) > 24 && ((x > -e - 260 && x < 256 + e) && (prev[i] > -e - 260 && prev[i] < 256 + e))) std::fprintf(stderr, "CLOUDJUMP #%u %d -> %d\n", i, prev[i], x);
@@ -487,9 +483,16 @@ extern "C" int eos_ground_clouds(NtrCpu* c) {
         }
         if (std::getenv("EOS_CLOUD_LIST")) { static int calls = 0; if (i == 0) ++calls; if (calls == 60 && x <= 256 + e && y >= -256 && y <= 256) std::fprintf(stderr, "CLOUDAT #%u x=%d y=%d\n", i, x, y); }
         if (const char* t = std::getenv("EOS_CLOUD_TEST_X")) { x = i == 0 ? std::atoi(t) : 0x400; y = i == 0 ? 0 : 300; }  // testing: one cloud at a fixed place
-        if (i % 7 < 3 && (cfie::after_restore || !std::getenv("EOS_REPLAY_OLDCLOUD"))) x = 0x400;  // (columns 0-2 are columns 4-6 one period (1152) to the left: the same tile twice in a wrap-around window)
-        if ((x > 256 + e && !std::getenv("EOS_CLOUD_TEST_X")) || (cfie::after_restore && std::getenv("EOS_CLOUD_OFF"))) x = 0x400;  // (parked, off the picture)
-        if (y > 256 || y < -256) y = 300;
+        if (i % 7 < 3 && (cfie::after_restore || !std::getenv("EOS_REPLAY_OLDCLOUD"))) x = 0x400, hidden[i] = true;  // (columns 0-2 are columns 4-6 one period (1152) to the left: the same tile twice in a wrap-around window)
+        if ((x > 256 + e && !std::getenv("EOS_CLOUD_TEST_X")) || (cfie::after_restore && std::getenv("EOS_CLOUD_OFF"))) x = 0x400, hidden[i] = true;  // (parked, off the picture)
+        if (std::getenv("EOS_CLOUD_EQUIV")) {  // after parking: the game's visible set (-256..256) vs mine in the same range
+            const int32_t xv = int32_t(ntr_rd32(c, T1 + 4 * i)) - vx % 1152;
+            const bool gv = xv >= -256 && xv <= 256, mv = x >= -256 && x <= 256;
+            if (gv && mv && xv != x) std::fprintf(stderr, "CLOUDDIFF #%u game=%d mine=%d vx=%d\n", i, xv, x, vx);
+            if (gv && !mv) std::fprintf(stderr, "CLOUDMISSING #%u game shows x=%d mine %d vx=%d\n", i, xv, x, vx);
+            if (!gv && mv) std::fprintf(stderr, "CLOUDEXTRA #%u game hides (x=%d) mine shows %d vx=%d\n", i, xv, x, vx);
+        }
+        if (y > 256 || y < -256) y = 300, hidden[i] = true;
         ntr_wr32(c, ent, uint32_t(x));
         ntr_wr32(c, ent + 4, uint32_t(y));
         ntr_wr8(c, ent + 0x44, 0);
@@ -514,6 +517,8 @@ extern "C" int eos_ground_clouds(NtrCpu* c) {
     for (uint32_t i = 0; i < 0x30; ++i) {
         const uint32_t ent = arr + 0x48 * i;
         if (ntr_rd8(c, ent + 0x45) & 2) continue;
+        if (i < 35 && hidden[i] && (cfie::after_restore || !std::getenv("EOS_REPLAY_OLDCLOUD"))) continue;  // (a replay of an older dump still draws them: its memory must match)
+        if (cfie::after_restore && std::getenv("EOS_CLOUD_OFF")) continue;  // (testing: no 3D cloud drawn at all)
         c->r[0] = ent + 8;
         ntr_call(c, kRenderElement);
     }

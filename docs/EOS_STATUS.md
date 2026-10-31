@@ -1,5 +1,12 @@
 # Explorers of Sky port status
 
+## 2026-10-31: parked clouds were still drawn in wide mode (fullscreen "clouds in the middle")
+
+- **Report:** small window fine, fullscreen shows clouds in the middle that are not there in the small window (dump `bug-20261031-013426-14666`: widths switch 0 <-> 32 many times; its replay MISMATCHes with the current build, so I could not use it bit-exactly).
+- **Finding (town dump 59577 forced to extra 32 after the checkpoint):** `EOS_CLOUD_OFF` (parking every cloud at x=0x400) still left a cloud-shaped patch at the left of the wide picture; skipping `Render3dElement64` for them removed it. The wide 3D layer draws a tile parked beside the picture (in a DS-sized picture the game's parked tiles at x=300 are off-screen and harmless). The set of visible cloud positions in -256..256 equals the game's (`EOS_CLOUD_EQUIV`: 0 diffs/missing/extra after the dedup).
+- **Fix:** `eos_ground_clouds` does not render parked/hidden tiles (duplicates, y out of range, x beyond the picture) any more. Replaying dumps recorded before this needs `EOS_REPLAY_OLDCLOUD=1` (also for the dedup). Town dump 59577 forced to extra 32: MATCH, frame saved (`/tmp/P_32.png`). ctest 21/21.
+- **Unverified in play:** user check in fullscreen vs small window.
+
 ## 2026-10-31: clouds were doubled (wrap-around lattice) - fixed
 
 - **Finding (from the user's fullscreen dump `bug-20261031-010322-4348`, frame 4353, e=32):** the 35 cloud elements are a 7 x 5 lattice of identical tiles (x0 = -1152,-862,-573,-284,0,289,578; y0 = 0,297,594,887,1180). Columns 0-2 equal columns 4-6 modulo the 1152 period, so in my wrap-around window every tile was drawn twice (about 2x the clouds, darker overlaps = "way more clouds"). The game never shows both because it cuts each column at x0+1151. `EOS_CLOUD_EQUIV=1` confirmed my x equals the game's wherever the game shows a cloud (0 diffs), plus the duplicates (`CLOUDEXTRA`).
