@@ -217,8 +217,10 @@ public:
         v.interpolate = settings.interpolate;
         v.wide_extra = wanted_extra();
         v.wide_2d = true;  // Explorers of Sky is 2D: both screens, backgrounds included, are wide
-        v.hud_edges = settings.hud_edges;
-        v.hud_scale = settings.hud_scale;
+        // (The HUD treatment moves any sprite cluster touching the 4:3 edge: only the dungeon has that HUD. In ground mode it
+        // pushed characters and statues crossing x 0/256 out by the picture's extra width.)
+        v.hud_edges = settings.hud_edges && presenter_.dungeon();
+        v.hud_scale = presenter_.dungeon() ? settings.hud_scale : 100;
         // (the software renderer can't draw extra frames: it stays at 60)
         v.display_rate = settings.interpolate && settings.display_rate && v.renderer != ntr::Renderer::Software;
         return v;
@@ -281,7 +283,8 @@ public:
             if (verify_state_only) return false;
             bool waiting = !std::getenv("EOS_RESTORE_AUTORESUME");  // (testing: no dialog)
             ui::close_all_documents();
-            if (waiting || !matches) ui::push_document(std::make_unique<ui::Modal>(ui::Modal::Props{
+            if (!matches && std::getenv("EOS_RESTORE_CONTINUE")) waiting = false;
+            else if (waiting || !matches) ui::push_document(std::make_unique<ui::Modal>(ui::Modal::Props{
                 .title = matches ? "Bug checkpoint loaded" : "Checkpoint replay differed",
                 .bodyText = matches ? "The captured frame is ready. Resume when you are ready to investigate."
                                     : "Emulated memory or clock differs from the report. This replay did not reproduce the saved state.",
@@ -296,7 +299,7 @@ public:
                 script_shot_.clear();
                 SDL_Delay(8);
             }
-            if (!matches) return false;
+            if (!matches && !std::getenv("EOS_RESTORE_CONTINUE")) return false;  // (testing: go on from a differing replay)
             native_ui_router_.cancel(); ui::game_ui::clear_actions();
             eos::native_ui::lifecycle_reset();
             input_hold_ = true;
@@ -540,7 +543,7 @@ public:
             main_thread::run([&] { SDL_SetWindowSize(window_, r->second.first, r->second.second); });
         cfie::wide_extra = runtime_->video().wide_extra;
         cfie::after_restore = frames_ > restore_frame;
-        cfie::mirror_edges = frames_ > restore_frame || std::getenv("EOS_REPLAY_NEW");
+        cfie::mirror_edges = frames_ > behaviour_from;
         if (std::getenv("EOS_BG_TRACE") && frames_ > restore_frame && frames_ % 20 == 0) {  // testing: both engines' DISPCNT, BG control and scroll, blend
             for (int eng = 0; eng < 2; ++eng) {
                 const uint32_t b = 0x04000000 + eng * 0x1000;
@@ -559,6 +562,13 @@ public:
                     const int x = int32_t(a1 << 23) >> 23, y = int32_t(a0 << 24) >> 24;
                     if (x < 0 && x > -128) std::fprintf(stderr, "OAM f=%llu eng=%d #%d x=%d y=%d a0=%04x a1=%04x a2=%04x\n", (unsigned long long)frames_, eng, i, x, y, a0, a1, a2);
                 }
+        }
+        if (const char* oam = std::getenv("EOS_OAM_ALL"); oam && frames_ >= std::strtoull(oam, nullptr, 10) && (frames_ > restore_frame || std::strtoull(oam, nullptr, 10) > 1)) {  // testing: every shown engine A OAM entry, every frame from frame N (1: after a checkpoint)
+            for (int i = 0; i < 128; ++i) {
+                const uint32_t a = 0x07000000 + i * 8;
+                const uint32_t a0 = runtime_->peek16(a), a1 = runtime_->peek16(a + 2), a2 = runtime_->peek16(a + 4);
+                if ((a0 >> 8 & 3) != 2) std::fprintf(stderr, "OAMA %llu %d %04x %04x %04x\n", (unsigned long long)frames_, i, a0, a1, a2);
+            }
         }
         if (log_touch && frames_ % 600 == 0) std::fprintf(stderr, "camera hook: %d calls, extra %d\n", cfie::camera_hook_calls, cfie::wide_extra);
         if (log_touch && frames_ % 300 == 0) {  // debugging: which overlays are loaded
@@ -591,7 +601,7 @@ public:
             }
             // (a wide ground map: 3D keeps its 4:3 place but may reach the sides, so a full-screen fade covers them too)
             if (!dungeon) ffcc_wide_3d_sides = ground && runtime_->video().wide_extra > 0;
-            if (!dungeon) ffcc_wide_obj = ground && (frames_ > restore_frame || std::getenv("EOS_REPLAY_NEW")) && !std::getenv("EOS_NO_GROUND_OBJ") ? std::clamp(runtime_->video().wide_extra, 0, cfie::kMaxWideObj) : 0;  // (sprites in the wide picture's sides are not culled at the DS edge)
+            if (!dungeon) ffcc_wide_obj = ground && frames_ > behaviour_from && !std::getenv("EOS_NO_GROUND_OBJ") ? std::clamp(runtime_->video().wide_extra, 0, cfie::kMaxWideObj) : 0;  // (sprites in the wide picture's sides are not culled at the DS edge)
         } else if (frames_ % 3 == 0 && presenter_.dungeon() && settings.team_overlay) {
             team_update(true);
         }
@@ -1129,6 +1139,7 @@ private:
             timeline << checkpoint_settings_[i].frame << ' ' << checkpoint_settings_[i].kind << '\n';
         }
         add("timeline.txt", timeline.str());
+        add("behaviours.txt", std::to_string(behaviour_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
         add("widths.txt", widths.str());
@@ -1905,6 +1916,11 @@ private:
 
 public:
     uint64_t restore_frame = 0, restore_hash = 0;
+    // The ground behaviours that change guest memory (mirrored map edges, the sprite margin) are on after this frame: 0 in a
+    // normal session; in a bug-dump replay the frame they came on in the recorded session (behaviours.txt; a dump without it
+    // was recorded before them or in a replay that turned them on at its checkpoint). A dump made in a restored session
+    // stores the same frame, so its replay matches too.
+    uint64_t behaviour_from = 0;
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;
     size_t restore_event_ = 0, restore_width_event_ = 0;
@@ -2229,7 +2245,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -2517,7 +2533,14 @@ int main(int argc, char** argv) {
         mix_real_input = false;
         set_at.clear();
         poke_at.clear();
-        std::fprintf(stderr, "bug state: reconstructing %llu frames\n", (unsigned long long)restore_frame);
+        behaviour_from = restore_frame;
+        if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours && !(behaviours >> behaviour_from && behaviour_from <= restore_frame)) {
+            std::fprintf(stderr, "invalid bug checkpoint behaviours.txt\n");
+            return 2;
+        }
+        if (const char* from = std::getenv("EOS_REPLAY_NEW")) behaviour_from = std::strtoull(from, nullptr, 10);  // (testing: 1 = from boot, N = after frame N)
+        std::fprintf(stderr, "bug state: reconstructing %llu frames (ground behaviours after frame %llu)\n", (unsigned long long)restore_frame,
+                     (unsigned long long)behaviour_from);
     }
 
     // Windows: the game's icon goes into this exe (app_icon.hpp), except in tests (--data-dir) and with --no-exe-icon.
@@ -2596,6 +2619,7 @@ int main(int argc, char** argv) {
 
     host.restore_frame = restore_frame;
     host.restore_hash = restore_hash;
+    host.behaviour_from = behaviour_from;
     host.restore_settings = std::move(restore_settings);
     host.restore_widths = std::move(restore_widths);
     host.verify_state_only = verify_state_only;

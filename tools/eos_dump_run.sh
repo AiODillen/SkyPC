@@ -18,7 +18,9 @@ rom=${EOS_ROM:-"$root/../Pokemon Mystery Dungeon - Explorers of Sky (Europe) (En
 checkpoint=$(awk 'NR==3{print $2}' "$dump/state.sky")
 mkdir -p "$output"
 cd "$root"
-export EOS_REPLAY_NEW=${EOS_REPLAY_NEW:-1} EOS_RESTORE_AUTORESUME=1 EOS_POST_SCRIPT="$post"
+# Dumps without behaviours.txt (before 2026-11-01) were recorded with the ground behaviours on from boot.
+[[ -f "$dump/behaviours.txt" ]] || export EOS_REPLAY_NEW=${EOS_REPLAY_NEW:-1}
+export EOS_RESTORE_AUTORESUME=1 EOS_POST_SCRIPT="$post"
 export SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-offscreen} LP_NUM_THREADS=${LP_NUM_THREADS:-2}
 exec build/game/skypc "$rom" --load-bug-state "$dump/state.sky" --ignore-bug-state-version --unpaced --mix-real-input --no-settings \
     --window-size 1280x720 --set-at-frame "$((checkpoint + 2))" display.controls_overlay=false \

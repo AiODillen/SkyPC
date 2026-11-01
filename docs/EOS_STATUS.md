@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-11-01: ground characters/statues "teleporting" at the picture edges - fixed (dungeon HUD rule ran in ground mode)
+
+- **Report:** dump `bug-20261101-135043-16739` ("pokemon teleporting, mostly on screen edges"): Wurmple at the left edge jumps while standing still; walking right makes
+  the right-side Pokemon jump; the totem statues at Treasure Town's right entrance shift while walking past.
+- **Cause (verified):** the melonDS OpenGL 2D patch for the dungeon HUD (`third_party/CMakeLists.txt`, "the HUD of engine A") moves every sprite cluster that touches the
+  4:3 edge (x <= 4 or >= 252, not both) out by the picture's extra width (`FfccHudEdges`) and scales it (`FfccHudScale`). It was on in ground mode too, so a character or
+  statue crossing DS x 0/256 jumped 32 px outward and back. OAM itself was smooth (`EOS_OAM_ALL`: totem pieces 286 -> 250 at 1 px/frame), but in the screenshots the
+  totem stood still against the background, then jumped.
+- **Fix:** `wanted_video()` (main.cpp) passes `hud_edges`/`hud_scale` only in a dungeon (scale 100 elsewhere). Render-only; guest memory unchanged.
+- **Evidence:** replay of the dump to frames 9184-9214 (step 2, right entrance): before = totem frozen then jumping against the rocks/bushes (`/tmp/tr_z.png`), after = totems
+  move with the background into the right margin (`/tmp/tf_z.png`). ctest 21/21 (ui_smoke failed once under -j4 load, passed alone).
+- **Replay tooling (new):** a dump now stores `behaviours.txt` (frame after which mirrored edges + ground sprite margin were on: 0 normally, the checkpoint frame in a
+  restored session), so a dump made inside a `--load-bug-state` session replays with the right behaviours. `EOS_REPLAY_NEW=N` = on after frame N (1 = from boot);
+  `tools/eos_dump_run.sh` sets 1 only for dumps without `behaviours.txt`. `EOS_RESTORE_CONTINUE=1` goes on past a MISMATCH (testing). `EOS_OAM_ALL=N` prints every
+  engine A OAM entry each frame from frame N (1 = after the checkpoint).
+- **Open:** this dump still MISMATCHes at 16743 even with `EOS_REPLAY_NEW=7897` (it was recorded in a session restored from dump `...025241-7893`); cause not found
+  (suspects: width-change timing vs the 6-frame layout check, native-UI `lifecycle_reset` at the first checkpoint). The scene is visually the same, enough for render bugs.
+  Not checked: the user's look in play; Wurmple specifically (not in view in the replay); dungeon HUD unchanged by design (still on there).
+- **Next:** user checks town walking; then the N3 list below.
+
 ## 2026-11-01: Treasure Town clouds in a wide picture - root cause fixed (melonDS squeeze overflow)
 
 - **Closed:** user checked in play (2026-11-01): "clouds are fixed". The cloud thread is done.

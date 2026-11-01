@@ -4,6 +4,9 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-11-01 (N3: battle log, icons, colours)
 
+- **2026-11-01 later:** ground "teleporting" sprites fixed (dungeon HUD-edge rule was on in ground mode; now dungeon only, see EOS_STATUS top). Dumps store
+  `behaviours.txt`; new test env `EOS_REPLAY_NEW=N`, `EOS_RESTORE_CONTINUE=1`, `EOS_OAM_ALL=N`.
+
 - **Start with the top section of `docs/EOS_STATUS.md` ("HANDOVER - N3 after the battle log": fixtures, town walking inputs, ordered open list).** Supported mode now also draws the dungeon battle log (alert box 0x02030568, scroll/separator hooks),
   icons (`uiimg:` images) and the game's own text colours (`Snapshot::palette`) in the alert box and dialogue. Later-story coverage works from bug dumps:
   `tools/eos_dump_run.sh` (TESTING.md). Clouds (below): fixed and confirmed by the user 2026-11-01 (melonDS squeeze overflow, see EOS_STATUS top).
@@ -226,6 +229,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - pret rejects AI-written PRs: keep port code out of pmd-sky.
 - Dungeon floor = engine A BG3 ring buffer (64 x 32, shadow 0x021B7820), redrawn by UpdateTrapsVisibility + UpdateCamera's edge column/row; darkness = 3D tiling
   rectangles (ov29_022ED184) blended at half alpha, NOT windows. Dungeon 3D is orthographic: `ffcc_wide_3d_sides` keeps it in its 4:3 place.
+- The OpenGL 2D HUD rule (`FfccHudEdges`/`FfccHudScale`) moves ANY sprite cluster touching the 4:3 edge: keep it dungeon-only (`wanted_video`), or characters jump at the edges.
 - OAM x is 9 bits: sprites can reach at most 96 px into each side (`ffcc_wide_obj`); the game also culls by `sub_0201B9B0` and IsPositionVisibleAndOnScreen.
 - Some ground backgrounds are strips of separate screen-sized pictures (title card bg 286 `S07P02A`): list them in `is_still_picture()` (`cfie_hooks.cpp`) so they stay 4:3;
   `EOS_LOG_CAM=1` prints the bg id. Full-screen fades are untextured 3D quads; in wide ground/dungeon they are stretched to the edges by the melonDS vertex patch.
