@@ -2,6 +2,8 @@
 
 ## 2026-11-01: Treasure Town clouds in a wide picture - root cause fixed (melonDS squeeze overflow)
 
+- **Closed:** user checked in play (2026-11-01): "clouds are fixed". The cloud thread is done.
+
 - **Cause (verified):** the patched melonDS squeezes every 3D vertex into the 4:3 clip box for a wide picture (`SubmitVertex`, `third_party/CMakeLists.txt`):
   `Position[0] * 256 / (256 + 2e)` in **32 bits**. EoS's 2D-in-3D projection has w = 0x400000, so any vertex beyond x = 2w (about 128 DS px past the 4:3 edge)
   overflowed and wrapped to the other side (right of DS x 384 or left of -128). A cloud tile is 256 wide: once its left edge passed x = 128 its right edge (x + 256 > 384 = 2w) overflowed and the
@@ -16,7 +18,7 @@
   (element 0 is in a parked column, so the old test drew nothing).
 - **Not checked:** the user's own look in fullscreen; e=32/42 not replayed (same math); other 3D in wide pictures with far-off vertices may also have been
   mirrored before and is now right.
-- **Next:** user checks the town clouds in fullscreen; if fine, close the cloud thread. Then continue the N3 list (section below).
+- **Next:** continue the N3 list (section below).
 
 ## 2026-11-01: HANDOVER - N3 after the battle log
 

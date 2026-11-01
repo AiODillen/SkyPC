@@ -6,9 +6,9 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 - **Start with the top section of `docs/EOS_STATUS.md` ("HANDOVER - N3 after the battle log": fixtures, town walking inputs, ordered open list).** Supported mode now also draws the dungeon battle log (alert box 0x02030568, scroll/separator hooks),
   icons (`uiimg:` images) and the game's own text colours (`Snapshot::palette`) in the alert box and dialogue. Later-story coverage works from bug dumps:
-  `tools/eos_dump_run.sh` (TESTING.md). Clouds (below): fixed 2026-11-01 (melonDS squeeze overflow, see EOS_STATUS top), waiting for the user's look.
+  `tools/eos_dump_run.sh` (TESTING.md). Clouds (below): fixed and confirmed by the user 2026-11-01 (melonDS squeeze overflow, see EOS_STATUS top).
 
-## Current handover — 2026-10-31 (clouds) — root cause fixed 2026-11-01, see EOS_STATUS top
+## Current handover — 2026-10-31 (clouds) — DONE: fixed 2026-11-01, user confirmed
 
 - **Start with the top section of `docs/EOS_STATUS.md` ("HANDOVER - town clouds")**: Treasure Town clouds are a 7x5 lattice of 3D tiles drawn by `eos_ground_clouds` (cfie_hooks.cpp); open bug: clouds still appear near existing clouds in a wide picture; newest dump `bug-20261031-025241-7893`.
 
