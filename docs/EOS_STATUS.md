@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-11-01: NPCs vanished 32 px into the wide picture's left side - fixed (melonDS sprite cull)
+
+- **Report (user):** NPC Pokemon are culled too early at the screen edges in widescreen.
+- **Cause (verified):** melonDS's GL sprite setup (`GPU2D_OpenGL.cpp`, sprite list) drops a sprite at `xpos <= -width` (off the DS screen). In a wide picture the
+  left side starts at `-ffcc_wide_obj`, so a 32-px NPC vanished once its OAM x passed -32 although the game still put it in OAM (the game-side culls, `eos_ground_sprite_cull`
+  / `eos_obj_offscreen`, were already widened). Found with `EOS_OAM_ALL`: Treasure Town crab = OAM 0 (32x32) at x -31 drawn, -33 gone, entry present every frame.
+  The right side had no such cull (x 256..256+e is mapped positive by the existing patch).
+- **Fix:** `third_party/CMakeLists.txt`: the cull is `xpos <= -width - ffcc_wide_obj` when wide sprites are on (engine A, or engine B with ground layers). Ground and
+  dungeon both use it. Render-only: dump replays still MATCH.
+- **Evidence:** dump `bug-20261031-025241-7893` + `/tmp/npc_walk.txt` (`7920 press Right 240`, `8200 press Left 400`), `EOS_FORCE_EXTRA=42`, `tools/eos_dump_run.sh ... 8620 6`:
+  before = crab gone at frame 8060 (x -33, 9 px inside the side), after = drawn until cut by the picture edge (8084); birds/crab enter and leave at both edges
+  cut, no pop. ctest 21/21 (`background_audio` fails only under `-j4`, passes serially).
+- **Not checked:** the user's look in play; a dungeon fight with monsters in the left side (same code path); the software renderer (no wide support at all).
+- **Next:** the N3 list below.
+
 ## 2026-11-01: ground characters/statues "teleporting" at the picture edges - fixed (dungeon HUD rule ran in ground mode)
 
 - **Report:** dump `bug-20261101-135043-16739` ("pokemon teleporting, mostly on screen edges"): Wurmple at the left edge jumps while standing still; walking right makes

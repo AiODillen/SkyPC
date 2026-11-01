@@ -149,7 +149,11 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "u16* vtxbuf = SpriteVtxData;\n    int 
 # A sprite in the right side of a wide picture has an OAM x of 256 or more, which the DS reads as negative: with ffcc_wide_obj
 # set (the game culls sprites to the wide picture), x below 256 + ffcc_wide_obj is to the right.
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        s32 xpos = (s32)(attrib[1] << 23) >> 23;\n"
-  "        s32 xpos = (s32)(attrib[1] << 23) >> 23;\n        if ((GPU2D.Num == 0 || ffcc_ground_layers[GPU2D.Num]) && ffcc_wide_obj > 0 && (s32)(attrib[1] & 0x1FF) < 256 + ffcc_wide_obj) xpos = attrib[1] & 0x1FF; // ffcc patch\n")
+  "        s32 xpos = (s32)(attrib[1] << 23) >> 23;\n        const int ffcc_left = (GPU2D.Num == 0 || ffcc_ground_layers[GPU2D.Num]) && ffcc_wide_obj > 0 ? ffcc_wide_obj : 0; // ffcc patch\n        if (ffcc_left && (s32)(attrib[1] & 0x1FF) < 256 + ffcc_wide_obj) xpos = attrib[1] & 0x1FF; // ffcc patch\n")
+# The same sprites in the left side: the DS drops a sprite at x <= -width (off its screen), but the wide picture's left side
+# starts at -ffcc_wide_obj, so NPCs walking out to the left vanished 32 px past the 4:3 edge (user report, 2026-11-01).
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        if (xpos <= -boundwidth)\n            continue;\n"
+  "        if (xpos <= -boundwidth - ffcc_left) // ffcc patch\n            continue;\n")
 ffcc_write_patched(gpu2d_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU2D_OpenGL.cpp)
 
 # NDSCart.cpp: fast cartridge transfers. The game reads the card with the CPU waiting on every word, at the card's
