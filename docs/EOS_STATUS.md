@@ -1,5 +1,29 @@
 # Explorers of Sky port status
 
+## 2026-11-01: N3 - Kecleon Shop covered natively; TextBoxes/help boxes in the game layout; inactive dialogue hidden
+
+- **Town map (dump `bug-20261031-025241-7893`, checkpoint 7897):** east of the square = Duskull Bank (east exit to the crossroads); walking west
+  (`8300 Down 40`, `8360 Left N`): plaza, yellow shop, river bridge (~frame 8950, map change), Kecleon Shop (Left 812 + Up = left Kecleon, items;
+  Left 788 + Up = right Kecleon, Wares: orbs/TMs), then Kangaskhan storage (~frame 9300 of the walk). New fixture `tests/eos_town_kecleon_post.txt`:
+  Buy -> Geo Pebble -> Yes -> again -> leave (money 363 -> 238, bag 9 -> 10). Native and original runs follow the same flow.
+- **Fixed:** (1) the dialogue box stayed drawn natively while the game had it inactive (`dialogue_box_state` 0, shop goods list open): `dialogue()`
+  and its claim now require state != 0. (2) TextBoxes (`.native-txt`) use `rich_html(columns)`: game colours, icons, positions (shop "Money" box
+  with the cyan amount below, bank Money/Savings) instead of joined lines in a box-sized font; TextBoxes with drawable icons are now claimed
+  (bag-count box "9/ 16" with the bag icon). (3) Dialogue windows used as tables (dungeon help box "Shift moves: R+pad / Switch set moves:
+  SELECT": a row with a > 6 px gap) keep the game layout instead of being reflowed into one line; dialogue font now from the DS scale
+  (same size for the 5-row story box, larger in shorter boxes). (4) Old item 7: dialogue/moves claims now also refuse after an unmapped
+  glyph or icon (`bad_glyph`/`bad_icon`), so such a box stays original instead of vanishing. `not_drawable` removed.
+- **Tooling:** `EOS_UI_WIN_TRACE=1` prints every window per capture (kind, state, rect, header bytes, text-map serial, contents+4/+8).
+  The vanish trace now follows the latest claim decision and ignores inactive dialogues.
+- **Evidence:** Kecleon run `/tmp/kb/frame_009800..011600` vs original `/tmp/kboff` (`--set-at-frame 7900 interface.native_ui=off`): same windows,
+  same layout, MATCH; bank run MATCH, 0 vanishes; Beach Cave clear 45001 frames supported mode: 0 vanishes, story dialogue and battle log
+  unchanged (`/tmp/bcn2`); Drenched Bluff moves/help box like the original (`/tmp/mvn/frame_006400.png`). ctest 21/21 with
+  `SDL_VIDEO_DRIVER=offscreen`; on the live desktop `ui_smoke` times out after its settings shot even on the previous commit (environment).
+- **Not native yet:** the shop goods list (0x0202CAFC, paged menu with item colours, `(5)` counts, `-`/close icons); it is drawn by the game and fits
+  visually with the native boxes only partly (dark DS frame). Kecleon Wares, Kangaskhan storage, Chansey day care, job boards not run yet.
+- **Next:** (1) Kangaskhan storage + Kecleon Wares post-scripts; (2) native goods list (0x0202CAFC) with page/row input like the bag list;
+  (3) native portrait ring; (4) off-mode hash gate vs `df49752`.
+
 ## 2026-11-01: N3 - advanced text boxes (bank amount box, moves list) drawn with game colours, icons, rules and columns
 
 - **Report (open item 3):** the Duskull Bank deposit/withdraw amount box showed "**363" natively. **Finding:** the game itself draws `* * 3 6 3` (0x2A

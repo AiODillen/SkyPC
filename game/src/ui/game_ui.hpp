@@ -31,6 +31,6 @@ private:
     std::shared_ptr<const Snapshot> shown_;
     Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *portrait_ = nullptr, *moves_ = nullptr, *alert_ = nullptr, *moves_prev_ = nullptr, *moves_next_ = nullptr, *textbox_[4]{}, *native_ = nullptr, *native_rows_[kMaxRows]{}, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
     Rml::Element* rows_[kMaxRows]{};
-    std::string moves_html_, alert_html_, dialogue_html_;
+    std::string moves_html_, alert_html_, dialogue_html_, textbox_html_[4];
 };
 }

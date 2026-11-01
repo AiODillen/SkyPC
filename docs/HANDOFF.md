@@ -4,6 +4,8 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-11-01 (N3: battle log, icons, colours)
 
+- **2026-11-01 late night:** Kecleon Shop native (fixture `tests/eos_town_kecleon_post.txt`), TextBoxes and table-like dialogues in the game layout,
+  inactive dialogue hidden, `EOS_UI_WIN_TRACE=1`. Run ctest with `SDL_VIDEO_DRIVER=offscreen` (live-desktop `ui_smoke` can stall). EOS_STATUS top.
 - **2026-11-01 night:** advanced text boxes (bank amount box, moves list) drawn with game colours/icons/rules/columns; `EOS_UI_GLYPH_ALL=1`; `--set-at-frame`
   after a checkpoint now works in dump replays (EOS_STATUS top). Open items 3 and 4 of the N3 list are done.
 - **2026-11-01 evening:** NPCs culled early at the left edge in wide pictures fixed (melonDS GL sprite cull `xpos <= -width`, now minus `ffcc_wide_obj`; EOS_STATUS top).
@@ -27,7 +29,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   0201F270, cursor 02029E00); drawing is `Snapshot::menu()/dialogue()/list()/textboxes()/portrait()/moves()` in `native_ui_model.cpp` + `ui/game_ui.cpp`; placement in `place_native_ui` (main.cpp;
   menu growth 1.6x stops at sibling windows); input stays with the guest (router injects D-pad/A presses; page actions = D-pad Left/Right).
   **Golden rule:** a claimed window with no native draw vanishes. Claim rules (raw memory, no journal) must mirror `drawable`/accessors exactly: menus need the same row checks (plain ASCII + 81A8-81AB arrows),
-  TextBoxes are never claimed after an icon or unmapped glyph (`not_drawable[slot]`), the moves window only after no unmapped glyph (`bad_glyph[slot]`). Run `EOS_UI_VANISH_TRACE=1` (logs claimed-but-undrawn
+  TextBoxes, dialogue, alert and advanced text boxes are never claimed after an unmapped glyph (`bad_glyph[slot]`) or an icon without asset (`bad_icon[slot]`); both make the model's text `unsupported`. Run `EOS_UI_VANISH_TRACE=1` (logs claimed-but-undrawn
   windows persisting 20 captures, ignores empty ones) on every new save/scenario; it found the nickname-keyboard and move-actions-menu vanishes.
   Debug env: `EOS_UI_NO_SUPPRESS`, `EOS_UI_MAP_TRACE` (has frames), `EOS_UI_RESULT_TRACE`, `EOS_UI_MENU_TRACE`, `EOS_UI_LABEL_TRACE`, `EOS_UI_INV_TRACE`, `EOS_UI_PORTRAIT_TRACE`, `EOS_UI_MOVES_TRACE`,
   `EOS_RESTORE_SAVE_OUT=file` (in-game saves of a bug-dump session go there), `EOS_RESTORE_AUTORESUME=1`, `EOS_POST_SCRIPT=file`, `EOS_OAM_TRACE=1`, `EOS_CULL_TRACE=1`, `EOS_REPLAY_NEW=1` (replay dumps made with the 2026-10-31 behaviours), `EOS_NO_GROUND_OBJ=1` (disable the ground sprite margin; old dumps need `--ignore-bug-state-version`), `EOS_UI_VANISH_TRACE` (`EOS_UI_VANISH_MIN=N` threshold, default 20), `EOS_UI_GLYPH_TRACE=file` (colour byte is DECIMAL: 23 normal, 28 hero name, 32 move names). Fixtures `tests/eos_native_ui_*.txt|sh`, `eos_ui_dungeon_inventory.txt`, `eos_ui_ground_inventory.txt`;
@@ -78,6 +80,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 - **Preserved:** no game data committed; no new dependencies; no changes to pmd-sky. Temporary renderer traces and
   experimental fast-seek code removed. Evidence under `/tmp` is ephemeral; the ignored report fixture remains in the workspace.
 
+- **Dialogue trap:** the dialogue window stays allocated while inactive (contents+4 == 0) and hidden by the game; never draw/claim it then.
 - **Advanced text box trap:** 0x02030DDC is used for lists (moves, count > 0) and non-lists (bank amount box, count 0): never assume rows. The game's
   number placeholders are real '*' glyphs. A whitespace-only span is dropped by RmlUi (use U+00A0). Never `pgrep -f` a pattern that occurs in your own wait loop.
 - **Native text traps (2026-11-01):** screen-0 window colours/icons are palette indices of engine A BG1 (ext palette slot 1 in dungeons, see `capture`);

@@ -6,10 +6,9 @@
 #include <cstdlib>
 namespace eos::native_ui {
 namespace {
-std::atomic<uint32_t> claimed_fn[20]; // function pointer of the window the port suppressed in this slot (0 = none); cleared with the slot, read by EOS_UI_VANISH_TRACE
+std::atomic<uint32_t> claimed_fn[20]; // function pointer of the window the last claim decision suppressed in this slot (0 = none); cleared with the slot, read by EOS_UI_VANISH_TRACE
 std::atomic<bool> bad_glyph[20]; // an unmapped glyph was drawn in the slot (icons alone do not set this)
-std::atomic<bool> not_drawable[20]; // slot has drawn an icon or an unmapped glyph since it was created/cleared: the port cannot draw it, so it is never claimed
-std::atomic<bool> bad_icon[20]; // an icon without a usable asset (unknown or clipped) was drawn in the slot: the alert box stays original
+std::atomic<bool> bad_icon[20]; // an icon without a usable asset (unknown or clipped) was drawn in the slot: the window stays original
 Model model;GlyphAtlas atlas;IconAtlas icons;bool enabled=false;
 struct Trace {
     FILE* file=nullptr;
@@ -65,11 +64,11 @@ bool header(NtrCpu* c,int slot,uint32_t& contents,uint32_t& update) {
 }
 void lifecycle_new(NtrCpu* c) {
     // NewWindow uses the first free slot. Conservatively revoke even if an allocation later fails.
-    for (int i = 0; i < 20; ++i) if (!ntr_rd8(c,window_list+i*window_stride+0xB6)) { claimed_fn[i]=0; not_drawable[i]=false;bad_glyph[i]=false;bad_icon[i]=false; model.invalidate(i); return; }
+    for (int i = 0; i < 20; ++i) if (!ntr_rd8(c,window_list+i*window_stride+0xB6)) { claimed_fn[i]=0; bad_glyph[i]=false;bad_icon[i]=false; model.invalidate(i); return; }
     model.invalidate_all();
 }
-void lifecycle_slot(int slot) { if(slot>=0&&slot<20){claimed_fn[slot]=0;not_drawable[slot]=false;bad_glyph[slot]=false;bad_icon[slot]=false;} model.invalidate(slot); }
-void lifecycle_clear(int slot) { if(slot>=0&&slot<20){claimed_fn[slot]=0;not_drawable[slot]=false;bad_glyph[slot]=false;bad_icon[slot]=false;} model.begin_clear(slot); }
+void lifecycle_slot(int slot) { if(slot>=0&&slot<20){claimed_fn[slot]=0;bad_glyph[slot]=false;bad_icon[slot]=false;} model.invalidate(slot); }
+void lifecycle_clear(int slot) { if(slot>=0&&slot<20){claimed_fn[slot]=0;bad_glyph[slot]=false;bad_icon[slot]=false;} model.begin_clear(slot); }
 void lifecycle_reset() { model.reset();atlas.reset();icons.reset();enabled=false;draw_reset(); }
 std::optional<Key> current_key(NtrCpu* c,int slot){return model.key_for(reader(c),slot);}
 void glyph_completed(NtrCpu* c,const uint32_t* entry) {
@@ -86,7 +85,7 @@ void glyph_completed(NtrCpu* c,const uint32_t* entry) {
         return true;
     },entry[13],atom.colour))atom.asset=atlas.lookup(read,entry[3]);
     if(atom.asset && atom.advance!=atom.asset->advance())atom.asset.reset();
-    if(!atom.asset && slot>=0 && slot<20)not_drawable[slot]=bad_glyph[slot]=true;
+    if(!atom.asset && slot>=0 && slot<20)bad_glyph[slot]=true;
     auto& t=trace();
     if(!atom.asset && t.file && t.fallbacks++<16)std::fprintf(t.file,"U %llu %d glyph=%x advance=%d stack=%08x mode=%u\n",
         (unsigned long long)(t.frame+1),slot,entry[3],atom.advance,entry[13],mode);
@@ -99,7 +98,6 @@ void icon_completed(NtrCpu* c,const uint32_t* entry) {
     if(!enabled && !trace().file)return;
     const int slot=int32_t(entry[0]);uint32_t ptr,fn;
     if(!header(c,slot,ptr,fn))return;
-    if(slot>=0 && slot<20)not_drawable[slot]=true;
     IconAtom atom;atom.index=entry[3];atom.x=int32_t(entry[1]);atom.y=int32_t(entry[2]);atom.advance=int32_t(c->r[0]);
     atom.asset=icons.lookup(reader(c),entry[3]);
     const uint32_t w=window_list+slot*window_stride;
@@ -148,19 +146,21 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     const uint32_t w=window_list+slot*window_stride;
     if(ntr_rd8(c,w+8)!=0 || ntr_rd8(c,w+0x11)!=0) return false;
     // Dialogue box (EU 0x0202F77C): text comes from the glyph journal; the portrait window beside it stays original.
-    if(ntr_rd32(c,w)==0x0202F77C) return true;
+    // Not while inactive (state 0, as Snapshot::dialogue); a bad glyph/icon makes the model's text unsupported: no native draw.
+    if(ntr_rd32(c,w)==0x0202F77C){const uint32_t p=ntr_rd32(c,w+12);
+        return p>=0x02000000 && p<0x02400000-8 && ntr_rd32(c,p+4)!=0 && !bad_glyph[slot] && !bad_icon[slot];}
     // Portrait window (0x0202FA00): drawn from the kaomado asset when the render parameters are stable (state 3, +0x29 clear), as in the model.
     if(ntr_rd32(c,w)==0x0202FA00){const uint32_t p=ntr_rd32(c,w+12);
         return p>=0x02000000 && p<0x02400000-0x200 && ntr_rd32(c,p+4)==3 && ntr_rd8(c,p+0x29)==0;}
     // TextBox (0x0202FD50): description / area-name boxes. Claimed only if the model would draw it, so a box with icons stays original.
-    if(ntr_rd32(c,w)==0x0202FD50) return !not_drawable[slot];
+    if(ntr_rd32(c,w)==0x0202FD50) return !bad_glyph[slot] && !bad_icon[slot]; // icons with an asset are drawn natively (the shop's bag-count box)
     // Alert box / battle log (0x02030568): runs, icons and separators from the journal while shown (states 1-3, as Snapshot::alert()).
     if(ntr_rd32(c,w)==0x02030568){const uint32_t p=ntr_rd32(c,w+12);
         if(p<0x02000000 || p>=0x02400000-8)return false;
         const uint32_t st=ntr_rd32(c,p+4);
         return st>=1 && st<=3 && !bad_glyph[slot] && !bad_icon[slot];}
     // Moves list (0x02030DDC): coloured text panel from the journal; its icons (page arrows, buttons) are replaced by native ones.
-    if(ntr_rd32(c,w)==0x02030DDC) return !bad_glyph[slot];
+    if(ntr_rd32(c,w)==0x02030DDC) return !bad_glyph[slot] && !bad_icon[slot];
     // ov10 inventory list (0x022BD7B4): title/rows from the glyph journal.
     if(ntr_rd32(c,w)==0x022BD7B4) return (loaded_overlays.load(std::memory_order_relaxed)>>10)&1;
     // Single-page Simple (0x0202B8BC) and Parent (0x0202AEF0, e.g. the title menu) menus share the input context layout; same flag gate as the model.
@@ -184,7 +184,7 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
 }
 bool claimed_window(NtrCpu* c,int slot) {
     const bool r=claimed_window_impl(c,slot);
-    if(r) claimed_fn[slot]=ntr_rd32(c,window_list+slot*window_stride);
+    claimed_fn[slot]=r ? ntr_rd32(c,window_list+slot*window_stride) : 0;
     return r;
 }
 bool suppress_text_map(NtrCpu* c,int slot) {
@@ -245,7 +245,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         if(auto* w=snapshot->moves())drawn[w->key.slot]=true;
         if(auto* w=snapshot->alert())drawn[w->key.slot]=true;
         for(auto* w:snapshot->textboxes())drawn[w->key.slot]=true;
-        bool empty[20]{};for(const auto& w:snapshot->windows)if(w.text.glyphs.empty()&&w.text.icons.empty())empty[w.key.slot]=true; // nothing to draw: not a loss
+        bool empty[20]{};for(const auto& w:snapshot->windows)if((w.text.glyphs.empty()&&w.text.icons.empty())||(w.kind==Kind::Dialogue&&w.state==0))empty[w.key.slot]=true; // nothing to draw (or hidden by the game: inactive dialogue): not a loss
         static uint32_t last[20]{};static int run[20]{};static const int vanish_min=std::getenv("EOS_UI_VANISH_MIN")?std::max(1,std::atoi(std::getenv("EOS_UI_VANISH_MIN"))):20;
         for(int i=0;i<20;++i){const uint32_t fn=claimed_fn[i];const uint32_t now=fn&&!drawn[i]&&!empty[i]?fn:0;
             run[i]=now&&now==last[i]?run[i]+1:(now?1:0);

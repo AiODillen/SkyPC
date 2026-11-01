@@ -39,14 +39,16 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 .native-moves-arrow { display: none; position: absolute; bottom: 2px; width: 28px; text-align: center; pointer-events: auto; color: #ffffff; }
 .native-moves-arrow:hover { background: #3a52b866; cursor: pointer; }
 
-#native-moves .run, #native-alert .run { position: absolute; white-space: pre; }
+#native-moves .run, #native-alert .run, .native-txt .run { position: absolute; white-space: pre; }
 #native-alert { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff; pointer-events: none; box-sizing: border-box; overflow: hidden; clip: always; }
-#native-alert .rule, #native-moves .rule { display: block; position: absolute; }
-#native-alert .icon, #native-dlg .icon, #native-moves .icon { display: inline-block; vertical-align: middle; }
+#native-alert .rule, #native-moves .rule, .native-txt .rule { display: block; position: absolute; }
+#native-alert .icon, #native-dlg .icon, #native-moves .icon, .native-txt .icon { display: inline-block; vertical-align: middle; }
+#native-dlg .table { position: absolute; left: 0px; top: 0px; right: 0px; bottom: 0px; }
+#native-dlg .run, #native-dlg .rule { position: absolute; white-space: pre; }
 #native-moves .selrow { position: absolute; left: 0px; right: 0px; background: #3a52b866; }
 #native-portrait { display: none; position: absolute; background: #1b2a6b; border: 3dp #9ec4ff; border-radius: 4dp; box-sizing: border-box; pointer-events: none; }
 .native-txt { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
- pointer-events: none; box-sizing: border-box; white-space: pre-wrap; }
+ pointer-events: none; box-sizing: border-box; overflow: hidden; clip: always; }
 #native-yn { display: none; position: absolute; background: #1b2a6b; border: 2dp #e8ecff; color: #ffffff;
  font-size: 18px; pointer-events: none; box-sizing: border-box; }
 .native-yn-row { display: block; padding-left: 22px; pointer-events: auto; }
@@ -315,14 +317,22 @@ void Diagnostic::update() {
         // Text is the guest's own glyph journal (what it has drawn so far), one line per glyph row; reveal and page waits follow the guest.
         dialogue_->SetProperty("left",std::to_string(int(dp.x))+"px"); dialogue_->SetProperty("top",std::to_string(int(dp.y))+"px");
         dialogue_->SetProperty("width",std::to_string(int(dp.w))+"px"); dialogue_->SetProperty("height",std::to_string(int(dp.h))+"px");
-        dialogue_->SetProperty("padding",std::to_string(int(dp.h*0.08f))+"px"); 
-        dialogue_->SetProperty("font-size",std::to_string(std::max(12,int(dp.h*0.17f)))+"px");
-        dialogue_->SetProperty("line-height",std::to_string(std::max(14,int(dp.h*0.22f)))+"px");
-        // Coloured runs and icons, rows joined and re-wrapped to the box width (the guest wrapped at the DS width); icons scale with the font.
-        const float font = float(std::max(12,int(dp.h*0.17f)));
+        // Font from the DS scale (host px per DS px), so a shorter box (the dungeon's 4-row help box) gets the same text size as the 5-row
+        // story box (0.17 of its 40 DS px height, as before).
+        const float ds = dp.h / float(std::max(1,dlg->height));
+        dialogue_->SetProperty("padding",std::to_string(int(ds*3.2f))+"px");
+        const float font = float(std::max(12,int(ds*6.8f)));
+        dialogue_->SetProperty("font-size",std::to_string(int(font))+"px");
+        dialogue_->SetProperty("line-height",std::to_string(std::max(14,int(ds*8.8f)))+"px");
+        const auto rows = rich_rows(*dlg,shown_->palette,font / 11.0f);
+        // A row with a column gap (> 6 DS px between items: labels with button icons in a right column) is a table: the game's layout,
+        // not re-wrapped. Story text: coloured runs and icons, rows joined and re-wrapped to the box width (the guest wrapped at the DS width).
+        bool table = false;
+        for (const auto& [y, items] : rows) for (size_t i = 1; i < items.size(); ++i) table |= items[i].x > items[i-1].end + 6;
         std::string t; bool first = true;
+        if (table) t = "<div class='table'>"+rich_html(*dlg,shown_->palette,ds,true)+"</div>";
         // Rows are joined with a space inside the previous text span (RmlUi drops whitespace-only text between elements).
-        for (const auto& [y, items] : rich_rows(*dlg,shown_->palette,font / 11.0f)) {
+        else for (const auto& [y, items] : rows) {
             if (!first) { if (t.size() >= 7 && t.compare(t.size()-7,7,"</span>") == 0) t.insert(t.size()-7," "); else t += "<span> </span>"; }
             first = false; for (const auto& it : items) t += it.rml;
         }
@@ -390,15 +400,11 @@ void Diagnostic::update() {
         set_display(textbox_[k],on ? Rml::Style::Display::Block : Rml::Style::Display::None);
         if (!on) continue;
         const auto& tp = tps[k];
-        const auto lines = Snapshot::dialogue_lines(*tbs[k]);
         textbox_[k]->SetProperty("left",std::to_string(int(tp.x))+"px"); textbox_[k]->SetProperty("top",std::to_string(int(tp.y))+"px");
         textbox_[k]->SetProperty("width",std::to_string(int(tp.w))+"px"); textbox_[k]->SetProperty("height",std::to_string(int(tp.h))+"px");
-        const float line = tp.h / float(std::max<size_t>(lines.size(),1)+0.6f);
-        textbox_[k]->SetProperty("padding",std::to_string(int(line*0.2f))+"px");
-        textbox_[k]->SetProperty("font-size",std::to_string(std::max(12,int(std::min(line*0.62f,tp.w/24.0f))))+"px");
-        textbox_[k]->SetProperty("line-height",std::to_string(std::max(14,int(line)))+"px");
-        std::string t; for (size_t i = 0; i < lines.size(); ++i) t += (i ? "\n" : "") + lines[i];
-        set_text_content(textbox_[k],t);
+        // Game layout: colours, icons and columns at the game's positions (e.g. the shop's "Money" box with the amount right-aligned below it).
+        const auto html = rich_html(*tbs[k],shown_->palette,tp.w / float(tbs[k]->width),true);
+        if (html != textbox_html_[k]) { textbox_html_[k] = html; textbox_[k]->SetInnerRML(html); }
     }
     std::string result;
     if (w && w->has_cancel_result) {

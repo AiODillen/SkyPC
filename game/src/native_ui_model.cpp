@@ -72,7 +72,7 @@ const Window* Snapshot::list() const {
 std::vector<const Window*> Snapshot::textboxes() const {
     std::vector<const Window*> out;
     for (const auto& w : windows)
-        if (w.kind == Kind::Text && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.text.icons.empty() && w.width > 0 && w.height > 0 && out.size() < 4) out.push_back(&w);
+        if (w.kind == Kind::Text && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0 && out.size() < 4) out.push_back(&w);
     return out;
 }
 const Window* Snapshot::portrait() const {
@@ -129,7 +129,8 @@ std::vector<TextRun> Snapshot::runs(const Window& w) {
 }
 const Window* Snapshot::dialogue() const {
     for (const auto& w : windows)
-        if (w.kind == Kind::Dialogue && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
+        // (state 0 = DIALOGUE_BOX_STATE_INACTIVE: the box stays allocated but hidden, e.g. under the Kecleon shop's goods list)
+        if (w.kind == Kind::Dialogue && w.key.screen == 0 && w.state != 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
 std::vector<std::string> Snapshot::dialogue_lines(const Window& w) {
@@ -400,6 +401,12 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
         if (!m.ok) { v.actionable = false; v.drawable = false; v.portrait_asset_candidate = false;v.text={};v.text.unsupported=true;
             v.transferred.reset();v.raster_current=false;
             v.kind = Kind::Unknown; v.fallback = "bounded read failed"; m.ok = true; }
+        if (std::getenv("EOS_UI_WIN_TRACE")) {  // testing: every window per snapshot: kind, state, rect, header bytes +0x9..+0x17, text-map serial
+            std::string hdr; for (uint32_t k = 9; k < 0x18; ++k) { char t[4]; std::snprintf(t,sizeof t,"%02x",unsigned(m.get(w+k,1))); hdr += t; }
+            std::fprintf(stderr,"WIN f=%llu slot=%d fn=%08x kind=%s state=%u rect=%d,%d,%dx%d prio=%d hdr=%s map=%llu cur=%d c4=%08x c8=%08x\n",(unsigned long long)frame,i,fn,
+                kind_name(v.kind),v.state,v.x/8,v.y/8,v.width/8,v.height/8,v.priority,hdr.c_str(),(unsigned long long)(v.text_map?v.text_map->serial:0),int(v.text_map_current),
+                m.get(ptr+4),m.get(ptr+8));
+        }
         if(decorate)decorate(v);
         out->windows.push_back(std::move(v));
     }
