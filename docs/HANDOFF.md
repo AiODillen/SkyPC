@@ -4,6 +4,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-11-01 (N3: battle log, icons, colours)
 
+- **2026-11-01 (last):** Kangaskhan Storage fixture `tests/eos_town_storage_post.txt`; N1 diagnostic panel only in shadow mode. Next: native paged menu 0x0202CAFC (EOS_STATUS top).
 - **2026-11-01 late night:** Kecleon Shop native (fixture `tests/eos_town_kecleon_post.txt`), TextBoxes and table-like dialogues in the game layout,
   inactive dialogue hidden, `EOS_UI_WIN_TRACE=1`. Run ctest with `SDL_VIDEO_DRIVER=offscreen` (live-desktop `ui_smoke` can stall). EOS_STATUS top.
 - **2026-11-01 night:** advanced text boxes (bank amount box, moves list) drawn with game colours/icons/rules/columns; `EOS_UI_GLYPH_ALL=1`; `--set-at-frame`

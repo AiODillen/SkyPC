@@ -517,6 +517,7 @@ public:
         auto native_snapshot = (native_ui_enabled_ || glyph_trace) ? eos::native_ui::capture(*runtime_,frames_) : nullptr;
         native_ui_snapshot_ = native_ui_enabled_ ? native_snapshot : nullptr;
         ui::game_ui::publish(native_ui_snapshot_);
+        ui::game_ui::set_diagnostic(settings.native_ui == NativeUiMode::Shadow);
         eos::native_ui::set_suppression(settings.native_ui == NativeUiMode::Supported && std::getenv("EOS_UI_NO_SUPPRESS") == nullptr /* debug: supported without suppression */);
         place_native_ui();
         if (std::getenv("EOS_UI_INV_TRACE") && native_snapshot)

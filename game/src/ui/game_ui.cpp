@@ -12,6 +12,7 @@ std::mutex mutex;
 std::shared_ptr<const Snapshot> latest, displayed;
 Panel displayed_panel{};
 bool panel_visible = false;
+bool diagnostic = false;
 std::optional<Action> queued;
 PortraitView portrait_view;
 Placement moves_placement, alert_placement;
@@ -193,6 +194,7 @@ void set_placement(const Placement& p,const Placement& d,const Placement& l,cons
 void set_moves_placement(const Placement& p) { std::lock_guard lock(mutex); moves_placement = p; }
 void set_alert_placement(const Placement& p) { std::lock_guard lock(mutex); alert_placement = p; }
 void set_portrait(const PortraitView& v) { std::lock_guard lock(mutex); portrait_view = v; }
+void set_diagnostic(bool shown) { std::lock_guard lock(mutex); diagnostic = shown; }
 void publish(std::shared_ptr<const Snapshot> s) { std::lock_guard lock(mutex); latest = std::move(s); if (!latest) queued.reset(); }
 std::optional<Action> take_action() { std::lock_guard lock(mutex); auto a = queued; queued.reset(); return a; }
 void clear_actions() { std::lock_guard lock(mutex); queued.reset(); }
@@ -253,12 +255,13 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
 void Diagnostic::show() { if (mDocument) mDocument->Show(Rml::ModalFlag::None,Rml::FocusFlag::None,Rml::ScrollFlag::None); }
 void Diagnostic::update() {
     { std::lock_guard lock(mutex); shown_ = latest; }
-    set_display(panel_,shown_ && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
+    bool diag; { std::lock_guard lock(mutex); diag = diagnostic; }
+    set_display(panel_,shown_ && diag && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
     if (!shown_) { std::lock_guard lock(mutex); panel_visible = false; displayed.reset(); return; }
     const auto* w = shown_->target();
     const auto dimensions = host::context()->GetDimensions();
     const auto p = panel(dimensions.x,dimensions.y,w ? int(w->rows.size()) : 0);
-    { std::lock_guard lock(mutex); displayed = shown_; displayed_panel = p; panel_visible = !any_document_visible(); }
+    { std::lock_guard lock(mutex); displayed = shown_; displayed_panel = p; panel_visible = diag && !any_document_visible(); }
     panel_->SetProperty("left",std::to_string(p.x)+"px"); panel_->SetProperty("top",std::to_string(p.y)+"px");
     panel_->SetProperty("width",std::to_string(p.width)+"px"); panel_->SetProperty("height",std::to_string(p.height)+"px");
     std::ostringstream text; text << "N1 observer | frame " << shown_->frame << "\n";

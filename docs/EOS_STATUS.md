@@ -1,5 +1,17 @@
 # Explorers of Sky port status
 
+## 2026-11-01: N3 - Kangaskhan Storage covered; N1 diagnostic panel only in shadow mode
+
+- **Done:** fixture `tests/eos_town_storage_post.txt` (Left 960 from the square route, Up, A): Store -> Treasure Bag -> Zinc Band -> Store -> Yes,
+  then leave. Native run vs original (`--set-at-frame 7900 interface.native_ui=off`): same flow, bag 9 -> 8, storage 0 -> 1; menus, Yes/No,
+  dialogue, portrait, description and both count boxes (bag/storage icons) native; MATCH, 0 vanishes (`/tmp/st`, `/tmp/stoff`).
+- **Fixed:** the "N1 observer" panel (window list, top right; seen as a stray "Cancel" strip in dump captures) was shown in supported mode too.
+  Now only in shadow mode (`game_ui::set_diagnostic`); its click capture is off with it. Shadow-mode pilot test unchanged.
+- **Seen, not changed:** native dialogue text is clearly smaller than the game's own (font = 6.8 DS px vs the DS font's ~11 px line); for the user's style pass.
+  The Treasure Bag list in storage is the same paged menu as the shop goods list (0x0202CAFC), still original.
+- **Next:** (1) native paged menu 0x0202CAFC (shop goods, storage bag list: title, `(1/2)`, coloured rows, icons, page/select input); (2) Kecleon Wares,
+  Chansey day care, job boards; (3) native portrait ring; (4) off-mode hash gate vs `df49752`.
+
 ## 2026-11-01: N3 - Kecleon Shop covered natively; TextBoxes/help boxes in the game layout; inactive dialogue hidden
 
 - **Town map (dump `bug-20261031-025241-7893`, checkpoint 7897):** east of the square = Duskull Bank (east exit to the crossroads); walking west

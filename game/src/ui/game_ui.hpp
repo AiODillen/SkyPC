@@ -5,6 +5,7 @@
 namespace ui::game_ui {
 using namespace eos::native_ui;
 void publish(std::shared_ptr<const Snapshot> snapshot);
+void set_diagnostic(bool shown); // the N1 observer panel (window list, row buttons): shadow mode only
 // Shadow mode: where the original two-row menu sits in host pixels (window px). The native copy is drawn beside it, so the
 // original stays visible for comparison. Supported mode places it where the original was; the original is suppressed (native_ui_bridge claimed_window) and the guest still
 // owns input. `valid` false (or mode off) hides the native panel.
