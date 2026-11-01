@@ -105,6 +105,13 @@ public:
             dimensions = {40, 40};
             return GenerateTexture({reinterpret_cast<const Rml::byte*>(rgba->data()), rgba->size()}, dimensions);
         }
+        if (const size_t at = source.find("uiimg:"); at != Rml::String::npos) {  // a native UI icon (ui::set_ui_image)
+            int w = 0, h = 0;
+            std::vector<uint8_t> rgba;
+            if (!ui::get_ui_image(source.substr(at + 6), w, h, rgba) || w <= 0 || h <= 0) return 0;
+            dimensions = {w, h};
+            return GenerateTexture({reinterpret_cast<const Rml::byte*>(rgba.data()), rgba.size()}, dimensions);
+        }
         if (source.find(ui::minimap_source()) != Rml::String::npos) {  // the dungeon map: made once, its pixels replaced (update_minimap)
             if (!minimap_texture_) {
                 std::vector<Rml::byte> blank(size_t(ui::kMinimapW) * ui::kMinimapH * 4, 0);

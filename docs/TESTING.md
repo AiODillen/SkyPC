@@ -222,6 +222,12 @@ For developer verification of a fix, `--ignore-bug-state-version` permits a repo
 version difference; ROM and emulated RAM/clock verification still apply. Normal report loading retains the build check.
 The local session input recording is removed on a clean exit; an interrupted process can leave one under `sessions/`.
 
+**Driving a dump headless (coverage of later-story places).** `tools/eos_dump_run.sh DUMP POST_SCRIPT OUT END [STEP]` replays a dump
+to its checkpoint (no dialog), then plays `POST_SCRIPT` (absolute frames after the checkpoint) and writes `OUT/frame_*.png` + `run.log`
+(check `memory/clock MATCH`). The dump's own settings apply (the user plays with `interface.native_ui=supported`; the controls overlay can stay visible). Example: `EOS_UI_VANISH_TRACE=1 tools/eos_dump_run.sh ~/.local/share/SkyPC/ExplorersOfSky/reports/bug-20261031-025241-7893
+tests/eos_town_bank_post.txt /tmp/skypc-bank 10100 100` = Treasure Town, Duskull Bank store/take (~5 min). The dump's `initial.sav` loads in
+the Crew Room (the game saves only there), so it is no shortcut to town.
+
 
 ## Background audio / focus pacing
 

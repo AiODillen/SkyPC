@@ -116,9 +116,26 @@ int main() {
     CHECK(s->windows[0].text.glyphs.empty() && page->windows[0].text.glyphs.size()==1);
     model.record_glyph(0,0x02100000,0x0202B8BC,g);model.invalidate(0);s=model.capture(f.reader(),31);
     CHECK(s->windows[0].text.glyphs.empty() && !s->windows[0].text.from_clear);
-    for(int i=0;i<2050;++i)model.record_glyph(0,0x02100000,0x0202B8BC,g);
+    for(int i=0;i<2050;++i){auto h=g;h.x=i;model.record_glyph(0,0x02100000,0x0202B8BC,h);}
     s=model.capture(f.reader(),32);CHECK(s->windows[0].text.unsupported && s->windows[0].text.glyphs.size()==2048);
     model.reset();s=model.capture(f.reader(),33);CHECK(s->windows[0].text.glyphs.empty());
+    {   // Alert box: overdraw at the same place replaces, pixel scrolls move/drop atoms, separators scroll too; shown in states 1-3 only.
+        Fixture a;Model m;a.window(0,0,0x02030568);const uint32_t p=0x02100000;a.put(p+4,2);a.put(window_list+6,28,1);a.put(window_list+7,5,1);
+        m.clear_text(0,p,0x02030568);
+        auto big=std::make_shared<GlyphAsset>();big->record[2]=6;big->height=11;
+        GlyphAtom x;x.requested_code='A';x.advance=6;x.asset=big;x.x=4;x.y=16;
+        m.record_glyph(0,p,0x02030568,x);m.record_glyph(0,p,0x02030568,x);
+        RuleAtom r;r.y=14;r.width=224;r.colour=0x17;m.record_rule(0,p,0x02030568,r);
+        auto t=m.capture(a.reader(),50);CHECK(t->alert() && t->alert()->text.glyphs.size()==1 && t->alert()->text.rules.size()==1);
+        m.scroll(0,p,0x02030568,2);t=m.capture(a.reader(),51);
+        CHECK(t->alert()->text.glyphs[0].y==14 && t->alert()->text.rules[0].y==12);
+        for(int k=0;k<12;++k)m.scroll(0,p,0x02030568,2);t=m.capture(a.reader(),52); // y 14-24 = -10: the 11-px glyph still shows its last row
+        CHECK(t->alert()->text.glyphs.size()==1 && t->alert()->text.rules.empty());
+        m.scroll(0,p,0x02030568,1);t=m.capture(a.reader(),53);CHECK(t->alert()->text.glyphs.empty());
+        Fixture b;Model n;b.window(0,0,0x02030568);b.put(p+4,4);b.put(window_list+6,28,1);b.put(window_list+7,5,1);CHECK(!n.capture(b.reader(),55)->alert()); // closing
+    }
+    CHECK(glyph_utf8('A')=="A" && glyph_utf8(0xE9)=="\u00e9" && glyph_utf8(0x85)=="\u2026" && glyph_utf8(0xBD)=="\u2642"
+        && glyph_utf8(0xBE)=="\u2640" && glyph_utf8(0x81A8)=="\u2192" && glyph_utf8(0x81)=="?" && glyph_utf8(0x8140)=="?");
     // A CPU clear/redraw is not a GPU transfer. Preserve the previous commit until a new full copy completes.
     Fixture t;Model transfers;t.window(0,0);const uint32_t w=window_list,buffer=0x02110000,dest=0x06000000;
     t.put(w+6,2,1);t.put(w+7,2,1);t.put(w+0x14,buffer);t.put(w+0x18,dest);t.put(w+0x1C,256);

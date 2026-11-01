@@ -281,7 +281,7 @@ public:
             if (verify_state_only) return false;
             bool waiting = !std::getenv("EOS_RESTORE_AUTORESUME");  // (testing: no dialog)
             ui::close_all_documents();
-            ui::push_document(std::make_unique<ui::Modal>(ui::Modal::Props{
+            if (waiting || !matches) ui::push_document(std::make_unique<ui::Modal>(ui::Modal::Props{
                 .title = matches ? "Bug checkpoint loaded" : "Checkpoint replay differed",
                 .bodyText = matches ? "The captured frame is ready. Resume when you are ready to investigate."
                                     : "Emulated memory or clock differs from the report. This replay did not reproduce the saved state.",
@@ -490,6 +490,13 @@ public:
             mvp.valid = true; mvp.w = mvw->width * s; mvp.h = mvw->height * s; mvp.y = mr->y + mvw->y * s; mvp.x = mr->x + (mvw->x + extra) * s;
         }
         ui::game_ui::set_moves_placement(mvp);
+        ui::game_ui::Placement alp;
+        const auto* alw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->alert() : nullptr;
+        if (const auto* ar = alw ? rect_for(alw->key.screen) : nullptr; ar && ar->h > 0) {
+            const float s = ar->h / 192.0f, extra = (ar->w / s - 256.0f) / 2.0f;
+            alp.valid = true; alp.w = alw->width * s; alp.h = alw->height * s; alp.y = ar->y + alw->y * s; alp.x = ar->x + (alw->x + extra) * s;
+        }
+        ui::game_ui::set_alert_placement(alp);
         ui::game_ui::set_portrait(pv);
         ui::game_ui::set_placement(p,d,l,t);
     }

@@ -1,0 +1,20 @@
+# Post-checkpoint input for the user's Treasure Town dump bug-20261031-025241-7893 (checkpoint 7897; local, not in git):
+# walk to the Duskull Bank counter, open it, store all money, take it back, leave. Use with tools/eos_dump_run.sh.
+7920 press Right 240
+8200 press Up 60
+8300 press A 2
+8500 press A 2
+8700 press B 2
+8800 press Left 75
+8890 press Up 30
+8940 press A 2
+9100 press A 2
+9300 press A 2
+9500 press A 2
+9700 press A 2
+9900 press Down 2
+10000 press A 2
+10200 press A 2
+10400 press B 2
+10600 press B 2
+10800 press B 2

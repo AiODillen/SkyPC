@@ -9,6 +9,7 @@ namespace {
 std::atomic<uint32_t> claimed_fn[20]; // function pointer of the window the port suppressed in this slot (0 = none); cleared with the slot, read by EOS_UI_VANISH_TRACE
 std::atomic<bool> bad_glyph[20]; // an unmapped glyph was drawn in the slot (icons alone do not set this)
 std::atomic<bool> not_drawable[20]; // slot has drawn an icon or an unmapped glyph since it was created/cleared: the port cannot draw it, so it is never claimed
+std::atomic<bool> bad_icon[20]; // an icon without a usable asset (unknown or clipped) was drawn in the slot: the alert box stays original
 Model model;GlyphAtlas atlas;IconAtlas icons;bool enabled=false;
 struct Trace {
     FILE* file=nullptr;
@@ -64,11 +65,11 @@ bool header(NtrCpu* c,int slot,uint32_t& contents,uint32_t& update) {
 }
 void lifecycle_new(NtrCpu* c) {
     // NewWindow uses the first free slot. Conservatively revoke even if an allocation later fails.
-    for (int i = 0; i < 20; ++i) if (!ntr_rd8(c,window_list+i*window_stride+0xB6)) { claimed_fn[i]=0; not_drawable[i]=false;bad_glyph[i]=false; model.invalidate(i); return; }
+    for (int i = 0; i < 20; ++i) if (!ntr_rd8(c,window_list+i*window_stride+0xB6)) { claimed_fn[i]=0; not_drawable[i]=false;bad_glyph[i]=false;bad_icon[i]=false; model.invalidate(i); return; }
     model.invalidate_all();
 }
-void lifecycle_slot(int slot) { if(slot>=0&&slot<20){claimed_fn[slot]=0;not_drawable[slot]=false;bad_glyph[slot]=false;} model.invalidate(slot); }
-void lifecycle_clear(int slot) { if(slot>=0&&slot<20){claimed_fn[slot]=0;not_drawable[slot]=false;bad_glyph[slot]=false;} model.begin_clear(slot); }
+void lifecycle_slot(int slot) { if(slot>=0&&slot<20){claimed_fn[slot]=0;not_drawable[slot]=false;bad_glyph[slot]=false;bad_icon[slot]=false;} model.invalidate(slot); }
+void lifecycle_clear(int slot) { if(slot>=0&&slot<20){claimed_fn[slot]=0;not_drawable[slot]=false;bad_glyph[slot]=false;bad_icon[slot]=false;} model.begin_clear(slot); }
 void lifecycle_reset() { model.reset();atlas.reset();icons.reset();enabled=false;draw_reset(); }
 std::optional<Key> current_key(NtrCpu* c,int slot){return model.key_for(reader(c),slot);}
 void glyph_completed(NtrCpu* c,const uint32_t* entry) {
@@ -101,7 +102,25 @@ void icon_completed(NtrCpu* c,const uint32_t* entry) {
     const uint32_t w=window_list+slot*window_stride;
     if(atom.asset && (atom.x<0 || atom.y<0 || int64_t(atom.x)+atom.asset->width>ntr_rd8(c,w+6)*8
         || int64_t(atom.y)+atom.asset->height>ntr_rd8(c,w+7)*8))atom.asset.reset(); // Clipped source semantics remain original.
+    if(!atom.asset || atom.advance!=atom.asset->width)bad_icon[slot]=true;
     model.record_icon(slot,ptr,fn,std::move(atom));
+}
+void rule_completed(NtrCpu* c,const uint32_t* entry) {
+    if(!enabled && !trace().file)return;
+    const int slot=int32_t(entry[0]);uint32_t ptr,fn;
+    if(!header(c,slot,ptr,fn))return;
+    RuleAtom r;r.x=int32_t(entry[1]);r.y=int32_t(entry[2]);r.width=int32_t(entry[3]);
+    if(!stack_colour([c](uint32_t a,uint8_t* p,size_t n){
+        if(n!=4)return false;
+        const auto value=ntr_rd32(c,a);for(size_t i=0;i<4;++i)p[i]=uint8_t(value>>(8*i));
+        return true;
+    },entry[13],r.colour))bad_glyph[slot]=true;
+    model.record_rule(slot,ptr,fn,r);
+}
+void scroll_completed(NtrCpu* c,const uint32_t* entry,int rows) {
+    if(!enabled && !trace().file)return;
+    const int slot=int32_t(entry[0]);uint32_t ptr,fn;
+    if(header(c,slot,ptr,fn))model.scroll(slot,ptr,fn,rows);
 }
 void transfer_completed(NtrCpu* c,const uint32_t* entry) {
     // Match the copy inside EU sub_02028A64, before its header source/destination advances and pending length clears.
@@ -130,6 +149,11 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
         return p>=0x02000000 && p<0x02400000-0x200 && ntr_rd32(c,p+4)==3 && ntr_rd8(c,p+0x29)==0;}
     // TextBox (0x0202FD50): description / area-name boxes. Claimed only if the model would draw it, so a box with icons stays original.
     if(ntr_rd32(c,w)==0x0202FD50) return !not_drawable[slot];
+    // Alert box / battle log (0x02030568): runs, icons and separators from the journal while shown (states 1-3, as Snapshot::alert()).
+    if(ntr_rd32(c,w)==0x02030568){const uint32_t p=ntr_rd32(c,w+12);
+        if(p<0x02000000 || p>=0x02400000-8)return false;
+        const uint32_t st=ntr_rd32(c,p+4);
+        return st>=1 && st<=3 && !bad_glyph[slot] && !bad_icon[slot];}
     // Moves list (0x02030DDC): coloured text panel from the journal; its icons (page arrows, buttons) are replaced by native ones.
     if(ntr_rd32(c,w)==0x02030DDC) return !bad_glyph[slot];
     // ov10 inventory list (0x022BD7B4): title/rows from the glyph journal.
@@ -190,7 +214,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
     uint64_t overlays = 0;
     for (int i = 0; i < 36; ++i) if (rt.overlay_loaded(i)) overlays |= uint64_t(1)<<i;
     model.scene(overlays);loaded_overlays.store(overlays,std::memory_order_relaxed);
-    auto snapshot=model.capture([&](uint32_t a, uint8_t* dst, size_t n) {
+    auto captured=model.capture([&](uint32_t a, uint8_t* dst, size_t n) {
         if (n > 0x400000 || a < 0x02000000 || a > 0x02400000-n) return false;
         for (size_t i = 0; i < n; ++i) dst[i] = rt.peek8(a+uint32_t(i));
         return true;
@@ -199,6 +223,14 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         for(size_t i=0;i<n;++i)dst[i]=rt.peek8(a+uint32_t(i));
         return true;
     },draw_capture_window);
+    {   // Screen-0 windows are on engine A BG1, 8bpp: with extended BG palettes on (DISPCNT bit 30, the dungeon) they use ext slot 1
+        // (slot 3 with BG1CNT bit 13), bank 0; otherwise the standard 256-colour BG palette.
+        auto full=std::const_pointer_cast<Snapshot>(captured);
+        const auto rd16=[&](uint32_t a){return uint16_t(rt.peek8(a)|rt.peek8(a+1)<<8);};
+        const uint32_t dispcnt=rd16(0x04000000)|uint32_t(rd16(0x04000002))<<16;const uint16_t bg1cnt=rd16(0x0400000A);
+        const bool ext=(dispcnt>>30)&1 && (bg1cnt>>7)&1;const uint32_t slot=(bg1cnt>>13)&1 ? 3 : 1;
+        for(uint32_t i=0;i<256;++i)full->palette[i]=ext ? uint16_t(rt.peek_bg_ext_palette(slot*0x2000+2*i)) : rd16(0x05000000+2*i); }
+    std::shared_ptr<const Snapshot> snapshot=captured;
     if(std::getenv("EOS_UI_VANISH_TRACE")) {
         bool drawn[20]{};
         if(auto* w=snapshot->menu())drawn[w->key.slot]=true;
@@ -206,6 +238,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         if(auto* w=snapshot->dialogue())drawn[w->key.slot]=true;
         if(auto* w=snapshot->portrait())drawn[w->key.slot]=true;
         if(auto* w=snapshot->moves())drawn[w->key.slot]=true;
+        if(auto* w=snapshot->alert())drawn[w->key.slot]=true;
         for(auto* w:snapshot->textboxes())drawn[w->key.slot]=true;
         bool empty[20]{};for(const auto& w:snapshot->windows)if(w.text.glyphs.empty()&&w.text.icons.empty())empty[w.key.slot]=true; // nothing to draw: not a loss
         static uint32_t last[20]{};static int run[20]{};static const int vanish_min=std::getenv("EOS_UI_VANISH_MIN")?std::max(1,std::atoi(std::getenv("EOS_UI_VANISH_MIN"))):20;

@@ -15,6 +15,8 @@ void set_suppression(bool on);
 void text_map_completed(NtrCpu* cpu,const uint32_t* entry);
 void window_created(NtrCpu* cpu,const uint32_t* entry);
 void icon_completed(NtrCpu* cpu,const uint32_t* entry);
+void rule_completed(NtrCpu* cpu,const uint32_t* entry); // alert box separator line (EU 02026034)
+void scroll_completed(NtrCpu* cpu,const uint32_t* entry,int rows); // window pixel scroll up by `rows` (EU ITCM 01FF9128 = 1, 01FF929C = 2)
 void transfer_completed(NtrCpu* cpu,const uint32_t* entry);
 std::optional<Key> current_key(NtrCpu* cpu,int slot);
 void draw_reset();

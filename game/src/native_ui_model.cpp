@@ -28,6 +28,7 @@ Kind classify(uint32_t fn) {
     case 0x0202FA00: return Kind::Portrait;
     case 0x0202FD50: return Kind::Text;
     case 0x02030204: case 0x02030080: return Kind::Passive;
+    case 0x02030568: return Kind::Alert;
     default: return Kind::Unknown;
     }
 }
@@ -51,7 +52,7 @@ const char* kind_name(Kind k) {
     case Kind::SimpleMenu: return "SimpleMenu"; case Kind::ParentMenu: return "ParentMenu";
     case Kind::AdvancedMenu: return "Paged/custom menu"; case Kind::Inventory: return "Inventory";
     case Kind::Dialogue: return "Dialogue"; case Kind::Portrait: return "Portrait";
-    case Kind::Text: return "TextBox"; case Kind::Passive: return "Info"; default: return "Unknown";
+    case Kind::Text: return "TextBox"; case Kind::Passive: return "Info"; case Kind::Alert: return "Alert"; default: return "Unknown";
     }
 }
 const Window* Snapshot::menu() const {
@@ -85,6 +86,28 @@ const Window* Snapshot::moves() const {
         if (w.fn == 0x02030DDC && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
+const Window* Snapshot::alert() const {
+    for (const auto& w : windows)
+        if (w.kind == Kind::Alert && w.key.screen == 0 && !w.text.unsupported && w.state >= 1 && w.state <= 3 && w.width > 0 && w.height > 0) return &w;
+    return nullptr;
+}
+// A raw glyph code as UTF-8. One-byte codes follow Windows-1252, as the ROM font (checked against its bitmaps), except BC/BD/BE,
+// which are drawn as left arrow, male and female signs; Shift-JIS 81A8-81AB are the arrows the game uses in text (right, left, up, down).
+std::string glyph_utf8(uint32_t c) {
+    static const uint16_t cp1252[32] = {0x20AC,0,0x201A,0x0192,0x201E,0x2026,0x2020,0x2021,0x02C6,0x2030,0x0160,0x2039,0x0152,0,0x017D,0,
+        0,0x2018,0x2019,0x201C,0x201D,0x2022,0x2013,0x2014,0x02DC,0x2122,0x0161,0x203A,0x0153,0,0x017E,0x0178};
+    uint32_t u = c;
+    if (c >= 0x80 && c < 0xA0) u = cp1252[c-0x80];
+    else if (c == 0xBC) u = 0x2190;
+    else if (c == 0xBD) u = 0x2642;
+    else if (c == 0xBE) u = 0x2640;
+    else if (c >= 0x81A8 && c <= 0x81AB) { static const uint16_t arrows[4] = {0x2192,0x2190,0x2191,0x2193}; u = arrows[c-0x81A8]; }
+    else if (c >= 0x100) u = 0;
+    if (!u) return "?";
+    if (u < 0x80) return std::string(1, char(u));
+    if (u < 0x800) return {char(0xC0 | (u>>6)), char(0x80 | (u&63))};
+    return {char(0xE0 | (u>>12)), char(0x80 | ((u>>6)&63)), char(0x80 | (u&63))};
+}
 std::vector<TextRun> Snapshot::runs(const Window& w) {
     std::map<int,std::vector<const GlyphAtom*>> rows;
     for (const auto& g : w.text.glyphs) rows[g.y].push_back(&g);
@@ -97,9 +120,7 @@ std::vector<TextRun> Snapshot::runs(const Window& w) {
             if (c < 0x20) continue;
             if (open && (g->colour != cur.colour || g->x > end + 6)) { out.push_back(cur); open = false; }
             if (!open) { cur = {g->x,y,g->colour,{}}; open = true; }
-            if (c < 0x80) cur.text += char(c);
-            else if (c < 0x100) { cur.text += char(0xC0 | (c>>6)); cur.text += char(0x80 | (c&63)); }
-            else cur.text += '?';
+            cur.text += glyph_utf8(c);
             end = g->x + g->advance;
         }
         if (open) out.push_back(cur);
@@ -117,13 +138,12 @@ std::vector<std::string> Snapshot::dialogue_lines(const Window& w) {
     std::vector<std::string> out;
     for (auto& [y,atoms] : rows) {
         std::stable_sort(atoms.begin(),atoms.end(),[](auto* a,auto* b){ return a->x < b->x; });
-        std::string line;
+        std::string line; int end = 0;
         for (const auto* g : atoms) {
             const uint32_t c = g->requested_code;
             if (c < 0x20) continue;
-            if (c < 0x80) line += char(c);
-            else if (c < 0x100) { line += char(0xC0 | (c>>6)); line += char(0x80 | (c&63)); }
-            else line += '?';
+            if (!line.empty() && g->x > end + 6 && line.back() != ' ') line += ' '; // a column gap (e.g. "Money: 363   Savings: 0")
+            line += glyph_utf8(c); end = g->x + g->advance;
         }
         out.push_back(std::move(line));
     }
@@ -177,8 +197,32 @@ void Model::record_glyph(int i,uint32_t contents,uint32_t update,GlyphAtom atom)
     if((update==0x0202F77C || update==0x0202FD50) && !s.text.glyphs.empty() && atom.y<s.text.glyphs.back().y) {
         s.text.glyphs.clear();s.text.icons.clear();
     }
+    // Drawing again at exactly the same place covers the old glyph (the alert box redraws its incoming message every scroll frame).
+    std::erase_if(s.text.glyphs,[&](const GlyphAtom& g){return g.x==atom.x && g.y==atom.y;});
     atom.ordinal=uint32_t(s.text.glyphs.size()+s.text.icons.size());
     s.text.glyphs.push_back(std::move(atom));
+}
+void Model::record_rule(int i,uint32_t contents,uint32_t update,RuleAtom rule) {
+    if(i<0 || i>=20)return;
+    auto& s=slots_[i];
+    if(s.contents!=contents || s.update!=update){invalidate(i);s.contents=contents;s.update=update;}
+    s.live=true;
+    std::erase_if(s.text.rules,[&](const RuleAtom& r){return r.x==rule.x && r.y==rule.y;});
+    if(s.text.rules.size()>=64){s.text.unsupported=true;return;}
+    rule.ordinal=uint32_t(s.text.glyphs.size()+s.text.icons.size()+s.text.rules.size());s.text.rules.push_back(rule);
+}
+void Model::scroll(int i,uint32_t contents,uint32_t update,int rows) {
+    // Mirrors the guest's pixel scroll: everything moves up; what leaves the top is gone (the bottom rows become empty).
+    if(i<0 || i>=20)return;
+    auto& s=slots_[i];
+    if(s.contents!=contents || s.update!=update){invalidate(i);s.contents=contents;s.update=update;s.live=true;s.text.unsupported=true;return;}
+    auto& t=s.text;
+    for(auto& g:t.glyphs)g.y-=rows;
+    for(auto& g:t.icons)g.y-=rows;
+    for(auto& r:t.rules)r.y-=rows;
+    std::erase_if(t.glyphs,[](const GlyphAtom& g){return g.y+int(g.asset ? g.asset->height : 12)<=0;});
+    std::erase_if(t.icons,[](const IconAtom& g){return g.y+int(g.asset ? g.asset->height : 12)<=0;});
+    std::erase_if(t.rules,[](const RuleAtom& r){return r.y+2<=0;});
 }
 void Model::record_icon(int i,uint32_t contents,uint32_t update,IconAtom atom) {
     if(i<0 || i>=20)return;
@@ -188,6 +232,7 @@ void Model::record_icon(int i,uint32_t contents,uint32_t update,IconAtom atom) {
     if(!atom.asset || atom.advance!=atom.asset->width || s.text.glyphs.size()+s.text.icons.size()>=2048) {
         s.text.unsupported=true;return;
     }
+    std::erase_if(s.text.icons,[&](const IconAtom& g){return g.x==atom.x && g.y==atom.y;});
     atom.ordinal=uint32_t(s.text.glyphs.size()+s.text.icons.size());s.text.icons.push_back(std::move(atom));
 }
 bool Model::transfer(const Read& read,const Read& video,uint32_t source,uint32_t destination,uint32_t length) {
@@ -337,6 +382,8 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             // presses can never reach an action submenu opened from it. Rows stay empty: only page actions match.
             v.actionable = v.state == 23 && v.pages >= 1 && v.pages <= 16 && v.page < v.pages;
             if (std::getenv("EOS_UI_MOVES_TRACE")) std::fprintf(stderr,"MOVES f=%llu slot=%d state=%u sel=%u page=%u pages=%u count=%u\n",(unsigned long long)frame,i,v.state,v.selected,v.page,v.pages,v.count);
+        } else if (v.kind == Kind::Alert) {
+            v.state = m.get(ptr+4);  // 0 idle, 1 opening, 2 shown/next message, 3 scrolling, 4-5 closing
         } else if (v.kind == Kind::Dialogue) {
             v.state = m.get(ptr+4);
             const auto start = m.get(ptr+0x94), cursor = m.get(ptr+0x98);

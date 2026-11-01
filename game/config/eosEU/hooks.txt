@@ -73,6 +73,10 @@ main 02027e4c after eos_ui_clear_completed
 main 02027e10 before eos_ui_clear_begin
 main 02027e10 after eos_ui_clear_completed
 main 02026e00 after eos_ui_icon_completed
+# Alert box (battle log): separator lines and the 1/2-pixel window scrolls keep its journal in step with its pixels.
+main 02026034 after eos_ui_rule_completed
+itcm 01ff9128 after eos_ui_scroll1_completed
+itcm 01ff929c after eos_ui_scroll2_completed
 # Only the window consumer's copy return PC (02028F8C) is accepted by this passive hook.
 main 0200330c after eos_ui_transfer_completed
 main 020225ec before eos_observe_PreprocessString

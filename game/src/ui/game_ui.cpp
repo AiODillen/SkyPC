@@ -1,6 +1,8 @@
 #include "game_ui.hpp"
 #include "host.hpp"
 #include "ui.hpp"
+#include <cstdio>
+#include <map>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -12,7 +14,7 @@ Panel displayed_panel{};
 bool panel_visible = false;
 std::optional<Action> queued;
 PortraitView portrait_view;
-Placement moves_placement;
+Placement moves_placement, alert_placement;
 bool captured = false;
 Placement placement, dialogue_placement, list_placement; std::vector<Placement> text_placement;
 const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><style>
@@ -33,11 +35,14 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 #native-list-prev { right: 36px; } #native-list-next { right: 4px; }
 #native-dlg { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
  pointer-events: none; box-sizing: border-box; white-space: normal; }
-#native-moves { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff; pointer-events: none; box-sizing: border-box; overflow: hidden; }
+#native-moves { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff; pointer-events: none; box-sizing: border-box; overflow: hidden; clip: always; }
 .native-moves-arrow { display: none; position: absolute; bottom: 2px; width: 28px; text-align: center; pointer-events: auto; color: #ffffff; }
 .native-moves-arrow:hover { background: #3a52b8; cursor: pointer; }
 
-#native-moves .run { position: absolute; white-space: pre; }
+#native-moves .run, #native-alert .run { position: absolute; white-space: pre; }
+#native-alert { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff; pointer-events: none; box-sizing: border-box; overflow: hidden; clip: always; }
+#native-alert .rule { display: block; position: absolute; }
+#native-alert .icon, #native-dlg .icon { display: inline-block; vertical-align: middle; }
 #native-moves .selrow { position: absolute; left: 0px; right: 0px; background: #3a52b866; }
 #native-portrait { display: none; position: absolute; background: #1b2a6b; border: 3dp #9ec4ff; border-radius: 4dp; box-sizing: border-box; pointer-events: none; }
 .native-txt { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
@@ -53,12 +58,110 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 @@DROWS@@
 </div>
 <div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/><div id="native-list-prev" class="native-list-arrow">&lt;</div><div id="native-list-next" class="native-list-arrow">&gt;</div></div>
-<div id="native-dlg"/><div id="native-portrait"/><div id="native-moves"></div><div id="native-moves-prev" class="native-moves-arrow">&lt;</div><div id="native-moves-next" class="native-moves-arrow">&gt;</div>
+<div id="native-dlg"/><div id="native-portrait"/><div id="native-moves"></div><div id="native-alert"></div><div id="native-moves-prev" class="native-moves-arrow">&lt;</div><div id="native-moves-next" class="native-moves-arrow">&gt;</div>
 <div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/>
 <div id="native-yn">@@NROWS@@</div>
 </body></rml>)"; 
   std::string d, n; for (uint32_t i = 0; i < kMaxRows; ++i) { d += "<div id=\"native-ui-row-"+std::to_string(i)+"\" class=\"native-ui-row\"/>"; n += "<div id=\"native-yn-"+std::to_string(i)+"\" class=\"native-yn-row\"/>"; }
   s.replace(s.find("@@DROWS@@"),9,d); s.replace(s.find("@@NROWS@@"),9,n); return s; }();
+std::string css_colour(uint16_t bgr555) {
+    char b[8];
+    const auto c = [&](int shift) { const int v = (bgr555 >> shift) & 31; return (v << 3) | (v >> 2); };
+    std::snprintf(b, sizeof b, "#%02x%02x%02x", c(0), c(5), c(10));
+    return b;
+}
+std::string escape(const std::string& s) {
+    std::string t; for (char ch : s) { if (ch == '&') t += "&amp;"; else if (ch == '<') t += "&lt;"; else if (ch == '>') t += "&gt;"; else t += ch; }
+    return t;
+}
+// An icon's pixels in the window palette as a UI image; index 0 is the empty window background (transparent). Returns the source name.
+std::string icon_source(const IconAsset& a, const std::array<uint16_t,256>& palette) {
+    uint64_t h = 14695981039346656037ull;
+    const auto mix = [&](uint32_t v) { h = (h ^ v) * 1099511628211ull; };
+    mix(a.width); mix(a.height);
+    for (uint8_t p : a.pixels) { mix(p); mix(palette[p]); }
+    char id[24]; std::snprintf(id, sizeof id, "%016llx", (unsigned long long)h);
+    if (!has_ui_image(id)) {
+        std::vector<uint8_t> rgba(size_t(a.width) * a.height * 4, 0);
+        for (size_t i = 0; i < a.pixels.size() && i < size_t(a.width) * a.height; ++i) {
+            if (!a.pixels[i]) continue;
+            const uint16_t c = palette[a.pixels[i]];
+            const auto ch = [&](int shift) { const int v = (c >> shift) & 31; return uint8_t((v << 3) | (v >> 2)); };
+            rgba[i*4] = ch(0); rgba[i*4+1] = ch(5); rgba[i*4+2] = ch(10); rgba[i*4+3] = 255;
+        }
+        set_ui_image(id, a.width, a.height, std::move(rgba));
+    }
+    return std::string("uiimg:") + id;
+}
+// A ROM font glyph as a UI image in palette colour `colour` (for symbols the host font lacks, e.g. the male/female signs).
+std::string glyph_source(const GlyphAsset& a, uint16_t colour) {
+    char id[40]; std::snprintf(id, sizeof id, "g%04x-%u-%u-%04x", a.code(), a.mode, a.height, colour);
+    if (!has_ui_image(id)) {
+        const int w = std::max<int>(1, a.advance()), h = std::max<int>(1, a.height);
+        const auto cov = a.coverage();
+        const auto ch = [&](int shift) { const int v = (colour >> shift) & 31; return uint8_t((v << 3) | (v >> 2)); };
+        std::vector<uint8_t> rgba(size_t(w) * h * 4, 0);
+        for (int y = 0; y < h && y < 12; ++y) for (int x = 0; x < w && x < 12; ++x) if (cov[y*12+x]) {
+            uint8_t* p = &rgba[(size_t(y)*w+x)*4]; p[0] = ch(0); p[1] = ch(5); p[2] = ch(10); p[3] = 255;
+        }
+        set_ui_image(id, w, h, std::move(rgba));
+    }
+    return std::string("uiimg:") + id;
+}
+// A window's glyph journal as RML rows (key: glyph row y in DS px), in the window palette (8bpp: glyph colours and icon pixels are
+// palette indices): coloured text runs and icons in x order, icons joined to the nearest glyph row. Glyphs the host font cannot show
+// (male/female signs, unknown codes) are drawn from the ROM font bitmap. `s` = host px per DS px for icons and bitmap glyphs.
+struct RowItem { int x; std::string rml; bool text = false; };
+std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<uint16_t,256>& palette, float s) {
+    const auto px = [&](float v) { return std::to_string(int(v * s)) + "px"; };
+    std::map<int, std::vector<RowItem>> rows;
+    std::map<int, std::vector<const GlyphAtom*>> glyphs;
+    for (const auto& g : w.text.glyphs) glyphs[g.y].push_back(&g);
+    for (auto& [y, atoms] : glyphs) {
+        std::stable_sort(atoms.begin(), atoms.end(), [](auto* a, auto* b) { return a->x < b->x; });
+        RowItem cur; std::string text; int colour = -1, end = 0;
+        const auto flush = [&] { if (colour >= 0) { cur.rml = "<span style='color:"+css_colour(palette[colour])+"'>"+escape(text)+"</span>"; cur.text = true; rows[y].push_back(cur); } colour = -1; text.clear(); };
+        for (const auto* g : atoms) {
+            const uint32_t c = g->requested_code;
+            if (c < 0x20) continue;
+            const std::string u = glyph_utf8(c);
+            if ((c == 0xBD || c == 0xBE || u == "?") && c != '?' && g->asset) {
+                flush();
+                rows[y].push_back({g->x, "<div class='icon' style='width:"+px(g->asset->advance())+";height:"+px(g->asset->height)
+                    + ";decorator:image("+glyph_source(*g->asset,palette[g->colour])+" fill)'/>"});
+                end = g->x + g->advance; continue;
+            }
+            if (colour >= 0 && (g->colour != colour || g->x > end + 6)) flush();
+            if (colour < 0) { cur = {g->x, {}}; colour = g->colour; }
+            text += u; end = g->x + g->advance;
+        }
+        flush();
+    }
+    for (const auto& g : w.text.icons) if (g.asset) {
+        int y = g.y, best = 7;
+        for (const auto& [ry, items] : rows) if (std::abs(ry - g.y) < best) { best = std::abs(ry - g.y); y = ry; }
+        rows[y].push_back({g.x, "<div class='icon' style='width:"+px(g.asset->width)+";height:"+px(g.asset->height)
+            + ";decorator:image("+icon_source(*g.asset,palette)+" fill)'/>"});
+    }
+    for (auto& [y, items] : rows) std::stable_sort(items.begin(), items.end(), [](const RowItem& a, const RowItem& b) { return a.x < b.x; });
+    return rows;
+}
+// Positioned RML at `s` host px per DS px: separator lines, then one line per glyph row starting at the row's first x, its runs and
+// icons flowing inline (the host font is narrower than the DS font, so absolute run positions would leave gaps).
+std::string rich_html(const Window& w, const std::array<uint16_t,256>& palette, float s) {
+    std::string html;
+    const auto px = [&](float v) { return std::to_string(int(v * s)) + "px"; };
+    for (const auto& r : w.text.rules) {
+        html += "<div class='rule' style='left:"+px(r.x)+";top:"+px(r.y)+";width:"+px(r.width)+";height:"+px(1)+";background:"+css_colour(palette[r.colour])+"'/>";
+        html += "<div class='rule' style='left:"+px(r.x)+";top:"+px(r.y+1)+";width:"+px(r.width)+";height:"+px(1)+";background:"+css_colour(palette[0x13])+"'/>";
+    }
+    for (const auto& [y, items] : rich_rows(w, palette, s)) {
+        html += "<div class='run' style='left:"+px(items.front().x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";
+        for (const auto& it : items) html += it.rml;
+        html += "</div>";
+    }
+    return html;
+}
 void queue_page(const std::shared_ptr<const Snapshot>& s, bool next) {
     if (!s) return;
     const auto* w = s->target();
@@ -74,6 +177,7 @@ void queue(const std::shared_ptr<const Snapshot>& s, int r) {
 }
 void set_placement(const Placement& p,const Placement& d,const Placement& l,const std::vector<Placement>& t) { std::lock_guard lock(mutex); text_placement = t; placement = p; dialogue_placement = d; list_placement = l; }
 void set_moves_placement(const Placement& p) { std::lock_guard lock(mutex); moves_placement = p; }
+void set_alert_placement(const Placement& p) { std::lock_guard lock(mutex); alert_placement = p; }
 void set_portrait(const PortraitView& v) { std::lock_guard lock(mutex); portrait_view = v; }
 void publish(std::shared_ptr<const Snapshot> s) { std::lock_guard lock(mutex); latest = std::move(s); if (!latest) queued.reset(); }
 std::optional<Action> take_action() { std::lock_guard lock(mutex); auto a = queued; queued.reset(); return a; }
@@ -102,6 +206,7 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     summary_ = mDocument->GetElementById("native-ui-summary"); status_ = mDocument->GetElementById("native-ui-status");
     native_ = mDocument->GetElementById("native-yn");
     dialogue_ = mDocument->GetElementById("native-dlg"); portrait_ = mDocument->GetElementById("native-portrait"); moves_ = mDocument->GetElementById("native-moves");
+    alert_ = mDocument->GetElementById("native-alert");
     moves_prev_ = mDocument->GetElementById("native-moves-prev"); moves_next_ = mDocument->GetElementById("native-moves-next");
     listen(moves_prev_,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_page(shown_,false); } e.StopPropagation(); });
     listen(moves_next_,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_page(shown_,true); } e.StopPropagation(); }); for (int i = 0; i < 4; ++i) textbox_[i] = mDocument->GetElementById("native-txt"+std::to_string(i));
@@ -196,14 +301,20 @@ void Diagnostic::update() {
     set_display(dialogue_,dlg && dp.valid && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
     if (dlg && dp.valid) {
         // Text is the guest's own glyph journal (what it has drawn so far), one line per glyph row; reveal and page waits follow the guest.
-        const auto lines = Snapshot::dialogue_lines(*dlg);
         dialogue_->SetProperty("left",std::to_string(int(dp.x))+"px"); dialogue_->SetProperty("top",std::to_string(int(dp.y))+"px");
         dialogue_->SetProperty("width",std::to_string(int(dp.w))+"px"); dialogue_->SetProperty("height",std::to_string(int(dp.h))+"px");
         dialogue_->SetProperty("padding",std::to_string(int(dp.h*0.08f))+"px"); 
         dialogue_->SetProperty("font-size",std::to_string(std::max(12,int(dp.h*0.17f)))+"px");
         dialogue_->SetProperty("line-height",std::to_string(std::max(14,int(dp.h*0.22f)))+"px");
-        std::string t; for (size_t i = 0; i < lines.size(); ++i) t += (i ? " " : "") + lines[i]; // re-wrapped to the box width (the guest wrapped at the DS width)
-        set_text_content(dialogue_,t);
+        // Coloured runs and icons, rows joined and re-wrapped to the box width (the guest wrapped at the DS width); icons scale with the font.
+        const float font = float(std::max(12,int(dp.h*0.17f)));
+        std::string t; bool first = true;
+        // Rows are joined with a space inside the previous text span (RmlUi drops whitespace-only text between elements).
+        for (const auto& [y, items] : rich_rows(*dlg,shown_->palette,font / 11.0f)) {
+            if (!first) { if (t.size() >= 7 && t.compare(t.size()-7,7,"</span>") == 0) t.insert(t.size()-7," "); else t += "<span> </span>"; }
+            first = false; for (const auto& it : items) t += it.rml;
+        }
+        if (t != dialogue_html_) { dialogue_html_ = t; dialogue_->SetInnerRML(t); }
     }
     PortraitView pv; { std::lock_guard lock(mutex); pv = portrait_view; }
     const bool pon = pv.valid && shown_->portrait() && get_portrait_image(pv.key) && !any_document_visible();
@@ -242,6 +353,16 @@ void Diagnostic::update() {
         }
         moves_prev_->SetProperty("left",std::to_string(int(mp.x+mp.w-68))+"px"); moves_next_->SetProperty("left",std::to_string(int(mp.x+mp.w-34))+"px");
         if (html != moves_html_) { moves_html_ = html; moves_->SetInnerRML(html); }
+    }
+    const auto* al = shown_->alert();
+    Placement ap; { std::lock_guard lock(mutex); ap = alert_placement; }
+    const bool alert_on = al && ap.valid && !any_document_visible();
+    set_display(alert_,alert_on ? Rml::Style::Display::Block : Rml::Style::Display::None);
+    if (alert_on) {
+        alert_->SetProperty("left",std::to_string(int(ap.x))+"px"); alert_->SetProperty("top",std::to_string(int(ap.y))+"px");
+        alert_->SetProperty("width",std::to_string(int(ap.w))+"px"); alert_->SetProperty("height",std::to_string(int(ap.h))+"px");
+        const auto html = rich_html(*al,shown_->palette,ap.w / float(al->width));
+        if (html != alert_html_) { alert_html_ = html; alert_->SetInnerRML(html); }
     }
     const auto tbs = shown_->textboxes();
     std::vector<Placement> tps; { std::lock_guard lock(mutex); tps = text_placement; }

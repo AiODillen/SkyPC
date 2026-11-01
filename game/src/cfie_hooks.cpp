@@ -833,6 +833,9 @@ extern "C" void eos_ui_glyph_completed(NtrCpu* c,const uint32_t* entry) { eos::n
 extern "C" void eos_ui_clear_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::clear_completed(c,entry); }
 extern "C" void eos_ui_window_created(NtrCpu* c,const uint32_t* entry) { eos::native_ui::window_created(c,entry); }
 extern "C" void eos_ui_icon_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::icon_completed(c,entry); }
+extern "C" void eos_ui_rule_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::rule_completed(c,entry); }
+extern "C" void eos_ui_scroll1_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::scroll_completed(c,entry,1); }
+extern "C" void eos_ui_scroll2_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::scroll_completed(c,entry,2); }
 extern "C" void eos_ui_transfer_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::transfer_completed(c,entry); eos::native_ui::draw_oam_transfer(c,entry); }
 extern "C" void eos_observe_PreprocessString(NtrCpu* c) { eos::observe::event(c, "PreprocessString"); }
 extern "C" void eos_observe_Render3dElement64(NtrCpu* c) { eos::native_ui::draw_submit(c); eos::observe::event(c, "Render3dElement64"); }
@@ -899,6 +902,9 @@ void* find_hook(const char* name) {
         {"eos_ui_text_map_completed", reinterpret_cast<void*>(&eos_ui_text_map_completed)},
         {"eos_ui_clear_begin", reinterpret_cast<void*>(&eos_ui_clear_begin)},
         {"eos_ui_icon_completed", reinterpret_cast<void*>(&eos_ui_icon_completed)},
+        {"eos_ui_rule_completed", reinterpret_cast<void*>(&eos_ui_rule_completed)},
+        {"eos_ui_scroll1_completed", reinterpret_cast<void*>(&eos_ui_scroll1_completed)},
+        {"eos_ui_scroll2_completed", reinterpret_cast<void*>(&eos_ui_scroll2_completed)},
         {"eos_ui_transfer_completed", reinterpret_cast<void*>(&eos_ui_transfer_completed)},
         {"eos_ui_windows_reset", reinterpret_cast<void*>(&eos_ui_windows_reset)},
         {"eos_observe_NewWindow", reinterpret_cast<void*>(&eos_observe_NewWindow)},

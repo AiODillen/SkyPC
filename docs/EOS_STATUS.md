@@ -1,5 +1,34 @@
 # Explorers of Sky port status
 
+## 2026-11-01: N3 - native battle log (alert box), icons and game colours in native text, Treasure Town coverage
+
+- **Done (supported mode):**
+  - **Battle log** = alert box (EU `UpdateAlertBox` 0x02030568, `Kind::Alert`, `Snapshot::alert()`, shown in states 1-3 of contents+4). Claimed like the other windows
+    (`claimed_window_impl`: state 1-3, no unmapped glyph, no unusable icon `bad_icon[]`) and drawn as `#native-alert` from its journal. The game scrolls the window's
+    pixels up 1/2 rows per frame (ITCM `01ff9128`/`01ff929c`, US `sub_01FF9128`/`sub_01FF929C`) and redraws the incoming message each frame; new after-hooks
+    `eos_ui_scroll1/2_completed` shift the journal (`Model::scroll`, atoms leaving the top are dropped), `eos_ui_rule_completed` (EU 02026034, US `sub_02025D50`)
+    records the group separator line (`RuleAtom`), and a glyph/icon/rule drawn at exactly an existing position replaces it (overdraw; fixes "aaaaaaaa" repeats).
+  - **Game colours:** `Snapshot::palette` = the window palette: engine A BG1 is 8bpp; with ext palettes (DISPCNT bit 30, dungeon) slot 1 (3 if BG1CNT bit 13) bank 0,
+    else the standard BG palette. Glyph colour bytes and icon pixels index it (dungeon: 23 white, 0x13 shadow black, 41 cyan). Verified in dungeon and Treasure Town.
+  - **Icons natively:** `ui::set_ui_image` + `uiimg:` texture source (host.cpp); icons (Poké coin, button glyphs) are drawn from `IconAsset` pixels in the palette
+    (index 0 transparent). Dialogue now uses the same row builder (`rich_rows` in `ui/game_ui.cpp`): coloured speaker names/items, inline icons, re-wrapped.
+  - **Charset:** `glyph_utf8` (native_ui_model.cpp): one-byte codes are Windows-1252 (checked against the ROM font bitmaps), except BC = left arrow, BD = male,
+    BE = female; Shift-JIS 81A8-81AB arrows. Male/female (no host-font glyph) and unknown codes are drawn from the ROM font bitmap. Text lines get a space at
+    column gaps > 6 px ("Money: 363 Savings: 0"). Panels with absolute children need `clip: always` (RmlUi only clips scrollable overflow).
+  - **Treasure Town coverage without a new checkpoint:** `tools/eos_dump_run.sh` drives a bug dump headless after its checkpoint (TESTING.md). The user's dump
+    `bug-20261031-025241-7893` + `tests/eos_town_bank_post.txt`: Duskull Bank welcome, Store/Take/Info/Cancel menu, Money/Savings TextBox, deposit number box,
+    store + take 363 - all native, coloured, coin icons, zero vanishes (`tools/eos_dump_run.sh` run: `/tmp/skypc-bank/frame_009100..010000.png`). The auto-resume replay no longer shows
+    the "checkpoint loaded" modal (it blocked script input).
+- **Evidence:** Drenched Bluff coin pickup (`/tmp/dg_coin.txt`, frame 5700: "Picked up the 43 (coin)."); Beach Cave clear `tests/eos_beach_cave_smoke.txt`
+  45001 frames supported mode, vanish trace: 0 vanishes; rerun to 25821 with screenshots 25780-25820: scrolling rows clipped at the box edges, Kabuto/Koffing with the
+  male sign, separators, coloured runs (`/tmp/bcf/check.png`). Unit tests `native_ui` (scroll/overdraw/rules/alert state/charset) pass; ctest 21/21 (one earlier
+  run had a `ui_smoke` failure that passed alone and in the next full run: wall-clock UI-script timing under load).
+- **Not checked:** off-mode guest-state hash vs the pre-N3 build (the new hooks only read guest memory and return early with native UI off, but the gate was not
+  re-run); the item-pickup TextBox of another Pokemon (likely the same alert box - not seen in a fixture); alert box on a long multi-line message; the user's look.
+- **Next:** (1) user plays supported mode in a dungeon fight and town shops; (2) `tools/eos_dump_run.sh` with new post scripts for Kecleon shop, Kangaskhan storage,
+  Chansey day care, guild job boards (walk from the town square; check `EOS_UI_VANISH_TRACE`); (3) switch the moves panel to `rich_html` (palette colours instead of its
+  3-entry table); (4) native portrait ring; (5) off-mode hash gate vs `df49752` before the next release build.
+
 ## 2026-10-31: HANDOVER - town clouds: remaining bug "clouds appear near existing clouds"
 
 - **State (user, after the parked-tiles fix):** "better, no more cloud pooling in the center, but clouds still appear near existing clouds". Newest dump: `~/.local/share/SkyPC/ExplorersOfSky/reports/bug-20261031-025241-7893` (frame 7897, widths: wide 32 from 5887, narrow 0 from 6960, note "clouds3"; made with the build of commit "Clouds: do not draw parked tiles in wide mode"). Replay it with `EOS_REPLAY_NEW=1 EOS_RESTORE_AUTORESUME=1 SDL_VIDEO_DRIVER=offscreen build/game/skypc ROM --load-bug-state DIR/state.sky --ignore-bug-state-version --unpaced --mix-real-input` (+ `--screenshot-at-frame N file.png`); check for `memory/clock MATCH` first. Older dumps need `EOS_REPLAY_OLDCLOUD=1`.

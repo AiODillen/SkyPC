@@ -12,8 +12,9 @@
 namespace eos::native_ui {
 constexpr uint32_t window_list = 0x022A921C, window_stride = 0xE0;
 constexpr uint32_t kMaxRows = 8; // single-page SimpleMenus up to this many rows are supported by the pilot adapter
-enum class Kind { Unknown, SimpleMenu, ParentMenu, AdvancedMenu, Inventory, Dialogue, Portrait, Text, Passive };
+enum class Kind { Unknown, SimpleMenu, ParentMenu, AdvancedMenu, Inventory, Dialogue, Portrait, Text, Passive, Alert };
 const char* kind_name(Kind kind);
+std::string glyph_utf8(uint32_t code); // raw guest glyph code -> UTF-8 (Latin-1, Shift-JIS arrows 81A8-81AB, else '?')
 struct Row { uint64_t identity = 0; int32_t result = 0; std::string label; bool enabled = false; };
 struct RasterCommit {
     uint64_t serial=0;
@@ -73,6 +74,8 @@ struct Snapshot {
     std::vector<const Window*> textboxes() const; // first screen-0 TextBox (0x0202FD50, description/area name) with a plain glyph journal
     const Window* portrait() const; // screen-0 portrait window with a stable asset while a dialogue is shown (supported mode)
     const Window* moves() const; // the dungeon moves list (0x02030DDC) drawn as a coloured text panel from its glyph journal
+    const Window* alert() const; // the dungeon alert box / battle log (EU UpdateAlertBox 0x02030568) while shown (states 1-3): runs, icons and separators
+    std::array<uint16_t,256> palette{}; // engine A BG palette (BGR555; screen-0 windows are 8bpp, glyph colours and icon pixels index it)
     static std::vector<TextRun> runs(const Window& w); // journal -> positioned runs (one per contiguous same-colour stretch of a row)
     const Window* dialogue() const; // the screen-0 dialogue box the port draws itself (supported mode): drawn glyphs only, no unsupported raster
     static std::vector<std::string> dialogue_lines(const Window& w); // glyph journal -> UTF-8 lines (raw codes read as Latin-1)
@@ -88,6 +91,8 @@ public:
     void record_glyph(int slot,uint32_t contents,uint32_t update,GlyphAtom atom);
     void record_icon(int slot,uint32_t contents,uint32_t update,IconAtom atom);
     void record_text_map(int slot,uint32_t contents,uint32_t update,const TextMap& map);
+    void record_rule(int slot,uint32_t contents,uint32_t update,RuleAtom rule);
+    void scroll(int slot,uint32_t contents,uint32_t update,int rows); // the window's pixels moved up `rows` (EU ITCM 01FF9128 / 01FF929C)
     bool transfer(const Read& read,const Read& video,uint32_t source,uint32_t destination,uint32_t length);
     std::optional<Key> key_for(const Read& read,int slot);
     std::shared_ptr<const Snapshot> capture(const Read& read, uint64_t frame,const Read& video={},const std::function<void(Window&)>& decorate={});

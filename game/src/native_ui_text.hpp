@@ -34,9 +34,16 @@ struct IconAtom {
     int32_t x=0,y=0,advance=0;
     std::shared_ptr<const IconAsset> asset;
 };
+// Horizontal separator of the alert box (EU 02026034, US sub_02025D50): `colour` at y, shadow colour 0x13 at y+1.
+struct RuleAtom {
+    uint32_t ordinal=0;
+    int32_t x=0,y=0,width=0;
+    uint8_t colour=0;
+};
 struct TextPage {
     std::vector<GlyphAtom> glyphs; // Completed DrawChar calls since last observed clear, in drawing order.
     std::vector<IconAtom> icons; // Ordinals preserve ordering across both producer types.
+    std::vector<RuleAtom> rules; // alert box group separators
     bool from_clear=false, unsupported=false;
     // Observation only: other raster/icon producers and visibility still need ownership verification.
 };

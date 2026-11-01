@@ -508,6 +508,27 @@ const char* minimap_source() noexcept {
     return "minimap:0";
 }
 
+namespace {
+struct UiImage { int width = 0, height = 0; std::vector<uint8_t> rgba; };
+std::mutex sUiImageMutex;
+std::map<std::string, UiImage> sUiImages;
+}
+void set_ui_image(const std::string& id, int width, int height, std::vector<uint8_t> rgba) noexcept {
+    std::lock_guard lock(sUiImageMutex);
+    sUiImages.try_emplace(id, UiImage{width, height, std::move(rgba)});
+}
+bool has_ui_image(const std::string& id) noexcept {
+    std::lock_guard lock(sUiImageMutex);
+    return sUiImages.contains(id);
+}
+bool get_ui_image(const std::string& id, int& width, int& height, std::vector<uint8_t>& rgba) noexcept {
+    std::lock_guard lock(sUiImageMutex);
+    const auto it = sUiImages.find(id);
+    if (it == sUiImages.end()) return false;
+    width = it->second.width; height = it->second.height; rgba = it->second.rgba;
+    return true;
+}
+
 std::string portrait_source(eos::PortraitKey key) {
     return "portrait:" + std::to_string(key.texture_id());
 }

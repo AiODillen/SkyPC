@@ -159,6 +159,11 @@ const char* minimap_source() noexcept;
 void set_portrait_image(eos::PortraitKey key, const uint8_t* rgba) noexcept;
 const std::vector<uint8_t>* get_portrait_image(eos::PortraitKey key) noexcept;
 std::string portrait_source(eos::PortraitKey key);
+// Small images made from game data (native UI icons), RGBA premultiplied, under a source name "uiimg:<id>"; the texture is made the
+// first time it is drawn. Images are never replaced: an id names fixed pixels. Thread-safe.
+void set_ui_image(const std::string& id, int width, int height, std::vector<uint8_t> rgba) noexcept;
+bool has_ui_image(const std::string& id) noexcept;
+bool get_ui_image(const std::string& id, int& width, int& height, std::vector<uint8_t>& rgba) noexcept;
 const TeamPanelView& get_team_panel() noexcept;
 
 // The controls overlay (settings.controls_overlay, toggled by the "Show controls" key): the twelve DS buttons in the order of

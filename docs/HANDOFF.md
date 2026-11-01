@@ -2,6 +2,12 @@
 
 Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants).
 
+## Current handover — 2026-11-01 (N3: battle log, icons, colours)
+
+- **Start with the top section of `docs/EOS_STATUS.md`.** Supported mode now also draws the dungeon battle log (alert box 0x02030568, scroll/separator hooks),
+  icons (`uiimg:` images) and the game's own text colours (`Snapshot::palette`) in the alert box and dialogue. Later-story coverage works from bug dumps:
+  `tools/eos_dump_run.sh` (TESTING.md). Clouds (below) are still open.
+
 ## Current handover — 2026-10-31 (clouds)
 
 - **Start with the top section of `docs/EOS_STATUS.md` ("HANDOVER - town clouds")**: Treasure Town clouds are a 7x5 lattice of 3D tiles drawn by `eos_ground_clouds` (cfie_hooks.cpp); open bug: clouds still appear near existing clouds in a wide picture; newest dump `bug-20261031-025241-7893`.
@@ -21,8 +27,9 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   `EOS_RESTORE_SAVE_OUT=file` (in-game saves of a bug-dump session go there), `EOS_RESTORE_AUTORESUME=1`, `EOS_POST_SCRIPT=file`, `EOS_OAM_TRACE=1`, `EOS_CULL_TRACE=1`, `EOS_REPLAY_NEW=1` (replay dumps made with the 2026-10-31 behaviours), `EOS_NO_GROUND_OBJ=1` (disable the ground sprite margin; old dumps need `--ignore-bug-state-version`), `EOS_UI_VANISH_TRACE` (`EOS_UI_VANISH_MIN=N` threshold, default 20), `EOS_UI_GLYPH_TRACE=file` (colour byte is DECIMAL: 23 normal, 28 hero name, 32 move names). Fixtures `tests/eos_native_ui_*.txt|sh`, `eos_ui_dungeon_inventory.txt`, `eos_ui_ground_inventory.txt`;
   `--ui-script` screenshots go to `--ui-shots DIR`. Gates passed: ctest 21/21, off-mode guest state hash identical to pre-N3 over 9001 frames (picture hash is wall-clock noise), full new-game replay
   (64500 frames) + Drenched Bluff + Crew Room scans clean. Waiting for background runs: use `while kill -0 $PID`, never `pgrep -f` on your own command text.
-  **Next:** coverage on later-story saves (Treasure Town, shops, Kecleon, mission boards: no checkpoint exists, ask the user); click-to-select on the moves panel;
-  native ring for the portrait; more colour indices for `runs()`; reuse `runs()` for status/summary windows; two simultaneous Simple/ParentMenus (`menu()` returns null) not yet seen; real style pass (theme is placeholder).
+  **2026-11-01:** + alert box / battle log, icons, palette colours, cp1252 charset, Treasure Town bank via `tools/eos_dump_run.sh` (see EOS_STATUS top).
+  **Next:** more town places via dump post-scripts (Kecleon, storage, day care, job boards); click-to-select on the moves panel; moves panel on `rich_html`;
+  native ring for the portrait; reuse rich rows for status/summary windows; two simultaneous Simple/ParentMenus (`menu()` returns null) not yet seen; real style pass (theme is placeholder).
 
 - **Native presentation N1 complete:** [Foundation/API/commands](NATIVE_UI_FOUNDATION.md). Owned immutable snapshots,
   allocation/activation generations and bounded two-row SimpleMenu input. Enable opt-in diagnostics with
@@ -65,6 +72,8 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 - **Preserved:** no game data committed; no new dependencies; no changes to pmd-sky. Temporary renderer traces and
   experimental fast-seek code removed. Evidence under `/tmp` is ephemeral; the ignored report fixture remains in the workspace.
 
+- **Native text traps (2026-11-01):** screen-0 window colours/icons are palette indices of engine A BG1 (ext palette slot 1 in dungeons, see `capture`);
+  glyph codes are cp1252 except BC/BD/BE (arrow/male/female); RmlUi needs `clip: always` to clip absolute children; whitespace-only text between spans is dropped.
 - **UI-script trap:** after `key:F1` use `sleep:800` (wall-clock) before clicking menu items; frame waits are too short on a fast machine (bug_report test).
 
 ## What this is
@@ -263,7 +272,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Native presentation N2 completed glyph journals + bounded ROM normal/small font masks; waits/resets/pixel audits (docs/NATIVE_UI_TEXT.md)
 - [x] Native presentation N2 actual VRAM commits + indexed bitmap assets, mixed order, DTCM colour arguments, both-engine audits (docs/NATIVE_UI_TRANSFER.md)
 - [x] Native presentation N2 copied descriptor provenance + cursor OAM grouping/hardware attributes (docs/NATIVE_UI_DRAW.md)
-- [ ] N3 prerequisite audit 2026-10-30: add off/shadow/supported setting, trace menu result/cancel sentinels (see EOS_STATUS top)
+- [x] N3 prerequisite audit 2026-10-30: off/shadow/supported setting, menu result/cancel sentinels
+- [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01); open: shops beyond the bank, portrait ring, styling
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
