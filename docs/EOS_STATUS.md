@@ -18,7 +18,11 @@
 - **Open:** this dump still MISMATCHes at 16743 even with `EOS_REPLAY_NEW=7897` (it was recorded in a session restored from dump `...025241-7893`); cause not found
   (suspects: width-change timing vs the 6-frame layout check, native-UI `lifecycle_reset` at the first checkpoint). The scene is visually the same, enough for render bugs.
   Not checked: the user's look in play; Wurmple specifically (not in view in the replay); dungeon HUD unchanged by design (still on there).
-- **Next:** user checks town walking; then the N3 list below.
+- **Closed:** user verified in play (2026-11-01, Treasure Town from dump `...025241-7893`): "verified works".
+- **Replay note:** dump `...025241-7893` now MATCHes only with `EOS_REPLAY_NEW=1` (MISMATCH with the default = behaviours after the checkpoint), although the user's
+  own load of it with build 8d9e036 matched by default. Dump `...135043-16739` MISMATCHes with both `EOS_REPLAY_NEW=7897` and `=1`. Open, low priority (render bugs
+  still reproduce with `EOS_RESTORE_CONTINUE=1`); start by bisecting the first differing frame of the 7893 dump between the two settings.
+- **Next:** the N3 list below.
 
 ## 2026-11-01: Treasure Town clouds in a wide picture - root cause fixed (melonDS squeeze overflow)
 
