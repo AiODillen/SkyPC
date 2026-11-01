@@ -4,7 +4,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-11-01 (N3: battle log, icons, colours)
 
-- **Start with the top section of `docs/EOS_STATUS.md`.** Supported mode now also draws the dungeon battle log (alert box 0x02030568, scroll/separator hooks),
+- **Start with the top section of `docs/EOS_STATUS.md` ("HANDOVER - N3 after the battle log": fixtures, town walking inputs, ordered open list).** Supported mode now also draws the dungeon battle log (alert box 0x02030568, scroll/separator hooks),
   icons (`uiimg:` images) and the game's own text colours (`Snapshot::palette`) in the alert box and dialogue. Later-story coverage works from bug dumps:
   `tools/eos_dump_run.sh` (TESTING.md). Clouds (below) are still open.
 

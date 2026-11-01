@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-11-01: HANDOVER - N3 after the battle log
+
+- **State:** everything below is committed (`103ca02` + this handover). The desktop launcher runs the current `build/game/skypc`; the user plays with
+  `interface.native_ui=supported`. Native in supported mode: menus, dialogue (colours + icons), bag, TextBoxes, portrait, moves list, battle log. Clouds (two sections down) are a separate open thread.
+- **Fixtures for the new pieces (all read-only, ~1-6 min each):**
+  - Alert box in 2 min: `EOS_UI_VANISH_TRACE=1 EOS_SAVE=scenarios/eos-drenched-bluff/start/game.sav bash tools/eos_smoke.sh tests/eos_ui_dungeon_coin.txt 6001 /tmp/c 4000 --scale 1 --no-settings --set-at-frame 1 interface.native_ui=supported --screenshot-at-frame 5700 /tmp/c/a.png`
+  - Combat/scrolling: `tests/eos_beach_cave_smoke.txt` on the beach-cave save; busy battle-log frames 12450, 13500, 20500-26000 (e.g. 25780-25820 mid-scroll); dialogue with portraits 21300-22300.
+  - Town: `tools/eos_dump_run.sh <dump> tests/eos_town_bank_post.txt /tmp/b 10100 100` (dump `bug-20261031-025241-7893`, user's local reports folder; ~5 min, check `memory/clock MATCH`).
+- **Town walking from that dump's checkpoint (frame 7897, town square):** `Right 240` then `Up 60` = crossroads signpost (right edge); then `Left 75`, `Up 30` = Duskull Bank counter
+  (A opens it). Other shops are not mapped yet: extend from these positions with screenshots every 100 frames. Hold-frames are walking distance (~1 tile per 16-20 frames).
+- **Local only (git-ignored / outside the repo):** `scenarios/eos-town-user/start/game.sav` = that dump's `initial.sav` (loads in the Crew Room after Drenched Bluff, play time 1:05; usable as a
+  later-story Crew Room save). Screenshots under `/tmp` are gone after a reboot; rerun the fixtures above.
+- **Open, in order:** (1) user feedback on battle log/dialogue colours; (2) more town places via post-scripts (Kecleon, Kangaskhan storage, Chansey day care, guild job boards) with
+  `EOS_UI_VANISH_TRACE=1`; (3) deposit number box shows "**363" natively: compare with `EOS_UI_NO_SUPPRESS=1`; (4) moves panel on `rich_html` (game palette instead of its 3-entry table);
+  (5) native portrait ring; (6) off-mode guest-state hash vs pre-N3 `df49752` before a release build; (7) a claimed dialogue whose icon lookup fails still vanishes (record_icon sets
+  `unsupported`, but the dialogue claim does not check it) - older behaviour, not seen in play.
+
 ## 2026-11-01: N3 - native battle log (alert box), icons and game colours in native text, Treasure Town coverage
 
 - **Done (supported mode):**
@@ -19,7 +36,7 @@
     `bug-20261031-025241-7893` + `tests/eos_town_bank_post.txt`: Duskull Bank welcome, Store/Take/Info/Cancel menu, Money/Savings TextBox, deposit number box,
     store + take 363 - all native, coloured, coin icons, zero vanishes (`tools/eos_dump_run.sh` run: `/tmp/skypc-bank/frame_009100..010000.png`). The auto-resume replay no longer shows
     the "checkpoint loaded" modal (it blocked script input).
-- **Evidence:** Drenched Bluff coin pickup (`/tmp/dg_coin.txt`, frame 5700: "Picked up the 43 (coin)."); Beach Cave clear `tests/eos_beach_cave_smoke.txt`
+- **Evidence:** Drenched Bluff coin pickup (`tests/eos_ui_dungeon_coin.txt`, frame 5700: "Picked up the 43 (coin)."); Beach Cave clear `tests/eos_beach_cave_smoke.txt`
   45001 frames supported mode, vanish trace: 0 vanishes; rerun to 25821 with screenshots 25780-25820: scrolling rows clipped at the box edges, Kabuto/Koffing with the
   male sign, separators, coloured runs (`/tmp/bcf/check.png`). Unit tests `native_ui` (scroll/overdraw/rules/alert state/charset) pass; ctest 21/21 (one earlier
   run had a `ui_smoke` failure that passed alone and in the next full run: wall-clock UI-script timing under load).

@@ -1,0 +1,9 @@
+# EU EoS, Drenched Bluff checkpoint (EOS_SAVE=scenarios/eos-drenched-bluff/start/game.sav): walk left onto the Poke coin.
+# The alert box (battle log) shows "Picked up the 43 (coin)." around frame 5700, then a tip dialogue with the coin icon (5768+).
+# require cpu_speed=4 fast_loading=1
+3100 press A 2
+3400 press Start 2
+3800 press A 2
+4200 press A 2
+4500 press A 2
+5600 press Left 200
