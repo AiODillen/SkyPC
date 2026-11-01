@@ -482,7 +482,7 @@ extern "C" int eos_ground_clouds(NtrCpu* c) {
             prev[i] = x;
         }
         if (std::getenv("EOS_CLOUD_LIST")) { static int calls = 0; if (i == 0) ++calls; if (calls == 60 && x <= 256 + e && y >= -256 && y <= 256) std::fprintf(stderr, "CLOUDAT #%u x=%d y=%d\n", i, x, y); }
-        if (const char* t = std::getenv("EOS_CLOUD_TEST_X")) { x = i == 0 ? std::atoi(t) : 0x400; y = i == 0 ? 0 : 300; }  // testing: one cloud at a fixed place
+        if (const char* t = std::getenv("EOS_CLOUD_TEST_X")) { x = i == 4 ? std::atoi(t) : 0x400; y = i == 4 ? 0 : 300; }  // testing: one cloud (element 4: column 4 is never parked) at a fixed place
         if (i % 7 < 3 && (cfie::after_restore || !std::getenv("EOS_REPLAY_OLDCLOUD"))) x = 0x400, hidden[i] = true;  // (columns 0-2 are columns 4-6 one period (1152) to the left: the same tile twice in a wrap-around window)
         if ((x > 256 + e && !std::getenv("EOS_CLOUD_TEST_X")) || (cfie::after_restore && std::getenv("EOS_CLOUD_OFF"))) x = 0x400, hidden[i] = true;  // (parked, off the picture)
         if (std::getenv("EOS_CLOUD_EQUIV")) {  // after parking: the game's visible set (-256..256) vs mine in the same range
@@ -513,6 +513,13 @@ extern "C" int eos_ground_clouds(NtrCpu* c) {
         ntr_wr8(c, ent + 0x45, uint8_t(ntr_rd8(c, ent + 0x45) & ~2));
         ntr_wr8(c, ent + 0x46, 0x3F);
         ntr_wr16(c, ent + 0x32, 0x7E);
+    }
+    if (std::getenv("EOS_CLOUD_FRAMES") && cfie::after_restore) {  // every call: the drawn tiles (i:x,y)
+        static int n = 0;
+        std::fprintf(stderr, "CF %d vx=%d vy=%d cam=%d,%d e=%d:", n++, vx, vy, last_cam_x, last_cam_y, e);
+        for (uint32_t i = 0; i < 35; ++i)
+            if (!hidden[i]) std::fprintf(stderr, " %u:%d,%d", i, int32_t(ntr_rd32(c, arr + 0x48 * i)), int32_t(ntr_rd32(c, arr + 0x48 * i + 4)));
+        std::fprintf(stderr, "\n");
     }
     for (uint32_t i = 0; i < 0x30; ++i) {
         const uint32_t ent = arr + 0x48 * i;

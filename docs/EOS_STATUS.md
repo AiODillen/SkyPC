@@ -1,5 +1,23 @@
 # Explorers of Sky port status
 
+## 2026-11-01: Treasure Town clouds in a wide picture - root cause fixed (melonDS squeeze overflow)
+
+- **Cause (verified):** the patched melonDS squeezes every 3D vertex into the 4:3 clip box for a wide picture (`SubmitVertex`, `third_party/CMakeLists.txt`):
+  `Position[0] * 256 / (256 + 2e)` in **32 bits**. EoS's 2D-in-3D projection has w = 0x400000, so any vertex beyond x = 2w (about 128 DS px past the 4:3 edge)
+  overflowed and wrapped to the other side (right of DS x 384 or left of -128). A cloud tile is 256 wide: once its left edge passed x = 128 its right edge (x + 256 > 384 = 2w) overflowed and the
+  tile was drawn mirrored over [x-256, x] - a cloud suddenly appearing next to the others in the middle of the picture (the user's "clouds appear near existing
+  clouds"; also the earlier "3D layer clipped at the right" note). Found with a polygon trace: tile x=200 had pre-clip x = -0.958w instead of +1.708w.
+- **Fix:** the squeeze is computed in 64 bits (both branches). Placement (`eos_ground_clouds`) unchanged; it was already continuous.
+- **Evidence:** single tile at x=200 (`EOS_CLOUD_TEST_X=200 EOS_FORCE_EXTRA=64`, dump `bug-20261031-025241-7893`, frame 7920): before = mirrored cloud mid-picture,
+  after = tile at picture px 264-384 cut at the right edge (trace + screenshot). x=100 and x=-100 were already right. Walk replay (Right 240, Left 240, Up 60,
+  `/tmp/cloud_walk.txt`, frames 7897-8600, e=64): 0 tiles appearing/vanishing/jumping inside the picture (CF trace), shadows stay at their places in the shots.
+  ctest 21/21 (ui_smoke once flaky under load, passed alone and in the rerun). Guest memory unchanged (render-only fix), so dump replays still MATCH.
+- **Tooling:** `EOS_CLOUD_FRAMES=1` prints the drawn tiles (`CF n vx vy cam e: i:x,y ...`) per call after the checkpoint; `EOS_CLOUD_TEST_X` now uses element 4
+  (element 0 is in a parked column, so the old test drew nothing).
+- **Not checked:** the user's own look in fullscreen; e=32/42 not replayed (same math); other 3D in wide pictures with far-off vertices may also have been
+  mirrored before and is now right.
+- **Next:** user checks the town clouds in fullscreen; if fine, close the cloud thread. Then continue the N3 list (section below).
+
 ## 2026-11-01: HANDOVER - N3 after the battle log
 
 - **State:** everything below is committed (`103ca02` + this handover). The desktop launcher runs the current `build/game/skypc`; the user plays with

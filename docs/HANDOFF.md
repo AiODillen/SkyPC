@@ -6,9 +6,9 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 - **Start with the top section of `docs/EOS_STATUS.md` ("HANDOVER - N3 after the battle log": fixtures, town walking inputs, ordered open list).** Supported mode now also draws the dungeon battle log (alert box 0x02030568, scroll/separator hooks),
   icons (`uiimg:` images) and the game's own text colours (`Snapshot::palette`) in the alert box and dialogue. Later-story coverage works from bug dumps:
-  `tools/eos_dump_run.sh` (TESTING.md). Clouds (below) are still open.
+  `tools/eos_dump_run.sh` (TESTING.md). Clouds (below): fixed 2026-11-01 (melonDS squeeze overflow, see EOS_STATUS top), waiting for the user's look.
 
-## Current handover — 2026-10-31 (clouds)
+## Current handover — 2026-10-31 (clouds) — root cause fixed 2026-11-01, see EOS_STATUS top
 
 - **Start with the top section of `docs/EOS_STATUS.md` ("HANDOVER - town clouds")**: Treasure Town clouds are a 7x5 lattice of 3D tiles drawn by `eos_ground_clouds` (cfie_hooks.cpp); open bug: clouds still appear near existing clouds in a wide picture; newest dump `bug-20261031-025241-7893`.
 
@@ -239,6 +239,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
   (s16; `--poke-at-frame F addr val` writes one byte; dump with `--dump-ram-at-frame` to get the address for a replay).
 - Dungeon map = engine A BG1, 8bpp with BG ext palettes (DISPCNT bit 30): colours are in VRAM E, not 0x05000000 (`Runtime::peek_bg_ext_palette`). BG0 is the 3D layer there.
 - RmlUi: a plain `div` with width/height but no `display: block` draws nothing (decorators need a box); the map texture is updated in place (`Renderer::update_minimap`).
+- melonDS wide squeeze (`third_party/CMakeLists.txt`, SubmitVertex): EoS's 2D-in-3D projection has w = 0x400000, so clip-space math must be 64-bit; a 32-bit
+  `x * 256` overflowed for vertices > ~128 DS px past the 4:3 edge and mirrored them (the Treasure Town cloud bug). `EOS_CLOUD_TEST_X=<x>` (one tile, element 4)
+  + `EOS_CLOUD_FRAMES=1` (drawn tiles per call) isolate 3D placement problems; a temp `fprintf` before `// zero-dot W check:` in GPU3D.cpp shows clipped vertices.
 - Game window frames are drawn ~8 px outside the WINDOW_LIST rectangle; the battle log is window x 16, y 136, 28 x 5 tiles.
 
 ## Roadmap (tick as you go; details in GOALS.md)
