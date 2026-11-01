@@ -1,5 +1,28 @@
 # Explorers of Sky port status
 
+## 2026-11-01: N3 - advanced text boxes (bank amount box, moves list) drawn with game colours, icons, rules and columns
+
+- **Report (open item 3):** the Duskull Bank deposit/withdraw amount box showed "**363" natively. **Finding:** the game itself draws `* * 3 6 3` (0x2A
+  placeholders for unused digits, one digit per 12 px column) plus per-digit underlines, a separator and the check/cross button icons (native off, dump
+  `bug-20261031-025241-7893` + `tests/eos_town_bank_post.txt`, frame 10050). The box is an advanced text box (0x02030DDC, same as the moves list; state 0,
+  count 0); the native moves panel squeezed the digits into one run, dropped icons/rules and drew a selection bar on it.
+- **Done:** the moves panel (all 0x02030DDC boxes) now uses `rich_html(..., columns=true)` (ui/game_ui.cpp): game palette colours (replaces the 3-entry table,
+  open item 4), icons, separator rules, and every item the game placed apart (gap > 2 DS px) at its own x; colour changes without a gap stay on one line.
+  The selection bar only for boxes with rows (`count > 0`). The page buttons are now transparent click areas over the game's own page icons (0xE/0xF) when
+  drawn, else the old `<`/`>`. Moves list now also shows the set-move check icons (0x22) and the close icon (0xB).
+  Dialogue: a whitespace-only run (the space after the speaker's colon icon 0x3C before a coloured number) was dropped by RmlUi ("Duskull:363");
+  now emitted as U+00A0.
+- **Tooling:** `EOS_UI_GLYPH_ALL=1` prints every journal glyph/icon (`GLYPH f= slot= fn= code= x= y= adv= col=`, `ICON ... index=`) to stderr.
+  `--set-at-frame` entries after a bug checkpoint are now kept in `--load-bug-state` replays (e.g. `--set-at-frame 7900 interface.native_ui=off` for the
+  original look of a scene; before, all were dropped).
+- **Evidence:** bank run to 10900 (MATCH, vanish trace clean): `/tmp/bk_n3/frame_010100.png` (amount box like the original), 10300 dialogue with space
+  (`/tmp/bk_n4`); moves arrows UI test `tests/eos_native_ui_moves_arrows_ui.txt` 1/2 -> 2/2 -> 1/2 by clicking the game's arrow icons (`/tmp/mv_a/ui/m1..m3.png`).
+  ctest 21/21 (`background_audio` fails under `-j2` load, passes alone).
+- **Not checked:** the digit cursor while editing the amount (Up/Down on a digit; the game's cursor is OBJ, unchanged); other advanced text boxes
+  (team/status summaries, job lists) now drawn with columns - look when they come up; the user's look.
+- **Next:** (1) more town places via post-scripts (Kecleon, storage, day care, job boards) with `EOS_UI_VANISH_TRACE=1`; (2) native portrait ring;
+  (3) off-mode hash gate vs `df49752`; (4) click-to-select rows on the moves panel; (5) item 7 of the handover list (dialogue claim vs failed icon lookup).
+
 ## 2026-11-01: NPCs vanished 32 px into the wide picture's left side - fixed (melonDS sprite cull)
 
 - **Report (user):** NPC Pokemon are culled too early at the screen edges in widescreen.

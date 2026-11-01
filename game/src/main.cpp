@@ -2531,7 +2531,7 @@ int main(int argc, char** argv) {
         }
         script = script_file.steps;
         mix_real_input = false;
-        set_at.clear();
+        set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
         behaviour_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours && !(behaviours >> behaviour_from && behaviour_from <= restore_frame)) {

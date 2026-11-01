@@ -227,6 +227,8 @@ to its checkpoint (no dialog), then plays `POST_SCRIPT` (absolute frames after t
 (check `memory/clock MATCH`). The dump's own settings apply (the user plays with `interface.native_ui=supported`; the controls overlay can stay visible). Example: `EOS_UI_VANISH_TRACE=1 tools/eos_dump_run.sh ~/.local/share/SkyPC/ExplorersOfSky/reports/bug-20261031-025241-7893
 tests/eos_town_bank_post.txt /tmp/skypc-bank 10100 100` = Treasure Town, Duskull Bank store/take (~5 min). The dump's `initial.sav` loads in
 the Crew Room (the game saves only there), so it is no shortcut to town.
+Extra game arguments after STEP pass through; `--set-at-frame N key=value` with N after the checkpoint applies (e.g. `interface.native_ui=off`
+for the original look of the same scene).
 
 
 ## Background audio / focus pacing

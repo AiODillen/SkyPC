@@ -37,12 +37,12 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
  pointer-events: none; box-sizing: border-box; white-space: normal; }
 #native-moves { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff; pointer-events: none; box-sizing: border-box; overflow: hidden; clip: always; }
 .native-moves-arrow { display: none; position: absolute; bottom: 2px; width: 28px; text-align: center; pointer-events: auto; color: #ffffff; }
-.native-moves-arrow:hover { background: #3a52b8; cursor: pointer; }
+.native-moves-arrow:hover { background: #3a52b866; cursor: pointer; }
 
 #native-moves .run, #native-alert .run { position: absolute; white-space: pre; }
 #native-alert { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff; pointer-events: none; box-sizing: border-box; overflow: hidden; clip: always; }
-#native-alert .rule { display: block; position: absolute; }
-#native-alert .icon, #native-dlg .icon { display: inline-block; vertical-align: middle; }
+#native-alert .rule, #native-moves .rule { display: block; position: absolute; }
+#native-alert .icon, #native-dlg .icon, #native-moves .icon { display: inline-block; vertical-align: middle; }
 #native-moves .selrow { position: absolute; left: 0px; right: 0px; background: #3a52b866; }
 #native-portrait { display: none; position: absolute; background: #1b2a6b; border: 3dp #9ec4ff; border-radius: 4dp; box-sizing: border-box; pointer-events: none; }
 .native-txt { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
@@ -111,8 +111,9 @@ std::string glyph_source(const GlyphAsset& a, uint16_t colour) {
 // A window's glyph journal as RML rows (key: glyph row y in DS px), in the window palette (8bpp: glyph colours and icon pixels are
 // palette indices): coloured text runs and icons in x order, icons joined to the nearest glyph row. Glyphs the host font cannot show
 // (male/female signs, unknown codes) are drawn from the ROM font bitmap. `s` = host px per DS px for icons and bitmap glyphs.
-struct RowItem { int x; std::string rml; bool text = false; };
-std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<uint16_t,256>& palette, float s) {
+// A gap of more than `gap` DS px between glyphs (spaces are glyphs too) starts a new item.
+struct RowItem { int x; std::string rml; bool text = false; int end = 0; };
+std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<uint16_t,256>& palette, float s, int gap = 6) {
     const auto px = [&](float v) { return std::to_string(int(v * s)) + "px"; };
     std::map<int, std::vector<RowItem>> rows;
     std::map<int, std::vector<const GlyphAtom*>> glyphs;
@@ -120,7 +121,9 @@ std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<
     for (auto& [y, atoms] : glyphs) {
         std::stable_sort(atoms.begin(), atoms.end(), [](auto* a, auto* b) { return a->x < b->x; });
         RowItem cur; std::string text; int colour = -1, end = 0;
-        const auto flush = [&] { if (colour >= 0) { cur.rml = "<span style='color:"+css_colour(palette[colour])+"'>"+escape(text)+"</span>"; cur.text = true; rows[y].push_back(cur); } colour = -1; text.clear(); };
+        // (RmlUi drops a whitespace-only span: e.g. the space after a speaker's colon icon before a coloured number; keep it as U+00A0)
+        const auto flush = [&] { if (colour >= 0) { if (text.find_first_not_of(' ') == std::string::npos) { std::string t; for (size_t i = 0; i < text.size(); ++i) t += "\u00a0"; text = t; }
+            cur.rml = "<span style='color:"+css_colour(palette[colour])+"'>"+escape(text)+"</span>"; cur.text = true; cur.end = end; rows[y].push_back(cur); } colour = -1; text.clear(); };
         for (const auto* g : atoms) {
             const uint32_t c = g->requested_code;
             if (c < 0x20) continue;
@@ -128,10 +131,10 @@ std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<
             if ((c == 0xBD || c == 0xBE || u == "?") && c != '?' && g->asset) {
                 flush();
                 rows[y].push_back({g->x, "<div class='icon' style='width:"+px(g->asset->advance())+";height:"+px(g->asset->height)
-                    + ";decorator:image("+glyph_source(*g->asset,palette[g->colour])+" fill)'/>"});
+                    + ";decorator:image("+glyph_source(*g->asset,palette[g->colour])+" fill)'/>", false, g->x + g->advance});
                 end = g->x + g->advance; continue;
             }
-            if (colour >= 0 && (g->colour != colour || g->x > end + 6)) flush();
+            if (colour >= 0 && (g->colour != colour || g->x > end + gap)) flush();
             if (colour < 0) { cur = {g->x, {}}; colour = g->colour; }
             text += u; end = g->x + g->advance;
         }
@@ -141,21 +144,30 @@ std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<
         int y = g.y, best = 7;
         for (const auto& [ry, items] : rows) if (std::abs(ry - g.y) < best) { best = std::abs(ry - g.y); y = ry; }
         rows[y].push_back({g.x, "<div class='icon' style='width:"+px(g.asset->width)+";height:"+px(g.asset->height)
-            + ";decorator:image("+icon_source(*g.asset,palette)+" fill)'/>"});
+            + ";decorator:image("+icon_source(*g.asset,palette)+" fill)'/>", false, g.x + g.asset->width});
     }
     for (auto& [y, items] : rows) std::stable_sort(items.begin(), items.end(), [](const RowItem& a, const RowItem& b) { return a.x < b.x; });
     return rows;
 }
 // Positioned RML at `s` host px per DS px: separator lines, then one line per glyph row starting at the row's first x, its runs and
-// icons flowing inline (the host font is narrower than the DS font, so absolute run positions would leave gaps).
-std::string rich_html(const Window& w, const std::array<uint16_t,256>& palette, float s) {
+// icons flowing inline (the host font is narrower than the DS font, so absolute run positions would leave gaps). With `columns`
+// every item placed apart by the game (more than 2 px gap: table columns, the digits of a number box) keeps its own DS x.
+std::string rich_html(const Window& w, const std::array<uint16_t,256>& palette, float s, bool columns = false) {
     std::string html;
     const auto px = [&](float v) { return std::to_string(int(v * s)) + "px"; };
     for (const auto& r : w.text.rules) {
         html += "<div class='rule' style='left:"+px(r.x)+";top:"+px(r.y)+";width:"+px(r.width)+";height:"+px(1)+";background:"+css_colour(palette[r.colour])+"'/>";
         html += "<div class='rule' style='left:"+px(r.x)+";top:"+px(r.y+1)+";width:"+px(r.width)+";height:"+px(1)+";background:"+css_colour(palette[0x13])+"'/>";
     }
-    for (const auto& [y, items] : rich_rows(w, palette, s)) {
+    for (const auto& [y, items] : rich_rows(w, palette, s, columns ? 2 : 6)) {
+        if (columns) {  // items that follow each other without a gap (a colour change) share one positioned line
+            for (size_t i = 0; i < items.size(); ++i) {
+                if (i == 0 || items[i].x > items[i-1].end + 2) html += std::string(i ? "</div>" : "")+"<div class='run' style='left:"+px(items[i].x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";
+                html += items[i].rml;
+            }
+            if (!items.empty()) html += "</div>";
+            continue;
+        }
         html += "<div class='run' style='left:"+px(items.front().x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";
         for (const auto& it : items) html += it.rml;
         html += "</div>";
@@ -332,26 +344,33 @@ void Diagnostic::update() {
         moves_->SetProperty("left",std::to_string(int(mp.x))+"px"); moves_->SetProperty("top",std::to_string(int(mp.y))+"px");
         moves_->SetProperty("width",std::to_string(int(mp.w))+"px"); moves_->SetProperty("height",std::to_string(int(mp.h))+"px");
         const float s = mp.w / float(mv->width);  // DS px -> window px
-        // Palette index of the glyph colour -> RGB (decimal, as in the glyph trace: 23 normal, 28 hero name, 32 move names/PP).
-        const auto rgb = [](uint8_t c) { switch (c) { case 28: return "#5ec8ff"; case 32: return "#4cff58"; default: return "#ffffff"; } };
         const auto runs = Snapshot::runs(*mv);
         std::set<int> ys; for (const auto& r : runs) ys.insert(r.y);
         std::string html; int row = -1, idx = 0;
-        for (int y : ys) { if (idx > 0 && uint32_t(idx-1) == mv->selected) row = y; ++idx; }  // line 0 = header, then one line per move
+        // line 0 = header, then one line per move; a box without rows (count 0, e.g. the bank's amount box) has no selection
+        if (mv->count > 0) for (int y : ys) { if (idx > 0 && uint32_t(idx-1) == mv->selected) row = y; ++idx; }
         if (row >= 0) html += "<div class=\"selrow\" style=\"top:"+std::to_string(int((row-2)*s))+"px;height:"+std::to_string(int(14*s))+"px\"/>";
-        for (const auto& r : runs) {
-            std::string t; for (char ch : r.text) { if (ch == '&') t += "&amp;"; else if (ch == '<') t += "&lt;"; else t += ch; }
-            html += "<div class=\"run\" style=\"left:"+std::to_string(int(r.x*s))+"px;top:"+std::to_string(int((r.y-1)*s))+"px;font-size:"+std::to_string(int(11*s))
-                + "px;color:"+rgb(r.colour)+"\">"+t+"</div>";
-        }
-        // The arrows sit outside the panel element (it clips): at its bottom right, shown only while the page action would be accepted.
+        html += rich_html(*mv,shown_->palette,s,true);  // game colours, icons, separator rules, columns at the game's x
+        // The page buttons sit outside the panel element (it clips), shown only while the page action would be accepted: over the
+        // game's own page icons (0xE left, 0xF right, drawn in the panel) when it drew them, else at the panel's bottom right.
         const auto* tgt = shown_->target();
-        for (auto* e : {moves_prev_,moves_next_}) {
+        const IconAtom* game_arrow[2] = {};
+        for (const auto& ic : mv->text.icons) if (ic.asset && (ic.index == 0xE || ic.index == 0xF)) game_arrow[ic.index-0xE] = &ic;
+        Rml::Element* const arrows[2] = {moves_prev_,moves_next_};
+        for (int k = 0; k < 2; ++k) {
+            auto* e = arrows[k];
             set_display(e,tgt == mv && mv->pages > 1 ? Rml::Style::Display::Block : Rml::Style::Display::None);
+            if (const auto* ic = game_arrow[k]) {
+                if (!e->GetInnerRML().empty()) e->SetInnerRML("");
+                e->SetProperty("left",std::to_string(int(mp.x+(ic->x-2)*s))+"px"); e->SetProperty("top",std::to_string(int(mp.y+(ic->y-2)*s))+"px");
+                e->SetProperty("width",std::to_string(int((ic->asset->width+4)*s))+"px"); e->SetProperty("height",std::to_string(int((ic->asset->height+4)*s))+"px");
+                continue;
+            }
+            if (e->GetInnerRML().empty()) e->SetInnerRML(k ? "&gt;" : "&lt;");
+            e->SetProperty("left",std::to_string(int(mp.x+mp.w-(k ? 34 : 68)))+"px"); e->SetProperty("width","28px");
             e->SetProperty("top",std::to_string(int(mp.y+mp.h-int(16*s)-4))+"px"); e->SetProperty("height",std::to_string(int(16*s))+"px"); e->SetProperty("line-height",std::to_string(int(16*s))+"px");
             e->SetProperty("font-size",std::to_string(int(11*s))+"px");
         }
-        moves_prev_->SetProperty("left",std::to_string(int(mp.x+mp.w-68))+"px"); moves_next_->SetProperty("left",std::to_string(int(mp.x+mp.w-34))+"px");
         if (html != moves_html_) { moves_html_ = html; moves_->SetInnerRML(html); }
     }
     const auto* al = shown_->alert();

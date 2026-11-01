@@ -4,6 +4,8 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-11-01 (N3: battle log, icons, colours)
 
+- **2026-11-01 night:** advanced text boxes (bank amount box, moves list) drawn with game colours/icons/rules/columns; `EOS_UI_GLYPH_ALL=1`; `--set-at-frame`
+  after a checkpoint now works in dump replays (EOS_STATUS top). Open items 3 and 4 of the N3 list are done.
 - **2026-11-01 evening:** NPCs culled early at the left edge in wide pictures fixed (melonDS GL sprite cull `xpos <= -width`, now minus `ffcc_wide_obj`; EOS_STATUS top).
 - **2026-11-01 later:** ground "teleporting" sprites fixed (dungeon HUD-edge rule was on in ground mode; now dungeon only, see EOS_STATUS top). Dumps store
   `behaviours.txt`; new test env `EOS_REPLAY_NEW=N`, `EOS_RESTORE_CONTINUE=1`, `EOS_OAM_ALL=N`.
@@ -76,6 +78,8 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 - **Preserved:** no game data committed; no new dependencies; no changes to pmd-sky. Temporary renderer traces and
   experimental fast-seek code removed. Evidence under `/tmp` is ephemeral; the ignored report fixture remains in the workspace.
 
+- **Advanced text box trap:** 0x02030DDC is used for lists (moves, count > 0) and non-lists (bank amount box, count 0): never assume rows. The game's
+  number placeholders are real '*' glyphs. A whitespace-only span is dropped by RmlUi (use U+00A0). Never `pgrep -f` a pattern that occurs in your own wait loop.
 - **Native text traps (2026-11-01):** screen-0 window colours/icons are palette indices of engine A BG1 (ext palette slot 1 in dungeons, see `capture`);
   glyph codes are cp1252 except BC/BD/BE (arrow/male/female); RmlUi needs `clip: always` to clip absolute children; whitespace-only text between spans is dropped.
 - **UI-script trap:** after `key:F1` use `sleep:800` (wall-clock) before clicking menu items; frame waits are too short on a fast machine (bug_report test).

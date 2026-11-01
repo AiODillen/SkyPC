@@ -90,6 +90,9 @@ void glyph_completed(NtrCpu* c,const uint32_t* entry) {
     auto& t=trace();
     if(!atom.asset && t.file && t.fallbacks++<16)std::fprintf(t.file,"U %llu %d glyph=%x advance=%d stack=%08x mode=%u\n",
         (unsigned long long)(t.frame+1),slot,entry[3],atom.advance,entry[13],mode);
+    static const bool all=std::getenv("EOS_UI_GLYPH_ALL")!=nullptr;
+    if(all)std::fprintf(stderr,"GLYPH f=%llu slot=%d fn=%08x code=%x x=%d y=%d adv=%d col=%u asset=%d\n",(unsigned long long)(t.frame+1),slot,fn,
+        entry[3],atom.x,atom.y,atom.advance,atom.colour,atom.asset?1:0);
     model.record_glyph(slot,ptr,fn,std::move(atom));
 }
 void icon_completed(NtrCpu* c,const uint32_t* entry) {
@@ -102,6 +105,8 @@ void icon_completed(NtrCpu* c,const uint32_t* entry) {
     const uint32_t w=window_list+slot*window_stride;
     if(atom.asset && (atom.x<0 || atom.y<0 || int64_t(atom.x)+atom.asset->width>ntr_rd8(c,w+6)*8
         || int64_t(atom.y)+atom.asset->height>ntr_rd8(c,w+7)*8))atom.asset.reset(); // Clipped source semantics remain original.
+    if(std::getenv("EOS_UI_GLYPH_ALL"))std::fprintf(stderr,"ICON f=%llu slot=%d fn=%08x index=%x x=%d y=%d adv=%d asset=%d\n",
+        (unsigned long long)(trace().frame+1),slot,fn,entry[3],atom.x,atom.y,atom.advance,atom.asset?1:0);
     if(!atom.asset || atom.advance!=atom.asset->width)bad_icon[slot]=true;
     model.record_icon(slot,ptr,fn,std::move(atom));
 }
