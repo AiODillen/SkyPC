@@ -86,6 +86,11 @@ const Window* Snapshot::moves() const {
         if (w.fn == 0x02030DDC && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
+const Window* Snapshot::collection() const {
+    for (const auto& w : windows)
+        if (w.fn == 0x0202CAFC && w.kind == Kind::AdvancedMenu && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
+    return nullptr;
+}
 const Window* Snapshot::alert() const {
     for (const auto& w : windows)
         if (w.kind == Kind::Alert && w.key.screen == 0 && !w.text.unsupported && w.state >= 1 && w.state <= 3 && w.width > 0 && w.height > 0) return &w;
@@ -98,6 +103,7 @@ std::string glyph_utf8(uint32_t c) {
         0,0x2018,0x2019,0x201C,0x201D,0x2022,0x2013,0x2014,0x02DC,0x2122,0x0161,0x203A,0x0153,0,0x017E,0x0178};
     uint32_t u = c;
     if (c >= 0x80 && c < 0xA0) u = cp1252[c-0x80];
+    else if (c == 0x7F) u = ' '; // blank digit-width padding (right-aligned numbers)
     else if (c == 0xBC) u = 0x2190;
     else if (c == 0xBD) u = 0x2642;
     else if (c == 0xBE) u = 0x2640;
@@ -383,6 +389,23 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             // presses can never reach an action submenu opened from it. Rows stay empty: only page actions match.
             v.actionable = v.state == 23 && v.pages >= 1 && v.pages <= 16 && v.page < v.pages;
             if (std::getenv("EOS_UI_MOVES_TRACE")) std::fprintf(stderr,"MOVES f=%llu slot=%d state=%u sel=%u page=%u pages=%u count=%u\n",(unsigned long long)frame,i,v.state,v.selected,v.page,v.pages,v.count);
+        } else if (v.kind == Kind::AdvancedMenu && fn == 0x0202CAFC) {
+            // Collection menu (shop goods, storage lists): state +0x1AC (struct collection_menu); input context at contents+4 as the menus.
+            v.state = m.get(ptr+0x1AC); v.selected = m.get(ptr+0xC0); v.visible = m.get(ptr+0xC4); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0); v.count = m.get(ptr+0xD4);
+            if (std::getenv("EOS_UI_COLL_TRACE")) std::fprintf(stderr,"COLL f=%llu slot=%d state=%u sel=%u visible=%u page=%u pages=%u count=%u flags=%x\n",(unsigned long long)frame,i,
+                v.state,v.selected,v.visible,v.page,v.pages,v.count,m.get(ptr+0x14));
+            // Waiting for input in state 3 (4 = picked, 7 = submenu open over it, 6 = closing). As the bag list: rows = the journal's lines after
+            // the title, `selected` indexes them on the page; the router moves the guest cursor with Up/Down and presses A, pages with Left/Right.
+            // Unlike the bag list, `visible` (+0xC4) is the row count of the current page (1 on the storage bag's page 2/2 with 9 items).
+            const auto lines = Snapshot::dialogue_lines(v);
+            const size_t on_page = lines.size() > 1 ? lines.size()-1 : 0;
+            if (m.ok && v.state == 3 && valid == 2 && !v.text.unsupported && v.pages >= 1 && v.pages <= 64 && v.page < v.pages
+                && v.visible >= 1 && v.visible <= 16 && on_page == v.visible && v.selected < on_page && v.count >= on_page) {
+                for (size_t r = 0; r < on_page; ++r) {
+                    Row row; row.label = lines[1+r]; row.enabled = true; row.identity = identity(row); v.rows.push_back(std::move(row));
+                }
+                v.actionable = true;
+            }
         } else if (v.kind == Kind::Alert) {
             v.state = m.get(ptr+4);  // 0 idle, 1 opening, 2 shown/next message, 3 scrolling, 4-5 closing
         } else if (v.kind == Kind::Dialogue) {

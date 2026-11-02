@@ -74,6 +74,7 @@ struct Snapshot {
     std::vector<const Window*> textboxes() const; // first screen-0 TextBox (0x0202FD50, description/area name) with a plain glyph journal
     const Window* portrait() const; // screen-0 portrait window with a stable asset while a dialogue is shown (supported mode)
     const Window* moves() const; // the dungeon moves list (0x02030DDC) drawn as a coloured text panel from its glyph journal
+    const Window* collection() const; // the collection menu (EU UpdateCollectionMenu 0x0202CAFC: shop goods, storage lists) in the game's layout from its journal
     const Window* alert() const; // the dungeon alert box / battle log (EU UpdateAlertBox 0x02030568) while shown (states 1-3): runs, icons and separators
     std::array<uint16_t,256> palette{}; // engine A BG palette (BGR555; screen-0 windows are 8bpp, glyph colours and icon pixels index it)
     static std::vector<TextRun> runs(const Window& w); // journal -> positioned runs (one per contiguous same-colour stretch of a row)

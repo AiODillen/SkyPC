@@ -1,0 +1,11 @@
+# Post-checkpoint input for the user's Treasure Town dump bug-20261031-025241-7893 (checkpoint 7897; local, not in git):
+# walk to Kangaskhan Storage and open Store -> Treasure Bag (collection menu, 2 pages), then stop. For UI-script tests on the list
+# (tests/eos_native_ui_collection_ui.txt) (the runner passes --mix-real-input). Same route as tests/eos_town_storage_post.txt.
+7920 press Right 240
+8200 press Up 60
+8300 press Down 40
+8360 press Left 960
+9340 press Up 40
+9410 press A 2
+9620 press A 2
+9820 press A 2

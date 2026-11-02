@@ -229,6 +229,8 @@ tests/eos_town_bank_post.txt /tmp/skypc-bank 10100 100` = Treasure Town, Duskull
 the Crew Room (the game saves only there), so it is no shortcut to town.
 Extra game arguments after STEP pass through; `--set-at-frame N key=value` with N after the checkpoint applies (e.g. `interface.native_ui=off`
 for the original look of the same scene).
+`--ui-script FILE --ui-shots DIR` also works there: real/UI input reaches the game from the checkpoint on (the runner passes
+`--mix-real-input`), e.g. `tests/eos_town_storage_open_post.txt` + `tests/eos_native_ui_collection_ui.txt` (native list clicks).
 
 
 ## Background audio / focus pacing

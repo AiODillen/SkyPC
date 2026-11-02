@@ -4,6 +4,8 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-11-01 (N3: battle log, icons, colours)
 
+- **2026-11-02:** native collection menu 0x0202CAFC (shop goods, storage lists): game layout, row clicks, page buttons; UI-script clicks now work in
+  dump replays after the checkpoint (`--mix-real-input` kept). Fixtures `tests/eos_town_storage_open_post.txt` + `tests/eos_native_ui_collection_ui.txt`. EOS_STATUS top.
 - **2026-11-01 (last):** Kangaskhan Storage fixture `tests/eos_town_storage_post.txt`; N1 diagnostic panel only in shadow mode. Next: native paged menu 0x0202CAFC (EOS_STATUS top).
 - **2026-11-01 late night:** Kecleon Shop native (fixture `tests/eos_town_kecleon_post.txt`), TextBoxes and table-like dialogues in the game layout,
   inactive dialogue hidden, `EOS_UI_WIN_TRACE=1`. Run ctest with `SDL_VIDEO_DRIVER=offscreen` (live-desktop `ui_smoke` can stall). EOS_STATUS top.
@@ -26,13 +28,14 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 - **N3 in progress (start here):** `interface.native_ui=off|shadow|supported` (F1 > Interface). In `supported` the original window is suppressed and a native one is drawn for:
   1-8 row Simple/ParentMenus (title, Yes/No, quiz, ground root, item actions; hover, disabled style, clickable rows, Shift-JIS arrows in labels), screen-0 Dialogue box, ov10 bag list
   (paged, `<`/`>` arrows), all screen-0 TextBoxes without icons (up to 4), the portrait (kaomado key incl. expression/flip; original frame ring still drawn around it) and the dungeon moves list
-  (0x02030DDC, coloured text runs from the glyph journal, `<`/`>` arrows). Mechanism: `claimed_window` (native_ui_bridge.cpp) gates three `instead` hooks (text map EU 02028758, backdrop pass
+  (0x02030DDC, coloured text runs from the glyph journal, `<`/`>` arrows), the collection menu (0x0202CAFC: shop goods, storage lists; `Snapshot::collection()`,
+  same drawing as the moves panel via `Diagnostic::rich_panel`, row clicks + page buttons). Mechanism: `claimed_window` (native_ui_bridge.cpp) gates three `instead` hooks (text map EU 02028758, backdrop pass
   0201F270, cursor 02029E00); drawing is `Snapshot::menu()/dialogue()/list()/textboxes()/portrait()/moves()` in `native_ui_model.cpp` + `ui/game_ui.cpp`; placement in `place_native_ui` (main.cpp;
   menu growth 1.6x stops at sibling windows); input stays with the guest (router injects D-pad/A presses; page actions = D-pad Left/Right).
   **Golden rule:** a claimed window with no native draw vanishes. Claim rules (raw memory, no journal) must mirror `drawable`/accessors exactly: menus need the same row checks (plain ASCII + 81A8-81AB arrows),
   TextBoxes, dialogue, alert and advanced text boxes are never claimed after an unmapped glyph (`bad_glyph[slot]`) or an icon without asset (`bad_icon[slot]`); both make the model's text `unsupported`. Run `EOS_UI_VANISH_TRACE=1` (logs claimed-but-undrawn
   windows persisting 20 captures, ignores empty ones) on every new save/scenario; it found the nickname-keyboard and move-actions-menu vanishes.
-  Debug env: `EOS_UI_NO_SUPPRESS`, `EOS_UI_MAP_TRACE` (has frames), `EOS_UI_RESULT_TRACE`, `EOS_UI_MENU_TRACE`, `EOS_UI_LABEL_TRACE`, `EOS_UI_INV_TRACE`, `EOS_UI_PORTRAIT_TRACE`, `EOS_UI_MOVES_TRACE`,
+  Debug env: `EOS_UI_NO_SUPPRESS`, `EOS_UI_MAP_TRACE` (has frames), `EOS_UI_RESULT_TRACE`, `EOS_UI_MENU_TRACE`, `EOS_UI_LABEL_TRACE`, `EOS_UI_INV_TRACE`, `EOS_UI_PORTRAIT_TRACE`, `EOS_UI_MOVES_TRACE`, `EOS_UI_COLL_TRACE`, `EOS_UI_WIN_TRACE`, `EOS_UI_GLYPH_ALL`,
   `EOS_RESTORE_SAVE_OUT=file` (in-game saves of a bug-dump session go there), `EOS_RESTORE_AUTORESUME=1`, `EOS_POST_SCRIPT=file`, `EOS_OAM_TRACE=1`, `EOS_CULL_TRACE=1`, `EOS_REPLAY_NEW=1` (replay dumps made with the 2026-10-31 behaviours), `EOS_NO_GROUND_OBJ=1` (disable the ground sprite margin; old dumps need `--ignore-bug-state-version`), `EOS_UI_VANISH_TRACE` (`EOS_UI_VANISH_MIN=N` threshold, default 20), `EOS_UI_GLYPH_TRACE=file` (colour byte is DECIMAL: 23 normal, 28 hero name, 32 move names). Fixtures `tests/eos_native_ui_*.txt|sh`, `eos_ui_dungeon_inventory.txt`, `eos_ui_ground_inventory.txt`;
   `--ui-script` screenshots go to `--ui-shots DIR`. Gates passed: ctest 21/21, off-mode guest state hash identical to pre-N3 over 9001 frames (picture hash is wall-clock noise), full new-game replay
   (64500 frames) + Drenched Bluff + Crew Room scans clean. Waiting for background runs: use `while kill -0 $PID`, never `pgrep -f` on your own command text.
@@ -174,6 +177,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
+- Collection menu (0x0202CAFC): state is at contents+0x1AC (3 = waiting, 4 = picked, 7 = submenu open over it, still shown; 6 = closing);
+  input ctx +0xC4 is the row count of the *current* page (1 on page 2/2 of 9 items), not rows per page. Glyph 0x7F = blank digit-width padding (right-aligned prices).
+- UI-script selectors: `#` starts a comment in `--ui-script` files; use `[id=...]`. `--load-bug-state` forces `--mix-real-input` off only up to the checkpoint.
 - `--ui-shots` defaults to the current directory: always pass it a /tmp folder (PNG game art was once committed from `port/`).
 - `build/` has FFCC_TRACE_ENTRY=ON: `ctest bug_report` times out there (slow); passes in a trace-OFF build of the same code.
 - N1 diagnostic clicks become ordinary DS pulses before both recorders. Exclusive replay must preserve scripted touch/analog
@@ -290,7 +296,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Native presentation N2 actual VRAM commits + indexed bitmap assets, mixed order, DTCM colour arguments, both-engine audits (docs/NATIVE_UI_TRANSFER.md)
 - [x] Native presentation N2 copied descriptor provenance + cursor OAM grouping/hardware attributes (docs/NATIVE_UI_DRAW.md)
 - [x] N3 prerequisite audit 2026-10-30: off/shadow/supported setting, menu result/cancel sentinels
-- [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01); open: shops beyond the bank, portrait ring, styling
+- [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01), Kecleon Shop/storage incl. collection menu (2026-11-02); open: Wares/day care/job boards, portrait ring, styling
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)

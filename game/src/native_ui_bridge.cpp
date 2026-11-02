@@ -161,6 +161,8 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
         return st>=1 && st<=3 && !bad_glyph[slot] && !bad_icon[slot];}
     // Moves list (0x02030DDC): coloured text panel from the journal; its icons (page arrows, buttons) are replaced by native ones.
     if(ntr_rd32(c,w)==0x02030DDC) return !bad_glyph[slot] && !bad_icon[slot];
+    // Collection menu (0x0202CAFC: shop goods, storage lists): drawn in the game's layout from the journal in every state while live.
+    if(ntr_rd32(c,w)==0x0202CAFC) return !bad_glyph[slot] && !bad_icon[slot];
     // ov10 inventory list (0x022BD7B4): title/rows from the glyph journal.
     if(ntr_rd32(c,w)==0x022BD7B4) return (loaded_overlays.load(std::memory_order_relaxed)>>10)&1;
     // Single-page Simple (0x0202B8BC) and Parent (0x0202AEF0, e.g. the title menu) menus share the input context layout; same flag gate as the model.
@@ -243,6 +245,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         if(auto* w=snapshot->dialogue())drawn[w->key.slot]=true;
         if(auto* w=snapshot->portrait())drawn[w->key.slot]=true;
         if(auto* w=snapshot->moves())drawn[w->key.slot]=true;
+        if(auto* w=snapshot->collection())drawn[w->key.slot]=true;
         if(auto* w=snapshot->alert())drawn[w->key.slot]=true;
         for(auto* w:snapshot->textboxes())drawn[w->key.slot]=true;
         bool empty[20]{};for(const auto& w:snapshot->windows)if((w.text.glyphs.empty()&&w.text.icons.empty())||(w.kind==Kind::Dialogue&&w.state==0))empty[w.key.slot]=true; // nothing to draw (or hidden by the game: inactive dialogue): not a loss

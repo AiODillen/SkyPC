@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-11-02: N3 - native collection menu (Kecleon goods list, storage bag/storage lists)
+
+- **Done:** the collection menu (EU UpdateCollectionMenu 0x0202CAFC, `struct collection_menu`) is claimed and drawn natively in supported mode:
+  game layout from the glyph journal (`rich_html` columns: title, `(1/2)`, item colours incl. red = unaffordable, cyan `(5)`, green prices, the
+  storage `1` marker, separator rules, bottom icons), a selection bar on the selected row, row click areas (`#native-coll-row-N`) while the
+  list waits for input (state 3), and page buttons over the game's own arrow icons. Input stays with the guest: the router presses Up/Down + A
+  for a row, Left/Right for a page. The moves-panel drawing is now shared (`Diagnostic::rich_panel`).
+- **Fixed on the way:** (1) glyph 0x7F (blank digit-width padding before right-aligned prices) showed as tofu boxes; now skipped in the
+  layout (the number keeps the game's x) and a space in plain text. (2) `--mix-real-input` was dropped for the whole of a `--load-bug-state`
+  replay, so UI-script clicks never reached the game after the checkpoint; it now applies from the checkpoint on (replay up to it unchanged).
+- **Evidence:** Kecleon run (`tests/eos_town_kecleon_post.txt`, `/tmp/cm5`): MATCH, 0 vanishes, same flow as before (money 363 -> 238, bag 9 -> 10),
+  goods list like the original (`/tmp/cm1/frame_009700.png` original list vs native). Row click on Max Elixir: selection moves, description "Restores PP.",
+  Buy/Info/Exit opens (`/tmp/cm4/ui/c2.png`). Storage (`tests/eos_town_storage_open_post.txt` + `tests/eos_native_ui_collection_ui.txt`, `/tmp/st4/ui`):
+  page 1/2 -> 2/2 (Iron) -> 1/2 by clicking, row 3 (Sleep Seed) -> Store/Info/Exit; MATCH, 0 vanishes; layout like the original (`/tmp/stoff/frame_009900.png`).
+  Moves arrows UI test still 1/2 -> 2/2 (`/tmp/mv_r/ui`). ctest 21/21 offscreen (`background_audio` only fails under `-j2`, passes alone).
+- **Open:** the close (0xB) and `-` (0x9) icons and the storage menu icon in the list's bottom bar are not clickable (keyboard/pad B works);
+  the game's own OBJ cursor arrow is still drawn beside the native selection bar; native boxes keep the native style (no DS glow frame).
+- **Next:** (1) Kecleon Wares, Chansey day care, job boards (bulletin board / outlaw notice board are collection menus too: check rows
+  with two glyph lines; then `on_page != visible` keeps them display-only); (2) clickable close icon (B) on collection/moves panels;
+  (3) native portrait ring; (4) off-mode hash gate vs `df49752`.
+
 ## 2026-11-01: N3 - Kangaskhan Storage covered; N1 diagnostic panel only in shadow mode
 
 - **Done:** fixture `tests/eos_town_storage_post.txt` (Left 960 from the square route, Up, A): Store -> Treasure Bag -> Zinc Band -> Store -> Yes,
@@ -9,7 +30,7 @@
   Now only in shadow mode (`game_ui::set_diagnostic`); its click capture is off with it. Shadow-mode pilot test unchanged.
 - **Seen, not changed:** native dialogue text is clearly smaller than the game's own (font = 6.8 DS px vs the DS font's ~11 px line); for the user's style pass.
   The Treasure Bag list in storage is the same paged menu as the shop goods list (0x0202CAFC), still original.
-- **Next:** (1) native paged menu 0x0202CAFC (shop goods, storage bag list: title, `(1/2)`, coloured rows, icons, page/select input); (2) Kecleon Wares,
+- **Next:** (1) ~~native paged menu 0x0202CAFC~~ (done 2026-11-02); (2) Kecleon Wares,
   Chansey day care, job boards; (3) native portrait ring; (4) off-mode hash gate vs `df49752`.
 
 ## 2026-11-01: N3 - Kecleon Shop covered natively; TextBoxes/help boxes in the game layout; inactive dialogue hidden

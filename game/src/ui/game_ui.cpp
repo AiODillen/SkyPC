@@ -15,7 +15,7 @@ bool panel_visible = false;
 bool diagnostic = false;
 std::optional<Action> queued;
 PortraitView portrait_view;
-Placement moves_placement, alert_placement;
+Placement moves_placement, alert_placement, collection_placement;
 bool captured = false;
 Placement placement, dialogue_placement, list_placement; std::vector<Placement> text_placement;
 const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><style>
@@ -36,17 +36,19 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 #native-list-prev { right: 36px; } #native-list-next { right: 4px; }
 #native-dlg { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
  pointer-events: none; box-sizing: border-box; white-space: normal; }
-#native-moves { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff; pointer-events: none; box-sizing: border-box; overflow: hidden; clip: always; }
+#native-moves, #native-coll { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff; pointer-events: none; box-sizing: border-box; overflow: hidden; clip: always; }
 .native-moves-arrow { display: none; position: absolute; bottom: 2px; width: 28px; text-align: center; pointer-events: auto; color: #ffffff; }
 .native-moves-arrow:hover { background: #3a52b866; cursor: pointer; }
 
-#native-moves .run, #native-alert .run, .native-txt .run { position: absolute; white-space: pre; }
+#native-moves .run, #native-coll .run, #native-alert .run, .native-txt .run { position: absolute; white-space: pre; }
 #native-alert { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff; pointer-events: none; box-sizing: border-box; overflow: hidden; clip: always; }
-#native-alert .rule, #native-moves .rule, .native-txt .rule { display: block; position: absolute; }
-#native-alert .icon, #native-dlg .icon, #native-moves .icon, .native-txt .icon { display: inline-block; vertical-align: middle; }
+#native-alert .rule, #native-moves .rule, #native-coll .rule, .native-txt .rule { display: block; position: absolute; }
+#native-alert .icon, #native-dlg .icon, #native-moves .icon, #native-coll .icon, .native-txt .icon { display: inline-block; vertical-align: middle; }
 #native-dlg .table { position: absolute; left: 0px; top: 0px; right: 0px; bottom: 0px; }
 #native-dlg .run, #native-dlg .rule { position: absolute; white-space: pre; }
-#native-moves .selrow { position: absolute; left: 0px; right: 0px; background: #3a52b866; }
+#native-moves .selrow, #native-coll .selrow { position: absolute; left: 0px; right: 0px; background: #3a52b866; }
+#native-coll .hit { position: absolute; left: 0px; right: 0px; pointer-events: auto; }
+#native-coll .hit:hover { background: #3a52b844; cursor: pointer; }
 #native-portrait { display: none; position: absolute; background: #1b2a6b; border: 3dp #9ec4ff; border-radius: 4dp; box-sizing: border-box; pointer-events: none; }
 .native-txt { display: none; position: absolute; background: #1b2a6bf2; border: 2dp #e8ecff; color: #ffffff;
  pointer-events: none; box-sizing: border-box; overflow: hidden; clip: always; }
@@ -62,6 +64,7 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 </div>
 <div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/><div id="native-list-prev" class="native-list-arrow">&lt;</div><div id="native-list-next" class="native-list-arrow">&gt;</div></div>
 <div id="native-dlg"/><div id="native-portrait"/><div id="native-moves"></div><div id="native-alert"></div><div id="native-moves-prev" class="native-moves-arrow">&lt;</div><div id="native-moves-next" class="native-moves-arrow">&gt;</div>
+<div id="native-coll"></div><div id="native-coll-prev" class="native-moves-arrow">&lt;</div><div id="native-coll-next" class="native-moves-arrow">&gt;</div>
 <div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/>
 <div id="native-yn">@@NROWS@@</div>
 </body></rml>)"; 
@@ -129,7 +132,7 @@ std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<
             cur.rml = "<span style='color:"+css_colour(palette[colour])+"'>"+escape(text)+"</span>"; cur.text = true; cur.end = end; rows[y].push_back(cur); } colour = -1; text.clear(); };
         for (const auto* g : atoms) {
             const uint32_t c = g->requested_code;
-            if (c < 0x20) continue;
+            if (c < 0x20 || c == 0x7F) continue;  // 0x7F: blank digit-width padding (right-aligned prices); the number keeps its own x
             const std::string u = glyph_utf8(c);
             if ((c == 0xBD || c == 0xBE || u == "?") && c != '?' && g->asset) {
                 flush();
@@ -192,6 +195,7 @@ void queue(const std::shared_ptr<const Snapshot>& s, int r) {
 }
 void set_placement(const Placement& p,const Placement& d,const Placement& l,const std::vector<Placement>& t) { std::lock_guard lock(mutex); text_placement = t; placement = p; dialogue_placement = d; list_placement = l; }
 void set_moves_placement(const Placement& p) { std::lock_guard lock(mutex); moves_placement = p; }
+void set_collection_placement(const Placement& p) { std::lock_guard lock(mutex); collection_placement = p; }
 void set_alert_placement(const Placement& p) { std::lock_guard lock(mutex); alert_placement = p; }
 void set_portrait(const PortraitView& v) { std::lock_guard lock(mutex); portrait_view = v; }
 void set_diagnostic(bool shown) { std::lock_guard lock(mutex); diagnostic = shown; }
@@ -221,11 +225,21 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     panel_ = mDocument->GetElementById("native-ui-panel");
     summary_ = mDocument->GetElementById("native-ui-summary"); status_ = mDocument->GetElementById("native-ui-status");
     native_ = mDocument->GetElementById("native-yn");
-    dialogue_ = mDocument->GetElementById("native-dlg"); portrait_ = mDocument->GetElementById("native-portrait"); moves_ = mDocument->GetElementById("native-moves");
+    dialogue_ = mDocument->GetElementById("native-dlg"); portrait_ = mDocument->GetElementById("native-portrait");
     alert_ = mDocument->GetElementById("native-alert");
-    moves_prev_ = mDocument->GetElementById("native-moves-prev"); moves_next_ = mDocument->GetElementById("native-moves-next");
-    listen(moves_prev_,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_page(shown_,false); } e.StopPropagation(); });
-    listen(moves_next_,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_page(shown_,true); } e.StopPropagation(); }); for (int i = 0; i < 4; ++i) textbox_[i] = mDocument->GetElementById("native-txt"+std::to_string(i));
+    for (auto [p, id] : {std::pair{&moves_panel_, "native-moves"}, std::pair{&coll_panel_, "native-coll"}}) {
+        p->box = mDocument->GetElementById(id);
+        p->prev = mDocument->GetElementById(std::string(id)+"-prev"); p->next = mDocument->GetElementById(std::string(id)+"-next");
+        listen(p->prev,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_page(shown_,false); } e.StopPropagation(); });
+        listen(p->next,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_page(shown_,true); } e.StopPropagation(); });
+        // Row click areas (`.hit`, data-row = row on the page) are rebuilt with the panel's RML; the click bubbles up to the panel.
+        listen(p->box,Rml::EventId::Click,[this](Rml::Event& e) {
+            const int r = e.GetTargetElement() ? e.GetTargetElement()->GetAttribute<int>("data-row",-1) : -1;
+            if (r >= 0 && !any_document_visible()) { std::lock_guard lock(mutex); queue(shown_,r); }
+            e.StopPropagation();
+        });
+    }
+    for (int i = 0; i < 4; ++i) textbox_[i] = mDocument->GetElementById("native-txt"+std::to_string(i));
     list_ = mDocument->GetElementById("native-list"); list_title_ = mDocument->GetElementById("native-list-title");
     list_page_ = mDocument->GetElementById("native-list-page");
     list_prev_ = mDocument->GetElementById("native-list-prev"); list_next_ = mDocument->GetElementById("native-list-next");
@@ -349,43 +363,9 @@ void Diagnostic::update() {
         portrait_->SetProperty("width",std::to_string(int(pv.place.w))+"px"); portrait_->SetProperty("height",std::to_string(int(pv.place.h))+"px");
         portrait_->SetProperty("decorator","image("+portrait_source(pv.key)+" contain)");
     }
-    const auto* mv = shown_->moves();
-    Placement mp; { std::lock_guard lock(mutex); mp = moves_placement; }
-    set_display(moves_,mv && mp.valid && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
-    if (!(mv && mp.valid && !any_document_visible())) { set_display(moves_prev_,Rml::Style::Display::None); set_display(moves_next_,Rml::Style::Display::None); }
-    if (mv && mp.valid) {
-        moves_->SetProperty("left",std::to_string(int(mp.x))+"px"); moves_->SetProperty("top",std::to_string(int(mp.y))+"px");
-        moves_->SetProperty("width",std::to_string(int(mp.w))+"px"); moves_->SetProperty("height",std::to_string(int(mp.h))+"px");
-        const float s = mp.w / float(mv->width);  // DS px -> window px
-        const auto runs = Snapshot::runs(*mv);
-        std::set<int> ys; for (const auto& r : runs) ys.insert(r.y);
-        std::string html; int row = -1, idx = 0;
-        // line 0 = header, then one line per move; a box without rows (count 0, e.g. the bank's amount box) has no selection
-        if (mv->count > 0) for (int y : ys) { if (idx > 0 && uint32_t(idx-1) == mv->selected) row = y; ++idx; }
-        if (row >= 0) html += "<div class=\"selrow\" style=\"top:"+std::to_string(int((row-2)*s))+"px;height:"+std::to_string(int(14*s))+"px\"/>";
-        html += rich_html(*mv,shown_->palette,s,true);  // game colours, icons, separator rules, columns at the game's x
-        // The page buttons sit outside the panel element (it clips), shown only while the page action would be accepted: over the
-        // game's own page icons (0xE left, 0xF right, drawn in the panel) when it drew them, else at the panel's bottom right.
-        const auto* tgt = shown_->target();
-        const IconAtom* game_arrow[2] = {};
-        for (const auto& ic : mv->text.icons) if (ic.asset && (ic.index == 0xE || ic.index == 0xF)) game_arrow[ic.index-0xE] = &ic;
-        Rml::Element* const arrows[2] = {moves_prev_,moves_next_};
-        for (int k = 0; k < 2; ++k) {
-            auto* e = arrows[k];
-            set_display(e,tgt == mv && mv->pages > 1 ? Rml::Style::Display::Block : Rml::Style::Display::None);
-            if (const auto* ic = game_arrow[k]) {
-                if (!e->GetInnerRML().empty()) e->SetInnerRML("");
-                e->SetProperty("left",std::to_string(int(mp.x+(ic->x-2)*s))+"px"); e->SetProperty("top",std::to_string(int(mp.y+(ic->y-2)*s))+"px");
-                e->SetProperty("width",std::to_string(int((ic->asset->width+4)*s))+"px"); e->SetProperty("height",std::to_string(int((ic->asset->height+4)*s))+"px");
-                continue;
-            }
-            if (e->GetInnerRML().empty()) e->SetInnerRML(k ? "&gt;" : "&lt;");
-            e->SetProperty("left",std::to_string(int(mp.x+mp.w-(k ? 34 : 68)))+"px"); e->SetProperty("width","28px");
-            e->SetProperty("top",std::to_string(int(mp.y+mp.h-int(16*s)-4))+"px"); e->SetProperty("height",std::to_string(int(16*s))+"px"); e->SetProperty("line-height",std::to_string(int(16*s))+"px");
-            e->SetProperty("font-size",std::to_string(int(11*s))+"px");
-        }
-        if (html != moves_html_) { moves_html_ = html; moves_->SetInnerRML(html); }
-    }
+    Placement mp, cp; { std::lock_guard lock(mutex); mp = moves_placement; cp = collection_placement; }
+    rich_panel(moves_panel_,shown_->moves(),mp,false);
+    rich_panel(coll_panel_,shown_->collection(),cp,true);
     const auto* al = shown_->alert();
     Placement ap; { std::lock_guard lock(mutex); ap = alert_placement; }
     const bool alert_on = al && ap.valid && !any_document_visible();
@@ -420,5 +400,49 @@ void Diagnostic::update() {
         set_display(rows_[i],row ? Rml::Style::Display::Block : Rml::Style::Display::None);
         if (row) set_text_content(rows_[i],std::string(w->selected == uint32_t(i) ? "> " : "  ")+w->rows[i].label+(w->rows[i].enabled ? "" : " (disabled)"));
     }
+}
+void Diagnostic::rich_panel(RichPanel& p, const Window* mv, const Placement& mp, bool clickable) {
+    const bool on = mv && mp.valid && !any_document_visible();
+    set_display(p.box,on ? Rml::Style::Display::Block : Rml::Style::Display::None);
+    if (!on) { set_display(p.prev,Rml::Style::Display::None); set_display(p.next,Rml::Style::Display::None); return; }
+    p.box->SetProperty("left",std::to_string(int(mp.x))+"px"); p.box->SetProperty("top",std::to_string(int(mp.y))+"px");
+    p.box->SetProperty("width",std::to_string(int(mp.w))+"px"); p.box->SetProperty("height",std::to_string(int(mp.h))+"px");
+    const float s = mp.w / float(mv->width);  // DS px -> window px
+    const auto runs = Snapshot::runs(*mv);
+    std::set<int> yset; for (const auto& r : runs) yset.insert(r.y);
+    const std::vector<int> ys(yset.begin(), yset.end());
+    std::string html;
+    // line 0 = header, then one line per row; a box without rows (count 0, e.g. the bank's amount box) has no selection
+    if (mv->count > 0 && mv->selected+1 < ys.size())
+        html += "<div class=\"selrow\" style=\"top:"+std::to_string(int((ys[mv->selected+1]-2)*s))+"px;height:"+std::to_string(int(14*s))+"px\"/>";
+    html += rich_html(*mv,shown_->palette,s,true);  // game colours, icons, separator rules, columns at the game's x
+    const auto* tgt = shown_->target();
+    // Rows the router can select (the input target's parsed rows, one per glyph line after the title): click areas from the row's line
+    // to the next (13 DS px per row in the collection menu).
+    if (clickable && tgt == mv) for (size_t r = 0; r < mv->rows.size() && r+1 < ys.size(); ++r) {
+        const int top = ys[r+1]-2, bottom = r+2 < ys.size() ? ys[r+2]-2 : top+13;
+        html += "<div class=\"hit\" id=\"native-coll-row-"+std::to_string(r)+"\" data-row=\""+std::to_string(r)+"\" style=\"top:"+std::to_string(int(top*s))
+            + "px;height:"+std::to_string(int((bottom-top)*s))+"px\"/>";
+    }
+    // The page buttons sit outside the panel element (it clips), shown only while the page action would be accepted: over the
+    // game's own page icons (0xE left, 0xF right, drawn in the panel) when it drew them, else at the panel's bottom right.
+    const IconAtom* game_arrow[2] = {};
+    for (const auto& ic : mv->text.icons) if (ic.asset && (ic.index == 0xE || ic.index == 0xF)) game_arrow[ic.index-0xE] = &ic;
+    Rml::Element* const arrows[2] = {p.prev,p.next};
+    for (int k = 0; k < 2; ++k) {
+        auto* e = arrows[k];
+        set_display(e,tgt == mv && mv->pages > 1 ? Rml::Style::Display::Block : Rml::Style::Display::None);
+        if (const auto* ic = game_arrow[k]) {
+            if (!e->GetInnerRML().empty()) e->SetInnerRML("");
+            e->SetProperty("left",std::to_string(int(mp.x+(ic->x-2)*s))+"px"); e->SetProperty("top",std::to_string(int(mp.y+(ic->y-2)*s))+"px");
+            e->SetProperty("width",std::to_string(int((ic->asset->width+4)*s))+"px"); e->SetProperty("height",std::to_string(int((ic->asset->height+4)*s))+"px");
+            continue;
+        }
+        if (e->GetInnerRML().empty()) e->SetInnerRML(k ? "&gt;" : "&lt;");
+        e->SetProperty("left",std::to_string(int(mp.x+mp.w-(k ? 34 : 68)))+"px"); e->SetProperty("width","28px");
+        e->SetProperty("top",std::to_string(int(mp.y+mp.h-int(16*s)-4))+"px"); e->SetProperty("height",std::to_string(int(16*s))+"px"); e->SetProperty("line-height",std::to_string(int(16*s))+"px");
+        e->SetProperty("font-size",std::to_string(int(11*s))+"px");
+    }
+    if (html != p.html) { p.html = html; p.box->SetInnerRML(html); }
 }
 }

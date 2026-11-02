@@ -14,6 +14,7 @@ struct PortraitView { bool valid = false; Placement place; eos::PortraitKey key;
 void set_portrait(const PortraitView& view);
 void set_moves_placement(const Placement& placement); // the coloured moves panel (supported mode)
 void set_alert_placement(const Placement& placement); // the dungeon alert box / battle log (supported mode)
+void set_collection_placement(const Placement& placement); // the collection menu: shop goods, storage lists (supported mode)
 void set_placement(const Placement& placement,const Placement& dialogue = {}, const Placement& list = {}, const std::vector<Placement>& text = {});
 std::optional<Action> take_action();
 void clear_actions();
@@ -30,8 +31,13 @@ protected:
     bool handle_nav_command(Rml::Event&, NavCommand) override { return false; }
 private:
     std::shared_ptr<const Snapshot> shown_;
-    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *portrait_ = nullptr, *moves_ = nullptr, *alert_ = nullptr, *moves_prev_ = nullptr, *moves_next_ = nullptr, *textbox_[4]{}, *native_ = nullptr, *native_rows_[kMaxRows]{}, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
+    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *portrait_ = nullptr, *alert_ = nullptr, *textbox_[4]{}, *native_ = nullptr, *native_rows_[kMaxRows]{}, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
     Rml::Element* rows_[kMaxRows]{};
-    std::string moves_html_, alert_html_, dialogue_html_, textbox_html_[4];
+    // A window drawn in the game's own layout from its glyph journal (rich_html columns): the moves list / advanced text boxes, the
+    // collection menu. Selection bar on row `selected` (line 0 = title); page buttons; with `rows` the list rows are click areas.
+    struct RichPanel { Rml::Element *box = nullptr, *prev = nullptr, *next = nullptr; std::string html; };
+    void rich_panel(RichPanel& p, const Window* w, const Placement& pl, bool rows);
+    RichPanel moves_panel_, coll_panel_;
+    std::string alert_html_, dialogue_html_, textbox_html_[4];
 };
 }

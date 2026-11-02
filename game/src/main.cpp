@@ -276,6 +276,7 @@ public:
                 std::fprintf(stderr, "bug state: saves go to %s\n", out);
             }
             script_quit_ = 0;
+            mix_real_input = mix_after_restore;  // (e.g. UI-script clicks on native windows after the checkpoint)
             restore_frame = 0;
             restore_extra_ = -1;
             restore_widths.clear();
@@ -493,6 +494,13 @@ public:
             mvp.valid = true; mvp.w = mvw->width * s; mvp.h = mvw->height * s; mvp.y = mr->y + mvw->y * s; mvp.x = mr->x + (mvw->x + extra) * s;
         }
         ui::game_ui::set_moves_placement(mvp);
+        ui::game_ui::Placement cop;
+        const auto* cow = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->collection() : nullptr;
+        if (const auto* cr = cow ? rect_for(cow->key.screen) : nullptr; cr && cr->h > 0) {
+            const float s = cr->h / 192.0f, extra = (cr->w / s - 256.0f) / 2.0f;
+            cop.valid = true; cop.w = cow->width * s; cop.h = cow->height * s; cop.y = cr->y + cow->y * s; cop.x = cr->x + (cow->x + extra) * s;
+        }
+        ui::game_ui::set_collection_placement(cop);
         ui::game_ui::Placement alp;
         const auto* alw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->alert() : nullptr;
         if (const auto* ar = alw ? rect_for(alw->key.screen) : nullptr; ar && ar->h > 0) {
@@ -1940,6 +1948,7 @@ public:
     double pace_late_ms_ = 0, refresh_late_ms_ = 0;
     input_script::Recorder recorder;  // testing: --record-input (writes nothing unless opened)
     bool mix_real_input = false;      // testing: --mix-real-input: a replay also gets the real keyboard, mouse and gamepad
+    bool mix_after_restore = false;   // --mix-real-input with --load-bug-state: from the checkpoint on (the replay up to it stays exact)
     std::map<std::string, std::string> emulation_last_;  // emulation_settings() as the recording last saw them
     bool mark_down_ = false;          // F12 (marks the recording) was down last frame
     bool read_only_save = false;     // testing: the game may save, but nothing is written to disk
@@ -2241,7 +2250,7 @@ int main(int argc, char** argv) {
     std::map<uint64_t, std::pair<int, int>> resizes;
     std::vector<ScriptStep> script;
     input_script::Script script_file;
-    bool mix_real_input = false, ignore_require = false;
+    bool mix_real_input = false, mix_after_restore = false, ignore_require = false;
     std::filesystem::path perf_log_path, frame_hash_path;
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
@@ -2531,6 +2540,7 @@ int main(int argc, char** argv) {
             return 2;
         }
         script = script_file.steps;
+        mix_after_restore = mix_real_input;
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
@@ -2635,6 +2645,7 @@ int main(int argc, char** argv) {
     host.resizes = resizes;
     host.script = std::move(script);
     host.mix_real_input = mix_real_input;
+    host.mix_after_restore = mix_after_restore;
     if (!perf_log_path.empty() && !host.perf_log.open(perf_log_path, perf_from_frame)) {
         std::fprintf(stderr, "cannot write %s\n", perf_log_path.string().c_str());
         return 2;

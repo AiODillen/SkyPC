@@ -1,0 +1,14 @@
+# Native collection menu (storage Treasure Bag list): page 1/2 -> 2/2 -> 1/2 with the page buttons, then click row 3 (Sleep Seed: Store/Info/Exit).
+# tools/eos_dump_run.sh DUMP tests/eos_town_storage_open_post.txt OUT 10200 100 --ui-script tests/eos_native_ui_collection_ui.txt --ui-shots OUT/ui
+timeout:900
+until:frame=9900
+shot:p1
+click:[id=native-coll-next]
+wait:60
+shot:p2
+click:[id=native-coll-prev]
+wait:60
+shot:p3
+click:[id=native-coll-row-3]
+wait:60
+shot:p4
