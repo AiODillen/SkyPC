@@ -1,0 +1,14 @@
+# Beach Cave quicksave: face the partner without moving, then talk twice.
+# HUD remains enabled; native dialogue/portrait must take priority over it.
+3100 press A 2
+3400 press Start 2
+3800 press A 2
+4200 press A 2
+4500 press A 2
+5000 press Y 60
+5020 press Y+Down 2
+5200 press A 2
+5800 press A 2
+6100 press A 2
+6400 press A 2
+6700 press A 2

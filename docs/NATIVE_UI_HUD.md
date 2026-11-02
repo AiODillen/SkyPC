@@ -15,6 +15,11 @@ The host's HUD overlap check now also reserves native menu/dialogue/list/portrai
 talk box and cut-in, before checking original DS windows. It retains the existing whole-panel hiding policy when
 obstructed; it does not move cards elsewhere. New N3 placements must also be added to `native_ui_bounds_` in
 `place_native_ui` until placement/occlusion is centralized.
+The entire dungeon HUD is hidden while F1/settings/modal documents are visible, so it cannot cover their controls.
+
+`DisplayUi` also publishes the current guest window-warning phase: red for low HP and orange for an empty belly,
+with low HP taking priority. Native card, floor and map rims follow that phase. Removing the border override restores
+the theme after recovery; there is no host-time warning animation or additional gameplay call.
 
 The leader icon uses the guest's blink phase, observed at `FlashLeaderIcon` entry. EU disassembly checks the dungeon
 hide flag (`DUNGEON_PTR + 0x1A249`), increments `ov29_0237CFB8 + 1` (`0x0237DBB9`) and tests bit 3. The hook observes
@@ -35,9 +40,23 @@ Verification:
   `--no-settings` and `--set-at-frame 1 display.team_size=200` / `display.minimap_size=200` for size captures.
   Evidence and completed runs are in the newest H1 entry in EOS_STATUS.
 
-Remaining H1 acceptance: physical high-DPI/fullscreen checks; low-HP/starvation and multi-speaker portrait overlap
-fixtures. Offscreen live window growth produced a clipped GL framebuffer in the test; use fresh processes for larger
-capture sizes, and verify desktop live growth separately. Optional drag editing is not implemented.
+- Physical Wayland check: `tests/eos_hud_desktop_ui.txt` with the idle quicksave input, `--mix-real-input` and
+  `--ui-shots OUT/ui`; requests 200% card/map sizes and four cards (`EOS_FAKE_TEAM=4`). Actual window 1280x720 logical /
+  1600x900 physical, desktop fullscreen 1536x960 / 1920x1200, both at 1.25x; fullscreen return and unobstructed F1 settings
+  reviewed. Set `EOS_HUD_TRACE=1` to log logical/pixel sizes, display scale, fullscreen state and guest warning flags.
+  Synthetic UI-script F11 does not update SDL's polled key state; use `key:Alt+Return` for fullscreen.
+- Warning regression: dump RAM at frame 5000 of the idle quicksave input (`--dump-ram-at-frame 5000 OUT/ram.bin`),
+  then run `python3 tests/eos_hud_warnings.py OUT/ram.bin OUT/warnings`. It derives the leader's addresses from the dump,
+  changes only that test process, checks both blink phases, low-HP-over-starvation priority and recovery by screenshot
+  pixels, and verifies the read-only save hash. It uses the existing developer Pillow installation, with no runtime dependency.
+- Dungeon portrait overlap: `tests/eos_hud_partner_talk.txt` (7001 frames, screenshots every 500, supported UI and four
+  cards at 200%). Hold Y before adding Down to turn in place; pressing both for two frames can move/swap instead.
+  The partner portrait/talk box hides the obstructed map while the cards remain readable. Multi-speaker story coverage
+  uses `eos_opening_smoke.txt`; dated evidence is in EOS_STATUS.
+
+H1 acceptance is scoped to the current EU build on Linux/Wayland (one physical 1.25x display), plus the automated
+size/aspect matrix. Offscreen live window growth clips its GL framebuffer; fresh larger captures and physical Wayland
+fullscreen growth work. This is still a limitation of offscreen testing. Optional drag editing is not implemented.
 
 For timed HUD toggles, use `--set-at-frame N display.team_overlay=false` / `true`; boolean settings do not accept
 `off` / `on` (those names apply to the `interface.native_ui` enum only).

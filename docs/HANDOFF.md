@@ -8,9 +8,11 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   `display.team_size` / `display.minimap_size` (50–200). Details, blink-counter evidence and test commands: [NATIVE_UI_HUD.md](NATIVE_UI_HUD.md).
 - Fit remains inside the left 20%, with a clear middle. Requests can be limited by the column. `place_native_ui` now reserves its
   host-pixel placements for HUD overlap; add future N3 placements there too. The existing whole-panel hiding policy remains.
-- Tests: 21/21 offscreen + dummy audio; settings UI fixture saves 150/75. Remaining H1 acceptance: high-DPI/fullscreen,
-  low HP/starvation and multi-speaker portrait overlap. Offscreen live window growth clips the GL framebuffer; use fresh processes
-  for larger captures and verify live growth on the desktop separately. N3's existing bridge/style/game_ui edits are separate.
+- H1 acceptance checked: physical Wayland 1.25x/fullscreen/return, warning-state pixel regression, dungeon portrait overlap
+  with four cards/200%, and multi-speaker opening story (52001 frames, no vanishes). Ctest 21/21. EOS_STATUS top has evidence.
+- The HUD hides under F1/settings; native borders now follow the guest red low-HP / orange empty-belly warning phase and
+  clear on recovery. `EOS_HUD_TRACE=1` logs scale/fullscreen and warning flags. Desktop framebuffer growth passes; offscreen
+  live growth clips its GL framebuffer (use fresh processes for larger offscreen captures). Other physical DPI/OS checks are separate.
 
 ## Current handover — 2026-11-02 (N3: town shops native)
 
@@ -329,7 +331,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] N3 prerequisite audit 2026-10-30: off/shadow/supported setting, menu result/cancel sentinels
 - [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01), Kecleon Shop/storage incl. collection menu (2026-11-02); open: day care/job boards, portrait ring; style pass done 2026-11-02 (talk box wait arrow open)
 - [x] H1 native HUD/map size controls: independent persisted 50–200% sizes, left-column fit, native placement overlap, guest icon blink (2026-11-02; docs/NATIVE_UI_HUD.md)
-- [ ] H1 remaining acceptance: physical high-DPI/fullscreen/live growth, low HP/starvation, multi-speaker portrait overlap
+- [x] H1 acceptance (EU/Linux, 2026-11-02): physical 1.25x/fullscreen/live growth, low HP/starvation/priority/recovery, dungeon portrait overlap and multi-speaker story
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)

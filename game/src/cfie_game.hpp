@@ -42,6 +42,7 @@ extern std::atomic<int> leader_x, leader_y, stairs_x, stairs_y;
 extern std::atomic<bool> native_dungeon_hud;
 extern std::atomic<int> hud_floor;
 extern std::atomic<bool> hud_floor_up;
+extern std::atomic<int> hud_warning; // current guest window warning: 0 = normal, 1 = red (low HP), 3 = orange (empty belly)
 extern std::atomic<uint32_t> hud_calls;
 // Dungeon map (eos_minimap_entry): the game's map is engine A background 1, 8bpp tiles; the hook keeps each tilemap entry the game
 // writes on that screen here ([row][column], 32 x 32; the map is columns 1-28, rows 1-16, entry 0x1140 + n = character 0x140 + n,

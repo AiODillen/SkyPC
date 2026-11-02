@@ -344,6 +344,7 @@ public:
         // The floor, while the game would show its HUD (it calls the hook every frame then; see eos_dungeon_hud).
         const uint32_t hud_calls = cfie::hud_calls.load(std::memory_order_relaxed);
         if (dungeon && hud_calls != hud_calls_seen_) {
+            view.warning = cfie::hud_warning.load(std::memory_order_relaxed);
             view.floor = cfie::hud_floor.load(std::memory_order_relaxed);
             view.floor_up = cfie::hud_floor_up.load(std::memory_order_relaxed);
         }
@@ -1486,6 +1487,12 @@ private:
         cfie::aspect = extra ? uint16_t(((256 + 2 * extra) * 4096 + 96) / 192) : uint16_t(0x1555);
         presenter_.layout(pw, ph, settings.layout);
         pixel_ratio_ = w > 0 ? float(pw) / w : 1.0f;
+        if (std::getenv("EOS_HUD_TRACE")) {
+            const auto& r = presenter_.main_rect();
+            std::fprintf(stderr, "HUD layout: logical=%dx%d pixels=%dx%d ratio=%.3f display_scale=%.3f fullscreen=%d picture=%.0f,%.0f %.0fx%.0f\n",
+                w, h, pw, ph, pixel_ratio_, SDL_GetWindowDisplayScale(window_),
+                bool(SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN), r.x, r.y, r.w, r.h);
+        }
         if (window2_) {
             SDL_GetWindowSize(window2_, &w, &h);
             SDL_GetWindowSizeInPixels(window2_, &pw, &ph);

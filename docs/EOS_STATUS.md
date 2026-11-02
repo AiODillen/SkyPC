@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-11-02: H1 acceptance checks - high DPI/fullscreen, warnings and portrait overlap
+
+- **Done:** actual Wayland/AMD desktop check at 1.25x: 1280x720 logical / 1600x900 pixels -> fullscreen 1536x960 /
+  1920x1200 -> windowed return, four cards and 200% size requests. Reviewed `/tmp/h1-check-wayland/ui/{windowed,fullscreen,
+  settings-dpi,windowed-return}.png`; `EOS_HUD_TRACE=1` records dimensions/scale/fullscreen. Desktop framebuffer growth works.
+- **Fixed by the checks:** dungeon cards/map covered F1 settings; the HUD now hides while frontend documents are visible.
+  Native rims also lacked the game's empty-belly/low-HP warning: they now use the guest warning/blink phase (red low HP,
+  orange starvation, low HP priority), restoring theme borders on recovery. No extra guest calls or wall-clock animation.
+- **Evidence:** warning regression `python3 tests/eos_hud_warnings.py /tmp/h1-check-baseline/ram.bin /tmp/h1-warnings-after`
+  passed: low HP, starvation, both, recovery; active warning phases have 3492 red/orange HUD-border pixels, alternate phases
+  zero. RAM-derived test writes affect only the disposable run; quicksave hash remains `e91f8234…`. Reviewed captures.
+  Ctest 21/21 passed (offscreen/dummy audio). Dungeon partner conversation, 7001 frames, four cards/200%: portrait/talk box
+  clear of the cards, obstructed map hidden (`/tmp/h1-partner-talk-fixed/frame_005500.png`), 0 vanishes.
+  Fresh opening replay 52001 frames on Wayland: Piplup expressions, Zubat, Koffing, portrait removal/reappearance and Yes/No
+  reviewed in `/tmp/h1-story-speakers/contact.png` (full captures alongside), 0 vanishes, 0 interpreter calls.
+- **Open:** acceptance covers this EU/Linux build and the physical 1.25x display, plus the existing geometry matrix;
+  Windows/macOS and other physical DPI scales are not established here. Offscreen live growth still clips its GL framebuffer;
+  physical Wayland growth passes. Optional drag editing remains deferred. N3's independent model edits remain separate.
+- **Next:** H1's requested acceptance checks are complete; continue the native-presentation roadmap independently of N3 coverage.
+
 ## 2026-11-02: H1 - persistent native HUD and minimap sizing
 
 - **Done:** F1 > Settings > Interface: native dungeon HUD switch, independent cards/text and minimap sizes (50–200%, default 100).

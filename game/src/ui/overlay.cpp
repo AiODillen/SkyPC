@@ -194,11 +194,20 @@ void Overlay::update_team_panel() {
         mTeamMapLeader = append(view, "div");
         mTeamMapLeader->SetClass("map-leader", true);
     }
-    if (view.count <= 0 || view.h <= 0) {
+    if (view.count <= 0 || view.h <= 0 || any_document_visible()) {
         mTeamPanel->SetProperty("display", "none");
         return;
     }
     mTeamPanel->SetProperty("display", "block");
+    // Preserve the game's low-HP/empty-belly frame warning, with the guest's own blink phase.
+    // Removing the override restores the current theme rather than baking its normal colour into code.
+    const char* warning = view.warning == 1 ? "#ff5b52" : view.warning == 3 ? "#ffbc52" : nullptr;
+    const auto warn = [&](Rml::Element* e) {
+        if (warning) e->SetProperty("border-color", warning);
+        else e->RemoveProperty("border-color");
+    };
+    for (auto& c : mTeamCards) warn(c.root);
+    warn(mTeamFloor); warn(mTeamMap);
     const auto px = [](float v) { return std::to_string(std::lround(v)) + "px"; };
     const overlay::Layout l = team_layout(view);
     const float card_h = l.card_h, gap = l.gap, font = l.font;

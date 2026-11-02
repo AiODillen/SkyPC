@@ -1,0 +1,26 @@
+# Run with eos_hud_sizes_input.txt, --mix-real-input and --ui-shots OUT/ui.
+# Checks the actual desktop framebuffer, fullscreen entry/exit and settings controls at display DPI.
+timeout:180
+until:frame=4800
+shot:windowed
+key:Alt+Return
+sleep:1000
+wait:30
+shot:fullscreen
+key:F1
+sleep:800
+click:[id=open-settings]
+sleep:800
+key:4
+wait:20
+until:sel=[id=native-team-size]
+shot:settings-dpi
+key:Escape
+sleep:400
+key:F1
+sleep:400
+key:Alt+Return
+sleep:1000
+wait:30
+shot:windowed-return
+quit

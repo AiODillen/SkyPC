@@ -37,6 +37,7 @@ std::atomic<int> leader_x{-1}, leader_y{-1}, stairs_x{-1}, stairs_y{-1};
 std::atomic<bool> native_dungeon_hud{false};
 std::atomic<int> hud_floor{0};
 std::atomic<bool> hud_floor_up{false};
+std::atomic<int> hud_warning{0};
 std::atomic<uint32_t> hud_calls{0};
 std::atomic<bool> native_minimap{false};
 uint16_t minimap_cells[32][32] = {};
@@ -769,6 +770,9 @@ extern "C" int eos_dungeon_hud(NtrCpu* c) {
     ntr_call(c, kCeilFixed);
     const bool starving = c->r[0] == 0;
     const bool blink = (ntr_rd32(c, kFramesPassed) & 0x10) != 0;
+    cfie::hud_warning.store(low ? (blink ? 0 : 1) : (starving && blink ? 3 : 0), std::memory_order_relaxed);
+    if (std::getenv("EOS_HUD_TRACE") && cfie::hud_calls.load(std::memory_order_relaxed) % 60 == 0)
+        std::fprintf(stderr, "HUD warning: low=%d starving=%d phase=%d\n", low, starving, blink);
     auto set_color = [&](uint32_t palette) {
         c->r[0] = palette;
         c->r[1] = 0;
