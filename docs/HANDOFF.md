@@ -77,6 +77,9 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   Place by the screen position. Name-entry fixture: `tests/eos_name_entry_post.txt` (local opening dump at 19690 with supported mode from frame 1).
 - **Trap (portrait loading):** portrait window state 2 = loading the pending params at contents +0x18 (+0x8 is still the shown
   speaker); read +0x18 then, or the face lags the name tag by a frame.
+- **Trap (centred talk text):** decide "centred" (equal row margins) on the guest's rows before cutting off "Name:"; after the cut the
+  first row starts ~50 px in and can look centred by chance (one-frame jumps while printing). Check text glitches by replaying the
+  user's own inputs (awk '$1>checkpoint' inputs.txt) on an earlier dump with per-frame shots, then scan the text's left edge.
 - **2026-11-02 look items closed:** Jersey 10 Bold (`tools/make_bold_font.py`), frameless narration (box type 0xFA/0xFB) as plain text
   at the game's place, top-anchored talk box for upper-half boxes (`EOS_UI_TALK_TOP=1` forces it for checks), native windows follow
   the master-brightness fade (`Snapshot::fade`). Guest dialogue arrows use the dialogue's own cursor context (already skipped).

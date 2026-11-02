@@ -396,6 +396,11 @@ void Diagnostic::update() {
         // not re-wrapped. Story text: coloured runs and icons, rows joined and re-wrapped to the box width (the guest wrapped at the DS width).
         bool table = false;
         for (const auto& [y, items] : rows) for (size_t i = 1; i < items.size(); ++i) table |= items[i].x > items[i-1].end + 6;
+        // Text the game centred in the box (every row with equal margins: signs, announcements) stays centred. Decided on the guest's
+        // rows before the speaker is cut off (the rest of "Name: text" can have equal margins by chance) and never with a speaker.
+        bool centred = !table && !rows.empty();
+        for (const auto& [y, items] : rows) if (!items.empty()) centred = centred && items.front().x >= 8
+            && std::abs(items.front().x - (dlg->width - items.back().end)) <= 4;
         // The speaker ("Name" + the colon icon 0x3C at the start of the first row) goes to the name tag.
         std::string name;
         if (!table && !rows.empty() && !dlg->frameless) {
@@ -406,6 +411,7 @@ void Diagnostic::update() {
                 while (!first.empty() && first.front().blank) first.erase(first.begin());
             }
         }
+        centred = centred && name.empty();
         if (name != dialogue_name_html_) { dialogue_name_html_ = name; dialogue_name_->SetInnerRML(name); }
         set_display(dialogue_name_,name.empty() ? Rml::Style::Display::None : Rml::Style::Display::Block);
         std::string t; bool first = true;
@@ -420,10 +426,6 @@ void Diagnostic::update() {
         if (dlg->wait == 1 && !table) t += "<span class='dlg-more' style='width:"+std::to_string(int(ds*5))+"px;height:"+std::to_string(int(ds*9))
             + "px;decorator:image("+wait_arrow(false)+" fill)'/>";
         if (t != dialogue_html_) { dialogue_html_ = t; dialogue_text_->SetInnerRML(t); }
-        // Text the game centred in the box (every row with equal margins: signs, announcements) stays centred.
-        bool centred = !table && !rows.empty();
-        for (const auto& [y, items] : rows) if (!items.empty()) centred = centred && items.front().x >= 8
-            && std::abs(items.front().x - (dlg->width - items.back().end)) <= 4;
         dialogue_text_->SetProperty("text-align",centred ? "center" : "left");
         // The wait at the end of a page / the text: a bobbing down arrow in the box's bottom-right corner.
         set_display(dialogue_next_,dlg->wait == 2 ? Rml::Style::Display::Block : Rml::Style::Display::None);

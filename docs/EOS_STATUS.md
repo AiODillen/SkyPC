@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-11-02: N3 - talk box line jumping to the centre while printing / Zubat's line centred: fixed
+
+- **User report:** the text sometimes glitches for a few frames as a speaker's text advances; in the dump
+  (`reports/bug-20261102-232001-47314`, beach) Zubat's line "Heh-heh-heh! Can't figure it out?" is centred.
+- **Cause:** the "centred text" rule (every row with equal margins, for signs) ran after the speaker "Name:" was cut off the first
+  row. The rest of that row starts ~50 DS px in, so a row whose right margin is also ~50 px counted as centred: one frame while
+  printing (Piplup "OK. Well, you don't seem to be a", frame 45636) or for good (Zubat's one-line text).
+- **Fix:** `game_ui.cpp` decides centring on the guest's rows before the name is cut, and never with a speaker tag.
+- **Evidence:** user's inputs after 45463 replayed on the 45460 dump (`/tmp/user-beach-post.txt`, per-frame shots `/tmp/ub2`, MATCH):
+  45636 stays left, Zubat (47300-47327) left; a scan of the text's left edge over 45466-47330 finds no other one-frame jumps (only
+  bubbles and box open/close). ctest 26/26.
+- **Next:** user check; N3 day care/job boards.
+
 ## 2026-11-02: W2 - supported native sprites before OAM constraints complete
 
 - **Done:** independent selected WAN assets, palettes and dynamic native sprite submission. Captures precede fragment
