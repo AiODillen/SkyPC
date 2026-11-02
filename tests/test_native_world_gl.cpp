@@ -58,6 +58,9 @@ int main() {
     CHECK(glGetError()==GL_NO_ERROR);
     const auto before=state();
     eos::world::Renderer renderer;
+    const auto visible=renderer.draw(source);
+    CHECK(visible && visible!=original && state()==before && glGetError()==GL_NO_ERROR);
+    // Production draw restores the poisoned caller state and independently resolves changed assets.
     const auto mismatch=renderer.compare(source);
     std::fprintf(stderr,"GL layer check: atlas=%zu viewport=%zu oracle=%zu delta=%u raw=%zu raw_delta=%u error=%s\n",
         mismatch.atlas_mismatch,mismatch.viewport_mismatch,mismatch.oracle_mismatch,mismatch.max_delta,
@@ -83,6 +86,13 @@ int main() {
     glBindBuffer(GL_PIXEL_PACK_BUFFER,0); glPixelStorei(GL_PACK_ROW_LENGTH,0); glPixelStorei(GL_PACK_SKIP_PIXELS,0); glPixelStorei(GL_PACK_SKIP_ROWS,0);
     glBindTexture(GL_TEXTURE_2D,original); std::vector<uint8_t> after(reference.size()); glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_UNSIGNED_BYTE,after.data());
     CHECK(after==reference);
+    const auto production=renderer.draw(*new_epoch);
+    CHECK(production && production!=original);
+    glBindTexture(GL_TEXTURE_2D,production);
+    glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_UNSIGNED_BYTE,after.data());
+    const auto oracle=eos::world::raster(*new_epoch,false);
+    for(size_t i=0;i<after.size();++i) CHECK((after[i]>>(i%4==3?0:2))==(oracle[i]>>(i%4==3?0:2)));
+    renderer.shutdown();
     glDeleteTextures(1,&original); glDeleteTextures(1,&padding_texture); glDeleteTextures(1,&sentinel); glDeleteFramebuffers(1,&fb); glDeleteBuffers(2,buffers);
     glDeleteSamplers(1,&sampler); glDeleteVertexArrays(1,&vao);
     SDL_GL_DestroyContext(context); SDL_DestroyWindow(window); SDL_Quit();

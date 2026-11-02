@@ -120,6 +120,55 @@ bool Renderer::init(std::string& error) {
     glUniform1i(glGetUniformLocation(program_,"uPalette"),2);
     return true;
 }
+unsigned Renderer::draw(const Snapshot& s) {
+    // Content was revalidated against this segment's committed source before this call. Reuse only identical assets.
+    if (outputs_[0] && epoch_==s.epoch && width_==s.source.width && height_==s.source.height &&
+        tiles_==s.tiles_generation && palette_==s.palette_generation && map_==s.map_generation) return outputs_[0];
+    Comparison result;
+    GlScope scope;
+    if (!init(result.error)) return 0;
+    const bool fresh=epoch_!=s.epoch;
+    const auto upload=Clock::now();
+    if(fresh || tiles_!=s.tiles_generation) {
+        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D,inputs_[1]);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_R8UI,256,256,0,GL_RED_INTEGER,GL_UNSIGNED_BYTE,s.tiles.data());
+        result.upload_bytes+=s.tiles.size();
+    }
+    if(fresh || palette_!=s.palette_generation) {
+        glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D,inputs_[2]);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_R16UI,256,16,0,GL_RED_INTEGER,GL_UNSIGNED_SHORT,s.palette.data());
+        result.upload_bytes+=s.palette.size()*2;
+    }
+    if(fresh || map_!=s.map_generation) {
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,inputs_[0]);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_R16UI,s.source.width/8,s.source.height/8,0,GL_RED_INTEGER,GL_UNSIGNED_SHORT,s.map.data());
+        result.upload_bytes+=s.map.size()*2;
+    }
+    if(width_!=s.source.width || height_!=s.source.height) {
+        for(int i=0;i<2;++i) {
+            glBindTexture(GL_TEXTURE_2D,outputs_[i]); params();
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,i?256:s.source.width,i?192:s.source.height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb_[i]); glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,outputs_[i],0);
+            if(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) result.error="native world FBO incomplete";
+        }
+        width_=s.source.width; height_=s.source.height;
+    }
+    result.upload_cpu_ms=ms(upload);
+    const auto draw=Clock::now();
+    glUseProgram(program_); glBindVertexArray(vao_);
+    for(int i=0;i<3;++i) { glActiveTexture(GL_TEXTURE0+i); glBindTexture(GL_TEXTURE_2D,inputs_[i]); }
+    glUniform2i(glGetUniformLocation(program_,"uSize"),width_,height_);
+    glUniform1i(glGetUniformLocation(program_,"uEight"),s.eight_bit); glUniform1i(glGetUniformLocation(program_,"uExtended"),s.extended);
+    for(int i=0;i<1;++i) {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb_[i]); glViewport(0,0,i?256:width_,i?192:height_);
+        glUniform2i(glGetUniformLocation(program_,"uScroll"),i?((s.scroll_x%width_+width_)%width_):0,i?((s.scroll_y%height_+height_)%height_):0);
+        glDrawArrays(GL_TRIANGLES,0,3);
+    }
+    result.draw_cpu_ms=ms(draw);
+    if (!result.error.empty()) { width_=height_=0; return 0; }
+    epoch_=s.epoch; tiles_=s.tiles_generation; palette_=s.palette_generation; map_=s.map_generation;
+    return outputs_[0];
+}
 Comparison Renderer::compare(const Snapshot& s,const std::string& prefix) {
     Comparison result;
     GlScope scope;

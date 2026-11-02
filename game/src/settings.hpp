@@ -19,7 +19,7 @@ inline constexpr bool kComputeRenderer = false;
 // Native game-UI presentation. Off: original DS graphics/input only. Shadow: native panels are drawn next to the original
 // (comparison, diagnostics). Supported: native replaces the original for verified menu classes (not implemented yet).
 enum class NativeUiMode { Off, Shadow, Supported };
-enum class NativeWorldMode { Off, Shadow }; // W0 diagnostics only; visible world substitution is not implemented
+enum class NativeWorldMode { Off, Shadow, Supported };
 enum class Aspect { Original, W16x9, W16x10, W21x9, W32x9, Auto };
 inline int aspect_extra(Aspect a) {
     constexpr int kExtra[] = {0, 43, 26, 100, 214, 0};  // (192 * ratio - 256) / 2: 16:9, 16:10, 64:27, 32:9

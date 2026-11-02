@@ -1,4 +1,4 @@
-    if (skypc_bg_probe_enabled) {
+    if (skypc_bg_probe_enabled || (skypc_provider && skypc_provider_gpu == &GPU)) {
         for (int layer = 0; layer < 4; ++layer) {
             auto& p = skypc_bg_probe[GPU2D.Num][layer];
             const auto& cfg = LayerConfig.uBGConfig[layer];
@@ -24,5 +24,15 @@
                 v.scroll[2*y+1] = ScanlineConfig.uScanline[y].BGOffset[layer][1];
             }
             v.rows = yend; v.complete = yend == 192; ++v.segments;
+        }
+    }
+
+    GLuint skypc_sources[4];
+    for (int layer = 0; layer < 4; ++layer) {
+        skypc_sources[layer] = BGLayerTex[layer];
+        if (skypc_provider && skypc_provider_gpu == &GPU) {
+            ntr::BgLayerRequest request{skypc_bg_probe[GPU2D.Num][layer].view, ystart, yend};
+            const auto result = skypc_provider(request);
+            if (ntr::valid_replacement(request, result)) skypc_sources[layer] = result.texture;
         }
     }

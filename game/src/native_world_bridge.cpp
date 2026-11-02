@@ -1,10 +1,13 @@
 #include "native_world_bridge.hpp"
+#include "native_world_scene.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <iomanip>
+
+extern "C" int ffcc_ground_layers[2];
 
 namespace eos::world {
 namespace {
@@ -13,7 +16,51 @@ uint64_t env_number(const char* name, uint64_t fallback) {
 }
 }
 void Shadow::reset() {
+    scene_reset(); for(auto& engine:models_) for(auto& m:engine) m.reset();
+    for(auto& engine:projected_maps_) for(auto& map:engine) map.clear();
     model_.reset(); ++epoch_; scene_=0; active_=false; reason_.clear(); log_.close(); directory_.clear();
+}
+void Shadow::supported(ntr::Runtime& rt,bool on) {
+    const bool available=on && rt.video().renderer==ntr::Renderer::OpenGL;
+    scene_enable(available);
+    if (available) rt.set_bg_layer_provider([this,&rt](const ntr::BgLayerRequest& q){return provide(rt,q);});
+    else rt.set_bg_layer_provider({});
+}
+ntr::BgLayerReplacement Shadow::provide(ntr::Runtime& rt,const ntr::BgLayerRequest& q) {
+    const auto& v=q.source;
+    if (!v.enabled || q.y0!=0 || q.y1!=192 || !v.stable || !v.complete) return {};
+    if (rt.overlay_loaded(29)) { if (v.engine || (v.layer!=2 && v.layer!=3)) return {}; }
+    else if (!rt.overlay_loaded(11) || !(ffcc_ground_layers[v.engine] & (1<<v.layer))) return {};
+    auto& why=fallback_[v.engine][v.layer];
+    const auto skip=[&](const std::string& message) -> ntr::BgLayerReplacement {
+        if (why!=message && std::getenv("EOS_WORLD_TRACE")) std::fprintf(stderr,"world provider %d/%d FALLBACK: %s\n",v.engine,v.layer,message.c_str());
+        why=message; return {};
+    };
+    const auto read=[&](uint32_t p,uint8_t* out,size_t n) {
+        for(size_t i=0;i<n;) {
+            if (i+4<=n && !((p+i)&3)) {
+                const auto word=rt.peek32(p+uint32_t(i));
+                for(int j=0;j<4;++j) out[i+j]=uint8_t(word>>(8*j));
+                i+=4;
+            } else { out[i]=rt.peek8(p+uint32_t(i)); ++i; }
+        }
+        return true;
+    };
+    auto captured=models_[v.engine][v.layer].capture(read,[&](uint32_t p){return uint16_t(rt.peek_bg_ext_palette(p));},v,epoch_+1,++provided_);
+    if (!captured) return skip(models_[v.engine][v.layer].reason());
+    Snapshot current=*captured;
+    std::string reason;
+    if (!scene_project(rt,current,reason)) return skip(reason);
+    auto& projected=projected_maps_[v.engine][v.layer];
+    auto& generation=projected_generations_[v.engine][v.layer];
+    if (projected!=current.map) { projected=current.map; ++generation; }
+    current.map_generation=generation;
+    const auto texture=visible_[v.engine][v.layer].draw(current);
+    if (!texture) return skip("native draw unavailable");
+    if ((!why.empty() || v.serial%120==0) && std::getenv("EOS_WORLD_TRACE"))
+        std::fprintf(stderr,"world provider %d/%d SUBSTITUTE serial=%llu\n",v.engine,v.layer,(unsigned long long)v.serial);
+    why.clear();
+    return {texture,v.serial,v.engine,v.layer,v.width,v.height};
 }
 void Shadow::frame(ntr::Runtime& rt,uint64_t frame,bool enabled) {
     rt.enable_bg_probe(enabled);

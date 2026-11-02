@@ -3,6 +3,19 @@
 #include <cstdlib>
 #define CHECK(x) do { if(!(x)) { std::fprintf(stderr,"%d: %s\n",__LINE__,#x); std::exit(1); } } while(0)
 int main() {
+    ntr::BgLayerRequest request;
+    request.source.texture=10; request.source.serial=7; request.source.engine=1;
+    request.source.layer=3; request.source.width=512; request.source.height=256;
+    ntr::BgLayerReplacement replacement{20,7,1,3,512,256};
+    CHECK(ntr::valid_replacement(request,replacement));
+    replacement.serial=6; CHECK(!ntr::valid_replacement(request,replacement));
+    replacement.serial=7; replacement.engine=0; CHECK(!ntr::valid_replacement(request,replacement));
+    replacement.engine=1; replacement.layer=2; CHECK(!ntr::valid_replacement(request,replacement));
+    replacement.layer=3; replacement.width=256; CHECK(!ntr::valid_replacement(request,replacement));
+    replacement.width=512; replacement.texture=10; CHECK(!ntr::valid_replacement(request,replacement));
+    replacement.texture=0; CHECK(!ntr::valid_replacement(request,replacement));
+    replacement.texture=20; replacement.encoding=static_cast<ntr::BgLayerEncoding>(99);
+    CHECK(!ntr::valid_replacement(request,replacement));
     WorldFixture f;
     eos::world::Model m;
     f.entry(32,2,0x5C03); // second screen block, tile 3, both flips, bank 5

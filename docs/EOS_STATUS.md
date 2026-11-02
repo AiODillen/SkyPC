@@ -1,5 +1,32 @@
 # Explorers of Sky port status
 
+## 2026-11-02: W1 - guarded native dungeon floor/grid and ground layers
+
+- **Done:** `graphics.native_world=off|shadow|supported` (default off), F1 > Interface > Native world. Runtime/GPU-owned
+  current-segment source provider validates serial/identity/dimensions/encoding before the original compositor. Separate
+  native targets per engine/layer, current assets, content generations/cache and GL isolation; no production readback.
+- **Done:** passive full 56x32 dungeon floor + default-tile descriptors, verified against the game's existing resolver calls;
+  world-coordinate grid sets from existing visibility decisions; complete loaded ground chunk descriptors, per-engine cameras,
+  wrapping/mirrored edges and picture exclusions. Current committed sampled entries must agree or the original remains.
+  No extra guest helpers, state writes, visibility/AI changes, global width-cap removal, dependencies or game data.
+- **Evidence:** final `/tmp/w1-final`: 6400 identical RAM/clock and composited-picture hashes plus identical PNG, including
+  off/supported toggles. Gate: `tests/eos_world_supported_smoke.sh`; checker reports PASS. Quicksave SHA-256 remains
+  `e91f8234…`. `/tmp/w1-grid-{original,native}/{grid,moved}.png` at 5900/6600: RGB-exact 21:9, floor + grid substitution
+  confirmed in logs. `/tmp/w1-floor-change`: 10601 frames, B1F→B2F fade/title/new floor (9000/9400 PNGs), no resolver
+  mismatch/fatal/interpreter calls. `/tmp/w1-town-final`: through 10301 frames, checkpoint 7897 RAM/clock MATCH,
+  native ground layers with clouds/actors and Kecleon goods menu; reviewed `town.png` / `frame_009900.png`.
+- **Checks:** build and current targeted model/GL/scene/settings 4/4 pass. Full ctest 23/24 under concurrent replays;
+  only background_audio missed wall-clock pacing (300 frames/8448 ms vs 4997 expected), then passed alone in 27.98 s.
+  Thus all 24 tests pass across those runs. Synthetic tests cover selector branches/bounds, scene/commit/coverage rejection,
+  ground identity/mirroring, stale provider generation/encoding and actual native pixels/GL-state preservation. Copyright guard clean.
+- **Broken / open:** supported EU/Linux text-layer pilot only. Unevaluated grid cells, incomplete commits, affine/bitmap/mosaic,
+  split/scanline effects, non-512x256 sources and engine-B extended palettes fall back; software/compute keep the original.
+  Weather/darkness/sprites/windows retain original composition. Wider aspect caps and non-Linux/other-region coverage remain.
+  No performance speedup claim. Independent native-UI edits are excluded from the W1 commit.
+- **Next:** W2 sprite descriptor/culling shadow work at `AddWanFragmentToOam` (NATIVE_PRESENTATION_PLAN.md); W1 contract,
+  known boundaries and reproducible commands are in `docs/NATIVE_WORLD_FLOORS.md`.
+
+
 ## 2026-11-02: W0 - native world shadow renderer foundation complete
 
 - **Done:** `graphics.native_world=off|shadow` (default off), independent of UI/HUD. Passive generic pre-compositor GL-layer

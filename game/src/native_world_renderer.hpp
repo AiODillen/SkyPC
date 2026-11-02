@@ -12,9 +12,11 @@ struct Comparison {
     std::string error;
     bool match() const { return error.empty() && !atlas_mismatch && !viewport_mismatch && !oracle_mismatch; }
 };
-// Game/GL thread only. Own targets never enter the visible compositor. Call shutdown before destroying the GL context.
+// Game/GL thread only. draw() returns an owned source for the current compositor segment; compare() is diagnostic.
+// Call shutdown before destroying the GL context.
 class Renderer {
 public:
+    unsigned draw(const Snapshot&); // current-segment source texture; no readback
     Comparison compare(const Snapshot&, const std::string& artifact_prefix = {});
     void shutdown();
 private:

@@ -139,6 +139,8 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "using Platform::LogLevel;"
   "using Platform::LogLevel;\n${skypc_bg_probe_src}")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "void GLRenderer2D::RenderScreen(int ystart, int yend)\n{"
   "void GLRenderer2D::RenderScreen(int ystart, int yend)\n{\n${skypc_bg_capture_src}")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "glBindTexture(GL_TEXTURE_2D, BGLayerTex[i]);"
+  "glBindTexture(GL_TEXTURE_2D, skypc_sources[i]);")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        cfg.BGOffset[0][0] = xpos - ((xpos & 0x100) << 1);\n"
   "        cfg.BGOffset[0][0] = xpos - ((xpos & 0x100) << 1) + FfccWideExtra; // ffcc patch\n")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "            cfg.Size[0] = 256; cfg.Size[1] = 192;\n            cfg.Type = 6;\n"

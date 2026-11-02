@@ -8,8 +8,16 @@ class Shadow {
 public:
     void frame(ntr::Runtime&, uint64_t frame, bool enabled);
     void reset();
-    void shutdown() { renderer_.shutdown(); reset(); }
+    void supported(ntr::Runtime&, bool);
+    ntr::BgLayerReplacement provide(ntr::Runtime&, const ntr::BgLayerRequest&);
+    void shutdown() { renderer_.shutdown(); for(auto& engine:visible_) for(auto& r:engine) r.shutdown(); reset(); }
 private:
+    Renderer visible_[2][4];
+    std::vector<uint16_t> projected_maps_[2][4];
+    uint64_t projected_generations_[2][4]{};
+    Model models_[2][4];
+    uint64_t provided_ = 0;
+    std::string fallback_[2][4];
     Model model_;
     Renderer renderer_;
     uint64_t epoch_ = 0, scene_ = 0;

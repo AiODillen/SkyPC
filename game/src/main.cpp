@@ -233,6 +233,7 @@ public:
         eos::native_ui::lifecycle_reset();
         native_ui_router_.cancel();
         runtime_ = rt;
+        world_shadow_.supported(*rt,settings.native_world == NativeWorldMode::Supported);
         sent_video_ = rt->video();
         sync_video();
         update_title();
@@ -554,6 +555,7 @@ public:
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
+        world_shadow_.supported(*runtime_,settings.native_world == NativeWorldMode::Supported);
         world_shadow_.frame(*runtime_,frames_,settings.native_world == NativeWorldMode::Shadow);
         eos::observe::frame(*runtime_, frames_);
         if ((settings.native_ui != NativeUiMode::Off) != native_ui_enabled_) {

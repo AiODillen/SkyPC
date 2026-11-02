@@ -225,6 +225,8 @@ Visible substitution also depends on N2's ownership/filtering contract.
 
 ### W1 — Native dungeon floor/grid, then ground backgrounds: after W0 and N2
 
+Supported pilot delivered 2026-11-02: [contract, coverage and gates](NATIVE_WORLD_FLOORS.md). Unknown cases retain the original; grid visibility is observed only where the game evaluated it. Full floor/loaded chunk maps are owned independently of the hardware ring.
+
 Dungeon first: generate viewport-independent tile descriptors from dungeon map data and the verified tile resolver.
 Include walls/floor/traps, out-of-bounds tiles, grid, exploration visibility and palette changes.
 Invoke required guest helpers only at an existing safe guest rendering callback, never from host presentation.

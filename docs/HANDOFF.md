@@ -2,6 +2,23 @@
 
 Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants).
 
+## W1 handover — 2026-11-02
+
+- **W1 supported pilot complete:** authoritative full dungeon-floor descriptors, world-coordinate grid decisions, loaded
+  ground chunks and current-segment native source substitution before the existing compositor. Contract/fallbacks/commands:
+  [NATIVE_WORLD_FLOORS.md](NATIVE_WORLD_FLOORS.md). No extra guest helpers or simulation changes; no new assets/dependencies.
+- F1 > Settings > Interface > **Native world (experimental)**; `graphics.native_world=off|shadow|supported`, default off.
+  `EOS_WORLD_TRACE=1` reports substitution/fallback. Unknown cells/effects, scene/commit mismatch and unavailable backends
+  keep the original. Grid cells are owned only where the game's existing visibility decisions were observed. Aspect caps stay.
+- Gate: `bash tests/eos_world_supported_smoke.sh /tmp/w1-check`. Final `/tmp/w1-final` has 6400 identical RAM/clock/picture
+  hashes and PNG; 21:9 grid/movement PNGs are exact; 10601-frame B1F→B2F transition and Treasure Town/Kecleon replay pass.
+  All 24 ctests pass across full + isolated rerun (audio timing drifts under concurrent llvmpipe replays; run it alone).
+- **Next: W2**, native sprites before OAM constraints (shadow first), per NATIVE_PRESENTATION_PLAN.md. W3 still waits for
+  N3/H1/W1/W2; unsupported effects and other OS/device/region coverage remain separate. N3 edits are independent.
+- Traps: EU `DEFAULT_TILE` at 0x0235433C is a pointer. Debug warp onto stairs needs root → Ground → Proceed, not A/stepping.
+  Bug-dump settings override `--scale`; for fast diagnostics change only scale in a disposable report copy and require
+  `memory/clock MATCH` (town evidence used `/tmp/w1-town-fixture`, 7x→1x; original report untouched).
+
 ## W0 handover — 2026-11-02
 
 - **W0 complete:** independent offscreen floor/viewport renderer, passive original-BG probe, owned assets/content generations,
@@ -10,8 +27,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   text at 4:3; unsupported cases keep the original. `bash tests/eos_world_shadow_smoke.sh /tmp/w0-check [--desktop]` runs the gate.
 - Verified 24 layer/viewport samples and 6400 identical state/picture hashes; visible PNG and save unchanged. Ctest 23/23.
   Layer colour comparisons use the compositor's exact RGB six-bit payload; raw byte differences are reported separately.
-- **Next: W1**, authoritative viewport-independent floor/grid descriptors and guarded source-layer substitution, following the
-  contract in NATIVE_WORLD_FOUNDATION.md. Do not treat the ring buffer as the full map or reuse stale post-frame textures visibly.
+- W1 now implements this contract (handover above). The ring buffer remains a commit oracle, never the complete map source.
 
 ## H1 handover — 2026-11-02 (parallel to the other agent's N3 work)
 
@@ -349,6 +365,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] H1 native HUD/map size controls: independent persisted 50–200% sizes, left-column fit, native placement overlap, guest icon blink (2026-11-02; docs/NATIVE_UI_HUD.md)
 - [x] H1 acceptance (EU/Linux, 2026-11-02): physical 1.25x/fullscreen/live growth, low HP/starvation/priority/recovery, dungeon portrait overlap and multi-speaker story
 - [x] W0 native world shadow renderer/compositor contract: isolated static/scrolled dungeon floor comparison, unchanged visible output and measured costs (2026-11-02; NATIVE_WORLD_FOUNDATION.md)
+- [x] W1 supported native dungeon floor/grid and ground chunk sources with current-segment ownership/fallback; hash, wide grid, floor-change and town gates (2026-11-02; NATIVE_WORLD_FLOORS.md)
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)

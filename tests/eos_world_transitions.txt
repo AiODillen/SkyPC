@@ -1,0 +1,31 @@
+# Beach Cave quicksave: verified warp -> main menu -> Ground -> Proceed sequence.
+# Developer-only warp uses the existing helper; cartridge save remains read-only.
+3100 press A 2
+3400 press Start 2
+3800 press A 2
+4200 press A 2
+4500 press A 2
+5000 press B 2
+5200 press A 2
+5400 warp
+5900 press A 2
+6100 press A 2
+6300 press A 2
+6500 press A 2
+6700 warp
+7100 press A 2
+7300 press A 2
+7600 press X 2
+7900 press Down 2
+8000 press Down 2
+8100 press Down 2
+8200 press Down 2
+8400 press A 2
+8900 press A 2
+9400 press A 2
+9600 press A 2
+9800 press A 2
+10000 press A 2
+10200 press A 2
+10400 press A 2
+10600 press B 2

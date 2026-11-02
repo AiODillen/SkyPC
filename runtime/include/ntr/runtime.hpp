@@ -153,7 +153,8 @@ public:
     virtual void poke8(uint32_t addr, uint32_t v) = 0;
     // Engine A's background extended palettes (VRAM banks E/F/G mapped as slots 0-3, 8 KB each): the colour at byte `offset`.
     virtual uint32_t peek_bg_ext_palette(uint32_t offset) = 0;
-    // Diagnostic pre-compositor evidence, GL backend only. No original layers are filtered or replaced.
+    // Current-segment source provider and passive pre-compositor evidence, GL backend only. Missing results keep the original.
+    virtual void set_bg_layer_provider(BgLayerProvider) {}
     virtual void enable_bg_probe(bool) {}
     virtual bool bg_layer_view(int, int, BgLayerView&) { return false; }
 

@@ -1,0 +1,26 @@
+#pragma once
+#include "native_world_model.hpp"
+#include "ntr/recomp.h"
+#include "ntr/runtime.hpp"
+
+namespace eos::world {
+// Observations are owned, bounded and taken only inside the existing guest rendering callbacks.
+void scene_enable(bool);
+void scene_reset();
+uint32_t floor_entry_address(NtrCpu*, uint32_t dungeon, int x, int y, bool bazaar);
+void floor_begin(NtrCpu*, uint32_t dungeon, bool bazaar);
+void floor_verify(int x, int y, uint32_t guest_entries);
+void grid_begin(NtrCpu*, uint32_t dungeon, bool hidden = false);
+void grid_observe(NtrCpu*, int x, int y, uint32_t entries);
+void ground_capture(NtrCpu*, uint32_t map_render, int layers, bool wrap);
+// Fill a hardware-sized source from authoritative descriptors. Verify every sampled entry against the
+// current committed layer; disagreement (including a pending commit) keeps the original for this segment.
+struct SceneContext {
+    bool dungeon=false, ground=false;
+    uint32_t dungeon_address=0;
+    uint16_t floor_identity=0;
+    int camera_x=0, camera_y=0, extra=0;
+};
+bool scene_project(const SceneContext&, Snapshot&, std::string& reason);
+bool scene_project(ntr::Runtime&, Snapshot&, std::string& reason);
+}

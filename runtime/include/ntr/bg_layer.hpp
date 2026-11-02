@@ -1,12 +1,15 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <functional>
 
 namespace ntr {
 // Read-only, pre-compositor GL layer evidence. Texture is borrowed until the next guest frame/context change.
 // Coordinates are source-layer pixels: row zero is DS/map y=0, regardless of GL's window origin.
 // Encoding: RGBA8; the compositor consumes RGB as byte >> 2 (six-bit colour), with byte alpha for transparency.
+enum class BgLayerEncoding { SixBitRgbAlpha };
 struct BgLayerView {
+    BgLayerEncoding encoding = BgLayerEncoding::SixBitRgbAlpha;
     unsigned texture = 0;
     uint64_t serial = 0;
     int engine = 0, layer = 0, width = 0, height = 0;
@@ -16,4 +19,19 @@ struct BgLayerView {
     int rows = 0, segments = 0;
     std::array<int32_t, 384> scroll{}; // x, y for each output row (y includes the output row)
 };
+// Called on the rendering thread for the current segment, before composition. No guest calls allowed.
+// The borrowed result must survive this composition; returning {} keeps the original source.
+struct BgLayerRequest { BgLayerView source; int y0 = 0, y1 = 0; };
+struct BgLayerReplacement {
+    unsigned texture = 0;
+    uint64_t serial = 0;
+    int engine = -1, layer = -1, width = 0, height = 0;
+    BgLayerEncoding encoding = BgLayerEncoding::SixBitRgbAlpha;
+};
+using BgLayerProvider = std::function<BgLayerReplacement(const BgLayerRequest&)>;
+inline bool valid_replacement(const BgLayerRequest& q, const BgLayerReplacement& r) {
+    return r.encoding == q.source.encoding && r.texture && r.texture != q.source.texture && r.serial == q.source.serial &&
+        r.engine == q.source.engine && r.layer == q.source.layer &&
+        r.width == q.source.width && r.height == q.source.height;
+}
 }

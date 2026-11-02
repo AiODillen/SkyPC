@@ -1,8 +1,9 @@
 # W0: native world shadow renderer and compositor contract
 
 Completed 2026-11-02 for the EU dungeon-floor pilot. `graphics.native_world=off|shadow` is independent of native menus
-and HUD settings, defaults off, and participates in the existing settings/report serialization. There is no supported/visible
-world mode yet. Original rendering remains authoritative and visible in both modes.
+and HUD settings, defaults off, and participates in the existing settings/report serialization. This document records W0;
+W1 now adds guarded `supported` mode: see [NATIVE_WORLD_FLOORS.md](NATIVE_WORLD_FLOORS.md). Original rendering remains
+authoritative and visible in both W0 modes.
 
 ## Implemented path
 
@@ -57,7 +58,7 @@ not a screenshot of the complete game.
 The ring buffer is an observation source for W0 only. It is not a complete dungeon map and does not remove its coverage limit.
 W1 must generate viewport-independent floor descriptors from the game map/tile resolver at an existing safe guest callback.
 
-## Chosen visible-substitution contract for W1 (not implemented in W0)
+## Chosen visible-substitution contract for W1 (implemented separately)
 
 Use **source-layer texture substitution**, inside `GLRenderer2D::RenderScreen`, at the `BGLayerTex[layer]` binding before
 priority, window/mosaic, blend and brightness processing. Never paint a floor over the final DS screen or suppress a whole
@@ -69,7 +70,7 @@ It is called on the GL/emulation thread after current source assets are committe
 The provider consumes prepared owned descriptors and performs no guest calls. The runtime validates identity, generation,
 dimensions and encoding; a missing/unsupported result retains the original texture for that segment.
 
-This interface must be added/tested in W1. In particular, a post-frame W0 texture must **not** be blindly reused as the next
+W1 implements and tests this interface (NATIVE_WORLD_FLOORS.md). In particular, a post-frame W0 texture must **not** be blindly reused as the next
 frame's current floor: updates/VRAM commits can occur between them. W1 must hand off descriptors at the guest floor-render
 callback and match the current source/config generation before claiming ownership. Existing compositor transforms and
 effects stay in charge; each newly supported effect needs its own replacement/fallback comparison gate.

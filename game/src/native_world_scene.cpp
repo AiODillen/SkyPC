@@ -1,0 +1,210 @@
+#include "native_world_scene.hpp"
+#include "ntr/runtime.hpp"
+#include <algorithm>
+#include <array>
+#include <cstdio>
+
+extern "C" int ffcc_ground_layers[2];
+
+namespace eos::world {
+namespace {
+bool enabled = false;
+struct Floor {
+    uint32_t dungeon = 0;
+    uint16_t identity = 0;
+    bool valid = false;
+    std::array<uint32_t, 56*32> addresses{};
+    std::array<uint16_t, 56*32*9> entries{};
+    uint32_t outside_address = 0;
+    std::array<uint16_t, 9> outside{};
+} floor;
+struct Grid {
+    uint32_t dungeon=0;
+    uint16_t identity=0;
+    bool hidden=false;
+    std::array<uint16_t,9> blank{};
+    std::array<bool,120*64> known{};
+    std::array<uint16_t,120*64*9> entries{};
+} grid;
+struct Ground {
+    bool valid = false, wrap = false;
+    uint32_t owner = 0;
+    int width = 0, height = 0, col = 0, row = 0;
+    std::vector<uint16_t> entries;
+} ground[2][4];
+int div8(int x) { return x>=0 ? x/8 : -((-x+7)/8); }
+int div3(int x) { return x >= 0 ? x/3 : -((-x+2)/3); }
+int mod(int x,int n) { return (x%n+n)%n; }
+bool ram(uint32_t p, size_t n=1) { return p>=0x02000000 && uint64_t(p)+n<=0x02400000; }
+// Passive selection from map/render facts. No guest helper, PRNG, visibility update or clock writes.
+uint32_t resolve(NtrCpu* c,uint32_t d,int x,int y,bool bazaar) {
+    const auto g=d+0x40C4;
+    const auto tile=ntr_rd32(c,x<0 || x>=56 || y<0 || y>=32 ? 0x0235433C : d+0xD2E4+4*(y*56+x));
+    if (!ram(tile,20)) return 0;
+    const auto terrain=ntr_rd16(c,tile), visibility=ntr_rd16(c,tile+2);
+    if (terrain&0x3000) return g+0xE032;
+    if (terrain&0x20) return g+0xE020;
+    const auto normal=g+0xC1E4+18*ntr_rd16(c,tile+4);
+    if (ntr_rd8(c,d+0x1A245)) return normal;
+    if (visibility&4) return g+0xE044;
+    const auto entity=ntr_rd32(c,tile+0x10);
+    if (entity) {
+        if (!ram(entity,0xB8)) return 0;
+        if (ntr_rd8(c,entity+0x20) || ntr_rd8(c,d+0x1A244)) {
+            const auto type=ntr_rd32(c,entity);
+            if (type==2) {
+                const auto info=ntr_rd32(c,entity+0xB4);
+                if (!ram(info)) return 0;
+                return g+0xDE04+18*ntr_rd8(c,info);
+            }
+            if (type==5) return g+0xDE04+18*int16_t(ntr_rd16(c,g+0x14));
+        }
+        return normal;
+    }
+    // r1 in the game's final test is the visibility result after the entity visibility branch.
+    if (!bazaar && (terrain&0x200)) return g+0xDE04+18*int16_t(ntr_rd16(c,g+0x14));
+    return normal;
+}
+bool read9(NtrCpu* c,uint32_t p,uint16_t* out) {
+    if (!ram(p,18)) return false;
+    for (int i=0;i<9;++i) out[i]=ntr_rd16(c,p+2*i);
+    return true;
+}
+}
+uint32_t floor_entry_address(NtrCpu* c,uint32_t d,int x,int y,bool bazaar) { return resolve(c,d,x,y,bazaar); }
+void scene_reset() { floor={}; grid={}; for(auto& engine:ground) for(auto& g:engine) g={}; }
+void scene_enable(bool on) { if (enabled!=on) { scene_reset(); enabled=on; } }
+void floor_begin(NtrCpu* c,uint32_t d,bool bazaar) {
+    if (!enabled) return;
+    floor.valid=false; floor.dungeon=d;
+    if (!ram(d,0x1A246)) return;
+    floor.identity=ntr_rd16(c,d+0x748);
+    floor.outside_address=resolve(c,d,-1,-1,bazaar);
+    if (!read9(c,floor.outside_address,floor.outside.data())) return;
+    for (int y=0;y<32;++y) for(int x=0;x<56;++x) {
+        const int i=y*56+x;
+        floor.addresses[i]=resolve(c,d,x,y,bazaar);
+        if (!read9(c,floor.addresses[i],floor.entries.data()+i*9)) return;
+    }
+    floor.valid=true;
+}
+void floor_verify(int x,int y,uint32_t src) {
+    if (!enabled || !floor.valid) return;
+    const auto expected=x<0 || x>=56 || y<0 || y>=32 ? floor.outside_address : floor.addresses[y*56+x];
+    if (expected!=src) {
+        std::fprintf(stderr,"world resolver MISMATCH %d,%d native=%08x guest=%08x\n",x,y,expected,src);
+        floor.valid=false;
+    }
+}
+void grid_begin(NtrCpu* c,uint32_t d,bool hidden) {
+    if (!enabled) return;
+    grid={}; grid.dungeon=d; grid.identity=ntr_rd16(c,d+0x748); grid.hidden=hidden;
+    read9(c,d+0x1212C,grid.blank.data());
+}
+void grid_observe(NtrCpu* c,int x,int y,uint32_t set) {
+    if (!enabled || x < -32 || x>=88 || y < -16 || y>=48) return;
+    const int i=(y+16)*120+x+32;
+    grid.known[i]=read9(c,set,grid.entries.data()+i*9);
+}
+void ground_capture(NtrCpu* c,uint32_t mr,int layers,bool wrap) {
+    if (!enabled) return;
+    // Persistent bg_screen identities, not scroll equality. Picture strips/mode zero are excluded.
+    const auto screens=ntr_rd32(c,0x023257FC);
+    if (!ram(screens,4*0x1C)) return;
+    const int width=ntr_rd32(c,mr+8), height=ntr_rd32(c,mr+12);
+    for(int l=0;l<layers;++l) for(int slot=0;slot<4;++slot) {
+        const auto state=screens+slot*0x1C;
+        if (ntr_rd32(c,state+0x18)!=ntr_rd32(c,mr+0x2C+4*l)) continue;
+        const auto reg=ntr_rd32(c,state+0xC);
+        const int engine=(reg>>12)&1, layer=int(reg-(0x04000010+engine*0x1000))/4;
+        if (layer<0 || layer>3 || (reg&3)) continue;
+        auto& g=ground[engine][layer]; g={};
+        if (!(ffcc_ground_layers[engine] & (1<<layer))) continue;
+        if (width<=0 || width>64 || height<=0 || height>64) continue;
+        const auto map=ntr_rd32(c,mr+0x24+4*l), tiles=ntr_rd32(c,mr+0x1C+4*l);
+        if (!ram(map,128*height)) continue;
+        g.width=width; g.height=height; g.owner=mr; g.wrap=wrap;
+        g.col=int32_t(ntr_rd32(c,mr+0x44)); g.row=int32_t(ntr_rd32(c,mr+0x48));
+        g.entries.resize(size_t(width*height*9)); g.valid=true;
+        for(int y=0;y<height && g.valid;++y) for(int x=0;x<width;++x) {
+            const auto p=tiles+18*ntr_rd16(c,map+2*(y*64+x));
+            if (!read9(c,p,g.entries.data()+(y*width+x)*9)) { g.valid=false; break; }
+        }
+    }
+}
+bool scene_project(ntr::Runtime& rt,Snapshot& s,std::string& why) {
+    SceneContext ctx;
+    ctx.dungeon=rt.overlay_loaded(29); ctx.ground=rt.overlay_loaded(11); ctx.extra=rt.video().wide_extra;
+    if(ctx.dungeon) {
+        ctx.dungeon_address=rt.peek32(0x02354138);
+        if(!ram(ctx.dungeon_address,0x1A246)) { why="invalid dungeon allocation"; return false; }
+        ctx.floor_identity=rt.peek16(ctx.dungeon_address+0x748);
+        ctx.camera_x=int16_t(rt.peek16(ctx.dungeon_address+0x1A224));
+        ctx.camera_y=int16_t(rt.peek16(ctx.dungeon_address+0x1A226));
+    }
+    return scene_project(ctx,s,why);
+}
+bool scene_project(const SceneContext& ctx,Snapshot& s,std::string& why) {
+    const auto reject=[&](const char* text){why=text;return false;};
+    const auto& v=s.source;
+    if (v.engine<0 || v.engine>1 || v.layer<0 || v.layer>3) return reject("invalid engine/layer identity");
+    const int cols=v.width/8, rows=v.height/8;
+    if (cols!=64 || rows!=32) return reject("source dimensions outside floor/chunk contract");
+    const bool dungeon=ctx.dungeon;
+    std::vector<uint16_t> expected(s.map.size());
+    std::vector<bool> covered(expected.size(),dungeon);
+    if (dungeon) {
+        const uint32_t d=ctx.dungeon_address;
+        const bool is_grid=v.layer==2;
+        if(v.engine || (v.layer!=3 && !is_grid)) return reject("unowned dungeon layer");
+        if (is_grid ? (!grid.dungeon || d!=grid.dungeon || ctx.floor_identity!=grid.identity) :
+            (!floor.valid || d!=floor.dungeon || ctx.floor_identity!=floor.identity))
+            return reject("no current authoritative floor/grid");
+        const int cx=ctx.camera_x, cy=ctx.camera_y;
+        const int x0=(cx>>3)-16,y0=(cy>>3)-4;
+        for(int y=y0;y<y0+rows;++y) for(int x=x0;x<x0+cols;++x) {
+            const int mx=div3(x),my=div3(y),tx=x-mx*3,ty=y-my*3;
+            const auto* entries=mx<0 || mx>=56 || my<0 || my>=32 ? floor.outside.data() : floor.entries.data()+(my*56+mx)*9;
+            const int dst=mod(y,rows)*cols+mod(x,cols);
+            if(is_grid) {
+                if(grid.hidden) entries=grid.blank.data();
+                else {
+                    const int i=(my+16)*120+mx+32;
+                    covered[dst]=mx>=-32 && mx<88 && my>=-16 && my<48 && grid.known[i];
+                    entries=covered[dst] ? grid.entries.data()+i*9 : grid.blank.data();
+                }
+            }
+            expected[dst]=entries[ty*3+tx];
+        }
+    } else {
+        if (!ctx.ground) return reject("not a loaded ground scene");
+        const auto& g=ground[v.engine][v.layer];
+        if (!(ffcc_ground_layers[v.engine] & (1<<v.layer))) return reject("ground picture/excluded layer");
+        if (!g.valid) return reject("no loaded chunk descriptors");
+        // Match the exact existing window origin; full maps above remain viewport independent.
+        for(int y=0;y<27;++y) for(int x=2;x<62;++x) {
+            int mx=g.col+(x-2)/3,my=g.row+y/3;
+            bool flip=false;
+            if(g.wrap) { mx=mod(mx,g.width); my=mod(my,g.height); }
+            else {
+                if(mx<0) {mx=-mx-1;flip=true;}
+                if(mx>=g.width) {mx=2*g.width-1-mx;flip=!flip;}
+                mx=std::clamp(mx,0,g.width-1);
+                if(my<0 || my>=g.height) continue; // original's exceptional edge data: force fallback if sampled
+            }
+            const int tx=(x-2)%3;
+            auto e=g.entries[(my*g.width+mx)*9+(y%3)*3+(flip?2-tx:tx)];
+            if(flip) e^=0x400;
+            expected[y*cols+x]=e; covered[y*cols+x]=true;
+        }
+    }
+    // All pixels consumed by the existing compositor, including wide margins, must match this commit.
+    const int extra=ctx.extra;
+    for(int y=div8(s.scroll_y); y<=div8(s.scroll_y+191); ++y) for(int x=div8(s.scroll_x-extra); x<=div8(s.scroll_x+255+extra); ++x) {
+        const int sx=mod(x,cols),sy=mod(y,rows);
+        if(!covered[sy*cols+sx] || expected[sy*cols+sx]!=s.map[sy*cols+sx]) return reject("descriptor/commit mismatch");
+    }
+    s.map=std::move(expected);
+    why.clear(); return true;
+}
+}

@@ -7,12 +7,13 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, const Palette& 
     const auto reject = [&](const char* why) -> std::shared_ptr<const Snapshot> { reason_ = why; return {}; };
     if (!v.enabled || !v.complete || !v.stable || v.rows != 192 || v.segments != 1)
         return reject("inactive/incomplete or split-frame layer");
-    if (v.engine != 0 || v.layer != 3 || v.type < 0 || v.type > 1 || (v.bgcnt & 0x40))
-        return reject("pilot requires engine A BG3 text tiles without mosaic");
+    if (v.engine < 0 || v.engine > 1 || v.layer < 0 || v.layer > 3 || v.type < 0 || v.type > 1 || (v.bgcnt & 0x40))
+        return reject("native source requires text tiles without mosaic");
     const int width = (v.bgcnt & 0x4000) ? 512 : 256, height = (v.bgcnt & 0x8000) ? 512 : 256;
     const bool eight = v.bgcnt & 0x80, extended = eight && (v.dispcnt & (1u << 30));
+    if (extended && v.engine) return reject("engine B extended palette reader unavailable");
     if (v.width != width || v.height != height || v.type != int(eight) || v.tile_base >= 0x100000 || v.map_base >= 0x100000 ||
-        v.palette_offset != (extended ? 49 : 0)) return reject("inconsistent BG format/bases/palette slot");
+        v.palette_offset != (extended ? 1 + 16*(v.layer + (v.layer<2 && (v.bgcnt&0x2000) ? 2 : 0)) : 0)) return reject("inconsistent BG format/bases/palette slot");
     if (v.scroll[0] < -512 || v.scroll[0] > 511 || v.scroll[1] < -512 || v.scroll[1] > 511)
         return reject("text scroll outside hardware range");
     for (int y = 0; y < 192; ++y)
@@ -25,7 +26,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, const Palette& 
         // Engine A BG address space wraps at 512 KiB, including global character/screen bases.
         while (n) {
             const auto take = std::min(n, size_t(0x80000 - (offset & 0x7FFFF)));
-            if (!read(0x06000000 + (offset & 0x7FFFF), out, take)) return false;
+            if (!read((v.engine ? 0x06200000 : 0x06000000) + (offset & 0x7FFFF), out, take)) return false;
             offset += uint32_t(take); out += take; n -= take;
         }
         return true;
@@ -45,10 +46,10 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, const Palette& 
         s->map[y * (width / 8) + x] = uint16_t(map[p] | (map[p+1] << 8));
     }
     if (extended) {
-        for (unsigned i = 0; i < 4096; ++i) s->palette[i] = ext(3 * 8192 + i * 2);
+        for (unsigned i = 0; i < 4096; ++i) s->palette[i] = ext((v.layer + (v.layer<2 && (v.bgcnt&0x2000) ? 2 : 0)) * 8192 + i * 2);
     } else {
         uint8_t p[512];
-        if (!read(0x05000000, p, sizeof p)) return reject("unreadable committed palette");
+        if (!read(0x05000000 + v.engine * 0x400, p, sizeof p)) return reject("unreadable committed palette");
         for (unsigned i = 0; i < 256; ++i) s->palette[i] = uint16_t(p[2*i] | p[2*i+1] << 8);
     }
     const bool same_epoch = last_ && last_->epoch == epoch;

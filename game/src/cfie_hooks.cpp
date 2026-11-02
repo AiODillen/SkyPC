@@ -13,6 +13,7 @@
 #include "cfie_game.hpp"
 #include "native_ui_observer.hpp"
 #include "native_ui_bridge.hpp"
+#include "native_world_scene.hpp"
 #include "ntr/nitro.h"
 #include "ntr/recomp.h"
 
@@ -232,6 +233,7 @@ static void draw_map_window(NtrCpu* c, uint32_t mr, int layers, bool wrap) {
             }
         }
     }
+    eos::world::ground_capture(c, mr, layers, wrap);
 }
 extern "C" void eos_map_render_1(NtrCpu* c) { draw_map_window(c, c->r[0], 1, false); }
 extern "C" void eos_map_render_1w(NtrCpu* c) { draw_map_window(c, c->r[0], 1, true); }
@@ -267,6 +269,7 @@ void draw_floor(NtrCpu* c, int col0, int row0, int cols, int rows) {
     const uint32_t flag_a = ntr_rd8(c, d + 0x1A244), flag_b = ntr_rd8(c, d + 0x1A245);
     ntr_call(c, kIsSecretBazaar);
     const uint32_t bazaar = c->r[0] & 0xFF;
+    eos::world::floor_begin(c, d, bazaar);
     auto tile_entries = [&](int map_x, int map_y) {  // ov29_02336DB0(gen_info, x, y, 0, flag_a, flag_b, bazaar)
         c->r[0] = d + kGenInfo;
         c->r[1] = uint32_t(map_x);
@@ -276,6 +279,7 @@ void draw_floor(NtrCpu* c, int col0, int row0, int cols, int rows) {
         ntr_wr32(c, sp + 4, flag_b);
         ntr_wr32(c, sp + 8, bazaar);
         ntr_call(c, kTileEntries);
+        eos::world::floor_verify(map_x, map_y, c->r[0]);
         return c->r[0];
     };
     for (int i = 0; i < cols; i++) {
@@ -335,6 +339,7 @@ extern "C" void eos_tile_grid_draw(NtrCpu* c) {
     const uint32_t leader = c->r[0];
     const int px = int16_t(ntr_rd16(c, pos)), py = int16_t(ntr_rd16(c, pos + 2));
     const int dx = int16_t(ntr_rd16(c, kDirections + dir * 4)), dy = int16_t(ntr_rd16(c, kDirections + dir * 4 + 2));
+    eos::world::grid_begin(c, d);
     auto entry_set = [&](int x, int y) {
         constexpr uint32_t kBlank = 0x1212C, kGrid = 0x1213E, kLit = 0x12150;
         if (only_pos) return d + (x == px && y == py ? kLit : kBlank);
@@ -360,7 +365,10 @@ extern "C" void eos_tile_grid_draw(NtrCpu* c) {
         int set_y = INT32_MIN;
         for (int j = 0; j < 25; j++) {
             const int y = row0 + j, map_y = floor_div(y, 3), ty = y - map_y * 3;
-            if (map_y != set_y) set = entry_set(map_x, set_y = map_y);
+            if (map_y != set_y) {
+                set = entry_set(map_x, set_y = map_y);
+                eos::world::grid_observe(c, map_x, map_y, set);
+            }
             c->r[0] = uint32_t(x & 0x3F);  // sub_02051D8C(x, y, entry, 0, 0): background 2 of engine A
             c->r[1] = uint32_t(y & 0x1F);
             c->r[2] = ntr_rd16(c, set + 2u * uint32_t(tx + ty * 3));
@@ -375,6 +383,7 @@ extern "C" void eos_tile_grid_draw(NtrCpu* c) {
 }
 
 extern "C" void eos_tile_grid_hide(NtrCpu* c) {
+    if (const auto d=ntr_rd32(c,kDungeonPtr)) eos::world::grid_begin(c,d,true);
     uint32_t saved[16];
     std::memcpy(saved, c->r, sizeof saved);
     c->r[13] = (c->r[13] - 8) & ~7u;

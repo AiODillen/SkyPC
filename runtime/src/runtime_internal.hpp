@@ -68,6 +68,7 @@ public:
     u32 peek_bg_ext_palette(u32 offset) override;
     void enable_bg_probe(bool on) override;
     bool bg_layer_view(int engine, int layer, BgLayerView& out) override;
+    void set_bg_layer_provider(BgLayerProvider) override;
     void set_video(const VideoSettings& settings) override;
     VideoSettings video() const override { return video_; }
     void set_fast_cart(bool on) override;

@@ -16,3 +16,10 @@ extern "C" bool SkyPcReadBgProbe(const void* gpu, int engine, int layer, ntr::Bg
     *out = p.view;
     return true;
 }
+
+static thread_local const void* skypc_provider_gpu = nullptr;
+static thread_local ntr::BgLayerProvider skypc_provider;
+extern "C" void SkyPcSetBgProvider(const void* gpu, const ntr::BgLayerProvider* provider) {
+    if (provider) { skypc_provider_gpu = gpu; skypc_provider = *provider; }
+    else if (skypc_provider_gpu == gpu) { skypc_provider = {}; skypc_provider_gpu = nullptr; }
+}
