@@ -154,3 +154,13 @@ if(NOT MSVC)
     target_link_libraries(test_native_world_scene PRIVATE "$<LINK_GROUP:RESCAN,ntr_runtime,melonds_core,melonds_net>")
 endif()
 add_test(NAME native_world_scene COMMAND test_native_world_scene)
+
+add_executable(test_native_sprites test_native_sprites.cpp ${PROJECT_SOURCE_DIR}/game/src/native_sprites.cpp)
+target_include_directories(test_native_sprites PRIVATE ${PROJECT_SOURCE_DIR}/game/src ${PROJECT_SOURCE_DIR}/runtime/include)
+add_test(NAME native_sprites COMMAND test_native_sprites)
+
+add_executable(test_native_sprites_gl test_native_sprites_gl.cpp ${PROJECT_SOURCE_DIR}/game/src/native_sprites_renderer.cpp)
+target_include_directories(test_native_sprites_gl PRIVATE ${PROJECT_SOURCE_DIR}/game/src ${PROJECT_SOURCE_DIR}/runtime/include)
+target_link_libraries(test_native_sprites_gl PRIVATE SDL3::SDL3-static melonds_core)
+add_test(NAME native_sprites_gl COMMAND test_native_sprites_gl)
+set_tests_properties(native_sprites_gl PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy;LP_NUM_THREADS=2")

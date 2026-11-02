@@ -1,5 +1,6 @@
 #pragma once
 #include "native_world_renderer.hpp"
+#include "native_sprites_bridge.hpp"
 #include "ntr/runtime.hpp"
 #include <fstream>
 
@@ -10,7 +11,7 @@ public:
     void reset();
     void supported(ntr::Runtime&, bool);
     ntr::BgLayerReplacement provide(ntr::Runtime&, const ntr::BgLayerRequest&);
-    void shutdown() { renderer_.shutdown(); for(auto& engine:visible_) for(auto& r:engine) r.shutdown(); reset(); }
+    void shutdown() { eos::sprites::shutdown(); renderer_.shutdown(); for(auto& engine:visible_) for(auto& r:engine) r.shutdown(); reset(); }
 private:
     Renderer visible_[2][4];
     std::vector<uint16_t> projected_maps_[2][4];
@@ -21,7 +22,7 @@ private:
     Model model_;
     Renderer renderer_;
     uint64_t epoch_ = 0, scene_ = 0;
-    bool active_ = false;
+    bool active_ = false, supported_ = false;
     std::string reason_, directory_;
     std::ofstream log_;
 };

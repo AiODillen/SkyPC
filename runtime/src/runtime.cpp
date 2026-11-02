@@ -26,6 +26,8 @@ namespace ntr {
 
 extern "C" void SkyPcEnableBgProbe(bool on);
 extern "C" bool SkyPcReadBgProbe(const void* gpu, int engine, int layer, BgLayerView* out);
+extern "C" void SkyPcSetSpriteProvider(const void*, const SpriteLayerProvider*);
+void RuntimeImpl::set_sprite_layer_provider(SpriteLayerProvider provider) { SkyPcSetSpriteProvider(&nds->GPU, &provider); }
 extern "C" void SkyPcSetBgProvider(const void*, const BgLayerProvider*);
 void RuntimeImpl::set_bg_layer_provider(BgLayerProvider provider) { SkyPcSetBgProvider(&nds->GPU, &provider); }
 void RuntimeImpl::enable_bg_probe(bool on) { SkyPcEnableBgProbe(on); }
@@ -195,6 +197,7 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
 
 RuntimeImpl::~RuntimeImpl() {
     SkyPcSetBgProvider(&nds->GPU, nullptr);
+    SkyPcSetSpriteProvider(&nds->GPU, nullptr);
     SkyPcEnableBgProbe(false);
     if (!options.profile_path.empty()) {
         if (FILE* f = std::fopen(options.profile_path.c_str(), "w")) {

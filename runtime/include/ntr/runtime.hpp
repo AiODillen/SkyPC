@@ -12,6 +12,7 @@
 
 #include "ntr/recomp.h"
 #include "ntr/bg_layer.hpp"
+#include "ntr/sprite_layer.hpp"
 
 namespace ntr {
 // Host-only identity for passive hook scopes: native guest fiber and CPU mode. Does not alter the game-module ABI.
@@ -155,6 +156,7 @@ public:
     virtual uint32_t peek_bg_ext_palette(uint32_t offset) = 0;
     // Current-segment source provider and passive pre-compositor evidence, GL backend only. Missing results keep the original.
     virtual void set_bg_layer_provider(BgLayerProvider) {}
+    virtual void set_sprite_layer_provider(SpriteLayerProvider) {}
     virtual void enable_bg_probe(bool) {}
     virtual bool bg_layer_view(int, int, BgLayerView&) { return false; }
 

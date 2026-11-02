@@ -2,6 +2,19 @@
 
 Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants).
 
+## W2 handover — 2026-11-02
+
+- **Committed-group pilot implemented; full W2 remains open.** Passive pre-cull WAN/animation/camera descriptors,
+  verified whole-actor OAM grouping/commit provenance, independent indexed pixels and signed coordinates through a
+  GPU-local source provider. `graphics.native_world=off|shadow|supported`; docs/commands: [NATIVE_WORLD_SPRITES.md](NATIVE_WORLD_SPRITES.md).
+- `bash tests/eos_native_sprites_smoke.sh /tmp/w2-check`: 6400 exact RAM/clock/picture hashes per mode and identical PNGs;
+  complete multi-fragment comparisons, off/on toggles and original/unowned pixels preserved. See EOS_STATUS for wide/town evidence.
+- **Next W2:** independent native submission/order + owned WAN assets for uncommitted/culled fragments, then both edges
+  beyond packing limits and unusual affine/transparency fixtures. Current incomplete/overflow/unsupported groups retain
+  the original; aspect/simulation caps remain. W3 is still gated. N3 remains independent.
+- Traps: fragment draw parameters can be on the DTCM stack. OBJ live RAM may already be newer than the rendered atlas;
+  keep pending tile uploads separate from immutable snapshots committed with `PrerenderSprites`, including palette state.
+
 ## W1 handover — 2026-11-02
 
 - **W1 supported pilot complete:** authoritative full dungeon-floor descriptors, world-coordinate grid decisions, loaded
@@ -13,7 +26,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 - Gate: `bash tests/eos_world_supported_smoke.sh /tmp/w1-check`. Final `/tmp/w1-final` has 6400 identical RAM/clock/picture
   hashes and PNG; 21:9 grid/movement PNGs are exact; 10601-frame B1F→B2F transition and Treasure Town/Kecleon replay pass.
   All 24 ctests pass across full + isolated rerun (audio timing drifts under concurrent llvmpipe replays; run it alone).
-- **Next: W2**, native sprites before OAM constraints (shadow first), per NATIVE_PRESENTATION_PLAN.md. W3 still waits for
+- **Next: finish W2**, native sprites before OAM constraints (committed-group pilot above), per NATIVE_PRESENTATION_PLAN.md. W3 still waits for
   N3/H1/W1/W2; unsupported effects and other OS/device/region coverage remain separate. N3 edits are independent.
 - Traps: EU `DEFAULT_TILE` at 0x0235433C is a pointer. Debug warp onto stairs needs root → Ground → Proceed, not A/stepping.
   Bug-dump settings override `--scale`; for fast diagnostics change only scale in a disposable report copy and require
@@ -372,6 +385,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] H1 acceptance (EU/Linux, 2026-11-02): physical 1.25x/fullscreen/live growth, low HP/starvation/priority/recovery, dungeon portrait overlap and multi-speaker story
 - [x] W0 native world shadow renderer/compositor contract: isolated static/scrolled dungeon floor comparison, unchanged visible output and measured costs (2026-11-02; NATIVE_WORLD_FOUNDATION.md)
 - [x] W1 supported native dungeon floor/grid and ground chunk sources with current-segment ownership/fallback; hash, wide grid, floor-change and town gates (2026-11-02; NATIVE_WORLD_FLOORS.md)
+- [x] W2 committed-group pilot: pre-cull descriptors, complete OAM provenance, native indexed atlas/positions, shadow/hash and GL-state gates (2026-11-02; NATIVE_WORLD_SPRITES.md)
+- [ ] W2 remaining: independent submission/assets for culled or overflowed groups; beyond-packing edges and unusual affine/blend acceptance
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)

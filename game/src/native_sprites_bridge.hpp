@@ -1,0 +1,17 @@
+#pragma once
+#include "ntr/runtime.hpp"
+namespace eos::sprites {
+void configure(ntr::Runtime&,bool shadow,bool supported);
+void reset();
+void shutdown();
+void ground_camera(NtrCpu*,uint32_t map_render,int x,int y);
+void animation_begin(NtrCpu*);
+void animation_end(NtrCpu*,const uint32_t*);
+void fragment_begin(NtrCpu*);
+void fragment_end(NtrCpu*,const uint32_t*);
+void tile_resolved(NtrCpu*,const uint32_t*);
+void object(NtrCpu*);
+void grouping(NtrCpu*);
+void grouped(NtrCpu*);
+void transfer(NtrCpu*,const uint32_t*);
+}

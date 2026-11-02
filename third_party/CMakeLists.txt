@@ -166,6 +166,29 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        s32 xpos = (s32)(attrib[1] << 
 # starts at -ffcc_wide_obj, so NPCs walking out to the left vanished 32 px past the 4:3 edge (user report, 2026-11-01).
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        if (xpos <= -boundwidth)\n            continue;\n"
   "        if (xpos <= -boundwidth - ffcc_left) // ffcc patch\n            continue;\n")
+# W2: whole-group native source/position substitution before the existing sprite compositor.
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/patches/sprite_layer_provider.inc skypc_sprite_provider_src)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/patches/sprite_layer_capture.inc skypc_sprite_capture_src)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${CMAKE_CURRENT_SOURCE_DIR}/patches/sprite_layer_provider.inc ${CMAKE_CURRENT_SOURCE_DIR}/patches/sprite_layer_capture.inc)
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "#include \"ntr/bg_layer.hpp\""
+  "#include \"ntr/bg_layer.hpp\"\n#include \"ntr/sprite_layer.hpp\"")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "using Platform::LogLevel;"
+  "using Platform::LogLevel;\n${skypc_sprite_provider_src}")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        auto& sprcfg = cfg.uOAM[NumSprites];"
+  "        skypc_sprite_slots[GPU2D.Num][NumSprites]=sprnum;\n        auto& sprcfg = cfg.uOAM[NumSprites];")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    int yend = line;\n\n    glUseProgram(SpriteShader);"
+  "    int yend = line;\n${skypc_sprite_capture_src}\n    glUseProgram(SpriteShader);")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    glBindTexture(GL_TEXTURE_2D, SpriteTex);\n\n    glActiveTexture(GL_TEXTURE1);"
+  "    glBindTexture(GL_TEXTURE_2D, skypc_sprite_replacement.texture ? skypc_sprite_replacement.texture : SpriteTex);\n\n    glActiveTexture(GL_TEXTURE1);")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    RenderSprites(false, ystart, yend);\n\n    glDisable(GL_SCISSOR_TEST);"
+  "    RenderSprites(false, ystart, yend);\n\n    for(const auto& p:skypc_sprite_replacement.positions) { auto& cfg=SpriteConfig.uOAM[p.index];cfg.Position[0]=skypc_original_positions[p.index][0];cfg.Position[1]=skypc_original_positions[p.index][1]; }\n    if(skypc_sprite_replacement.texture) { glBindBuffer(GL_UNIFORM_BUFFER,SpriteConfigUBO);glBufferSubData(GL_UNIFORM_BUFFER,0,offsetof(sSpriteConfig,uOAM)+NumSprites*sizeof(SpriteConfig.uOAM[0]),&SpriteConfig); }\n    glDisable(GL_SCISSOR_TEST);")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    GPU2D.GetOBJVRAM(vram, vrammask);"
+  "    GPU2D.GetOBJVRAM(vram, vrammask);\n    if(skypc_sprite_gpu==&GPU && skypc_sprite_provider && !skypc_sprite_pending[GPU2D.Num]) { auto a=std::make_shared<ntr::SpriteAssets>();a->tiles.assign(vram,vram+vrammask+1);skypc_sprite_pending[GPU2D.Num]=std::move(a); }")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        int end = i * 32;\n\n        glTexSubImage2D(GL_TEXTURE_2D, 0,\n                        0, start,\n                        1024, end - start,\n                        GL_RED_INTEGER, GL_UNSIGNED_BYTE,\n                        &vram[start * 1024]);"
+  "        int end = i * 32;\n        if(skypc_sprite_gpu==&GPU && skypc_sprite_pending[GPU2D.Num]) { auto& a=skypc_sprite_pending[GPU2D.Num];if(!a.unique())a=std::make_shared<ntr::SpriteAssets>(*a);std::memcpy(a->tiles.data()+start*1024,&vram[start*1024],(end-start)*1024);++a->generation; }\n\n        glTexSubImage2D(GL_TEXTURE_2D, 0,\n                        0, start,\n                        1024, end - start,\n                        GL_RED_INTEGER, GL_UNSIGNED_BYTE,\n                        &vram[start * 1024]);")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        PrerenderSprites();"
+  "        if(skypc_sprite_gpu==&GPU && skypc_sprite_pending[GPU2D.Num]) {auto a=std::make_shared<ntr::SpriteAssets>(*skypc_sprite_pending[GPU2D.Num]);std::memcpy(a->palette.data(),TempPalBuffer,512);++a->generation;skypc_sprite_assets[GPU2D.Num]=std::move(a);}\n        PrerenderSprites();")
 ffcc_write_patched(gpu2d_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU2D_OpenGL.cpp)
 
 # NDSCart.cpp: fast cartridge transfers. The game reads the card with the CPU waiting on every word, at the card's

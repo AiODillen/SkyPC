@@ -114,3 +114,6 @@ main 0202716c before eos_ui_windows_reset
 main 0202b784 before eos_ui_delete_alt
 main 0202ac48 before eos_ui_delete_alt
 main 0202bee4 before eos_ui_delete_alt
+
+# W2 passive tile resolver result inside AddWanFragmentToOam (no extra guest calls).
+main 0201b694 after eos_sprite_tile_resolved

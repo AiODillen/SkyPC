@@ -16,11 +16,12 @@ uint64_t env_number(const char* name, uint64_t fallback) {
 }
 }
 void Shadow::reset() {
-    scene_reset(); for(auto& engine:models_) for(auto& m:engine) m.reset();
+    eos::sprites::reset(); scene_reset(); for(auto& engine:models_) for(auto& m:engine) m.reset();
     for(auto& engine:projected_maps_) for(auto& map:engine) map.clear();
     model_.reset(); ++epoch_; scene_=0; active_=false; reason_.clear(); log_.close(); directory_.clear();
 }
 void Shadow::supported(ntr::Runtime& rt,bool on) {
+    supported_=on;
     const bool available=on && rt.video().renderer==ntr::Renderer::OpenGL;
     scene_enable(available);
     if (available) rt.set_bg_layer_provider([this,&rt](const ntr::BgLayerRequest& q){return provide(rt,q);});
@@ -63,6 +64,7 @@ ntr::BgLayerReplacement Shadow::provide(ntr::Runtime& rt,const ntr::BgLayerReque
     return {texture,v.serial,v.engine,v.layer,v.width,v.height};
 }
 void Shadow::frame(ntr::Runtime& rt,uint64_t frame,bool enabled) {
+    eos::sprites::configure(rt,enabled,supported_);
     rt.enable_bg_probe(enabled);
     if(!enabled) {
         if(active_) { model_.reset(); ++epoch_; scene_=0; active_=false; reason_.clear(); }

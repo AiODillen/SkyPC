@@ -1,5 +1,36 @@
 # Explorers of Sky port status
 
+## 2026-11-02: W2 - verified native sprite committed-group pilot (full W2 remains open)
+
+- **Done:** passive selected WAN/animation/anchor/camera descriptors before culling/coordinate packing; independent
+  attribute reconstruction; whole-group provenance through priority sorting and hardware commits. Native four/eight-bit
+  pixels and signed coordinates enter the existing sprite compositor via a runtime/GPU-local provider. Original/unowned
+  sprites, priority, transforms, blending, shadows, status icons and effects remain composed there. No extra guest helpers,
+  simulation changes, new dependencies/assets or generated-file edits. `graphics.native_world=off|shadow|supported`.
+- **Done:** immutable committed OBJ tile/palette snapshots, separated from pending uploads. Live OBJ RAM was newer than
+  the original atlas during one engine-B transition; taking the snapshot at `PrerenderSprites` resolves that mismatch.
+  Draw parameters on DTCM are accepted. Private-atlas uploads preserve original/unowned pixels and poisoned GL state.
+- **Evidence:** `bash tests/eos_native_sprites_smoke.sh /tmp/w2-final` PASS: 6400 identical RAM/clock/composited-picture
+  hashes and identical PNGs in off/shadow/supported, including off/on toggles; quicksave SHA-256 unchanged (`e91f8234…`).
+  Shadow and supported each compare 163456 pixels across 26 samples, up to 21 fragments, with zero differences.
+  `/tmp/w2-wide` and `/tmp/w2-wide-original`: 14601 frames at 21:9 through B2F/B3F and corridor combat; every paired PNG
+  (including `floor.png` at 8000 and `attack.png` at 11550) is RGB-exact. Native atlas: 74 samples / 198784 pixels, zero
+  mismatches; zero interpreter calls. Reviewed those PNGs and native/original/diff fragment images.
+- **Evidence (current build):** `/tmp/w2-town` uses `/tmp/w1-town-fixture` (disposable scale-1 copy; original report untouched),
+  Kecleon post-script through 10301; checkpoint 7897 `memory/clock MATCH`, native groups substituted, 137 samples /
+  702592 pixels, zero differences/descriptor mismatches. Reviewed `town.png` / `shop.png`; recorded right-edge x=281
+  and selected frame/direction/anchor/camera provenance. Synthetic positions cover x=-350/+400, complete-group/duplicate/
+  stale/missing witnesses, palettes, blend/affine metadata and GPU source validation. Native model/GL/settings/world 6/6 pass.
+- **Checks:** full non-audio ctest 25/25 passed; background_audio is checked separately after the replays (timing isolation).
+  Copyright guard clean; no changes in pmd-sky. Independent N3 changes remain outside this commit.
+- **Broken / open:** this is the committed-group pilot, **not full W2 completion**. Entirely culled/partially emitted actors
+  and OAM overflow still fall back. No independent native submission list or owned WAN assets for uncommitted fragments
+  yet; existing width/simulation caps remain. Bitmap/OBJ-window/mosaic/extended-palette/split-segment groups and non-GL
+  backends retain the original. Beyond-packing edge and unusual real affine/blend fixtures remain open; no speedup claim.
+- **Next:** extend `native_sprites.*` / `native_sprites_bridge.cpp` and `ntr/sprite_layer.hpp` with independently owned WAN
+  assemblies and native submission/order for uncommitted groups; then run the full edge/effect gate before W3. Contract,
+  commands and precise boundaries: [NATIVE_WORLD_SPRITES.md](NATIVE_WORLD_SPRITES.md). Keep complete-group fallback.
+
 ## 2026-11-02: N3 - open look items closed: guest arrows, bold pixel font, narration/top placement, screen fades
 
 - **Guest wait arrows:** already skipped. Correction of the previous entry: the dialogue's arrows (cursor kind 4 = down arrow at DS
