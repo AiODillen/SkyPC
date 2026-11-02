@@ -1,0 +1,7 @@
+# EU Beach Cave quicksave: resume, then idle for HUD size/resize screenshots.
+# Unlike eos_resume_smoke.txt, do not keep attacking after the dungeon loads.
+3100 press A 2
+3400 press Start 2
+3800 press A 2
+4200 press A 2
+4500 press A 2

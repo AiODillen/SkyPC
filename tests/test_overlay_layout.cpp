@@ -50,7 +50,10 @@ void check(int w, int h, Aspect aspect) {
         in.picture = picture;
         in.cards = n;
         in.floor = in.map = true;
+        for (float card_scale : {0.5f, 1.0f, 2.0f}) for (float map_scale : {0.5f, 1.0f, 2.0f})
         for (float map_aspect : {0.8f, 1.75f, 3.0f}) {
+            in.card_scale = card_scale;
+            in.map_scale = map_scale;
             in.map_aspect = map_aspect;
             const overlay::Layout l = overlay::layout(in);
             // Everything on the window, in a column at most 20% of its width.
@@ -67,8 +70,9 @@ void check(int w, int h, Aspect aspect) {
             CHECK_AT(l.cards.w <= 15.0f * l.font + 0.5f, w, h, a, n);
             const float inner_w = l.map.w - 2 * l.pad, inner_h = l.map.h - 2 * l.pad;
             CHECK_AT(inner_h > 0 && std::abs(inner_w / inner_h - map_aspect) < 0.02f, w, h, a, n);
-            if (std::min(w, h) >= 540 && picture.h >= 540) CHECK_AT(l.font >= 9.0f, w, h, a, n);
-            CHECK_AT(l.font <= picture.h * 0.0211f, w, h, a, n);
+            if (card_scale == 1 && map_scale == 1 && std::min(w, h) >= 540 && picture.h >= 540)
+                CHECK_AT(l.font >= 9.0f, w, h, a, n);
+            CHECK_AT(l.font <= picture.h * 0.0211f * card_scale, w, h, a, n);
             // Where the game's windows (from 8 DS pixels in, with their frames) have room beside the overlays, they keep it.
             const float s = picture.h / 192.0f, core_left = picture.x + picture.w / 2 - 128 * s;
             if (core_left + 7 * s >= w * 0.12f)
@@ -80,6 +84,24 @@ void check(int w, int h, Aspect aspect) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // Independent requests must actually change the rendered sizes when space permits.
+    overlay::Input independent;
+    independent.screen = independent.picture = {0, 0, 3840, 2160};
+    independent.cards = 1;
+    independent.floor = independent.map = true;
+    const auto normal = overlay::layout(independent);
+    independent.card_scale = 0.5f;
+    const auto small_cards = overlay::layout(independent);
+    CHECK_AT(small_cards.font < normal.font && small_cards.cards.h < normal.cards.h, 3840, 2160, 0, 1);
+    CHECK_AT(std::abs(small_cards.map.w - normal.map.w) < 0.01f, 3840, 2160, 0, 1);
+    independent.card_scale = 1;
+    independent.map_scale = 0.5f;
+    const auto small_map = overlay::layout(independent);
+    CHECK_AT(small_map.map.w < normal.map.w && small_map.map.h < normal.map.h, 3840, 2160, 0, 1);
+    CHECK_AT(std::abs(small_map.font - normal.font) < 0.01f, 3840, 2160, 0, 1);
+    independent.map_scale = 2;
+    const auto large_map = overlay::layout(independent);
+    CHECK_AT(large_map.map.w - 2 * large_map.pad >= normal.map.w - 2 * normal.pad, 3840, 2160, 0, 1);
     const bool table = argc > 1 && std::strcmp(argv[1], "--table") == 0;
     const int sizes[][2] = {{640, 360},   {640, 480},   {800, 600},   {1024, 768},  {1280, 720},  {1280, 800},  {1366, 768},
                             {1440, 900},  {1600, 900},  {1920, 1080}, {1920, 1200}, {2560, 1080}, {2560, 1440}, {2560, 1600},

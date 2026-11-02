@@ -52,6 +52,7 @@ extern std::atomic<uint32_t> minimap_writes;
 // The map's leader icon (eos_leader_icon, every frame the map shows it): the leader's map cell (x, y; 4 DS pixels each, the icon's
 // top left is at map pixel 4x, 4y) and a count of the calls. With native_minimap set the game's own icon sprite is not drawn.
 extern std::atomic<int> leader_icon_x, leader_icon_y;
+extern std::atomic<bool> leader_icon_visible;
 extern std::atomic<uint32_t> leader_icon_calls;
 // The most extra pixels the 512-pixel ground tilemap can hold on each side.
 constexpr int kMaxWideExtra = 96;

@@ -1,5 +1,24 @@
 # Explorers of Sky port status
 
+## 2026-11-02: H1 - persistent native HUD and minimap sizing
+
+- **Done:** F1 > Settings > Interface: native dungeon HUD switch, independent cards/text and minimap sizes (50–200%, default 100).
+  Settings keys `display.team_size` / `display.minimap_size`; width/height fitting preserves the left-20% column, clear middle,
+  portrait proportions and map transform. HUD overlap also checks current native placements, including the talk box/cut-in.
+  Leader blink uses the verified guest counter, not wall-clock time. Contract/commands: `docs/NATIVE_UI_HUD.md`.
+- **Evidence:** build passed; ctest 21/21 with offscreen video/dummy audio; expanded layout/settings tests pass after final padding fix.
+  Real settings input fixture `tests/eos_hud_settings_ui.txt` saved sizes 150/75 and HUD enabled (`/tmp/h1-settings/settings.ini`);
+  reviewed enabled/disabled screenshots. Four-card Beach Cave 12001 frames (`/tmp/h1-scales-s1`, 0 interpreter calls), 100/50% captures
+  `/tmp/h1-default.png`, `/tmp/h1-small.png`; Drenched Bluff menus/moves/bag 11001 frames (`/tmp/h1-menus-s1`), no vanish reports.
+  Final geometry run 6501 frames (`/tmp/h1-resize-final`): 1280x720 -> 640x360 with 50% sizes, reviewed `small.png`.
+  Fresh ultrawide 3440x1440/200%, four cards, 5201 frames (`/tmp/h1-wide-final/large.png`) reviewed and passed.
+  HUD off/on 6201 frames (`/tmp/h1-toggle-checked/{native,original,restored}.png`): original HUD restored, then native cards/map
+  return; 0 interpreter calls, quicksave SHA-256 unchanged (`e91f8234…`).
+- **Open:** offscreen live growth to 3440x1440 clipped the GL framebuffer (large capture is invalid); physical high-DPI/fullscreen,
+  low-HP/starvation and multi-speaker portrait overlap acceptance remain. N3 is owned by the other agent; its bridge/styles/game_ui edits
+  are excluded from this change. Optional drag editing remains deferred.
+- **Next:** remaining H1 device/warning-state/portrait acceptance fixtures; preserve N3's independent work.
+
 ## 2026-11-02: milestone sequencing review
 
 - **Done:** checked the native presentation dependency graph: H1 (HUD/map scaling) and W0 (world shadow renderer) can proceed while N3 coverage remains open; W1/W2 depend on W0 and N2, not N3.

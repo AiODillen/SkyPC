@@ -132,6 +132,8 @@ struct TeamCardView {
     bool leader = false;
 };
 struct TeamPanelView {
+    float card_scale = 1.0f, map_scale = 1.0f;
+    bool leader_visible = false;  // guest FlashLeaderIcon phase, never host wall-clock time
     int count = 0;
     TeamCardView cards[4];
     int floor = 0;          // the dungeon floor shown under the cards (0: none)

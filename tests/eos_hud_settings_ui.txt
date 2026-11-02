@@ -1,0 +1,35 @@
+# Standalone settings input smoke (no ROM): --prelaunch --first-run --data-dir /tmp/h1-settings
+# --ui-script tests/eos_hud_settings_ui.txt --ui-shots /tmp/h1-settings/shots
+# After quit, settings.ini must contain display.team_size=150 and display.minimap_size=75.
+timeout:30
+until:sel=menu-list
+sleep:1500
+key:Down
+sleep:300
+key:Return
+until:sel=window
+sleep:500
+key:5
+wait:20
+until:sel=[id=native-team-size]
+click:[id=native-team-size]
+wait:10
+key:Ctrl+A
+text:150
+key:Return
+wait:10
+click:[id=native-minimap-size]
+wait:10
+key:Ctrl+A
+text:75
+key:Return
+wait:10
+shot:sizes
+click:[id=native-dungeon-hud]
+wait:10
+shot:disabled
+click:[id=native-dungeon-hud]
+wait:10
+key:Escape
+wait:10
+quit

@@ -107,6 +107,8 @@ overlay::Layout team_layout(const TeamPanelView& view) noexcept {
     in.screen = {view.sx, view.sy, view.sw, view.sh};
     in.picture = {view.x, view.y, view.w, view.h};
     in.cards = view.count;
+    in.card_scale = view.card_scale;
+    in.map_scale = view.map_scale;
     in.floor = view.floor > 0;
     in.map = view.map;
     in.map_aspect = std::max(view.map_crop[2], 1.0f) / std::max(view.map_crop[3], 1.0f);
@@ -219,8 +221,7 @@ void Overlay::update_team_panel() {
     const float scale = (l.map.w - 2 * l.pad) / std::max(view.map_crop[2], 1.0f);
     place(mTeamMapImage, {-view.map_crop[0] * scale, -view.map_crop[1] * scale, kMinimapW * scale, kMinimapH * scale}, view.map, "block", true);
     // The leader icon blinks as the game's: 8 frames shown, 8 hidden.
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now().time_since_epoch()).count();
-    const bool icon = view.map && view.leader_x >= 0 && (ms * 60 / 1000) % 16 < 8;
+    const bool icon = view.map && view.leader_x >= 0 && view.leader_visible;
     place(mTeamMapLeader, {(view.leader_x - view.map_crop[0]) * scale, (view.leader_y - view.map_crop[1]) * scale, 4 * scale, 4 * scale}, icon, "block", true);
     if (icon) {
         mTeamMapLeader->SetProperty("border-width", px(std::max(scale, 1.0f)));

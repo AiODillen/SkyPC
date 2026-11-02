@@ -320,6 +320,8 @@ public:
     // opens at the top left). The picture maps to DS x -extra..256+extra, y 0..192.
     bool under_window(const ui::TeamPanelView& view, const overlay::Box& b) {
         if (view.h <= 0 || b.w <= 0 || b.h <= 0) return false;
+        for (const auto& w : native_ui_bounds_)
+            if (w.x < b.right() && b.x < w.right() && w.y < b.bottom() && b.y < w.bottom()) return true;
         eos::WindowRect windows[20];
         const int n = eos::read_main_windows(*runtime_, windows);
         const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
@@ -335,6 +337,8 @@ public:
     // (ui::TeamPanelView): nothing is taken from either DS screen.
     void team_update(bool dungeon) {
         ui::TeamPanelView view;
+        view.card_scale = settings.team_size / 100.0f;
+        view.map_scale = settings.minimap_size / 100.0f;
         cfie::native_dungeon_hud.store(settings.team_overlay, std::memory_order_relaxed);  // (the game's HUD line is not drawn)
         cfie::native_minimap.store(settings.team_overlay, std::memory_order_relaxed);      // (nor its map: drawn by the overlay)
         // The floor, while the game would show its HUD (it calls the hook every frame then; see eos_dungeon_hud).
@@ -386,6 +390,7 @@ public:
         if (view.map && icon_calls != icon_calls_seen_ && cfie::leader_icon_x.load(std::memory_order_relaxed) >= 0) {
             view.leader_x = 4 * cfie::leader_icon_x.load(std::memory_order_relaxed);
             view.leader_y = 4 * cfie::leader_icon_y.load(std::memory_order_relaxed) + eos::kMinimapTileY;
+            view.leader_visible = cfie::leader_icon_visible.load(std::memory_order_relaxed);
         }
         icon_calls_seen_ = icon_calls;
         if (view.floor > 0 && view.floor != extent_floor_) floor_extent_known_ = false, extent_floor_ = view.floor;  // (a new floor)
@@ -521,6 +526,20 @@ public:
         ui::game_ui::set_alert_placement(alp);
         ui::game_ui::set_portrait(pv);
         ui::game_ui::set_placement(p,d,l,t);
+        // Keep HUD collision in host pixels, including enlarged menus and the relocated dialogue/portrait cut-in.
+        // These placements are produced on this same thread before team_update; no DOM or guest calls are needed.
+        native_ui_bounds_.clear();
+        const auto reserve = [&](const ui::game_ui::Placement& q, float rim = 0.0f) {
+            if (q.valid) native_ui_bounds_.push_back({q.x-rim, q.y-rim, q.w+2*rim, q.h+2*rim});
+        };
+        reserve(p); reserve(d, d.valid ? d.h * 0.10f : 0.0f); reserve(l);
+        reserve(mvp); reserve(cop); reserve(alp);
+        for (const auto& q : t) reserve(q);
+        if (pv.valid) {
+            auto portrait_bounds = pv.place;
+            portrait_bounds.valid = true;
+            reserve(portrait_bounds, pv.place.w * 0.15f); // tilted portrait corners/ring
+        }
     }
 
     bool show_frame(const ntr::Frame& frame) {
@@ -1981,6 +2000,7 @@ public:
     eos::TeamMember team_[4];
     int team_count_ = 0;
     bool map_shown_ = false;       // the game's dungeon map has something to show (eos::read_minimap)
+    std::vector<overlay::Box> native_ui_bounds_; // current native windows in window pixels (N3 placement)
     eos::FloorExtent floor_extent_;  // the floor's rooms and corridors (tiles), what the map shows
     bool floor_extent_known_ = false;
     int extent_floor_ = 0;           // the floor the extent was read on

@@ -42,6 +42,7 @@ std::atomic<bool> native_minimap{false};
 uint16_t minimap_cells[32][32] = {};
 std::atomic<uint32_t> minimap_writes{0};
 std::atomic<int> leader_icon_x{-1}, leader_icon_y{-1};
+std::atomic<bool> leader_icon_visible{false};
 std::atomic<uint32_t> leader_icon_calls{0};
 int camera_hook_calls = 0;
 int map_layer_calls = 0;
@@ -812,6 +813,12 @@ extern "C" int eos_leader_icon(NtrCpu* c) {
     if (!cfie::native_minimap.load(std::memory_order_relaxed)) return 0;
     constexpr uint32_t kLeaderCell = 0x02354384;
     const int x = int16_t(ntr_rd16(c, kLeaderCell + 2)), y = int16_t(ntr_rd16(c, kLeaderCell + 4));
+    // FlashLeaderIcon increments ov29_0237CFB8+1 before testing bit 3, unless the dungeon hides the icon.
+    // EU symbols: ov29_0237CFB8 = 0237DBB8, DUNGEON_PTR = 02354138. Observe only; the guest still advances it.
+    const uint32_t dungeon = ntr_rd32(c, 0x02354138);
+    const bool visible = dungeon && !ntr_rd8(c, dungeon + 0x1A249) && x >= 0 && x < 100
+        && ((ntr_rd8(c, 0x0237DBB9) + 1) & 8) == 0;
+    cfie::leader_icon_visible.store(visible, std::memory_order_relaxed);
     cfie::leader_icon_x.store(x < 100 ? x : -1, std::memory_order_relaxed);
     cfie::leader_icon_y.store(y, std::memory_order_relaxed);
     cfie::leader_icon_calls.fetch_add(1, std::memory_order_relaxed);

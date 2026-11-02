@@ -538,6 +538,18 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
         auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
 
+        bool_row(leftPane, rightPane, "Native dungeon HUD", SETTING(team_overlay),
+            "Shows team cards, floor and minimap in the left column. Off restores the game's original HUD and map.")
+            .root()->SetId("native-dungeon-hud");
+        number_row(leftPane, rightPane, "Team cards and text size", SETTING(team_size),
+            "Requested size of the dungeon team cards and floor text. Sizes shrink to fit the left 20% of the window "
+            "and keep the middle clear. Narrow windows can limit increases.",
+            50, 200, 25, "%", [] { return !cfg().team_overlay; }).root()->SetId("native-team-size");
+        number_row(leftPane, rightPane, "Minimap size", SETTING(minimap_size),
+            "Requested size of the dungeon minimap. Keeps the map's proportions and fits it in the bottom left, "
+            "leaving space between the map and team cards.",
+            50, 200, 25, "%", [] { return !cfg().team_overlay; }).root()->SetId("native-minimap-size");
+
         {
             std::vector<int> values(std::begin(kUiScales), std::end(kUiScales));
             std::vector<Rml::String> labels;
