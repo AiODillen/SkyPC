@@ -155,11 +155,12 @@ if(NOT MSVC)
 endif()
 add_test(NAME native_world_scene COMMAND test_native_world_scene)
 
-add_executable(test_native_sprites test_native_sprites.cpp ${PROJECT_SOURCE_DIR}/game/src/native_sprites.cpp)
+add_executable(test_native_sprites test_native_sprites.cpp ${PROJECT_SOURCE_DIR}/game/src/native_sprites.cpp ${PROJECT_SOURCE_DIR}/game/src/native_sprites_wan.cpp)
 target_include_directories(test_native_sprites PRIVATE ${PROJECT_SOURCE_DIR}/game/src ${PROJECT_SOURCE_DIR}/runtime/include)
 add_test(NAME native_sprites COMMAND test_native_sprites)
 
-add_executable(test_native_sprites_gl test_native_sprites_gl.cpp ${PROJECT_SOURCE_DIR}/game/src/native_sprites_renderer.cpp)
+add_executable(test_native_sprites_gl test_native_sprites_gl.cpp ${PROJECT_SOURCE_DIR}/game/src/native_sprites_renderer.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/native_sprites_pass.cpp ${PROJECT_SOURCE_DIR}/game/src/native_sprites.cpp ${PROJECT_SOURCE_DIR}/game/src/native_sprites_wan.cpp)
 target_include_directories(test_native_sprites_gl PRIVATE ${PROJECT_SOURCE_DIR}/game/src ${PROJECT_SOURCE_DIR}/runtime/include)
 target_link_libraries(test_native_sprites_gl PRIVATE SDL3::SDL3-static melonds_core)
 add_test(NAME native_sprites_gl COMMAND test_native_sprites_gl)

@@ -146,4 +146,4 @@ if(FFCC_GIT_REV STREQUAL "v${PROJECT_VERSION}-alpha")
 endif()
 target_compile_definitions(skypc PRIVATE FFCC_VERSION="${PROJECT_VERSION}-alpha" FFCC_GIT_REV="${FFCC_GIT_REV}")
 
-target_sources(skypc PRIVATE src/native_sprites.cpp src/native_sprites_bridge.cpp src/native_sprites_renderer.cpp)
+target_sources(skypc PRIVATE src/native_sprites.cpp src/native_sprites_bridge.cpp src/native_sprites_renderer.cpp src/native_sprites_wan.cpp src/native_sprites_pass.cpp)

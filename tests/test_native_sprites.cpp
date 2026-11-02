@@ -8,7 +8,7 @@ using namespace eos::sprites;
 static Fragment fragment(int x,int y,bool last=true) {
     Fragment f;f.source=0x02010000;f.wan={0,0,uint16_t(512),uint16_t(256|(last?0x800:0)),0x3000};
     f.parameters={uint16_t(x),uint16_t(y),0,100,2,1,0,0};f.tile=7;f.tile_observed=true;
-    CHECK(assemble(f));f.emitted=f.verified=true;return f;
+    CHECK(assemble(f));f.emitted=f.verified=f.completed=true;f.order=1;return f;
 }
 int main() {
     auto f=fragment(400,60);CHECK(f.x==400 && f.y==60 && (f.attributes[1]&511)==400);
@@ -47,9 +47,41 @@ int main() {
     CHECK(!pixels(read,16,0,Attributes{0x1000,0,0},8,8,rgba,why));
     CHECK(!pixels(read,16,0,a,65,8,rgba,why));
     CHECK(!pixels(read,16|(3<<20),1,Attributes{0,0,1023},64,64,rgba,why));
+    // Own a selected WAN byte-assembly including zero runs and reused image references.
+    const auto put32=[&](uint32_t p,uint32_t v){for(unsigned i=0;i<4;++i)ram[p+i]=uint8_t(v>>(i*8));};
+    Group wan;wan.selected_complete=true;wan.wan_type=1;wan.image_count=1;
+    const auto control32=[&](unsigned off,uint32_t v){for(unsigned i=0;i<4;++i)wan.animation[off+i]=uint8_t(v>>(i*8));};
+    control32(0x58,0x02001200);control32(0x5c,0x02001000);
+    wan.image_header=0x02001500;put32(wan.image_header,0x02001200);put32(wan.image_header+4,0x02001000);ram[wan.image_header+14]=1;
+    put32(0x02001000,0x02001100);ram[0x02001006]=16;ram[0x0200100a]=0xff;
+    put32(0x02001200,0x02001300);put32(0x02001300,0x02001400);put32(0x02001304,32);put32(0x02001310,32);
+    for(unsigned i=0;i<32;++i)ram[0x02001400+i]=0x21;
+    std::array<uint8_t,512> pal{};
+    for(unsigned i=0;i<16;++i){ram[0x02001100+i*4]=uint8_t(i*17);pal[(32+i)*2]=uint8_t((i*17)>>3);}
+    auto wf=fragment(10,20,false);wf.tile=0;wf.parameters[2]=0;wf.parameters[5]=0;wf.wan[4]=0;wf.attributes={0,0,0x2000};
+    auto wf2=wf;wf2.source+=10;wf2.wan[0]=0xffff;wf2.wan[3]|=0x800;wf2.tile=1;wf2.attributes[2]|=1;wf2.order=2;
+    wan.fragments={wf,wf2};CHECK(capture_wan(wan,read,1024));CHECK(wan.wan_images.size()==2 && wan.wan_images[0].size()==64);
+    CHECK(wan_pixels(wan,0,16,pal,8,8,rgba,why));CHECK(rgba[3]==255 && rgba[0]<rgba[4]);
+    CHECK(wan_pixels(wan,1,16,pal,8,8,rgba,why));CHECK(rgba[3]==0);
+    pal[66]^=1;CHECK(!wan_pixels(wan,0,16,pal,8,8,rgba,why));pal[66]^=1;
+    CHECK(!wan_pixels(wan,0,0,pal,8,8,rgba,why));
+    auto invalid=wan;invalid.fragments[0].wan[0]=1;CHECK(!capture_wan(invalid,read,1024));
+    invalid=wan;invalid.fragments[0].wan[0]=0xffff;CHECK(!capture_wan(invalid,read,1024));
+    put32(0x02001304,131076);CHECK(!capture_wan(wan,read,1024));put32(0x02001304,32);
+    CHECK(!capture_wan(wan,read,128));
+    // Culled fragments survive the same verified hardware batch without an OAM slot.
+    Journal independent;const auto gid=independent.begin(0x02001000,animation,wf.source);
+    auto* selected=independent.group(gid);selected->info=1;wf.attributes={0,0,0x2000};wf2.emitted=wf2.verified=false;wf2.result=-2;
+    selected->fragments={wf,wf2};independent.end(gid);CHECK(selected->selected_complete && !selected->complete);
+    independent.object(1,0,Reference{gid,0,wf.attributes},wf.attributes,200,1);independent.grouping(1);independent.grouped(1,0,0,wf.attributes);
+    std::vector<Attributes> batch(128,Attributes{0x200,0,0});batch[0]=wf.attributes;independent.commit(1,0,batch);
+    hardware={};std::copy(batch.begin(),batch.end(),hardware.begin());CHECK(independent.selected(0,hardware).size()==1);
+    CHECK(independent.ordered(0,hardware).size()==1 && independent.ordered(0,hardware)[0].depth==200);
+    independent.collect();CHECK(independent.group(gid));hardware[1][2]=1;CHECK(independent.selected(0,hardware).empty());
     ntr::SpriteLayerRequest q;q.texture=1;q.serial=123;q.engine=0;q.sprites.resize(2);
-    ntr::SpriteLayerReplacement r{2,123,0,{{0,-400,0},{1,500,40}}};CHECK(ntr::valid_replacement(q,r));
+    ntr::SpriteLayerReplacement r{2,123,0,{{0,-400,0},{1,500,40}},{},{}};CHECK(ntr::valid_replacement(q,r));
     r.serial=122;CHECK(!ntr::valid_replacement(q,r));r.serial=123;r.positions[1].index=0;CHECK(!ntr::valid_replacement(q,r));
     r.positions[1].index=2;CHECK(!ntr::valid_replacement(q,r));
+    r={0,123,0,{},{0},[](){}};CHECK(ntr::valid_replacement(q,r));r.suppress={0,0};CHECK(!ntr::valid_replacement(q,r));
     std::cout<<"native sprite groups, coordinates, commits, palettes and source validation PASS\n";
 }

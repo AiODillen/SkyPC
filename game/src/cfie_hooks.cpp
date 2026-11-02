@@ -872,6 +872,9 @@ extern "C" void eos_observe_Render3dElement64(NtrCpu* c) { eos::native_ui::draw_
 extern "C" void eos_ui_delete_alt(NtrCpu* c) { eos::native_ui::lifecycle_slot(int(c->r[0])); }
 extern "C" void eos_ui_windows_reset(NtrCpu*) { eos::native_ui::lifecycle_reset(); }
 
+extern "C" void eos_sprite_palette_published(NtrCpu* c,const uint32_t* e) { eos::sprites::palette_published(c,e); }
+extern "C" void eos_sprite_palette_completed(NtrCpu* c,const uint32_t* e) { eos::sprites::palette_completed(c,e); }
+extern "C" void eos_sprite_wan_resolved(NtrCpu* c,const uint32_t* e) { eos::sprites::wan_resolved(c,e); }
 extern "C" void eos_sprite_tile_resolved(NtrCpu* c,const uint32_t* e) { eos::sprites::tile_resolved(c,e); }
 
 extern "C" void eos_ui_draw_queue_begin(NtrCpu* c) { eos::native_ui::draw_queue_begin(c); }
@@ -918,6 +921,9 @@ void* find_hook(const char* name) {
         {"eos_ui_draw_cursor_end", reinterpret_cast<void*>(&eos_ui_draw_cursor_end)},
         {"eos_ui_draw_switch_end", reinterpret_cast<void*>(&eos_ui_draw_switch_end)},
         {"eos_ui_draw_animation_end", reinterpret_cast<void*>(&eos_ui_draw_animation_end)},
+        {"eos_sprite_palette_published", reinterpret_cast<void*>(&eos_sprite_palette_published)},
+        {"eos_sprite_palette_completed", reinterpret_cast<void*>(&eos_sprite_palette_completed)},
+        {"eos_sprite_wan_resolved", reinterpret_cast<void*>(&eos_sprite_wan_resolved)},
         {"eos_sprite_tile_resolved", reinterpret_cast<void*>(&eos_sprite_tile_resolved)},
         {"eos_ui_draw_oam_begin", reinterpret_cast<void*>(&eos_ui_draw_oam_begin)},
         {"eos_ui_draw_oam_object", reinterpret_cast<void*>(&eos_ui_draw_oam_object)},

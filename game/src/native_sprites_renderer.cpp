@@ -56,7 +56,7 @@ unsigned Atlas::draw(unsigned original,const std::vector<AtlasImage>& images) {
     if(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)return 0;
     glBindTexture(GL_TEXTURE_2D,texture_);glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,1024,512);
     for(const auto& i:images)glTexSubImage2D(GL_TEXTURE_2D,0,(i.index&15)*64,(i.index>>4)*64,i.width,i.height,GL_RGBA,GL_UNSIGNED_BYTE,i.rgba.data());
-    return texture_;
+    return glGetError()==GL_NO_ERROR ? texture_ : 0;
 }
 void Atlas::shutdown() {
     if(context_==SDL_GL_GetCurrentContext()){if(texture_)glDeleteTextures(1,&texture_);if(framebuffer_)glDeleteFramebuffers(1,&framebuffer_);}

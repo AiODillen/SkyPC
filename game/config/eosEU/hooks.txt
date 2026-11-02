@@ -117,3 +117,12 @@ main 0202bee4 before eos_ui_delete_alt
 
 # W2 passive tile resolver result inside AddWanFragmentToOam (no extra guest calls).
 main 0201b694 after eos_sprite_tile_resolved
+
+# W2 bounds from the existing selected WAN lookup; no additional guest call.
+main 0201c484 after eos_sprite_wan_resolved
+
+# W2 passive completed palette-controller state, for independent palettes without DS bank residency.
+main 0200a510 after eos_sprite_palette_completed
+
+# W2 logical palette policy becomes eligible only after a later actual GPU palette commit.
+main 0201b0a0 after eos_sprite_palette_published

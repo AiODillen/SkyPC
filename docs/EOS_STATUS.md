@@ -1,5 +1,36 @@
 # Explorers of Sky port status
 
+## 2026-11-02: W2 - supported native sprites before OAM constraints complete
+
+- **Done:** independent selected WAN assets, palettes and dynamic native sprite submission. Captures precede fragment
+  culling/packing and preserve game-selected animation, anchors/cameras, priority and transforms. Complete groups can draw
+  without OAM slots; original/unowned objects remain in the existing OBJ compositor. The first committed-group checkpoint
+  (`5271ebb`, below) is now extended rather than left as the final W2 result. `graphics.native_world=off|shadow|supported`.
+- **Done:** bounded WAN image-header/control identity, literal/zero assemblies, reused indices and per-assembly tile bases;
+  112+16 OAM batch witnesses; independent no-effect palettes with controller/upload and later GPU palette-commit versions.
+  Original ranks are preserved, native insertions use producer order and D24 depth. Upload failure, unknown source/FX or
+  unwitnessed transforms retain the original whole group/scene. No extra guest calls, simulation/visibility changes,
+  dependencies, shipped assets or generated-file edits. Contract: [NATIVE_WORLD_SPRITES.md](NATIVE_WORLD_SPRITES.md).
+- **Evidence:** `/tmp/w2-commit-final` smoke PASS: 6400 exact RAM/clock/picture hashes per off/shadow/supported mode,
+  identical PNGs, multi-fragment audits, toggles and unchanged quicksave (`e91f8234…`). Latest `/tmp/w2-final-native` is also
+  exact against its off baseline for all 6400 hashes and PNG, with real `palettes=21 visible=1` independent submission;
+  27 atlas samples / 162944 pixels, zero differences. Default-off/D24 matches the pre-independent/D16 pilot for 6400 hashes.
+- **Evidence (world/FX composition):** `/tmp/w2-release-wide` runs 14601 frames at 21:9 through B2F/B3F and corridor combat;
+  all paired PNGs vs `/tmp/w2-wide-original` are RGB-exact, including `floor.png` 8000 / `attack.png` 11550. Native atlas:
+  75 samples / 198272 pixels, zero differences; no interpreter calls. `/tmp/w2-commit-town`: checkpoint 7897 memory/clock
+  MATCH, Kecleon through 10301, independent rendering and palette-policy proof, 137 samples / 702592 pixels, zero differences.
+  Reviewed floor/combat/town/shop and final native/original/diff PNGs. Original report/save remain untouched.
+- **Tests:** full offscreen ctest 26/26 passed in 125.76 s; final expanded model/GL 2/2 also pass. Synthetic GPU/model checks
+  render 150 actors / 151 fragments with no OAM and 150 distinct owned palettes sharing one DS bank; test both beyond-packed
+  edges, atomic multi-fragment fallback, dense priority/depth order, flip/affine/double-size/blend metadata, source/commit
+  rejection, resource reset and poisoned GL state. Copyright guard is run before committing.
+- **Broken / open:** supported EU/OpenGL slice, not an unconditional renderer replacement. Eight-bit/FX cases can use the
+  committed-group path; unsupported modes, palette policies, unwitnessed affine matrices, split segments, legacy HUD
+  transforms and non-GL backends keep the original. Earlier caller visibility and current aspect/world caps stay. Other
+  regions/OS/devices and broader weather/darkness coverage belong to rollout; no performance speedup claim.
+- **Next:** finish N3's remaining coverage, then W3 per `docs/NATIVE_PRESENTATION_PLAN.md` (effects, broader viewport and
+  integration/rollout). Re-run `bash tests/eos_native_sprites_smoke.sh /tmp/w2-check` after changing sprite ownership.
+
 ## 2026-11-02: N3 - talk box glitch when advancing to another speaker: fixed
 
 - **User report:** text boxes sometimes glitch for a few frames at the end when advancing the dialogue.
@@ -37,7 +68,7 @@
   702592 pixels, zero differences/descriptor mismatches. Reviewed `town.png` / `shop.png`; recorded right-edge x=281
   and selected frame/direction/anchor/camera provenance. Synthetic positions cover x=-350/+400, complete-group/duplicate/
   stale/missing witnesses, palettes, blend/affine metadata and GPU source validation. Native model/GL/settings/world 6/6 pass.
-- **Checks:** full non-audio ctest 25/25 passed; background_audio is checked separately after the replays (timing isolation).
+- **Checks:** full non-audio ctest 25/25 passed; background_audio passed alone in 28.71 s (26/26 across those runs).
   Copyright guard clean; no changes in pmd-sky. Independent N3 changes remain outside this commit.
 - **Broken / open:** this is the committed-group pilot, **not full W2 completion**. Entirely culled/partially emitted actors
   and OAM overflow still fall back. No independent native submission list or owned WAN assets for uncommitted fragments

@@ -29,26 +29,32 @@ uint64_t Journal::begin(uint32_t actor,const std::array<uint8_t,124>& animation,
 Group* Journal::group(uint64_t id){auto i=groups_.find(id);return i==groups_.end()?nullptr:&i->second;}
 void Journal::end(uint64_t id) {
     auto* g=group(id);if(!g || g->fragments.empty() || g->fragments.size()>128)return;
-    bool ok=g->first_fragment!=0;
+    bool ok=g->first_fragment!=0,selected=ok;
     for(unsigned i=0;i<g->fragments.size();++i) {
         const auto& f=g->fragments[i];
         ok &= f.source==g->first_fragment+i*10 && f.emitted && f.verified && f.tile_observed;
-        ok &= bool(f.wan[3]&0x800)==(i+1==g->fragments.size());
+        const bool last=bool(f.wan[3]&0x800)==(i+1==g->fragments.size());
+        ok &= last;
+        selected &= f.source==g->first_fragment+i*10 && f.tile_observed && f.completed && last &&
+                    (!f.emitted || f.verified) && (f.result==0 || f.result==-1 || f.result==-2);
     }
-    g->complete=ok;
+    g->complete=ok;g->selected_complete=selected;
+    if(g->info && (!batches_.count(g->info) ? batches_.size()<8 : true))batches_[g->info].pending.push_back(id);
 }
-void Journal::object(uint32_t info,unsigned index,std::optional<Reference> ref,const Attributes& attrs) {
+void Journal::object(uint32_t info,unsigned index,std::optional<Reference> ref,const Attributes& attrs,int depth,uint64_t order) {
     if(index>=128)return;
     if(!batches_.count(info) && batches_.size()>=8)return;
     if(ref && ref->attributes!=attrs)ref.reset();
     if(index==0)batches_[info].logical={};
-    batches_[info].logical[index]={ref,attrs};
+    batches_[info].logical[index]={ref,attrs,depth,order};
 }
-void Journal::grouping(uint32_t info){if(auto i=batches_.find(info);i!=batches_.end())i->second.grouped={};}
+void Journal::grouping(uint32_t info){if(auto i=batches_.find(info);i!=batches_.end()) {
+    i->second.grouped={};i->second.ready=std::move(i->second.pending);i->second.pending.clear();
+}}
 void Journal::grouped(uint32_t info,unsigned src,unsigned dst,const Attributes& attrs) {
     auto b=batches_.find(info);if(b==batches_.end() || src>=128 || dst>=128)return;
-    auto tag=b->second.logical[src];if(tag.attributes!=attrs)tag.ref.reset();
-    b->second.grouped[dst]={tag.ref,attrs};
+    auto tag=b->second.logical[src];if(tag.attributes!=attrs){tag.ref.reset();tag.depth=-1;tag.order=0;}
+    tag.attributes=attrs;b->second.grouped[dst]=tag;
 }
 void Journal::commit(uint32_t info,unsigned first,const std::vector<Attributes>& attrs) {
     if(first>=256 || attrs.size()>128 || attrs.size()>256-first)return;
@@ -56,9 +62,35 @@ void Journal::commit(uint32_t info,unsigned first,const std::vector<Attributes>&
     for(unsigned i=0;i<attrs.size();++i) {
         Tag tag{};
         if(b!=batches_.end())tag=b->second.grouped[i];
-        if(tag.attributes!=attrs[i])tag.ref.reset();
-        hardware_[first+i]={tag.ref,attrs[i]};
+        if(tag.attributes!=attrs[i]){tag.ref.reset();tag.depth=-1;tag.order=0;}
+        tag.attributes=attrs[i];hardware_[first+i]=tag;submitted_attributes_[first+i]=attrs[i];
     }
+    // A complete hardware transfer is the commit witness for this render batch, even for culled groups.
+    if(b!=batches_.end()){b->second.submitted=b->second.ready;b->second.first=first;b->second.count=unsigned(attrs.size());}
+}
+std::vector<Journal::Ordered> Journal::ordered(unsigned engine,const std::array<Attributes,256>& actual) const {
+    std::vector<Ordered> out;if(engine>1)return out;
+    for(unsigned i=engine*128;i<(engine+1)*128;++i) {
+        const auto& t=hardware_[i];
+        if(((actual[i][0]>>8)&3)==2)continue;
+        if(t.attributes!=actual[i])out.push_back({i%128,-1,0,{}});
+        else out.push_back({i%128,t.depth,t.order,t.ref});
+    }
+    return out;
+}
+std::vector<uint64_t> Journal::selected(unsigned engine,const std::array<Attributes,256>& actual) const {
+    std::vector<uint64_t> out;if(engine>1)return out;
+    for(const auto& [_,batch]:batches_) {
+        if(!batch.count || batch.first>=256 || batch.first/128!=engine || (batch.first+batch.count-1)/128!=engine)continue;
+        bool exact=true;
+        for(unsigned i=batch.first;i<batch.first+batch.count;++i)exact &= submitted_attributes_[i]==actual[i];
+        if(exact)out.insert(out.end(),batch.submitted.begin(),batch.submitted.end());
+    }
+    return out;
+}
+std::optional<std::pair<unsigned,unsigned>> Journal::range(uint32_t info) const {
+    const auto b=batches_.find(info);if(b==batches_.end() || !b->second.count || b->second.first>=256)return {};
+    return std::make_pair(b->second.first%128,b->second.count);
 }
 std::vector<std::pair<unsigned,Reference>> Journal::owned(const std::array<Attributes,256>& attrs) const {
     std::vector<std::pair<unsigned,Reference>> out;
@@ -81,6 +113,7 @@ void Journal::collect() {
     std::set<uint64_t> keep;
     for(const auto& t:hardware_)if(t.ref)keep.insert(t.ref->group);
     // Logical/grouped references must remain valid until the next hardware transfer.
+    for(const auto& [_,b]:batches_) {for(auto id:b.pending)keep.insert(id);for(auto id:b.ready)keep.insert(id);for(auto id:b.submitted)keep.insert(id);}
     for(const auto& [_,b]:batches_)for(const auto* list:{&b.logical,&b.grouped})for(const auto& t:*list)if(t.ref)keep.insert(t.ref->group);
     for(auto i=groups_.begin();i!=groups_.end();)if(!keep.count(i->first))i=groups_.erase(i);else ++i;
 }

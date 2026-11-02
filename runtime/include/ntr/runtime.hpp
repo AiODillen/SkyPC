@@ -157,6 +157,7 @@ public:
     // Current-segment source provider and passive pre-compositor evidence, GL backend only. Missing results keep the original.
     virtual void set_bg_layer_provider(BgLayerProvider) {}
     virtual void set_sprite_layer_provider(SpriteLayerProvider) {}
+    virtual uint64_t sprite_palette_version(int) { return 0; }
     virtual void enable_bg_probe(bool) {}
     virtual bool bg_layer_view(int, int, BgLayerView&) { return false; }
 

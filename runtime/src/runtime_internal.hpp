@@ -69,6 +69,7 @@ public:
     void enable_bg_probe(bool on) override;
     bool bg_layer_view(int engine, int layer, BgLayerView& out) override;
     void set_sprite_layer_provider(SpriteLayerProvider) override;
+    uint64_t sprite_palette_version(int) override;
     void set_bg_layer_provider(BgLayerProvider) override;
     void set_video(const VideoSettings& settings) override;
     VideoSettings video() const override { return video_; }

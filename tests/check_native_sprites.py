@@ -21,6 +21,8 @@ for mode in ('off', 'shadow', 'supported'):
         assert max(int(a[1]) for a in audits) > 1, 'multi-fragment coverage missing'
         assert sum(int(a[2]) for a in audits) > 10000
     assert ('sprites SUBSTITUTE' in log) == (mode == 'supported')
+    if mode == 'supported':
+        assert re.search(r'sprites INDEPENDENT .*visible=1', log), 'independent sprite pass was not used'
     with Image.open(root / 'off/game.png') as a, Image.open(root / mode / 'game.png') as b:
         assert ImageChops.difference(a.convert('RGB'), b.convert('RGB')).getbbox() is None
 print('PASS: 6400 identical RAM/clock/picture hashes and PNGs in off/shadow/supported; multi-fragment atlas audits exact')

@@ -26,6 +26,8 @@ namespace ntr {
 
 extern "C" void SkyPcEnableBgProbe(bool on);
 extern "C" bool SkyPcReadBgProbe(const void* gpu, int engine, int layer, BgLayerView* out);
+extern "C" uint64_t SkyPcSpritePaletteVersion(const void*,int);
+uint64_t RuntimeImpl::sprite_palette_version(int engine) { return SkyPcSpritePaletteVersion(&nds->GPU,engine); }
 extern "C" void SkyPcSetSpriteProvider(const void*, const SpriteLayerProvider*);
 void RuntimeImpl::set_sprite_layer_provider(SpriteLayerProvider provider) { SkyPcSetSpriteProvider(&nds->GPU, &provider); }
 extern "C" void SkyPcSetBgProvider(const void*, const BgLayerProvider*);
