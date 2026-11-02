@@ -461,6 +461,10 @@ public:
         }
         ui::game_ui::PortraitView pv;
         const auto* pw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->portrait() : nullptr;
+        // The loading frame (state 2) already carries the new portrait's parameters: the port reads the picture from the ROM itself, so
+        // it shows the new speaker at once (holding the previous one showed the old face under the new name tag for a frame).
+        const auto* pchg = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->portrait_changing() : nullptr;
+        if (!pw && pchg && pchg->state == 2) pw = pchg;
         if (const auto* pr = pw ? rect_for(pw->key.screen) : nullptr; pr && pr->h > 0) {
             if (const auto key = portraits.resolve(pw->portrait,pw->expression,pw->portrait_try_flip,pw->portrait_allow_default)) {
                 if (portraits_sent_.insert(*key).second)
@@ -470,8 +474,8 @@ public:
                 pv.place.w = pw->width * s; pv.place.h = pw->height * s; pv.place.y = pr->y + pw->y * s; pv.place.x = pr->x + (pw->x + extra) * s;
             }
         }
-        // Loading/closing frame of the same portrait window: keep the previous picture (the talk box stays where it is).
-        const auto* pchg = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->portrait_changing() : nullptr;
+        // Closing frame (or a loading frame whose picture does not resolve) of the same portrait window: keep the previous picture
+        // (the talk box stays where it is).
         if (!pv.valid && pchg && last_portrait_.valid && last_portrait_window_ == pchg->key) pv = last_portrait_;
         last_portrait_ = pv; last_portrait_window_ = pw ? pw->key : pchg ? pchg->key : eos::native_ui::Key{};
         ui::game_ui::Placement d;

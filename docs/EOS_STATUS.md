@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-11-02: N3 - talk box glitch when advancing to another speaker: fixed
+
+- **User report:** text boxes sometimes glitch for a few frames at the end when advancing the dialogue.
+- **Found:** with rapid A presses through the beach scene (`/tmp/fastA.txt`, per-frame shots `/tmp/gl6`): when the next line belongs
+  to another speaker in the same box, the name tag switched (Piplup -> Koffing) one frame before the portrait. The portrait window's
+  loading frame (state 2) was held with the previous picture; in that frame the shown params (+0x8) are still the old speaker and
+  the pending ones (+0x18, flags +0x24..+0x27) the new one. Now the model reads the pending set in state 2 and the port shows the
+  new picture at once (it decodes kaomado itself); the hold remains for closing (4) or an unresolvable picture.
+- **Checked clean (no change needed):** box close (states 3/4/0), page change, box reopen, paced (not --unpaced) close: per-frame shots
+  `/tmp/gl1`, `/tmp/gl4`; per-frame UI state log over 45463-52000 shows no short-lived box/portrait states; no unclaimed dialogue
+  draws after the checkpoint.
+- **Evidence:** `/tmp/gl7/c.png` (Koffing, Zubat, Piplup, Zubat speaker changes: name tag and face change in the same frame); story
+  45463-52000 MATCH, 0 vanishes; bank/Kecleon MATCH, 0 vanishes; ctest 26/26. (A fresh rebuild currently fails in the other session's uncommitted native_sprites_pass.cpp; these ran on the build with this fix.)
+- **Open:** if the user's glitch is something else (other scene/layout), it needs a bug dump (F1 > Bug dump) at the moment.
+- **Next:** user check; N3 day care/job boards.
+
 ## 2026-11-02: W2 - verified native sprite committed-group pilot (full W2 remains open)
 
 - **Done:** passive selected WAN/animation/anchor/camera descriptors before culling/coordinate packing; independent

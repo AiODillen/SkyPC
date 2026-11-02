@@ -433,11 +433,14 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             if (v.state == 2) { const auto phase = m.get(ptr+0x6C); v.wait = phase == 8 ? 1 : phase == 0xB || phase == 0xC ? 2 : 0; }
         } else if (v.kind == Kind::Portrait) {
             v.state = m.get(ptr+4);
-            const auto p = m.get(ptr+8); v.portrait = p & 0xFFFF; v.expression = (p>>16)&255; v.portrait_layout = p>>24;
-            v.portrait_try_flip = m.get(ptr+0x14,1) != 0;
-            v.portrait_has_flip = m.get(ptr+0x15,1) != 0;
-            v.portrait_flip = m.get(ptr+0x16,1) != 0;
-            v.portrait_allow_default = m.get(ptr+0x17,1) != 0;
+            // Loading (state 2): the params being loaded are the pending set (+0x18, flags +0x24..; the shown set +0x8 is still the
+            // previous speaker), so the port can show the new picture in that frame already.
+            const uint32_t at = v.state == 2 ? 0x18 : 0x8;
+            const auto p = m.get(ptr+at); v.portrait = p & 0xFFFF; v.expression = (p>>16)&255; v.portrait_layout = p>>24;
+            v.portrait_try_flip = m.get(ptr+at+0xC,1) != 0;
+            v.portrait_has_flip = m.get(ptr+at+0xD,1) != 0;
+            v.portrait_flip = m.get(ptr+at+0xE,1) != 0;
+            v.portrait_allow_default = m.get(ptr+at+0xF,1) != 0;
             v.portrait_asset_candidate = v.state == 3 && m.get(ptr+0x29,1) == 0;
         } else if (v.kind == Kind::Text) {
             // The name-entry keyboard and its field: text_box callback (+4) in the keyboard code (EU SetupAndShowKeyboard 0x02036AA8 up to
