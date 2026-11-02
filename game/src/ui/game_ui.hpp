@@ -31,7 +31,7 @@ protected:
     bool handle_nav_command(Rml::Event&, NavCommand) override { return false; }
 private:
     std::shared_ptr<const Snapshot> shown_;
-    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *dialogue_text_ = nullptr, *dialogue_name_ = nullptr, *portrait_ = nullptr, *alert_ = nullptr, *textbox_[4]{}, *native_ = nullptr, *native_rows_[kMaxRows]{}, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
+    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *dialogue_text_ = nullptr, *dialogue_name_ = nullptr, *dialogue_next_ = nullptr, *portrait_ = nullptr, *alert_ = nullptr, *textbox_[4]{}, *native_ = nullptr, *native_rows_[kMaxRows]{}, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
     Rml::Element* rows_[kMaxRows]{};
     // A window drawn in the game's own layout from its glyph journal (rich_html columns): the moves list / advanced text boxes, the
     // collection menu. Selection bar on row `selected` (line 0 = title); page buttons; with `rows` the list rows are click areas.

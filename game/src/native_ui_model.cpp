@@ -280,7 +280,14 @@ bool Model::transfer(const Read& read,const Read& video,uint32_t source,uint32_t
     return true;
 }
 void Model::reset() { ++session_; invalidate_all(); overlays_ = 0; }
-void Model::scene(uint64_t mask) { if (mask != overlays_) { overlays_ = mask; invalidate_all(); } }
+// Another overlay set: windows run by overlay code (their update function may now mean another window) are revoked. Windows run by main
+// ARM9 code (dialogue, TextBoxes, menus) keep their journal: a shop overlay loading in the frame a speaker's name is printed must not
+// drop the name. Keys change for all (scene_).
+void Model::scene(uint64_t mask) {
+    if (mask == overlays_) return;
+    overlays_ = mask; ++scene_;
+    for (int i = 0; i < 20; ++i) if (!slots_[i].live || slots_[i].update < 0x02000000 || slots_[i].update >= 0x020B0000) invalidate(i);
+}
 std::optional<Key> Model::key_for(const Read& read,int i) {
     if(i<0 || i>=20)return {};
     Memory m{read};const uint32_t w=window_list+i*window_stride;
@@ -420,6 +427,9 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             v.state = m.get(ptr+4);
             const auto start = m.get(ptr+0x94), cursor = m.get(ptr+0x98);
             if (v.state == 2 && start == ptr+0x128 && cursor >= start && cursor <= start+1024) v.reveal_offset = int(cursor-start);
+            // Text engine phase (display state +0x5C = contents +0x6C) while shown: 8 = a key wait inside the text (the guest's blinking
+            // right arrow after the last glyph), 0xB / 0xC = the wait at the end of the text / page (its down arrow under the box).
+            if (v.state == 2) { const auto phase = m.get(ptr+0x6C); v.wait = phase == 8 ? 1 : phase == 0xB || phase == 0xC ? 2 : 0; }
         } else if (v.kind == Kind::Portrait) {
             v.state = m.get(ptr+4);
             const auto p = m.get(ptr+8); v.portrait = p & 0xFFFF; v.expression = (p>>16)&255; v.portrait_layout = p>>24;

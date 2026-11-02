@@ -56,6 +56,7 @@ struct Window {
     int32_t cancel_result = 0, chosen_result = 0; // chosen_result: the selected row's stored value (valid when has_result && !cancelled)
     // Reveal/portrait metadata alone does not establish visibility; CPU journals and VRAM commits are separate below.
     int reveal_offset = -1;
+    uint8_t wait = 0; // dialogue waiting for a key: 1 inside the text ([K]: an arrow after the text), 2 at the end of a page / the text
     uint16_t portrait = 0;
     uint8_t expression = 0, portrait_layout = 0;
     bool portrait_flip = false;

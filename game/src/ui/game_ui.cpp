@@ -22,7 +22,7 @@ const std::string source = [] { std::string s = R"(<rml><head><link type="text/r
 @@DROWS@@
 </div>
 <div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/><div id="native-list-prev" class="native-list-arrow">&lt;</div><div id="native-list-next" class="native-list-arrow">&gt;</div></div>
-<div id="native-dlg"><div class="dlg-plate"/><div class="dlg-box"/><div id="native-dlg-text"/><div id="native-dlg-name"/></div><div id="native-portrait"/><div id="native-moves"></div><div id="native-alert"></div><div id="native-moves-prev" class="native-moves-arrow">&lt;</div><div id="native-moves-next" class="native-moves-arrow">&gt;</div>
+<div id="native-dlg"><div class="dlg-plate"/><div class="dlg-box"/><div id="native-dlg-text"/><div id="native-dlg-name"/><div id="native-dlg-next"/></div><div id="native-portrait"/><div id="native-moves"></div><div id="native-alert"></div><div id="native-moves-prev" class="native-moves-arrow">&lt;</div><div id="native-moves-next" class="native-moves-arrow">&gt;</div>
 <div id="native-coll"></div><div id="native-coll-prev" class="native-moves-arrow">&lt;</div><div id="native-coll-next" class="native-moves-arrow">&gt;</div>
 <div id="native-moves-close" class="native-moves-arrow"/><div id="native-coll-close" class="native-moves-arrow"/>
 <div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/>
@@ -195,6 +195,25 @@ Caret entry_caret(const Window& w, const Window::InputCursor& ic) {
     if (best >= 0 && line - best <= 16) c.row = best;
     return c;
 }
+// The talk box's key-wait arrows as pixel images (mint fill, dark outline): "down" (9x6, end of a page) and "right" (5x9, inside the text).
+std::string wait_arrow(bool down) {
+    const char* id = down ? "dlg-down" : "dlg-right";
+    if (!has_ui_image(id)) {
+        const int W = down ? 9 : 5, H = down ? 6 : 9;
+        // down: rows 0..4 of widths 7,5,3,1 inside an outline; right: the same triangle turned
+        const auto fill = [&](int x, int y) { const int a = down ? y : x, b = down ? x : y;
+            return a >= 1 && a <= 4 && std::abs(b - (down ? 4 : 4)) <= 4 - a; };
+        std::vector<uint8_t> rgba(size_t(W) * H * 4, 0);
+        for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
+            const bool f = fill(x, y), edge = !f && (fill(x-1,y) || fill(x+1,y) || fill(x,y-1) || fill(x,y+1));
+            if (!f && !edge) continue;
+            uint8_t* p = &rgba[(size_t(y) * W + x) * 4];
+            p[0] = f ? 0xE8 : 0x03; p[1] = f ? 0xF6 : 0x11; p[2] = f ? 0xD2 : 0x0B; p[3] = 255;
+        }
+        set_ui_image(id, W, H, std::move(rgba));
+    }
+    return std::string("uiimg:") + id;
+}
 void queue_page(const std::shared_ptr<const Snapshot>& s, bool next) {
     if (!s) return;
     const auto* w = s->target();
@@ -245,7 +264,7 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     summary_ = mDocument->GetElementById("native-ui-summary"); status_ = mDocument->GetElementById("native-ui-status");
     native_ = mDocument->GetElementById("native-yn");
     dialogue_ = mDocument->GetElementById("native-dlg");
-    dialogue_text_ = mDocument->GetElementById("native-dlg-text"); dialogue_name_ = mDocument->GetElementById("native-dlg-name"); portrait_ = mDocument->GetElementById("native-portrait");
+    dialogue_text_ = mDocument->GetElementById("native-dlg-text"); dialogue_name_ = mDocument->GetElementById("native-dlg-name"); dialogue_next_ = mDocument->GetElementById("native-dlg-next"); portrait_ = mDocument->GetElementById("native-portrait");
     alert_ = mDocument->GetElementById("native-alert");
     for (auto [p, id] : {std::pair{&moves_panel_, "native-moves"}, std::pair{&coll_panel_, "native-coll"}}) {
         p->box = mDocument->GetElementById(id);
@@ -394,7 +413,22 @@ void Diagnostic::update() {
             if (!first) { if (t.size() >= 7 && t.compare(t.size()-7,7,"</span>") == 0) t.insert(t.size()-7," "); else t += "<span> </span>"; }
             first = false; for (const auto& it : items) t += it.rml;
         }
+        // A key wait inside the text: the guest's arrow after the last glyph, here inline after the text.
+        if (dlg->wait == 1 && !table) t += "<span class='dlg-more' style='width:"+std::to_string(int(ds*5))+"px;height:"+std::to_string(int(ds*9))
+            + "px;decorator:image("+wait_arrow(false)+" fill)'/>";
         if (t != dialogue_html_) { dialogue_html_ = t; dialogue_text_->SetInnerRML(t); }
+        // Text the game centred in the box (every row with equal margins: signs, announcements) stays centred.
+        bool centred = !table && !rows.empty();
+        for (const auto& [y, items] : rows) if (!items.empty()) centred = centred && items.front().x >= 8
+            && std::abs(items.front().x - (dlg->width - items.back().end)) <= 4;
+        dialogue_text_->SetProperty("text-align",centred ? "center" : "left");
+        // The wait at the end of a page / the text: a bobbing down arrow in the box's bottom-right corner.
+        set_display(dialogue_next_,dlg->wait == 2 ? Rml::Style::Display::Block : Rml::Style::Display::None);
+        if (dlg->wait == 2) {
+            dialogue_next_->SetProperty("width",std::to_string(int(ds*9))+"px"); dialogue_next_->SetProperty("height",std::to_string(int(ds*6))+"px");
+            dialogue_next_->SetProperty("right",std::to_string(side)+"px"); dialogue_next_->SetProperty("bottom",std::to_string(int(dp.h*0.1f))+"px");
+            dialogue_next_->SetProperty("decorator","image("+wait_arrow(true)+" fill)");
+        }
     }
     PortraitView pv; { std::lock_guard lock(mutex); pv = portrait_view; }
     const bool pon = pv.valid && (shown_->portrait() || shown_->portrait_changing()) && get_portrait_image(pv.key) && !any_document_visible();

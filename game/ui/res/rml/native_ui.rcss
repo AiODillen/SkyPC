@@ -121,6 +121,20 @@ body {
     transform: rotate(-3deg);
     font-weight: bold;
 }
+/* Key waits: inside the text a blinking arrow after the last word; at the end of a page a bobbing arrow in the bottom-right corner. */
+#native-dlg .dlg-more {
+    display: inline-block;
+    vertical-align: middle;
+    margin-left: 0.25em;
+    animation: 0.53s linear-in-out infinite dlg-blink;
+}
+#native-dlg-next {
+    display: none;
+    position: absolute;
+    animation: 0.4s quadratic-in-out infinite alternate dlg-bob;
+}
+@keyframes dlg-blink { 0% { opacity: 1; } 50% { opacity: 1; } 51% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes dlg-bob { from { transform: translateY(0dp); } to { transform: translateY(4dp); } }
 /* The speaker's portrait: in its own place a framed pixel picture; beside the talk box a tilted cut-in. */
 #native-portrait {
     display: none;
