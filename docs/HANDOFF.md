@@ -29,8 +29,11 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   tests/eos_ui_dungeon_inventory.txt 6600 OUT 6600 --mix-real-input --ui-script tests/eos_native_ui_moves_{arrows,close}_ui.txt --ui-shots OUT/ui`.
 
 - **2026-11-02 green:** UI palette is Explorers of Sky green (not red/black); mirrored (right-side) portraits are now claimed (+0x11 = mirror flag
-  for 0x0202FA00). Post-creation checkpoint for look checks: reports `bug-20261102-153511-45460` (EOS_STATUS top). Portrait states 2/4 (one frame) are claimed and held;
-  the name-entry keyboard/field TextBoxes stay original (callback in the keyboard code).
+  for 0x0202FA00). Post-creation checkpoint for look checks: reports `bug-20261102-162113-45460` (EOS_STATUS top). Portrait states 2/4 (one frame) are claimed and held;
+  the name-entry keyboard/field TextBoxes are native too (green panels; own key highlight + inline caret from the input cursor contexts).
+- **Trap (input cursor contexts):** 0x022A845C + i*0x30 (+0 active, +4 kind, +0xC/+0x10 screen px) is not indexed by the window it points
+  into: on the name entry the field's context holds the keyboard's letter arrow (kind 3) and the keyboard's holds the caret (kind 5).
+  Place by the screen position. Name-entry fixture: `tests/eos_name_entry_post.txt` (local opening dump at 19690 with supported mode from frame 1).
 - **2026-11-02 style pass:** pixel-art look (font Jersey 10, `game/ui/res/rml/native_ui.rcss`, HUD in `overlay.rcss`) and a bottom-anchored
   Persona-5-style talk box with speaker name tag and portrait cut-in (`place_native_ui` in main.cpp). EOS_STATUS top.
 - **2026-11-02 later:** Kecleon Wares fixture; close icon (0xB) clickable on collection/moves panels (`kClose` = one B press); Link Shop, Day Care,

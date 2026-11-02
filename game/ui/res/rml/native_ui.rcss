@@ -136,3 +136,22 @@ body {
     box-shadow: #03110b 0dp 0dp 0dp 2dp, #2f9e4a 9dp 7dp 0dp 2dp;
     transform: rotate(-4deg);
 }
+/* Name entry: the selected key gets the menus' slanted green bar (behind the game's glyphs); the entry caret blinks at the insertion point. */
+.native-txt .kb-sel {
+    display: block;
+    position: absolute;
+    decorator: linear-gradient(105deg, #00000000 6%, #e8f6d2 6%, #e8f6d2 14%, #2f9e4a 14%, #2f9e4a 94%, #00000000 94%);
+    animation: 0.55s cubic-in-out infinite alternate kb-pulse;
+}
+@keyframes kb-pulse { from { opacity: 1; } to { opacity: 0.7; } }
+.native-txt .kb-ibeam {
+    display: inline-block;
+    width: 2dp;
+    margin-left: 1dp;
+    margin-right: 1dp;
+    vertical-align: middle;
+    background-color: #9be36a;
+    box-shadow: #2f9e4a 1dp 0dp 0dp 0dp;
+    animation: 1.0s linear-in-out infinite kb-blink;
+}
+@keyframes kb-blink { 0% { opacity: 1; } 55% { opacity: 1; } 60% { opacity: 0; } 95% { opacity: 0; } 100% { opacity: 1; } }

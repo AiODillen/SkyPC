@@ -43,7 +43,11 @@ struct Window {
     bool drawable = false;   // rows parsed safely in any state of a live (valid==2) menu: the native draw may replace the original
     std::string fallback;
     uint32_t state = 0, page = 0, pages = 0, selected = 0, visible = 0, count = 0; // visible/count: Inventory list only
-    bool interactive = false; // name-entry keyboard / field TextBox: stays original (the guest draws its cursor and caret, the port does not)
+    bool interactive = false; // name-entry keyboard / field TextBox (the port draws its letter cursor and entry caret from `input_cursor`)
+    // The window's input cursor context (EU 0x022A845C + slot*0x30: +0 active, +4 kind, +0xC/+0x10 screen px, +0x2A screen), read for the
+    // name-entry boxes: kind 3 = the letter arrow (left of the selected key), 5 = the entry caret (up-triangle under the insertion point).
+    // The context is not the box it points into (the field's context holds the keyboard's arrow and vice versa): positions are screen px.
+    struct InputCursor { bool shown = false; uint32_t kind = 0; int x = 0, y = 0; } input_cursor;
     std::vector<Row> rows;
     // SimpleMenu result protocol (EU GetSimpleMenuResult 0x0202B870): contents+0x1A0 = a choice was made, +0x1A1 = it was a
     // cancel. A choice returns rows[selected].result; a cancel returns the terminator row's value (the row after the last, empty

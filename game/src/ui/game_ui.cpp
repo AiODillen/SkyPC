@@ -79,7 +79,8 @@ std::string glyph_source(const GlyphAsset& a, uint16_t colour) {
 // (male/female signs, unknown codes) are drawn from the ROM font bitmap. `s` = host px per DS px for icons and bitmap glyphs.
 // A gap of more than `gap` DS px between glyphs (spaces are glyphs too) starts a new item.
 struct RowItem { int x; std::string rml; bool text = false; int end = 0; int icon = -1; bool blank = false; };
-std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<uint16_t,256>& palette, float s, int gap = 6) {
+// `split`: {row y, x}: on that row an item also ends before the first glyph at or right of x (the entry caret goes there).
+std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<uint16_t,256>& palette, float s, int gap = 6, std::pair<int,int> split = {-1, 0}) {
     const auto px = [&](float v) { return std::to_string(int(v * s)) + "px"; };
     std::map<int, std::vector<RowItem>> rows;
     std::map<int, std::vector<const GlyphAtom*>> glyphs;
@@ -101,7 +102,7 @@ std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<
                     + ";decorator:image("+glyph_source(*g->asset,palette[g->colour])+" fill)'/>", false, g->x + g->advance});
                 end = g->x + g->advance; continue;
             }
-            if (colour >= 0 && (g->colour != colour || g->x > end + gap)) flush();
+            if (colour >= 0 && (g->colour != colour || g->x > end + gap || (y == split.first && cur.x < split.second && g->x >= split.second))) flush();
             if (colour < 0) { cur = {g->x, {}}; colour = g->colour; }
             text += u; end = g->x + g->advance;
         }
@@ -119,14 +120,37 @@ std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<
 // Positioned RML at `s` host px per DS px: separator lines, then one line per glyph row starting at the row's first x, its runs and
 // icons flowing inline (the host font is narrower than the DS font, so absolute run positions would leave gaps). With `columns`
 // every item placed apart by the game (more than 2 px gap: table columns, the digits of a number box) keeps its own DS x.
-std::string rich_html(const Window& w, const std::array<uint16_t,256>& palette, float s, bool columns = false) {
+// `centre`: a row that is one line the game centred in the window (equal margins) stays centred (the host font is narrower).
+// `caret`: {row y, x, line y}: the name entry's caret, inline before the first item at or right of x on that row (after the last one
+// otherwise; at x above the entry line when the row is empty), so it stays with the host font's narrower text.
+struct Caret { int row = -1, x = 0, line = 0; };
+std::string rich_html(const Window& w, const std::array<uint16_t,256>& palette, float s, bool columns = false, bool centre = false, Caret caret = {}) {
     std::string html;
     const auto px = [&](float v) { return std::to_string(int(v * s)) + "px"; };
     for (const auto& r : w.text.rules) {
         html += "<div class='rule' style='left:"+px(r.x)+";top:"+px(r.y)+";width:"+px(r.width)+";height:"+px(1)+";background:"+css_colour(palette[r.colour])+"'/>";
         html += "<div class='rule' style='left:"+px(r.x)+";top:"+px(r.y+1)+";width:"+px(r.width)+";height:"+px(1)+";background:"+css_colour(palette[0x13])+"'/>";
     }
-    for (const auto& [y, items] : rich_rows(w, palette, s, columns ? 2 : 6)) {
+    const std::string ibeam = "<span class='kb-ibeam' style='height:"+px(10)+"'/>";
+    const auto rows = rich_rows(w, palette, s, columns ? 2 : 6, {caret.row, caret.x});
+    if (caret.row >= 0 && !rows.count(caret.row))
+        html += "<div class='run' style='left:"+px(caret.x)+";top:"+px(caret.line-12)+";font-size:"+px(11)+"'>"+ibeam+"</div>";
+    for (const auto& [y, items] : rows) {
+        if (y == caret.row) {  // one line from the row's first item: runs, the caret at its place
+            html += "<div class='run' style='left:"+px(items.front().x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";
+            bool placed = false;
+            for (const auto& it : items) { if (!placed && it.x >= caret.x) { html += ibeam; placed = true; } html += it.rml; }
+            html += (placed ? "" : ibeam) + std::string("</div>");
+            continue;
+        }
+        bool joined = !items.empty();
+        for (size_t i = 1; i < items.size(); ++i) joined = joined && items[i].x <= items[i-1].end + 2;
+        if (centre && joined && items.front().x >= 8 && std::abs(items.front().x - (w.width - items.back().end)) <= 4) {
+            html += "<div class='run' style='left:0px;width:"+px(w.width)+";text-align:center;top:"+px(y-1)+";font-size:"+px(11)+"'>";
+            for (const auto& it : items) html += it.rml;
+            html += "</div>";
+            continue;
+        }
         if (columns) {  // items that follow each other without a gap (a colour change) share one positioned line
             for (size_t i = 0; i < items.size(); ++i) {
                 if (i == 0 || items[i].x > items[i-1].end + 2) html += std::string(i ? "</div>" : "")+"<div class='run' style='left:"+px(items[i].x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";
@@ -140,6 +164,36 @@ std::string rich_html(const Window& w, const std::array<uint16_t,256>& palette, 
         html += "</div>";
     }
     return html;
+}
+// The name-entry boxes' input cursor (the guest's OBJ cursor is skipped for claimed windows): kind 3 = the letter arrow at the left of the
+// selected key -> a slanted green bar behind that key (the run right of the arrow on its row); kind 5 = the entry caret (the guest's
+// up-triangle under the insertion point): see entry_caret. Positions are screen DS px: drawn in the box that contains them.
+std::string input_cursor_html(const Window& w, const Window::InputCursor& ic, const std::array<uint16_t,256>& palette, float s) {
+    const auto px = [&](float v) { return std::to_string(int(v * s)) + "px"; };
+    const int cx = ic.x - w.x, cy = ic.y - w.y;
+    // (the arrow of the left column, ABC..END, stands left of the keyboard window; the caret's point is just above its y)
+    const int py = ic.kind == 5 ? cy - 4 : cy;
+    if (!w.interactive || !ic.shown || cx < -16 || cx >= w.width || py < 0 || py >= w.height) return {};
+    if (ic.kind != 3) return {};
+    int left = cx + 7, right = cx + 16, top = cy, dist = 7;  // no key found (blank cell): a key-sized bar right of the arrow
+    for (const auto& [ry, items] : rich_rows(w, palette, s, 2))
+        for (const auto& it : items) if (std::abs(ry - cy) < dist && it.x >= cx + 2 && it.x <= cx + 22) {
+            left = it.x - 3; right = std::max(it.end, it.x + 7) + 3; top = ry; dist = std::abs(ry - cy); break;
+        }
+    return "<div class='kb-sel' style='left:"+px(left)+";top:"+px(top-2)+";width:"+px(right-left)+";height:"+px(14)+"'/>";
+}
+// The entry caret (kind 5) in `w`: the insertion point is the guest triangle's x (its tip, x+1); the name is the glyph row above the
+// entry line (the rule under it) and the caret goes before the first glyph at or right of x-1 (Caret: inline in that row).
+Caret entry_caret(const Window& w, const Window::InputCursor& ic) {
+    const int cx = ic.x - w.x, cy = ic.y - w.y;
+    if (!w.interactive || !ic.shown || ic.kind != 5 || cx < 0 || cx >= w.width || cy - 4 < 0 || cy - 4 >= w.height) return {};
+    int line = cy - 6;
+    for (const auto& r : w.text.rules) if (cx + 1 >= r.x && cx + 1 <= r.x + r.width) line = r.y;
+    Caret c; c.x = cx - 1; c.line = line; c.row = std::max(0, line - 11);
+    int best = -1;
+    for (const auto& g : w.text.glyphs) if (g.y + 8 <= line && g.y > best) best = g.y;
+    if (best >= 0 && line - best <= 16) c.row = best;
+    return c;
 }
 void queue_page(const std::shared_ptr<const Snapshot>& s, bool next) {
     if (!s) return;
@@ -374,7 +428,12 @@ void Diagnostic::update() {
         textbox_[k]->SetProperty("left",std::to_string(int(tp.x))+"px"); textbox_[k]->SetProperty("top",std::to_string(int(tp.y))+"px");
         textbox_[k]->SetProperty("width",std::to_string(int(tp.w))+"px"); textbox_[k]->SetProperty("height",std::to_string(int(tp.h))+"px");
         // Game layout: colours, icons and columns at the game's positions (e.g. the shop's "Money" box with the amount right-aligned below it).
-        const auto html = rich_html(*tbs[k],shown_->palette,tp.w / float(tbs[k]->width),true);
+        const float ts = tp.w / float(tbs[k]->width);
+        std::string html;
+        Caret caret;
+        for (const auto* o : tbs) { html += input_cursor_html(*tbs[k],o->input_cursor,shown_->palette,ts);
+            if (const auto c = entry_caret(*tbs[k],o->input_cursor); c.row >= 0) caret = c; }
+        html += rich_html(*tbs[k],shown_->palette,ts,true,true,caret);
         if (html != textbox_html_[k]) { textbox_html_[k] = html; textbox_[k]->SetInnerRML(html); }
     }
     std::string result;

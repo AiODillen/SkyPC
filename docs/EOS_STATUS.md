@@ -1,5 +1,23 @@
 # Explorers of Sky port status
 
+## 2026-11-02: N3 - name entry (keyboard + field) in the new look
+
+- **Done:** the nickname keyboard and its entry field are claimed and drawn natively like other TextBoxes (green panels, Jersey 10, the
+  game's colours for ABC/OVR/INS). The guest's OBJ cursors are skipped for them (`suppress_cursor`, as for every claimed window); the port
+  draws its own: the selected key gets the menus' slanted green bar (pulsing; also on the left column ABC..END), the entry caret is a
+  blinking mint bar inline in the name at the game's insertion point (the host font is narrower, so a caret at the DS x would float).
+  Source: `Window::input_cursor` from the input cursor contexts (0x022A845C + i*0x30: +4 kind 3 arrow / 5 caret, +0xC/+0x10 screen px);
+  the context is not the window it points into (field <-> keyboard swapped), so each cursor is drawn in the box containing it.
+  Text rows the game centred (equal margins, one run) stay centred in TextBoxes (`rich_html` `centre`).
+- **Evidence:** local dump at 19690 (opening, supported mode from frame 1) + `tests/eos_name_entry_post.txt`: move, type, delete,
+  accent page, END, confirm (`/tmp/kb2`), plus emptied name / OVR->INS (`/tmp/kb4`), per-frame open/close 19699-19706 / 20071-20078
+  (`/tmp/kb5`: no stray frame); hero naming on the beach 44930-45080 (`/tmp/hero`). 0 vanishes everywhere. Kecleon fixture MATCH,
+  0 vanishes. ctest 23/23. New user checkpoint `bug-20261102-162113-45460` (MATCH; 153511 deleted: the new claims during naming make
+  it MISMATCH).
+- **Open:** the guest's cursor blink is not followed (own CSS animation). OVR caret placement (before the glyph at x-1) checked only at
+  the end of the name.
+- **Next:** none required for naming; remaining N3 look items as below (wait arrow for the bottom talk box, F1/toasts theme).
+
 ## 2026-11-02: next milestone after H1 - W0
 
 - **Done:** reviewed the dependency graph after H1 acceptance: W0 (native world shadow renderer/compositor contract) is next and can proceed independently of the other agent's N3 work.

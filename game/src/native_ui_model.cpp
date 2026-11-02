@@ -73,7 +73,7 @@ const Window* Snapshot::list() const {
 std::vector<const Window*> Snapshot::textboxes() const {
     std::vector<const Window*> out;
     for (const auto& w : windows)
-        if (w.kind == Kind::Text && w.key.screen == 0 && !w.interactive && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0 && out.size() < 4) out.push_back(&w);
+        if (w.kind == Kind::Text && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0 && out.size() < 4) out.push_back(&w);
     return out;
 }
 const Window* Snapshot::portrait() const {
@@ -430,9 +430,15 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             v.portrait_asset_candidate = v.state == 3 && m.get(ptr+0x29,1) == 0;
         } else if (v.kind == Kind::Text) {
             // The name-entry keyboard and its field: text_box callback (+4) in the keyboard code (EU SetupAndShowKeyboard 0x02036AA8 up to
-            // DigitInputMenuInit 0x0203975C), set at creation. Mirrored by claimed_window_impl.
+            // DigitInputMenuInit 0x0203975C), set at creation. Drawn natively like other TextBoxes, plus their cursor from the input context.
             const uint32_t cb = m.get(ptr+4);
             v.interactive = cb >= 0x02036AA8 && cb < 0x0203975C;
+            if (v.interactive) {
+                const uint32_t ctx = 0x022A845C + uint32_t(i) * 0x30;
+                auto& ic = v.input_cursor;
+                ic.kind = m.get(ctx+4); ic.x = int32_t(m.get(ctx+0xC)); ic.y = int32_t(m.get(ctx+0x10));
+                ic.shown = m.get(ctx,1) != 0 && m.get(ctx+0x2A,1) == 0 && (ic.kind == 3 || ic.kind == 5);
+            }
         }
         if (!m.ok) { v.actionable = false; v.drawable = false; v.portrait_asset_candidate = false;v.text={};v.text.unsupported=true;
             v.transferred.reset();v.raster_current=false;

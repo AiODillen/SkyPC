@@ -1,0 +1,16 @@
+# Post-checkpoint input for a local opening dump at frame 19690 (before the partner's nickname keyboard; local, not in git):
+# open the keyboard, move the letter cursor, type, delete, jump to END and confirm. Use with tools/eos_dump_run.sh.
+19700 press A 2
+19760 press Right 2
+19780 press Right 2
+19800 press Down 2
+19830 press A 2
+19860 press Left 2
+19880 press Left 2
+19900 press Left 2
+19920 press Down 2
+19950 press A 2
+19980 press B 2
+20010 press Up 2
+20040 press Start 2
+20070 press A 2
