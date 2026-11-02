@@ -56,6 +56,7 @@ struct Window {
     int32_t cancel_result = 0, chosen_result = 0; // chosen_result: the selected row's stored value (valid when has_result && !cancelled)
     // Reveal/portrait metadata alone does not establish visibility; CPU journals and VRAM commits are separate below.
     int reveal_offset = -1;
+    bool frameless = false; // header +0x9 box type 0xFA/0xFB: no frame or backdrop (narration on a black screen)
     uint8_t wait = 0; // dialogue waiting for a key: 1 inside the text ([K]: an arrow after the text), 2 at the end of a page / the text
     uint16_t portrait = 0;
     uint8_t expression = 0, portrait_layout = 0;
@@ -85,6 +86,7 @@ struct Snapshot {
     const Window* moves() const; // the dungeon moves list (0x02030DDC) drawn as a coloured text panel from its glyph journal
     const Window* collection() const; // the collection menu (EU UpdateCollectionMenu 0x0202CAFC: shop goods, storage lists) in the game's layout from its journal
     const Window* alert() const; // the dungeon alert box / battle log (EU UpdateAlertBox 0x02030568) while shown (states 1-3): runs, icons and separators
+    float fade = 0.0f; bool fade_white = false; // engine A master brightness: 0 = none, 1 = fully faded (to black, or white)
     std::array<uint16_t,256> palette{}; // engine A BG palette (BGR555; screen-0 windows are 8bpp, glyph colours and icon pixels index it)
     static std::vector<TextRun> runs(const Window& w); // journal -> positioned runs (one per contiguous same-colour stretch of a row)
     const Window* dialogue() const; // the screen-0 dialogue box the port draws itself (supported mode): drawn glyphs only, no unsupported raster

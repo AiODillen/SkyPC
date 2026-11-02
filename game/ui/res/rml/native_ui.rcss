@@ -121,6 +121,9 @@ body {
     transform: rotate(-3deg);
     font-weight: bold;
 }
+/* Narration without a frame (box type 0xFA/0xFB): plain shadowed text at the game's place, no plate or box. */
+#native-dlg.plain .dlg-plate, #native-dlg.plain .dlg-box { display: none; }
+#native-dlg.plain #native-dlg-text { font-effect: shadow(2dp 2dp #03110b); }
 /* Key waits: inside the text a blinking arrow after the last word; at the end of a page a bobbing arrow in the bottom-right corner. */
 #native-dlg .dlg-more {
     display: inline-block;

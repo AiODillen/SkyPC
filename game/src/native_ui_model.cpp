@@ -425,6 +425,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             v.state = m.get(ptr+4);  // 0 idle, 1 opening, 2 shown/next message, 3 scrolling, 4-5 closing
         } else if (v.kind == Kind::Dialogue) {
             v.state = m.get(ptr+4);
+            const auto box = m.get(w+9,1); v.frameless = box == 0xFA || box == 0xFB;
             const auto start = m.get(ptr+0x94), cursor = m.get(ptr+0x98);
             if (v.state == 2 && start == ptr+0x128 && cursor >= start && cursor <= start+1024) v.reveal_offset = int(cursor-start);
             // Text engine phase (display state +0x5C = contents +0x6C) while shown: 8 = a key wait inside the text (the guest's blinking

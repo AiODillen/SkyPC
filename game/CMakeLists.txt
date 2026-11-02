@@ -76,6 +76,7 @@ set(FFCC_UI_FILES
   ${FFCC_UI_DIR}/res/fonts/AlegreyaSans-Regular.ttf
   ${FFCC_UI_DIR}/res/fonts/AlegreyaSans-Bold.ttf
   ${FFCC_UI_DIR}/res/fonts/Jersey10-Regular.ttf
+  ${FFCC_UI_DIR}/res/fonts/Jersey10-Bold.ttf
   ${FFCC_UI_DIR}/res/fonts/MaterialSymbolsRounded-Regular.ttf
   ${FFCC_UI_DIR}/res/prelaunch-bg.png
   # What setup needs to build the game on the player's PC (src/setup.cpp): the game's configuration (addresses only) and
@@ -144,3 +145,5 @@ if(FFCC_GIT_REV STREQUAL "v${PROJECT_VERSION}-alpha")
   set(FFCC_GIT_REV "")
 endif()
 target_compile_definitions(skypc PRIVATE FFCC_VERSION="${PROJECT_VERSION}-alpha" FFCC_GIT_REV="${FFCC_GIT_REV}")
+
+target_sources(skypc PRIVATE src/native_sprites.cpp src/native_sprites_bridge.cpp)

@@ -61,6 +61,9 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 - **Trap (input cursor contexts):** 0x022A845C + i*0x30 (+0 active, +4 kind, +0xC/+0x10 screen px) is not indexed by the window it points
   into: on the name entry the field's context holds the keyboard's letter arrow (kind 3) and the keyboard's holds the caret (kind 5).
   Place by the screen position. Name-entry fixture: `tests/eos_name_entry_post.txt` (local opening dump at 19690 with supported mode from frame 1).
+- **2026-11-02 look items closed:** Jersey 10 Bold (`tools/make_bold_font.py`), frameless narration (box type 0xFA/0xFB) as plain text
+  at the game's place, top-anchored talk box for upper-half boxes (`EOS_UI_TALK_TOP=1` forces it for checks), native windows follow
+  the master-brightness fade (`Snapshot::fade`). Guest dialogue arrows use the dialogue's own cursor context (already skipped).
 - **2026-11-02 frontend + wait arrows:** F1/settings/start screen/toasts use the green pixel theme (`theme.rcss` variables; Dusklight
   sheets only lost their rounds/soft shadows). Talk box key-wait arrows come from the dialogue's text engine phase (contents +0x6C: 8 =
   inside the text, 0xB/0xC = end of text/page). Trap: `Model::scene` must not wipe journals of main-ARM9 windows on overlay changes.

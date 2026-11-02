@@ -478,20 +478,28 @@ public:
         const auto* dlg = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->dialogue() : nullptr;
         const auto* dlg_rect = dlg ? rect_for(dlg->key.screen) : nullptr;
         if (dlg_rect && dlg_rect->h > 0) {
-            // Talk box (the original is suppressed): anchored to the bottom of its screen's picture, a little larger than the DS box and
+            // Talk box (the original is suppressed): anchored to the bottom (or top) of its screen's picture, a little larger than the DS box and
             // centred; with a portrait, the portrait becomes a cut-in at its left end (the pair is centred together).
             const auto& view = *dlg_rect;
             const float s = view.h / 192.0f, margin = std::max(12.0f, view.h * 0.055f);  // (room for the slanted layers)
             // (only the part of the picture inside the window: a wide picture can be cropped at the sides)
             const float vx = std::max(view.x, 0.0f), vw = std::min(view.x + view.w, float(presenter_.layout_width())) - vx;
             d.valid = true; d.h = dlg->height * s * 1.12f;
-            const float cut = pv.valid ? d.h * 1.5f : 0.0f, reserve = cut * 0.95f;
-            const float group = std::min(vw - 2 * margin, dlg->width * s * 1.12f + reserve);
-            d.x = vx + (vw - group) / 2 + reserve; d.w = group - reserve;
-            d.y = view.y + view.h - margin - d.h;
-            if (pv.valid) {
-                pv.cutin = true;
-                pv.place.w = pv.place.h = cut; pv.place.x = d.x - reserve; pv.place.y = d.y + d.h - cut * 0.92f;
+            if (dlg->frameless) {  // narration without a frame: plain text at the game's own place (screen centre)
+                const float extra = (view.w / s - 256.0f) / 2.0f;
+                d.w = dlg->width * s; d.h = dlg->height * s; d.x = view.x + (dlg->x + extra) * s; d.y = view.y + dlg->y * s;
+            } else {
+                const float cut = pv.valid ? d.h * 1.5f : 0.0f, reserve = cut * 0.95f;
+                const float group = std::min(vw - 2 * margin, dlg->width * s * 1.12f + reserve);
+                d.x = vx + (vw - group) / 2 + reserve; d.w = group - reserve;
+                // Where the game put its box in the upper half (the speaker stands low on the screen), the talk box hangs from the top
+                // (below the name tag's room) and the portrait cut-in hangs down from it; otherwise it sits on the bottom.
+                const bool top = dlg->y + dlg->height / 2 < 96 || std::getenv("EOS_UI_TALK_TOP");
+                d.y = top ? view.y + margin + d.h * 0.3f : view.y + view.h - margin - d.h;
+                if (pv.valid) {
+                    pv.cutin = true;
+                    pv.place.w = pv.place.h = cut; pv.place.x = d.x - reserve; pv.place.y = top ? d.y - cut * 0.08f : d.y + d.h - cut * 0.92f;
+                }
             }
         }
         ui::game_ui::Placement l;

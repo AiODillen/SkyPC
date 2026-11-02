@@ -371,7 +371,10 @@ void Diagnostic::update() {
     const auto* dlg = shown_->dialogue();
     Placement dp; { std::lock_guard lock(mutex); dp = dialogue_placement; }
     set_display(dialogue_,dlg && dp.valid && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
+    // The game's screen fade (master brightness) applies to its windows: the port's fade with it.
+    mDocument->SetProperty("opacity",std::to_string(std::clamp(1.0f - shown_->fade,0.0f,1.0f)));
     if (dlg && dp.valid) {
+        dialogue_->SetClass("plain",dlg->frameless);
         // Text is the guest's own glyph journal (what it has drawn so far), one line per glyph row; reveal and page waits follow the guest.
         dialogue_->SetProperty("left",std::to_string(int(dp.x))+"px"); dialogue_->SetProperty("top",std::to_string(int(dp.y))+"px");
         dialogue_->SetProperty("width",std::to_string(int(dp.w))+"px"); dialogue_->SetProperty("height",std::to_string(int(dp.h))+"px");
@@ -395,7 +398,7 @@ void Diagnostic::update() {
         for (const auto& [y, items] : rows) for (size_t i = 1; i < items.size(); ++i) table |= items[i].x > items[i-1].end + 6;
         // The speaker ("Name" + the colon icon 0x3C at the start of the first row) goes to the name tag.
         std::string name;
-        if (!table && !rows.empty()) {
+        if (!table && !rows.empty() && !dlg->frameless) {
             auto& first = rows.begin()->second;
             if (first.size() >= 2 && first[0].text && !first[0].blank && first[1].icon == 0x3C) {
                 name = first[0].rml;
@@ -426,7 +429,9 @@ void Diagnostic::update() {
         set_display(dialogue_next_,dlg->wait == 2 ? Rml::Style::Display::Block : Rml::Style::Display::None);
         if (dlg->wait == 2) {
             dialogue_next_->SetProperty("width",std::to_string(int(ds*9))+"px"); dialogue_next_->SetProperty("height",std::to_string(int(ds*6))+"px");
-            dialogue_next_->SetProperty("right",std::to_string(side)+"px"); dialogue_next_->SetProperty("bottom",std::to_string(int(dp.h*0.1f))+"px");
+            // (narration without a frame: centred under the text, as the guest's arrow)
+            dialogue_next_->SetProperty("right",dlg->frameless ? std::to_string(int(dp.w/2-ds*4.5f))+"px" : std::to_string(side)+"px");
+            dialogue_next_->SetProperty("bottom",std::to_string(int(dp.h*0.1f))+"px");
             dialogue_next_->SetProperty("decorator","image("+wait_arrow(true)+" fill)");
         }
     }

@@ -202,7 +202,8 @@ void load_fonts() {
     for (const Font& f : {Font{"res/fonts/AlegreyaSans-Regular.ttf", "Alegreya Sans", Rml::Style::FontWeight::Normal, true},
                           Font{"res/fonts/AlegreyaSans-Bold.ttf", "Alegreya Sans", Rml::Style::FontWeight::Bold, false},
                           Font{"res/fonts/Cinzel.ttf", "Cinzel", Rml::Style::FontWeight::Auto, false},
-                          Font{"res/fonts/Jersey10-Regular.ttf", "Jersey 10", Rml::Style::FontWeight::Auto, false},
+                          Font{"res/fonts/Jersey10-Regular.ttf", "Jersey 10", Rml::Style::FontWeight::Normal, false},
+                          Font{"res/fonts/Jersey10-Bold.ttf", "Jersey 10", Rml::Style::FontWeight::Bold, false},  // tools/make_bold_font.py
                           Font{"res/fonts/MaterialSymbolsRounded-Regular.ttf", "Material Symbols Rounded",
                                Rml::Style::FontWeight::Auto, false}}) {
         const Asset* a = find_asset(f.file);

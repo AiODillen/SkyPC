@@ -2,6 +2,7 @@
 #include "native_ui_bridge.hpp"
 #include "ntr/recomp.h"
 #include "ntr/runtime.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 namespace eos::native_ui {
@@ -244,7 +245,11 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         const auto rd16=[&](uint32_t a){return uint16_t(rt.peek8(a)|rt.peek8(a+1)<<8);};
         const uint32_t dispcnt=rd16(0x04000000)|uint32_t(rd16(0x04000002))<<16;const uint16_t bg1cnt=rd16(0x0400000A);
         const bool ext=(dispcnt>>30)&1 && (bg1cnt>>7)&1;const uint32_t slot=(bg1cnt>>13)&1 ? 3 : 1;
-        for(uint32_t i=0;i<256;++i)full->palette[i]=ext ? uint16_t(rt.peek_bg_ext_palette(slot*0x2000+2*i)) : rd16(0x05000000+2*i); }
+        for(uint32_t i=0;i<256;++i)full->palette[i]=ext ? uint16_t(rt.peek_bg_ext_palette(slot*0x2000+2*i)) : rd16(0x05000000+2*i);
+        // Engine A master brightness (DS 0x0400006C: factor 0-16, mode 1 = towards white, 2 = towards black): the screen fades of
+        // scene changes and narration. The port's windows fade with it (the original windows are BG layers under the same fade).
+        const uint16_t mb=rd16(0x0400006C);const unsigned mode=mb>>14,factor=std::min(16u,unsigned(mb&31u));
+        full->fade=mode==1||mode==2 ? factor/16.0f : 0.0f; full->fade_white=mode==1; }
     std::shared_ptr<const Snapshot> snapshot=captured;
     if(std::getenv("EOS_UI_VANISH_TRACE")) {
         bool drawn[20]{};
