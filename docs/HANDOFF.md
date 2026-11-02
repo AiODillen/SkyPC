@@ -2,7 +2,18 @@
 
 Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants).
 
-## Current handover — 2026-11-01 (N3: battle log, icons, colours)
+## Current handover — 2026-11-02 (N3: town shops native)
+
+- **Start here:** state = all town places open in the user's dump (`bug-20261031-025241-7893`) run native in supported mode with 0 vanishes:
+  Duskull Bank, Kecleon Shop + Wares, Kangaskhan Storage (menus, dialogue, portrait, TextBoxes, advanced text boxes, collection lists with
+  row/page/close clicks). Fixtures: `tests/eos_town_{bank,kecleon,wares,storage}_post.txt` (full flows), `tests/eos_town_{kecleon,storage}_open_post.txt`
+  + `tests/eos_native_ui_collection*_ui.txt` (clicks); run with `tools/eos_dump_run.sh DUMP POST OUT END STEP [--ui-script F --ui-shots OUT/ui]`,
+  env `EOS_UI_VANISH_TRACE=1`; `run.log` must say `memory/clock MATCH`. Original look: `--set-at-frame 7900 interface.native_ui=off`.
+- **Blocker:** Link Shop, Day Care, Dojo and job board lists are story-locked in that dump; ask the user for a later-story bug dump.
+- **Next (EOS_STATUS top):** native portrait ring; off-mode hash gate vs `df49752`; then the later-story places.
+- **Checks:** `SDL_VIDEO_DRIVER=offscreen ctest --test-dir build` (21/21; `background_audio` flaky only under `-j`); `tools/eos_smoke.sh` lacks
+  the exec bit: run it with `bash`. Moves-panel UI tests: `EOS_SAVE=scenarios/eos-drenched-bluff/start/game.sav bash tools/eos_smoke.sh
+  tests/eos_ui_dungeon_inventory.txt 6600 OUT 6600 --mix-real-input --ui-script tests/eos_native_ui_moves_{arrows,close}_ui.txt --ui-shots OUT/ui`.
 
 - **2026-11-02 later:** Kecleon Wares fixture; close icon (0xB) clickable on collection/moves panels (`kClose` = one B press); Link Shop, Day Care,
   Dojo and job board lists are story-locked in the user's dump (EOS_STATUS top has the town/guild walking inputs).
