@@ -4,6 +4,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## H1 handover — 2026-11-02 (parallel to the other agent's N3 work)
 
+- **Next independent milestone: W0**, native world shadow renderer/compositor contract. First gate: one static 4:3 dungeon floor rendered offscreen and compared while original gameplay remains visible (NATIVE_PRESENTATION_PLAN.md).
 - F1 > Settings > Interface: **Native dungeon HUD**, **Team cards and text size**, **Minimap size**; independent persisted
   `display.team_size` / `display.minimap_size` (50–200). Details, blink-counter evidence and test commands: [NATIVE_UI_HUD.md](NATIVE_UI_HUD.md).
 - Fit remains inside the left 20%, with a clear middle. Requests can be limited by the column. `place_native_ui` now reserves its
@@ -333,6 +334,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01), Kecleon Shop/storage incl. collection menu (2026-11-02); open: day care/job boards, portrait ring; style pass done 2026-11-02 (talk box wait arrow open)
 - [x] H1 native HUD/map size controls: independent persisted 50–200% sizes, left-column fit, native placement overlap, guest icon blink (2026-11-02; docs/NATIVE_UI_HUD.md)
 - [x] H1 acceptance (EU/Linux, 2026-11-02): physical 1.25x/fullscreen/live growth, low HP/starvation/priority/recovery, dungeon portrait overlap and multi-speaker story
+- [ ] W0 native world shadow renderer/compositor contract: isolated static dungeon floor comparison, unchanged visible output and measured costs
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)

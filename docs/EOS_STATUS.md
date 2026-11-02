@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-11-02: next milestone after H1 - W0
+
+- **Done:** reviewed the dependency graph after H1 acceptance: W0 (native world shadow renderer/compositor contract) is next and can proceed independently of the other agent's N3 work.
+- **Open:** W0 is not implemented; visible native world substitution comes later in W1/W2.
+- **Next:** start from `docs/NATIVE_PRESENTATION_PLAN.md` W0: capture one static 4:3 dungeon floor to an offscreen native target, compare its tiles/colours/scroll, verify original visible output is unchanged, and measure extraction/upload/draw costs.
+
 ## 2026-11-02: H1 acceptance checks - high DPI/fullscreen, warnings and portrait overlap
 
 - **Done:** actual Wayland/AMD desktop check at 1.25x: 1280x720 logical / 1600x900 pixels -> fullscreen 1536x960 /
