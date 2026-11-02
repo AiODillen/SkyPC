@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-11-02: milestone sequencing review
+
+- **Done:** checked the native presentation dependency graph: H1 (HUD/map scaling) and W0 (world shadow renderer) can proceed while N3 coverage remains open; W1/W2 depend on W0 and N2, not N3.
+- **Open:** the checked-in plan defines N0–N3, H1 and W0–W3; it has no N4 milestone. N3's later-story fixtures and final integration gates remain open.
+- **Next:** clarify which work is meant by N4; world rendering starts with W0, while combined rollout W3 waits for N3/H1/W1/W2.
+
 ## 2026-11-02: Vulkan feasibility review (no renderer changes)
 
 - **Done:** inspected runtime renderer selection, widescreen patches, presenter and RmlUi host: all use OpenGL; Vulkan would require a backend migration across these layers, or GL/Vulkan interoperability. No benchmark was run and no speedup is established.

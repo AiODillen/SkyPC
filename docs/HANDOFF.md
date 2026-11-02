@@ -115,6 +115,8 @@ Why not finish the decomp: see `../PORTING.md` (2026-10-27 pivot). pmd-sky work 
 
 ### Native replacement priorities (implementation plan available)
 
+Sequencing review (2026-11-02): H1 and W0 can proceed before N3 is complete. W1/W2 require W0 and N2; combined rollout W3 also requires N3. The checked-in plan has no milestone named N4.
+
 Follow [NATIVE_PRESENTATION_PLAN.md](NATIVE_PRESENTATION_PLAN.md), starting with N2 after the completed N0 inventory and N1 foundation. Prefer menus/dialogue and adjustable overlays for immediate layout/input/text benefits. A later game-aware 2D renderer
 could remove DS tile/OAM limits but must preserve composition/effects. Profile before promising speedups; melonDS already
 runs as native host code. ARM7/audio/hardware replacement is lower priority while the compatible path works.
