@@ -310,8 +310,10 @@ void Diagnostic::update() {
         const float font = float(std::max(12,int(ds*8.2f)));
         dialogue_->SetProperty("font-size",std::to_string(int(font))+"px");
         dialogue_->SetProperty("line-height",std::to_string(std::max(14,int(ds*9.6f)))+"px");
-        const int side = int(dp.h*0.2f), top = int(dp.h*0.15f);
-        dialogue_text_->SetProperty("left",std::to_string(side)+"px"); dialogue_text_->SetProperty("right",std::to_string(side)+"px");
+        // (with the portrait cut-in at the left end, the text starts clear of it: its tilt and shadow reach into the box)
+        bool cutin; { std::lock_guard lock(mutex); cutin = portrait_view.valid && portrait_view.cutin; }
+        const int side = int(dp.h*0.2f), top = int(dp.h*0.15f), left = cutin ? int(dp.h*0.34f) + 14 : side;
+        dialogue_text_->SetProperty("left",std::to_string(left)+"px"); dialogue_text_->SetProperty("right",std::to_string(side)+"px");
         dialogue_text_->SetProperty("top",std::to_string(top)+"px"); dialogue_text_->SetProperty("bottom",std::to_string(int(dp.h*0.08f))+"px");
         auto rows = rich_rows(*dlg,shown_->palette,font / 11.0f);
         // A row with a column gap (> 6 DS px between items: labels with button icons in a right column) is a table: the game's layout,

@@ -25,6 +25,8 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   the exec bit: run it with `bash`. Moves-panel UI tests: `EOS_SAVE=scenarios/eos-drenched-bluff/start/game.sav bash tools/eos_smoke.sh
   tests/eos_ui_dungeon_inventory.txt 6600 OUT 6600 --mix-real-input --ui-script tests/eos_native_ui_moves_{arrows,close}_ui.txt --ui-shots OUT/ui`.
 
+- **2026-11-02 green:** UI palette is Explorers of Sky green (not red/black); mirrored (right-side) portraits are now claimed (+0x11 = mirror flag
+  for 0x0202FA00). Post-creation checkpoint for look checks: reports `bug-20261102-144848-45460` (EOS_STATUS top).
 - **2026-11-02 style pass:** pixel-art look (font Jersey 10, `game/ui/res/rml/native_ui.rcss`, HUD in `overlay.rcss`) and a bottom-anchored
   Persona-5-style talk box with speaker name tag and portrait cut-in (`place_native_ui` in main.cpp). EOS_STATUS top.
 - **2026-11-02 later:** Kecleon Wares fixture; close icon (0xB) clickable on collection/moves panels (`kClose` = one B press); Link Shop, Day Care,

@@ -144,14 +144,21 @@ void set_suppression(bool on) { suppression.store(on,std::memory_order_relaxed);
 bool claimed_window_impl(NtrCpu* c,int slot) {
     if(!suppression.load(std::memory_order_relaxed) || slot<0 || slot>=20) return false;
     const uint32_t w=window_list+slot*window_stride;
-    if(ntr_rd8(c,w+8)!=0 || ntr_rd8(c,w+0x11)!=0) return false;
+    if(ntr_rd8(c,w+8)!=0) return false;
+    // +0x11 set: a mirrored portrait (speaker on the right; its map cells carry the h-flip bit inside the same rectangle) or a vertical window.
+    const bool mirrored=ntr_rd8(c,w+0x11)!=0;
+    if(mirrored && ntr_rd32(c,w)!=0x0202FA00) return false;
     // Dialogue box (EU 0x0202F77C): text comes from the glyph journal; the portrait window beside it stays original.
     // Not while inactive (state 0, as Snapshot::dialogue); a bad glyph/icon makes the model's text unsupported: no native draw.
     if(ntr_rd32(c,w)==0x0202F77C){const uint32_t p=ntr_rd32(c,w+12);
         return p>=0x02000000 && p<0x02400000-8 && ntr_rd32(c,p+4)!=0 && !bad_glyph[slot] && !bad_icon[slot];}
     // Portrait window (0x0202FA00): drawn from the kaomado asset when the render parameters are stable (state 3, +0x29 clear), as in the model.
+    // Also claimed in the one-frame loading state 2 that precedes 3: the window writes its map then too, into the other map buffer, and
+    // that copy would survive beside the native portrait (visible once the portrait is moved to the talk box's cut-in).
     if(ntr_rd32(c,w)==0x0202FA00){const uint32_t p=ntr_rd32(c,w+12);
-        return p>=0x02000000 && p<0x02400000-0x200 && ntr_rd32(c,p+4)==3 && ntr_rd8(c,p+0x29)==0;}
+        if(p<0x02000000 || p>=0x02400000-0x200)return false;
+        const uint32_t st=ntr_rd32(c,p+4);
+        return (st==3 || st==2) && ntr_rd8(c,p+0x29)==0;}
     // TextBox (0x0202FD50): description / area-name boxes. Claimed only if the model would draw it, so a box with icons stays original.
     if(ntr_rd32(c,w)==0x0202FD50) return !bad_glyph[slot] && !bad_icon[slot]; // icons with an asset are drawn natively (the shop's bag-count box)
     // Alert box / battle log (0x02030568): runs, icons and separators from the journal while shown (states 1-3, as Snapshot::alert()).

@@ -144,7 +144,7 @@ toast icon {
 }
 
 /* The dungeon team panel (see Overlay::update_team_panel): placed and sized by the code, at the top left of the picture, in the
-   port's pixel look (as the native game windows, native_ui.rcss): ink panels with a paper rim, dark outline and hard drop shadow,
+   port's pixel look (as the native game windows, native_ui.rcss): forest-green panels with a mint rim, dark outline and hard drop shadow,
    square corners, the Jersey 10 pixel font; the hero's name blue and the partner's yellow, as in the game. */
 .team-panel {
     position: absolute;
@@ -161,9 +161,9 @@ toast icon {
 /* The game's map at the bottom left, on a see-through window. */
 .team-map {
     box-sizing: border-box;
-    border: 0.1em #f6f2e8;
-    box-shadow: #05060c 0dp 0dp 0dp 0.1em, #000000a0 0.25em 0.25em 0dp 0.1em;
-    background-color: rgba(13, 15, 28, 60%);
+    border: 0.1em #e8f6d2;
+    box-shadow: #03110b 0dp 0dp 0dp 0.1em, #000000a0 0.25em 0.25em 0dp 0.1em;
+    background-color: rgba(13, 42, 32, 60%);
 }
 
 .team-map .map-view {
@@ -192,9 +192,9 @@ toast icon {
     align-items: center;
     box-sizing: border-box;
     padding: 0.3em 0.45em;
-    border: 0.1em #f6f2e8;
-    box-shadow: #05060c 0dp 0dp 0dp 0.1em, #000000a0 0.25em 0.25em 0dp 0.1em;
-    background-color: rgba(13, 15, 28, 94%);
+    border: 0.1em #e8f6d2;
+    box-shadow: #03110b 0dp 0dp 0dp 0.1em, #000000a0 0.25em 0.25em 0dp 0.1em;
+    background-color: rgba(13, 42, 32, 94%);
     decorator: repeating-linear-gradient(180deg, #ffffff00 0dp, #ffffff00 3dp, #ffffff09 3dp, #ffffff09 4dp);
     font-family: Jersey 10;
     font-weight: normal;
@@ -205,8 +205,8 @@ toast icon {
 .card-portrait {
     flex: none;
     box-sizing: border-box;
-    border: 0.1em #f6f2e8;
-    background-color: #1a1d33;
+    border: 0.1em #e8f6d2;
+    background-color: #163a2c;
     margin-right: 0.5em;
 }
 
@@ -249,9 +249,9 @@ toast icon {
 
 .card-hp-label {
     font-size: 0.8em;
-    color: #ffffff;
+    color: #0a221a;
     padding: 0 0.25em;
-    background-color: #e8253f;
+    background-color: #9be36a;
     margin-right: 0.35em;
 }
 
@@ -265,8 +265,8 @@ toast icon {
     display: block;
     flex: 1 1 0;
     height: 0.45em;
-    border: 0.08em #f6f2e8;
-    background-color: #05060c;
+    border: 0.08em #e8f6d2;
+    background-color: #03110b;
     overflow: hidden;
 }
 
@@ -302,9 +302,9 @@ toast icon {
     display: none;
     box-sizing: border-box;
     padding: 0.15em 0.6em;
-    border: 0.1em #f6f2e8;
-    box-shadow: #05060c 0dp 0dp 0dp 0.1em, #000000a0 0.25em 0.25em 0dp 0.1em;
-    background-color: #e8253f;
+    border: 0.1em #e8f6d2;
+    box-shadow: #03110b 0dp 0dp 0dp 0.1em, #000000a0 0.25em 0.25em 0dp 0.1em;
+    background-color: #2f9e4a;
     font-family: Jersey 10;
     font-weight: bold;
     font-size: 1.15em;
@@ -319,9 +319,9 @@ toast icon {
     display: none;
     box-sizing: border-box;
     padding: 0.45em 0.6em;
-    border: 0.1em #f6f2e8;
-    box-shadow: #05060c 0dp 0dp 0dp 0.1em, #000000a0 0.25em 0.25em 0dp 0.1em;
-    background-color: rgba(13, 15, 28, 84%);
+    border: 0.1em #e8f6d2;
+    box-shadow: #03110b 0dp 0dp 0dp 0.1em, #000000a0 0.25em 0.25em 0dp 0.1em;
+    background-color: rgba(13, 42, 32, 84%);
     font-family: Jersey 10;
     font-weight: normal;
     color: #ffffff;
@@ -371,8 +371,8 @@ toast icon {
     display: block;
     box-sizing: border-box;
     padding: 0.12em 0.1em;
-    border: 0.08em #4a4e6a;
-    background-color: rgba(28, 31, 52, 92%);
+    border: 0.08em #3f6a52;
+    background-color: rgba(22, 58, 44, 92%);
     text-align: center;
     overflow: hidden;
 }
@@ -382,8 +382,8 @@ toast icon {
 }
 
 .ctl-btn.down {
-    border-color: #f6f2e8;
-    background-color: #e8253f;
+    border-color: #e8f6d2;
+    background-color: #2f9e4a;
     color: #ffffff;
 }
 
@@ -397,7 +397,7 @@ toast icon {
 
 .ctl-name {
     font-size: 0.6em;
-    color: #b8b4c8;
+    color: #b5d3bd;
     white-space: nowrap;
 }
 
@@ -428,7 +428,7 @@ toast icon {
 }
 
 .ctl-status.down {
-    color: #ff6f82;
+    color: #9be36a;
 }
 
 .ctl-footer {

@@ -31,6 +31,22 @@
 - **Open:** rendering/driver overhead has not been measured for this decision. Existing native UI work remains the active milestone.
 - **Next:** profile representative town and dungeon scenes before considering a Vulkan backend; prefer native presentation work unless measured rendering cost justifies migration.
 
+## 2026-11-02: N3 - Explorers of Sky green palette; mirrored portraits claimed; post-creation checkpoint
+
+- **Done:** user asked to stay with the Explorers of Sky green instead of red/black: panels deep forest green (#0d2a20), mint rim (#e8f6d2),
+  leaf-green accent (#2f9e4a, plates/selection bars/floor tag), lime HP label (`native_ui.rcss`, `overlay.rcss`). Talk-box text now starts
+  clear of the portrait cut-in (`game_ui.cpp`: left inset 0.34 h + 14 px with a cut-in).
+- **Fixed:** a speaker portrait on the right (mirrored) was never claimed: `claimed_window_impl` rejected every window with byte +0x11 set
+  (taken as "vertical"); for the portrait window 0x0202FA00 it is the mirror flag (its map cells carry the h-flip bit, same rectangle). The
+  original portrait + ring stayed under the native one; visible once the portrait moved to the cut-in. Now the portrait is claimed with +0x11,
+  and also in its one-frame loading state 2 (the first map fill happens there; `TMPDBG`-style trace in `suppress_text_map` showed st=2, then 3).
+  **Replay note:** supported-mode dumps that show a mirrored portrait before their checkpoint now MISMATCH (guest map differs); the town dump 7893 still MATCHes.
+- **Checkpoint for the user:** `~/.local/share/SkyPC/ExplorersOfSky/reports/bug-20261102-144848-45460` (opening replay `tests/eos_opening_smoke.txt` with
+  `--report-at-frame 45460`, user's settings): right after hero naming, Chapter 1 beach with Piplup. Load: `build/game/skypc ROM --load-bug-state <dir>/state.sky`
+  (MATCH with this build; ~1.5 min reconstruction, then Resume). Evidence `/tmp/sty13/frame_045700.png` (one portrait, text clear, 0 vanishes);
+  bank fixture MATCH; ctest 20/20 without `background_audio` (the live game was playing audio).
+- **Next:** user feedback on the green look in the story; then the open items of the style pass below (wait arrow, top-placed boxes).
+
 ## 2026-11-02: N3 - style pass: pixel-art look for all native windows + Persona-5-style talk box
 
 - **Done:** every native game window (menus, bag list, moves/collection panels, battle log, TextBoxes, portrait) and the dungeon HUD
