@@ -24,6 +24,13 @@
 
 namespace ntr {
 
+extern "C" void SkyPcEnableBgProbe(bool on);
+extern "C" bool SkyPcReadBgProbe(const void* gpu, int engine, int layer, BgLayerView* out);
+void RuntimeImpl::enable_bg_probe(bool on) { SkyPcEnableBgProbe(on); }
+bool RuntimeImpl::bg_layer_view(int engine, int layer, BgLayerView& out) {
+    return video_.renderer == Renderer::OpenGL && SkyPcReadBgProbe(&nds->GPU, engine, layer, &out);
+}
+
 using melonDS::CPUExecuteMode;
 uint64_t execution_context(NtrCpu* c) {
     return c && c->runtime ? (uint64_t(rt(c).current_token())<<5) | (c->cpsr_ctrl&31) : 0;
@@ -185,6 +192,7 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
 }
 
 RuntimeImpl::~RuntimeImpl() {
+    SkyPcEnableBgProbe(false);
     if (!options.profile_path.empty()) {
         if (FILE* f = std::fopen(options.profile_path.c_str(), "w")) {
             std::fprintf(f, "# address first_frame last_frame calls cycles (%llu frames)\n", (unsigned long long)frames_);

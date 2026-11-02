@@ -1,0 +1,10 @@
+# EU Beach Cave quicksave, 4:3. Exercise sub-tile scroll and ring-buffer edge updates without changing floors.
+3100 press A 2
+3400 press Start 2
+3800 press A 2
+4200 press A 2
+4500 press A 2
+5000 press Left 30
+5300 press Right 30
+5600 press Up 30
+5900 press Down 30

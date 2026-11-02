@@ -135,3 +135,14 @@ add_test(NAME native_ui_text COMMAND test_native_ui_text)
 add_executable(test_native_ui_draw test_native_ui_draw.cpp ${PROJECT_SOURCE_DIR}/game/src/native_ui_draw.cpp)
 target_include_directories(test_native_ui_draw PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
 add_test(NAME native_ui_draw COMMAND test_native_ui_draw)
+
+add_executable(test_native_world test_native_world.cpp ${PROJECT_SOURCE_DIR}/game/src/native_world_model.cpp)
+target_include_directories(test_native_world PRIVATE ${PROJECT_SOURCE_DIR}/game/src ${PROJECT_SOURCE_DIR}/runtime/include)
+add_test(NAME native_world COMMAND test_native_world)
+
+add_executable(test_native_world_gl test_native_world_gl.cpp ${PROJECT_SOURCE_DIR}/game/src/native_world_model.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/native_world_renderer.cpp)
+target_include_directories(test_native_world_gl PRIVATE ${PROJECT_SOURCE_DIR}/game/src ${PROJECT_SOURCE_DIR}/runtime/include)
+target_link_libraries(test_native_world_gl PRIVATE SDL3::SDL3-static melonds_core)
+add_test(NAME native_world_gl COMMAND test_native_world_gl)
+set_tests_properties(native_world_gl PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy;LP_NUM_THREADS=2")

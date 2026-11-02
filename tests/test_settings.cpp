@@ -39,6 +39,7 @@ void test_round_trip() {
     Settings a;
     a.ui_scale = 125;
     a.native_ui = NativeUiMode::Shadow;
+    a.native_world = NativeWorldMode::Shadow;
     a.window_width = 3440;
     a.window_height = 1440;
     a.texture_smoothing = ntr::TextureSmoothing::Sharp;
@@ -59,6 +60,7 @@ void test_round_trip() {
     CHECK(load_settings(path, b));
     CHECK(b.ui_scale == 125);
     CHECK(b.native_ui == NativeUiMode::Shadow);
+    CHECK(b.native_world == NativeWorldMode::Shadow);
     CHECK(b.window_width == 3440);
     CHECK(b.window_height == 1440);
     CHECK(b.texture_smoothing == ntr::TextureSmoothing::Sharp);
@@ -131,6 +133,9 @@ void test_set_setting() {
     CHECK(!set_setting(s, "display.window_height", "invalid"));
     CHECK(s.window_height == 300);
     CHECK(!set_setting(s, "no.such_key", "1"));
+    CHECK(set_setting(s, "graphics.native_world", "shadow"));
+    CHECK(s.native_world == NativeWorldMode::Shadow);
+    CHECK(!set_setting(s, "graphics.native_world", "supported"));
     CHECK(set_setting(s, "display.team_size", "250"));
     CHECK(set_setting(s, "display.minimap_size", "20"));
     CHECK(s.team_size == 200 && s.minimap_size == 50);

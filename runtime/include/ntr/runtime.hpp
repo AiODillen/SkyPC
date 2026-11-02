@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "ntr/recomp.h"
+#include "ntr/bg_layer.hpp"
 
 namespace ntr {
 // Host-only identity for passive hook scopes: native guest fiber and CPU mode. Does not alter the game-module ABI.
@@ -152,6 +153,9 @@ public:
     virtual void poke8(uint32_t addr, uint32_t v) = 0;
     // Engine A's background extended palettes (VRAM banks E/F/G mapped as slots 0-3, 8 KB each): the colour at byte `offset`.
     virtual uint32_t peek_bg_ext_palette(uint32_t offset) = 0;
+    // Diagnostic pre-compositor evidence, GL backend only. No original layers are filtered or replaced.
+    virtual void enable_bg_probe(bool) {}
+    virtual bool bg_layer_view(int, int, BgLayerView&) { return false; }
 
     // Input (thread-safe to call from Host::on_frame).
     // Key bits that are held, and those that went down since the last call even if already released (input events

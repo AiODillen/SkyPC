@@ -1,5 +1,27 @@
 # Explorers of Sky port status
 
+## 2026-11-02: W0 - native world shadow renderer foundation complete
+
+- **Done:** `graphics.native_world=off|shadow` (default off), independent of UI/HUD. Passive generic pre-compositor GL-layer
+  evidence; independent owned floor tile/map/palette decoding and generations; private atlas/viewport FBOs; original-layer
+  and CPU oracles, GL-state restoration, artifacts and separate capture/upload/draw/readback/memory measurements.
+  API, precise W1 substitution contract and fallback matrix: `docs/NATIVE_WORLD_FOUNDATION.md`.
+- **Evidence:** `bash tests/eos_world_shadow_smoke.sh /tmp/w0-hardware --desktop` passed on Wayland/Radeon 740M: 24 exact
+  layer/viewport samples over seven scroll positions, cache hits and epochs 2/4 across off/shadow; 6400 identical RAM/clock
+  and visible-picture hashes, PNG identical, quicksave SHA-256 unchanged (`e91f8234…`). Actual floor raw RGBA8 bytes also
+  match. Reviewed native/original/viewport/diff PNGs under `/tmp/w0-hardware/shadow/layers`; earlier llvmpipe replay passed too.
+  Full ctest 23/23; final targeted model/settings/GL tests passed on AMD and llvmpipe. Software fallback run 5101 frames:
+  explicit SKIP, normal exit, original remains. Unsupported formats/scroll effects have synthetic fallback coverage.
+- **Measurement:** warm hardware medians: capture/decode 0.177 ms CPU, upload 0.122 ms CPU / 0.002 ms GPU timestamp interval,
+  two draws 0.005 ms CPU / 0.068 ms GPU; diagnostic readback 1.986 ms and verification 6.133 ms CPU. Snapshot 79,512 bytes,
+  GPU texture payload 798,720 bytes, audit buffers 1,966,080 bytes; driver/encoder/fixed probe overhead excluded. No speedup claim.
+- **Open:** visible substitution is not implemented (W1); current source is the committed ring buffer, not the complete map.
+  Pilot excludes affine/bitmap/mosaic, split-frame/scanline effects and wide output. GL's unused low RGB bits differ on some
+  synthetic AMD colours: compare the compositor's exact six-bit RGB payload/full alpha and report raw byte differences too;
+  consumed-bit corruption still fails. Original replay/state/picture checks remain byte-exact.
+- **Next:** W1: observe authoritative floor tile descriptors in `draw_floor`/the guest tile resolver callback, then add the
+  generation-checked BG-layer provider before the existing compositor. Keep N3 independent. No game assets/dependencies added.
+
 ## 2026-11-02: N3 - name entry (keyboard + field) in the new look
 
 - **Done:** the nickname keyboard and its entry field are claimed and drawn natively like other TextBoxes (green panels, Jersey 10, the

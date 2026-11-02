@@ -129,6 +129,16 @@ ffcc_write_patched(gpu_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU_Op
 # GPU2D_OpenGL.cpp: the compositor reads the 3D layer's middle 256 pixels when that texture is wider.
 file(READ ${MS}/GPU2D_OpenGL.cpp gpu2d_gl_src)
 string(REPLACE "\r\n" "\n" gpu2d_gl_src "${gpu2d_gl_src}")
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/patches/bg_layer_probe.inc skypc_bg_probe_src)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/patches/bg_layer_capture.inc skypc_bg_capture_src)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${CMAKE_CURRENT_SOURCE_DIR}/patches/bg_layer_probe.inc ${CMAKE_CURRENT_SOURCE_DIR}/patches/bg_layer_capture.inc)
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "#include \"GPU2D_OpenGL.h\""
+  "#include \"GPU2D_OpenGL.h\"\n#include \"ntr/bg_layer.hpp\"")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "using Platform::LogLevel;"
+  "using Platform::LogLevel;\n${skypc_bg_probe_src}")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "void GLRenderer2D::RenderScreen(int ystart, int yend)\n{"
+  "void GLRenderer2D::RenderScreen(int ystart, int yend)\n{\n${skypc_bg_capture_src}")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        cfg.BGOffset[0][0] = xpos - ((xpos & 0x100) << 1);\n"
   "        cfg.BGOffset[0][0] = xpos - ((xpos & 0x100) << 1) + FfccWideExtra; // ffcc patch\n")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "            cfg.Size[0] = 256; cfg.Size[1] = 192;\n            cfg.Type = 6;\n"
@@ -196,6 +206,7 @@ add_library(melonds_core STATIC
   ${MS}/GPU3D_TexcacheOpenGL.cpp ${MS}/OpenGLSupport.cpp ${MS}/frontend/glad/glad.c)
 set_target_properties(melonds_core PROPERTIES CXX_STANDARD 17)
 target_include_directories(melonds_core SYSTEM PUBLIC ${MS} ${CMAKE_CURRENT_BINARY_DIR}/melonds_gen)
+target_include_directories(melonds_core PRIVATE ${PROJECT_SOURCE_DIR}/runtime/include)
 # (PlatformOGL.h's fallback for MELONDS_GL_HEADER is double-quoted, so define it as melonDS's frontend does.)
 target_compile_definitions(melonds_core PUBLIC OGLRENDERER_ENABLED MELONDS_GL_HEADER=\"frontend/glad/glad.h\")
 

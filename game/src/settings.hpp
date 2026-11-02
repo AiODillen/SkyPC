@@ -19,6 +19,7 @@ inline constexpr bool kComputeRenderer = false;
 // Native game-UI presentation. Off: original DS graphics/input only. Shadow: native panels are drawn next to the original
 // (comparison, diagnostics). Supported: native replaces the original for verified menu classes (not implemented yet).
 enum class NativeUiMode { Off, Shadow, Supported };
+enum class NativeWorldMode { Off, Shadow }; // W0 diagnostics only; visible world substitution is not implemented
 enum class Aspect { Original, W16x9, W16x10, W21x9, W32x9, Auto };
 inline int aspect_extra(Aspect a) {
     constexpr int kExtra[] = {0, 43, 26, 100, 214, 0};  // (192 * ratio - 256) / 2: 16:9, 16:10, 64:27, 32:9
@@ -59,6 +60,7 @@ struct Settings {
     int team_size = 100;       // native cards and floor text, percent (50-200); constrained by the left column
     int minimap_size = 100;    // native minimap, percent (50-200); constrained by the left column
     NativeUiMode native_ui = NativeUiMode::Off; // N1 diagnostics/input pilot and N3 native menu drawing
+    NativeWorldMode native_world = NativeWorldMode::Off;
     bool controls_overlay = false;  // a panel at the top right with the DS buttons, their keys, and which ones the game sees held (testing)
     bool hud_edges = false;   // wider than 4:3: the HUD at the edges of the picture rather than the middle
     int hud_scale = 100;      // the HUD's size in percent (50-200)

@@ -213,6 +213,8 @@ Native off restores original HUD/map/icon. Include low-HP/starvation states and 
 
 ### W0 — Native world shadow renderer and compositor contract: after N1
 
+Implemented 2026-11-02 for the EU 4:3 dungeon-floor pilot: [API, compositor contract, comparisons and measurements](NATIVE_WORLD_FOUNDATION.md).
+
 Deliver offscreen targets, asset/palette generation tracking, GL-state restoration and layer comparison tooling.
 Capture one static 4:3 dungeon floor while original output remains visible.
 Measure extraction/upload/drawing and memory separately; cache by content/generation rather than guest pointer alone.

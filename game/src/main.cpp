@@ -40,6 +40,7 @@
 #include "perf_log.hpp"
 #include "native_ui_observer.hpp"
 #include "native_ui_bridge.hpp"
+#include "native_world_bridge.hpp"
 #include "ui/game_ui.hpp"
 #include "settings.hpp"
 #include "setup.hpp"
@@ -179,6 +180,7 @@ public:
 
     // Game thread, once the runtime is gone.
     void shutdown_graphics() {
+        world_shadow_.shutdown();
         flush_save();
         if (settings_dirty_ && !settings_path.empty()) save_settings(settings_path, settings);
         if (ui_ready_) {
@@ -227,6 +229,7 @@ public:
     }
 
     void attach(ntr::Runtime* rt) {
+        world_shadow_.reset();
         eos::native_ui::lifecycle_reset();
         native_ui_router_.cancel();
         runtime_ = rt;
@@ -551,6 +554,7 @@ public:
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
+        world_shadow_.frame(*runtime_,frames_,settings.native_world == NativeWorldMode::Shadow);
         eos::observe::frame(*runtime_, frames_);
         if ((settings.native_ui != NativeUiMode::Off) != native_ui_enabled_) {
             native_ui_enabled_ = settings.native_ui != NativeUiMode::Off;
@@ -2006,6 +2010,7 @@ public:
     bool title_seen_ = false;  // the title menu has been up: the intro movie is over
     bool ground_ = false;  // overlay 11 (ground mode) is loaded
     eos::LevelTable levels;  // loaded from the ROM before the game starts
+    eos::world::Shadow world_shadow_;
     eos::PortraitTable portraits;  // likewise (FONT/kaomado.kao)
     std::set<eos::PortraitKey> portraits_sent_;  // resolved portrait assets already sent to the UI
     ui::game_ui::PortraitView last_portrait_;     // the portrait shown last frame and its window (kept through a loading/closing frame)
