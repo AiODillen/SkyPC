@@ -465,6 +465,10 @@ public:
                 pv.place.w = pw->width * s; pv.place.h = pw->height * s; pv.place.y = pr->y + pw->y * s; pv.place.x = pr->x + (pw->x + extra) * s;
             }
         }
+        // Loading/closing frame of the same portrait window: keep the previous picture (the talk box stays where it is).
+        const auto* pchg = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->portrait_changing() : nullptr;
+        if (!pv.valid && pchg && last_portrait_.valid && last_portrait_window_ == pchg->key) pv = last_portrait_;
+        last_portrait_ = pv; last_portrait_window_ = pw ? pw->key : pchg ? pchg->key : eos::native_ui::Key{};
         ui::game_ui::Placement d;
         const auto* dlg = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->dialogue() : nullptr;
         const auto* dlg_rect = dlg ? rect_for(dlg->key.screen) : nullptr;
@@ -1997,6 +2001,8 @@ public:
     eos::LevelTable levels;  // loaded from the ROM before the game starts
     eos::PortraitTable portraits;  // likewise (FONT/kaomado.kao)
     std::set<eos::PortraitKey> portraits_sent_;  // resolved portrait assets already sent to the UI
+    ui::game_ui::PortraitView last_portrait_;     // the portrait shown last frame and its window (kept through a loading/closing frame)
+    eos::native_ui::Key last_portrait_window_{};
     eos::TeamMember team_[4];
     int team_count_ = 0;
     bool map_shown_ = false;       // the game's dungeon map has something to show (eos::read_minimap)

@@ -73,6 +73,9 @@ struct Snapshot {
     const Window* list() const; // the screen-0 ov10 inventory list the port draws itself: title + rows from its glyph journal
     std::vector<const Window*> textboxes() const; // first screen-0 TextBox (0x0202FD50, description/area name) with a plain glyph journal
     const Window* portrait() const; // screen-0 portrait window with a stable asset while a dialogue is shown (supported mode)
+    // The same window in its one-frame loading (2: expression change) or closing (4) state, while a dialogue is shown: the port keeps
+    // drawing the previous portrait then (the original is claimed in those states too), so nothing flickers or jumps.
+    const Window* portrait_changing() const;
     const Window* moves() const; // the dungeon moves list (0x02030DDC) drawn as a coloured text panel from its glyph journal
     const Window* collection() const; // the collection menu (EU UpdateCollectionMenu 0x0202CAFC: shop goods, storage lists) in the game's layout from its journal
     const Window* alert() const; // the dungeon alert box / battle log (EU UpdateAlertBox 0x02030568) while shown (states 1-3): runs, icons and separators

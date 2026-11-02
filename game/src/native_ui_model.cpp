@@ -82,6 +82,12 @@ const Window* Snapshot::portrait() const {
         if (w.kind == Kind::Portrait && w.key.screen == 0 && w.portrait_asset_candidate && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
+const Window* Snapshot::portrait_changing() const {
+    if (!dialogue()) return nullptr;
+    for (const auto& w : windows)
+        if (w.kind == Kind::Portrait && w.key.screen == 0 && (w.state == 2 || w.state == 4) && w.width > 0 && w.height > 0) return &w;
+    return nullptr;
+}
 const Window* Snapshot::moves() const {
     for (const auto& w : windows)
         if (w.fn == 0x02030DDC && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;

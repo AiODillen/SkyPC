@@ -31,6 +31,18 @@
 - **Open:** rendering/driver overhead has not been measured for this decision. Existing native UI work remains the active milestone.
 - **Next:** profile representative town and dungeon scenes before considering a Vulkan backend; prefer native presentation work unless measured rendering cost justifies migration.
 
+## 2026-11-02: N3 - no one-frame flash/jump when a talk box closes or the portrait changes expression
+
+- **User report:** closing a text box jittered for one frame and showed the original portrait frame for one frame.
+- **Cause:** the portrait window has one-frame states between its stable state 3: 2 (loading, e.g. expression change) and 4 (closing, +0x29 set).
+  They were not claimed (original + frame drawn) and not drawn natively (talk box re-centred without the cut-in for that frame).
+- **Fix:** claimed in states 2 and 4 as well (`claimed_window_impl`); `Snapshot::portrait_changing()` + `last_portrait_` in `place_native_ui` keep
+  the previous portrait (same window key) for that frame while the dialogue is shown.
+- **Evidence:** per-frame shots from the post-creation checkpoint (`EOS_POST_SCRIPT=tests/eos_opening_smoke.txt`, `/tmp/pc1`): close at 45802-45805
+  shows neither box nor original frame; expression change 45981 keeps portrait and box in place. Kecleon fixture MATCH, 0 vanishes; ctest 21/21.
+- **Replay note:** dumps recorded before this build with portraits before their checkpoint MISMATCH. New user checkpoint (after hero naming):
+  reports `bug-20261102-150232-45460` (the 144848 one was deleted).
+
 ## 2026-11-02: N3 - Explorers of Sky green palette; mirrored portraits claimed; post-creation checkpoint
 
 - **Done:** user asked to stay with the Explorers of Sky green instead of red/black: panels deep forest green (#0d2a20), mint rim (#e8f6d2),

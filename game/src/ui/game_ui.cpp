@@ -343,7 +343,7 @@ void Diagnostic::update() {
         if (t != dialogue_html_) { dialogue_html_ = t; dialogue_text_->SetInnerRML(t); }
     }
     PortraitView pv; { std::lock_guard lock(mutex); pv = portrait_view; }
-    const bool pon = pv.valid && shown_->portrait() && get_portrait_image(pv.key) && !any_document_visible();
+    const bool pon = pv.valid && (shown_->portrait() || shown_->portrait_changing()) && get_portrait_image(pv.key) && !any_document_visible();
     set_display(portrait_,pon ? Rml::Style::Display::Block : Rml::Style::Display::None);
     if (pon) {
         portrait_->SetProperty("left",std::to_string(int(pv.place.x))+"px"); portrait_->SetProperty("top",std::to_string(int(pv.place.y))+"px");

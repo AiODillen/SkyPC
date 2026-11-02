@@ -153,12 +153,12 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     if(ntr_rd32(c,w)==0x0202F77C){const uint32_t p=ntr_rd32(c,w+12);
         return p>=0x02000000 && p<0x02400000-8 && ntr_rd32(c,p+4)!=0 && !bad_glyph[slot] && !bad_icon[slot];}
     // Portrait window (0x0202FA00): drawn from the kaomado asset when the render parameters are stable (state 3, +0x29 clear), as in the model.
-    // Also claimed in the one-frame loading state 2 that precedes 3: the window writes its map then too, into the other map buffer, and
-    // that copy would survive beside the native portrait (visible once the portrait is moved to the talk box's cut-in).
+    // Also claimed in the one-frame loading (2, before 3; the window writes its map then too) and closing (4, +0x29 set) states: the port
+    // keeps showing the previous portrait for that frame (Snapshot::portrait_changing), else the original and its frame flash for one frame.
     if(ntr_rd32(c,w)==0x0202FA00){const uint32_t p=ntr_rd32(c,w+12);
         if(p<0x02000000 || p>=0x02400000-0x200)return false;
         const uint32_t st=ntr_rd32(c,p+4);
-        return (st==3 || st==2) && ntr_rd8(c,p+0x29)==0;}
+        return (st==3 && ntr_rd8(c,p+0x29)==0) || st==2 || st==4;}
     // TextBox (0x0202FD50): description / area-name boxes. Claimed only if the model would draw it, so a box with icons stays original.
     if(ntr_rd32(c,w)==0x0202FD50) return !bad_glyph[slot] && !bad_icon[slot]; // icons with an asset are drawn natively (the shop's bag-count box)
     // Alert box / battle log (0x02030568): runs, icons and separators from the journal while shown (states 1-3, as Snapshot::alert()).
@@ -251,6 +251,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         if(auto* w=snapshot->list())drawn[w->key.slot]=true;
         if(auto* w=snapshot->dialogue())drawn[w->key.slot]=true;
         if(auto* w=snapshot->portrait())drawn[w->key.slot]=true;
+        if(auto* w=snapshot->portrait_changing())drawn[w->key.slot]=true;
         if(auto* w=snapshot->moves())drawn[w->key.slot]=true;
         if(auto* w=snapshot->collection())drawn[w->key.slot]=true;
         if(auto* w=snapshot->alert())drawn[w->key.slot]=true;
