@@ -51,6 +51,22 @@
 - **Open:** rendering/driver overhead has not been measured for this decision. Existing native UI work remains the active milestone.
 - **Next:** profile representative town and dungeon scenes before considering a Vulkan backend; prefer native presentation work unless measured rendering cost justifies migration.
 
+## 2026-11-02: N3 - name entry (keyboard + field) blacked out in supported mode: fixed
+
+- **User report:** the text input field in name selection is blacked out.
+- **Causes:** (1) the keyboard TextBox (slot 3, 30x10) and the entry field (slot 1) were claimed and drawn natively; the model's page-turn rule
+  ("glyph above the previous one = new page, clear the journal") wiped every column of the column-major keyboard, leaving only the last one.
+  (2) Even drawn correctly, the native boxes had no cursor (yellow letter arrow) or entry caret: the port draws none for TextBoxes.
+- **Fix:** (1) page turn only when the new glyph is also at or left of the previous one (`Model::record_glyph`). (2) The keyboard and its field
+  stay original: `text_box` callback (contents +4, set at creation) inside the keyboard code EU 0x02036AA8..0x0203975C (`sub_02037CD8`,
+  `sub_02037F58`) -> not claimed (`claimed_window_impl`) and `Window::interactive` -> not in `textboxes()`. The input context (0x022A845C +4)
+  marks them too but is set only after the first two map writes (19702/19703), too late (boxes stayed blank).
+- **Evidence:** opening replay supported mode (`/tmp/nm7`): partner keyboard with letters, cursor and caret (19750), hero name typed (44950);
+  0 vanishes. Kecleon fixture MATCH (shop boxes still native). ctest 21/21. New user checkpoint `bug-20261102-153511-45460` (150232 deleted:
+  the changed claims before the checkpoint make older supported-mode dumps of the opening MISMATCH).
+- **Open:** the naming screen keeps the original DS look (blue frames); a native keyboard needs its own cursor/caret drawing.
+- **Next:** native keyboard (cursor position from the keyboard state) if wanted; otherwise as below.
+
 ## 2026-11-02: N3 - no one-frame flash/jump when a talk box closes or the portrait changes expression
 
 - **User report:** closing a text box jittered for one frame and showed the original portrait frame for one frame.

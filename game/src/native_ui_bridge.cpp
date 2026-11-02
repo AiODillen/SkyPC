@@ -160,7 +160,11 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
         const uint32_t st=ntr_rd32(c,p+4);
         return (st==3 && ntr_rd8(c,p+0x29)==0) || st==2 || st==4;}
     // TextBox (0x0202FD50): description / area-name boxes. Claimed only if the model would draw it, so a box with icons stays original.
-    if(ntr_rd32(c,w)==0x0202FD50) return !bad_glyph[slot] && !bad_icon[slot]; // icons with an asset are drawn natively (the shop's bag-count box)
+    // Not the name-entry keyboard or its entry field (text_box callback +4 inside the keyboard code, set at creation): the guest draws their cursor
+    // and caret, the port does not, so they stay original. (Their input context is set only after the first map writes: too late to decide.)
+    if(ntr_rd32(c,w)==0x0202FD50){const uint32_t p=ntr_rd32(c,w+12);
+        const uint32_t cb=p>=0x02000000 && p<0x02400000-8 ? ntr_rd32(c,p+4) : 0;
+        return !bad_glyph[slot] && !bad_icon[slot] && !(cb>=0x02036AA8 && cb<0x0203975C);} // icons with an asset are drawn natively (the shop's bag-count box)
     // Alert box / battle log (0x02030568): runs, icons and separators from the journal while shown (states 1-3, as Snapshot::alert()).
     if(ntr_rd32(c,w)==0x02030568){const uint32_t p=ntr_rd32(c,w+12);
         if(p<0x02000000 || p>=0x02400000-8)return false;

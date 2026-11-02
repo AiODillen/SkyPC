@@ -73,7 +73,7 @@ const Window* Snapshot::list() const {
 std::vector<const Window*> Snapshot::textboxes() const {
     std::vector<const Window*> out;
     for (const auto& w : windows)
-        if (w.kind == Kind::Text && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0 && out.size() < 4) out.push_back(&w);
+        if (w.kind == Kind::Text && w.key.screen == 0 && !w.interactive && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0 && out.size() < 4) out.push_back(&w);
     return out;
 }
 const Window* Snapshot::portrait() const {
@@ -206,9 +206,10 @@ void Model::record_glyph(int i,uint32_t contents,uint32_t update,GlyphAtom atom)
     s.live=true;
     if(!atom.asset || atom.advance<0 || atom.advance>64) {s.text.unsupported=true;return;}
     if(s.text.glyphs.size()+s.text.icons.size()>=2048) {s.text.unsupported=true;return;}
-    // Dialogue / TextBox page turn: the guest wipes the window pixels without ClearWindow, then prints from the top again. A glyph above the previous one
-    // can only be a new page, so the journal restarts (otherwise the old page stays under the new text).
-    if((update==0x0202F77C || update==0x0202FD50) && !s.text.glyphs.empty() && atom.y<s.text.glyphs.back().y) {
+    // Dialogue / TextBox page turn: the guest wipes the window pixels without ClearWindow, then prints from the top again. A glyph above and not to the
+    // right of the previous one can only be a new page, so the journal restarts (otherwise the old page stays under the new text). A glyph above but
+    // to the right is the next column of a box drawn column by column (the name-entry keyboard), not a new page.
+    if((update==0x0202F77C || update==0x0202FD50) && !s.text.glyphs.empty() && atom.y<s.text.glyphs.back().y && atom.x<=s.text.glyphs.back().x) {
         s.text.glyphs.clear();s.text.icons.clear();
     }
     // Drawing again at exactly the same place covers the old glyph (the alert box redraws its incoming message every scroll frame).
@@ -427,6 +428,11 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             v.portrait_flip = m.get(ptr+0x16,1) != 0;
             v.portrait_allow_default = m.get(ptr+0x17,1) != 0;
             v.portrait_asset_candidate = v.state == 3 && m.get(ptr+0x29,1) == 0;
+        } else if (v.kind == Kind::Text) {
+            // The name-entry keyboard and its field: text_box callback (+4) in the keyboard code (EU SetupAndShowKeyboard 0x02036AA8 up to
+            // DigitInputMenuInit 0x0203975C), set at creation. Mirrored by claimed_window_impl.
+            const uint32_t cb = m.get(ptr+4);
+            v.interactive = cb >= 0x02036AA8 && cb < 0x0203975C;
         }
         if (!m.ok) { v.actionable = false; v.drawable = false; v.portrait_asset_candidate = false;v.text={};v.text.unsupported=true;
             v.transferred.reset();v.raster_current=false;
