@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-11-02: Vulkan feasibility review (no renderer changes)
+
+- **Done:** inspected runtime renderer selection, widescreen patches, presenter and RmlUi host: all use OpenGL; Vulkan would require a backend migration across these layers, or GL/Vulkan interoperability. No benchmark was run and no speedup is established.
+- **Open:** rendering/driver overhead has not been measured for this decision. Existing native UI work remains the active milestone.
+- **Next:** profile representative town and dungeon scenes before considering a Vulkan backend; prefer native presentation work unless measured rendering cost justifies migration.
+
 ## 2026-11-02: N3 - style pass: pixel-art look for all native windows + Persona-5-style talk box
 
 - **Done:** every native game window (menus, bag list, moves/collection panels, battle log, TextBoxes, portrait) and the dungeon HUD

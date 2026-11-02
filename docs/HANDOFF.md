@@ -121,6 +121,8 @@ runs as native host code. ARM7/audio/hardware replacement is lower priority whil
 
 ### Current rendering boundary
 
+Vulkan assessment (2026-11-02): no migration planned; profile town/dungeon rendering first. Runtime, widescreen patches, presenter and RmlUi host currently depend on GL; no measured Vulkan speedup exists.
+
 Recompiled ARM9 game functions still write DS VRAM, OAM, GPU registers and GX commands. Our patched melonDS core
 renders/composites the two DS engines with its OpenGL backend (software fallback). `RuntimeImpl::end_frame` hands the
 screen texture to `video::Presenter`, which selects/places the game view, scales/filters it and adds the RmlUi overlay.
