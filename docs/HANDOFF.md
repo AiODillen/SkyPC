@@ -61,6 +61,9 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 - **Trap (input cursor contexts):** 0x022A845C + i*0x30 (+0 active, +4 kind, +0xC/+0x10 screen px) is not indexed by the window it points
   into: on the name entry the field's context holds the keyboard's letter arrow (kind 3) and the keyboard's holds the caret (kind 5).
   Place by the screen position. Name-entry fixture: `tests/eos_name_entry_post.txt` (local opening dump at 19690 with supported mode from frame 1).
+- **2026-11-02 frontend + wait arrows:** F1/settings/start screen/toasts use the green pixel theme (`theme.rcss` variables; Dusklight
+  sheets only lost their rounds/soft shadows). Talk box key-wait arrows come from the dialogue's text engine phase (contents +0x6C: 8 =
+  inside the text, 0xB/0xC = end of text/page). Trap: `Model::scene` must not wipe journals of main-ARM9 windows on overlay changes.
 - **2026-11-02 style pass:** pixel-art look (font Jersey 10, `game/ui/res/rml/native_ui.rcss`, HUD in `overlay.rcss`) and a bottom-anchored
   Persona-5-style talk box with speaker name tag and portrait cut-in (`place_native_ui` in main.cpp). EOS_STATUS top.
 - **2026-11-02 later:** Kecleon Wares fixture; close icon (0xB) clickable on collection/moves panels (`kClose` = one B press); Link Shop, Day Care,
@@ -361,7 +364,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Native presentation N2 actual VRAM commits + indexed bitmap assets, mixed order, DTCM colour arguments, both-engine audits (docs/NATIVE_UI_TRANSFER.md)
 - [x] Native presentation N2 copied descriptor provenance + cursor OAM grouping/hardware attributes (docs/NATIVE_UI_DRAW.md)
 - [x] N3 prerequisite audit 2026-10-30: off/shadow/supported setting, menu result/cancel sentinels
-- [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01), Kecleon Shop/storage incl. collection menu (2026-11-02); open: day care/job boards, portrait ring; style pass done 2026-11-02 (talk box wait arrow open)
+- [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01), Kecleon Shop/storage incl. collection menu (2026-11-02); open: day care/job boards, portrait ring; style pass done 2026-11-02 (talk box wait arrows, frontend green theme done)
 - [x] H1 native HUD/map size controls: independent persisted 50–200% sizes, left-column fit, native placement overlap, guest icon blink (2026-11-02; docs/NATIVE_UI_HUD.md)
 - [x] H1 acceptance (EU/Linux, 2026-11-02): physical 1.25x/fullscreen/live growth, low HP/starvation/priority/recovery, dungeon portrait overlap and multi-speaker story
 - [x] W0 native world shadow renderer/compositor contract: isolated static/scrolled dungeon floor comparison, unchanged visible output and measured costs (2026-11-02; NATIVE_WORLD_FOUNDATION.md)

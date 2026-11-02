@@ -18,7 +18,7 @@ body {
 
 toast {
     position: absolute;
-    border-width: 1dp;
+    border-width: 2dp;
     background-color: rgba(var(--color-surface-rgb), 80%);
 }
 

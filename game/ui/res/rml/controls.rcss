@@ -22,6 +22,12 @@ select-button:not(:disabled):focus-visible {
     box-shadow: var(--color-accent) 0 0 0 2dp;
 }
 
+/* The keyboard/mouse row gets a mint edge at its left, like the selection bar of the game's menus. */
+select-button:not(:disabled):hover,
+select-button:not(:disabled):focus-visible {
+    decorator: linear-gradient(90deg, #e8f6d2 0dp, #e8f6d2 4dp, #00000000 4dp);
+}
+
 button:not(:disabled):selected,
 select-button:not(:disabled):selected {
     opacity: 1;
@@ -114,14 +120,15 @@ input.slider sliderarrowinc {
 input.slider slidertrack {
     height: 6dp;
     margin: 11dp 0;
-    border-radius: 3dp;
+    border-radius: 0dp;
     background-color: rgba(var(--color-text-rgb), 25%);
 }
 
 input.slider sliderbar {
-    width: 18dp;
+    width: 14dp;
     height: 28dp;
-    border-radius: 9dp;
+    border-radius: 0dp;
+    box-shadow: #03110b 0dp 0dp 0dp 2dp;
     background-color: rgba(var(--color-accent-rgb), 85%);
     transition: background-color 0.2s cubic-in-out;
 }

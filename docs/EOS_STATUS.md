@@ -1,5 +1,27 @@
 # Explorers of Sky port status
 
+## 2026-11-02: N3 - talk box wait arrows, frontend (F1/settings/start screen/toasts) in the green pixel look
+
+- **Done (wait arrows, commit b9dda17):** the guest's key-wait arrows sat under the bigger talk box (invisible). The dialogue's text
+  engine phase (contents +0x6C = display state +0x5C) drives our own: 8 = key wait inside the text ([K]; the guest's blinking right
+  arrow after the last glyph) -> a blinking pixel arrow inline after the text; 0xB / 0xC = wait at the end of the text / page (the
+  guest's down arrow) -> a bobbing pixel arrow in the talk box's bottom-right corner (`Window::wait`, `wait_arrow` in game_ui.cpp).
+  Other phases seen: 5 printing, 7/1 finishing, 3/4 page change, 0x10 closing. Rows the game centred (signs, e.g. "Crossroads ->")
+  stay centred. **Fix:** `Model::scene` (overlay set changed) wiped every journal; a shop overlay loading in the frame Duskull's name
+  was printed dropped the speaker tag ("Welcome to Duskull Bank!" without name). Now only windows run by overlay code are revoked.
+- **Done (frontend theme):** `theme.rcss` palette = the game windows' greens (surface 13,42,32, mint rim/text 232,246,210, leaf
+  47,158,74, lime accent 155,227,106), Jersey 10 for body/headings/display (+3dp sizes; Alegreya Sans stays the glyph fallback),
+  radii 0. Hard-coded rounds -> 0 (controls slider, tabbing close, global progress/scrollbar); windows get the dark outline + hard
+  drop shadow + scanlines; settings rows a mint left marker on hover/focus; toasts a 2dp rim; prelaunch gold -> green. About credits
+  Jersey 10. The HUD is unaffected (its sizes are set in px by code).
+- **Evidence:** story checkpoint 45460 + opening input (`/tmp/wa7`: "OK." with inline arrow at 45542, page arrow at 45950, 0 vanishes;
+  shadow-mode correlation of phase vs the guest arrow in `/tmp/wa5`, `/tmp/wa6`); bank fixture MATCH, 0 vanishes, name tag back
+  (`/tmp/wa8/c.png`); Kecleon, Wares, storage UI fixtures MATCH, 0 vanishes; F1 menu + settings tabs (`/tmp/f1b/ui/*.png`), toast
+  (`/tmp/f1c/ui/toast.png`), prelaunch with welcome dialog (`/tmp/pl/shots/`), dungeon HUD (`/tmp/hud/frame_005500.png`). ctest 24/24.
+- **Open:** the guest's arrows are still drawn under the talk box (not suppressed; hidden by the box in every layout checked). Jersey 10
+  has no bold face (bold text renders regular). The talk box still always sits at the bottom.
+- **Next:** look check by the user; then N3 open items (day care/job boards, portrait ring).
+
 ## 2026-11-02: W1 - guarded native dungeon floor/grid and ground layers
 
 - **Done:** `graphics.native_world=off|shadow|supported` (default off), F1 > Interface > Native world. Runtime/GPU-owned

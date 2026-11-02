@@ -261,7 +261,9 @@ constexpr Credit kCredits[] = {
      "https://github.com/TwilitRealm/dusklight"},
     {"LLVM", "Its compiler (clang and lld) builds the game on your PC from your ROM.",
      "Apache-2.0 with LLVM exceptions", "https://llvm.org"},
-    {"Cinzel and Alegreya Sans", "The fonts of the menus.", "SIL Open Font Licence 1.1", "https://fonts.google.com"},
+    {"Jersey 10", "The pixel font of the menus and game windows.", "SIL Open Font Licence 1.1",
+     "https://github.com/scfried/soft-type-jersey"},
+    {"Cinzel and Alegreya Sans", "Fallback letters in the menus.", "SIL Open Font Licence 1.1", "https://fonts.google.com"},
     {"Material Symbols", "The icons of the menus.", "Apache-2.0", "https://fonts.google.com/icons"},
 };
 

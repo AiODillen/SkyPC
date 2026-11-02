@@ -1,25 +1,26 @@
-/* The theme: the only file that sets the colours and fonts (the rest of the UI is Dusklight's, CC0, unchanged).
-   Mystery Dungeon: Explorers of Sky look: deep night-sky blue surfaces, warm sunrise-gold accents, bright sky-blue highlights. */
+/* The theme: the file that sets the colours and fonts (the rest of the UI is Dusklight's, CC0, with square pixel-art corners and hard
+   shadows). Explorers of Sky look, as the game windows (native_ui.rcss): deep forest-green surfaces, a mint rim, leaf-green highlights,
+   lime accents and the Jersey 10 pixel font. Alegreya Sans stays loaded as the fallback for glyphs Jersey 10 lacks. */
 body {
-    --font-family-body: Alegreya Sans;
-    --font-family-heading: Cinzel;
+    --font-family-body: Jersey 10;
+    --font-family-heading: Jersey 10;
     --font-family-monospace: Noto Mono;
     --font-family-icons: Material Symbols Rounded;
-    --font-family-display: Cinzel;
+    --font-family-display: Jersey 10;
 
-    --font-size-3xs: 11dp;
-    --font-size-2xs: 12dp;
-    --font-size-xs: 13dp;
-    --font-size-sm: 14dp;
-    --font-size-base: 15dp;
-    --font-size-md: 16dp;
-    --font-size-lg: 17dp;
-    --font-size-xl: 18dp;
-    --font-size-2xl: 20dp;
-    --font-size-3xl: 22dp;
-    --font-size-4xl: 24dp;
-    --font-size-5xl: 28dp;
-    --font-size-6xl: 32dp;
+    --font-size-3xs: 13dp;
+    --font-size-2xs: 14dp;
+    --font-size-xs: 16dp;
+    --font-size-sm: 17dp;
+    --font-size-base: 18dp;
+    --font-size-md: 19dp;
+    --font-size-lg: 20dp;
+    --font-size-xl: 22dp;
+    --font-size-2xl: 24dp;
+    --font-size-3xl: 26dp;
+    --font-size-4xl: 28dp;
+    --font-size-5xl: 32dp;
+    --font-size-6xl: 38dp;
 
     --space-2xs: 2dp;
     --space-xs: 4dp;
@@ -29,23 +30,23 @@ body {
     --space-xl: 24dp;
     --space-2xl: 32dp;
 
-    --radius-small: 4dp;
-    --radius-control: 7dp;
-    --radius-panel: 8dp;
-    --radius-window: 14dp;
+    --radius-small: 0dp;
+    --radius-control: 0dp;
+    --radius-panel: 0dp;
+    --radius-window: 0dp;
 
     --toolbar-height: 64dp;
     --toolbar-hidden-offset: -64dp;
 
-    --color-text-rgb: 233, 227, 210;
+    --color-text-rgb: 232, 246, 210;
     --color-text: rgb(var(--color-text-rgb));
-    --color-accent-rgb: 255, 214, 102;
+    --color-accent-rgb: 155, 227, 106;
     --color-accent: rgb(var(--color-accent-rgb));
-    --color-border-rgb: 240, 180, 80;
+    --color-border-rgb: 232, 246, 210;
     --color-border: rgb(var(--color-border-rgb));
-    --color-surface-rgb: 14, 30, 66;
-    --color-interactive-rgb: 110, 196, 255;
-    --color-control-rgb: 6, 12, 30;
+    --color-surface-rgb: 13, 42, 32;
+    --color-interactive-rgb: 47, 158, 74;
+    --color-control-rgb: 3, 17, 11;
     --color-neutral-rgb: 217, 217, 217;
     --color-neutral: rgb(var(--color-neutral-rgb));
     --color-white-rgb: 255, 255, 255;
@@ -67,10 +68,10 @@ body {
 
     --button-color: var(--color-text);
     --button-background: rgba(var(--color-control-rgb), 20%);
-    --button-background-hover: rgba(var(--color-interactive-rgb), 20%);
-    --button-background-selected: rgba(var(--color-interactive-rgb), 40%);
-    --button-background-active: rgba(var(--color-interactive-rgb), 40%);
+    --button-background-hover: rgba(var(--color-interactive-rgb), 45%);
+    --button-background-selected: rgba(var(--color-interactive-rgb), 60%);
+    --button-background-active: rgba(var(--color-interactive-rgb), 75%);
 
     --toast-border-color: var(--color-border);
-    --toast-heading-color: var(--color-border);
+    --toast-heading-color: var(--color-accent);
 }
