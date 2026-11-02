@@ -143,8 +143,9 @@ toast icon {
     }
 }
 
-/* The dungeon team panel (see Overlay::update_team_panel): placed and sized by the code, at the top left of the picture, in the look of
-   the game's own windows: a dark panel in a blue frame, the portrait in a white frame, the hero's name blue and the partner's yellow. */
+/* The dungeon team panel (see Overlay::update_team_panel): placed and sized by the code, at the top left of the picture, in the
+   port's pixel look (as the native game windows, native_ui.rcss): ink panels with a paper rim, dark outline and hard drop shadow,
+   square corners, the Jersey 10 pixel font; the hero's name blue and the partner's yellow, as in the game. */
 .team-panel {
     position: absolute;
     left: 0;
@@ -160,9 +161,9 @@ toast icon {
 /* The game's map at the bottom left, on a see-through window. */
 .team-map {
     box-sizing: border-box;
-    border-radius: 0.55em;
-    border: 0.12em #5b86ff;
-    background-color: rgba(18, 20, 26, 60%);
+    border: 0.1em #f6f2e8;
+    box-shadow: #05060c 0dp 0dp 0dp 0.1em, #000000a0 0.25em 0.25em 0dp 0.1em;
+    background-color: rgba(13, 15, 28, 60%);
 }
 
 .team-map .map-view {
@@ -191,11 +192,12 @@ toast icon {
     align-items: center;
     box-sizing: border-box;
     padding: 0.3em 0.45em;
-    border-radius: 0.55em;
-    border: 0.12em #5b86ff;
-    background-color: rgba(18, 20, 26, 92%);
-    font-family: var(--font-family-body);
-    font-weight: bold;
+    border: 0.1em #f6f2e8;
+    box-shadow: #05060c 0dp 0dp 0dp 0.1em, #000000a0 0.25em 0.25em 0dp 0.1em;
+    background-color: rgba(13, 15, 28, 94%);
+    decorator: repeating-linear-gradient(180deg, #ffffff00 0dp, #ffffff00 3dp, #ffffff09 3dp, #ffffff09 4dp);
+    font-family: Jersey 10;
+    font-weight: normal;
     color: #ffffff;
     overflow: hidden;
 }
@@ -203,9 +205,8 @@ toast icon {
 .card-portrait {
     flex: none;
     box-sizing: border-box;
-    border: 0.12em #e6efff;
-    border-radius: 0.3em;
-    background-color: #1c1f2b;
+    border: 0.1em #f6f2e8;
+    background-color: #1a1d33;
     margin-right: 0.5em;
 }
 
@@ -248,7 +249,9 @@ toast icon {
 
 .card-hp-label {
     font-size: 0.8em;
-    color: #ffb84a;
+    color: #ffffff;
+    padding: 0 0.25em;
+    background-color: #e8253f;
     margin-right: 0.35em;
 }
 
@@ -261,10 +264,9 @@ toast icon {
 .team-card .bar {
     display: block;
     flex: 1 1 0;
-    height: 0.42em;
-    border-radius: 0.21em;
-    border: 0.07em #f2f2f2;
-    background-color: #101216;
+    height: 0.45em;
+    border: 0.08em #f6f2e8;
+    background-color: #05060c;
     overflow: hidden;
 }
 
@@ -279,6 +281,8 @@ toast icon {
     display: block;
     height: 100%;
     background-color: #48d65a;
+    /* a one-pixel highlight along the top: a pixel-art bar */
+    decorator: linear-gradient(180deg, #ffffff66 0%, #ffffff66 30%, #00000000 30%, #00000000 75%, #00000040 75%);
 }
 
 .team-card .bar .fill.mid {
@@ -298,13 +302,13 @@ toast icon {
     display: none;
     box-sizing: border-box;
     padding: 0.15em 0.6em;
-    border-radius: 0.55em;
-    border: 0.12em #5b86ff;
-    background-color: rgba(18, 20, 26, 92%);
-    font-family: var(--font-family-body);
+    border: 0.1em #f6f2e8;
+    box-shadow: #05060c 0dp 0dp 0dp 0.1em, #000000a0 0.25em 0.25em 0dp 0.1em;
+    background-color: #e8253f;
+    font-family: Jersey 10;
     font-weight: bold;
     font-size: 1.15em;
-    color: #ffb84a;
+    color: #ffffff;
     white-space: nowrap;
 }
 
@@ -315,11 +319,11 @@ toast icon {
     display: none;
     box-sizing: border-box;
     padding: 0.45em 0.6em;
-    border-radius: 0.55em;
-    border: 0.12em #5b86ff;
-    background-color: rgba(18, 20, 26, 80%);
-    font-family: var(--font-family-body);
-    font-weight: bold;
+    border: 0.1em #f6f2e8;
+    box-shadow: #05060c 0dp 0dp 0dp 0.1em, #000000a0 0.25em 0.25em 0dp 0.1em;
+    background-color: rgba(13, 15, 28, 84%);
+    font-family: Jersey 10;
+    font-weight: normal;
     color: #ffffff;
     pointer-events: none;
 }
@@ -367,9 +371,8 @@ toast icon {
     display: block;
     box-sizing: border-box;
     padding: 0.12em 0.1em;
-    border-radius: 0.4em;
-    border: 0.08em #3b4a78;
-    background-color: rgba(40, 44, 58, 90%);
+    border: 0.08em #4a4e6a;
+    background-color: rgba(28, 31, 52, 92%);
     text-align: center;
     overflow: hidden;
 }
@@ -379,9 +382,9 @@ toast icon {
 }
 
 .ctl-btn.down {
-    border-color: #f8ec4c;
-    background-color: #d8a020;
-    color: #101216;
+    border-color: #f6f2e8;
+    background-color: #e8253f;
+    color: #ffffff;
 }
 
 .ctl-btn.unbound {
@@ -394,12 +397,12 @@ toast icon {
 
 .ctl-name {
     font-size: 0.6em;
-    color: #9fb4ff;
+    color: #b8b4c8;
     white-space: nowrap;
 }
 
 .ctl-btn.down .ctl-name {
-    color: #101216;
+    color: #ffffff;
 }
 
 .ctl-key {
@@ -414,7 +417,7 @@ toast icon {
 }
 
 .ctl-btn.down .ctl-pad {
-    color: #101216;
+    color: #ffffff;
 }
 
 .ctl-status {
@@ -425,7 +428,7 @@ toast icon {
 }
 
 .ctl-status.down {
-    color: #f8ec4c;
+    color: #ff6f82;
 }
 
 .ctl-footer {

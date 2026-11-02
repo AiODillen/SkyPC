@@ -1,5 +1,24 @@
 # Explorers of Sky port status
 
+## 2026-11-02: N3 - style pass: pixel-art look for all native windows + Persona-5-style talk box
+
+- **Done:** every native game window (menus, bag list, moves/collection panels, battle log, TextBoxes, portrait) and the dungeon HUD
+  (team cards, floor tag, map) plus the controls panel share one look: ink panels, paper rim + dark outline, hard drop shadow, square corners,
+  faint scanlines, slanted red selection bar (menus/lists; translucent with a red marker on the game-coloured rich panels), pixel font
+  **Jersey 10** (OFL, `game/ui/res/fonts`, LICENSING row; Pixelify Sans was tried and rejected: `5`/`S`, `B`/`G` unreadable). Styles moved
+  out of `game_ui.cpp` into `game/ui/res/rml/native_ui.rcss`. Portraits/icons/ROM glyph images use nearest sampling (`pixel_art` in host.cpp).
+  **Talk box:** anchored to the bottom of its screen's picture (clamped to the window), 1.12x the DS box, centred; tilted red plate + skewed
+  black box behind upright text; the speaker (first run + colon icon 0x3C) is moved into a tilted name tag; with a portrait, the portrait
+  is a large tilted cut-in at the box's left end (`place_native_ui`, `PortraitView::cutin`). Menu/list rows lost the `> ` text marker (the bar shows it).
+- **Evidence:** Kecleon (`/tmp/sty2/frame_009400.png`), bank with name tag (`/tmp/sty4/frame_009900.png`), storage clicks
+  (`tests/eos_native_ui_collection_ui.txt`, `/tmp/sty6/ui/p1..p4`: page 1/2->2/2->1/2, row 3 -> Store/Info/Exit): all MATCH, 0 vanishes.
+  Beach Cave resume 1280x720 (`/tmp/sty5`): title talk box, quicksave Yes/No, HUD. ctest 21/21 (offscreen).
+- **Open:** the talk box always sits at the bottom, even where the game put its box at the top; table dialogues (column layout) keep the
+  game's positions inside the larger box; F1/settings windows and toasts keep the old theme (not game UI); the game's own wait/next arrow
+  (OBJ) is still drawn at its DS place, not on the new box.
+- **Next:** (1) user look check in a story scene (several speakers, portrait expressions); (2) move or replace the wait arrow for the
+  bottom talk box; (3) native portrait ring / off-mode hash gate / later-story places as before.
+
 ## 2026-11-02: N3 - Kecleon Wares covered; close icon clickable; the other town places are story-locked in this dump
 
 - **Done:** fixture `tests/eos_town_wares_post.txt` (Left 788 + Up = right Kecleon): goods list (orbs with item icons, prices), Buy -> Yes,

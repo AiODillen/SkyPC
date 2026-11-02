@@ -62,6 +62,7 @@ LICENSES = [
     ("FreeType-FTL.txt", "_deps/freetype-src/docs/FTL.TXT"),
     ("font-Cinzel-OFL.txt", "game/ui/res/fonts/OFL-Cinzel.txt"),
     ("font-AlegreyaSans-OFL.txt", "game/ui/res/fonts/OFL-AlegreyaSans.txt"),
+    ("font-Jersey10-OFL.txt", "game/ui/res/fonts/OFL-Jersey10.txt"),
     ("font-MaterialSymbols-Apache-2.0.txt", "game/ui/res/fonts/LICENSE-Apache-2.0.txt"),
 ]
 

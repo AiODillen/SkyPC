@@ -92,6 +92,15 @@ public:
 
 // The GL3 renderer, which also reads PNG images (its own loader reads TGA only).
 class Renderer final : public RenderInterface_GL3 {
+    // The game's own pixel art (portraits, icons, ROM glyphs) stays crisp when scaled up: nearest sampling.
+    static Rml::TextureHandle pixel_art(Rml::TextureHandle handle) {
+        if (!handle) return handle;
+        glBindTexture(GL_TEXTURE_2D, GLuint(handle));
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        return handle;
+    }
 public:
     Rml::TextureHandle LoadTexture(Rml::Vector2i& dimensions, const Rml::String& source) override {
         if (const size_t at = source.find("portrait:"); at != Rml::String::npos) {  // a portrait from the game's data (ui::set_portrait_image)
@@ -103,14 +112,14 @@ public:
             const std::vector<uint8_t>* rgba = ui::get_portrait_image(*key);
             if (!rgba) return 0;
             dimensions = {40, 40};
-            return GenerateTexture({reinterpret_cast<const Rml::byte*>(rgba->data()), rgba->size()}, dimensions);
+            return pixel_art(GenerateTexture({reinterpret_cast<const Rml::byte*>(rgba->data()), rgba->size()}, dimensions));
         }
         if (const size_t at = source.find("uiimg:"); at != Rml::String::npos) {  // a native UI icon (ui::set_ui_image)
             int w = 0, h = 0;
             std::vector<uint8_t> rgba;
             if (!ui::get_ui_image(source.substr(at + 6), w, h, rgba) || w <= 0 || h <= 0) return 0;
             dimensions = {w, h};
-            return GenerateTexture({reinterpret_cast<const Rml::byte*>(rgba.data()), rgba.size()}, dimensions);
+            return pixel_art(GenerateTexture({reinterpret_cast<const Rml::byte*>(rgba.data()), rgba.size()}, dimensions));
         }
         if (source.find(ui::minimap_source()) != Rml::String::npos) {  // the dungeon map: made once, its pixels replaced (update_minimap)
             if (!minimap_texture_) {
@@ -193,6 +202,7 @@ void load_fonts() {
     for (const Font& f : {Font{"res/fonts/AlegreyaSans-Regular.ttf", "Alegreya Sans", Rml::Style::FontWeight::Normal, true},
                           Font{"res/fonts/AlegreyaSans-Bold.ttf", "Alegreya Sans", Rml::Style::FontWeight::Bold, false},
                           Font{"res/fonts/Cinzel.ttf", "Cinzel", Rml::Style::FontWeight::Auto, false},
+                          Font{"res/fonts/Jersey10-Regular.ttf", "Jersey 10", Rml::Style::FontWeight::Auto, false},
                           Font{"res/fonts/MaterialSymbolsRounded-Regular.ttf", "Material Symbols Rounded",
                                Rml::Style::FontWeight::Auto, false}}) {
         const Asset* a = find_asset(f.file);

@@ -11,6 +11,7 @@ This is required, not a choice: FFCCEOT-Recomp and melonDS are both GPL-3.0.
 | RmlUi | github.com/mikke89/RmlUi | MIT | fetched at build | ship notice |
 | FreeType | freetype.org | FTL | fetched at build | credit in docs |
 | Cinzel, Alegreya Sans | fonts | OFL-1.1 | UI fonts (to be replaced by our own choice) | ship OFL text |
+| Jersey 10 | github.com/scfried/soft-type-jersey (via google/fonts) | OFL-1.1 | pixel font of the native game windows and HUD | ship OFL text |
 | Material Symbols | Google | Apache-2.0 | icons | ship notice |
 | UI code from Dusklight | TwilitRealm/dusklight | CC0 | adapted | none |
 | stb_image | nothings/stb | MIT/PD | Wii cutscenes (to be removed) | none |

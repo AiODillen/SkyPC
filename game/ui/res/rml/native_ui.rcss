@@ -1,0 +1,137 @@
+/* The port's own game windows (supported native UI, ui/game_ui.cpp): menus, dialogue, lists, text boxes, panels, portrait.
+   Look: modern pixel art. Ink-black panels with a one-pixel paper rim, a dark outline and a hard (unblurred) drop shadow, square
+   corners, faint scanlines, the Jersey 10 pixel font and slanted red selection bars. The dialogue is a bottom-anchored talk box
+   in the manner of Persona 5: tilted layers, a red under-plate, a name tag and the speaker's portrait as a cut-in.
+   Positions and sizes are set by the code; the game's own text colours are kept (they are part of the text). */
+body {
+    --nui-ink: #0d0f1c;
+    --nui-paper: #f6f2e8;
+    --nui-accent: #e8253f;
+    --nui-muted: #6f7290;
+    pointer-events: none;
+    margin: 0px;
+    width: 100%;
+    height: 100%;
+    font-family: Jersey 10;
+}
+
+/* N1 observer panel (shadow mode only). */
+#native-ui-panel { display: block; position: absolute; background: #0d0f1cee; color: #ffffff; border: 2dp #f6f2e8;
+    padding: 0px; font-size: 14px; pointer-events: auto; overflow: hidden; }
+#native-ui-summary { display: block; height: 76px; padding: 4px; white-space: pre-wrap; }
+#native-ui-status { display: block; height: 20px; padding-left: 4px; }
+.native-ui-row { display: block; height: 28px; padding-left: 8px; background: #1c2036; }
+
+/* Every native window: the pixel panel. */
+#native-list, #native-moves, #native-coll, #native-alert, .native-txt, #native-yn {
+    display: none;
+    position: absolute;
+    box-sizing: border-box;
+    background-color: #0d0f1cf0;
+    decorator: repeating-linear-gradient(180deg, #ffffff00 0dp, #ffffff00 3dp, #ffffff09 3dp, #ffffff09 4dp);
+    border: 2dp #f6f2e8;
+    box-shadow: #05060c 0dp 0dp 0dp 2dp, #000000a0 6dp 6dp 0dp 2dp;
+    color: #ffffff;
+    pointer-events: none;
+}
+#native-moves, #native-coll, #native-alert, .native-txt { overflow: hidden; clip: always; }
+
+/* Menus (Simple/ParentMenu) and the bag list: rows with a slanted red bar on the selection. */
+#native-yn { font-size: 18px; }
+.native-yn-row, .native-list-row {
+    display: block;
+    padding-left: 22px;
+    white-space: pre;
+    pointer-events: auto;
+    transition: padding-left 0.08s linear-in-out;
+}
+.native-yn-row.sel, .native-list-row.sel {
+    padding-left: 30px;
+    color: #ffffff;
+    decorator: linear-gradient(105deg, #00000000 3%, #f6f2e8 3%, #f6f2e8 5%, #e8253f 5%, #e8253f 95%, #00000000 95%);
+}
+.native-yn-row.disabled { color: #6f7290; }
+.native-yn-row.disabled.sel { color: #c9c4d6; }
+.native-yn-row:hover, .native-list-row:hover { background-color: #ffffff14; cursor: pointer; }
+.native-yn-row.disabled:hover { background-color: transparent; cursor: default; }
+#native-list-title {
+    display: block;
+    padding-left: 10px;
+    color: #0d0f1c;
+    decorator: linear-gradient(105deg, #f6f2e8 70%, #e8253f 70%, #e8253f 74%, #00000000 74%);
+}
+#native-list-page { display: block; text-align: right; padding-right: 8px; }
+.native-list-arrow, .native-moves-arrow { display: none; position: absolute; text-align: center; pointer-events: auto; color: #ffffff; }
+.native-list-arrow { top: 0px; width: 28px; color: #0d0f1c; }
+.native-list-arrow:hover, .native-moves-arrow:hover { background-color: #e8253f88; cursor: pointer; }
+#native-list-prev { right: 36px; } #native-list-next { right: 4px; }
+.native-moves-arrow { bottom: 2px; width: 28px; }
+
+/* Panels drawn in the game's layout (moves list, collection menu, battle log, text boxes): runs, rules and icons at the game's places. */
+#native-moves .run, #native-coll .run, #native-alert .run, .native-txt .run, #native-dlg .run { position: absolute; white-space: pre; }
+#native-alert .rule, #native-moves .rule, #native-coll .rule, .native-txt .rule, #native-dlg .rule { display: block; position: absolute; }
+#native-alert .icon, #native-dlg .icon, #native-moves .icon, #native-coll .icon, .native-txt .icon { display: inline-block; vertical-align: middle; }
+#native-moves .selrow, #native-coll .selrow {
+    position: absolute;
+    left: 0px;
+    right: 0px;
+    /* (translucent: the game colours its row text, also red) */
+    decorator: linear-gradient(100deg, #00000000 1%, #e8253f 1%, #e8253f 3%, #ffffff30 3%, #ffffff24 97%, #00000000 97%);
+}
+#native-coll .hit { position: absolute; left: 0px; right: 0px; pointer-events: auto; }
+#native-coll .hit:hover { background-color: #ffffff12; cursor: pointer; }
+
+/* The talk box: bottom-anchored, tilted layers behind upright text. */
+#native-dlg {
+    display: none;
+    position: absolute;
+    box-sizing: border-box;
+    color: #ffffff;
+    pointer-events: none;
+    white-space: normal;
+}
+#native-dlg .dlg-plate, #native-dlg .dlg-box { display: block; position: absolute; }
+#native-dlg .dlg-plate {
+    left: -1.5%; right: -2.5%; top: 9%; bottom: -9%;
+    background-color: #e8253f;
+    transform: rotate(-1.4deg) skewX(-12deg);
+}
+#native-dlg .dlg-box {
+    left: 0px; right: 0px; top: 0px; bottom: 0px;
+    box-sizing: border-box;
+    background-color: #0b0b10f7;
+    decorator: repeating-linear-gradient(180deg, #ffffff00 0dp, #ffffff00 3dp, #ffffff0a 3dp, #ffffff0a 4dp);
+    border: 3dp #f6f2e8;
+    box-shadow: #05060c 0dp 0dp 0dp 2dp;
+    transform: rotate(0.5deg) skewX(-12deg);
+}
+#native-dlg-text { display: block; position: absolute; }
+#native-dlg-text .table { position: absolute; left: 0px; top: 0px; right: 0px; bottom: 0px; }
+#native-dlg-name {
+    display: none;
+    position: absolute;
+    left: 9%;
+    top: -1.15em;
+    white-space: pre;
+    padding: 0.08em 0.7em 0.12em 0.6em;
+    background-color: #0b0b10;
+    border: 2dp #f6f2e8;
+    box-shadow: #e8253f 5dp 4dp 0dp 0dp;
+    transform: rotate(-3deg);
+    font-weight: bold;
+}
+/* The speaker's portrait: in its own place a framed pixel picture; beside the talk box a tilted cut-in. */
+#native-portrait {
+    display: none;
+    position: absolute;
+    box-sizing: border-box;
+    background-color: #1a1d33;
+    border: 2dp #f6f2e8;
+    box-shadow: #05060c 0dp 0dp 0dp 2dp, #000000a0 6dp 6dp 0dp 2dp;
+    pointer-events: none;
+}
+#native-portrait.cutin {
+    border: 4dp #f6f2e8;
+    box-shadow: #05060c 0dp 0dp 0dp 2dp, #e8253f 9dp 7dp 0dp 2dp;
+    transform: rotate(-4deg);
+}

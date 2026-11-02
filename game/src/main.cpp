@@ -449,14 +449,36 @@ public:
                 if (p.x + p.w > presenter_.layout_width()) p.x = std::max(0.0f, view.x + (w->x + extra) * s - p.w - 12.0f);
             }
         }
+        ui::game_ui::PortraitView pv;
+        const auto* pw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->portrait() : nullptr;
+        if (const auto* pr = pw ? rect_for(pw->key.screen) : nullptr; pr && pr->h > 0) {
+            if (const auto key = portraits.resolve(pw->portrait,pw->expression,pw->portrait_try_flip,pw->portrait_allow_default)) {
+                if (portraits_sent_.insert(*key).second)
+                    if (const auto* rgba = portraits.rgba(*key)) ui::set_portrait_image(*key, rgba->data());
+                const float s = pr->h / 192.0f, extra = (pr->w / s - 256.0f) / 2.0f;
+                pv.valid = true; pv.key = *key;
+                pv.place.w = pw->width * s; pv.place.h = pw->height * s; pv.place.y = pr->y + pw->y * s; pv.place.x = pr->x + (pw->x + extra) * s;
+            }
+        }
         ui::game_ui::Placement d;
         const auto* dlg = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->dialogue() : nullptr;
         const auto* dlg_rect = dlg ? rect_for(dlg->key.screen) : nullptr;
         if (dlg_rect && dlg_rect->h > 0) {
-            // Dialogue box: exactly the original rectangle (the original is suppressed), widened layouts come with the layout work.
+            // Talk box (the original is suppressed): anchored to the bottom of its screen's picture, a little larger than the DS box and
+            // centred; with a portrait, the portrait becomes a cut-in at its left end (the pair is centred together).
             const auto& view = *dlg_rect;
-            const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
-            d.valid = true; d.w = dlg->width * s; d.h = dlg->height * s; d.y = view.y + dlg->y * s; d.x = view.x + (dlg->x + extra) * s;
+            const float s = view.h / 192.0f, margin = std::max(12.0f, view.h * 0.055f);  // (room for the slanted layers)
+            // (only the part of the picture inside the window: a wide picture can be cropped at the sides)
+            const float vx = std::max(view.x, 0.0f), vw = std::min(view.x + view.w, float(presenter_.layout_width())) - vx;
+            d.valid = true; d.h = dlg->height * s * 1.12f;
+            const float cut = pv.valid ? d.h * 1.5f : 0.0f, reserve = cut * 0.95f;
+            const float group = std::min(vw - 2 * margin, dlg->width * s * 1.12f + reserve);
+            d.x = vx + (vw - group) / 2 + reserve; d.w = group - reserve;
+            d.y = view.y + view.h - margin - d.h;
+            if (pv.valid) {
+                pv.cutin = true;
+                pv.place.w = pv.place.h = cut; pv.place.x = d.x - reserve; pv.place.y = d.y + d.h - cut * 0.92f;
+            }
         }
         ui::game_ui::Placement l;
         const auto* lst = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->list() : nullptr;
@@ -475,17 +497,6 @@ public:
                 q.valid = true; q.w = tb->width * s; q.h = tb->height * s; q.y = tb_rect->y + tb->y * s; q.x = tb_rect->x + (tb->x + extra) * s;
             }
             t.push_back(q);
-        }
-        ui::game_ui::PortraitView pv;
-        const auto* pw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->portrait() : nullptr;
-        if (const auto* pr = pw ? rect_for(pw->key.screen) : nullptr; pr && pr->h > 0) {
-            if (const auto key = portraits.resolve(pw->portrait,pw->expression,pw->portrait_try_flip,pw->portrait_allow_default)) {
-                if (portraits_sent_.insert(*key).second)
-                    if (const auto* rgba = portraits.rgba(*key)) ui::set_portrait_image(*key, rgba->data());
-                const float s = pr->h / 192.0f, extra = (pr->w / s - 256.0f) / 2.0f;
-                pv.valid = true; pv.key = *key;
-                pv.place.w = pw->width * s; pv.place.h = pw->height * s; pv.place.y = pr->y + pw->y * s; pv.place.x = pr->x + (pw->x + extra) * s;
-            }
         }
         ui::game_ui::Placement mvp;
         const auto* mvw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->moves() : nullptr;

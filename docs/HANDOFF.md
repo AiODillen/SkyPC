@@ -15,6 +15,8 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   the exec bit: run it with `bash`. Moves-panel UI tests: `EOS_SAVE=scenarios/eos-drenched-bluff/start/game.sav bash tools/eos_smoke.sh
   tests/eos_ui_dungeon_inventory.txt 6600 OUT 6600 --mix-real-input --ui-script tests/eos_native_ui_moves_{arrows,close}_ui.txt --ui-shots OUT/ui`.
 
+- **2026-11-02 style pass:** pixel-art look (font Jersey 10, `game/ui/res/rml/native_ui.rcss`, HUD in `overlay.rcss`) and a bottom-anchored
+  Persona-5-style talk box with speaker name tag and portrait cut-in (`place_native_ui` in main.cpp). EOS_STATUS top.
 - **2026-11-02 later:** Kecleon Wares fixture; close icon (0xB) clickable on collection/moves panels (`kClose` = one B press); Link Shop, Day Care,
   Dojo and job board lists are story-locked in the user's dump (EOS_STATUS top has the town/guild walking inputs).
 - **2026-11-02:** native collection menu 0x0202CAFC (shop goods, storage lists): game layout, row clicks, page buttons; UI-script clicks now work in
@@ -309,7 +311,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Native presentation N2 actual VRAM commits + indexed bitmap assets, mixed order, DTCM colour arguments, both-engine audits (docs/NATIVE_UI_TRANSFER.md)
 - [x] Native presentation N2 copied descriptor provenance + cursor OAM grouping/hardware attributes (docs/NATIVE_UI_DRAW.md)
 - [x] N3 prerequisite audit 2026-10-30: off/shadow/supported setting, menu result/cancel sentinels
-- [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01), Kecleon Shop/storage incl. collection menu (2026-11-02); open: Wares/day care/job boards, portrait ring, styling
+- [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01), Kecleon Shop/storage incl. collection menu (2026-11-02); open: day care/job boards, portrait ring; style pass done 2026-11-02 (talk box wait arrow open)
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)

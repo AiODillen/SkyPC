@@ -75,6 +75,7 @@ set(FFCC_UI_FILES
   ${FFCC_UI_DIR}/res/fonts/Cinzel.ttf
   ${FFCC_UI_DIR}/res/fonts/AlegreyaSans-Regular.ttf
   ${FFCC_UI_DIR}/res/fonts/AlegreyaSans-Bold.ttf
+  ${FFCC_UI_DIR}/res/fonts/Jersey10-Regular.ttf
   ${FFCC_UI_DIR}/res/fonts/MaterialSymbolsRounded-Regular.ttf
   ${FFCC_UI_DIR}/res/prelaunch-bg.png
   # What setup needs to build the game on the player's PC (src/setup.cpp): the game's configuration (addresses only) and
