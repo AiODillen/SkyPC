@@ -1,0 +1,10 @@
+# Post-checkpoint input for the user's Treasure Town dump bug-20261031-025241-7893 (checkpoint 7897; local, not in git):
+# walk to the Kecleon Shop (left Kecleon) and open Buy (goods list), then stop; for UI-script tests (tests/eos_native_ui_collection_close_ui.txt).
+7920 press Right 240
+8200 press Up 60
+8300 press Down 40
+8360 press Left 812
+9192 press Up 40
+9262 press A 2
+9472 press A 2
+9672 press A 2

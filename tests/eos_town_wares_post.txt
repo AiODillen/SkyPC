@@ -1,0 +1,19 @@
+# Post-checkpoint input for the user's Treasure Town dump bug-20261031-025241-7893 (checkpoint 7897; local, not in git):
+# Kecleon Wares (right Kecleon: orbs/TMs): Buy -> first item (Drought Orb) -> Yes -> again -> leave. Use with tools/eos_dump_run.sh.
+7920 press Right 240
+8200 press Up 60
+8300 press Down 40
+8360 press Left 788
+9192 press Up 40
+9262 press A 2
+9472 press A 2
+9672 press A 2
+9900 press A 2
+10100 press A 2
+10300 press A 2
+10500 press A 2
+10700 press A 2
+10900 press B 2
+11100 press B 2
+11300 press B 2
+11500 press B 2

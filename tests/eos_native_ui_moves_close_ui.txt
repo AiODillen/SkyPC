@@ -1,0 +1,7 @@
+# Dungeon moves list: clicking its close icon (0xB) = one B press, back to the dungeon menu. Same run as eos_native_ui_moves_arrows_ui.txt.
+timeout:900
+until:frame=6400
+shot:c1
+click:[id=native-moves-close]
+wait:60
+shot:c2

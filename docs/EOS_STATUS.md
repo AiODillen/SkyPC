@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-11-02: N3 - Kecleon Wares covered; close icon clickable; the other town places are story-locked in this dump
+
+- **Done:** fixture `tests/eos_town_wares_post.txt` (Left 788 + Up = right Kecleon): goods list (orbs with item icons, prices), Buy -> Yes,
+  "Thank you! Well chosen!"; MATCH, 0 vanishes (`/tmp/wa1`). Clicking the close icon (0xB) on a collection menu or the moves list is one B press
+  (router action `kClose`): goods list closes, Kecleon asks "May I help you with anything else?" (`tests/eos_town_kecleon_open_post.txt` +
+  `tests/eos_native_ui_collection_close_ui.txt`, `/tmp/kc5/ui/k2.png`); moves list back to the dungeon menu (`tests/eos_native_ui_moves_close_ui.txt`
+  with the moves-arrows run, `/tmp/mvc/ui/c2.png`). ctest 21/21 (offscreen, serial).
+- **Town map (dump `bug-20261031-025241-7893`):** Kangaskhan Storage is the westernmost shop (beyond: cliff path). Between the square and the bridge:
+  Marowak Dojo (bone roof, south), Electivire Link Shop (yellow, striped counter; reached with `8360 Left 400` + Up), Chansey Day Care (pink roof, south).
+  At this story point Electivire is not at the counter (A does nothing). Guild: `7920 Right 520`, `8450 Up 700` (stairs, guild, ladder floor at ~9150);
+  boards: `9170 Down 35`, `9215 Left/Right 120`, Up 30, A. Job Bulletin Board: Piplup says no board jobs today; Outlaw Notice Board: scripted scene
+  (Bidoof picks the outlaw), no list. Guild walk 0 vanishes.
+- **Not reachable in this dump:** Link Shop, Day Care, Dojo, job board lists (need a later save; the board list is probably a collection menu with
+  two glyph lines per row: then rows stay display-only via the `on_page == visible` check).
+- **Next:** (1) native portrait ring; (2) off-mode hash gate vs `df49752`; (3) a later-story save for Link Shop / Day Care / boards (ask the user);
+  (4) the collection list's `-` icon (0x9) and storage menu icon: find what they do (touch on DS) before making them clickable.
+
 ## 2026-11-02: N3 - native collection menu (Kecleon goods list, storage bag/storage lists)
 
 - **Done:** the collection menu (EU UpdateCollectionMenu 0x0202CAFC, `struct collection_menu`) is claimed and drawn natively in supported mode:

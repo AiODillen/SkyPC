@@ -35,7 +35,7 @@ private:
     Rml::Element* rows_[kMaxRows]{};
     // A window drawn in the game's own layout from its glyph journal (rich_html columns): the moves list / advanced text boxes, the
     // collection menu. Selection bar on row `selected` (line 0 = title); page buttons; with `rows` the list rows are click areas.
-    struct RichPanel { Rml::Element *box = nullptr, *prev = nullptr, *next = nullptr; std::string html; };
+    struct RichPanel { Rml::Element *box = nullptr, *prev = nullptr, *next = nullptr, *close = nullptr; std::string html; };
     void rich_panel(RichPanel& p, const Window* w, const Placement& pl, bool rows);
     RichPanel moves_panel_, coll_panel_;
     std::string alert_html_, dialogue_html_, textbox_html_[4];

@@ -1,0 +1,8 @@
+# Native collection menu: clicking the close icon (0xB) is one B press: the goods list closes, Kecleon asks "anything else?".
+# tools/eos_dump_run.sh DUMP tests/eos_town_kecleon_open_post.txt OUT 9900 100 --ui-script tests/eos_native_ui_collection_close_ui.txt --ui-shots OUT/ui
+timeout:900
+until:frame=9760
+shot:k1
+click:[id=native-coll-close]
+wait:80
+shot:k2

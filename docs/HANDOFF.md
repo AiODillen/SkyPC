@@ -4,6 +4,8 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 ## Current handover — 2026-11-01 (N3: battle log, icons, colours)
 
+- **2026-11-02 later:** Kecleon Wares fixture; close icon (0xB) clickable on collection/moves panels (`kClose` = one B press); Link Shop, Day Care,
+  Dojo and job board lists are story-locked in the user's dump (EOS_STATUS top has the town/guild walking inputs).
 - **2026-11-02:** native collection menu 0x0202CAFC (shop goods, storage lists): game layout, row clicks, page buttons; UI-script clicks now work in
   dump replays after the checkpoint (`--mix-real-input` kept). Fixtures `tests/eos_town_storage_open_post.txt` + `tests/eos_native_ui_collection_ui.txt`. EOS_STATUS top.
 - **2026-11-01 (last):** Kangaskhan Storage fixture `tests/eos_town_storage_post.txt`; N1 diagnostic panel only in shadow mode. Next: native paged menu 0x0202CAFC (EOS_STATUS top).
@@ -29,7 +31,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   1-8 row Simple/ParentMenus (title, Yes/No, quiz, ground root, item actions; hover, disabled style, clickable rows, Shift-JIS arrows in labels), screen-0 Dialogue box, ov10 bag list
   (paged, `<`/`>` arrows), all screen-0 TextBoxes without icons (up to 4), the portrait (kaomado key incl. expression/flip; original frame ring still drawn around it) and the dungeon moves list
   (0x02030DDC, coloured text runs from the glyph journal, `<`/`>` arrows), the collection menu (0x0202CAFC: shop goods, storage lists; `Snapshot::collection()`,
-  same drawing as the moves panel via `Diagnostic::rich_panel`, row clicks + page buttons). Mechanism: `claimed_window` (native_ui_bridge.cpp) gates three `instead` hooks (text map EU 02028758, backdrop pass
+  same drawing as the moves panel via `Diagnostic::rich_panel`, row clicks + page buttons + close icon = B). Mechanism: `claimed_window` (native_ui_bridge.cpp) gates three `instead` hooks (text map EU 02028758, backdrop pass
   0201F270, cursor 02029E00); drawing is `Snapshot::menu()/dialogue()/list()/textboxes()/portrait()/moves()` in `native_ui_model.cpp` + `ui/game_ui.cpp`; placement in `place_native_ui` (main.cpp;
   menu growth 1.6x stops at sibling windows); input stays with the guest (router injects D-pad/A presses; page actions = D-pad Left/Right).
   **Golden rule:** a claimed window with no native draw vanishes. Claim rules (raw memory, no journal) must mirror `drawable`/accessors exactly: menus need the same row checks (plain ASCII + 81A8-81AB arrows),

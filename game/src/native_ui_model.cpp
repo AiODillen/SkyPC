@@ -43,6 +43,7 @@ uint64_t identity(const Row& r) {
 bool matches(const Snapshot& s, const Action& a) {
     const auto* w = s.target();
     if (a.row == kPagePrev || a.row == kPageNext) return w && w->key == a.key && w->page == a.page && w->pages > 1;
+    if (a.row == kClose) return w && w->key == a.key && w->page == a.page;
     return w && w->key == a.key && w->page == a.page && a.row < w->rows.size()
         && w->rows[a.row].enabled && w->rows[a.row].identity == a.identity;
 }
@@ -450,8 +451,8 @@ Sample Router::resolve(const Snapshot& s, Sample in, bool application, bool rele
     if (s.frame < next_pulse_) return {};
     if (++pulses_ > 16) { cancel(); return {}; }
     const auto& w = *s.target();
-    if (action_.row == kPagePrev || action_.row == kPageNext) {  // the bag pages with D-pad Right = bit 4 (16) / Left = bit 5 (32); one press, then neutral
-        const uint32_t b = action_.row == kPageNext ? 16u : 32u;
+    if (action_.row == kPagePrev || action_.row == kPageNext || action_.row == kClose) {  // pages: D-pad Right = bit 4 (16) / Left = bit 5 (32); close: B = bit 1 (2); one press, then neutral
+        const uint32_t b = action_.row == kClose ? 2u : action_.row == kPageNext ? 16u : 32u;
         cancel(); return {b, b, false, 0, 0};
     }
     const uint32_t bit = w.selected == action_.row ? 1u : w.selected < action_.row ? 128u : 64u;

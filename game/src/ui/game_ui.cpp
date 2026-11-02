@@ -65,6 +65,7 @@ body { pointer-events: none; margin: 0px; width: 100%; height: 100%; font-family
 <div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/><div id="native-list-prev" class="native-list-arrow">&lt;</div><div id="native-list-next" class="native-list-arrow">&gt;</div></div>
 <div id="native-dlg"/><div id="native-portrait"/><div id="native-moves"></div><div id="native-alert"></div><div id="native-moves-prev" class="native-moves-arrow">&lt;</div><div id="native-moves-next" class="native-moves-arrow">&gt;</div>
 <div id="native-coll"></div><div id="native-coll-prev" class="native-moves-arrow">&lt;</div><div id="native-coll-next" class="native-moves-arrow">&gt;</div>
+<div id="native-moves-close" class="native-moves-arrow"/><div id="native-coll-close" class="native-moves-arrow"/>
 <div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/>
 <div id="native-yn">@@NROWS@@</div>
 </body></rml>)"; 
@@ -186,6 +187,10 @@ void queue_page(const std::shared_ptr<const Snapshot>& s, bool next) {
     if (!w || w->pages < 2) return;
     queued = Action{w->key,w->page,next ? kPageNext : kPagePrev,0};
 }
+void queue_close(const std::shared_ptr<const Snapshot>& s) {
+    if (!s) return;
+    if (const auto* w = s->target()) queued = Action{w->key,w->page,kClose,0};
+}
 void queue(const std::shared_ptr<const Snapshot>& s, int r) {
     if (!s || r < 0) return;
     const auto* w = s->target();
@@ -230,6 +235,8 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     for (auto [p, id] : {std::pair{&moves_panel_, "native-moves"}, std::pair{&coll_panel_, "native-coll"}}) {
         p->box = mDocument->GetElementById(id);
         p->prev = mDocument->GetElementById(std::string(id)+"-prev"); p->next = mDocument->GetElementById(std::string(id)+"-next");
+        p->close = mDocument->GetElementById(std::string(id)+"-close");
+        listen(p->close,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_close(shown_); } e.StopPropagation(); });
         listen(p->prev,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_page(shown_,false); } e.StopPropagation(); });
         listen(p->next,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_page(shown_,true); } e.StopPropagation(); });
         // Row click areas (`.hit`, data-row = row on the page) are rebuilt with the panel's RML; the click bubbles up to the panel.
@@ -404,7 +411,7 @@ void Diagnostic::update() {
 void Diagnostic::rich_panel(RichPanel& p, const Window* mv, const Placement& mp, bool clickable) {
     const bool on = mv && mp.valid && !any_document_visible();
     set_display(p.box,on ? Rml::Style::Display::Block : Rml::Style::Display::None);
-    if (!on) { set_display(p.prev,Rml::Style::Display::None); set_display(p.next,Rml::Style::Display::None); return; }
+    if (!on) { for (auto* e : {p.prev,p.next,p.close}) set_display(e,Rml::Style::Display::None); return; }
     p.box->SetProperty("left",std::to_string(int(mp.x))+"px"); p.box->SetProperty("top",std::to_string(int(mp.y))+"px");
     p.box->SetProperty("width",std::to_string(int(mp.w))+"px"); p.box->SetProperty("height",std::to_string(int(mp.h))+"px");
     const float s = mp.w / float(mv->width);  // DS px -> window px
@@ -427,7 +434,13 @@ void Diagnostic::rich_panel(RichPanel& p, const Window* mv, const Placement& mp,
     // The page buttons sit outside the panel element (it clips), shown only while the page action would be accepted: over the
     // game's own page icons (0xE left, 0xF right, drawn in the panel) when it drew them, else at the panel's bottom right.
     const IconAtom* game_arrow[2] = {};
-    for (const auto& ic : mv->text.icons) if (ic.asset && (ic.index == 0xE || ic.index == 0xF)) game_arrow[ic.index-0xE] = &ic;
+    const IconAtom* close = nullptr;  // the close icon (0xB): a click is one B press, while the window is the input target
+    for (const auto& ic : mv->text.icons) if (ic.asset && (ic.index == 0xE || ic.index == 0xF)) game_arrow[ic.index-0xE] = &ic; else if (ic.asset && ic.index == 0xB) close = &ic;
+    set_display(p.close,close && tgt == mv ? Rml::Style::Display::Block : Rml::Style::Display::None);
+    if (close) {
+        p.close->SetProperty("left",std::to_string(int(mp.x+(close->x-2)*s))+"px"); p.close->SetProperty("top",std::to_string(int(mp.y+(close->y-2)*s))+"px");
+        p.close->SetProperty("width",std::to_string(int((close->asset->width+4)*s))+"px"); p.close->SetProperty("height",std::to_string(int((close->asset->height+4)*s))+"px");
+    }
     Rml::Element* const arrows[2] = {p.prev,p.next};
     for (int k = 0; k < 2; ++k) {
         auto* e = arrows[k];
