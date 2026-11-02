@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-11-03: Wide cutscenes - Koffing/Zubat (and Piplup) walk in from past the wide edge
+
+- **User report:** in the intro cutscene Koffing and Zubat do not walk in from offscreen.
+- **Cause:** the scene places actors that walk in at or just past the DS edge (`supervision_Acting 1` -> layout loader US
+  `ov11_022F7E78` / EU 022f8818; Koffing x 261, Zubat 253), waits 30 frames, then `MovePositionMark` walks them ~20 px in.
+  The DS edge hides that; the 16:9 picture (to x 299) showed them standing there, then barely moving. Piplup's beach
+  entrance at the start of Chapter 1 (spawn x 282) had the same problem.
+- **Fix (`wide_entrance`, `cfie_hooks.cpp`):** `after` hook on the layout loader records new actors. At the ground sprite cull
+  point, an actor first drawn within 16 px of a DS edge or in the side beyond it stays hidden while unmoved (and the camera
+  still). When it starts a scripted Move*/Slide* inward (not the random ones), it is moved e + 48 px further out. Move targets
+  are fixed at the move start (RunNextOpcode, routine +0x58), so it walks the longer way to the same place. Teleport, camera
+  move, outward/random move: shown where it is. Simulation change, so dumps version it: `behaviours.txt` now has
+  `entrances N`; older dumps keep it off until their checkpoint.
+- **Evidence:** dump 45460 + user input: memory/clock MATCH; per-frame shots `/tmp/kz8` (Koffing/Zubat enter at the right
+  edge 46130-46150, same end spots, "Ouch!" bump as before). Fresh 16:9 opening from boot (`--set-at-frame 1
+  display.aspect=16:9`, `/tmp/kz-open2`) still reaches Zubat's line at 47400; only Piplup/Koffing/Zubat are parked. Town
+  bank dump 7893: MATCH, nothing parked. ctest 26/26.
+- **Open:** an actor left standing at a DS edge in a still scene is hidden until it moves or the camera moves (none seen).
+  Scenes with a moving camera during the entrance keep the old look. Scene timing is a little longer at 16:9+.
+- **Next:** user check; N3 day care/job boards.
+
 ## 2026-11-02: N3 - talk box line jumping to the centre while printing / Zubat's line centred: fixed
 
 - **User report:** the text sometimes glitches for a few frames as a speaker's text advances; in the dump

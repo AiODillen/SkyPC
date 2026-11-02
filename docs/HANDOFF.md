@@ -301,6 +301,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
   verify visuals on the desktop. Tiling can ignore size requests: query actual size after `SDL_SyncWindow` even without a
   RESIZED event. Fast-GPU UI scripts need sleeps for transitions and sufficient frame limits; `--no-skip-logos` enables
   early-boot UI captures.
+- Cutscene entrances (`wide_entrance`): actors spawned by the layout loader (EU 022f8818) at a DS edge wait hidden and are moved
+  past the wide edge when their scripted move starts. Scripted move targets sit at actor routine (+0x38) +0x58, fixed at the
+  move start. A new guest-memory behaviour needs its own `behaviours.txt` key, like `entrances N`, or old dumps MISMATCH.
 - Ground BG identity must not depend on a current scroll value: scanline data / the other screen may lag the camera by a
   frame. `eos_ground_camera` matches tilemap buffers to bg_screen hardware registers, setting `ffcc_ground_layers[2]`;
   the compositor combines those per-engine masks with dungeon `ffcc_map_layers`. Fixed questionnaire side-band flicker.

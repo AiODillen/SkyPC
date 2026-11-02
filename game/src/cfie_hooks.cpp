@@ -31,6 +31,7 @@ uint16_t aspect = 0x1555;
 int wide_extra = 0;
 int map_extra_limit = kMaxWideExtra;
 bool mirror_edges = true;
+bool wide_entrances = true;
 bool after_restore = true;
 uint32_t still_picture = 0;
 std::atomic<bool> request_warp{false};
@@ -439,9 +440,109 @@ extern "C" void eos_visible_on_screen(NtrCpu* c) {
     c->r[0] = result;
 }
 
+// Cutscene entrances in a wide ground picture. A scene puts an actor that is to walk in at (or just past) the DS screen's edge,
+// e.g. Koffing and Zubat on the beach at x 261/253 (US ov11_022F7E78 places a layout's actors; their position is the collision
+// box, live_actor +0x15C..+0x168, 1/256 px). On the DS the edge hides them; the wide picture shows them standing there and they
+// walk in only ~20 px. So an actor whose centre is first drawn within 16 px of a DS edge or in the side beyond it is parked: not
+// drawn while it stays where it was put and the camera does not move. When it starts a scripted move inward (Move*/Slide* opcodes,
+// not the random ones), it is put e + 48 px further out, past the wide picture's edge (the same for all, so a group keeps its
+// formation). The move's target is fixed when the move starts (RunNextOpcode keeps it at routine +0x58), so it walks the longer
+// way to the same place. Anything else (a teleport, the camera moving, an outward or random move) shows it where it is. Only with
+// a wide ground picture (ffcc_wide_obj) and cfie::wide_entrances (off while replaying a dump recorded before this).
+namespace {
+constexpr uint32_t kGroundState = 0x02325838;  // ov11 GROUND_STATE_PTRS (EU): +4 = the 24 live actors, 0x250 bytes each
+constexpr uint32_t kActorSize = 0x250, kActorAnimation = 0x18C, kActorBox = 0x15C, kActorRoutine = 0x38;
+enum class Entrance : uint8_t { none, placed, parked, entering };
+struct EntranceState {
+    Entrance state = Entrance::none;
+    int side = 0;
+    int16_t kind = 0;
+    int32_t box_x = 0, box_y = 0, camera = 0, shift = 0;
+};
+EntranceState entrances[24];
+
+bool entrance_move(uint16_t op) {  // Move*/Slide* to a position, mark, actor or offset (not the random, height, special or turn ones)
+    return (op >= 175 && op <= 198 && op != 181 && op != 188 && op != 190) || (op >= 272 && op <= 294 && op != 278 && op != 285 && op != 286);
+}
+
+void shift_actor(NtrCpu* c, uint32_t actor, int32_t dx) {
+    ntr_wr32(c, actor + kActorBox, ntr_rd32(c, actor + kActorBox) + uint32_t(dx));
+    ntr_wr32(c, actor + kActorBox + 8, ntr_rd32(c, actor + kActorBox + 8) + uint32_t(dx));
+}
+
+// Called from the ground sprite cull point with r5 = the sprite's animation and r1 its screen x; may hide it (r1 off the screen).
+void wide_entrance(NtrCpu* c, int e) {
+    const uint32_t base = ntr_rd32(c, kGroundState + 4), actor = c->r[5] - kActorAnimation;
+    if (base < 0x02000000 || actor < base || (actor - base) % kActorSize || (actor - base) / kActorSize >= 24) return;
+    EntranceState& s = entrances[(actor - base) / kActorSize];
+    if (s.state == Entrance::none) return;
+    const int x = int32_t(c->r[1]);
+    const int32_t box_x = int32_t(ntr_rd32(c, actor + kActorBox)), box_y = int32_t(ntr_rd32(c, actor + kActorBox + 4));
+    const int32_t camera = (box_x + int32_t(ntr_rd32(c, actor + kActorBox + 8))) / 512 - x;
+    if (e <= 0 || int16_t(ntr_rd16(c, actor + 2)) != s.kind) {
+        s.state = Entrance::none;
+        return;
+    }
+    auto hide = [&] { c->r[1] = 1000; };
+    switch (s.state) {
+    case Entrance::placed:
+        s.side = x >= 240 && x < 256 + e + 16 ? 1 : x < 16 && x >= -e - 16 ? -1 : 0;
+        if (!s.side || box_x != s.box_x || box_y != s.box_y) {
+            s.state = Entrance::none;
+            return;
+        }
+        s.state = Entrance::parked;
+        s.camera = camera;
+        hide();
+        return;
+    case Entrance::parked: {
+        if (box_x == s.box_x && box_y == s.box_y) {
+            if (camera != s.camera) s.state = Entrance::none;
+            else hide();
+            return;
+        }
+        const uint32_t routine = actor + kActorRoutine, at = ntr_rd32(c, routine + 0x34);
+        const bool moving = int16_t(ntr_rd16(c, routine + 0x44)) != 0 && at >= 0x02000000 && at < 0x02400000 && entrance_move(ntr_rd16(c, at));
+        if (!moving || (box_x - s.box_x) * s.side >= 0 || camera != s.camera) {
+            s.state = Entrance::none;
+            return;
+        }
+        s.shift = s.side * (e + 48) * 256;  // (from the 16 px band: 32 px past the wide edge or more)
+        shift_actor(c, actor, s.shift);
+        s.box_x = box_x + s.shift;
+        s.state = Entrance::entering;
+        hide();
+        return;
+    }
+    case Entrance::entering:
+        if (box_x == s.box_x && int16_t(ntr_rd16(c, actor + kActorRoutine + 0x44)) == 0) shift_actor(c, actor, -s.shift);  // (it could not move from there)
+        s.state = Entrance::none;
+        return;
+    default:
+        return;
+    }
+}
+}  // namespace
+
+// The layout loader (US ov11_022F7E78, EU 022f8818) placed an actor: r0 its index, or -1.
+extern "C" void eos_actor_placed(NtrCpu* c, const uint32_t*) {
+    const int idx = int32_t(c->r[0]);
+    const uint32_t base = ntr_rd32(c, kGroundState + 4);
+    if (idx < 0 || idx >= 24 || base < 0x02000000) return;
+    const uint32_t actor = base + kActorSize * uint32_t(idx);
+    EntranceState& s = entrances[idx];
+    s = {};
+    if (ffcc_wide_obj <= 0 || !cfie::wide_entrances) return;
+    s.state = Entrance::placed;
+    s.kind = int16_t(ntr_rd16(c, actor + 2));
+    s.box_x = int32_t(ntr_rd32(c, actor + kActorBox));
+    s.box_y = int32_t(ntr_rd32(c, actor + kActorBox + 4));
+}
+
 // Ground sprites (ov11_022F5460): the game skips a sprite whose screen x is outside -64..320. r1 holds that x just before the test; moving
 // it to the nearest passing value for sprites inside the wide picture's margin keeps them drawn (the real x is used for drawing).
 extern "C" void eos_ground_sprite_cull(NtrCpu* c) {
+    wide_entrance(c, cfie::wide_entrances ? ffcc_wide_obj : 0);
     const int x = int32_t(c->r[1]), e = ffcc_wide_obj;
     if (std::getenv("EOS_CULL_TRACE")) {  // per entity (r5), only when its x/y/flags change
         static std::unordered_map<uint32_t, std::array<int, 3>> last;
@@ -453,6 +554,7 @@ extern "C" void eos_ground_sprite_cull(NtrCpu* c) {
     if (x < -64 && x >= -64 - e) c->r[1] = uint32_t(-64);
     else if (x >= 320 && x < 320 + e) c->r[1] = 319;
 }
+
 
 // Ground clouds: ov11_022F2B28 places each cloud (a 3D element) at x = table - camera and parks it at x=300 unless -256 <= x <= 256. For a
 // cloud in the wide picture's sides r0 (the x just before the test) is moved to the nearest passing value; the real x is stored.
@@ -910,6 +1012,7 @@ void* find_hook(const char* name) {
         {"eos_ui_draw_queue_reset", reinterpret_cast<void*>(&eos_ui_draw_queue_reset)},
         {"eos_ui_draw_pair_copied", reinterpret_cast<void*>(&eos_ui_draw_pair_copied)},
         {"eos_ground_sprite_cull", reinterpret_cast<void*>(&eos_ground_sprite_cull)},
+        {"eos_actor_placed", reinterpret_cast<void*>(&eos_actor_placed)},
         {"eos_ground_cloud_x", reinterpret_cast<void*>(&eos_ground_cloud_x)},
         {"eos_ground_clouds", reinterpret_cast<void*>(&eos_ground_clouds)},
         {"eos_ui_draw_cursor_begin", reinterpret_cast<void*>(&eos_ui_draw_cursor_begin)},

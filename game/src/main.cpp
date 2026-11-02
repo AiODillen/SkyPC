@@ -606,6 +606,7 @@ public:
         cfie::wide_extra = runtime_->video().wide_extra;
         cfie::after_restore = frames_ > restore_frame;
         cfie::mirror_edges = frames_ > behaviour_from;
+        cfie::wide_entrances = frames_ > entrances_from;
         if (std::getenv("EOS_BG_TRACE") && frames_ > restore_frame && frames_ % 20 == 0) {  // testing: both engines' DISPCNT, BG control and scroll, blend
             for (int eng = 0; eng < 2; ++eng) {
                 const uint32_t b = 0x04000000 + eng * 0x1000;
@@ -1201,7 +1202,7 @@ private:
             timeline << checkpoint_settings_[i].frame << ' ' << checkpoint_settings_[i].kind << '\n';
         }
         add("timeline.txt", timeline.str());
-        add("behaviours.txt", std::to_string(behaviour_from) + "\n");
+        add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
         add("widths.txt", widths.str());
@@ -1989,6 +1990,8 @@ public:
     // was recorded before them or in a replay that turned them on at its checkpoint). A dump made in a restored session
     // stores the same frame, so its replay matches too.
     uint64_t behaviour_from = 0;
+    // The same for the cutscene entrances from past the wide edge (cfie::wide_entrances; behaviours.txt "entrances N", newer dumps).
+    uint64_t entrances_from = 0;
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;
     size_t restore_event_ = 0, restore_width_event_ = 0;
@@ -2318,7 +2321,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -2607,10 +2610,16 @@ int main(int argc, char** argv) {
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
-        behaviour_from = restore_frame;
-        if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours && !(behaviours >> behaviour_from && behaviour_from <= restore_frame)) {
-            std::fprintf(stderr, "invalid bug checkpoint behaviours.txt\n");
-            return 2;
+        behaviour_from = entrances_from = restore_frame;
+        if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
+            std::string key;
+            bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
+            while (ok && behaviours >> key)  // (later behaviours: "<name> <frame>"; a dump without one was recorded before it)
+                ok = key == "entrances" && behaviours >> entrances_from && entrances_from <= restore_frame;
+            if (!ok || !behaviours.eof()) {
+                std::fprintf(stderr, "invalid bug checkpoint behaviours.txt\n");
+                return 2;
+            }
         }
         if (const char* from = std::getenv("EOS_REPLAY_NEW")) behaviour_from = std::strtoull(from, nullptr, 10);  // (testing: 1 = from boot, N = after frame N)
         std::fprintf(stderr, "bug state: reconstructing %llu frames (ground behaviours after frame %llu)\n", (unsigned long long)restore_frame,
@@ -2694,6 +2703,7 @@ int main(int argc, char** argv) {
     host.restore_frame = restore_frame;
     host.restore_hash = restore_hash;
     host.behaviour_from = behaviour_from;
+    host.entrances_from = entrances_from;
     host.restore_settings = std::move(restore_settings);
     host.restore_widths = std::move(restore_widths);
     host.verify_state_only = verify_state_only;
