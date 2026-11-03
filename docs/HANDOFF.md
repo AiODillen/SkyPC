@@ -6,6 +6,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 
 - **W3 integration started:** native UI/HUD/world report gate and a forced wide 3D-darkness comparison. Commands,
   coverage matrix and default/viewport rollout criteria: [NATIVE_PRESENTATION_ROLLOUT.md](NATIVE_PRESENTATION_ROLLOUT.md).
+- First gate verified: 26 existing ctests plus the isolated W3 report gate pass; implementation landed in shared commit `00ba26b`.
 - `native_presentation_report` (ctest, requires the local Beach Cave quicksave) clicks Items in the native root menu,
   captures/extracts an F1 ZIP and checks its own RAM/clock in fresh processes at three sizes and virtual 60/144 Hz.
   `--window-size` now survives replay settings events; the recorded guest-width timeline stays authoritative.

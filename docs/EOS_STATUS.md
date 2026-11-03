@@ -20,6 +20,7 @@
 
 ## 2026-11-03: W3 - native UI/HUD/world integration, replay output size and darkness gate
 
+- **Commit:** W3 implementation and final evidence landed with concurrent F1 dump-loading work in `00ba26b`; history retained.
 - **Done:** real native root-menu click -> empty-bag dialogue -> F1 report capture/ZIP extraction. Input is recorded as
   Down/A, with no stylus leak; native floor and independent sprite use is required, and claimed-window vanishes fail the gate.
   New ctest `native_presentation_report` uses the local read-only Beach Cave quicksave. Final gate PASS (956.57 s on llvmpipe):
