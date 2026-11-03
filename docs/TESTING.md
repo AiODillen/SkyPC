@@ -203,6 +203,9 @@ form; **Create bug dump** writes `reports/bug-<timestamp>-<frame>/` and an adjac
 console profile, input history and settings/viewport timelines. Nothing is uploaded. The save and console profile
 are included in the report; review the report before sharing it. Settings > Interface > Data folder locates the data folder.
 
+In the game, **F1 > Load dump** lists the newest local dumps; picking one restarts the program at that dump's checkpoint
+(same as the command below with `--ignore-bug-state-version`).
+
 Extract the ZIP, then run the same SkyPC build with the same ROM:
 
 ```sh

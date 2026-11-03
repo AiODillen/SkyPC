@@ -11,6 +11,10 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <cstring>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #endif
 
 namespace proc {
@@ -117,6 +121,27 @@ Result run(const std::filesystem::path& exe, const std::vector<std::string>& arg
     return result;
 }
 
+
+std::filesystem::path self_exe() {
+    std::wstring path(32768, L'\0');
+    const DWORD n = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
+    path.resize(n);
+    return std::filesystem::path(path);
+}
+
+bool spawn(const std::filesystem::path& exe, const std::vector<std::string>& args) {
+    std::wstring line;
+    append_arg(line, exe.wstring());
+    for (const auto& a : args) append_arg(line, widen(a));
+    STARTUPINFOW startup{};
+    startup.cb = sizeof startup;
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(exe.wstring().c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) return false;
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return true;
+}
+
 #else  // POSIX
 
 Result run(const std::filesystem::path& exe, const std::vector<std::string>& args, const std::atomic<bool>* cancel) {
@@ -171,6 +196,42 @@ Result run(const std::filesystem::path& exe, const std::vector<std::string>& arg
     waitpid(pid, &status, 0);
     result.exit_code = killed ? -1 : WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     return result;
+}
+
+
+std::filesystem::path self_exe() {
+#ifdef __APPLE__
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::string path(size, '\0');
+    if (_NSGetExecutablePath(path.data(), &size) != 0) return {};
+    path.resize(std::strlen(path.c_str()));
+    std::error_code ec;
+    const auto real = std::filesystem::canonical(path, ec);
+    return ec ? std::filesystem::path(path) : real;
+#else
+    std::error_code ec;
+    const auto p = std::filesystem::read_symlink("/proc/self/exe", ec);
+    return ec ? std::filesystem::path{} : p;
+#endif
+}
+
+bool spawn(const std::filesystem::path& exe, const std::vector<std::string>& args) {
+    std::vector<std::string> storage{exe.string()};
+    storage.insert(storage.end(), args.begin(), args.end());
+    std::vector<char*> argv;
+    for (std::string& s : storage) argv.push_back(s.data());
+    argv.push_back(nullptr);
+    const pid_t pid = fork();
+    if (pid < 0) return false;
+    if (pid == 0) {  // (a grandchild, so the new process outlives this one without becoming its zombie)
+        setsid();
+        if (fork() == 0) { execv(argv[0], argv.data()); _exit(127); }
+        _exit(0);
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 #endif

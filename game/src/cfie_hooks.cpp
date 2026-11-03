@@ -679,6 +679,12 @@ extern "C" void eos_dungeon_darkness(NtrCpu* c) {
     if (!ntr_rd8(c, kDarkness)) return;
     const bool frame = ntr_rd8(c, disp + 0x34) != 0;
     if (!frame && (ntr_rd8(c, disp + 0x23) || ntr_rd8(c, disp + 0x24) || ntr_rd8(c, disp + 0x30))) return;
+    const uint8_t alpha = ntr_rd8(c, kDarkness + 4);
+    if (std::getenv("EOS_EFFECT_TRACE")) {
+        static unsigned previous = ~0u;
+        if (previous != alpha) std::fprintf(stderr, "darkness DRAW alpha=%u room=%u frame=%d\n", unsigned(alpha), room, frame);
+        previous = alpha;
+    }
     const int e = std::clamp(cfie::wide_extra, 0, cfie::kMaxDungeonExtra), left = -e, right = 256 + e;
     uint32_t saved[16];
     std::memcpy(saved, c->r, sizeof saved);
@@ -690,7 +696,7 @@ extern "C" void eos_dungeon_darkness(NtrCpu* c) {
     ntr_wr16(c, el + 0x14, ntr_rd16(c, kTextureParams));
     ntr_wr32(c, el + 0x20, 0x400);
     ntr_wr32(c, el + 0x24, ntr_rd32(c, ntr_rd32(c, kPalettes) + 0xE0) + 0x3A00);
-    ntr_wr8(c, el + 0x2F, ntr_rd8(c, kDarkness + 4));  // alpha
+    ntr_wr8(c, el + 0x2F, alpha);
     ntr_wr16(c, el + 0x2A, 0x30);                      // z index
     ntr_wr8(c, el + 0x3E, 0x22);                       // polygon id
     auto texture = [&](int x, int y, int w, int h) {

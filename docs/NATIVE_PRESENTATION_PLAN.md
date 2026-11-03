@@ -1,12 +1,10 @@
 # Native presentation implementation plan
 
 Date: 2026-10-29. Source baseline: d74357b.
-Status: N0 completed (2026-10-29), N1 completed (2026-10-30). See [inventory](NATIVE_UI_INVENTORY.md) and
-[foundation/API](NATIVE_UI_FOUNDATION.md). N2 is in progress: [portrait assets](NATIVE_UI_ASSETS.md) are implemented;
-[completed glyph observation/ROM font masks](NATIVE_UI_TEXT.md) and
-[actual VRAM commits/indexed bitmap assets](NATIVE_UI_TRANSFER.md) are also implemented.
-Visibility/palette/composition and draw ownership/suppression remain next.
-Native presentation replacement has not started.
+Status (2026-11-03): N0/N1 foundations implemented; N2 assets/journals/ownership support N3's common native windows.
+H1 adjustable HUD and W0/W1/W2 supported native world slices are implemented. N3 coverage continues with later-story
+cases deferred by the user. W3 integration is in progress; [replay gates, effect matrix and rollout restrictions](NATIVE_PRESENTATION_ROLLOUT.md).
+Native menus/world remain opt-in. See EOS_STATUS for current evidence and remaining coverage.
 Scope: (1) native game menus/dialogue, (2) adjustable HUD/map, (3) selective native background/sprite rendering.
 This is the implementation handoff for subsequent agents. Execute one work packet at a time.
 
@@ -256,6 +254,9 @@ Unknown modes revert the group or whole scene according to the composition contr
 Do not expand simulation distances just to obtain render descriptors.
 
 ### W3 — Effects, replay and rollout: after N3/H1/W1/W2
+
+In progress: [integration gate and coverage matrix](NATIVE_PRESENTATION_ROLLOUT.md). Integration checks can proceed
+with the implemented common N3 classes; enabling defaults still requires the coverage gate below.
 
 Verify mixed native/DS weather, darkness, fades, masks, display captures and interpolated presentation.
 Missing fixtures remain explicit unsupported cases.

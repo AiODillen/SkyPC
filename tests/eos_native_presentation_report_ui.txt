@@ -1,0 +1,22 @@
+# Resume Beach Cave and open its root menu. Click Items (row 1); this quicksave has an empty bag.
+timeout:240
+until:frame=5900
+until:sel=[id=native-yn-1]
+shot:root
+click:[id=native-yn-1]
+wait:60
+until:sel=[id=native-dlg]
+shot:items-picked
+key:F1
+wait:30
+sleep:800
+click:[id=bug-dump]
+until:sel=[id=bug-description]
+click:[id=bug-description]
+"text:Bug report test: stairs & map <edge>."
+key:Return
+"text:Expected the full room to remain visible."
+wait:20
+"click:modal-actions button:nth-child(2)"
+wait:60
+quit

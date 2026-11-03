@@ -51,6 +51,7 @@
 #include "ui/menu_bar.hpp"
 #include "ui/modal.hpp"
 #include "ui/overlay.hpp"
+#include "process.hpp"
 #include "ui/prelaunch.hpp"
 #include "update_check.hpp"
 #include "ui/preset.hpp"
@@ -312,6 +313,12 @@ public:
         while (restore_event_ < restore_settings.size() && restore_settings[restore_event_].frame == frames_) {
             const auto event = restore_settings[restore_event_++];
             settings = event.value;
+            // --window-size is a host-output override for replay checks. Keep it across the recorded settings
+            // timeline; the separate recorded width timeline still determines the guest's gameplay viewport.
+            if (g_window_w && g_window_h) {
+                settings.window_width = g_window_w;
+                settings.window_height = g_window_h;
+            }
             if (event.kind == 1) resumed();
             else if (event.kind == 2) update_layout();
             else apply_settings();
@@ -1091,6 +1098,7 @@ private:
         };
         a.report_issue = [this](const std::string& text) { report_description_ = text; report_requested_ = true; };
         a.screenshot = [this] { screenshot_requested_ = true; };
+        a.load_bug_dump = [this](const std::filesystem::path& state) { load_bug_dump(state); };
         a.quit = [this] { quit_requested_ = true; };
         a.data_dir = data_dir;
         a.toolchain_dir = toolchain_dir;
@@ -1180,6 +1188,26 @@ public:
     }
 
 private:
+    // F1 > Load dump: a report's checkpoint is rebuilt by replay from boot in a fresh process (see begin_report), so this program
+    // starts itself again with --load-bug-state (any build: --ignore-bug-state-version; the ROM and RAM/clock checks still apply)
+    // and quits. Unsaved progress of the current session is lost (the menu says so).
+    void load_bug_dump(const std::filesystem::path& state) {
+        const auto exe = proc::self_exe();
+        if (exe.empty() || rom_path.empty()) { show_error("Load dump failed", "The program or ROM path is unknown."); return; }
+        std::vector<std::string> args{rom_path.string(), "--load-bug-state", state.string(), "--ignore-bug-state-version"};
+        if (data_dir_given) args.insert(args.end(), {"--data-dir", data_dir.string()});
+        // A dump without behaviours.txt (before 2026-11-01) was recorded with the ground behaviours on from boot (as tools/eos_dump_run.sh).
+        std::error_code ec;
+        if (!std::filesystem::exists(state.parent_path() / "behaviours.txt", ec)) {
+#ifdef _WIN32
+            _putenv_s("EOS_REPLAY_NEW", "1");
+#else
+            setenv("EOS_REPLAY_NEW", "1", 1);
+#endif
+        }
+        if (!proc::spawn(exe, args)) { show_error("Load dump failed", "Could not start " + exe.string() + "."); return; }
+        quit_requested_ = true;
+    }
     // Native fibers cannot be restored from a melonDS RAM snapshot. A checkpoint keeps the boot save,
     // input history and settings timeline instead, rebuilding the fibers by replay in a fresh process.
     void begin_report() {
@@ -2045,6 +2073,8 @@ public:
     bool unpaced = false;            // testing: run as fast as possible
     bool show_prelaunch = false;     // the start screen is shown over the window
     std::filesystem::path data_dir, toolchain_dir, ui_shot_dir;
+    bool data_dir_given = false;      // --data-dir (passed on when the program starts itself again)
+    std::filesystem::path rom_path;   // the ROM the game was loaded from (for F1 > Load dump)
     std::optional<app_icon::Icon> icon_;  // the game's icon, once it is set up
     std::thread exe_icon_thread_;
     bool patch_exe_icon = false;          // write it into skypc.exe (not in tests: --data-dir, nor with --no-exe-icon)
@@ -2730,6 +2760,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         game.loaded = true;
+        host.rom_path = rom_path;
     }
 
     host.restore_frame = restore_frame;
@@ -2803,6 +2834,7 @@ int main(int argc, char** argv) {
     host.audio_stats = audio_stats;
     host.allow_flip_model = allow_flip_model;
     host.data_dir = data_dir;
+    host.data_dir_given = data_dir_given;
     host.toolchain_dir = toolchain_dir;
     host.status = status;
     host.patch_exe_icon = patch_exe_icon;
@@ -2834,6 +2866,7 @@ int main(int argc, char** argv) {
                     if (load_game(host.status.rom, g.module_given ? g.module_path : host.status.module, g.save_path,
                                   g.per_release_save, g.options, g.rom, g.module, error)) {
                         host.use_save_path(g.save_path);
+                        host.rom_path = host.status.rom;
                         g.loaded = true;
                         break;
                     }

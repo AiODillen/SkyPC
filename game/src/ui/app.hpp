@@ -21,6 +21,7 @@ struct App {
     std::function<void()> save_settings;  // write settings.ini now
     std::function<void(const std::string&)> report_issue;   // Bug dump: close the form and capture a local report with its description
     std::function<void()> screenshot;
+    std::function<void(const std::filesystem::path&)> load_bug_dump;  // Load dump: start this program again at a report's state.sky
     std::function<void()> quit;
 
     // Setup (the start screen builds the game from the player's ROM).

@@ -2,6 +2,20 @@
 
 Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants).
 
+## W3 handover — 2026-11-03
+
+- **W3 integration started:** native UI/HUD/world report gate and a forced wide 3D-darkness comparison. Commands,
+  coverage matrix and default/viewport rollout criteria: [NATIVE_PRESENTATION_ROLLOUT.md](NATIVE_PRESENTATION_ROLLOUT.md).
+- `native_presentation_report` (ctest, requires the local Beach Cave quicksave) clicks Items in the native root menu,
+  captures/extracts an F1 ZIP and checks its own RAM/clock in fresh processes at three sizes and virtual 60/144 Hz.
+  `--window-size` now survives replay settings events; the recorded guest-width timeline stays authoritative.
+- `python3 tests/eos_native_darkness_smoke.py /tmp/w3-darkness` compares 6400 exact state/picture hashes at 21:9 with
+  native UI/HUD enabled in both world modes. `EOS_EFFECT_TRACE=1` witnesses actual original 3D darkness draws.
+- **Next:** natural dark/weather fixtures, targeted masks/display capture and combined fades; finish N3's common-window
+  coverage/off-mode gate before UI defaults. Menus/world stay independently opt-in, and existing width/visibility caps stay.
+- Trap: a replay can silently return to its recorded host size at a settings event; require actual PNG dimensions when
+  checking different output sizes. Software-rendered report tests use the short dungeon fixture instead of the full opening.
+
 ## W2 handover — 2026-11-02
 
 - **W2 supported native sprite path implemented:** owned pre-cull WAN/animation/camera descriptors, independent bounded
@@ -393,6 +407,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] 2026-10-29 fixes: bounded/wrapping report notifications (including 200% UI), background audio uses frame-timer pacing; hardware listening check remains
 - [x] 2026-10-29 F1 Video: remove DS layout/inset rows; persistent resolution presets/custom size, desktop fullscreen
 - [x] Local bug reporting (2026-10-29): F1 > Screenshot / Bug dump, multiline description, PNG + replay checkpoint folder/ZIP; reload with `--load-bug-state` (see TESTING.md)
+- [x] 2026-11-03 F1 > Load dump: relaunch at a local dump's checkpoint (`load_bug_dump` in main.cpp, `proc::spawn`); faster loading open (EOS_STATUS top)
 - [x] Controls overlay for testing (2026-10-29: DS buttons with keys/pad, lit while held, touch/stick/frame; Grave key or Settings > Interface)
 - [x] Native presentation N0: passive window/text/portrait/draw inventory, repeatable fixtures, unchanged observer hashes (docs/NATIVE_UI_INVENTORY.md)
 - [x] Native presentation N1: owned snapshots/lifecycle, passive diagnostics, bounded ordinary-input router, F1/replay guards (docs/NATIVE_UI_FOUNDATION.md)
@@ -408,6 +423,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] W1 supported native dungeon floor/grid and ground chunk sources with current-segment ownership/fallback; hash, wide grid, floor-change and town gates (2026-11-02; NATIVE_WORLD_FLOORS.md)
 - [x] W2 committed-group pilot: pre-cull descriptors, complete OAM provenance, native indexed atlas/positions, shadow/hash and GL-state gates (2026-11-02; NATIVE_WORLD_SPRITES.md)
 - [x] W2 independent WAN assets/palettes and native submission before OAM constraints; no-slot overflow/edge/order/affine/blend gates (2026-11-02; NATIVE_WORLD_SPRITES.md)
+- [x] W3 first integration gate: native UI/HUD/world report capture/replay, host-size override, virtual refresh checks and forced wide 3D darkness (2026-11-03; NATIVE_PRESENTATION_ROLLOUT.md)
+- [ ] W3 rollout: natural weather/darkness, masks/display capture/combined fades, N3 coverage/default gate and scene-specific viewport rollout
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)

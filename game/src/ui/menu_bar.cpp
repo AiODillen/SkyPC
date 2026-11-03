@@ -1,4 +1,8 @@
 // Adapted from Dusklight (CC0), src/dusk/ui/menu_bar.cpp
+#include <vector>
+#include <fstream>
+#include <filesystem>
+#include <algorithm>
 #include "menu_bar.hpp"
 
 #include "app.hpp"
@@ -97,6 +101,34 @@ MenuBar::MenuBar()
     build_tabs();
 }
 
+namespace {
+// The newest bug dumps under the data folder's reports/ (folders bug-<date>-<time>-<frame> with a state.sky), newest first: a label
+// "2026-11-03 14:02 · frame 45460 · <first line of the description>" and the checkpoint path.
+struct LocalDump { std::string label; std::filesystem::path state; };
+std::vector<LocalDump> local_dumps() {
+    std::vector<LocalDump> out;
+    if (app().data_dir.empty()) return out;
+    std::error_code ec;
+    std::vector<std::filesystem::path> dirs;
+    for (const auto& e : std::filesystem::directory_iterator(app().data_dir / "reports", ec))
+        if (e.is_directory(ec) && e.path().filename().string().rfind("bug-", 0) == 0 && std::filesystem::exists(e.path() / "state.sky", ec))
+            dirs.push_back(e.path());
+    std::sort(dirs.begin(), dirs.end(), [](const auto& a, const auto& b) { return a.filename() > b.filename(); });
+    if (dirs.size() > 8) dirs.resize(8);
+    for (const auto& d : dirs) {
+        const std::string n = d.filename().string();  // bug-YYYYMMDD-HHMMSS-frame
+        std::string label = n;
+        if (n.size() > 20 && n[12] == '-' && n[19] == '-')
+            label = n.substr(4, 4) + "-" + n.substr(8, 2) + "-" + n.substr(10, 2) + " " + n.substr(13, 2) + ":" + n.substr(15, 2) + " \u00b7 frame " + n.substr(20);
+        std::ifstream f(d / "description.txt");
+        std::string line;
+        if (f && std::getline(f, line) && !line.empty()) label += " \u00b7 " + (line.size() > 48 ? line.substr(0, 47) + "\u2026" : line);
+        out.push_back({label, d / "state.sky"});
+    }
+    return out;
+}
+}  // namespace
+
 void MenuBar::build_tabs() {
     mTabBar->add_tab("Settings", [this] { push(std::make_unique<SettingsWindow>()); }).root()->SetId("open-settings");
 
@@ -144,6 +176,27 @@ void MenuBar::build_tabs() {
         });
         push(std::move(modal));
     }).root()->SetId("bug-dump");
+    // Load dump (only with reports on this PC): the newest local bug dumps; picking one starts the program again at its checkpoint.
+    if (!local_dumps().empty()) mTabBar->add_tab("Load dump", [this] {
+        mTabBar->set_active_tab(-1);
+        std::vector<ModalAction> actions;
+        for (const auto& d : local_dumps()) {
+            actions.push_back(ModalAction{.label = d.label, .onPressed = [this, state = d.state](Modal& m) {
+                m.pop();
+                hide(false);
+                if (app().load_bug_dump) app().load_bug_dump(state);
+            }});
+        }
+        actions.push_back(ModalAction{.label = "Cancel", .onPressed = [](Modal& m) { m.pop(); }});
+        push(std::make_unique<Modal>(Modal::Props{
+            .title = "Load bug dump",
+            .bodyText = "The game starts again and replays the dump to its checkpoint, then pauses there. "
+                        "Progress since your last save is lost.",
+            .actions = std::move(actions),
+            .onDismiss = [](Modal& m) { m.pop(); },
+            .isVertical = true,
+        }));
+    }).root()->SetId("load-dump");
     mTabBar->add_tab("Quit", [this] {
         mTabBar->set_active_tab(-1);
         request_quit_confirm();

@@ -17,7 +17,7 @@ inline constexpr bool kComputeRenderer = false;
 // The picture's aspect ratio (OpenGL renderer). The DS's 256 x 192 picture grows by "extra" pixels on each side. Auto
 // follows the window: whatever its shape, the picture is as wide as fits (in whole 8-pixel tiles).
 // Native game-UI presentation. Off: original DS graphics/input only. Shadow: native panels are drawn next to the original
-// (comparison, diagnostics). Supported: native replaces the original for verified menu classes (not implemented yet).
+// (comparison, diagnostics). Supported: native replaces the original for verified window classes.
 enum class NativeUiMode { Off, Shadow, Supported };
 enum class NativeWorldMode { Off, Shadow, Supported };
 enum class Aspect { Original, W16x9, W16x10, W21x9, W32x9, Auto };

@@ -567,12 +567,16 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "the game: press F1 or R+Start.");
         enum_row(leftPane, rightPane, "Native game menus (experimental)", SETTING(native_ui), {0, 1, 2},
             {"Off (original)", "Shadow (beside original)", "Supported (replaces original)"},
-            "Draws the port's own copy of supported game menus (so far only the two-row Yes/No). Shadow shows it beside the "
-            "original for comparison; Supported hides the original and draws only the copy. The game still handles the input.");
+            "Replaces supported dialogue, portraits, menus, inventory and summary windows. Mouse clicks and keyboard/gamepad "
+            "buttons use the game's own selection and dialogue timing. Unrecognized windows keep their original graphics. "
+            "Later-story shops and custom windows are still being checked. Title artwork stays proportional at 4:3. "
+            "Off uses the original windows; Shadow shows a diagnostic menu beside the original. Independent of Native world.");
         enum_row(leftPane, rightPane, "Native world (experimental)", SETTING(native_world), {0, 1, 2},
             {"Off (original)", "Shadow comparison", "Supported layers"},
-            "Uses native dungeon floors, tile grids and supported ground backgrounds. Unsupported scenes and effects "
-            "keep their original rendering. Shadow compares the dungeon floor without changing the picture.");
+            "Uses native dungeon floors, tile grids, supported ground backgrounds and sprites. Other layers and effects "
+            "keep their original rendering, including unsupported sprite effects. Broad weather, darkness and display-capture "
+            "coverage is still being checked. Picture-sheet scenes stay at 4:3; existing world visibility and width limits remain. "
+            "Currently verified on EU/OpenGL. Shadow compares without changing the picture. Independent of Native game menus.");
         bool_row(leftPane, rightPane, "Controls overlay", SETTING(controls_overlay),
             "Shows the DS buttons at the top right of the window with the key (and gamepad button) for each, lit "
             "while the game gets it, plus the touch position. The \"Show controls overlay\" key (default: the key left "

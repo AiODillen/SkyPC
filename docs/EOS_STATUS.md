@@ -1,5 +1,46 @@
 # Explorers of Sky port status
 
+## 2026-11-03: F1 > Load dump (relaunch at a bug dump's checkpoint)
+
+- **User request:** a debug entry in F1 to load a dump directly; and dumps that load from a save instead of starting over.
+- **Done:** F1 tab **Load dump** (only when `<data>/reports/bug-*/state.sky` exist): the 8 newest dumps (date, frame, first line of
+  the description), newest first, then Cancel. Picking one starts this program again (`proc::self_exe` + `proc::spawn`, detached;
+  Windows CreateProcessW, POSIX double fork) with `<rom> --load-bug-state <dump>/state.sky --ignore-bug-state-version [--data-dir]`
+  and quits; dumps without `behaviours.txt` get `EOS_REPLAY_NEW=1` (as `tools/eos_dump_run.sh`). The new process replays to the
+  checkpoint and pauses there with Resume (existing loader).
+- **Evidence:** headless UI script (F1 -> Load dump -> row 1 / row 2) with a data dir holding dumps 45460 and 7893: the relaunched
+  process reports `frame 45463, memory/clock MATCH` and `frame 7897, memory/clock MATCH` (`/tmp/ld2-*.log`, list `/tmp/ld1/list.png`).
+  Without the `EOS_REPLAY_NEW` rule 7893 MISMATCHed (pre-behaviours dump).
+- **Load from a save (not done, needs a decision):** a dump is a replay from the session's boot save (`initial.sav`) because the
+  recompiled game's thread stacks live on host fibers that a melonDS snapshot does not hold (TESTING.md). Cost = frames since boot:
+  45463 frames took 98 s (~460 frames/s); 7897 frames (boot from a Crew Room save) ~20 s. A snapshot would need the host fiber
+  stacks rebuilt (research). Options: faster replay (skip 2D/3D rendering while reconstructing; must keep display-capture VRAM writes),
+  or real snapshots. `perf` is blocked here (perf_event_paranoid 4), so where the 98 s go is not measured yet.
+- **Next:** user decision on the load speed-up; then N3 (other advanced-menu uses, Info boxes).
+
+## 2026-11-03: W3 - native UI/HUD/world integration, replay output size and darkness gate
+
+- **Done:** real native root-menu click -> empty-bag dialogue -> F1 report capture/ZIP extraction. Input is recorded as
+  Down/A, with no stylus leak; native floor and independent sprite use is required, and claimed-window vanishes fail the gate.
+  New ctest `native_presentation_report` uses the local read-only Beach Cave quicksave. Final gate PASS (956.57 s on llvmpipe):
+  three fresh processes at 1280x720/60 Hz, 640x360/60 Hz and 2560x1080/144 Hz all report frame 6071 memory/clock MATCH.
+  Actual resized PNG dimensions pass; capture/report/low/high screenshots inspected. Source/copy/extracted saves and settings unchanged.
+- **Done:** `--window-size` now survives bug-report settings timeline events. Only host output dimensions are overridden;
+  the recorded guest width timeline still drives gameplay. The gate checks actual 640x360 and 2560x1080 PNG dimensions.
+- **Done:** `/tmp/w3-darkness-final`: 6400 exact off/supported RAM/clock/picture hash rows at 21:9 with native UI/HUD enabled;
+  four paired PNGs exact, save unchanged. `EOS_EFFECT_TRACE=1` proves original 3D darkness draws at alpha 16 and 24.
+  Inspected native dark/darker/recovery pictures; this forces render state in disposable RAM, not a natural dark-floor fixture.
+- **Done:** F1 Interface help now describes current native windows/sprites and fallback restrictions; menus and world stay
+  independently opt-in. Current commands, effect matrix and rollout gates: [NATIVE_PRESENTATION_ROLLOUT.md](NATIVE_PRESENTATION_ROLLOUT.md).
+- **Validation:** build passed; all 26 existing ctests passed in the full run. The new report gate initially hit its software-GPU
+  timeout; final isolated rerun passes after enabling display-rate interpolation in gameplay (frame 5000) and allowing 600 s per restore.
+  Final logs: `/tmp/w3-report-final.log`, `build/tests/native_presentation_report/replay*.log`, `/tmp/w3-darkness-final.log`.
+- **Broken / open:** natural weather/dark floors, masks/display capture and combined UI/world fades still need fixtures/gates.
+  Existing width/visibility caps and defaults remain. N3's off-mode regression/common-window coverage still gates UI defaults;
+  later-story shops/job boards remain deferred. No broader backend/OS/region or speedup claim.
+- **Next:** (1) paired combined fade/transition runs from `tests/eos_beach_cave_smoke.txt` through boss exit/ground;
+  (2) natural dark/weather and mask/display-capture fixtures; (3) N3 off-mode gate vs `df49752`, then scene-specific/default decisions.
+
 ## 2026-11-03: N3 - advanced menus native (partner list, IQ skills); summary pages without a row cursor
 
 - **Summary pages 1-3** (0x02030DDC, Stats / Features / Info) were native but drew the selection bar on their first row; the original

@@ -18,4 +18,10 @@ struct Result {
 // killed and the result's exit code is -1.
 Result run(const std::filesystem::path& exe, const std::vector<std::string>& args, const std::atomic<bool>* cancel = nullptr);
 
+// This program's own executable.
+std::filesystem::path self_exe();
+
+// Starts `exe` with `args` as an independent process (it keeps running after this one exits); false if it could not start.
+bool spawn(const std::filesystem::path& exe, const std::vector<std::string>& args);
+
 }  // namespace proc
