@@ -32,6 +32,7 @@ int wide_extra = 0;
 int map_extra_limit = kMaxWideExtra;
 bool mirror_edges = true;
 bool wide_entrances = true;
+bool wrap_floor = true;
 bool after_restore = true;
 uint32_t still_picture = 0;
 std::atomic<bool> request_warp{false};
@@ -213,9 +214,12 @@ static void draw_map_window(NtrCpu* c, uint32_t mr, int layers, bool wrap) {
         const uint32_t chunk_map = ntr_rd32(c, mr + 0x24 + 4u * layer), tileset = ntr_rd32(c, mr + 0x1C + 4u * layer),
                        tilemap = ntr_rd32(c, mr + 0x2C + 4u * layer);
         for (int r = 0; r < 9; r++) {
-            const int32_t cy = wrap ? (row + r) % height : row + r;
+            // (wrapping maps, e.g. the questionnaire's scrolling backgrounds: the window starts left of chunk 0 while the camera is
+            // within `extra` of x 0, so the index wraps to the map's last chunks: a floored modulo, not C++'s negative remainder)
+            const auto wrapped = [](int32_t v, int32_t n) { return cfie::wrap_floor ? (v % n + n) % n : v % n; };
+            const int32_t cy = wrap ? wrapped(row + r, height) : row + r;
             for (int i = 0; i < chunks; i++) {
-                int32_t cx = wrap ? (col + i) % width : col + i;
+                int32_t cx = wrap ? wrapped(col + i, width) : col + i;
                 bool mirrored = false;  // past the map's left/right edge: the map's edge chunks, mirrored (columns reversed, tiles flipped)
                 if (!wrap && width > 0 && cfie::mirror_edges) {
                     if (cx < 0) cx = -cx - 1, mirrored = true;
@@ -952,6 +956,8 @@ extern "C" int eos_ui_draw_suppress(NtrCpu* c) { return eos::native_ui::suppress
 extern "C" int eos_ui_cursor_suppress(NtrCpu* c) { return eos::native_ui::suppress_cursor(c) ? 1 : 0; }
 extern "C" int eos_ui_text_map_suppress(NtrCpu* c) { return eos::native_ui::suppress_text_map(c,int(c->r[0])) ? 1 : 0; }
 extern "C" void eos_ui_text_map_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::text_map_completed(c,entry); }
+extern "C" void eos_ui_sub_map_copy_begin(NtrCpu* c) { eos::native_ui::sub_map_copy_begin(c); }
+extern "C" void eos_ui_sub_map_copied(NtrCpu* c,const uint32_t* entry) { eos::native_ui::sub_map_copied(c,entry); }
 extern "C" void eos_ui_clear_begin(NtrCpu* c) { eos::native_ui::lifecycle_clear(int(c->r[0])); }
 extern "C" void eos_observe_CreateSimpleMenuInternal(NtrCpu* c) { eos::observe::event(c, "CreateSimpleMenuInternal"); }
 extern "C" void eos_observe_CreateDialogueBox(NtrCpu* c) { eos::observe::event(c, "CreateDialogueBox"); }
@@ -1041,6 +1047,8 @@ void* find_hook(const char* name) {
         {"eos_ui_cursor_suppress", reinterpret_cast<void*>(&eos_ui_cursor_suppress)},
         {"eos_ui_text_map_suppress", reinterpret_cast<void*>(&eos_ui_text_map_suppress)},
         {"eos_ui_text_map_completed", reinterpret_cast<void*>(&eos_ui_text_map_completed)},
+        {"eos_ui_sub_map_copy_begin", reinterpret_cast<void*>(&eos_ui_sub_map_copy_begin)},
+        {"eos_ui_sub_map_copied", reinterpret_cast<void*>(&eos_ui_sub_map_copied)},
         {"eos_ui_clear_begin", reinterpret_cast<void*>(&eos_ui_clear_begin)},
         {"eos_ui_icon_completed", reinterpret_cast<void*>(&eos_ui_icon_completed)},
         {"eos_ui_rule_completed", reinterpret_cast<void*>(&eos_ui_rule_completed)},

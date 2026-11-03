@@ -1,5 +1,36 @@
 # Explorers of Sky port status
 
+## 2026-11-03: Aura text box native; questionnaire edge glitch fixed (wrapping maps); intro picture-sheet edges open
+
+- **User report:** the aura text box is not styled; the questionnaire background sometimes glitches at the screen edge; the
+  same happens in the intro cutscenes. Asked for the underlying fix, not per-scene ones.
+- **Aura box - cause:** the aura reading's talk box is a dialogue window on screen 1 (engine B, shown on top: POWCNT swap);
+  native UI only claimed screen-0 windows. Screen-1 windows have no 3D frame: their text is in map object 0x022A8440 (engine B
+  BG0) and a 9-slice frame is drawn once at window open by EU 0x02027E7C into 0x022A8424 (BG1); EU 0x0200B340 copies a dirty
+  map object to VRAM (waits for the DMA).
+- **Aura box - fix:** dialogue (and its portrait) may be claimed on screen 1 (`claimed_window_impl`, `Snapshot::dialogue/portrait`).
+  The game's buffers are untouched: `sub_map_copy_begin` (before EU 0x0202917C) decides the claimed rectangles and marks both
+  objects dirty when they change; `sub_map_copied` (after 0x0200B340) clears those cells (text rect, frame rect +1) in VRAM.
+  Key-wait cursor skipped when its context screen (+0x2A) equals its window's. Text colours from engine B BG0's extended
+  palette (`Runtime::peek_sub_bg_ext_palette`, bank H; `Snapshot::palette_of`), fade from engine B master brightness.
+  Guest-memory change -> `behaviours.txt` key `subwindows N` (older dumps: off until their checkpoint).
+- **Questionnaire edge - cause:** its wavy background is a wrapping ground map (16x16 chunks, camera wraps 383 -> 0). With
+  the camera within `extra` of x 0 the window starts at chunk -1/-2 and `draw_map_window` used C++ `%`: negative chunk
+  indexes read the chunk map before the row -> garbage/black left band for ~20-30 frames every 768 frames. Also hit the
+  narrated intro before the quiz and the partner/name screens (all wrapping maps with col < 0 in the opening run).
+- **Fix:** floored modulo for wrapping maps (`cfie_hooks.cpp` draw_map_window). Guest-memory change -> key `wraps N`.
+- **Evidence:** opening replay 16:9 (`/tmp/aura5`, `/tmp/aura7`, `/tmp/aura9`): aura boxes native, white text + cyan "aura",
+  no original frame in 2500 per-frame shots 12000-14500 (`/tmp/aura8`), `EOS_UI_VANISH_TRACE` 0. Edge scan
+  (`tools/edge_band_scan.py`, side band vs inner strip) frames 7140-11010 per frame: 176 bad frames before (`/tmp/edge2`), 0 after
+  (`/tmp/edge3`). ctest 26/26. Questionnaire fixture 6600 MATCH; dump 45460 MATCH; dump 7893 MISMATCH also on HEAD 6033fa2
+  with the same command (`--window-size 640x360`, not from this change; the earlier MATCH used another invocation).
+- **Open - intro cutscenes:** the storm (bg 330 V01P02A: two pictures side by side, camera 0 / 287 for the lightning) and
+  the beach/bubbles scene (bg 413 V26P05A: 3x3 pictures, camera x 27/339/651, y 0/240/480, the two screens alternate
+  pictures) are picture sheets like bg 286: the wide sides show the gap (solid blue / black) or the neighbouring picture,
+  and the bottom screen flickers between two. Only bg 286 is handled (`is_still_picture`, 4:3). bg_list names do not mark
+  sheets. Needs a decision: id list (286, 330, 413, ... ) or a generic detection (camera cut by >= 256 px, separator columns).
+- **Next:** user check of the aura box and questionnaire; decide the picture-sheet approach; then N3 day care/job boards.
+
 ## 2026-11-03: Wide cutscenes - Koffing/Zubat (and Piplup) walk in from past the wide edge
 
 - **User report:** in the intro cutscene Koffing and Zubat do not walk in from offscreen.

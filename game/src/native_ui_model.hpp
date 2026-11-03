@@ -79,7 +79,7 @@ struct Snapshot {
     const Window* menu() const; // the one actionable Simple/ParentMenu the port draws; unlike target() other unknown windows do not block drawing (input still needs target())
     const Window* list() const; // the screen-0 ov10 inventory list the port draws itself: title + rows from its glyph journal
     std::vector<const Window*> textboxes() const; // first screen-0 TextBox (0x0202FD50, description/area name) with a plain glyph journal
-    const Window* portrait() const; // screen-0 portrait window with a stable asset while a dialogue is shown (supported mode)
+    const Window* portrait() const; // portrait window on the dialogue's screen with a stable asset while a dialogue is shown (supported mode)
     // The same window in its one-frame loading (2: expression change) or closing (4) state, while a dialogue is shown: the port keeps
     // drawing the previous portrait then (the original is claimed in those states too), so nothing flickers or jumps.
     const Window* portrait_changing() const;
@@ -87,9 +87,12 @@ struct Snapshot {
     const Window* collection() const; // the collection menu (EU UpdateCollectionMenu 0x0202CAFC: shop goods, storage lists) in the game's layout from its journal
     const Window* alert() const; // the dungeon alert box / battle log (EU UpdateAlertBox 0x02030568) while shown (states 1-3): runs, icons and separators
     float fade = 0.0f; bool fade_white = false; // engine A master brightness: 0 = none, 1 = fully faded (to black, or white)
+    float fade_sub = 0.0f; bool fade_sub_white = false; // the same for engine B (screen-1 windows)
     std::array<uint16_t,256> palette{}; // engine A BG palette (BGR555; screen-0 windows are 8bpp, glyph colours and icon pixels index it)
+    std::array<uint16_t,256> palette_sub{}; // engine B BG palette (screen-1 windows: the questionnaire's aura reading)
+    const std::array<uint16_t,256>& palette_of(const Window& w) const { return w.key.screen == 1 ? palette_sub : palette; }
     static std::vector<TextRun> runs(const Window& w); // journal -> positioned runs (one per contiguous same-colour stretch of a row)
-    const Window* dialogue() const; // the screen-0 dialogue box the port draws itself (supported mode): drawn glyphs only, no unsupported raster
+    const Window* dialogue() const; // the screen-0 (or screen-1) dialogue box the port draws itself (supported mode): drawn glyphs only, no unsupported raster
     static std::vector<std::string> dialogue_lines(const Window& w); // glyph journal -> UTF-8 lines (raw codes read as Latin-1)
 };
 class Model {

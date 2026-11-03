@@ -84,7 +84,8 @@ bool suppress_cursor(NtrCpu* c) {
     const uint32_t p=c->r[0];
     if(p<contexts+4 || p>=contexts+20*48+4 || (p-contexts-4)%48)return false;
     const int index=int((p-contexts-4)/48);
-    return ntr_rd8(c,p-4) && ntr_rd8(c,p+0x26)==0 && claimed_window(c,index);
+    // (the context's screen, +0x2A, is its window's: screen-1 talk boxes have their key-wait arrow there)
+    return ntr_rd8(c,p-4) && ntr_rd8(c,p+0x26)==ntr_rd8(c,window_list+index*window_stride+8) && claimed_window(c,index);
 }
 void draw_cursor_begin(NtrCpu* c) {
     if(!observing())return;

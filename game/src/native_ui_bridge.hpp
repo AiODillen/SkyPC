@@ -12,7 +12,11 @@ void clear_completed(NtrCpu* cpu,const uint32_t* entry);
 bool claimed_window(NtrCpu* cpu,int slot); // windows the port draws itself (supported mode): original graphics suppressed
 bool suppress_text_map(NtrCpu* cpu,int slot);
 void set_suppression(bool on);
+// Screen-1 (engine B) talk boxes may be claimed (changes guest memory: cursor skipped, map copies; off while replaying an older bug dump).
+void set_sub_screen(bool on);
 void text_map_completed(NtrCpu* cpu,const uint32_t* entry);
+void sub_map_copy_begin(NtrCpu* cpu); // screen-1 windows: hide claimed ones in VRAM (EU 0x0202917C before)
+void sub_map_copied(NtrCpu* cpu,const uint32_t* entry); // (EU 0x0200B340 after)
 void window_created(NtrCpu* cpu,const uint32_t* entry);
 void icon_completed(NtrCpu* cpu,const uint32_t* entry);
 void rule_completed(NtrCpu* cpu,const uint32_t* entry); // alert box separator line (EU 02026034)

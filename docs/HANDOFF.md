@@ -72,6 +72,12 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 - **2026-11-02 green:** UI palette is Explorers of Sky green (not red/black); mirrored (right-side) portraits are now claimed (+0x11 = mirror flag
   for 0x0202FA00). Post-creation checkpoint for look checks: reports `bug-20261102-162113-45460` (EOS_STATUS top). Portrait states 2/4 (one frame) are claimed and held;
   the name-entry keyboard/field TextBoxes are native too (green panels; own key highlight + inline caret from the input cursor contexts).
+- **2026-11-03:** screen-1 (engine B) talk boxes are native (aura reading); hidden in VRAM after the map copy, never in guest
+  buffers (`sub_map_*` in native_ui_bridge.cpp); `behaviours.txt` keys `wraps N` / `subwindows N`. Open: intro picture sheets
+  (bg 330/413) show neighbours in the wide sides - see EOS_STATUS top.
+- **Trap (screen-1 windows):** no 3D frame descriptors; text map object 0x022A8440 (BG0), 9-slice frame 0x022A8424 (BG1)
+  drawn once at window open (EU 0x02027E7C); text colours index engine B BG0's ext palette (bank H, slot 2 with bit 13).
+- **Trap (wrapping ground maps):** the wide window can start left of chunk 0; use a floored modulo for chunk indexes.
 - **Trap (input cursor contexts):** 0x022A845C + i*0x30 (+0 active, +4 kind, +0xC/+0x10 screen px) is not indexed by the window it points
   into: on the name entry the field's context holds the keyboard's letter arrow (kind 3) and the keyboard's holds the caret (kind 5).
   Place by the screen position. Name-entry fixture: `tests/eos_name_entry_post.txt` (local opening dump at 19690 with supported mode from frame 1).
@@ -378,6 +384,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Dungeon wide view 2026-10-29: floor ring buffer, darkness, sprites/visibility widened (see EOS_STATUS); [x] tile grid overlay (2026-10-29), [x] HUD/map in a left column (2026-10-29), [ ] weather
 - [x] Dungeon team overlay: native RmlUi panel from guest memory (portrait from kaomado.kao, nickname/Lv/HP/XP bars in the game's window style; no DS screen); 2026-10-29 top-left, floor box, game HUD line hidden (`eos_dungeon_hud`); [x] map leader icon + crop fix (2026-10-29); [ ] ground-mode custom layouts
 - [x] 2026-10-29 user bug dump: questionnaire side-band flicker fixed by tracking ground BG identity per engine; verified old-report reload and foreground interpolation
+- [x] 2026-11-03 questionnaire/partner-screen edge band (wrapping map, negative chunk) fixed; aura talk box (screen 1) native
+- [ ] Intro picture sheets (storm bg 330, beach bg 413) in wide pictures: sides show neighbours/gaps (EOS_STATUS 2026-11-03)
 - [x] 2026-10-29 fixes: bounded/wrapping report notifications (including 200% UI), background audio uses frame-timer pacing; hardware listening check remains
 - [x] 2026-10-29 F1 Video: remove DS layout/inset rows; persistent resolution presets/custom size, desktop fullscreen
 - [x] Local bug reporting (2026-10-29): F1 > Screenshot / Bug dump, multiline description, PNG + replay checkpoint folder/ZIP; reload with `--load-bug-state` (see TESTING.md)

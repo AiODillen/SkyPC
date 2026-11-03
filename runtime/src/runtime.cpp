@@ -1092,6 +1092,10 @@ u32 RuntimeImpl::peek_bg_ext_palette(u32 offset) {  // (as GPU::ReadVRAM_ABGExtP
     if (mask & (1 << 6)) v |= *reinterpret_cast<const u16*>(&g.VRAM_G[offset & 0x3FFE]);
     return v;
 }
+u32 RuntimeImpl::peek_sub_bg_ext_palette(u32 offset) {  // (as GPU::ReadVRAM_BBGExtPal)
+    const melonDS::GPU& g = nds->GPU;
+    return (g.VRAMMap_BBGExtPal[(offset >> 13) & 3] & (1 << 7)) ? *reinterpret_cast<const u16*>(&g.VRAM_H[offset & 0x7FFE]) : 0;
+}
 
 bool RuntimeImpl::overlay_loaded(u32 id) {
     return id < overlays_by_id_.size() && overlays_by_id_[id] && overlay_resident(*overlays_by_id_[id]);

@@ -77,15 +77,17 @@ std::vector<const Window*> Snapshot::textboxes() const {
     return out;
 }
 const Window* Snapshot::portrait() const {
-    if (!dialogue()) return nullptr;
+    const auto* d = dialogue();
+    if (!d) return nullptr;
     for (const auto& w : windows)
-        if (w.kind == Kind::Portrait && w.key.screen == 0 && w.portrait_asset_candidate && w.width > 0 && w.height > 0) return &w;
+        if (w.kind == Kind::Portrait && w.key.screen == d->key.screen && w.portrait_asset_candidate && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
 const Window* Snapshot::portrait_changing() const {
-    if (!dialogue()) return nullptr;
+    const auto* d = dialogue();
+    if (!d) return nullptr;
     for (const auto& w : windows)
-        if (w.kind == Kind::Portrait && w.key.screen == 0 && (w.state == 2 || w.state == 4) && w.width > 0 && w.height > 0) return &w;
+        if (w.kind == Kind::Portrait && w.key.screen == d->key.screen && (w.state == 2 || w.state == 4) && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
 const Window* Snapshot::moves() const {
@@ -143,7 +145,7 @@ std::vector<TextRun> Snapshot::runs(const Window& w) {
 const Window* Snapshot::dialogue() const {
     for (const auto& w : windows)
         // (state 0 = DIALOGUE_BOX_STATE_INACTIVE: the box stays allocated but hidden, e.g. under the Kecleon shop's goods list)
-        if (w.kind == Kind::Dialogue && w.key.screen == 0 && w.state != 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
+        if (w.kind == Kind::Dialogue && w.key.screen <= 1 && w.state != 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
 std::vector<std::string> Snapshot::dialogue_lines(const Window& w) {

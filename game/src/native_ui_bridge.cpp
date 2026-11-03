@@ -138,14 +138,34 @@ void clear_completed(NtrCpu* c,const uint32_t* entry) {
 }
 std::atomic<bool> suppression{false};
 std::atomic<uint64_t> loaded_overlays{0}; // last captured overlay mask: overlay window callbacks share addresses, so they count only while loaded
+std::atomic<bool> sub_screen{true};
 void set_suppression(bool on) { suppression.store(on,std::memory_order_relaxed); }
+void set_sub_screen(bool on) { sub_screen.store(on,std::memory_order_relaxed); }
 // `instead` hook of the EU text-map writer (02028758): for a window the port draws itself, the cells of its rectangle in the screen-0
 // map buffer are zeroed (what a cleared window leaves) instead of being filled with the window's tile ids. Only plain two-row SimpleMenus
 // on screen 0 are claimed; the guest's window/menu state, input and results are untouched.
+// Screen-1 BG map objects (EU sub_0202843C): 0x022A8440 = the windows' text (engine B BG0), 0x022A8424 = their 9-slice frames (BG1,
+// drawn once by EU 0x02027E7C when a window opens). +0 layout (0: 32x32), +1 dirty, +0x10 VRAM, +0x14 size, +0x18 RAM buffer.
+// EU 0x0200B340 copies a dirty buffer to VRAM (waiting for the DMA). Claimed screen-1 windows are hidden by clearing their cells in
+// VRAM after that copy, never in the game's buffers; a changed claim marks both dirty first, so the original comes back by itself.
+constexpr uint32_t sub_text_obj=0x022A8440,sub_frame_obj=0x022A8424;
+bool sub_map(NtrCpu* c) {
+    for(const uint32_t obj:{sub_text_obj,sub_frame_obj}) {
+        const uint32_t vram=ntr_rd32(c,obj+0x10);
+        if(ntr_rd8(c,obj)!=0 || ntr_rd32(c,obj+0x14)!=0x800 || vram<0x06200000 || vram>0x06220000-0x800) return false;
+    }
+    return true;
+}
+struct SubRect {uint8_t x=0,y=0,w=0,h=0;bool operator==(const SubRect&) const=default;};
+std::array<SubRect,20> sub_masked{},sub_now{};
 bool claimed_window_impl(NtrCpu* c,int slot) {
     if(!suppression.load(std::memory_order_relaxed) || slot<0 || slot>=20) return false;
     const uint32_t w=window_list+slot*window_stride;
-    if(ntr_rd8(c,w+8)!=0) return false;
+    // Screen 1 (engine B: the questionnaire's aura reading, its screen pair swapped) only for the talk box and its portrait, and only while
+    // its BG map object is a plain 32-wide map (suppress_text_map clears its cells there). Other windows/screens stay original.
+    const uint8_t screen=ntr_rd8(c,w+8);
+    if(screen>1 || (screen==1 && !sub_screen.load(std::memory_order_relaxed))) return false;
+    if(screen==1 && ((ntr_rd32(c,w)!=0x0202F77C && ntr_rd32(c,w)!=0x0202FA00) || !sub_map(c))) return false;
     // +0x11 set: a mirrored portrait (speaker on the right; its map cells carry the h-flip bit inside the same rectangle) or a vertical window.
     const bool mirrored=ntr_rd8(c,w+0x11)!=0;
     if(mirrored && ntr_rd32(c,w)!=0x0202FA00) return false;
@@ -203,10 +223,28 @@ bool suppress_text_map(NtrCpu* c,int slot) {
     const uint32_t w=window_list+slot*window_stride;
     const uint32_t x=ntr_rd8(c,w+4),y=ntr_rd8(c,w+5),cw=ntr_rd8(c,w+6),ch=ntr_rd8(c,w+7);
     if(!cw || !ch || x+cw>32) return false;
+    if(ntr_rd8(c,w+8)!=0) return false;  // (screen 1: the original writes its map; sub_map_copied hides it in VRAM)
     const uint32_t buffer=(ntr_rd16(c,0x020B06B8)^1)&1;
     const uint32_t map=0x022AA39C+buffer*0x904+0x100;
     for(uint32_t r=0;r<ch;++r) for(uint32_t col=0;col<cw;++col) ntr_wr16(c,map+((y+r)&31)*0x40+(x+col)*2,0);
     return true;
+}
+// On entry to the BG map copy pass (EU 0x0202917C, the three map objects): decide this frame's claimed screen-1 rectangles; where
+// they changed, mark both objects dirty so the copies restore the original cells before the new ones are cleared.
+void sub_map_copy_begin(NtrCpu* c) {
+    sub_now={};
+    for(int i=0;i<20;++i){const uint32_t w=window_list+i*window_stride;
+        if(ntr_rd8(c,w+0xB6) && ntr_rd8(c,w+8)==1 && claimed_window(c,i))
+            sub_now[i]={ntr_rd8(c,w+4),ntr_rd8(c,w+5),ntr_rd8(c,w+6),ntr_rd8(c,w+7)};}
+    if(sub_now!=sub_masked){ntr_wr8(c,sub_text_obj+1,1);ntr_wr8(c,sub_frame_obj+1,1);sub_masked=sub_now;}
+}
+void sub_map_copied(NtrCpu* c,const uint32_t* entry) {
+    const uint32_t obj=entry[0];
+    if(obj!=sub_text_obj && obj!=sub_frame_obj)return;
+    const uint32_t vram=ntr_rd32(c,obj+0x10);const int m=obj==sub_frame_obj ? 1 : 0;  // (the frame lies one cell around the window)
+    for(const auto& r:sub_masked) if(r.w && r.h)
+        for(int y=int(r.y)-m;y<int(r.y)+r.h+m;++y) for(int x=int(r.x)-m;x<int(r.x)+r.w+m;++x)
+            if(x>=0 && x<32 && y>=0 && y<32) ntr_wr16(c,vram+uint32_t(y*32+x)*2,0);
 }
 void text_map_completed(NtrCpu* c,const uint32_t* entry) {
     if(!enabled && !trace().file)return;
@@ -246,10 +284,18 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         const uint32_t dispcnt=rd16(0x04000000)|uint32_t(rd16(0x04000002))<<16;const uint16_t bg1cnt=rd16(0x0400000A);
         const bool ext=(dispcnt>>30)&1 && (bg1cnt>>7)&1;const uint32_t slot=(bg1cnt>>13)&1 ? 3 : 1;
         for(uint32_t i=0;i<256;++i)full->palette[i]=ext ? uint16_t(rt.peek_bg_ext_palette(slot*0x2000+2*i)) : rd16(0x05000000+2*i);
+        // Screen-1 windows: text on engine B BG0 (map object 0x022A8440; ext slot 0, or 2 with BG0CNT bit 13; VRAM bank H).
+        const uint32_t dispcnt_b=rd16(0x04001000)|uint32_t(rd16(0x04001002))<<16;const uint16_t bg0cnt_b=rd16(0x04001008);
+        const bool ext_b=(dispcnt_b>>30)&1 && (bg0cnt_b>>7)&1;const uint32_t slot_b=(bg0cnt_b>>13)&1 ? 2 : 0;
+        for(uint32_t i=0;i<256;++i)full->palette_sub[i]=ext_b ? uint16_t(rt.peek_sub_bg_ext_palette(slot_b*0x2000+2*i)) : rd16(0x05000400+2*i);
         // Engine A master brightness (DS 0x0400006C: factor 0-16, mode 1 = towards white, 2 = towards black): the screen fades of
         // scene changes and narration. The port's windows fade with it (the original windows are BG layers under the same fade).
         const uint16_t mb=rd16(0x0400006C);const unsigned mode=mb>>14,factor=std::min(16u,unsigned(mb&31u));
-        full->fade=mode==1||mode==2 ? factor/16.0f : 0.0f; full->fade_white=mode==1; }
+        full->fade=mode==1||mode==2 ? factor/16.0f : 0.0f; full->fade_white=mode==1;
+        const uint16_t mbb=rd16(0x0400106C);const unsigned mode_b=mbb>>14,factor_b=std::min(16u,unsigned(mbb&31u));
+        full->fade_sub=mode_b==1||mode_b==2 ? factor_b/16.0f : 0.0f; full->fade_sub_white=mode_b==1;
+        if(std::getenv("EOS_UI_SUB_TRACE"))std::fprintf(stderr,"SUB f=%llu dispcnt_b=%08x bgcnt_b=%04x,%04x,%04x,%04x mb=%04x/%04x\n",(unsigned long long)frame,
+            rd16(0x04001000)|uint32_t(rd16(0x04001002))<<16,rd16(0x04001008),rd16(0x0400100A),rd16(0x0400100C),rd16(0x0400100E),mb,mbb); }
     std::shared_ptr<const Snapshot> snapshot=captured;
     if(std::getenv("EOS_UI_VANISH_TRACE")) {
         bool drawn[20]{};

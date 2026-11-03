@@ -66,6 +66,7 @@ public:
     bool engine_a_on_top() const override;
     void poke8(u32 a, u32 v) override;
     u32 peek_bg_ext_palette(u32 offset) override;
+    u32 peek_sub_bg_ext_palette(u32 offset) override;
     void enable_bg_probe(bool on) override;
     bool bg_layer_view(int engine, int layer, BgLayerView& out) override;
     void set_sprite_layer_provider(SpriteLayerProvider) override;

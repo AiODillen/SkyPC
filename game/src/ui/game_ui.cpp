@@ -372,7 +372,9 @@ void Diagnostic::update() {
     Placement dp; { std::lock_guard lock(mutex); dp = dialogue_placement; }
     set_display(dialogue_,dlg && dp.valid && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
     // The game's screen fade (master brightness) applies to its windows: the port's fade with it.
-    mDocument->SetProperty("opacity",std::to_string(std::clamp(1.0f - shown_->fade,0.0f,1.0f)));
+    // (a screen-1 talk box, the only native window then, fades with engine B)
+    const float fade = dlg && dlg->key.screen == 1 ? shown_->fade_sub : shown_->fade;
+    mDocument->SetProperty("opacity",std::to_string(std::clamp(1.0f - fade,0.0f,1.0f)));
     if (dlg && dp.valid) {
         dialogue_->SetClass("plain",dlg->frameless);
         // Text is the guest's own glyph journal (what it has drawn so far), one line per glyph row; reveal and page waits follow the guest.
@@ -391,7 +393,7 @@ void Diagnostic::update() {
         const int side = int(dp.h*0.2f), top = int(dp.h*0.15f), left = cutin ? int(dp.h*0.34f) + 14 : side;
         dialogue_text_->SetProperty("left",std::to_string(left)+"px"); dialogue_text_->SetProperty("right",std::to_string(side)+"px");
         dialogue_text_->SetProperty("top",std::to_string(top)+"px"); dialogue_text_->SetProperty("bottom",std::to_string(int(dp.h*0.08f))+"px");
-        auto rows = rich_rows(*dlg,shown_->palette,font / 11.0f);
+        auto rows = rich_rows(*dlg,shown_->palette_of(*dlg),font / 11.0f);
         // A row with a column gap (> 6 DS px between items: labels with button icons in a right column) is a table: the game's layout,
         // not re-wrapped. Story text: coloured runs and icons, rows joined and re-wrapped to the box width (the guest wrapped at the DS width).
         bool table = false;
@@ -415,7 +417,7 @@ void Diagnostic::update() {
         if (name != dialogue_name_html_) { dialogue_name_html_ = name; dialogue_name_->SetInnerRML(name); }
         set_display(dialogue_name_,name.empty() ? Rml::Style::Display::None : Rml::Style::Display::Block);
         std::string t; bool first = true;
-        if (table) t = "<div class='table'>"+rich_html(*dlg,shown_->palette,ds,true)+"</div>";
+        if (table) t = "<div class='table'>"+rich_html(*dlg,shown_->palette_of(*dlg),ds,true)+"</div>";
         // Rows are joined with a space inside the previous text span (RmlUi drops whitespace-only text between elements).
         else for (const auto& [y, items] : rows) {
             if (items.empty()) continue;
