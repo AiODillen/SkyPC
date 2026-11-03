@@ -15,7 +15,7 @@ bool panel_visible = false;
 bool diagnostic = false;
 std::optional<Action> queued;
 PortraitView portrait_view;
-Placement moves_placement, alert_placement, collection_placement;
+Placement moves_placement, alert_placement, collection_placement, rich_menu_placement;
 bool captured = false;
 Placement placement, dialogue_placement, list_placement; std::vector<Placement> text_placement;
 const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><link type="text/rcss" href="res/rml/native_ui.rcss"/></head><body><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
@@ -25,7 +25,8 @@ const std::string source = [] { std::string s = R"(<rml><head><link type="text/r
 <div id="native-dlg"><div class="dlg-plate"/><div class="dlg-box"/><div id="native-dlg-text"/><div id="native-dlg-name"/><div id="native-dlg-next"/></div><div id="native-portrait"/><div id="native-moves"></div><div id="native-alert"></div><div id="native-moves-prev" class="native-moves-arrow">&lt;</div><div id="native-moves-next" class="native-moves-arrow">&gt;</div>
 <div id="native-coll"></div><div id="native-coll-prev" class="native-moves-arrow">&lt;</div><div id="native-coll-next" class="native-moves-arrow">&gt;</div>
 <div id="native-moves-close" class="native-moves-arrow"/><div id="native-coll-close" class="native-moves-arrow"/>
-<div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/>
+<div id="native-rmenu"></div><div id="native-rmenu-prev" class="native-moves-arrow">&lt;</div><div id="native-rmenu-next" class="native-moves-arrow">&gt;</div><div id="native-rmenu-close" class="native-moves-arrow"/>
+<div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/><div id="native-txt4" class="native-txt"/><div id="native-txt5" class="native-txt"/>
 <div id="native-yn">@@NROWS@@</div>
 </body></rml>)"; 
   std::string d, n; for (uint32_t i = 0; i < kMaxRows; ++i) { d += "<div id=\"native-ui-row-"+std::to_string(i)+"\" class=\"native-ui-row\"/>"; n += "<div id=\"native-yn-"+std::to_string(i)+"\" class=\"native-yn-row\"/>"; }
@@ -234,6 +235,7 @@ void queue(const std::shared_ptr<const Snapshot>& s, int r) {
 void set_placement(const Placement& p,const Placement& d,const Placement& l,const std::vector<Placement>& t) { std::lock_guard lock(mutex); text_placement = t; placement = p; dialogue_placement = d; list_placement = l; }
 void set_moves_placement(const Placement& p) { std::lock_guard lock(mutex); moves_placement = p; }
 void set_collection_placement(const Placement& p) { std::lock_guard lock(mutex); collection_placement = p; }
+void set_rich_menu_placement(const Placement& p) { std::lock_guard lock(mutex); rich_menu_placement = p; }
 void set_alert_placement(const Placement& p) { std::lock_guard lock(mutex); alert_placement = p; }
 void set_portrait(const PortraitView& v) { std::lock_guard lock(mutex); portrait_view = v; }
 void set_diagnostic(bool shown) { std::lock_guard lock(mutex); diagnostic = shown; }
@@ -266,7 +268,7 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     dialogue_ = mDocument->GetElementById("native-dlg");
     dialogue_text_ = mDocument->GetElementById("native-dlg-text"); dialogue_name_ = mDocument->GetElementById("native-dlg-name"); dialogue_next_ = mDocument->GetElementById("native-dlg-next"); portrait_ = mDocument->GetElementById("native-portrait");
     alert_ = mDocument->GetElementById("native-alert");
-    for (auto [p, id] : {std::pair{&moves_panel_, "native-moves"}, std::pair{&coll_panel_, "native-coll"}}) {
+    for (auto [p, id] : {std::pair{&moves_panel_, "native-moves"}, std::pair{&coll_panel_, "native-coll"}, std::pair{&rmenu_panel_, "native-rmenu"}}) {
         p->box = mDocument->GetElementById(id);
         p->prev = mDocument->GetElementById(std::string(id)+"-prev"); p->next = mDocument->GetElementById(std::string(id)+"-next");
         p->close = mDocument->GetElementById(std::string(id)+"-close");
@@ -280,7 +282,7 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
             e.StopPropagation();
         });
     }
-    for (int i = 0; i < 4; ++i) textbox_[i] = mDocument->GetElementById("native-txt"+std::to_string(i));
+    for (int i = 0; i < kTextBoxes; ++i) textbox_[i] = mDocument->GetElementById("native-txt"+std::to_string(i));
     list_ = mDocument->GetElementById("native-list"); list_title_ = mDocument->GetElementById("native-list-title");
     list_page_ = mDocument->GetElementById("native-list-page");
     list_prev_ = mDocument->GetElementById("native-list-prev"); list_next_ = mDocument->GetElementById("native-list-next");
@@ -448,9 +450,10 @@ void Diagnostic::update() {
         portrait_->SetProperty("decorator","image("+portrait_source(pv.key)+" contain)");
         portrait_->SetClass("cutin",pv.cutin);
     }
-    Placement mp, cp; { std::lock_guard lock(mutex); mp = moves_placement; cp = collection_placement; }
+    Placement mp, cp, rp; { std::lock_guard lock(mutex); mp = moves_placement; cp = collection_placement; rp = rich_menu_placement; }
     rich_panel(moves_panel_,shown_->moves(),mp,false);
     rich_panel(coll_panel_,shown_->collection(),cp,true);
+    rich_panel(rmenu_panel_,shown_->rich_menu(),rp,true);  // menus with coloured names (the team list)
     const auto* al = shown_->alert();
     Placement ap; { std::lock_guard lock(mutex); ap = alert_placement; }
     const bool alert_on = al && ap.valid && !any_document_visible();
@@ -463,7 +466,7 @@ void Diagnostic::update() {
     }
     const auto tbs = shown_->textboxes();
     std::vector<Placement> tps; { std::lock_guard lock(mutex); tps = text_placement; }
-    for (size_t k = 0; k < 4; ++k) {
+    for (size_t k = 0; k < kTextBoxes; ++k) {
         const bool on = k < tbs.size() && k < tps.size() && tps[k].valid && !any_document_visible();
         set_display(textbox_[k],on ? Rml::Style::Display::Block : Rml::Style::Display::None);
         if (!on) continue;
@@ -502,16 +505,17 @@ void Diagnostic::rich_panel(RichPanel& p, const Window* mv, const Placement& mp,
     std::set<int> yset; for (const auto& r : runs) yset.insert(r.y);
     const std::vector<int> ys(yset.begin(), yset.end());
     std::string html;
-    // line 0 = header, then one line per row; a box without rows (count 0, e.g. the bank's amount box) has no selection
-    if (mv->count > 0 && mv->selected+1 < ys.size())
-        html += "<div class=\"selrow\" style=\"top:"+std::to_string(int((ys[mv->selected+1]-2)*s))+"px;height:"+std::to_string(int(14*s))+"px\"/>";
+    // line 0 = header (row_line: the first row's line), then one line per row; a box without rows (count 0, e.g. the bank's amount box)
+    // has no selection
+    if (mv->count > 0 && mv->selected+mv->row_line < ys.size())
+        html += "<div class=\"selrow\" style=\"top:"+std::to_string(int((ys[mv->selected+mv->row_line]-2)*s))+"px;height:"+std::to_string(int(14*s))+"px\"/>";
     html += rich_html(*mv,shown_->palette,s,true);  // game colours, icons, separator rules, columns at the game's x
     const auto* tgt = shown_->target();
     // Rows the router can select (the input target's parsed rows, one per glyph line after the title): click areas from the row's line
     // to the next (13 DS px per row in the collection menu).
-    if (clickable && tgt == mv) for (size_t r = 0; r < mv->rows.size() && r+1 < ys.size(); ++r) {
-        const int top = ys[r+1]-2, bottom = r+2 < ys.size() ? ys[r+2]-2 : top+13;
-        html += "<div class=\"hit\" id=\"native-coll-row-"+std::to_string(r)+"\" data-row=\""+std::to_string(r)+"\" style=\"top:"+std::to_string(int(top*s))
+    if (clickable && tgt == mv) for (size_t r = 0; r < mv->rows.size() && r+mv->row_line < ys.size(); ++r) {
+        const int top = ys[r+mv->row_line]-2, bottom = r+mv->row_line+1 < ys.size() ? ys[r+mv->row_line+1]-2 : top+13;
+        html += "<div class=\"hit\" id=\""+p.box->GetId()+"-row-"+std::to_string(r)+"\" data-row=\""+std::to_string(r)+"\" style=\"top:"+std::to_string(int(top*s))
             + "px;height:"+std::to_string(int((bottom-top)*s))+"px\"/>";
     }
     // The page buttons sit outside the panel element (it clips), shown only while the page action would be accepted: over the

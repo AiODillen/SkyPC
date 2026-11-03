@@ -1,0 +1,6 @@
+# Post-checkpoint input for the user's Treasure Town dump bug-20261031-025241-7893 (checkpoint 7897; local, not in git):
+# open the ground menu (X), Team: the team list (a menu with coloured names and the team name as title) stays open for clicks.
+# Use with tools/eos_dump_run.sh and tests/eos_native_ui_team_ui.txt.
+7920 press X 2
+8040 press Down 2
+8100 press A 2

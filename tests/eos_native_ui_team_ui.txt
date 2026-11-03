@@ -1,0 +1,8 @@
+# Native rich menu (team list: coloured names, team name title): click row 1 (the partner) -> its Summary/Moves/Check IQ submenu opens.
+# tools/eos_dump_run.sh DUMP tests/eos_town_team_open_post.txt OUT 8500 100 --ui-script tests/eos_native_ui_team_ui.txt --ui-shots OUT/ui
+timeout:900
+until:frame=8200
+shot:list
+click:[id=native-rmenu-row-1]
+wait:60
+shot:submenu

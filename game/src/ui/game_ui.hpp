@@ -15,6 +15,7 @@ void set_portrait(const PortraitView& view);
 void set_moves_placement(const Placement& placement); // the coloured moves panel (supported mode)
 void set_alert_placement(const Placement& placement); // the dungeon alert box / battle log (supported mode)
 void set_collection_placement(const Placement& placement); // the collection menu: shop goods, storage lists (supported mode)
+void set_rich_menu_placement(const Placement& placement); // a menu with coloured names (Snapshot::rich_menu), in the game's layout
 void set_placement(const Placement& placement,const Placement& dialogue = {}, const Placement& list = {}, const std::vector<Placement>& text = {});
 std::optional<Action> take_action();
 void clear_actions();
@@ -31,13 +32,13 @@ protected:
     bool handle_nav_command(Rml::Event&, NavCommand) override { return false; }
 private:
     std::shared_ptr<const Snapshot> shown_;
-    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *dialogue_text_ = nullptr, *dialogue_name_ = nullptr, *dialogue_next_ = nullptr, *portrait_ = nullptr, *alert_ = nullptr, *textbox_[4]{}, *native_ = nullptr, *native_rows_[kMaxRows]{}, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
+    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *dialogue_text_ = nullptr, *dialogue_name_ = nullptr, *dialogue_next_ = nullptr, *portrait_ = nullptr, *alert_ = nullptr, *textbox_[kTextBoxes]{}, *native_ = nullptr, *native_rows_[kMaxRows]{}, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
     Rml::Element* rows_[kMaxRows]{};
     // A window drawn in the game's own layout from its glyph journal (rich_html columns): the moves list / advanced text boxes, the
     // collection menu. Selection bar on row `selected` (line 0 = title); page buttons; with `rows` the list rows are click areas.
     struct RichPanel { Rml::Element *box = nullptr, *prev = nullptr, *next = nullptr, *close = nullptr; std::string html; };
     void rich_panel(RichPanel& p, const Window* w, const Placement& pl, bool rows);
-    RichPanel moves_panel_, coll_panel_;
-    std::string alert_html_, dialogue_html_, dialogue_name_html_, textbox_html_[4];
+    RichPanel moves_panel_, coll_panel_, rmenu_panel_;
+    std::string alert_html_, dialogue_html_, dialogue_name_html_, textbox_html_[kTextBoxes];
 };
 }

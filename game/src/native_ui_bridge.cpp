@@ -1,3 +1,4 @@
+#include <cstring>
 #include <atomic>
 #include "native_ui_bridge.hpp"
 #include "ntr/recomp.h"
@@ -158,6 +159,8 @@ bool sub_map(NtrCpu* c) {
 }
 struct SubRect {uint8_t x=0,y=0,w=0,h=0;bool operator==(const SubRect&) const=default;};
 std::array<SubRect,20> sub_masked{},sub_now{};
+// A rich menu (Snapshot::rich_menu) is drawn from its journal: one line per row, after an optional title line.
+bool rich_menu_lines_ok(int slot,uint32_t count){const size_t n=model.text_lines(slot);return n==count || n==count+1;}
 bool claimed_window_impl(NtrCpu* c,int slot) {
     if(!suppression.load(std::memory_order_relaxed) || slot<0 || slot>=20) return false;
     const uint32_t w=window_list+slot*window_stride;
@@ -183,6 +186,10 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     // TextBox (0x0202FD50): description / area-name boxes. Claimed only if the model would draw it, so a box with icons stays original.
     // Also the name-entry keyboard and its entry field (their cursors, skipped by suppress_cursor, are drawn by the port from the input context).
     if(ntr_rd32(c,w)==0x0202FD50) return !bad_glyph[slot] && !bad_icon[slot]; // icons with an asset are drawn natively (the shop's bag-count box)
+    // Passive boxes drawn as TextBoxes (Snapshot::textboxes): the ground menu's area name and the ov11 team info (only while overlay 11 is
+    // loaded: the model's kind for 0x022FF944).
+    if(ntr_rd32(c,w)==0x02030080) return !bad_glyph[slot] && !bad_icon[slot];
+    if(ntr_rd32(c,w)==0x022FF944) return ((loaded_overlays.load(std::memory_order_relaxed)>>11)&1) && !bad_glyph[slot] && !bad_icon[slot];
     // Alert box / battle log (0x02030568): runs, icons and separators from the journal while shown (states 1-3, as Snapshot::alert()).
     if(ntr_rd32(c,w)==0x02030568){const uint32_t p=ntr_rd32(c,w+12);
         if(p<0x02000000 || p>=0x02400000-8)return false;
@@ -208,9 +215,19 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     const uint32_t items=ntr_rd32(c,ptr+0x198);
     if(items<0x02000000 || items>0x02400000-(count+1)*260) return false;
     if(ntr_rd32(c,ptr+0x19C)>9 || ntr_rd32(c,ptr+0xC0)>=count) return false;
+    // Colour codes ([CS:x], [CR]) and accented letters make it a rich menu (Window::rich): drawn from its glyph journal, so the
+    // journal must hold no glyph/icon the port cannot draw (the model also wants one line per row, plus an optional title line).
+    bool rich=false;
     for(uint32_t r=0;r<count;++r){bool ended=false;uint32_t n=0;
-        for(uint32_t k=0;k<256;++k){const uint8_t ch=ntr_rd8(c,items+r*260+k);if(!ch){ended=true;break;}if(ch==0x81&&k+1<256){const uint8_t d=ntr_rd8(c,items+r*260+k+1);if(d<0xA8||d>0xAB)return false;++k;++n;continue;}if(ch<32||ch>126||ch=='[')return false;++n;}
+        for(uint32_t k=0;k<256;++k){const uint8_t ch=ntr_rd8(c,items+r*260+k);if(!ch){ended=true;break;}if(ch==0x81&&k+1<256){const uint8_t d=ntr_rd8(c,items+r*260+k+1);if(d<0xA8||d>0xAB)return false;++k;++n;continue;}
+            if(ch=='['){char t[6]={};for(uint32_t j=0;j<6&&k+j<256;++j)t[j]=char(ntr_rd8(c,items+r*260+k+j));
+                if(!std::memcmp(t,"[CR]",4)){k+=3;rich=true;continue;}
+                if(!std::memcmp(t,"[CS:",4)&&t[4]>32&&t[4]<127&&t[5]==']'){k+=5;rich=true;continue;}
+                return false;}
+            if(ch>=0xA0){rich=true;++n;continue;}
+            if(ch<32||ch>126)return false;++n;}
         if(!ended||!n)return false;}
+    if(rich && (bad_glyph[slot] || bad_icon[slot] || !rich_menu_lines_ok(slot,count))) return false;
     return true;
 }
 bool claimed_window(NtrCpu* c,int slot) {
@@ -306,6 +323,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         if(auto* w=snapshot->portrait_changing())drawn[w->key.slot]=true;
         if(auto* w=snapshot->moves())drawn[w->key.slot]=true;
         if(auto* w=snapshot->collection())drawn[w->key.slot]=true;
+        if(auto* w=snapshot->rich_menu())drawn[w->key.slot]=true;
         if(auto* w=snapshot->alert())drawn[w->key.slot]=true;
         for(auto* w:snapshot->textboxes())drawn[w->key.slot]=true;
         bool empty[20]{};for(const auto& w:snapshot->windows)if((w.text.glyphs.empty()&&w.text.icons.empty())||(w.kind==Kind::Dialogue&&w.state==0))empty[w.key.slot]=true; // nothing to draw (or hidden by the game: inactive dialogue): not a loss

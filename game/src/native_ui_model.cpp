@@ -1,6 +1,7 @@
 #include "native_ui_model.hpp"
 #include <algorithm>
 #include <map>
+#include <set>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -58,11 +59,20 @@ const char* kind_name(Kind k) {
 }
 const Window* Snapshot::menu() const {
     const Window* result = nullptr;
-    for (const auto& w : windows) if ((w.kind == Kind::SimpleMenu || w.kind == Kind::ParentMenu) && w.drawable) {
+    for (const auto& w : windows) if ((w.kind == Kind::SimpleMenu || w.kind == Kind::ParentMenu) && w.drawable && !w.rich) {
         if (result) return nullptr;
         result = &w;
     }
     return result;
+}
+const Window* Snapshot::rich_menu() const {
+    const Window* result = nullptr;
+    // (one at a time, beside at most one plain menu: the team list stays under its Summary/Moves submenu)
+    for (const auto& w : windows) if ((w.kind == Kind::SimpleMenu || w.kind == Kind::ParentMenu) && w.drawable && w.rich) {
+        if (result) return nullptr;
+        result = &w;
+    }
+    return result && result->key.screen == 0 && !result->text.unsupported && result->width > 0 && result->height > 0 ? result : nullptr;
 }
 const Window* Snapshot::list() const {
     for (const auto& w : windows)
@@ -70,10 +80,14 @@ const Window* Snapshot::list() const {
             && w.visible >= 1 && w.visible <= 16 && w.selected < w.visible) return &w;
     return nullptr;
 }
+// Passive boxes drawn like TextBoxes (text, colours, icons in the game's layout): the ground menu's area name (0x02030080) and the
+// ov11 team-info box under it (0x022FF944: rank, points, money).
+bool passive_box(uint32_t fn) { return fn == 0x02030080 || fn == 0x022FF944; }
 std::vector<const Window*> Snapshot::textboxes() const {
     std::vector<const Window*> out;
     for (const auto& w : windows)
-        if (w.kind == Kind::Text && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0 && out.size() < 4) out.push_back(&w);
+        if ((w.kind == Kind::Text || (w.kind == Kind::Passive && passive_box(w.fn))) && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0
+            && out.size() < kTextBoxes) out.push_back(&w);
     return out;
 }
 const Window* Snapshot::portrait() const {
@@ -179,6 +193,11 @@ void Model::invalidate(int slot) {
     slots_[slot].live = false;
     slots_[slot].text={};slots_[slot].map.reset();
     slots_[slot].transferred.reset();slots_[slot].destination=0;
+}
+size_t Model::text_lines(int slot) const {
+    if (slot < 0 || slot >= 20) return 0;
+    std::set<int> ys; for (const auto& g : slots_[slot].text.glyphs) ys.insert(g.y);
+    return ys.size();
 }
 void Model::invalidate_all() { ++scene_; for (int i=0;i<20;++i) invalidate(i); }
 void Model::record_text_map(int slot,uint32_t contents,uint32_t update,const TextMap& map) {
@@ -366,7 +385,14 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                         if (d < 0xA8 || d > 0xAB) { safe = false; break; }
                         row.label += arrows[d-0xA8]; ++k; continue;
                     }
-                    if (c < 32 || c > 126 || c == '[') { safe = false; break; }
+                    if (c == '[') {  // colour codes: [CS:x] (x one letter) starts a colour, [CR] ends it; any other code stays unsupported
+                        char t[6] = {}; for (uint32_t j = 0; j < 6 && k+j < 256; ++j) t[j] = char(m.get(items+r*260+k+j,1));
+                        if (!std::memcmp(t,"[CR]",4)) { k += 3; v.rich = true; continue; }
+                        if (!std::memcmp(t,"[CS:",4) && t[4] > 32 && t[4] < 127 && t[5] == ']') { k += 5; v.rich = true; continue; }
+                        safe = false; break;
+                    }
+                    if (c >= 0xA0) { row.label += glyph_utf8(c); v.rich = true; continue; }  // accented letters (cp1252, as the font)
+                    if (c < 32 || c > 126) { safe = false; break; }
                     row.label += char(c);
                 }
                 safe &= ended && !row.label.empty();
@@ -379,6 +405,13 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                 v.has_result = m.get(ptr+0x1A0,1) != 0; v.cancelled = m.get(ptr+0x1A1,1) != 0;
                 v.cancel_result = int32_t(m.get(items+count*260+256)); v.has_cancel_result = m.ok && m.get(items+count*260,1) == 0;
                 if (v.selected < count) v.chosen_result = int32_t(m.get(items+v.selected*260+256));
+            }
+            // A rich menu is drawn from its journal: one line per row, after a title line if the journal has one more line than rows.
+            if (safe && v.rich) {
+                const auto lines = Snapshot::dialogue_lines(v);
+                if (v.text.unsupported || (lines.size() != count && lines.size() != count+1)) safe = false;
+                else v.row_line = uint32_t(lines.size() - count);
+                v.count = count;
             }
             v.drawable = safe && m.ok; v.actionable = v.drawable && v.state == 4;
             v.fallback = v.actionable ? "pilot input ready; original graphics" : "unsupported menu state/rows/flags";

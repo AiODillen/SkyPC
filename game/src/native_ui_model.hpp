@@ -11,6 +11,8 @@
 
 namespace eos::native_ui {
 constexpr uint32_t window_list = 0x022A921C, window_stride = 0xE0;
+constexpr int kTextBoxes = 6; // TextBoxes and passive boxes drawn at once (Snapshot::textboxes)
+bool passive_box(uint32_t fn); // a passive box drawn as a TextBox (area name, ov11 team info)
 constexpr uint32_t kMaxRows = 8; // single-page SimpleMenus up to this many rows are supported by the pilot adapter
 enum class Kind { Unknown, SimpleMenu, ParentMenu, AdvancedMenu, Inventory, Dialogue, Portrait, Text, Passive, Alert };
 const char* kind_name(Kind kind);
@@ -41,6 +43,10 @@ struct Window {
     bool original_owns_graphics = true; // N2 must establish complete draw provenance before transfer.
     bool actionable = false; // input allowed: drawable and the menu is waiting (state 4)
     bool drawable = false;   // rows parsed safely in any state of a live (valid==2) menu: the native draw may replace the original
+    // A menu whose labels carry colour codes ([CS:x]..[CR]) or non-ASCII letters (the team list: names in the team colours, the team
+    // name as title): drawn in the game's layout from its glyph journal (rich_menu()), its rows' labels without the codes.
+    bool rich = false;
+    uint32_t row_line = 1;   // rich panels: the journal line of the first row (after a title line, if any)
     std::string fallback;
     uint32_t state = 0, page = 0, pages = 0, selected = 0, visible = 0, count = 0; // visible/count: Inventory list only
     bool interactive = false; // name-entry keyboard / field TextBox (the port draws its letter cursor and entry caret from `input_cursor`)
@@ -84,6 +90,7 @@ struct Snapshot {
     // drawing the previous portrait then (the original is claimed in those states too), so nothing flickers or jumps.
     const Window* portrait_changing() const;
     const Window* moves() const; // the dungeon moves list (0x02030DDC) drawn as a coloured text panel from its glyph journal
+    const Window* rich_menu() const; // a drawable Simple/Parent menu with rich labels (Window::rich) in the game's layout from its journal
     const Window* collection() const; // the collection menu (EU UpdateCollectionMenu 0x0202CAFC: shop goods, storage lists) in the game's layout from its journal
     const Window* alert() const; // the dungeon alert box / battle log (EU UpdateAlertBox 0x02030568) while shown (states 1-3): runs, icons and separators
     float fade = 0.0f; bool fade_white = false; // engine A master brightness: 0 = none, 1 = fully faded (to black, or white)
@@ -110,6 +117,7 @@ public:
     void scroll(int slot,uint32_t contents,uint32_t update,int rows); // the window's pixels moved up `rows` (EU ITCM 01FF9128 / 01FF929C)
     bool transfer(const Read& read,const Read& video,uint32_t source,uint32_t destination,uint32_t length);
     std::optional<Key> key_for(const Read& read,int slot);
+    size_t text_lines(int slot) const; // distinct glyph rows in the slot's journal (as Snapshot::dialogue_lines)
     std::shared_ptr<const Snapshot> capture(const Read& read, uint64_t frame,const Read& video={},const std::function<void(Window&)>& decorate={});
 private:
     struct Slot { uint64_t generation = 1; uint32_t contents = 0, update = 0, destination=0;

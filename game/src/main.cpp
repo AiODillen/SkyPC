@@ -538,6 +538,13 @@ public:
             cop.valid = true; cop.w = cow->width * s; cop.h = cow->height * s; cop.y = cr->y + cow->y * s; cop.x = cr->x + (cow->x + extra) * s;
         }
         ui::game_ui::set_collection_placement(cop);
+        ui::game_ui::Placement rmp;
+        const auto* rmw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->rich_menu() : nullptr;
+        if (const auto* rr = rmw ? rect_for(rmw->key.screen) : nullptr; rr && rr->h > 0) {
+            const float s = rr->h / 192.0f, extra = (rr->w / s - 256.0f) / 2.0f;
+            rmp.valid = true; rmp.w = rmw->width * s; rmp.h = rmw->height * s; rmp.y = rr->y + rmw->y * s; rmp.x = rr->x + (rmw->x + extra) * s;
+        }
+        ui::game_ui::set_rich_menu_placement(rmp);
         ui::game_ui::Placement alp;
         const auto* alw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->alert() : nullptr;
         if (const auto* ar = alw ? rect_for(alw->key.screen) : nullptr; ar && ar->h > 0) {

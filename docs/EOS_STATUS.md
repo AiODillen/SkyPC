@@ -1,5 +1,29 @@
 # Explorers of Sky port status
 
+## 2026-11-03: N3 - team list (coloured names), area-name and team-info boxes native; portrait ring closed
+
+- **User decision:** day care / job boards postponed; next N3 items: portrait ring, then status/summary windows.
+- **Portrait ring - closed, no change needed:** the DS's animated portrait frame is replaced by the native cut-in frame (style pass
+  2026-11-02). Opening replay to 64500 with `EOS_UI_PORTRAIT_TRACE`/`EOS_UI_WIN_TRACE`: every portrait is state 3 + candidate (17294
+  captures, claimed and native), 2 (loading) or 4 (closing); none shown without an active dialogue. Standalone portraits not seen.
+- **Status/summary windows:** the stats summary (0x02030DDC) was already native. Still original in the ground menu were:
+  - team list: ParentMenu 0x0202AEF0 with labels `[CS:Y]name[CR]` and the team name as title. **Now:** `Window::rich` (labels with
+    `[CS:x]`/`[CR]` codes or cp1252 letters >= 0xA0); `Snapshot::rich_menu()` draws it via `rich_panel` from the glyph journal (colours,
+    title, close icon) with row clicks (`native-rmenu-row-N`, router as for other menus). Needs journal lines == rows (+1 title):
+    `Window::row_line`; the claim mirrors it (`rich_menu_lines_ok`, `Model::text_lines`, no bad glyph/icon). `menu()` takes only plain
+    menus, `rich_menu()` only rich ones, so a plain submenu over the team list is drawn too.
+  - area name (Passive 0x02030080) and ov11 team info (Passive 0x022FF944: rank, points, money + coin icon): **now** drawn as
+    TextBoxes (`passive_box`, `Snapshot::textboxes`, up to `kTextBoxes` = 6), claimed when no bad glyph/icon (0x022FF944 only with ov11).
+- **Evidence:** town dump 7893 + `tests/eos_town_team_open_post.txt` + `tests/eos_native_ui_team_ui.txt` (`/tmp/team5/ui`): team list
+  native with blue/yellow names, click on row 1 selects the partner and opens Summary/Moves/Check IQ (MENU sel=1, state 4 submenu), 0
+  vanishes; ground menu with native area name + rank/money box (`/tmp/team4/s.png`). Collection fixture (pages + row click) and Kecleon
+  run: MATCH, 0 vanishes. ctest 26/26. Dumps 45460, 47314, 19690 and questionnaire fixture 6600: MATCH.
+- **Open:** opening replay vanish scan with the new claims was still running at commit time (`EOS_UI_VANISH_TRACE`, 64500 frames).
+  Rich menus are claimed only at one-line-per-row journals; other rich layouts stay original. Other summary pages (2/3, 3/3) and Check IQ
+  not looked at yet.
+- **Next:** (1) look at Summary pages 2-3 and Check IQ in the town dump (`tests/eos_town_team_open_post.txt` + more inputs); (2) other
+  Passive boxes that stay original (`EOS_UI_WIN_TRACE`, kind=Info); (3) off-mode hash gate vs `df49752`; (4) day care / job boards later.
+
 ## 2026-11-03: Picture-sheet maps stay 4:3 (storm, sea; list generated from the ROM)
 
 - **User decision:** option 1 of the previous section: scan the ROM's maps once and generate the list.
