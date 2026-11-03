@@ -124,6 +124,18 @@ ffcc_patch(gpu_gl_src GPU_OpenGL.cpp "    glUseProgram(CaptureShader);\n\n    GL
   "    glUseProgram(CaptureShader);\n    glUniform1i(glGetUniformLocation(CaptureShader, \"uExtra\"), FfccWideExtra); // ffcc patch\n\n    GLuint inputA;\n")
 ffcc_patch(gpu_gl_src GPU_OpenGL.cpp "namespace melonDS\n{\n"
   "namespace melonDS\n{\nextern int FfccWideExtra, FfccWideBG; // ffcc patch\n")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/frame_presentation.inc)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/frame_presentation.inc frame_presentation_body)
+ffcc_patch(gpu_gl_src GPU_OpenGL.cpp "namespace melonDS\n{\n"
+  "${frame_presentation_body}\nnamespace melonDS\n{\n")
+ffcc_patch(gpu_gl_src GPU_OpenGL.cpp "void GLRenderer::RenderScreen(int ystart, int yend)\n{\n"
+  "void GLRenderer::RenderScreen(int ystart, int yend)\n{\n    SkyPcRecordFramePresentation(&GPU, FPOutputTex[BackBuffer], ystart, yend, MasterBrightnessA, MasterBrightnessB);\n")
+ffcc_patch(gpu_gl_src GPU_OpenGL.cpp "void GLRenderer::Reset()\n{\n"
+  "void GLRenderer::Reset()\n{\n    SkyPcResetFramePresentation(&GPU);\n")
+ffcc_patch(gpu_gl_src GPU_OpenGL.cpp "GLRenderer::~GLRenderer()\n{\n"
+  "GLRenderer::~GLRenderer()\n{\n    SkyPcResetFramePresentation(&GPU);\n")
+ffcc_patch(gpu_gl_src GPU_OpenGL.cpp "    ScaleFactor = scale;\n"
+  "    SkyPcResetFramePresentation(&GPU);\n    ScaleFactor = scale;\n")
 ffcc_write_patched(gpu_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU_OpenGL.cpp)
 
 # GPU2D_OpenGL.cpp: the compositor reads the 3D layer's middle 256 pixels when that texture is wider.

@@ -477,6 +477,11 @@ void set_team_panel(const TeamPanelView& view) noexcept {
     sTeamPanel = view;
 }
 
+void set_team_brightness(uint16_t value, float white_level) noexcept {
+    sTeamPanel.brightness = value;
+    sTeamPanel.brightness_white_level = white_level;
+}
+
 const TeamPanelView& get_team_panel() noexcept {
     return sTeamPanel;
 }

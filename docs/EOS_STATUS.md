@@ -1,5 +1,34 @@
 # Explorers of Sky port status
 
+## 2026-11-03: W3 - native fades follow completed compositor frames; game UI animation clock
+
+- **Done:** native windows and HUD fade RGB while preserving alpha, instead of revealing the world through opacity.
+  The HUD parent has explicit viewport bounds (absolute children otherwise leave a zero-size filtered paint area).
+- **Done:** passive per-output-texture compositor brightness metadata (`Frame::presentation`, `third_party/frame_presentation.inc`)
+  records both engines, complete row coverage and uniform/split effects. Native fades use this phase, not live registers after
+  VBlank. Reset/resize/destruction clear it. GL white endpoint is 252; software fallback retains 255. No original pixels or guest state changed.
+- **Done:** native wait-arrow blink/bob and name-entry caret/key pulses use `Snapshot::frame`; application animation stays wall-clock.
+  The first long comparison found picture-only differences starting at 20442 from wall-clock native decorations, with identical
+  state/clock and saved scene PNGs. The remaining one-frame difference at 43866 was the save prompt's 80 ms selection-padding
+  transition; selection now follows the guest immediately. Frame-driven decorations preserve their visual cycles.
+- **Evidence:** GL/RmlUi tests cover opaque/translucent black/white fades, both white endpoints, HUD bounds, recovery,
+  application isolation and replay/pause at different host times. `frame_presentation` covers completed/front/back buffers,
+  split rows, incomplete/invalid coverage and texture reuse. Both focused tests pass. `/tmp/w3-deterministic-transitions/supported/fades/fade-6526.png`
+  is fully black (all RGB extrema zero); the old live-register capture at 6525 retained world pixels up to 12.
+- **Evidence:** `python3 tests/eos_native_transitions_smoke.py /tmp/w3-deterministic-transitions --mode check` PASS:
+  45000 exact RAM/clock/picture hashes and 352 exact paired PNGs, B1F-B4F -> boss -> beach/guild. 657 partial-fade frames,
+  including 339 with native dialogue and 279 with HUD; 477 live/completed brightness-phase differences observed. Eight fully
+  black frames and 15 partial black/white HUD-border samples verified; save/profile unchanged. Inspected floor/boss/black/white,
+  narration and guild captures. Earlier raw-register vs completed-frame runs preserve 24281 state/clock rows exactly.
+- **Evidence:** native report gate PASS in 398.94 s (`/tmp/w3-fades-report.log`): frame 6064 RAM/clock MATCH in all three fresh
+  output sizes, actual PNG dimensions checked, same-size replay PNG byte-identical to capture. Replay progress now closes before
+  checkpoint pictures. Inspected `build/tests/native_presentation_report/replay.png`. Remaining ctests 28/28 PASS in 128.36 s,
+  including audio run alone (`/tmp/w3-fades-final-ctest.log`); build passed. No new dependency, assets, guest helpers or generated edits.
+- **Broken / open:** natural weather/dark-floor fixtures, masks/display capture,
+  split-scanline native UI adaptation and the N3 default/off-mode gate remain open. Defaults and visibility/width caps stay.
+- **Next:** (1) natural weather/dark-floor fixtures and targeted masks/display capture per `docs/NATIVE_PRESENTATION_ROLLOUT.md`;
+  (2) N3 off-mode regression vs `df49752` and remaining common-window coverage; (3) independent UI/world default and viewport decisions.
+
 ## 2026-11-03: F1 > Load dump (relaunch at a bug dump's checkpoint)
 
 - **User request:** a debug entry in F1 to load a dump directly; and dumps that load from a save instead of starting over.

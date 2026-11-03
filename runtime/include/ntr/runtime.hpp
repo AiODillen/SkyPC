@@ -13,6 +13,7 @@
 #include "ntr/recomp.h"
 #include "ntr/bg_layer.hpp"
 #include "ntr/sprite_layer.hpp"
+#include "ntr/frame_presentation.hpp"
 
 namespace ntr {
 // Host-only identity for passive hook scopes: native guest fiber and CPU mode. Does not alter the game-module ABI.
@@ -69,6 +70,7 @@ struct VideoSettings {
 
 // One finished frame of both screens.
 struct Frame {
+    FramePresentation presentation;
     // Software renderer: the two 256x192 screens (0xAARRGGBB); null for the GL renderers.
     const uint32_t* top = nullptr;
     const uint32_t* bottom = nullptr;

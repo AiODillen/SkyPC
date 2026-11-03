@@ -44,7 +44,7 @@ body {
     padding-left: 22px;
     white-space: pre;
     pointer-events: auto;
-    transition: padding-left 0.08s linear-in-out;
+    /* Selection follows the guest cursor immediately; a wall-clock padding transition breaks replay pictures. */
 }
 .native-yn-row.sel, .native-list-row.sel {
     padding-left: 30px;
@@ -129,15 +129,12 @@ body {
     display: inline-block;
     vertical-align: middle;
     margin-left: 0.25em;
-    animation: 0.53s linear-in-out infinite dlg-blink;
 }
 #native-dlg-next {
     display: none;
     position: absolute;
-    animation: 0.4s quadratic-in-out infinite alternate dlg-bob;
 }
-@keyframes dlg-blink { 0% { opacity: 1; } 50% { opacity: 1; } 51% { opacity: 0; } 100% { opacity: 0; } }
-@keyframes dlg-bob { from { transform: translateY(0dp); } to { transform: translateY(4dp); } }
+/* Blink/bob phase comes from Snapshot::frame (ui/game_animation.hpp), never the host wall clock. */
 /* The speaker's portrait: in its own place a framed pixel picture; beside the talk box a tilted cut-in. */
 #native-portrait {
     display: none;
@@ -158,9 +155,7 @@ body {
     display: block;
     position: absolute;
     decorator: linear-gradient(105deg, #00000000 6%, #e8f6d2 6%, #e8f6d2 14%, #2f9e4a 14%, #2f9e4a 94%, #00000000 94%);
-    animation: 0.55s cubic-in-out infinite alternate kb-pulse;
 }
-@keyframes kb-pulse { from { opacity: 1; } to { opacity: 0.7; } }
 .native-txt .kb-ibeam {
     display: inline-block;
     width: 2dp;
@@ -169,6 +164,4 @@ body {
     vertical-align: middle;
     background-color: #9be36a;
     box-shadow: #2f9e4a 1dp 0dp 0dp 0dp;
-    animation: 1.0s linear-in-out infinite kb-blink;
 }
-@keyframes kb-blink { 0% { opacity: 1; } 55% { opacity: 1; } 60% { opacity: 0; } 95% { opacity: 0; } 100% { opacity: 1; } }

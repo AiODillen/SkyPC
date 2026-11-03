@@ -289,7 +289,7 @@ void window_created(NtrCpu* c,const uint32_t*) {
     // NewWindow zeroes its allocated tile buffer before returning the actual ID.
     if(header(c,slot,ptr,fn))model.clear_text(slot,ptr,fn);
 }
-std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
+std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame, const ntr::FramePresentation* rendered) {
     enabled=true;
     draw_capture_begin(rt,frame);
     uint64_t overlays = 0;
@@ -317,10 +317,11 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         for(uint32_t i=0;i<256;++i)full->palette_sub[i]=ext_b ? uint16_t(rt.peek_sub_bg_ext_palette(slot_b*0x2000+2*i)) : rd16(0x05000400+2*i);
         // Engine A master brightness (DS 0x0400006C: factor 0-16, mode 1 = towards white, 2 = towards black): the screen fades of
         // scene changes and narration. The port's windows fade with it (the original windows are BG layers under the same fade).
-        const uint16_t mb=rd16(0x0400006C);const unsigned mode=mb>>14,factor=std::min(16u,unsigned(mb&31u));
+        const uint16_t mb=rendered && rendered->valid ? rendered->brightness[0] : rd16(0x0400006C);const unsigned mode=mb>>14,factor=std::min(16u,unsigned(mb&31u));
         full->fade=mode==1||mode==2 ? factor/16.0f : 0.0f; full->fade_white=mode==1;
-        const uint16_t mbb=rd16(0x0400106C);const unsigned mode_b=mbb>>14,factor_b=std::min(16u,unsigned(mbb&31u));
+        const uint16_t mbb=rendered && rendered->valid ? rendered->brightness[1] : rd16(0x0400106C);const unsigned mode_b=mbb>>14,factor_b=std::min(16u,unsigned(mbb&31u));
         full->fade_sub=mode_b==1||mode_b==2 ? factor_b/16.0f : 0.0f; full->fade_sub_white=mode_b==1;
+        full->fade_white_level=rendered && rendered->valid ? rendered->white_level : 1.0f;
         if(std::getenv("EOS_UI_SUB_TRACE"))std::fprintf(stderr,"SUB f=%llu dispcnt_b=%08x bgcnt_b=%04x,%04x,%04x,%04x mb=%04x/%04x\n",(unsigned long long)frame,
             rd16(0x04001000)|uint32_t(rd16(0x04001002))<<16,rd16(0x04001008),rd16(0x0400100A),rd16(0x0400100C),rd16(0x0400100E),mb,mbb); }
     std::shared_ptr<const Snapshot> snapshot=captured;

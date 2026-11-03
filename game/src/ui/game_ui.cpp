@@ -1,6 +1,8 @@
 #include "game_ui.hpp"
 #include "host.hpp"
 #include "ui.hpp"
+#include "game_brightness.hpp"
+#include "game_animation.hpp"
 #include <cstdio>
 #include <map>
 #include <mutex>
@@ -377,8 +379,9 @@ void Diagnostic::update() {
     set_display(dialogue_,dlg && dp.valid && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
     // The game's screen fade (master brightness) applies to its windows: the port's fade with it.
     // (a screen-1 talk box, the only native window then, fades with engine B)
-    const float fade = dlg && dlg->key.screen == 1 ? shown_->fade_sub : shown_->fade;
-    mDocument->SetProperty("opacity",std::to_string(std::clamp(1.0f - fade,0.0f,1.0f)));
+    const bool sub = dlg && dlg->key.screen == 1;
+    apply_game_brightness(mDocument, {sub ? shown_->fade_sub : shown_->fade,
+                                    sub ? shown_->fade_sub_white : shown_->fade_white, shown_->fade_white_level});
     if (dlg && dp.valid) {
         dialogue_->SetClass("plain",dlg->frameless);
         // Text is the guest's own glyph journal (what it has drawn so far), one line per glyph row; reveal and page waits follow the guest.
@@ -496,6 +499,7 @@ void Diagnostic::update() {
         set_display(rows_[i],row ? Rml::Style::Display::Block : Rml::Style::Display::None);
         if (row) set_text_content(rows_[i],std::string(w->selected == uint32_t(i) ? "> " : "  ")+w->rows[i].label+(w->rows[i].enabled ? "" : " (disabled)"));
     }
+    apply_game_animations(mDocument,shown_->frame);
 }
 void Diagnostic::rich_panel(RichPanel& p, const Window* mv, const Placement& mp, bool clickable) {
     const bool on = mv && mp.valid && !any_document_visible();

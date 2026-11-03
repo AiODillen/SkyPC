@@ -7,15 +7,23 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 - **W3 integration started:** native UI/HUD/world report gate and a forced wide 3D-darkness comparison. Commands,
   coverage matrix and default/viewport rollout criteria: [NATIVE_PRESENTATION_ROLLOUT.md](NATIVE_PRESENTATION_ROLLOUT.md).
 - First gate verified: 26 existing ctests plus the isolated W3 report gate pass; implementation landed in shared commit `00ba26b`.
+- W3 fades/replay follow-up: coverage-preserving RGB fades, completed-texture engine brightness/white endpoint,
+  frame-driven wait/caret decorations and immediate guest selection styling. `game_brightness_gl` / `frame_presentation`
+  cover pixels, coverage, buffer timing and host-clock independence. Natural gate: `tests/eos_native_transitions_smoke.py`.
+- Final `/tmp/w3-deterministic-transitions`: 45000 exact state/picture hashes, 352 paired PNGs, four floors/boss/ground,
+  natural black/white HUD/dialogue fades. Report PNG replays exactly; 29 ctests pass across report + remaining suite runs.
 - `native_presentation_report` (ctest, requires the local Beach Cave quicksave) clicks Items in the native root menu,
   captures/extracts an F1 ZIP and checks its own RAM/clock in fresh processes at three sizes and virtual 60/144 Hz.
   `--window-size` now survives replay settings events; the recorded guest-width timeline stays authoritative.
 - `python3 tests/eos_native_darkness_smoke.py /tmp/w3-darkness` compares 6400 exact state/picture hashes at 21:9 with
   native UI/HUD enabled in both world modes. `EOS_EFFECT_TRACE=1` witnesses actual original 3D darkness draws.
-- **Next:** natural dark/weather fixtures, targeted masks/display capture and combined fades; finish N3's common-window
+- **Next:** natural dark/weather fixtures and targeted masks/display capture; finish N3's common-window
   coverage/off-mode gate before UI defaults. Menus/world stay independently opt-in, and existing width/visibility caps stay.
 - Trap: a replay can silently return to its recorded host size at a settings event; require actual PNG dimensions when
   checking different output sizes. Software-rendered report tests use the short dungeon fixture instead of the full opening.
+- Traps: live master-brightness registers may be a frame ahead of the displayed texture; use `Frame::presentation`.
+  Filters clip a zero-sized absolute-positioning parent; HUD needs explicit viewport bounds. Wall-clock CSS wait/selection
+  animations make picture comparisons differ despite matching game state. Close replay progress before checkpoint pictures.
 
 ## W2 handover — 2026-11-02
 
@@ -426,7 +434,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] W2 committed-group pilot: pre-cull descriptors, complete OAM provenance, native indexed atlas/positions, shadow/hash and GL-state gates (2026-11-02; NATIVE_WORLD_SPRITES.md)
 - [x] W2 independent WAN assets/palettes and native submission before OAM constraints; no-slot overflow/edge/order/affine/blend gates (2026-11-02; NATIVE_WORLD_SPRITES.md)
 - [x] W3 first integration gate: native UI/HUD/world report capture/replay, host-size override, virtual refresh checks and forced wide 3D darkness (2026-11-03; NATIVE_PRESENTATION_ROLLOUT.md)
-- [ ] W3 rollout: natural weather/darkness, masks/display capture/combined fades, N3 coverage/default gate and scene-specific viewport rollout
+- [x] W3 combined fades/transitions: completed compositor brightness, native RGB coverage/white endpoint, deterministic game UI cosmetics, 45000 exact frames through boss/ground and exact captured-report PNG (2026-11-03)
+- [ ] W3 rollout: natural weather/darkness, masks/display capture/split effects, N3 coverage/default gate and scene-specific viewport rollout
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)

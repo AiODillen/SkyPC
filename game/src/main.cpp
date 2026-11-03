@@ -589,6 +589,11 @@ public:
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
+        // A requested checkpoint picture must contain the game, not the loading dialog from the preceding replay frames.
+        if (restore_progress_ && (frames_ >= restore_frame || screenshots.count(frames_))) {
+            ui::close_all_documents();
+            restore_progress_ = nullptr;
+        }
         world_shadow_.supported(*runtime_,settings.native_world == NativeWorldMode::Supported);
         world_shadow_.frame(*runtime_,frames_,settings.native_world == NativeWorldMode::Shadow);
         eos::observe::frame(*runtime_, frames_);
@@ -597,7 +602,7 @@ public:
             eos::native_ui::lifecycle_reset(); native_ui_router_.cancel();
         }
         const bool glyph_trace = std::getenv("EOS_UI_GLYPH_TRACE") != nullptr || std::getenv("EOS_UI_DRAW_TRACE") != nullptr;
-        auto native_snapshot = (native_ui_enabled_ || glyph_trace) ? eos::native_ui::capture(*runtime_,frames_) : nullptr;
+        auto native_snapshot = (native_ui_enabled_ || glyph_trace) ? eos::native_ui::capture(*runtime_,frames_,&frame.presentation) : nullptr;
         native_ui_snapshot_ = native_ui_enabled_ ? native_snapshot : nullptr;
         ui::game_ui::publish(native_ui_snapshot_);
         ui::game_ui::set_diagnostic(settings.native_ui == NativeUiMode::Shadow);
@@ -699,6 +704,32 @@ public:
             if (!dungeon) ffcc_wide_obj = ground && frames_ > behaviour_from && !std::getenv("EOS_NO_GROUND_OBJ") ? std::clamp(runtime_->video().wide_extra, 0, cfie::kMaxWideObj) : 0;  // (sprites in the wide picture's sides are not culled at the DS edge)
         } else if (frames_ % 3 == 0 && presenter_.dungeon() && settings.team_overlay) {
             team_update(true);
+        }
+        // Fades change every guest frame; the HUD's slower team/map refresh must not delay its brightness.
+        const uint16_t live_brightness = uint16_t(runtime_->peek16(0x0400006C));
+        const uint16_t brightness = frame.presentation.valid ? frame.presentation.brightness[0] : live_brightness;
+        ui::set_team_brightness(brightness, frame.presentation.valid ? frame.presentation.white_level : 1.0f);
+        if (const char* path = std::getenv("EOS_PRESENTATION_TRACE")) {
+            if (!presentation_log_.is_open()) {
+                presentation_log_.open(path);
+                presentation_log_ << "frame,dungeon,ground,floor,main,sub,dialogue,portrait,cards,map,main_live,sub_live,valid,uniform_main,uniform_sub\n";
+            }
+            const uint16_t live_sub = uint16_t(runtime_->peek16(0x0400106C));
+            const uint16_t sub = frame.presentation.valid ? frame.presentation.brightness[1] : live_sub;
+            const auto& hud = ui::get_team_panel();
+            const auto* dialogue = native_snapshot ? native_snapshot->dialogue() : nullptr;
+            presentation_log_ << frames_ << ',' << runtime_->overlay_loaded(29) << ',' << ground_ << ','
+                << hud.floor << ',' << brightness << ',' << sub << ',' << (dialogue ? int(dialogue->key.screen) : -1)
+                << ',' << bool(native_snapshot && native_snapshot->portrait()) << ',' << (hud.count > 0 && !hud.hide_cards)
+                << ',' << (hud.map && !hud.hide_map) << ',' << live_brightness << ',' << live_sub << ',' << frame.presentation.valid
+                << ',' << frame.presentation.uniform[0] << ',' << frame.presentation.uniform[1] << '\n';
+            if (const char* directory = std::getenv("EOS_PRESENTATION_SHOTS"); directory && frames_ > 4800 &&
+                std::pair(brightness,sub) != presentation_brightness_ &&
+                ((brightness & 31) == 8 || (brightness & 31) == 16 || (sub & 31) == 8 || (sub & 31) == 16)) {
+                std::filesystem::create_directories(directory);
+                screenshots.emplace(frames_, (std::filesystem::path(directory) / ("fade-" + std::to_string(frames_) + ".png")).string());
+            }
+            presentation_brightness_ = {brightness,sub};
         }
         if (exit_after_frames && frames_ >= exit_after_frames) return false;
         if (crash_at_frame && frames_ == crash_at_frame) *static_cast<volatile int*>(nullptr) = 1;  // (--crash-at-frame)
@@ -2090,6 +2121,8 @@ public:
     uint64_t exit_after_frames = 0;  // 0 = run until the window closes
     uint64_t crash_at_frame = 0, abort_at_frame = 0, report_at_frame = 0;  // testing the crash dialog and the report
     std::map<uint64_t, std::string> screenshots;  // debugging: save the window at these frames
+    std::ofstream presentation_log_;
+    std::pair<uint16_t,uint16_t> presentation_brightness_{};
     std::map<uint64_t, std::pair<int, int>> resizes;  // testing: resize the window at these frames (--resize-at-frame)
     std::vector<ScriptStep> script;  // testing: scripted input, in frame order
     std::string dump_movie_dir;      // debugging: --dump-movie-frames

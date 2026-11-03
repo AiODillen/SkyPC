@@ -98,6 +98,7 @@ struct Snapshot {
     const Window* alert() const; // the dungeon alert box / battle log (EU UpdateAlertBox 0x02030568) while shown (states 1-3): runs, icons and separators
     float fade = 0.0f; bool fade_white = false; // engine A master brightness: 0 = none, 1 = fully faded (to black, or white)
     float fade_sub = 0.0f; bool fade_sub_white = false; // the same for engine B (screen-1 windows)
+    float fade_white_level = 1.0f; // same white endpoint as the completed renderer output
     std::array<uint16_t,256> palette{}; // engine A BG palette (BGR555; screen-0 windows are 8bpp, glyph colours and icon pixels index it)
     std::array<uint16_t,256> palette_sub{}; // engine B BG palette (screen-1 windows: the questionnaire's aura reading)
     const std::array<uint16_t,256>& palette_of(const Window& w) const { return w.key.screen == 1 ? palette_sub : palette; }

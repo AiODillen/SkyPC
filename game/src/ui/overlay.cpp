@@ -4,6 +4,7 @@
 #include "app.hpp"
 #include "host.hpp"
 #include "ui.hpp"
+#include "game_brightness.hpp"
 
 #include "../input.hpp"
 
@@ -209,6 +210,10 @@ void Overlay::update_team_panel() {
     for (auto& c : mTeamCards) warn(c.root);
     warn(mTeamFloor); warn(mTeamMap);
     const auto px = [](float v) { return std::to_string(std::lround(v)) + "px"; };
+    // The children are absolutely positioned. A filter on their otherwise zero-size parent would clip them all.
+    mTeamPanel->SetProperty("width", px(view.sw));
+    mTeamPanel->SetProperty("height", px(view.sh));
+    apply_game_brightness(mTeamPanel, GameBrightness::from_register(view.brightness, view.brightness_white_level));
     const overlay::Layout l = team_layout(view);
     const float card_h = l.card_h, gap = l.gap, font = l.font;
     mTeamPanel->SetProperty("font-size", px(font));

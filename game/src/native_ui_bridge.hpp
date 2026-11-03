@@ -1,7 +1,7 @@
 #pragma once
 #include "native_ui_model.hpp"
 struct NtrCpu;
-namespace ntr { class Runtime; }
+namespace ntr { class Runtime; struct FramePresentation; }
 namespace eos::native_ui {
 void lifecycle_new(NtrCpu* cpu);
 void lifecycle_slot(int slot);
@@ -49,5 +49,5 @@ void draw_oam_group_begin(NtrCpu* cpu);
 void draw_oam_grouped(NtrCpu* cpu);
 void draw_oam_transfer(NtrCpu* cpu,const uint32_t* entry);
 void draw_oam_completed(NtrCpu* cpu,const uint32_t* entry);
-std::shared_ptr<const Snapshot> capture(ntr::Runtime& runtime, uint64_t frame);
+std::shared_ptr<const Snapshot> capture(ntr::Runtime& runtime, uint64_t frame, const ntr::FramePresentation* rendered = nullptr);
 }

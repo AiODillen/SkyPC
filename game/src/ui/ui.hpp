@@ -132,6 +132,8 @@ struct TeamCardView {
     bool leader = false;
 };
 struct TeamPanelView {
+    uint16_t brightness = 0; // engine A master brightness; updated every frame, independently of the HUD's data cadence
+    float brightness_white_level = 1.0f;
     float card_scale = 1.0f, map_scale = 1.0f;
     bool leader_visible = false;  // guest FlashLeaderIcon phase, never host wall-clock time
     int warning = 0; // current guest warning phase (1 = low HP/red, 3 = starving/orange)
@@ -148,6 +150,7 @@ struct TeamPanelView {
     float sx = 0, sy = 0, sw = 0, sh = 0;  // the window
 };
 void set_team_panel(const TeamPanelView& view) noexcept;
+void set_team_brightness(uint16_t value, float white_level = 1.0f) noexcept;
 // Where the dungeon overlays of this view go (overlay::layout, window pixels).
 overlay::Layout team_layout(const TeamPanelView& view) noexcept;
 // The dungeon map as an image of kMinimapW x kMinimapH pixels (RGBA, premultiplied alpha), drawn by the overlay through the

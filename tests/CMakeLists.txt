@@ -172,3 +172,15 @@ target_include_directories(test_native_sprites_gl PRIVATE ${PROJECT_SOURCE_DIR}/
 target_link_libraries(test_native_sprites_gl PRIVATE SDL3::SDL3-static melonds_core)
 add_test(NAME native_sprites_gl COMMAND test_native_sprites_gl)
 set_tests_properties(native_sprites_gl PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy;LP_NUM_THREADS=2")
+
+if(TARGET rmlui_backend)
+    add_executable(test_game_brightness_gl test_game_brightness_gl.cpp)
+    target_include_directories(test_game_brightness_gl PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+    target_link_libraries(test_game_brightness_gl PRIVATE rmlui_backend melonds_core)
+    add_test(NAME game_brightness_gl COMMAND test_game_brightness_gl)
+    set_tests_properties(game_brightness_gl PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy;LP_NUM_THREADS=2")
+endif()
+
+add_executable(test_frame_presentation test_frame_presentation.cpp)
+target_include_directories(test_frame_presentation PRIVATE ${PROJECT_SOURCE_DIR}/runtime/include)
+add_test(NAME frame_presentation COMMAND test_frame_presentation)
