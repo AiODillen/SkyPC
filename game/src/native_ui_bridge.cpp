@@ -140,8 +140,10 @@ void clear_completed(NtrCpu* c,const uint32_t* entry) {
 std::atomic<bool> suppression{false};
 std::atomic<uint64_t> loaded_overlays{0}; // last captured overlay mask: overlay window callbacks share addresses, so they count only while loaded
 std::atomic<bool> sub_screen{true};
+std::atomic<bool> advanced_menus{true}; // advanced menus (0x0202C058) claimed (off while replaying a bug dump recorded before them)
 void set_suppression(bool on) { suppression.store(on,std::memory_order_relaxed); }
 void set_sub_screen(bool on) { sub_screen.store(on,std::memory_order_relaxed); }
+void set_advanced_menus(bool on) { advanced_menus.store(on,std::memory_order_relaxed); }
 // `instead` hook of the EU text-map writer (02028758): for a window the port draws itself, the cells of its rectangle in the screen-0
 // map buffer are zeroed (what a cleared window leaves) instead of being filled with the window's tile ids. Only plain two-row SimpleMenus
 // on screen 0 are claimed; the guest's window/menu state, input and results are untouched.
@@ -195,6 +197,14 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
         if(p<0x02000000 || p>=0x02400000-8)return false;
         const uint32_t st=ntr_rd32(c,p+4);
         return st>=1 && st<=3 && !bad_glyph[slot] && !bad_icon[slot];}
+    // Advanced menu (0x0202C058: partner list, IQ skills): drawn from its journal as Snapshot::advanced(): live, a sane paged context,
+    // journal lines = the page's rows (+ a title line if flagged), no glyph/icon the port cannot draw.
+    if(ntr_rd32(c,w)==0x0202C058){
+        if(!advanced_menus.load(std::memory_order_relaxed) || ntr_rd8(c,w+0xB6)!=2 || bad_glyph[slot] || bad_icon[slot]) return false;
+        const uint32_t p=ntr_rd32(c,w+12);
+        if(p<0x02000000 || p>=0x02400000-0x200) return false;
+        const uint32_t rows=advanced_rows_on_page(ntr_rd32(c,p+0xC4),ntr_rd32(c,p+0xCC),ntr_rd32(c,p+0xD0),ntr_rd32(c,p+0xD4));
+        return rows>=1 && ntr_rd32(c,p+0xC0)<rows && model.text_lines(slot)==rows+((ntr_rd32(c,p+0x14)&0x800)?1:0);}
     // Moves list (0x02030DDC): coloured text panel from the journal; its icons (page arrows, buttons) are replaced by native ones.
     if(ntr_rd32(c,w)==0x02030DDC) return !bad_glyph[slot] && !bad_icon[slot];
     // Collection menu (0x0202CAFC: shop goods, storage lists): drawn in the game's layout from the journal in every state while live.
@@ -324,6 +334,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame) {
         if(auto* w=snapshot->moves())drawn[w->key.slot]=true;
         if(auto* w=snapshot->collection())drawn[w->key.slot]=true;
         if(auto* w=snapshot->rich_menu())drawn[w->key.slot]=true;
+        if(auto* w=snapshot->advanced())drawn[w->key.slot]=true;
         if(auto* w=snapshot->alert())drawn[w->key.slot]=true;
         for(auto* w:snapshot->textboxes())drawn[w->key.slot]=true;
         bool empty[20]{};for(const auto& w:snapshot->windows)if((w.text.glyphs.empty()&&w.text.icons.empty())||(w.kind==Kind::Dialogue&&w.state==0))empty[w.key.slot]=true; // nothing to draw (or hidden by the game: inactive dialogue): not a loss

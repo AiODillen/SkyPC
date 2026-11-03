@@ -16,6 +16,7 @@ void set_moves_placement(const Placement& placement); // the coloured moves pane
 void set_alert_placement(const Placement& placement); // the dungeon alert box / battle log (supported mode)
 void set_collection_placement(const Placement& placement); // the collection menu: shop goods, storage lists (supported mode)
 void set_rich_menu_placement(const Placement& placement); // a menu with coloured names (Snapshot::rich_menu), in the game's layout
+void set_advanced_placement(const Placement& placement); // the advanced menu (Snapshot::advanced), in the game's layout
 void set_placement(const Placement& placement,const Placement& dialogue = {}, const Placement& list = {}, const std::vector<Placement>& text = {});
 std::optional<Action> take_action();
 void clear_actions();
@@ -38,7 +39,7 @@ private:
     // collection menu. Selection bar on row `selected` (line 0 = title); page buttons; with `rows` the list rows are click areas.
     struct RichPanel { Rml::Element *box = nullptr, *prev = nullptr, *next = nullptr, *close = nullptr; std::string html; };
     void rich_panel(RichPanel& p, const Window* w, const Placement& pl, bool rows);
-    RichPanel moves_panel_, coll_panel_, rmenu_panel_;
+    RichPanel moves_panel_, coll_panel_, rmenu_panel_, adv_panel_;
     std::string alert_html_, dialogue_html_, dialogue_name_html_, textbox_html_[kTextBoxes];
 };
 }

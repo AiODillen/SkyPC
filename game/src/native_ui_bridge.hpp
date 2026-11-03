@@ -14,6 +14,7 @@ bool suppress_text_map(NtrCpu* cpu,int slot);
 void set_suppression(bool on);
 // Screen-1 (engine B) talk boxes may be claimed (changes guest memory: cursor skipped, map copies; off while replaying an older bug dump).
 void set_sub_screen(bool on);
+void set_advanced_menus(bool on); // claim advanced menus (0x0202C058); off while replaying a bug dump from before them
 void text_map_completed(NtrCpu* cpu,const uint32_t* entry);
 void sub_map_copy_begin(NtrCpu* cpu); // screen-1 windows: hide claimed ones in VRAM (EU 0x0202917C before)
 void sub_map_copied(NtrCpu* cpu,const uint32_t* entry); // (EU 0x0200B340 after)

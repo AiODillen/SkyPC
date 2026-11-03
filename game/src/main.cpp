@@ -545,6 +545,13 @@ public:
             rmp.valid = true; rmp.w = rmw->width * s; rmp.h = rmw->height * s; rmp.y = rr->y + rmw->y * s; rmp.x = rr->x + (rmw->x + extra) * s;
         }
         ui::game_ui::set_rich_menu_placement(rmp);
+        ui::game_ui::Placement adp;
+        const auto* adw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->advanced() : nullptr;
+        if (const auto* ar = adw ? rect_for(adw->key.screen) : nullptr; ar && ar->h > 0) {
+            const float s = ar->h / 192.0f, extra = (ar->w / s - 256.0f) / 2.0f;
+            adp.valid = true; adp.w = adw->width * s; adp.h = adw->height * s; adp.y = ar->y + adw->y * s; adp.x = ar->x + (adw->x + extra) * s;
+        }
+        ui::game_ui::set_advanced_placement(adp);
         ui::game_ui::Placement alp;
         const auto* alw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->alert() : nullptr;
         if (const auto* ar = alw ? rect_for(alw->key.screen) : nullptr; ar && ar->h > 0) {
@@ -617,6 +624,7 @@ public:
         cfie::wrap_floor = frames_ > wraps_from;
         cfie::picture_sheets = frames_ > sheets_from;
         eos::native_ui::set_sub_screen(frames_ > subwindows_from);
+        eos::native_ui::set_advanced_menus(frames_ > advanced_from);
         if (std::getenv("EOS_BG_TRACE") && frames_ > restore_frame && frames_ % 20 == 0) {  // testing: both engines' DISPCNT, BG control and scroll, blend
             for (int eng = 0; eng < 2; ++eng) {
                 const uint32_t b = 0x04000000 + eng * 0x1000;
@@ -1213,7 +1221,8 @@ private:
         }
         add("timeline.txt", timeline.str());
         add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\nwraps " + std::to_string(wraps_from)
-            + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from) + "\n");
+            + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from)
+            + "\nadvanced " + std::to_string(advanced_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
         add("widths.txt", widths.str());
@@ -2009,6 +2018,8 @@ public:
     uint64_t subwindows_from = 0;
     // The same for the picture-sheet maps kept 4:3 (cfie::picture_sheets; behaviours.txt "sheets N").
     uint64_t sheets_from = 0;
+    // The same for native advanced menus (eos::native_ui::set_advanced_menus; behaviours.txt "advanced N").
+    uint64_t advanced_from = 0;
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;
     size_t restore_event_ = 0, restore_width_event_ = 0;
@@ -2338,7 +2349,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, advanced_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -2627,7 +2638,7 @@ int main(int argc, char** argv) {
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = restore_frame;
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = advanced_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
             bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
@@ -2635,7 +2646,8 @@ int main(int argc, char** argv) {
                 ok = (key == "entrances" && behaviours >> entrances_from && entrances_from <= restore_frame)
                     || (key == "wraps" && behaviours >> wraps_from && wraps_from <= restore_frame)
                     || (key == "subwindows" && behaviours >> subwindows_from && subwindows_from <= restore_frame)
-                    || (key == "sheets" && behaviours >> sheets_from && sheets_from <= restore_frame);
+                    || (key == "sheets" && behaviours >> sheets_from && sheets_from <= restore_frame)
+                    || (key == "advanced" && behaviours >> advanced_from && advanced_from <= restore_frame);
             if (!ok || !behaviours.eof()) {
                 std::fprintf(stderr, "invalid bug checkpoint behaviours.txt\n");
                 return 2;
@@ -2727,6 +2739,7 @@ int main(int argc, char** argv) {
     host.wraps_from = wraps_from;
     host.subwindows_from = subwindows_from;
     host.sheets_from = sheets_from;
+    host.advanced_from = advanced_from;
     host.restore_settings = std::move(restore_settings);
     host.restore_widths = std::move(restore_widths);
     host.verify_state_only = verify_state_only;

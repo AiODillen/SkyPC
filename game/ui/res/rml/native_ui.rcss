@@ -24,7 +24,7 @@ body {
 .native-ui-row { display: block; height: 28px; padding-left: 8px; background: #18392c; }
 
 /* Every native window: the pixel panel. */
-#native-list, #native-moves, #native-coll, #native-rmenu, #native-alert, .native-txt, #native-yn {
+#native-list, #native-moves, #native-coll, #native-rmenu, #native-adv, #native-alert, .native-txt, #native-yn {
     display: none;
     position: absolute;
     box-sizing: border-box;
@@ -35,7 +35,7 @@ body {
     color: #ffffff;
     pointer-events: none;
 }
-#native-moves, #native-coll, #native-rmenu, #native-alert, .native-txt { overflow: hidden; clip: always; }
+#native-moves, #native-coll, #native-rmenu, #native-adv, #native-alert, .native-txt { overflow: hidden; clip: always; }
 
 /* Menus (Simple/ParentMenu) and the bag list: rows with a slanted green bar on the selection. */
 #native-yn { font-size: 18px; }
@@ -69,18 +69,18 @@ body {
 .native-moves-arrow { bottom: 2px; width: 28px; }
 
 /* Panels drawn in the game's layout (moves list, collection menu, battle log, text boxes): runs, rules and icons at the game's places. */
-#native-moves .run, #native-coll .run, #native-rmenu .run, #native-alert .run, .native-txt .run, #native-dlg .run { position: absolute; white-space: pre; }
-#native-alert .rule, #native-moves .rule, #native-coll .rule, #native-rmenu .rule, .native-txt .rule, #native-dlg .rule { display: block; position: absolute; }
-#native-alert .icon, #native-dlg .icon, #native-moves .icon, #native-coll .icon, #native-rmenu .icon, .native-txt .icon { display: inline-block; vertical-align: middle; }
-#native-moves .selrow, #native-coll .selrow, #native-rmenu .selrow {
+#native-moves .run, #native-coll .run, #native-rmenu .run, #native-adv .run, #native-alert .run, .native-txt .run, #native-dlg .run { position: absolute; white-space: pre; }
+#native-alert .rule, #native-moves .rule, #native-coll .rule, #native-rmenu .rule, #native-adv .rule, .native-txt .rule, #native-dlg .rule { display: block; position: absolute; }
+#native-alert .icon, #native-dlg .icon, #native-moves .icon, #native-coll .icon, #native-rmenu .icon, #native-adv .icon, .native-txt .icon { display: inline-block; vertical-align: middle; }
+#native-moves .selrow, #native-coll .selrow, #native-rmenu .selrow, #native-adv .selrow {
     position: absolute;
     left: 0px;
     right: 0px;
     /* (translucent: the game colours its row text, also green) */
     decorator: linear-gradient(100deg, #00000000 1%, #2f9e4a 1%, #2f9e4a 3%, #ffffff30 3%, #ffffff24 97%, #00000000 97%);
 }
-#native-coll .hit, #native-rmenu .hit { position: absolute; left: 0px; right: 0px; pointer-events: auto; }
-#native-coll .hit:hover, #native-rmenu .hit:hover { background-color: #ffffff12; cursor: pointer; }
+#native-coll .hit, #native-rmenu .hit, #native-adv .hit { position: absolute; left: 0px; right: 0px; pointer-events: auto; }
+#native-coll .hit:hover, #native-rmenu .hit:hover, #native-adv .hit:hover { background-color: #ffffff12; cursor: pointer; }
 
 /* The talk box: bottom-anchored, tilted layers behind upright text. */
 #native-dlg {

@@ -65,6 +65,16 @@ const Window* Snapshot::menu() const {
     }
     return result;
 }
+const Window* Snapshot::advanced() const {
+    for (const auto& w : windows)
+        if (w.fn == 0x0202C058 && w.kind == Kind::AdvancedMenu && w.drawable && w.key.screen == 0 && w.width > 0 && w.height > 0) return &w;
+    return nullptr;
+}
+// Rows of an advanced menu's current page (the last page may be short); 0 if the context is not a sane paged list.
+uint32_t advanced_rows_on_page(uint32_t visible, uint32_t page, uint32_t pages, uint32_t count) {
+    if (visible < 1 || visible > 16 || pages < 1 || pages > 64 || page >= pages || count < 1 || count > pages*visible) return 0;
+    return std::min(visible, count - std::min(count, page*visible));
+}
 const Window* Snapshot::rich_menu() const {
     const Window* result = nullptr;
     // (one at a time, beside at most one plain menu: the team list stays under its Summary/Moves submenu)
@@ -438,7 +448,26 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             // Idle with one page-able list: the input target only while no other interactive window exists (target() requires exactly one), so page
             // presses can never reach an action submenu opened from it. Rows stay empty: only page actions match.
             v.actionable = v.state == 23 && v.pages >= 1 && v.pages <= 16 && v.page < v.pages;
-            if (std::getenv("EOS_UI_MOVES_TRACE")) std::fprintf(stderr,"MOVES f=%llu slot=%d state=%u sel=%u page=%u pages=%u count=%u\n",(unsigned long long)frame,i,v.state,v.selected,v.page,v.pages,v.count);
+            // One item per page (the member summary: Stats / Features / Info, count = pages = 3): no row cursor, as in the original.
+            v.cursor = !(v.pages > 1 && v.count == v.pages);
+            if (std::getenv("EOS_UI_MOVES_TRACE")) std::fprintf(stderr,"MOVES f=%llu slot=%d state=%u sel=%u page=%u pages=%u count=%u flags=%x\n",(unsigned long long)frame,i,v.state,v.selected,v.page,v.pages,v.count,m.get(ptr+0x14));
+        } else if (v.kind == Kind::AdvancedMenu && fn == 0x0202C058) {
+            // Advanced menu (EU UpdateAdvancedMenu 0x0202C058: partner list, IQ skills, ...): input context at contents+4 as the menus, state +0x19C.
+            v.state = m.get(ptr+0x19C); v.selected = m.get(ptr+0xC0); v.visible = m.get(ptr+0xC4); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0); v.count = m.get(ptr+0xD4);
+            const uint32_t flags = m.get(ptr+0x14);
+            if (std::getenv("EOS_UI_ADV_TRACE")) std::fprintf(stderr,"ADV f=%llu slot=%d state=%u sel=%u visible=%u page=%u pages=%u count=%u flags=%x lines=%zu\n",(unsigned long long)frame,i,
+                v.state,v.selected,v.visible,v.page,v.pages,v.count,flags,Snapshot::dialogue_lines(v).size());
+            // Drawn from the journal: a title line if flagged (menu_title 0x800), then one line per row of the page; the row cursor unless
+            // no_cursor (0x800000) / invisible_cursor (0x4000000). Waiting for input in state 3 (4 = picked): the router moves the guest
+            // cursor with Up/Down and presses A, pages with Left/Right, as in the collection menu.
+            const auto lines = Snapshot::dialogue_lines(v);
+            const uint32_t rows = advanced_rows_on_page(v.visible,v.page,v.pages,v.count);
+            v.row_line = (flags & 0x800) ? 1 : 0; v.cursor = !(flags & (0x800000|0x4000000));
+            v.drawable = m.ok && valid == 2 && !v.text.unsupported && rows >= 1 && lines.size() == rows + v.row_line && v.selected < rows;
+            if (v.drawable) for (uint32_t r = 0; r < rows; ++r) {
+                Row row; row.label = lines[v.row_line+r]; row.enabled = true; row.identity = identity(row); v.rows.push_back(std::move(row));
+            }
+            v.actionable = v.drawable && v.state == 3;
         } else if (v.kind == Kind::AdvancedMenu && fn == 0x0202CAFC) {
             // Collection menu (shop goods, storage lists): state +0x1AC (struct collection_menu); input context at contents+4 as the menus.
             v.state = m.get(ptr+0x1AC); v.selected = m.get(ptr+0xC0); v.visible = m.get(ptr+0xC4); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0); v.count = m.get(ptr+0xD4);

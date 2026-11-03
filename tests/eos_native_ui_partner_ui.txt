@@ -1,0 +1,12 @@
+# Native advanced menu (partner list, 6 of 19 per page): next page, then click row 2: the router moves the cursor there and presses A (the partner is picked, its Yes/No question follows).
+# build/game/skypc ROM --input-script tests/eos_opening_smoke.txt --mix-real-input --exit-after-frames 19515 --set-at-frame 1 interface.native_ui=supported
+#   --ui-script tests/eos_native_ui_partner_ui.txt --ui-shots OUT (+ --save-file/--read-only-save/--no-settings as in TESTING.md)
+timeout:900
+until:frame=19400
+shot:page1
+click:[id=native-adv-next]
+wait:30
+shot:page2
+click:[id=native-adv-row-2]
+wait:30
+shot:row2

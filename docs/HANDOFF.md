@@ -72,6 +72,7 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 - **2026-11-02 green:** UI palette is Explorers of Sky green (not red/black); mirrored (right-side) portraits are now claimed (+0x11 = mirror flag
   for 0x0202FA00). Post-creation checkpoint for look checks: reports `bug-20261102-162113-45460` (EOS_STATUS top). Portrait states 2/4 (one frame) are claimed and held;
   the name-entry keyboard/field TextBoxes are native too (green panels; own key highlight + inline caret from the input cursor contexts).
+- **2026-11-03 (latest):** advanced menus 0x0202C058 native (`Snapshot::advanced`, `#native-adv`, key `advanced N`); fixture `tests/eos_native_ui_partner_ui.txt` (needs `--mix-real-input`: UI clicks in a plain `--input-script` run are ignored).
 - **2026-11-03 (later):** rich menus (labels with `[CS:x]`/`[CR]`, e.g. the team list) drawn from their journal (`rich_menu()`, `rich_panel`, row clicks `native-rmenu-row-N`); Passive area-name/team-info boxes drawn as TextBoxes (`passive_box`). Fixture: `tests/eos_town_team_open_post.txt` + `tests/eos_native_ui_team_ui.txt`.
 - **2026-11-03:** screen-1 (engine B) talk boxes are native (aura reading); hidden in VRAM after the map copy, never in guest
   buffers (`sub_map_*` in native_ui_bridge.cpp); `behaviours.txt` keys `wraps N` / `subwindows N`. Picture-sheet maps
@@ -400,7 +401,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Native presentation N2 actual VRAM commits + indexed bitmap assets, mixed order, DTCM colour arguments, both-engine audits (docs/NATIVE_UI_TRANSFER.md)
 - [x] Native presentation N2 copied descriptor provenance + cursor OAM grouping/hardware attributes (docs/NATIVE_UI_DRAW.md)
 - [x] N3 prerequisite audit 2026-10-30: off/shadow/supported setting, menu result/cancel sentinels
-- [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01), Kecleon Shop/storage incl. collection menu (2026-11-02), team list (rich menus: coloured labels), area-name/team-info boxes, portrait ring closed (2026-11-03); open: summary pages 2-3/Check IQ, day care/job boards (postponed by the user); style pass done 2026-11-02 (talk box wait arrows, frontend green theme done)
+- [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01), Kecleon Shop/storage incl. collection menu (2026-11-02), team list (rich menus: coloured labels), area-name/team-info boxes, portrait ring closed, advanced menus (partner list, IQ skills), summary pages (2026-11-03); open: other Info boxes, day care/job boards (postponed by the user); style pass done 2026-11-02 (talk box wait arrows, frontend green theme done)
 - [x] H1 native HUD/map size controls: independent persisted 50–200% sizes, left-column fit, native placement overlap, guest icon blink (2026-11-02; docs/NATIVE_UI_HUD.md)
 - [x] H1 acceptance (EU/Linux, 2026-11-02): physical 1.25x/fullscreen/live growth, low HP/starvation/priority/recovery, dungeon portrait overlap and multi-speaker story
 - [x] W0 native world shadow renderer/compositor contract: isolated static/scrolled dungeon floor comparison, unchanged visible output and measured costs (2026-11-02; NATIVE_WORLD_FOUNDATION.md)

@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-11-03: N3 - advanced menus native (partner list, IQ skills); summary pages without a row cursor
+
+- **Summary pages 1-3** (0x02030DDC, Stats / Features / Info) were native but drew the selection bar on their first row; the original
+  has no cursor. Count = pages (one item per page) -> `Window::cursor` false (flags 0x60089C3B carry no no_cursor bit).
+- **Advanced menu** (EU UpdateAdvancedMenu 0x0202C058; struct advanced_menu: input context at contents+4 as the menus, state +0x19C):
+  Check IQ ("IQ Skills", title flag 0x800, partial menu: A toggles a skill) and the opening's partner list (6 of 19 per page, no title)
+  were original. **Now:** `Snapshot::advanced()` drawn by `rich_panel` (`#native-adv`) from the journal: title line if flags & 0x800,
+  then one line per row of the page (`advanced_rows_on_page`: last page short); selection bar unless no_cursor/invisible_cursor
+  (0x800000/0x4000000); actionable in state 3 (4 = picked): row clicks (`native-adv-row-N`) and page buttons through the router.
+  Claim mirrors it (live, sane context, `Model::text_lines` = rows + title, no bad glyph/icon). Guest-memory change -> key `advanced N`.
+- **Evidence:** town dump 7893 + `/tmp/sum_post2.txt` (team -> Summary -> page 2 -> back -> Check IQ): summary without bar, IQ list native
+  with the original's text (`/tmp/sum7/cmp.png`, original look `/tmp/sum4` via `--set-at-frame 7900 interface.native_ui=off`), 0 vanishes.
+  Opening (`--mix-real-input` + `tests/eos_native_ui_partner_ui.txt`): partner list native (`/tmp/adv2/frame_019460.png`), next-page
+  click -> page 2, row-2 click -> Bulbasaur picked ("Is Bulbasaur who you want"), 0 vanishes.
+- **Gates:** ctest 26/26; dumps 45460, 47314, 19690 (partner list before its checkpoint: key off there) and questionnaire 6600 MATCH;
+  collection and team UI fixtures MATCH, 0 vanishes; opening replay 16:9 supported to 64500: 0 vanishes.
+- **Trap:** UI clicks in a plain `--input-script` run are ignored (the router passes recorded input through); add `--mix-real-input`.
+- **Next:** (1) other advanced-menu uses as they come up (dungeon IQ / tactics, Sentry Duty, ...): watch `EOS_UI_VANISH_TRACE`;
+  (2) remaining Passive/Info boxes (`EOS_UI_WIN_TRACE`, kind=Info); (3) off-mode hash gate vs `df49752`; (4) day care / job boards later.
+
 ## 2026-11-03: N3 - team list (coloured names), area-name and team-info boxes native; portrait ring closed
 
 - **User decision:** day care / job boards postponed; next N3 items: portrait ring, then status/summary windows.

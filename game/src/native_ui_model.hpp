@@ -13,6 +13,7 @@ namespace eos::native_ui {
 constexpr uint32_t window_list = 0x022A921C, window_stride = 0xE0;
 constexpr int kTextBoxes = 6; // TextBoxes and passive boxes drawn at once (Snapshot::textboxes)
 bool passive_box(uint32_t fn); // a passive box drawn as a TextBox (area name, ov11 team info)
+uint32_t advanced_rows_on_page(uint32_t visible, uint32_t page, uint32_t pages, uint32_t count); // rows on an advanced menu's page (0: not a sane list)
 constexpr uint32_t kMaxRows = 8; // single-page SimpleMenus up to this many rows are supported by the pilot adapter
 enum class Kind { Unknown, SimpleMenu, ParentMenu, AdvancedMenu, Inventory, Dialogue, Portrait, Text, Passive, Alert };
 const char* kind_name(Kind kind);
@@ -47,6 +48,7 @@ struct Window {
     // name as title): drawn in the game's layout from its glyph journal (rich_menu()), its rows' labels without the codes.
     bool rich = false;
     uint32_t row_line = 1;   // rich panels: the journal line of the first row (after a title line, if any)
+    bool cursor = true;      // rich panels: the guest shows a row cursor (drawn as the selection bar)
     std::string fallback;
     uint32_t state = 0, page = 0, pages = 0, selected = 0, visible = 0, count = 0; // visible/count: Inventory list only
     bool interactive = false; // name-entry keyboard / field TextBox (the port draws its letter cursor and entry caret from `input_cursor`)
@@ -90,6 +92,7 @@ struct Snapshot {
     // drawing the previous portrait then (the original is claimed in those states too), so nothing flickers or jumps.
     const Window* portrait_changing() const;
     const Window* moves() const; // the dungeon moves list (0x02030DDC) drawn as a coloured text panel from its glyph journal
+    const Window* advanced() const; // the advanced menu (EU UpdateAdvancedMenu 0x0202C058: partner list, IQ skills) in the game's layout from its journal
     const Window* rich_menu() const; // a drawable Simple/Parent menu with rich labels (Window::rich) in the game's layout from its journal
     const Window* collection() const; // the collection menu (EU UpdateCollectionMenu 0x0202CAFC: shop goods, storage lists) in the game's layout from its journal
     const Window* alert() const; // the dungeon alert box / battle log (EU UpdateAlertBox 0x02030568) while shown (states 1-3): runs, icons and separators
