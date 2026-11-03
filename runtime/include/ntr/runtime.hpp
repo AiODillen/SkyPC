@@ -25,6 +25,8 @@ struct GameCode {
     size_t function_count = 0;
     const NtrOverlayInfo* overlays = nullptr;
     size_t overlay_count = 0;
+    const NtrFuncEntry* resume_points = nullptr;  // (NtrGameInfo)
+    size_t resume_point_count = 0;
 };
 
 // DS buttons (KEYINPUT bit order, with X and Y following L).

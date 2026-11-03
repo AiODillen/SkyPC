@@ -64,6 +64,6 @@ bool GameModule::load(const std::filesystem::path& path, std::string& error) {
         error = path.string() + " was not built for this version of the program (or lacks a hook it needs)";
         return false;
     }
-    code_ = {info->functions, info->function_count, info->overlays, info->overlay_count};
+    code_ = {info->functions, info->function_count, info->overlays, info->overlay_count, info->resume_points, info->resume_point_count};
     return true;
 }

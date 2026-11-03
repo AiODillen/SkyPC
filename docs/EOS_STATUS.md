@@ -1,5 +1,36 @@
 # Explorers of Sky port status
 
+## 2026-11-03: Snapshots step 1 - guest threads resume from guest state alone (native resume points)
+
+- **User request:** dumps that load from a save instead of starting over (option 2, after the faster replay).
+- **Done:** a guest thread's host fiber can be destroyed and rebuilt from guest memory/registers, with the game continuing
+  bit-exactly. Every place a thread can be suspended records where its host continuation would go on (`GuestFiber::guest_pc`):
+  `OS_LoadContext`'s LR (the voluntary switch), the poll where an IRQ switched threads away (`NtrCpu::pc`, now set by
+  `POLL_AT(pc)` in generated code), a dungeon task save's LR, and for the running thread the instruction after its halt (mcr/swi
+  set `NtrCpu::pc`). The recompiler emits **resume points** per function (after each call, polled loop heads, after mcr/swi): an
+  `R_xxxxxxxx` label (constant tracking cleared, no cycle charge, so the code and its cycle accounting are identical) and a
+  `switch (c->resume)` at entry; table `ntr_recomp_resume_points` (`NtrGameInfo`, ABI 2, recompiler revision 2). `resume_guest`
+  enters the innermost frame there; a resumed frame's returns and tail calls go to `ntr_jump` with entry LR `NTR_RESUMED`,
+  which hands back the address it returned to: the next frame. Function entries (an IRQ at an entry poll) are just called.
+- **Ruled out first:** resuming on melonDS's interpreter (with native calls) ran, but diverged at the first frame: it charges
+  melonDS's cycles, polls after any instruction and reads I/O through melonDS directly instead of the runtime's bus.
+- **Test:** `EOS_SNAP_REBUILD=<frame>[,<every>]`: at frame ends where the running thread halts and every other thread is parked at a
+  resume point, all host fibers are destroyed and rebuilt (root fiber loop in `run()`). Rebuilding every 37 frames from 500:
+  dumps 7893 (~200 rebuilds), 19690 (~500), 45460 (~1200, Beach Cave and its dungeon tasks), 47314 (~1250) all reach their
+  checkpoint with `memory/clock MATCH`; per-frame hashes of 7893 with one rebuild at 3000 equal the plain run.
+- **Cost:** game module 18.2 -> 22.4 MB (64k resume cases); dump 45460 load 94 s (old) vs 96 s (new) side by side under the
+  same load, i.e. within noise. ctest (all but `native_presentation_report`): 28/28 (`background_audio` failed under `-j3`,
+  passes alone: the known flake).
+- **Broken / open:** threads suspended inside interpreted code (ITCM block decoder) or inside host code that calls guest code and
+  continues (`call_guest`, hooks calling `ntr_call`) are not resumable; `snapshot_point()` refuses interpreted PCs, the rest is
+  untested beyond the dumps. A resumed frame of a function with an `after` hook gets its hook with the registers at resume.
+- **Next (step 2, serialization):** write a snapshot at a `snapshot_point()` frame end: melonDS `NDS::DoSavestate` + runtime state
+  (`NtrCpu`, banks, `fibers_` alive/saved/guest_pc, `current_fiber_`, `stack_contexts_`, `halt_pc_`, frames, input latch, keys/touch,
+  video/cpu-speed settings, melonDS patch globals `ffcc_wide_*`) + port state that reaches guest memory (cfie globals, native UI
+  claims/journals, floor/sprite/world caches, wide-entrance records: audit `game/src` statics). Restore at start-up (fibers built with
+  `rebuilt = true`), then check: snapshot at F, restore, run to the dump checkpoint == replay (MATCH). Then F1 > Load dump: cache a
+  snapshot next to each dump (`state.snap`) on first load, and write one with every new dump.
+
 ## 2026-11-03: W3 - native fades follow completed compositor frames; game UI animation clock
 
 - **Done:** native windows and HUD fade RGB while preserving alpha, instead of revealing the world through opacity.

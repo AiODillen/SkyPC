@@ -417,7 +417,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] 2026-10-29 F1 Video: remove DS layout/inset rows; persistent resolution presets/custom size, desktop fullscreen
 - [x] Local bug reporting (2026-10-29): F1 > Screenshot / Bug dump, multiline description, PNG + replay checkpoint folder/ZIP; reload with `--load-bug-state` (see TESTING.md)
 - [x] 2026-11-03 F1 > Load dump: relaunch at a local dump's checkpoint (`load_bug_dump` in main.cpp, `proc::spawn`); dump replay runs unseen (no present/draw/interpolation; `EOS_RESTORE_SHOW=1` keeps drawing), ~2.4x faster
-- [ ] Real snapshots (host fiber stacks + runtime/port state): plan in EOS_STATUS 2026-11-03 (F1 > Load dump)
+- [ ] Real snapshots: step 1 [x] threads resume from guest state (resume points, `EOS_SNAP_REBUILD`); step 2 [ ] serialize
+  melonDS + runtime + port state, restore, F1 > Load dump from a cached snapshot (EOS_STATUS 2026-11-03 Snapshots step 1)
 - [x] Controls overlay for testing (2026-10-29: DS buttons with keys/pad, lit while held, touch/stick/frame; Grave key or Settings > Interface)
 - [x] Native presentation N0: passive window/text/portrait/draw inventory, repeatable fixtures, unchanged observer hashes (docs/NATIVE_UI_INVENTORY.md)
 - [x] Native presentation N1: owned snapshots/lifecycle, passive diagnostics, bounded ordinary-input router, F1/replay guards (docs/NATIVE_UI_FOUNDATION.md)

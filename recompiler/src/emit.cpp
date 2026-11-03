@@ -57,6 +57,24 @@ struct Operand {
     std::string setup;  // statements to run first (register-specified shifts)
 };
 
+// Where a suspended guest thread can continue inside `f` from guest state alone (snapshots: its host call stack is gone):
+// after each call (its frames waiting for a callee), at each loop head polled on the way back (an IRQ there may have switched
+// threads), and after SWIs and coprocessor writes (the halt). The generated function enters there when NtrCpu::resume is set.
+static std::vector<uint32_t> resume_points(const Function& f) {
+    std::set<uint32_t> at;
+    for (const auto& [a, in] : f.instrs) {
+        bool after = in.flow == Flow::Call || in.flow == Flow::IndirectCall;
+        if (in.flow == Flow::Normal) {
+            if (in.thumb) after = in.size == 2 && (in.op & 0xFF00) == 0xDF00;  // swi
+            else after = (in.op & 0x0F000000) == 0x0F000000 || (in.op & 0x0F100010) == 0x0E000010;  // swi, mcr
+        }
+        if (after && f.instrs.count(a + in.size)) at.insert(a + in.size);
+        if (in.flow == Flow::Jump && in.target <= a && in.target_thumb == f.thumb && f.instrs.count(in.target)) at.insert(in.target);
+    }
+    if (f.hook.empty() == false || f.encrypted) at.clear();
+    return {at.begin(), at.end()};
+}
+
 class FunctionEmitter {
 public:
     FunctionEmitter(const Program& p, const Analysis& a, const Function& f)
@@ -88,7 +106,19 @@ public:
             out_ += "    ntr_unimplemented(c, " + hexc(fn_.entry) + ");\n}\n\n";
             return out_;
         }
-        out_ += "    const uint32_t entry_lr = R(14);\n    (void)entry_lr;\n    NTR_ENTER(" + hexc(fn_.entry | (fn_.thumb ? 1u : 0u)) + ");\n    POLL();\n";
+        resume_ = resume_points(fn_);
+        out_ += std::string(resume_.empty() ? "    const " : "    ") + "uint32_t entry_lr = R(14);\n    (void)entry_lr;\n";
+        if (!resume_.empty()) {
+            // A resumed frame has no host caller to return to: its returns and tail calls go through ntr_jump with NTR_RESUMED.
+            out_ += "    if (c->resume) {\n        const uint32_t at = c->resume;\n        c->resume = 0;\n        entry_lr = NTR_RESUMED;\n"
+                    "        switch (at) {\n";
+            for (uint32_t a : resume_)
+                out_ += "        case " + hexc(a | (fn_.thumb ? 1u : 0u)) + ": goto " + (fn_.labels.count(a) ? "L_" : "R_") +
+                        fmt("%08x;\n", a);
+            out_ += "        default: ntr_bad_jump(c, " + hexc(fn_.entry) + ", at); return;\n        }\n    }\n";
+        }
+        out_ += "    NTR_ENTER(" + hexc(fn_.entry | (fn_.thumb ? 1u : 0u)) + ");\n    POLL_AT(" +
+                hexc(fn_.entry | (fn_.thumb ? 1u : 0u)) + ");\n";
         if (!fn_.hook_before.empty()) out_ += "    " + fn_.hook_before + "(c);\n";
         if (!fn_.hook_instead.empty()) out_ += "    if (" + fn_.hook_instead + "(c)) return;\n";
         for (const std::string& w : fn_.warnings) out_ += "    /* warning: " + w + " */\n";
@@ -115,6 +145,10 @@ public:
                 line(fmt("c->cycles += %zu;", n));
             }
             if (fn_.labels.count(in.addr)) known_.clear();
+            if (!fn_.labels.count(in.addr) && std::binary_search(resume_.begin(), resume_.end(), in.addr)) {
+                line(fmt("R_%08x:;", in.addr), 0);
+                known_.clear();
+            }
             if(auto hook=fn_.point_hooks.find(in.addr);hook!=fn_.point_hooks.end()) {
                 line(hook->second+"(c);");known_.clear();
             }
@@ -150,6 +184,7 @@ private:
     const Instr* cur_ = nullptr;
     std::string out_;
     std::map<int, uint32_t> known_;  // registers holding a known constant (literal loads) in this block
+    std::vector<uint32_t> resume_;   // resume_points(fn_), sorted
 
     void line(const std::string& s, int indent = 1) {
         out_.append(size_t(indent) * 4, ' ');
@@ -163,11 +198,14 @@ private:
     std::string tail_call(uint32_t target, bool thumb) {
         if (thumb == fn_.thumb && fn_.instrs.count(target)) return fmt("goto L_%08x;", target);
         auto tm = static_target_module(prog_, fn_.module, target);
+        // (A resumed frame hands its tail calls to the runtime, which knows where the callee returns to.)
+        const std::string resumed = resume_.empty() ? "" : fmt("if (entry_lr == NTR_RESUMED) { ntr_jump(c, %s, %s, entry_lr); return; } ",
+                                                                hexc(target | (thumb ? 1 : 0)).c_str(), hexc(cur_->addr).c_str());
         if (tm) {
             if (const Function* f = an_.find(*tm, target); f && f->thumb == thumb)
-                return f->c_name() + "(c); return;";
+                return resumed + f->c_name() + "(c); return;";
         }
-        return fmt("ntr_call(c, %s); return;", hexc(target | (thumb ? 1 : 0)).c_str());
+        return resumed + fmt("ntr_call(c, %s); return;", hexc(target | (thumb ? 1 : 0)).c_str());
     }
 
     std::string call(uint32_t target, bool thumb) {
@@ -188,7 +226,7 @@ private:
 
     std::string branch_to(uint32_t target, bool thumb) {
         std::string s;
-        if (target <= cur_->addr && thumb == fn_.thumb && fn_.instrs.count(target)) s = "POLL(); ";
+        if (target <= cur_->addr && thumb == fn_.thumb && fn_.instrs.count(target)) s = "POLL_AT(" + hexc(target | (thumb ? 1u : 0u)) + "); ";
         return s + tail_call(target, thumb);
     }
 
@@ -309,7 +347,7 @@ private:
         case 3: return arm_ldr_str(op, a);
         case 4: return arm_ldm_stm(op, a);
         case 7:
-            if (op & (1u << 24)) return fmt("ntr_swi(c, %uu, %s);", bits(op, 23, 16), hexc(a).c_str());
+            if (op & (1u << 24)) return fmt("c->pc = %s; ntr_swi(c, %uu, %s);", hexc(a + 4).c_str(), bits(op, 23, 16), hexc(a).c_str());
             if (op & 0x10) {
                 uint32_t cp = bits(op, 11, 8), op1 = bits(op, 23, 21), crn = rn, crm = op & 15, op2 = bits(op, 7, 5);
                 if (op & (1u << 20)) {
@@ -318,7 +356,7 @@ private:
                                    "c->c = (v >> 29) & 1; c->v = (v >> 28) & 1; }", cp, op1, crn, crm, op2);
                     return fmt("R(%u) = ntr_mrc(c, %u, %u, %u, %u, %u);", rd, cp, op1, crn, crm, op2);
                 }
-                return fmt("ntr_mcr(c, %u, %u, %u, %u, %u, %s);", cp, op1, crn, crm, op2, reg(rd, a + 12).c_str());
+                return fmt("c->pc = %s; ntr_mcr(c, %u, %u, %u, %u, %u, %s);", hexc(a + 4).c_str(), cp, op1, crn, crm, op2, reg(rd, a + 12).c_str());
             }
             break;
         default: break;
@@ -649,7 +687,7 @@ private:
             break;
         case 6:
             if (!(op & 0x1000)) return thumb_ldm_stm(op);
-            if (bits(op, 11, 8) == 15) return fmt("ntr_swi(c, %uu, %s);", op & 0xFF, hexc(a).c_str());
+            if (bits(op, 11, 8) == 15) return fmt("c->pc = %s; ntr_swi(c, %uu, %s);", hexc((a + 2) | 1u).c_str(), op & 0xFF, hexc(a).c_str());
             break;
         default: break;
         }
@@ -813,6 +851,16 @@ EmitStats emit_c(const Program& program, const Analysis& analysis, const std::fi
             t << "    {0x" << std::hex << (f->entry | (f->thumb ? 1 : 0)) << std::dec << "u, " << f->module << ", "
               << f->c_name() << "},\n";
         t << "};\nconst size_t ntr_recomp_function_count = " << order.size() << ";\n\n";
+        // Resume points (snapshots): the guest address and the function that continues there.
+        size_t resume_count = 0;
+        t << "const NtrFuncEntry ntr_recomp_resume_points[] = {\n";
+        for (const Function* f : order)
+            for (uint32_t a : resume_points(*f)) {
+                t << "    {0x" << std::hex << (a | (f->thumb ? 1 : 0)) << std::dec << "u, " << f->module << ", " << f->c_name() << "},\n";
+                resume_count++;
+            }
+        if (!resume_count) t << "    {0, 0, 0},\n";
+        t << "};\n\n";
 
         // Overlays share run addresses, so the runtime identifies the resident one by up to four probe words: it
         // is resident when they all match. Every other module covering the same addresses must fail at least one,
@@ -893,7 +941,7 @@ EmitStats emit_c(const Program& program, const Analysis& analysis, const std::fi
         t << "\n#ifdef _WIN32\n#define NTR_GAME_EXPORT __declspec(dllexport)\n#else\n"
              "#define NTR_GAME_EXPORT __attribute__((visibility(\"default\")))\n#endif\n\n"
              "static const NtrGameInfo ntr_game_info = {NTR_ABI_VERSION, ntr_recomp_functions, "
-          << order.size() << ", ntr_recomp_overlays, " << ovs.size() << "};\n\n"
+          << order.size() << ", ntr_recomp_overlays, " << ovs.size() << ", ntr_recomp_resume_points, " << resume_count << "};\n\n"
           << "#define NTR_COPY_SERVICE(ret, name, args) ntr_host.name = api->name;\n\n"
           << "NTR_GAME_EXPORT const NtrGameInfo* ntr_game_load(const NtrHostApi* api) {\n"
              "    if (!api || api->abi != NTR_ABI_VERSION || api->size != sizeof(NtrHostApi) || !api->find_hook) return 0;\n"

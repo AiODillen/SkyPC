@@ -44,6 +44,12 @@ struct GuestFiber {
     u32 start_pc = 0;     // entry for a fresh thread (bit 0 = Thumb)
     bool alive = false;
     bool saved = false;   // its context was saved since it last resumed (so it can be resumed again)
+    // Where the guest thread continues when resumed, from guest state alone (registers come from its saved context):
+    // the instruction after OS_SaveContext / a task save (their LR), or the poll where an IRQ switched threads away.
+    // A fiber rebuilt from it (snapshots) resumes there on the interpreter (resume_guest).
+    u32 guest_pc = 0;
+    bool rebuilt = false;
+    u32 continue_at = 0;  // where the guest returned to from the frame resume_guest last entered
 };
 
 [[noreturn]] void fatal(const char* fmt, ...);
@@ -123,7 +129,11 @@ public:
 
     // Guest thread (fiber) management, used by the NitroSDK context hooks.
     u32 current_token() const { return kFiberTokenBase + current_fiber_ * 4; }
-    void mark_saved() { fibers_[current_fiber_].saved = true; }
+    void set_guest_pc(u32 pc) { fibers_[current_fiber_].guest_pc = pc; }
+    void mark_saved(u32 resume_pc) {
+        fibers_[current_fiber_].saved = true;
+        fibers_[current_fiber_].guest_pc = resume_pc;
+    }
     // Continues guest execution at `pc` (bit 0 = Thumb) with the registers already in `cpu`.
     // Returns immediately if `pc` is the current fiber's own token.
     void resume_at(u32 pc);
@@ -142,6 +152,19 @@ public:
 
 private:
     bool in_halt_ = false;  // inside halt() (research probe, EOS_SNAP_PROBE)
+    u32 halt_pc_ = 0;       // where the halted thread continues after the halt (cpu.pc on entry)
+    // Snapshot research (EOS_SNAP_REBUILD=<frame>): at a frame end at or after it where the running thread halts and every other
+    // guest thread is parked with a known guest PC, every host fiber is thrown away and rebuilt from guest state alone.
+    u64 rebuild_at_ = 0, rebuild_every_ = 0, rebuilds_ = 0;
+    bool rebuild_pending_ = false, rebuild_requested_ = false;
+    bool snapshot_point();
+    bool resumable(u32 pc);
+    const NtrFuncEntry* resume_lookup(u32 pc);
+    const NtrFuncEntry* pick_resident(const std::vector<const NtrFuncEntry*>& cands);
+    std::unordered_map<u32, std::vector<const NtrFuncEntry*>> resume_points_;
+    void rebuild_fibers();
+    // Runs the current guest thread from `pc` for good: re-enters its suspended frames (recompiled resume points).
+    [[noreturn]] void resume_guest(u32 pc);
     void build_function_index(const GameCode& code);
     const NtrFuncEntry* lookup(u32 target);
     bool overlay_resident(const NtrOverlayInfo& ov);

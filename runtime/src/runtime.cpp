@@ -196,6 +196,11 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     cpu.next_event = int64_t(nds->ARM9Target);
 
     fibers_.push_back({nullptr, entry, true, false});
+    if (const char* v = std::getenv("EOS_SNAP_REBUILD")) {  // <frame>[,<every n frames>]
+        char* end = nullptr;
+        rebuild_at_ = std::strtoull(v, &end, 10);
+        if (end && *end == ',') rebuild_every_ = std::strtoull(end + 1, nullptr, 10);
+    }
 }
 
 RuntimeImpl::~RuntimeImpl() {
@@ -227,6 +232,7 @@ RuntimeImpl::~RuntimeImpl() {
 
 void RuntimeImpl::build_function_index(const GameCode& code) {
     for (size_t i = 0; i < code.function_count; i++) functions_[code.functions[i].addr].push_back(&code.functions[i]);
+    for (size_t i = 0; i < code.resume_point_count; i++) resume_points_[code.resume_points[i].addr].push_back(&code.resume_points[i]);
     for (size_t i = 0; i < code.overlay_count; i++) {
         const NtrOverlayInfo& ov = code.overlays[i];
         if (ov.id >= overlays_by_id_.size()) overlays_by_id_.resize(ov.id + 1, nullptr);
@@ -442,6 +448,14 @@ void RuntimeImpl::end_frame() {
         // late or early without any memory differing yet.
         frame.state_hash = state_hash();
     }
+    if (rebuild_at_ && frames_ >= rebuild_at_ && snapshot_point()) {
+        if (!rebuild_every_ || !(rebuilds_ % 50))
+            log("snapshot research: frame %llu, rebuilding every guest thread's host fiber from guest state (%llu so far)\n",
+                (unsigned long long)frames_, (unsigned long long)rebuilds_);
+        rebuild_at_ = rebuild_every_ ? frames_ + rebuild_every_ : 0;
+        rebuild_pending_ = true;
+        rebuilds_++;  // (done in halt(), which this frame end is inside)
+    }
     if (std::getenv("EOS_SNAP_PROBE")) {  // research (snapshots): at this frame end, is every guest thread parked?
         u32 alive = 0, saved = 0;
         for (u32 i = 0; i < fibers_.size(); ++i) if (fibers_[i].alive && i != current_fiber_) { ++alive; saved += fibers_[i].saved; }
@@ -546,11 +560,19 @@ void RuntimeImpl::halt() {
     // CP15 wait-for-interrupt: sleep until an enabled IRQ is raised (IME is not required to wake up).
     melonDS::NDS& n = *nds;
     in_halt_ = true;  // (a frame that ends here: the running thread waits in the halt; see EOS_SNAP_PROBE)
+    halt_pc_ = cpu.pc;
     while (!(n.IE[0] & n.IF[0])) {
         const int64_t before = cpu.cycles;
         cpu.cycles = std::max<int64_t>(cpu.cycles, int64_t(n.ARM9Target));
         halted_cycles_ += u64(cpu.cycles - before);
         advance();
+        if (rebuild_pending_) {
+            // (Everything a thread halted here still has to do is this loop, which a rebuilt fiber runs again from the top.)
+            rebuild_pending_ = false;
+            rebuild_requested_ = true;
+            fibers_[current_fiber_].guest_pc = halt_pc_;
+            fiber_switch(fibers_[current_fiber_].fiber, root_fiber_);  // (never comes back: this fiber is replaced)
+        }
     }
     in_halt_ = false;
     cpu.next_event = 0;
@@ -571,7 +593,7 @@ void RuntimeImpl::take_irq() {
     swap_banks(old & 0x1F, 0x12);
     cpu.cpsr_ctrl = 0x92 | (old & 0x40);
     bank_irq_[2] = old;
-    fibers_[current_fiber_].saved = true;
+    mark_saved(cpu.pc);  // (if the handler switches threads, this one continues at the poll)
     cpu.r[14] = current_token() + 4;
 
     u32 sp = cpu.r[13] - 24;
@@ -697,7 +719,10 @@ const NtrFuncEntry* RuntimeImpl::lookup(u32 target) {
         if ((target & ~1u) - ov->base < ov->size && overlay_resident(*ov)) return nullptr;
     auto it = functions_.find(target);
     if (it == functions_.end()) return nullptr;
-    const auto& cands = it->second;
+    return pick_resident(it->second);
+}
+
+const NtrFuncEntry* RuntimeImpl::pick_resident(const std::vector<const NtrFuncEntry*>& cands) {
     if (cands.size() == 1) return cands[0];
     // A resident overlay (or code region copied over static code) wins over the static module beneath it.
     const NtrFuncEntry* fixed = nullptr;
@@ -774,6 +799,17 @@ void RuntimeImpl::dump_state() {
 
 void RuntimeImpl::jump(u32 target, u32 from, u32 entry_lr) {
     if (options.trace_calls) log("jump %08x -> %08x\n", from, target);
+    if (entry_lr == NTR_RESUMED) {
+        // A resumed frame (resume_guest) returns or tail-calls: a function entry runs and returns to the current LR;
+        // anything else is the next suspended frame, where the guest returned to.
+        u32 next = target;
+        if (lookup(target) || (can_interpret(target) && !resume_lookup(target))) {
+            next = cpu.r[14];
+            call(target);
+        }
+        fibers_[current_fiber_].continue_at = next;
+        return;
+    }
     if (lookup(target)) {
         call(target);
         return;
@@ -845,12 +881,51 @@ void RuntimeImpl::interpret(u32 target, u32 stop) {
         if (int64_t(nds->ARM9Timestamp) >= cpu.next_event || (nds->CPUStop & stall)) {
             store();
             const u32 resume = pc_of() | ((arm.CPSR >> 5) & 1);
+            cpu.pc = resume;
             poll();  // may run IRQ handlers and switch guest threads; `cpu` holds this thread's state again after
             load(resume);
         }
     }
     stat.steps += interp_steps_ - steps_before;  // unordered_map references stay valid across inserts
     store();
+}
+
+void RuntimeImpl::resume_guest(u32 pc) {
+    // The thread's host call stack is gone: each of its suspended frames, innermost first, is entered again at the guest
+    // address where its host continuation would have gone on (a resume point of the recompiled function holding it), with
+    // the guest registers as they are. When it returns, ntr_jump (NTR_RESUMED) leaves the address it returns to: the next frame.
+    GuestFiber* me = &fibers_[current_fiber_];
+    if (options.trace_threads) log("thread %u resumes at %08x\n", current_fiber_, pc);
+    for (;;) {
+        if (const NtrFuncEntry* e = lookup(pc)) {  // (at a function's entry: called; it returns to its LR)
+            const u32 lr = cpu.r[14];
+            e->fn(&cpu);
+            pc = lr;
+            continue;
+        }
+        const NtrFuncEntry* f = resume_lookup(pc);
+        if (!f) {
+            dump_state();
+            fatal("resumed thread %u: no recompiled function continues at %08x", current_fiber_, pc);
+        }
+        me = &fibers_[current_fiber_];
+        me->continue_at = 0;
+        cpu.resume = pc;
+        f->fn(&cpu);
+        me = &fibers_[current_fiber_];
+        if (!me->continue_at) fatal("resumed frame %08x of thread %u returned without a guest return address", pc, current_fiber_);
+        pc = me->continue_at;
+    }
+}
+
+const NtrFuncEntry* RuntimeImpl::resume_lookup(u32 pc) {
+    const auto it = resume_points_.find(pc);
+    if (it == resume_points_.end()) return nullptr;
+    return pick_resident(it->second);
+}
+
+bool RuntimeImpl::resumable(u32 pc) {
+    return pc && (lookup(pc) || resume_lookup(pc));
 }
 
 void RuntimeImpl::call_guest(u32 target) {
@@ -866,7 +941,14 @@ void RuntimeImpl::call_guest(u32 target) {
 void RuntimeImpl::fiber_main(void* arg) {
     RuntimeImpl* self = static_cast<RuntimeImpl*>(arg);
     self->cleanup_dead_fibers();
-    const u32 pc = self->fibers_[self->current_fiber_].start_pc;
+    GuestFiber& me = self->fibers_[self->current_fiber_];
+    if (me.rebuilt) {
+        me.rebuilt = false;
+        if (self->options.trace_threads) log("thread %u rebuilt, resumes at %08x\n", self->current_fiber_, me.guest_pc);
+        if (self->in_halt_) self->halt();  // (the halted thread: the rest of its halt)
+        self->resume_guest(me.guest_pc);
+    }
+    const u32 pc = me.start_pc;
     const u32 lr = self->cpu.r[14];
     if (self->options.trace_threads)
         log("thread %u starts at %08x (lr %08x, sp %08x, cpsr %08x)\n", self->current_fiber_, pc, lr, self->cpu.r[13], self->cpsr());
@@ -919,7 +1001,7 @@ void RuntimeImpl::save_stack_context() {
     ntr_wr32(&cpu, sp + 13 * 4, cpu.r[14]);
     cpu.r[13] = sp;
     stack_contexts_[sp] = current_token();
-    mark_saved();
+    mark_saved(cpu.r[14]);  // (resumed by restore_stack_context, which returns to the saved LR)
 }
 
 void RuntimeImpl::restore_stack_context() {
@@ -956,6 +1038,25 @@ void RuntimeImpl::discard_stack_contexts(u32 begin, u32 end) {
     for (u32 token : tokens) discard_token(token);
 }
 
+bool RuntimeImpl::snapshot_point() {
+    if (!in_halt_) return false;
+    for (u32 i = 0; i < fibers_.size(); ++i)
+        if (fibers_[i].alive && i != current_fiber_ && (!fibers_[i].saved || !resumable(fibers_[i].guest_pc))) return false;
+    return resumable(halt_pc_);
+}
+
+void RuntimeImpl::rebuild_fibers() {
+    for (u32 i = 0; i < fibers_.size(); ++i) {
+        GuestFiber& f = fibers_[i];
+        if (f.fiber) fiber_destroy(f.fiber);
+        f.fiber = nullptr;
+        if (!f.alive) continue;
+        f.fiber = fiber_create(1u << 20, &RuntimeImpl::fiber_main, this);
+        f.rebuilt = true;
+        if (options.trace_threads) log("rebuild: thread %u at %08x%s\n", i, f.guest_pc, i == current_fiber_ ? " (halted, running)" : "");
+    }
+}
+
 void RuntimeImpl::cleanup_dead_fibers() {
     for (u32 i = 0; i < fibers_.size(); i++) {
         GuestFiber& f = fibers_[i];
@@ -971,6 +1072,11 @@ int RuntimeImpl::run() {
     fibers_[0].fiber = fiber_create(1u << 20, &RuntimeImpl::fiber_main, this);
     current_fiber_ = 0;
     fiber_switch(root_fiber_, fibers_[0].fiber);
+    while (rebuild_requested_) {
+        rebuild_requested_ = false;
+        rebuild_fibers();
+        fiber_switch(root_fiber_, fibers_[current_fiber_].fiber);
+    }
     return exit_code_;
 }
 

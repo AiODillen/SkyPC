@@ -14,7 +14,7 @@ namespace setup {
 
 // Bump when the recompiler's output changes in a way its inputs do not show. The configuration files (function lists,
 // hooks), the runtime header and the program's ABI version are already part of what a built game is keyed by.
-constexpr int kRecompilerRevision = 1;
+constexpr int kRecompilerRevision = 2;
 
 // Where setup keeps its files: <data>/game/cfie.nds (the ROM, copied; the name is the same for every release),
 // <data>/game/<key>/cfie_game.dll (the built module) and <data>/game/manifest.ini.

@@ -37,7 +37,16 @@ struct NtrCpu {
     uint8_t* const* read_pages;  /* host pointer per 4 KiB guest page, NULL = slow path */
     uint8_t* const* write_pages;
     void* runtime;
+    /* Where guest execution continues after the runtime service being called returns (bit 0 = Thumb): set before
+     * polls, coprocessor writes and SWIs. A guest thread suspended there can be resumed from guest state alone (snapshots). */
+    uint32_t pc;
+    /* Nonzero: the function being entered continues a suspended frame at this guest address (one of its resume points)
+     * instead of starting; its returns then go to the runtime (ntr_jump with entry_lr NTR_RESUMED). */
+    uint32_t resume;
 };
+
+/* The entry LR of a resumed frame (whose host caller is gone). */
+#define NTR_RESUMED 0xFFFFFFFFu
 
 /* One entry per recompiled function. `addr` has bit 0 set for Thumb functions. */
 typedef struct NtrFuncEntry {
@@ -66,7 +75,7 @@ typedef struct NtrOverlayInfo {
  * links against nothing. Its one exported function, ntr_game_load, is given the runtime's services and the game's
  * hooks by the host, and returns the tables of recompiled functions. Bump NTR_ABI_VERSION whenever this interface or
  * the generated code's meaning changes: a module built for another version is refused (and rebuilt by setup). */
-#define NTR_ABI_VERSION 1u
+#define NTR_ABI_VERSION 2u
 
 #define NTR_RUNTIME_SERVICES(X) \
     X(uint32_t, read32_slow, (NtrCpu* c, uint32_t addr)) \
@@ -114,6 +123,9 @@ typedef struct NtrGameInfo {
     size_t function_count;
     const NtrOverlayInfo* overlays;
     size_t overlay_count;
+    /* Resume points: guest address (bit 0 = Thumb) and the function that continues there when entered with NtrCpu::resume. */
+    const NtrFuncEntry* resume_points;
+    size_t resume_point_count;
 } NtrGameInfo;
 
 /* The module's entry point; NULL if the module cannot work with this host. */
@@ -163,7 +175,7 @@ void ntr_fill_host_api(NtrHostApi* api);
 #else
 #define NTR_ENTER(a) ((void)0)
 #endif
-#define POLL() do { if (c->cycles >= c->next_event) ntr_poll(c); } while (0)
+#define POLL_AT(a) do { if (c->cycles >= c->next_event) { c->pc = (a); ntr_poll(c); } } while (0)
 
 static inline uint32_t ntr_get_cpsr(NtrCpu* c) {
     return (c->n << 31) | (c->z << 30) | (c->c << 29) | (c->v << 28) | (c->q << 27) | c->cpsr_ctrl;

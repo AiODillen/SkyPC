@@ -58,13 +58,14 @@ void ntr_nitro_save_context(NtrCpu* c) {
     for (u32 i = 1; i < 15; i++) ntr_wr32(c, ctx + kCtxR0 + i * 4, c->r[i]);
     ntr_wr32(c, ctx + kCtxPcPlus4, r.current_token() + 4);
     c->r[0] = 0;
-    r.mark_saved();
+    r.mark_saved(c->r[14]);  // (as the original: the context continues after this call, returning 1)
 }
 
 // void OS_LoadContext(OSContext* context): continues the thread saved in `context`.
 void ntr_nitro_load_context(NtrCpu* c) {
     RuntimeImpl& r = rt(c);
     const u32 ctx = c->r[0];
+    r.set_guest_pc(c->r[14]);  // (this thread, if it is suspended here, goes on after this call)
     cp_restore(c, ctx + kCtxCp);
     const u32 cpsr = ntr_rd32(c, ctx + kCtxCpsr);
     r.set_cpsr((r.cpsr() & ~0x1Fu) | 0xD3, 0xFF);
