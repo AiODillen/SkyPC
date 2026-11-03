@@ -141,6 +141,7 @@ public:
     RuntimeOptions options;
 
 private:
+    bool in_halt_ = false;  // inside halt() (research probe, EOS_SNAP_PROBE)
     void build_function_index(const GameCode& code);
     const NtrFuncEntry* lookup(u32 target);
     bool overlay_resident(const NtrOverlayInfo& ov);

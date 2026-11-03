@@ -27,6 +27,7 @@ namespace ntr {
 extern "C" void SkyPcEnableBgProbe(bool on);
 extern "C" bool SkyPcReadBgProbe(const void* gpu, int engine, int layer, BgLayerView* out);
 extern "C" uint64_t SkyPcSpritePaletteVersion(const void*,int);
+extern "C" bool SkyPcReadFramePresentation(const void*, unsigned, FramePresentation*);
 uint64_t RuntimeImpl::sprite_palette_version(int engine) { return SkyPcSpritePaletteVersion(&nds->GPU,engine); }
 extern "C" void SkyPcSetSpriteProvider(const void*, const SpriteLayerProvider*);
 void RuntimeImpl::set_sprite_layer_provider(SpriteLayerProvider provider) { SkyPcSetSpriteProvider(&nds->GPU, &provider); }
@@ -427,6 +428,7 @@ void RuntimeImpl::end_frame() {
         frame.bottom = static_cast<const uint32_t*>(bottom);
     } else {
         frame.gl_texture = *static_cast<const GLuint*>(top);
+        SkyPcReadFramePresentation(&n.GPU, frame.gl_texture, &frame.presentation);
         frame.scale = video_.scale;
         frame.wide_extra = video_.wide_extra;
         frame.wide_2d = video_.wide_2d;
@@ -439,6 +441,11 @@ void RuntimeImpl::end_frame() {
         // The main RAM and the two work RAMs hold everything the game computes; the clock catches a run that is
         // late or early without any memory differing yet.
         frame.state_hash = state_hash();
+    }
+    if (std::getenv("EOS_SNAP_PROBE")) {  // research (snapshots): at this frame end, is every guest thread parked?
+        u32 alive = 0, saved = 0;
+        for (u32 i = 0; i < fibers_.size(); ++i) if (fibers_[i].alive && i != current_fiber_) { ++alive; saved += fibers_[i].saved; }
+        log("SNAP f=%llu halt=%d cur=%u others=%u saved=%u tasks=%zu\n", (unsigned long long)frames_, int(in_halt_), current_fiber_, alive, saved, stack_contexts_.size());
     }
     if (!host.on_frame(frame)) {
         quit_ = true;
@@ -538,12 +545,14 @@ void RuntimeImpl::poll() {
 void RuntimeImpl::halt() {
     // CP15 wait-for-interrupt: sleep until an enabled IRQ is raised (IME is not required to wake up).
     melonDS::NDS& n = *nds;
+    in_halt_ = true;  // (a frame that ends here: the running thread waits in the halt; see EOS_SNAP_PROBE)
     while (!(n.IE[0] & n.IF[0])) {
         const int64_t before = cpu.cycles;
         cpu.cycles = std::max<int64_t>(cpu.cycles, int64_t(n.ARM9Target));
         halted_cycles_ += u64(cpu.cycles - before);
         advance();
     }
+    in_halt_ = false;
     cpu.next_event = 0;
 }
 

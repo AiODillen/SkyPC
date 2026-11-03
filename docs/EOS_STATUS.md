@@ -27,6 +27,11 @@
   recompiled functions dispatched natively (the interpreter today runs every callee instruction by instruction); (2) runtime state
   (fiber table, tokens, current thread, HLE IRQ state, overlay residency, input latch); (3) port state (cfie globals, native UI model
   journals/claims, sprite/world caches, wide-entrance records). Check: snapshot at F, restore, run to F+N == replay to F+N (RAM/clock hash).
+- **Snapshot feasibility probe** (`EOS_SNAP_PROBE=1`, `runtime.cpp` frame end: `SNAP f= halt= cur= others= saved= tasks=`):
+  opening replay to 64500: at 64299 frame ends (99.7%) the ARM9 is in halt() (idle) and every other live guest thread (12-13) has a
+  saved context; `tasks` (suspended dungeon/stack contexts, also host continuations) is 1 at 12119 of them. So snapshot points
+  exist almost every frame; the running thread there is the idle loop. Next spike: resume a parked thread from its guest PC in the
+  interpreter with native dispatch of calls to recompiled functions (`RuntimeImpl::interpret` runs callees instruction by instruction).
 - **Snapshots (option 2, next):** a dump is a replay from the session's boot save (`initial.sav`) because the
   recompiled game's thread stacks live on host fibers that a melonDS snapshot does not hold (TESTING.md). Cost = frames since boot:
   45463 frames took 98 s (~460 frames/s); 7897 frames (boot from a Crew Room save) ~20 s. A snapshot would need the host fiber
