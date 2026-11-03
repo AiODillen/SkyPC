@@ -30,6 +30,7 @@ extern int map_extra_limit;
 extern bool after_restore;  // past the bug-dump checkpoint (always true outside a replay)
 extern bool mirror_edges;  // the picture shows the map mirrored past its edges (false while replaying an older bug dump)
 extern bool wrap_floor;  // wrapping ground maps left of chunk 0 read the map's last chunks (false while replaying an older bug dump)
+extern bool picture_sheets;  // the ROM's picture-sheet maps stay 4:3 (only bg 286 while replaying an older bug dump)
 extern bool wide_entrances;  // cutscene actors walk in from past the wide picture's edge (false while replaying an older bug dump)
 // The ground_bg showing a background of separate still pictures (eos_ground_camera), 0 if none: the picture stays 4:3.
 extern uint32_t still_picture;

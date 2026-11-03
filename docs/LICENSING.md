@@ -18,6 +18,7 @@ This is required, not a choice: FFCCEOT-Recomp and melonDS are both GPL-3.0.
 | LLVM clang/lld | llvm.org | Apache-2.0 + LLVM exception | bundled to compile on user's PC | ship notice |
 | pmdsky-debug (reference only) | UsernameFodder/pmdsky-debug | GPL-3.0 | we take only facts: addresses, names, struct layouts | GPL-compatible; credit |
 | pmd-sky (pret) | pret/pmd-sky | MIT-style repo; game code is Nintendo/Chunsoft IP | developer-only: build output used to extract addresses/names; never shipped | commit facts only |
+| NumPy, Pillow (developer tools only) | numpy.org, python-pillow.org (via `uv run --with`) | BSD-3-Clause / MIT-CMU (HPND) | `tools/picture_sheets.py` and the image tools in `tools/` (edge_band_scan, gen_start_art, ...); never shipped | none |
 | libntr, pokeplatinum, ssrecomp | reference clones in `ref/` | MIT / GPL-3 | read only, **no code copied** | none; if code is ever copied, add it here first |
 
 ## Rules

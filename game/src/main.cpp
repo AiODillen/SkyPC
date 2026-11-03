@@ -608,6 +608,7 @@ public:
         cfie::mirror_edges = frames_ > behaviour_from;
         cfie::wide_entrances = frames_ > entrances_from;
         cfie::wrap_floor = frames_ > wraps_from;
+        cfie::picture_sheets = frames_ > sheets_from;
         eos::native_ui::set_sub_screen(frames_ > subwindows_from);
         if (std::getenv("EOS_BG_TRACE") && frames_ > restore_frame && frames_ % 20 == 0) {  // testing: both engines' DISPCNT, BG control and scroll, blend
             for (int eng = 0; eng < 2; ++eng) {
@@ -1205,7 +1206,7 @@ private:
         }
         add("timeline.txt", timeline.str());
         add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\nwraps " + std::to_string(wraps_from)
-            + "\nsubwindows " + std::to_string(subwindows_from) + "\n");
+            + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
         add("widths.txt", widths.str());
@@ -1999,6 +2000,8 @@ public:
     uint64_t wraps_from = 0;
     // The same for native screen-1 talk boxes (eos::native_ui::set_sub_screen; behaviours.txt "subwindows N").
     uint64_t subwindows_from = 0;
+    // The same for the picture-sheet maps kept 4:3 (cfie::picture_sheets; behaviours.txt "sheets N").
+    uint64_t sheets_from = 0;
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;
     size_t restore_event_ = 0, restore_width_event_ = 0;
@@ -2328,7 +2331,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -2617,14 +2620,15 @@ int main(int argc, char** argv) {
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
-        behaviour_from = entrances_from = wraps_from = subwindows_from = restore_frame;
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
             bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
             while (ok && behaviours >> key)  // (later behaviours: "<name> <frame>"; a dump without one was recorded before it)
                 ok = (key == "entrances" && behaviours >> entrances_from && entrances_from <= restore_frame)
                     || (key == "wraps" && behaviours >> wraps_from && wraps_from <= restore_frame)
-                    || (key == "subwindows" && behaviours >> subwindows_from && subwindows_from <= restore_frame);
+                    || (key == "subwindows" && behaviours >> subwindows_from && subwindows_from <= restore_frame)
+                    || (key == "sheets" && behaviours >> sheets_from && sheets_from <= restore_frame);
             if (!ok || !behaviours.eof()) {
                 std::fprintf(stderr, "invalid bug checkpoint behaviours.txt\n");
                 return 2;
@@ -2715,6 +2719,7 @@ int main(int argc, char** argv) {
     host.entrances_from = entrances_from;
     host.wraps_from = wraps_from;
     host.subwindows_from = subwindows_from;
+    host.sheets_from = sheets_from;
     host.restore_settings = std::move(restore_settings);
     host.restore_widths = std::move(restore_widths);
     host.verify_state_only = verify_state_only;

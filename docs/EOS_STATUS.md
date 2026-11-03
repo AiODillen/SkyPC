@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-11-03: Picture-sheet maps stay 4:3 (storm, sea; list generated from the ROM)
+
+- **User decision:** option 1 of the previous section: scan the ROM's maps once and generate the list.
+- **Tool:** `tools/picture_sheets.py ROM [--write game/src/picture_sheets.inc] [--png DIR]` (`uv run --with numpy`, Pillow for
+  `--png`). Reads MAP_BG/bg_list.dat, renders each map from BPL/BPC/BMA (decompressors as in pmd-sky `ground_bg.c` /
+  `ground_bg_1.c`; the BMA stores the BPC's layers last first). A map n x c chunks wide (c 11..14) is a sheet if at a cell
+  boundary the column-to-column colour change is >= 4.5 x the nearby median (+4), and the seam covers >= half the height or
+  neighbouring cells look alike (animation frames). ~20 s for 471 maps.
+- **Result (all checked by eye in renders):** 277 S05P01A, 330 V01P02A, 356 V03P12A, 369 V12P01A, 383 V19P03A, 384 V19P04A,
+  386 V19P06A, 398 V24P03A, 400 V24P05A, 413 V26P05A, 434 V38P03A, + 286 S11P02C by hand (`EXTRA`: the same wall twice, it
+  tiles without a seam; the old comment's name S07P02A was wrong). Rejected near misses: d32p11a-13a (a room wall ends on a
+  boundary), d80p41a (plain sand). Vertical-only stacks (one picture wide) are not listed: their sides are mirrored map edges.
+- **Port:** `is_still_picture` uses the generated list; bug-dump key `sheets N` (older dumps: only 286 until their checkpoint).
+- **Evidence:** opening replay 16:9 (`/tmp/sh2`, `/tmp/sh3`, `EOS_LOG_CAM` + `EOS_BG_TRACE`): 4:3 during the storm (frames
+  20760-21020, 23700-25100, incl. the lightning cuts to x 287) and the sea/bubbles sheet (34560-35000, 35580-; bg 413 is the
+  bottom screen, cycling its 8 pictures every ~5 frames - the flicker), wide again in between. One blue DS column at the left of
+  the lightning picture is the game's camera (x 287, picture starts at 288), as on DS. ctest 26/26; questionnaire fixture 6600,
+  dumps 45460, 47314, 19690: MATCH.
+- **Next:** user check of the intro storm/beach and the aura box/questionnaire; then N3 day care/job boards.
+
 ## 2026-11-03: Aura text box native; questionnaire edge glitch fixed (wrapping maps); intro picture-sheet edges open
 
 - **User report:** the aura text box is not styled; the questionnaire background sometimes glitches at the screen edge; the

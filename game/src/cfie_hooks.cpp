@@ -33,6 +33,7 @@ int map_extra_limit = kMaxWideExtra;
 bool mirror_edges = true;
 bool wide_entrances = true;
 bool wrap_floor = true;
+bool picture_sheets = true;
 bool after_restore = true;
 uint32_t still_picture = 0;
 std::atomic<bool> request_warp{false};
@@ -82,10 +83,18 @@ void dungeon_resume_task(NtrCpu* c, uint32_t task, uint32_t state) {
 
 extern "C" void eos_os_irq_handler(NtrCpu* c) { ntr::nitro::irq_handler(c, kOsIrqTable, kReturnFromInterrupt); }
 
-// Ground backgrounds (MAP_BG/bg_list.dat ids) that are strips of separate screen-sized pictures, not one scene: the game cuts
-// between them by moving the camera, so a wide picture would show the neighbouring picture and the clamp below would move
-// each one off centre. They stay 4:3. 286 S07P02A: the title card after Beach Cave (plain stone at x 3, stone with logo at x 267).
-static bool is_still_picture(int bg_id) { return bg_id == 286; }
+// Ground backgrounds (MAP_BG/bg_list.dat ids) that are sheets of separate screen-sized pictures, not one scene: the game cuts
+// between them by moving the camera (the storm's lightning, the beach's sunset and sea, animation frames), so a wide picture would
+// show the gap or the neighbouring picture and the clamp below would move each one off centre. They stay 4:3. The list is made
+// from the ROM's maps by tools/picture_sheets.py. 286 S11P02C: the title card after Beach Cave (plain stone at x 3, stone with
+// logo at x 267); the only one before cfie::picture_sheets (replaying an older bug dump).
+static bool is_still_picture(int bg_id) {
+    static constexpr int kSheets[] = {
+#include "picture_sheets.inc"
+    };
+    if (!cfie::picture_sheets) return bg_id == 286;
+    return std::find(std::begin(kSheets), std::end(kSheets), bg_id) != std::end(kSheets);
+}
 
 // Ground maps use persistent bg_screen tilemap buffers. Match those buffers to their hardware scroll
 // registers instead of identifying a layer by its changing scroll value: engine A/B can draw with
