@@ -18,8 +18,8 @@
   native with blue/yellow names, click on row 1 selects the partner and opens Summary/Moves/Check IQ (MENU sel=1, state 4 submenu), 0
   vanishes; ground menu with native area name + rank/money box (`/tmp/team4/s.png`). Collection fixture (pages + row click) and Kecleon
   run: MATCH, 0 vanishes. ctest 26/26. Dumps 45460, 47314, 19690 and questionnaire fixture 6600: MATCH.
-- **Open:** opening replay vanish scan with the new claims was still running at commit time (`EOS_UI_VANISH_TRACE`, 64500 frames).
-  Rich menus are claimed only at one-line-per-row journals; other rich layouts stay original. Other summary pages (2/3, 3/3) and Check IQ
+  Opening replay 16:9 supported mode to 64500 with `EOS_UI_VANISH_TRACE=1`: 0 vanishes.
+- **Open:** rich menus are claimed only at one-line-per-row journals; other rich layouts stay original. Other summary pages (2/3, 3/3) and Check IQ
   not looked at yet.
 - **Next:** (1) look at Summary pages 2-3 and Check IQ in the town dump (`tests/eos_town_team_open_post.txt` + more inputs); (2) other
   Passive boxes that stay original (`EOS_UI_WIN_TRACE`, kind=Info); (3) off-mode hash gate vs `df49752`; (4) day care / job boards later.
