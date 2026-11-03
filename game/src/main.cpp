@@ -283,6 +283,7 @@ public:
             script_quit_ = 0;
             mix_real_input = mix_after_restore;  // (e.g. UI-script clicks on native windows after the checkpoint)
             restore_frame = 0;
+            restore_progress_ = nullptr;  // (closed below with the other documents)
             restore_extra_ = -1;
             restore_widths.clear();
             unpaced = restore_was_unpaced;
@@ -626,6 +627,12 @@ public:
             main_thread::run([&] { SDL_SetWindowSize(window_, r->second.first, r->second.second); });
         cfie::wide_extra = runtime_->video().wide_extra;
         cfie::after_restore = frames_ > restore_frame;
+        // Replaying a bug dump: the GPU draws nothing until two frames before the checkpoint (the next frame is the one this
+        // decides), unless a screenshot is due (testing) or EOS_RESTORE_SHOW. The game's state does not depend on the drawing.
+        {
+            const bool due_shot = screenshots.lower_bound(frames_ + 1) != screenshots.end() && screenshots.lower_bound(frames_ + 1)->first <= frames_ + 3;
+            runtime_->set_skip_render(restore_frame && frames_ + 3 < restore_frame && !due_shot && !std::getenv("EOS_RESTORE_SHOW"));
+        }
         cfie::mirror_edges = frames_ > behaviour_from;
         cfie::wide_entrances = frames_ > entrances_from;
         cfie::wrap_floor = frames_ > wraps_from;
@@ -727,6 +734,30 @@ public:
             }
             skipping_ = false;
             next_frame_ = std::chrono::steady_clock::now();
+        }
+        // Loading a bug dump: the frames before the checkpoint are replayed unseen (presenting them cost about as much as running them);
+        // a progress dialog is drawn every 16 frames. Screenshots asked for in that stretch (testing) are still taken.
+        if (restore_frame && frames_ < restore_frame && screenshots.find(frames_) == screenshots.end() && script_shot_.empty()
+            && !std::getenv("EOS_RESTORE_SHOW")) {
+            if (!restore_progress_) {
+                ui::close_all_documents();
+                ui::push_document(std::make_unique<ui::Modal>(ui::Modal::Props{
+                    .title = "Loading bug dump",
+                    .bodyText = "Replaying the session to its checkpoint...",
+                    .actions = {ui::ModalAction{.label = "Quit", .onPressed = [this](ui::Modal&) { quit_requested_ = true; }}},
+                }));
+                restore_progress_ = static_cast<ui::Modal*>(ui::top_document());
+            }
+            if ((frames_ & 15) == 0) {
+                if (restore_progress_ && ui::top_document() == restore_progress_)
+                    restore_progress_->set_body_text("Replaying the session to its checkpoint: frame " + std::to_string(frames_) + " of "
+                                                     + std::to_string(restore_frame) + " (" + std::to_string(frames_ * 100 / restore_frame) + "%).");
+                presenter_.set_vsync(false);
+                present_ui_only();
+            }
+            if (quit_requested_) return false;
+            log_frame(frame);
+            return true;
         }
         dump_movie_frame(frame);
         presenter_.clear_picture();
@@ -2033,6 +2064,7 @@ private:
 
 public:
     uint64_t restore_frame = 0, restore_hash = 0;
+    ui::Modal* restore_progress_ = nullptr;  // the "Loading bug dump" dialog while the frames before the checkpoint are replayed
     // The ground behaviours that change guest memory (mirrored map edges, the sprite margin) are on after this frame: 0 in a
     // normal session; in a bug-dump replay the frame they came on in the recorded session (behaviours.txt; a dump without it
     // was recorded before them or in a replay that turned them on at its checkpoint). A dump made in a restored session

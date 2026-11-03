@@ -979,6 +979,10 @@ void RuntimeImpl::set_fast_cart(bool on) {
     melonDS::FfccFastCart = on;  // (read when a transfer starts)
 }
 
+void RuntimeImpl::set_skip_render(bool on) {
+    melonDS::FfccSkipRender = on;  // (read per scanline)
+}
+
 // The ARM9 clock as melonDS's shift from the system clock (33 MHz): 1 is the DS's 67 MHz. Timestamps are converted as
 // melonDS does when the DSi changes its clock.
 void RuntimeImpl::apply_cpu_speed(int multiplier) {

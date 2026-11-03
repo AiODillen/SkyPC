@@ -11,12 +11,28 @@
 - **Evidence:** headless UI script (F1 -> Load dump -> row 1 / row 2) with a data dir holding dumps 45460 and 7893: the relaunched
   process reports `frame 45463, memory/clock MATCH` and `frame 7897, memory/clock MATCH` (`/tmp/ld2-*.log`, list `/tmp/ld1/list.png`).
   Without the `EOS_REPLAY_NEW` rule 7893 MISMATCHed (pre-behaviours dump).
-- **Load from a save (not done, needs a decision):** a dump is a replay from the session's boot save (`initial.sav`) because the
+- **Faster loading (user: option 1 first, snapshots after):** frames before the checkpoint now run unseen: no presenting (a
+  "Loading bug dump" dialog with frame/percent every 16 frames, Quit button), the GPU draws nothing (`Runtime::set_skip_render` ->
+  melonDS `FfccSkipRender` patch in GPU.cpp: no DrawScanline/DrawSprites/Start3DRendering; timing, HBlank DMA, IRQs unchanged) until
+  3 frames before the checkpoint, and no 3D frame interpolation replays (`gx_stream.cpp`). `EOS_RESTORE_SHOW=1` keeps drawing;
+  screenshots due during the replay are still drawn. Dump 45460: 98 s -> 93 s (no presenting) -> 47 s (no drawing) -> 41 s (no
+  interpolation); 47314: 54 s, 19690: 25 s. All MATCH (45460, 47314, 19690, 7893, questionnaire 6600); the picture right after the
+  checkpoint is correct (`/tmp/sh45a.png`). The rest is emulation (recompiled ARM9, ARM7 interpreter, SPU), which the state depends on.
+- **Tests:** ctest with the concurrent W3 worktree changes: `native_presentation_report` fails (replay PNG 752x906 instead of the
+  requested 640x360). Isolated in a clean worktree (`/tmp/wt-head`): HEAD passes, HEAD + only this change passes (66 s instead of
+  115 s); the failure comes from the other agent's uncommitted edits, not from this change.
+- **Snapshot plan (option 2):** a melonDS savestate holds the console; missing is everything on the host: (1) guest threads on host
+  fibers: take snapshots only when every game thread is parked in the scheduler (OS_SaveContext stored a fiber token as PC; also record
+  the real guest return PC/regs there), and resume each thread on restore in the interpreter fallback at that PC, with calls to
+  recompiled functions dispatched natively (the interpreter today runs every callee instruction by instruction); (2) runtime state
+  (fiber table, tokens, current thread, HLE IRQ state, overlay residency, input latch); (3) port state (cfie globals, native UI model
+  journals/claims, sprite/world caches, wide-entrance records). Check: snapshot at F, restore, run to F+N == replay to F+N (RAM/clock hash).
+- **Snapshots (option 2, next):** a dump is a replay from the session's boot save (`initial.sav`) because the
   recompiled game's thread stacks live on host fibers that a melonDS snapshot does not hold (TESTING.md). Cost = frames since boot:
   45463 frames took 98 s (~460 frames/s); 7897 frames (boot from a Crew Room save) ~20 s. A snapshot would need the host fiber
   stacks rebuilt (research). Options: faster replay (skip 2D/3D rendering while reconstructing; must keep display-capture VRAM writes),
   or real snapshots. `perf` is blocked here (perf_event_paranoid 4), so where the 98 s go is not measured yet.
-- **Next:** user decision on the load speed-up; then N3 (other advanced-menu uses, Info boxes).
+- **Next:** option 2, real snapshots: design how to rebuild the host fiber stacks (ARCHITECTURE.md threads/fibers); then N3.
 
 ## 2026-11-03: W3 - native UI/HUD/world integration, replay output size and darkness gate
 

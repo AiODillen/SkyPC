@@ -179,6 +179,9 @@ public:
     // of ARM9 time, more than its 30 Hz tick leaves: the tick runs late and the picture hitches (on the DS as well).
     // Cartridge reads without the card's delays (most of that load time; the game waits on every word):
     virtual void set_fast_cart(bool on) = 0;
+    // Frames emulated unseen (replaying a bug dump to its checkpoint): the GPU draws nothing until this is cleared. The picture
+    // is stale for a frame after; display captures are not made meanwhile.
+    virtual void set_skip_render(bool on) = 0;
     // The ARM9 at 1, 2 or 4 times the DS's 67 MHz (from the next frame). The game is paced by VBlank, so a faster
     // CPU only waits longer in between.
     virtual void set_cpu_speed(int multiplier) = 0;

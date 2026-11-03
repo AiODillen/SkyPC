@@ -209,6 +209,18 @@ ffcc_patch(ndscart_src NDSCart.cpp "        delay += ((ROMCnt >> 16) & 0x3F);\n\
   "        delay += ((ROMCnt >> 16) & 0x3F);\n    if (FfccFastCart) { xfercycle = 1; delay = 4; } // ffcc patch\n\n    Parent.NDS.ScheduleEvent(ROMTransferEvent, false, xfercycle * delay, ROMTransfer_ReceiveData, 0);\n")
 ffcc_write_patched(ndscart_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp)
 
+# GPU.cpp: with FfccSkipRender set, the scanlines, sprites and 3D scene are not drawn (replaying a bug dump to its checkpoint,
+# unseen). Timing, register latches, HBlank DMA and IRQs are unchanged. Declared in runtime/src/gx_hook.hpp.
+file(READ ${MS}/GPU.cpp gpu_src)
+string(REPLACE "\r\n" "\n" gpu_src "${gpu_src}")
+ffcc_patch(gpu_src GPU.cpp "namespace melonDS\n{\n"
+  "namespace melonDS\n{\nbool FfccSkipRender = false; // ffcc patch\n")
+ffcc_patch(gpu_src GPU.cpp "        if (line < 192)\n            Rend->DrawScanline(line);\n        if (line < 191)\n            Rend->DrawSprites(line+1);\n"
+  "        if (line < 192 && !FfccSkipRender) // ffcc patch\n            Rend->DrawScanline(line);\n        if (line < 191 && !FfccSkipRender)\n            Rend->DrawSprites(line+1);\n")
+ffcc_patch(gpu_src GPU.cpp "    else if (VCount == 215)\n    {\n        Rend->Start3DRendering();\n    }\n    else if (VCount == 262)\n    {\n        // sprites are pre-rendered one scanline in advance\n        Rend->DrawSprites(0);\n    }\n"
+  "    else if (VCount == 215)\n    {\n        if (!FfccSkipRender) Rend->Start3DRendering(); // ffcc patch\n    }\n    else if (VCount == 262)\n    {\n        // sprites are pre-rendered one scanline in advance\n        if (!FfccSkipRender) Rend->DrawSprites(0);\n    }\n")
+ffcc_write_patched(gpu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp)
+
 set(melonDS_HOMEPAGE_URL "https://melonds.kuribo64.net")
 set(melonDS_VERSION "1.1")
 set(MELONDS_VERSION_SUFFIX "-ffcc")
@@ -220,7 +232,7 @@ add_library(melonds_core STATIC
   ${MS}/CRC32.cpp ${MS}/DMA.cpp ${MS}/DMA_Timings.cpp ${MS}/DSi.cpp ${MS}/DSi_AES.cpp ${MS}/DSi_Camera.cpp
   ${MS}/DSi_DSP.cpp ${MS}/DSi_I2C.cpp ${MS}/DSi_I2S.cpp ${MS}/DSi_NAND.cpp ${MS}/DSi_NDMA.cpp ${MS}/DSi_NWifi.cpp
   ${MS}/DSi_SD.cpp ${MS}/DSi_SPI_TSC.cpp ${MS}/FATIO.cpp ${MS}/FATStorage.cpp ${MS}/GBACart.cpp
-  ${MS}/GBACartMotionPak.cpp ${MS}/GPU.cpp ${MS}/GPU_Soft.cpp ${MS}/GPU2D.cpp ${MS}/GPU2D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp
+  ${MS}/GBACartMotionPak.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp ${MS}/GPU_Soft.cpp ${MS}/GPU2D.cpp ${MS}/GPU2D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp
   ${MS}/GPU3D_Soft.cpp ${MS}/GPU3D_Texcache.cpp ${MS}/Mic.cpp ${MS}/NDS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp ${MS}/ROMList.cpp
   ${MS}/FreeBIOS.cpp ${MS}/RTC.cpp ${MS}/Savestate.cpp ${MS}/SPI.cpp ${MS}/SPI_Firmware.cpp ${MS}/SPU.cpp
   ${MS}/Utils.cpp ${MS}/Wifi.cpp ${MS}/WifiAP.cpp

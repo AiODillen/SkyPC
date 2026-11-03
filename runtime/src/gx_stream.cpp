@@ -136,7 +136,7 @@ void Streams::on_vblank(bool flushed) {
             dump_at_vblank = 0;
         }
         if (flushed && check && !scene.start.empty()) check_replay(scene);
-        else if (flushed && interpolate && !scene.start.empty()) interpolate_scene(prev_, scene);
+        else if (flushed && interpolate && !scene.start.empty() && !melonDS::FfccSkipRender) interpolate_scene(prev_, scene);  // (not while frames run unseen)
     }
     if (display_rate) {
         older_ = std::move(prev_);

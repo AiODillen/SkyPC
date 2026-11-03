@@ -27,4 +27,6 @@ extern int FfccStableUV;
 extern int FfccSmoothTex;
 // NDSCart.cpp: cartridge transfers without gaps, at 4 cycles a word.
 extern bool FfccFastCart;
+// GPU.cpp: nothing is drawn (scanlines, sprites, 3D) while set; emulation timing is unchanged.
+extern bool FfccSkipRender;
 }  // namespace melonDS

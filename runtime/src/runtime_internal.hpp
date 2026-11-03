@@ -75,6 +75,7 @@ public:
     void set_video(const VideoSettings& settings) override;
     VideoSettings video() const override { return video_; }
     void set_fast_cart(bool on) override;
+    void set_skip_render(bool on) override;
     void set_cpu_speed(int multiplier) override { pending_cpu_speed_ = multiplier; }
     unsigned render_between(double x) override;
 
