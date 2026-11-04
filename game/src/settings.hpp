@@ -75,6 +75,7 @@ struct Settings {
     NativeWorldMode native_world = NativeWorldMode::Off;
     NativeParts native_parts;    // debugging: per-part native/original switches (F1 > Debug)
     bool show_original = false;  // debugging: everything original, whatever the native settings (F1 > Debug, "Show original" key)
+    video::LayoutSettings single_layout = default_layout();  // not saved: the single-screen layout the DS view returns to
     bool controls_overlay = false;  // a panel at the top right with the DS buttons, their keys, and which ones the game sees held (testing)
     bool hud_edges = false;   // wider than 4:3: the HUD at the edges of the picture rather than the middle
     int hud_scale = 100;      // the HUD's size in percent (50-200)
@@ -121,6 +122,34 @@ inline NativeUiMode native_ui_mode(const Settings& s) { return s.show_original ?
 inline NativeWorldMode native_world_mode(const Settings& s) { return s.show_original ? NativeWorldMode::Off : s.native_world; }
 inline bool native_hud_cards(const Settings& s) { return !s.show_original && s.team_overlay && s.native_parts.hud_cards; }
 inline bool native_hud_map(const Settings& s) { return !s.show_original && s.team_overlay && s.native_parts.hud_map; }
+
+// The view hotkey (F10) and F1 > Debug: the DS's two 4:3 screens side by side (top left), or one wide screen at 16:9 or 21:9.
+enum class View { Ds, Wide16x9, Wide21x9, Other };
+inline View view_mode(const Settings& s) {
+    if (s.layout.layout == video::Layout::SideBySide && s.aspect == Aspect::Original) return View::Ds;
+    if (s.layout.layout == video::Layout::Single && s.aspect == Aspect::W16x9) return View::Wide16x9;
+    if (s.layout.layout == video::Layout::Single && s.aspect == Aspect::W21x9) return View::Wide21x9;
+    return View::Other;
+}
+inline void set_view_mode(Settings& s, View v) {
+    if (v == View::Other || v == view_mode(s)) return;
+    if (s.layout.layout == video::Layout::Single) s.single_layout = s.layout;  // (what to come back to)
+    if (v == View::Ds) {
+        s.layout.layout = video::Layout::SideBySide;
+        s.layout.swap = false;  // (the top screen on the left, as on the console)
+        s.aspect = Aspect::Original;
+    } else {
+        s.layout = s.single_layout;
+        s.layout.layout = video::Layout::Single;
+        s.aspect = v == View::Wide16x9 ? Aspect::W16x9 : Aspect::W21x9;
+    }
+}
+// DS -> 16:9 -> 21:9 -> DS (any other view goes to DS first).
+inline View next_view(View v) { return v == View::Ds ? View::Wide16x9 : v == View::Wide16x9 ? View::Wide21x9 : View::Ds; }
+inline const char* view_label(View v) {
+    return v == View::Ds ? "DS screens side by side" : v == View::Wide16x9 ? "16:9 single screen"
+         : v == View::Wide21x9 ? "21:9 single screen" : "Custom";
+}
 
 // The Welcome presets are still to be answered (and this run is not a test run).
 inline bool preset_pending(const Settings& s) { return !s.preset_chosen && !s.suppress_preset; }

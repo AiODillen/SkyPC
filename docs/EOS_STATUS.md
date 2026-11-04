@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-11-04 (later): F10 view switch - DS screens side by side -> 16:9 -> 21:9 single screen
+
+- **User request:** a hotkey between the classic side-by-side view in real DS screen dimensions and the widescreen single screen:
+  DS -> 16:9 -> 21:9 -> DS.
+- **Done:** bindable action `cycle_view` (Controls "View: DS / 16:9 / 21:9", default **F10**) + toast; row **View** in F1 > Debug >
+  Rendering. DS = `display.layout=side`, top screen left, `display.aspect=4:3`; wide = single layout (the previous single-screen
+  layout is restored: `Settings::single_layout`, not saved) with aspect 16:9 / 21:9. Any other combination goes to DS first.
+  Old fixed hotkeys F10 (layout cycle) and F4 (side-screen position) moved to Shift+F10 / Shift+F4 (F4 alone is "show original").
+- **Done:** the native dungeon HUD (cards, floor, minimap) is only used in the single layout; in the DS view the game draws its own
+  HUD line and map (the native column covered the top screen). Guest-visible, so behind `behaviours.txt` `redraws N`.
+- **Evidence:** F1 > Debug > View clicks in Beach Cave B1F (1280x720): `layout: picture is 0 / 43 / 100 px wider on each side`;
+  `/tmp/view/all.png` (DS with game HUD/map, 16:9 and 21:9 with native HUD). Dump with 5 view switches mid-dungeon replays
+  `frame 6454, memory/clock MATCH`; user dumps 7893/19690/45460/47314 and the earlier live-switch dump still MATCH; ctest 29/29.
+- **Broken / open:** F10/F4 untested on a physical keyboard (ui-script keys do not reach app actions). The view does not resize the
+  window: 21:9 in a 16:9 window is letterboxed (blurred bars), DS view letterboxed too.
+- **Next:** user check of F10/F4 on the desktop.
+
 ## 2026-11-04: F1 > Debug - native vs original rendering, per part, switched live
 
 - **User request:** a debug menu to switch native vs vanilla rendering for testing/debugging, everything at runtime.

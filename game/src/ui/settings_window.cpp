@@ -674,6 +674,14 @@ DebugWindow::DebugWindow() {
             "Everything is drawn by the game itself, whatever is chosen below and in Settings: the quickest comparison. "
             "The \"Show original rendering\" key (default F4) switches it during play.")
             .root()->SetId("debug-show-original");
+        choice_row(
+            leftPane, rightPane, "View", {"DS screens side by side", "16:9 single screen", "21:9 single screen"},
+            [] { const View v = view_mode(cfg()); return v == View::Other ? -1 : int(v); },
+            [](int i) { set_view_mode(cfg(), View(i)); }, [] { return false; },
+            "DS: both 4:3 screens next to each other, top screen left, as on the console. 16:9 / 21:9: one screen with the "
+            "widescreen picture (ground maps and dungeons; menus and the title stay 4:3). The \"View\" key (default F10) "
+            "cycles DS, 16:9, 21:9. Sets Layout and Aspect ratio; the single-screen layout comes back from DS.")
+            .root()->SetId("debug-view");
         enum_row(leftPane, rightPane, "Native game windows", SETTING(native_ui), {0, 1, 2},
             {"Off (original)", "Shadow (beside original)", "Supported (replaces original)"},
             "The same as Settings > Interface > Native game menus. The window classes are in the next tab.")

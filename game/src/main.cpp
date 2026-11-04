@@ -237,7 +237,7 @@ public:
         native_ui_router_.cancel();
         runtime_ = rt;
         world_supported(*rt);
-        minimap_native_ = native_hud_map(settings);
+        minimap_native_ = hud_map_on();
         claims_ = claim_config();
         sent_video_ = rt->video();
         sync_video();
@@ -355,7 +355,7 @@ public:
         ui::TeamPanelView view;
         view.card_scale = settings.team_size / 100.0f;
         view.map_scale = settings.minimap_size / 100.0f;
-        const bool cards = native_hud_cards(settings), map = native_hud_map(settings);
+        const bool cards = hud_cards_on(), map = hud_map_on();
         cfie::native_dungeon_hud.store(cards, std::memory_order_relaxed);  // (the game's HUD line is not drawn)
         cfie::native_minimap.store(map, std::memory_order_relaxed);        // (nor its map: drawn by the overlay)
         if (map != minimap_native_) {  // switched during a floor: the game's map layer gets its entries back, or blanks
@@ -468,6 +468,12 @@ public:
             }
         runtime_->poke8(obj + 1, 1);  // (copied to VRAM at the next VBlank)
     }
+
+    // The native dungeon HUD is laid out for one screen (a left column over the picture): with both screens shown (the DS view,
+    // F10) the game draws its own HUD line and map. (Old dumps: from their checkpoint on, behaviours.txt "redraws N".)
+    bool hud_layout() const { return settings.layout.layout == video::Layout::Single || frames_ <= redraws_from; }
+    bool hud_cards_on() const { return native_hud_cards(settings) && hud_layout(); }
+    bool hud_map_on() const { return native_hud_map(settings) && hud_layout(); }
 
     // Which window classes the bridge claims (suppression and parts): when it changes, open windows must be redrawn.
     uint32_t claim_config() const {
@@ -787,7 +793,7 @@ public:
             // (a wide ground map: 3D keeps its 4:3 place but may reach the sides, so a full-screen fade covers them too)
             if (!dungeon) ffcc_wide_3d_sides = ground && runtime_->video().wide_extra > 0;
             if (!dungeon) ffcc_wide_obj = ground && frames_ > behaviour_from && !std::getenv("EOS_NO_GROUND_OBJ") ? std::clamp(runtime_->video().wide_extra, 0, cfie::kMaxWideObj) : 0;  // (sprites in the wide picture's sides are not culled at the DS edge)
-        } else if (frames_ % 3 == 0 && presenter_.dungeon() && (native_hud_cards(settings) || native_hud_map(settings) || minimap_native_)) {
+        } else if (frames_ % 3 == 0 && presenter_.dungeon() && (hud_cards_on() || hud_map_on() || minimap_native_)) {
             team_update(true);
         }
         // Fades change every guest frame; the HUD's slower team/map refresh must not delay its brightness.
@@ -1491,6 +1497,16 @@ private:
                                                    : "The native parts chosen in F1 > Debug are drawn by the port.",
                             std::chrono::seconds(2)});
             return;
+        case input::Action::CycleView: {
+            const View v = next_view(view_mode(settings));
+            set_view_mode(settings, v);
+            apply_settings();
+            const SDL_Scancode key = settings.controls.key[int(input::Action::CycleView)];
+            ui::push_toast({"info", std::string("View: ") + view_label(v),
+                            (key != SDL_SCANCODE_UNKNOWN ? input::key_label(key) : std::string("The view key")) + " switches DS / 16:9 / 21:9.",
+                            std::chrono::seconds(2)});
+            return;
+        }
         case input::Action::SwapScreens: layout.swap = !layout.swap; break;
         case input::Action::OtherScreen:
             if (layout.layout != video::Layout::Single) return;
@@ -1504,15 +1520,20 @@ private:
         title_dirty_ = true;
     }
 
-    // Fixed hotkeys: F10 layout, F4 side screen position (main + side), F5 renderer, F6/F7 resolution down/up, F8
-    // filter. Stepping the resolution past 1x or 16x returns to matching the window.
+    // Fixed hotkeys: Shift+F10 layout, Shift+F4 side screen position (main + side), F5 renderer, F6/F7 resolution down/up,
+    // F8 filter. Stepping the resolution past 1x or 16x returns to matching the window. (F10 and F4 alone are the bindable
+    // view and "show original" actions.)
     void hotkey(SDL_Keycode key) {
         video::LayoutSettings& layout = settings.layout;
         const int scale = runtime_->video().scale;
+        const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
         switch (key) {
-        case SDLK_F10: layout.layout = video::Layout((int(layout.layout) + 1) % 5); break;
+        case SDLK_F10:
+            if (!shift) return;
+            layout.layout = video::Layout((int(layout.layout) + 1) % 5);
+            break;
         case SDLK_F4:
-            if (layout.layout != video::Layout::MainSide) return;
+            if (!shift || layout.layout != video::Layout::MainSide) return;
             layout.side_align = video::Align((int(layout.side_align) + 1) % 3);
             break;
         case SDLK_F5:
