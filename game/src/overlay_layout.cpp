@@ -14,7 +14,10 @@ Layout layout(const Input& in) {
     const float beside = core_left + 7.0f * s - screen.x;
     l.column = beside >= screen.w * 0.12f ? std::min(screen.w * 0.20f, beside) : screen.w * 0.20f;
     const float margin = 0.015f * std::min(picture.h, screen.h);
-    const float top = screen.y + margin, bottom = screen.bottom() - margin, room = bottom - top;
+    // Vertically inside the picture: a picture shorter than the window (bars above and below it) keeps the HUD on the game, not
+    // on the bars. (Sideways the column may use a bar beside the picture: that is room the game does not have.)
+    const float top = std::max(screen.y, picture.y) + margin, bottom = std::min(screen.bottom(), picture.bottom()) - margin;
+    const float room = bottom - top;
     const int n = std::clamp(in.cards, 0, 4);
     const float card_scale = std::clamp(in.card_scale, 0.5f, 2.0f);
     const float map_scale = std::clamp(in.map_scale, 0.5f, 2.0f);

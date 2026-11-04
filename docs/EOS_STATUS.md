@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-11-04 (night): dungeon HUD stays on the picture when it is letterboxed
+
+- **User report:** at 16:9 / 21:9 the blurred bars above/below the picture hold the team cards and map. **Cause:** the bars are only
+  there because the window's shape differs from the fixed aspect (user's window 752x906, portrait); `overlay::layout` used the full
+  window height. **Fix:** vertically the HUD stays within the picture (`overlay_layout.cpp`); sideways it may still use a side bar
+  (deliberate H1 rule). `tests/test_overlay_layout.cpp` checks the new rule over all sizes/aspects.
+- **Evidence:** 752x906 Beach Cave B1F at 16:9, 21:9, auto: `/tmp/hb-all.png` (cards at the picture's top, map at its bottom).
+  ctest 29/29. Presentation-only (no guest state).
+- **Open:** "Match the window" (auto) avoids bars for windows at least as wide as 4:3; a window taller than 4:3 always has them.
+
 ## 2026-11-04 (evening): Shift+F10 fixed; Tab speed-up
 
 - **User report:** Shift+F10 did nothing. **Cause:** app actions read the held key without modifiers, so F10's view action ran in the

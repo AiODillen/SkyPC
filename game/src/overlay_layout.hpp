@@ -1,6 +1,7 @@
 // Where the dungeon overlays go on the window (pure geometry, no UI): the team cards at the top left, the map at the bottom left
 // with the floor tab over it, and the middle of the left edge left clear. Works for any window size and picture placement
-// (letterbox bars beside or above the picture included); tests/test_overlay_layout.cpp checks the rules over many sizes.
+// (letterbox bars beside or above the picture included: vertically the HUD stays within the picture); tests/test_overlay_layout.cpp
+// checks the rules over many sizes.
 #pragma once
 
 namespace overlay {

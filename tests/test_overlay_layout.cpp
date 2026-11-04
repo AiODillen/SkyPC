@@ -61,11 +61,14 @@ void check(int w, int h, Aspect aspect) {
                 CHECK_AT(inside(*b, screen), w, h, a, n);
                 CHECK_AT(b->right() <= w * 0.20f + 0.5f, w, h, a, n);
             }
-            // Cards at the top, the floor tab and map at the bottom, a clear middle between them.
-            const float room = h * 0.97f;
+            // Within the picture's height (not on bars above/below it): cards at its top, the floor tab and map at its bottom,
+            // a clear middle between them.
+            const float top = std::max(0.0f, picture.y), bottom = std::min(float(h), picture.bottom()), span = bottom - top;
+            const float room = span * 0.97f;
             CHECK_AT(l.cards.bottom() + 0.14f * room <= l.floor.y, w, h, a, n);
             CHECK_AT(l.floor.bottom() <= l.map.y + 0.5f, w, h, a, n);
-            CHECK_AT(l.cards.y < h * 0.05f && l.map.bottom() > h * 0.95f, w, h, a, n);
+            CHECK_AT(l.cards.y >= top - 0.5f && l.map.bottom() <= bottom + 0.5f, w, h, a, n);
+            CHECK_AT(l.cards.y < top + span * 0.05f && l.map.bottom() > bottom - span * 0.05f, w, h, a, n);
             // Cards not stretched; the map keeps its shape; text readable at ordinary window sizes.
             CHECK_AT(l.cards.w <= 15.0f * l.font + 0.5f, w, h, a, n);
             const float inner_w = l.map.w - 2 * l.pad, inner_h = l.map.h - 2 * l.pad;
