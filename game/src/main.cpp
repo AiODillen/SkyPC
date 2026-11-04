@@ -329,6 +329,8 @@ public:
             else apply_settings();
         }
         update_input();
+        if (const char* at = std::getenv("EOS_SPEEDUP_AT"); at && frames_ == std::strtoull(at, nullptr, 10))  // (testing: the Speed-up key)
+            app_action(input::Action::SpeedUp);
         return true;
     }
 
@@ -901,7 +903,15 @@ public:
             shot_path = report_shot_.c_str();  // (the game itself, a few frames after the menu closed)
             report_shot = true;
         }
-        if (background_) {
+        if (fast_forward_ && !shot_path) {
+            // Speed-up: frames come faster than the display shows them; present at most 60 a second (on the frame timer, no vsync).
+            const double now = seconds();
+            if (now - ff_presented_ >= 1.0 / 60.0) {
+                ff_presented_ = now;
+                presenter_.set_vsync(false);
+                present_timed(&frame, nullptr, 0, 0, 0);
+            }
+        } else if (background_ || fast_forward_) {
             // Compositors throttle refresh callbacks for unfocused/covered windows. Keep a visible
             // background window animated once per DS frame, without waiting for those callbacks.
             // The frame timer below keeps emulation and audio at full speed.
@@ -934,7 +944,7 @@ public:
         }
         pace_late_ms_ = 0;
         if (script_quit_ && frames_ >= script_quit_) return false;
-        if (!unpaced && (background_ || !runtime_->video().display_rate)) pace();
+        if (!unpaced && (background_ || fast_forward_ || !runtime_->video().display_rate)) pace();
         log_frame(frame);
         return true;
     }
@@ -1012,6 +1022,7 @@ public:
             }
         }
         if (!audio_ || skipping_ || restore_frame) return;
+        if (fast_forward_ && settings.speedup == 0) return;  // (speed-up as fast as possible: no sound)
         // Keep latency bounded: drop audio if the queue grows past ~100 ms.
         if (SDL_GetAudioStreamQueued(audio_) > 48000 * 4 / 10) return;
         SDL_PutAudioStreamData(audio_, samples, int(frames * 4));
@@ -1475,6 +1486,7 @@ private:
         update_layout();
         sync_video();
         if (audio_) SDL_SetAudioStreamGain(audio_, settings.volume / 100.0f);
+        speed_audio();
         cfie::fast_saving = settings.fast_saving;
         title_dirty_ = true;
     }
@@ -1504,6 +1516,17 @@ private:
             const SDL_Scancode key = settings.controls.key[int(input::Action::CycleView)];
             ui::push_toast({"info", std::string("View: ") + view_label(v),
                             (key != SDL_SCANCODE_UNKNOWN ? input::key_label(key) : std::string("The view key")) + " switches DS / 16:9 / 21:9.",
+                            std::chrono::seconds(2)});
+            return;
+        }
+        case input::Action::SpeedUp: {
+            fast_forward_ = !fast_forward_;
+            speed_audio();
+            next_frame_ = std::chrono::steady_clock::now();  // (pace() starts again from now)
+            emu_time_ = 0;
+            const std::string amount = settings.speedup ? std::to_string(settings.speedup) + "x" : std::string("as fast as possible");
+            ui::push_toast({"info", fast_forward_ ? "Speed-up on" : "Speed-up off",
+                            fast_forward_ ? "The game runs " + amount + " (Settings > Game > Speed-up)." : "Back to the DS's speed.",
                             std::chrono::seconds(2)});
             return;
         }
@@ -1750,8 +1773,14 @@ private:
         const bool* k = SDL_GetKeyboardState(nullptr);
         const float dead = c.deadzone / 100.0f;
         bool down[input::kActionCount];
-        for (int i = 0; i < input::kActionCount; i++)
-            down[i] = (c.key[i] != SDL_SCANCODE_UNKNOWN && k[c.key[i]]) || input::pad_held(gamepad_, c.pad[i], dead);
+        // (Shift + an app action's key is a fixed hotkey of its own, e.g. Shift+F10 layout: the action itself does not fire then.)
+        const bool shift = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT];
+        for (int i = 0; i < input::kActionCount; i++) {
+            const SDL_Scancode key = c.key[i];
+            const bool shift_key = key == SDL_SCANCODE_LSHIFT || key == SDL_SCANCODE_RSHIFT;
+            const bool key_down = key != SDL_SCANCODE_UNKNOWN && k[key] && (i < input::kFirstAppAction || !shift || shift_key);
+            down[i] = key_down || input::pad_held(gamepad_, c.pad[i], dead);
+        }
         // A replay is the only input the game gets: the real keyboard, mouse and gamepad are ignored (--mix-real-input).
         const bool exclusive = (restore_frame || !script.empty()) && !mix_real_input;
         if (exclusive)
@@ -2106,11 +2135,21 @@ private:
         last_refresh_ = t;
     }
 
+    // Speed-up: the sound plays as much faster as the game (higher too); none at "as fast as possible" (on_audio drops it).
+    void speed_audio() {
+        if (!audio_) return;
+        const float ratio = fast_forward_ && settings.speedup > 1 ? float(settings.speedup) : 1.0f;
+        SDL_SetAudioStreamFrequencyRatio(audio_, ratio);
+        if (fast_forward_ && settings.speedup == 0) SDL_ClearAudioStream(audio_);
+    }
+
     void pace() {
         using clock = std::chrono::steady_clock;
-        next_frame_ += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(kFrameSeconds));
+        if (fast_forward_ && settings.speedup == 0) return;  // (speed-up, as fast as possible)
+        const double period = fast_forward_ ? kFrameSeconds / settings.speedup : kFrameSeconds;
+        next_frame_ += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(period));
         auto now = clock::now();
-        if (perf && now > next_frame_ + std::chrono::duration<double>(kFrameSeconds / 2))
+        if (perf && !fast_forward_ && now > next_frame_ + std::chrono::duration<double>(kFrameSeconds / 2))
             std::fprintf(stderr, "perf: frame %llu: %.1f ms late\n", (unsigned long long)frames_,
                          std::chrono::duration<double>(now - next_frame_).count() * 1000.0);
         pace_late_ms_ = std::max(0.0, std::chrono::duration<double>(now - next_frame_).count()) * 1000.0;
@@ -2167,6 +2206,8 @@ private:
 
     bool background_ = false, main_focused_ = true, second_focused_ = false;
     bool skipping_ = false;
+    bool fast_forward_ = false;  // the "Speed-up" key: settings.speedup times as fast (not a setting: the game's state is the same)
+    double ff_presented_ = 0;    // when speed-up last presented a frame
     bool input_active_ = false;
     bool native_ui_enabled_ = false;
     uint32_t ui_parts_ = Part::All;  // native game-window classes on (F1 > Debug)

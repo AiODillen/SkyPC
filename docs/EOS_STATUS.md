@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-11-04 (evening): Shift+F10 fixed; Tab speed-up
+
+- **User report:** Shift+F10 did nothing. **Cause:** app actions read the held key without modifiers, so F10's view action ran in the
+  same frame and replaced the layout Shift+F10 had just set (same for Shift+F4 vs F4). **Fix:** keyboard app actions do not fire while
+  Shift is held (unless bound to Shift itself), `update_input` in main.cpp.
+- **User request:** speed-up on a hotkey. **Done:** action `speed_up` (Controls "Speed-up (on/off)", default **Tab**, toast);
+  Settings > Game > **Speed-up** `game.speedup` = 2x/3x/4x/8x/as fast as possible (default 4x). While on: timer pacing at
+  speedup x 60 fps (`pace()`), display-rate presenting bypassed, at most 60 presents per second, sound sped up by the stream's
+  frequency ratio (none at "as fast as possible"). Wall-clock only: not a setting, nothing in dumps.
+- **Evidence:** paced runs, Beach Cave save, 2400 frames, Speed-up switched on at frame 600 (`EOS_SPEEDUP_AT=600`): 28.8 s normal,
+  10.0 s at 4x, 8.0 s as fast as possible; final screenshots identical; per-frame state hashes of normal vs speed-up: 2400/2400 equal.
+  ctest 29/29.
+- **Broken / open:** Tab/F10/F4/Shift+F10 not pressed on a physical keyboard (ui-script keys do not reach app actions or Shift state).
+  Speed-up audio pitch rises with the speed (by design, as emulators do).
+- **Next:** user check of the keys on the desktop.
+
 ## 2026-11-04 (later): F10 view switch - DS screens side by side -> 16:9 -> 21:9 single screen
 
 - **User request:** a hotkey between the classic side-by-side view in real DS screen dimensions and the widescreen single screen:

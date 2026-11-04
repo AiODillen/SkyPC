@@ -92,8 +92,9 @@ Hotkeys: **F1** (or R + Start on a gamepad) opens the settings menu over the gam
 online play stays in sync; **F2** (left stick click) swaps the screens, **F3** (right stick click) shows or hides the picture-in-picture, **F4** shows the game's
 original rendering (no native parts; F1 > Debug has them one by one), **F5** switches the renderer, **F6/F7** lower or raise
 the resolution, **F8** cycles the filter, **F9** cycles the 3D frame rate, **F10** cycles the view (DS screens side by
-side, 16:9, 21:9), **Shift+F10** cycles the layout, **Shift+F4** moves the side screen of the main + side layout and
-**F11** toggles borderless fullscreen. The
+side, 16:9, 21:9), **Shift+F10** cycles the layout, **Shift+F4** moves the side screen of the main + side layout,
+**F11** toggles borderless fullscreen and **Tab** turns the speed-up on or off (2x to 8x or as fast as possible:
+Settings > Game > Speed-up). The
 menu works with the mouse, the keyboard (arrows, Enter, Q/E for tabs) or a gamepad (D-pad or stick, right face button
 to change, shoulders for tabs). The Settings window ends with an **About** tab: version, licence and credits.
 

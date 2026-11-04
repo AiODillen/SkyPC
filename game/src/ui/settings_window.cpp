@@ -531,6 +531,10 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             [] { return cfg().cpu_speed != defaults().cpu_speed; },
             "How fast the DS's main processor runs: the DS's own 67 MHz, or two or four times faster. Faster "
             "removes the hitches in busy scenes.");
+        enum_row(leftPane, rightPane, "Speed-up", SETTING(speedup), {2, 3, 4, 8, 0},
+            {"2x", "3x", "4x", "8x", "As fast as possible"},
+            "How fast the game runs while the \"Speed-up\" key (default Tab) has it on. The sound plays faster too; as fast "
+            "as possible has none. The screen is updated at most 60 times a second.");
         bool_row(leftPane, rightPane, "Fast saving", SETTING(fast_saving),
             "The game writes its save a little at a time, a few seconds at the DS's pace. Fast saving writes it at "
             "once.");

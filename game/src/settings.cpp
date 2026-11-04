@@ -179,6 +179,13 @@ const Field kFields[] = {
               s.cpu_speed = n;
               return true;
           }},
+    Field{"game.speedup", [](const Settings& s) { return std::to_string(s.speedup); },
+          [](Settings& s, const std::string& v) {
+              int n;
+              if (!parse_int(v, 0, 8, n) || n == 1 || n == 5 || n == 6 || n == 7) return false;
+              s.speedup = n;
+              return true;
+          }},
     BOOL_FIELD("controls.stick_moves", controls.stick_moves),
     BOOL_FIELD("controls.pad_stylus", controls.pad_stylus),
     ENUM_FIELD("controls.analog_movement", controls.analog_movement, kAnalogMovements),

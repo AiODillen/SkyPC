@@ -8,6 +8,9 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   (`view_mode`/`set_view_mode` in settings.hpp). Old fixed hotkeys moved: Shift+F10 layout cycle, Shift+F4 side-screen position.
   The native dungeon HUD is single-layout only now (`hud_layout`, behind `redraws N`): **`tools/eos_smoke.sh` defaults to
   `--layout side`, so its runs show the game's own HUD; use `EOS_LAYOUT=default` to see the native HUD.**
+- **Tab** (action `speed_up`): speed-up toggle, `game.speedup` = 2/3/4/8/0 (0 = unpaced, muted); timer pacing, <= 60 presents/s,
+  audio via `SDL_SetAudioStreamFrequencyRatio`. Not a setting/guest state (per-frame hashes equal). Test hook `EOS_SPEEDUP_AT=<frame>`.
+  Keyboard app actions ignore keys pressed with Shift (Shift+F10 / Shift+F4 are fixed hotkeys; before, F10's action overrode them).
 - **F1 > Debug**: native vs original rendering per part, live; **F4** = "Show original rendering" (everything original). Settings keys
   `debug.show_original`, `debug.native.<part>` (default on; recorded in dumps). Details/evidence: top of EOS_STATUS.
 - A new native window class needs a `part::` bit (native_ui_bridge.hpp), its claim mapping in `claimed_window_impl`, a `ui_part`
@@ -451,7 +454,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] W2 independent WAN assets/palettes and native submission before OAM constraints; no-slot overflow/edge/order/affine/blend gates (2026-11-02; NATIVE_WORLD_SPRITES.md)
 - [x] W3 first integration gate: native UI/HUD/world report capture/replay, host-size override, virtual refresh checks and forced wide 3D darkness (2026-11-03; NATIVE_PRESENTATION_ROLLOUT.md)
 - [x] W3 combined fades/transitions: completed compositor brightness, native RGB coverage/white endpoint, deterministic game UI cosmetics, 45000 exact frames through boss/ground and exact captured-report PNG (2026-11-03)
-- [x] 2026-11-04 F1 > Debug: native vs original per part (UI classes, HUD cards/map, world floors/sprites), live, F4 = all original, F10 = DS / 16:9 / 21:9 view; [ ] F4/F10 physical-keyboard check
+- [x] 2026-11-04 F1 > Debug: native vs original per part (UI classes, HUD cards/map, world floors/sprites), live, F4 = all original, F10 = DS / 16:9 / 21:9 view, Tab = speed-up; [ ] F4/F10/Tab/Shift+F10 physical-keyboard check
 - [ ] W3 rollout: natural weather/darkness, masks/display capture/split effects, N3 coverage/default gate and scene-specific viewport rollout
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement

@@ -17,7 +17,7 @@ const ActionInfo kActions[kActionCount] = {
     {"other_screen", "Show other screen"},    {"swap_screens", "Swap screens"},
     {"fullscreen", "Fullscreen"},         {"open_menu", "Open menu"},
     {"show_controls", "Show controls overlay"}, {"show_original", "Show original rendering"},
-    {"cycle_view", "View: DS / 16:9 / 21:9"},
+    {"cycle_view", "View: DS / 16:9 / 21:9"}, {"speed_up", "Speed-up (on/off)"},
 };
 
 // Settings-file names of the gamepad buttons, by position (SDL's own names call the bottom button "a").
@@ -80,7 +80,8 @@ Bindings Bindings::defaults() {
     bind(Action::OpenMenu, SDL_SCANCODE_F1, {});
     bind(Action::ShowControls, SDL_SCANCODE_GRAVE, {});  // (the key left of 1: ` or ^)
     bind(Action::ShowOriginal, SDL_SCANCODE_F4, {});     // (debugging: native rendering vs the game's own, see Settings::show_original)
-    bind(Action::CycleView, SDL_SCANCODE_F10, {});       // (DS screens side by side -> 16:9 -> 21:9 single screen, see view_mode)
+    bind(Action::CycleView, SDL_SCANCODE_F10, {});
+    bind(Action::SpeedUp, SDL_SCANCODE_TAB, {});         // (the game runs faster while on: Settings::speedup)       // (DS screens side by side -> 16:9 -> 21:9 single screen, see view_mode)
     return b;
 }
 
