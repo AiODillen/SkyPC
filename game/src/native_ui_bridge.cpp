@@ -144,6 +144,10 @@ std::atomic<bool> advanced_menus{true}; // advanced menus (0x0202C058) claimed (
 void set_suppression(bool on) { suppression.store(on,std::memory_order_relaxed); }
 void set_sub_screen(bool on) { sub_screen.store(on,std::memory_order_relaxed); }
 void set_advanced_menus(bool on) { advanced_menus.store(on,std::memory_order_relaxed); }
+std::atomic<uint32_t> parts{part::All};
+void set_parts(uint32_t mask) { parts.store(mask,std::memory_order_relaxed); }
+std::atomic<bool> redraw{false};
+void set_redraw(bool on) { redraw.store(on,std::memory_order_relaxed); }
 // `instead` hook of the EU text-map writer (02028758): for a window the port draws itself, the cells of its rectangle in the screen-0
 // map buffer are zeroed (what a cleared window leaves) instead of being filled with the window's tile ids. Only plain two-row SimpleMenus
 // on screen 0 are claimed; the guest's window/menu state, input and results are untouched.
@@ -163,8 +167,16 @@ struct SubRect {uint8_t x=0,y=0,w=0,h=0;bool operator==(const SubRect&) const=de
 std::array<SubRect,20> sub_masked{},sub_now{};
 // A rich menu (Snapshot::rich_menu) is drawn from its journal: one line per row, after an optional title line.
 bool rich_menu_lines_ok(int slot,uint32_t count){const size_t n=model.text_lines(slot);return n==count || n==count+1;}
+// The window's class must be on (set_parts) as well.
 bool claimed_window_impl(NtrCpu* c,int slot) {
     if(!suppression.load(std::memory_order_relaxed) || slot<0 || slot>=20) return false;
+    const uint32_t mask=parts.load(std::memory_order_relaxed);
+    {const uint32_t fn=ntr_rd32(c,window_list+slot*window_stride);
+     const uint32_t bit=fn==0x0202F77C ? part::Dialogue : fn==0x0202FA00 ? part::Portrait
+        : (fn==0x0202FD50 || fn==0x02030080 || fn==0x022FF944) ? part::TextBoxes : fn==0x02030568 ? part::Alert
+        : fn==0x0202C058 ? part::Advanced : fn==0x02030DDC ? part::Moves : fn==0x0202CAFC ? part::Collection
+        : fn==0x022BD7B4 ? part::Bag : part::Menus|part::RichMenus;  // (Simple/Parent menus: plain or rich, decided below)
+     if(!(mask&bit)) return false;}
     const uint32_t w=window_list+slot*window_stride;
     // Screen 1 (engine B: the questionnaire's aura reading, its screen pair swapped) only for the talk box and its portrait, and only while
     // its BG map object is a plain 32-wide map (suppress_text_map clears its cells there). Other windows/screens stay original.
@@ -238,7 +250,7 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
             if(ch<32||ch>126)return false;++n;}
         if(!ended||!n)return false;}
     if(rich && (bad_glyph[slot] || bad_icon[slot] || !rich_menu_lines_ok(slot,count))) return false;
-    return true;
+    return (mask&(rich ? part::RichMenus : part::Menus))!=0;
 }
 bool claimed_window(NtrCpu* c,int slot) {
     const bool r=claimed_window_impl(c,slot);
@@ -254,6 +266,13 @@ bool suppress_text_map(NtrCpu* c,int slot) {
     const uint32_t buffer=(ntr_rd16(c,0x020B06B8)^1)&1;
     const uint32_t map=0x022AA39C+buffer*0x904+0x100;
     for(uint32_t r=0;r<ch;++r) for(uint32_t col=0;col<cw;++col) ntr_wr16(c,map+((y+r)&31)*0x40+(x+col)*2,0);
+    // Only the rectangles listed in the buffer (EU sub_02029000: count at +0x900, 16-byte x/y/w/h entries, at most 16) are copied
+    // to the BG map object (EU sub_02029054). Normally a claimed window was never drawn there, so it is not listed; after a class
+    // switch (set_redraw) its original cells are, and the zeroes must be copied over them.
+    if(redraw.load(std::memory_order_relaxed)){
+        const uint32_t list=0x022AA39C+buffer*0x904,n=ntr_rd32(c,list+0x900);
+        if(n<16){ntr_wr32(c,list+0x900,n+1);ntr_wr32(c,list+n*16,x);ntr_wr32(c,list+n*16+4,y);ntr_wr32(c,list+n*16+8,cw);ntr_wr32(c,list+n*16+12,ch);}
+    }
     return true;
 }
 // On entry to the BG map copy pass (EU 0x0202917C, the three map objects): decide this frame's claimed screen-1 rectangles; where

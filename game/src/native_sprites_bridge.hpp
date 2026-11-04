@@ -1,7 +1,7 @@
 #pragma once
 #include "ntr/runtime.hpp"
 namespace eos::sprites {
-void configure(ntr::Runtime&,bool shadow,bool supported);
+void configure(ntr::Runtime&,bool shadow,bool supported,bool draw); // draw: supported and not switched back (F1 > Debug)
 void reset();
 void shutdown();
 void ground_camera(NtrCpu*,uint32_t map_render,int x,int y);

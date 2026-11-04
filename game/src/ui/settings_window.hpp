@@ -17,4 +17,11 @@ protected:
     bool mPrelaunch;
 };
 
+// F1 > Debug: native rendering vs the game's own, per part, switched live (testing and debugging the native replacements).
+class DebugWindow : public Window {
+public:
+    DebugWindow();
+    void hide(bool close) override;
+};
+
 }  // namespace ui

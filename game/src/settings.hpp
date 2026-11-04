@@ -20,6 +20,18 @@ inline constexpr bool kComputeRenderer = false;
 // (comparison, diagnostics). Supported: native replaces the original for verified window classes.
 enum class NativeUiMode { Off, Shadow, Supported };
 enum class NativeWorldMode { Off, Shadow, Supported };
+// Debugging (F1 > Debug): each native replacement can be switched back to the original on its own, live. All on (the default)
+// leaves the decision to the settings above them (native_ui, native_world, team_overlay); a part that is off draws the original.
+struct NativeParts {
+    // Native game windows (interface.native_ui = supported)
+    bool menus = true, rich_menus = true, advanced = true, collection = true, bag = true, moves = true;
+    bool dialogue = true, portrait = true, textboxes = true, alert = true, sub_screen = true;
+    // Native dungeon HUD (display.team_overlay)
+    bool hud_cards = true, hud_map = true;
+    // Native world (graphics.native_world = supported)
+    bool floors = true, sprites = true;
+    bool operator==(const NativeParts&) const = default;
+};
 enum class Aspect { Original, W16x9, W16x10, W21x9, W32x9, Auto };
 inline int aspect_extra(Aspect a) {
     constexpr int kExtra[] = {0, 43, 26, 100, 214, 0};  // (192 * ratio - 256) / 2: 16:9, 16:10, 64:27, 32:9
@@ -61,6 +73,8 @@ struct Settings {
     int minimap_size = 100;    // native minimap, percent (50-200); constrained by the left column
     NativeUiMode native_ui = NativeUiMode::Off; // N1 diagnostics/input pilot and N3 native menu drawing
     NativeWorldMode native_world = NativeWorldMode::Off;
+    NativeParts native_parts;    // debugging: per-part native/original switches (F1 > Debug)
+    bool show_original = false;  // debugging: everything original, whatever the native settings (F1 > Debug, "Show original" key)
     bool controls_overlay = false;  // a panel at the top right with the DS buttons, their keys, and which ones the game sees held (testing)
     bool hud_edges = false;   // wider than 4:3: the HUD at the edges of the picture rather than the middle
     int hud_scale = 100;      // the HUD's size in percent (50-200)
@@ -101,6 +115,12 @@ bool load_settings(const std::filesystem::path& path, Settings& s);
 bool save_settings(const std::filesystem::path& path, const Settings& s);
 // Sets one setting by its settings.ini key and value ("display.aspect", "21:9"). False if either is not valid.
 bool set_setting(Settings& s, const std::string& key, const std::string& value);
+
+// What is in effect: the native settings unless "show original" is on (then everything is the game's own rendering).
+inline NativeUiMode native_ui_mode(const Settings& s) { return s.show_original ? NativeUiMode::Off : s.native_ui; }
+inline NativeWorldMode native_world_mode(const Settings& s) { return s.show_original ? NativeWorldMode::Off : s.native_world; }
+inline bool native_hud_cards(const Settings& s) { return !s.show_original && s.team_overlay && s.native_parts.hud_cards; }
+inline bool native_hud_map(const Settings& s) { return !s.show_original && s.team_overlay && s.native_parts.hud_map; }
 
 // The Welcome presets are still to be answered (and this run is not a test run).
 inline bool preset_pending(const Settings& s) { return !s.preset_chosen && !s.suppress_preset; }

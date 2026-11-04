@@ -95,6 +95,8 @@ std::map<std::string, std::string> emulation_settings(const Settings& s) {
             {"aspect", std::to_string(int(s.aspect))}};
 }
 
+namespace Part = eos::native_ui::part;  // (native game-window classes, F1 > Debug)
+
 struct CheckpointSettings {
     uint64_t frame;
     Settings value;
@@ -234,7 +236,9 @@ public:
         eos::native_ui::lifecycle_reset();
         native_ui_router_.cancel();
         runtime_ = rt;
-        world_shadow_.supported(*rt,settings.native_world == NativeWorldMode::Supported);
+        world_supported(*rt);
+        minimap_native_ = native_hud_map(settings);
+        claims_ = claim_config();
         sent_video_ = rt->video();
         sync_video();
         update_title();
@@ -351,8 +355,14 @@ public:
         ui::TeamPanelView view;
         view.card_scale = settings.team_size / 100.0f;
         view.map_scale = settings.minimap_size / 100.0f;
-        cfie::native_dungeon_hud.store(settings.team_overlay, std::memory_order_relaxed);  // (the game's HUD line is not drawn)
-        cfie::native_minimap.store(settings.team_overlay, std::memory_order_relaxed);      // (nor its map: drawn by the overlay)
+        const bool cards = native_hud_cards(settings), map = native_hud_map(settings);
+        cfie::native_dungeon_hud.store(cards, std::memory_order_relaxed);  // (the game's HUD line is not drawn)
+        cfie::native_minimap.store(map, std::memory_order_relaxed);        // (nor its map: drawn by the overlay)
+        if (map != minimap_native_) {  // switched during a floor: the game's map layer gets its entries back, or blanks
+            minimap_native_ = map;
+            if (dungeon && frames_ > redraws_from) restore_minimap_layer(map);
+        }
+        view.cards_shown = cards;
         // The floor, while the game would show its HUD (it calls the hook every frame then; see eos_dungeon_hud).
         const uint32_t hud_calls = cfie::hud_calls.load(std::memory_order_relaxed);
         if (dungeon && hud_calls != hud_calls_seen_) {
@@ -361,7 +371,7 @@ public:
             view.floor_up = cfie::hud_floor_up.load(std::memory_order_relaxed);
         }
         hud_calls_seen_ = hud_calls;
-        if (dungeon && settings.team_overlay) {
+        if (dungeon && (cards || map)) {
             team_count_ = eos::read_team(*runtime_, team_);
             for (int i = 0; i < team_count_; i++) {  // experience: the bar spans this level's range of the species' table
                 team_[i].exp_level_start = levels.total_exp(team_[i].species, team_[i].level);
@@ -392,12 +402,13 @@ public:
             if (m.exp_next > m.exp_level_start && m.exp_level_start >= 0)
                 c.xp = std::clamp(float(m.exp - m.exp_level_start) / float(m.exp_next - m.exp_level_start), 0.0f, 1.0f);
         }
-        if (dungeon && settings.team_overlay && frames_ % 2 == 0) {  // the map (its pixels change without new entries, so redrawn)
+        if (dungeon && map && frames_ % 2 == 0) {  // the map (its pixels change without new entries, so redrawn)
             static uint8_t rgba[eos::kMinimapW * eos::kMinimapH * 4];
             map_shown_ = eos::read_minimap(*runtime_, cfie::minimap_cells, rgba);
             if (map_shown_) ui::set_minimap_image(rgba);
         }
-        view.map = dungeon && settings.team_overlay && map_shown_;
+        view.map = dungeon && map && map_shown_;
+        if (!cards) view.floor = 0;  // (the floor is on the game's own HUD line then)
         // The leader icon, while the game would show it (it calls the hook every frame then; see eos_leader_icon).
         const uint32_t icon_calls = cfie::leader_icon_calls.load(std::memory_order_relaxed);
         if (view.map && icon_calls != icon_calls_seen_ && cfie::leader_icon_x.load(std::memory_order_relaxed) >= 0) {
@@ -430,6 +441,67 @@ public:
         ui::set_team_panel(view);
     }
 
+    // The dungeon map's BG layer (screen 0; the layer table at *0x0235412C + 0x24, a BG map object as EU sub_0200B3FC writes:
+    // +0 layout, +1 dirty, +0x14 size, +0x18 RAM buffer). The game writes an entry only when a cell changes (eos_minimap_entry),
+    // so switching the native map on or off during a floor rewrites the cells it has drawn: blanks (0x1000) while the port draws
+    // the map, else the entries the game wrote (cfie::minimap_cells). Called at a frame boundary, from settings, so replays match.
+    void restore_minimap_layer(bool blank) {
+        const uint32_t table = runtime_->peek32(0x0235412C);
+        if (table < 0x02000000 || table >= 0x02400000) return;
+        const uint32_t obj = runtime_->peek32(table + 0x24);
+        if (obj < 0x02000000 || obj >= 0x02400000 || runtime_->peek8(obj) != 0 || runtime_->peek32(obj + 0x14) != 0x800) return;
+        const uint32_t buffer = runtime_->peek32(obj + 0x18);
+        if (buffer < 0x02000000 || buffer > 0x02400000 - 0x800) return;
+        // The layer is shared with the windows' text (engine A BG1): only cells that still hold what the other mode left there
+        // change (the map entry <-> blank), so a window open over the map keeps its text.
+        constexpr uint16_t kBlank = 0x1000;
+        for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 32; x++) {
+                const uint16_t cell = cfie::minimap_cells[y][x];
+                if (!cell || cell == kBlank) continue;  // (never written by the game, or a blank of its own)
+                const uint32_t a = buffer + (y * 32 + x) * 2;
+                const uint16_t now = uint16_t(runtime_->peek16(a));
+                if (now != (blank ? cell : kBlank)) continue;
+                const uint16_t v = blank ? kBlank : cell;
+                runtime_->poke8(a, v & 0xFF);
+                runtime_->poke8(a + 1, v >> 8);
+            }
+        runtime_->poke8(obj + 1, 1);  // (copied to VRAM at the next VBlank)
+    }
+
+    // Which window classes the bridge claims (suppression and parts): when it changes, open windows must be redrawn.
+    uint32_t claim_config() const {
+        const bool suppress = native_ui_mode(settings) == NativeUiMode::Supported && std::getenv("EOS_UI_NO_SUPPRESS") == nullptr;
+        return suppress ? native_ui_parts(settings.native_parts) | 0x80000000u : 0;
+    }
+    // A screen-0 window's text map is written only when the game draws it (a claimed one gets zeroes instead: suppress_text_map),
+    // so a window open while its class is switched would stay empty (now original) or doubled (now native). The game's own request
+    // (EU sub_020287C4: bit `screen` of the word at 0x020B0668 + 8) makes its next window pass (EU sub_02028848) rewrite the maps of
+    // every open window of the screen, through the same claim. Screen 1 restores itself (sub_map_copy_begin).
+    void redraw_claimed_windows() {
+        runtime_->poke8(0x020B0670, runtime_->peek8(0x020B0670) | 1);
+        eos::native_ui::set_redraw(true);
+    }
+
+    // Native game-window classes on (F1 > Debug), as the bridge's part mask.
+    static uint32_t native_ui_parts(const NativeParts& p) {
+        uint32_t m = 0;
+        const std::pair<bool, uint32_t> bits[] = {
+            {p.menus, Part::Menus}, {p.rich_menus, Part::RichMenus}, {p.advanced, Part::Advanced},
+            {p.collection, Part::Collection}, {p.bag, Part::Bag}, {p.moves, Part::Moves}, {p.dialogue, Part::Dialogue},
+            {p.portrait, Part::Portrait}, {p.textboxes, Part::TextBoxes}, {p.alert, Part::Alert}};
+        for (const auto& [on, bit] : bits) if (on) m |= bit;
+        return m;
+    }
+    // A native window class is drawn (supported mode, its part on): the bridge claims the same classes.
+    bool ui_part(uint32_t bit) const { return native_ui_mode(settings) == NativeUiMode::Supported && (ui_parts_ & bit); }
+    // Native world, supported mode: floors/backgrounds and sprites, each unless switched back in F1 > Debug.
+    // (Observing follows the setting itself, so "show original" can switch back at once too.)
+    void world_supported(ntr::Runtime& rt) {
+        const bool on = settings.native_world == NativeWorldMode::Supported, draw = !settings.show_original;
+        world_shadow_.supported(rt, on, draw && settings.native_parts.floors, draw && settings.native_parts.sprites);
+    }
+
     // Native panel placement. Shadow: beside the original two-row menu. Supported: where it was (the original is suppressed).
     // The original's rectangle on the window (the picture maps DS x -extra..256+extra, y 0..192, as in
     // under_window); the native copy is drawn beside it, to the right of it or else to its left.
@@ -442,12 +514,13 @@ public:
             return presenter_.rect_of_screen(top ? 0 : 1);
         };
         const auto* menu_rect = w ? rect_for(w->key.screen) : nullptr;
-        if (settings.native_ui != NativeUiMode::Off && w && !w->rows.empty() && w->width > 0 && w->height > 0 && menu_rect && menu_rect->h > 0) {
+        const NativeUiMode ui_mode = native_ui_mode(settings);
+        if (ui_mode != NativeUiMode::Off && (ui_mode == NativeUiMode::Shadow || ui_part(Part::Menus)) && w && !w->rows.empty() && w->width > 0 && w->height > 0 && menu_rect && menu_rect->h > 0) {
             const auto& view = *menu_rect;
             const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
             p.valid = true; p.w = w->width * s; p.h = w->height * s; p.y = view.y + w->y * s;
             p.x = view.x + (w->x + extra) * s;
-            if (settings.native_ui == NativeUiMode::Supported) {
+            if (ui_mode == NativeUiMode::Supported) {
                 // The original window is suppressed (claimed_window), so the native panel takes its place exactly.
                 // First flexible-layout test: 1.6x larger than the DS window, keeping its bottom-right corner.
                 // The growth stops (down to 1.0 = the original rectangle) before the menu would cover another window of its screen.
@@ -468,11 +541,13 @@ public:
             }
         }
         ui::game_ui::PortraitView pv;
-        const auto* pw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->portrait() : nullptr;
+        const auto* pw = native_ui_snapshot_ && ui_part(Part::Portrait) ? native_ui_snapshot_->portrait() : nullptr;
         // The loading frame (state 2) already carries the new portrait's parameters: the port reads the picture from the ROM itself, so
         // it shows the new speaker at once (holding the previous one showed the old face under the new name tag for a frame).
-        const auto* pchg = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->portrait_changing() : nullptr;
+        const auto* pchg = native_ui_snapshot_ && ui_part(Part::Portrait) ? native_ui_snapshot_->portrait_changing() : nullptr;
         if (!pw && pchg && pchg->state == 2) pw = pchg;
+        if (pw && pw->key.screen == 1 && !sub_screen_) pw = nullptr;  // (screen-1 windows stay original then: not claimed)
+        if (pchg && pchg->key.screen == 1 && !sub_screen_) pchg = nullptr;
         if (const auto* pr = pw ? rect_for(pw->key.screen) : nullptr; pr && pr->h > 0) {
             if (const auto key = portraits.resolve(pw->portrait,pw->expression,pw->portrait_try_flip,pw->portrait_allow_default)) {
                 if (portraits_sent_.insert(*key).second)
@@ -487,7 +562,8 @@ public:
         if (!pv.valid && pchg && last_portrait_.valid && last_portrait_window_ == pchg->key) pv = last_portrait_;
         last_portrait_ = pv; last_portrait_window_ = pw ? pw->key : pchg ? pchg->key : eos::native_ui::Key{};
         ui::game_ui::Placement d;
-        const auto* dlg = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->dialogue() : nullptr;
+        const auto* dlg = native_ui_snapshot_ && ui_part(Part::Dialogue) ? native_ui_snapshot_->dialogue() : nullptr;
+        if (dlg && dlg->key.screen == 1 && !sub_screen_) dlg = nullptr;
         const auto* dlg_rect = dlg ? rect_for(dlg->key.screen) : nullptr;
         if (dlg_rect && dlg_rect->h > 0) {
             // Talk box (the original is suppressed): anchored to the bottom (or top) of its screen's picture, a little larger than the DS box and
@@ -515,7 +591,7 @@ public:
             }
         }
         ui::game_ui::Placement l;
-        const auto* lst = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->list() : nullptr;
+        const auto* lst = native_ui_snapshot_ && ui_part(Part::Bag) ? native_ui_snapshot_->list() : nullptr;
         const auto* lst_rect = lst ? rect_for(lst->key.screen) : nullptr;
         if (lst_rect && lst_rect->h > 0) {
             const auto& view = *lst_rect;
@@ -523,7 +599,7 @@ public:
             l.valid = true; l.w = lst->width * s; l.h = lst->height * s; l.y = view.y + lst->y * s; l.x = view.x + (lst->x + extra) * s;
         }
         std::vector<ui::game_ui::Placement> t;
-        if (native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported) for (const auto* tb : native_ui_snapshot_->textboxes()) {
+        if (native_ui_snapshot_ && ui_part(Part::TextBoxes)) for (const auto* tb : native_ui_snapshot_->textboxes()) {
             ui::game_ui::Placement q;
             const auto* tb_rect = rect_for(tb->key.screen);
             if (tb_rect && tb_rect->h > 0) {
@@ -533,35 +609,35 @@ public:
             t.push_back(q);
         }
         ui::game_ui::Placement mvp;
-        const auto* mvw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->moves() : nullptr;
+        const auto* mvw = native_ui_snapshot_ && ui_part(Part::Moves) ? native_ui_snapshot_->moves() : nullptr;
         if (const auto* mr = mvw ? rect_for(mvw->key.screen) : nullptr; mr && mr->h > 0) {
             const float s = mr->h / 192.0f, extra = (mr->w / s - 256.0f) / 2.0f;
             mvp.valid = true; mvp.w = mvw->width * s; mvp.h = mvw->height * s; mvp.y = mr->y + mvw->y * s; mvp.x = mr->x + (mvw->x + extra) * s;
         }
         ui::game_ui::set_moves_placement(mvp);
         ui::game_ui::Placement cop;
-        const auto* cow = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->collection() : nullptr;
+        const auto* cow = native_ui_snapshot_ && ui_part(Part::Collection) ? native_ui_snapshot_->collection() : nullptr;
         if (const auto* cr = cow ? rect_for(cow->key.screen) : nullptr; cr && cr->h > 0) {
             const float s = cr->h / 192.0f, extra = (cr->w / s - 256.0f) / 2.0f;
             cop.valid = true; cop.w = cow->width * s; cop.h = cow->height * s; cop.y = cr->y + cow->y * s; cop.x = cr->x + (cow->x + extra) * s;
         }
         ui::game_ui::set_collection_placement(cop);
         ui::game_ui::Placement rmp;
-        const auto* rmw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->rich_menu() : nullptr;
+        const auto* rmw = native_ui_snapshot_ && ui_part(Part::RichMenus) ? native_ui_snapshot_->rich_menu() : nullptr;
         if (const auto* rr = rmw ? rect_for(rmw->key.screen) : nullptr; rr && rr->h > 0) {
             const float s = rr->h / 192.0f, extra = (rr->w / s - 256.0f) / 2.0f;
             rmp.valid = true; rmp.w = rmw->width * s; rmp.h = rmw->height * s; rmp.y = rr->y + rmw->y * s; rmp.x = rr->x + (rmw->x + extra) * s;
         }
         ui::game_ui::set_rich_menu_placement(rmp);
         ui::game_ui::Placement adp;
-        const auto* adw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->advanced() : nullptr;
+        const auto* adw = native_ui_snapshot_ && ui_part(Part::Advanced) ? native_ui_snapshot_->advanced() : nullptr;
         if (const auto* ar = adw ? rect_for(adw->key.screen) : nullptr; ar && ar->h > 0) {
             const float s = ar->h / 192.0f, extra = (ar->w / s - 256.0f) / 2.0f;
             adp.valid = true; adp.w = adw->width * s; adp.h = adw->height * s; adp.y = ar->y + adw->y * s; adp.x = ar->x + (adw->x + extra) * s;
         }
         ui::game_ui::set_advanced_placement(adp);
         ui::game_ui::Placement alp;
-        const auto* alw = native_ui_snapshot_ && settings.native_ui == NativeUiMode::Supported ? native_ui_snapshot_->alert() : nullptr;
+        const auto* alw = native_ui_snapshot_ && ui_part(Part::Alert) ? native_ui_snapshot_->alert() : nullptr;
         if (const auto* ar = alw ? rect_for(alw->key.screen) : nullptr; ar && ar->h > 0) {
             const float s = ar->h / 192.0f, extra = (ar->w / s - 256.0f) / 2.0f;
             alp.valid = true; alp.w = alw->width * s; alp.h = alw->height * s; alp.y = ar->y + alw->y * s; alp.x = ar->x + (alw->x + extra) * s;
@@ -594,8 +670,8 @@ public:
             ui::close_all_documents();
             restore_progress_ = nullptr;
         }
-        world_shadow_.supported(*runtime_,settings.native_world == NativeWorldMode::Supported);
-        world_shadow_.frame(*runtime_,frames_,settings.native_world == NativeWorldMode::Shadow);
+        world_supported(*runtime_);
+        world_shadow_.frame(*runtime_,frames_,native_world_mode(settings) == NativeWorldMode::Shadow);
         eos::observe::frame(*runtime_, frames_);
         if ((settings.native_ui != NativeUiMode::Off) != native_ui_enabled_) {
             native_ui_enabled_ = settings.native_ui != NativeUiMode::Off;
@@ -605,8 +681,17 @@ public:
         auto native_snapshot = (native_ui_enabled_ || glyph_trace) ? eos::native_ui::capture(*runtime_,frames_,&frame.presentation) : nullptr;
         native_ui_snapshot_ = native_ui_enabled_ ? native_snapshot : nullptr;
         ui::game_ui::publish(native_ui_snapshot_);
-        ui::game_ui::set_diagnostic(settings.native_ui == NativeUiMode::Shadow);
-        eos::native_ui::set_suppression(settings.native_ui == NativeUiMode::Supported && std::getenv("EOS_UI_NO_SUPPRESS") == nullptr /* debug: supported without suppression */);
+        // (The model keeps capturing while "show original" is on, so switching back draws the windows already open.)
+        ui::game_ui::set_diagnostic(native_ui_mode(settings) == NativeUiMode::Shadow);
+        eos::native_ui::set_suppression(native_ui_mode(settings) == NativeUiMode::Supported && std::getenv("EOS_UI_NO_SUPPRESS") == nullptr /* debug: supported without suppression */);
+        ui_parts_ = native_ui_parts(settings.native_parts);
+        eos::native_ui::set_parts(ui_parts_);
+        sub_screen_ = frames_ > subwindows_from && settings.native_parts.sub_screen;
+        eos::native_ui::set_redraw(false);  // (a requested redraw lasts the one emulated frame after the request)
+        if (const uint32_t claims = claim_config(); claims != claims_) {
+            claims_ = claims;
+            if (frames_ > redraws_from) redraw_claimed_windows();
+        }
         place_native_ui();
         if (std::getenv("EOS_UI_INV_TRACE") && native_snapshot)
             for (const auto& w : native_snapshot->windows)
@@ -642,7 +727,7 @@ public:
         cfie::wide_entrances = frames_ > entrances_from;
         cfie::wrap_floor = frames_ > wraps_from;
         cfie::picture_sheets = frames_ > sheets_from;
-        eos::native_ui::set_sub_screen(frames_ > subwindows_from);
+        eos::native_ui::set_sub_screen(sub_screen_);
         eos::native_ui::set_advanced_menus(frames_ > advanced_from);
         if (std::getenv("EOS_BG_TRACE") && frames_ > restore_frame && frames_ % 20 == 0) {  // testing: both engines' DISPCNT, BG control and scroll, blend
             for (int eng = 0; eng < 2; ++eng) {
@@ -702,7 +787,7 @@ public:
             // (a wide ground map: 3D keeps its 4:3 place but may reach the sides, so a full-screen fade covers them too)
             if (!dungeon) ffcc_wide_3d_sides = ground && runtime_->video().wide_extra > 0;
             if (!dungeon) ffcc_wide_obj = ground && frames_ > behaviour_from && !std::getenv("EOS_NO_GROUND_OBJ") ? std::clamp(runtime_->video().wide_extra, 0, cfie::kMaxWideObj) : 0;  // (sprites in the wide picture's sides are not culled at the DS edge)
-        } else if (frames_ % 3 == 0 && presenter_.dungeon() && settings.team_overlay) {
+        } else if (frames_ % 3 == 0 && presenter_.dungeon() && (native_hud_cards(settings) || native_hud_map(settings) || minimap_native_)) {
             team_update(true);
         }
         // Fades change every guest frame; the HUD's slower team/map refresh must not delay its brightness.
@@ -1312,7 +1397,7 @@ private:
         add("timeline.txt", timeline.str());
         add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\nwraps " + std::to_string(wraps_from)
             + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from)
-            + "\nadvanced " + std::to_string(advanced_from) + "\n");
+            + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
         add("widths.txt", widths.str());
@@ -1397,6 +1482,14 @@ private:
             settings.controls_overlay = !settings.controls_overlay;
             if (checkpoint_recorder_.is_open()) checkpoint_settings_.push_back({uint64_t(frames_), settings, 2});
             settings_dirty_ = true;
+            return;
+        case input::Action::ShowOriginal:  // (debugging: native rendering vs the game's own, at once)
+            settings.show_original = !settings.show_original;
+            apply_settings();
+            ui::push_toast({"info", settings.show_original ? "Original rendering" : "Native rendering",
+                            settings.show_original ? "Everything is drawn by the game itself. F1 > Debug has the parts."
+                                                   : "The native parts chosen in F1 > Debug are drawn by the port.",
+                            std::chrono::seconds(2)});
             return;
         case input::Action::SwapScreens: layout.swap = !layout.swap; break;
         case input::Action::OtherScreen:
@@ -2055,6 +2148,10 @@ private:
     bool skipping_ = false;
     bool input_active_ = false;
     bool native_ui_enabled_ = false;
+    uint32_t ui_parts_ = Part::All;  // native game-window classes on (F1 > Debug)
+    bool sub_screen_ = true;         // screen-1 talk boxes claimed (and so drawn) this frame
+    bool minimap_native_ = false;    // the game's map layer holds blanks (the port draws the map)
+    uint32_t claims_ = 0;            // claim_config() last frame
     std::shared_ptr<const eos::native_ui::Snapshot> native_ui_snapshot_;
     eos::native_ui::Router native_ui_router_;
     bool input_hold_ = false;
@@ -2111,6 +2208,9 @@ public:
     uint64_t sheets_from = 0;
     // The same for native advanced menus (eos::native_ui::set_advanced_menus; behaviours.txt "advanced N").
     uint64_t advanced_from = 0;
+    // The same for the redraws when native parts are switched while shown (redraw_claimed_windows, restore_minimap_layer;
+    // behaviours.txt "redraws N").
+    uint64_t redraws_from = 0;
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;
     size_t restore_event_ = 0, restore_width_event_ = 0;
@@ -2444,7 +2544,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, advanced_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, advanced_from = 0, redraws_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -2733,7 +2833,7 @@ int main(int argc, char** argv) {
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = advanced_from = restore_frame;
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = advanced_from = redraws_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
             bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
@@ -2742,7 +2842,8 @@ int main(int argc, char** argv) {
                     || (key == "wraps" && behaviours >> wraps_from && wraps_from <= restore_frame)
                     || (key == "subwindows" && behaviours >> subwindows_from && subwindows_from <= restore_frame)
                     || (key == "sheets" && behaviours >> sheets_from && sheets_from <= restore_frame)
-                    || (key == "advanced" && behaviours >> advanced_from && advanced_from <= restore_frame);
+                    || (key == "advanced" && behaviours >> advanced_from && advanced_from <= restore_frame)
+                    || (key == "redraws" && behaviours >> redraws_from && redraws_from <= restore_frame);
             if (!ok || !behaviours.eof()) {
                 std::fprintf(stderr, "invalid bug checkpoint behaviours.txt\n");
                 return 2;
@@ -2836,6 +2937,7 @@ int main(int argc, char** argv) {
     host.subwindows_from = subwindows_from;
     host.sheets_from = sheets_from;
     host.advanced_from = advanced_from;
+    host.redraws_from = redraws_from;
     host.restore_settings = std::move(restore_settings);
     host.restore_widths = std::move(restore_widths);
     host.verify_state_only = verify_state_only;

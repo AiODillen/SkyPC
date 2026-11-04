@@ -9,7 +9,9 @@ class Shadow {
 public:
     void frame(ntr::Runtime&, uint64_t frame, bool enabled);
     void reset();
-    void supported(ntr::Runtime&, bool);
+    // Supported mode. Its passive observation stays on while a part is switched back to the original (F1 > Debug), so the part
+    // can come back at once (the floor's descriptors are only seen when it loads).
+    void supported(ntr::Runtime&, bool on, bool floors, bool sprites);
     ntr::BgLayerReplacement provide(ntr::Runtime&, const ntr::BgLayerRequest&);
     void shutdown() { eos::sprites::shutdown(); renderer_.shutdown(); for(auto& engine:visible_) for(auto& r:engine) r.shutdown(); reset(); }
 private:
@@ -22,7 +24,7 @@ private:
     Model model_;
     Renderer renderer_;
     uint64_t epoch_ = 0, scene_ = 0;
-    bool active_ = false, supported_ = false;
+    bool active_ = false, supported_ = false, sprites_ = false;
     std::string reason_, directory_;
     std::ofstream log_;
 };

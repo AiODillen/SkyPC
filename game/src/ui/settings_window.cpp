@@ -653,6 +653,115 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
     });
 }
 
+DebugWindow::DebugWindow() {
+    // Rows of one part: off draws the game's own graphics for it. Disabled while its native setting is not in effect.
+    const auto ui_off = [] { return cfg().show_original || cfg().native_ui != NativeUiMode::Supported; };
+    const auto hud_off = [] { return cfg().show_original || !cfg().team_overlay; };
+    const auto world_off = [] { return cfg().show_original || cfg().native_world != NativeWorldMode::Supported; };
+    const auto set_all = [](bool on) {
+        NativeParts& p = cfg().native_parts;
+        for (bool* b : {&p.menus, &p.rich_menus, &p.advanced, &p.collection, &p.bag, &p.moves, &p.dialogue, &p.portrait,
+                        &p.textboxes, &p.alert, &p.sub_screen, &p.hud_cards, &p.hud_map, &p.floors, &p.sprites})
+            *b = on;
+        commit();
+    };
+
+    add_tab("Rendering", [this, set_all](Rml::Element* content) {
+        auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
+        auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
+
+        bool_row(leftPane, rightPane, "Show original rendering", SETTING(show_original),
+            "Everything is drawn by the game itself, whatever is chosen below and in Settings: the quickest comparison. "
+            "The \"Show original rendering\" key (default F4) switches it during play.")
+            .root()->SetId("debug-show-original");
+        enum_row(leftPane, rightPane, "Native game windows", SETTING(native_ui), {0, 1, 2},
+            {"Off (original)", "Shadow (beside original)", "Supported (replaces original)"},
+            "The same as Settings > Interface > Native game menus. The window classes are in the next tab.")
+            .root()->SetId("debug-native-ui");
+        enum_row(leftPane, rightPane, "Native world", SETTING(native_world), {0, 1, 2},
+            {"Off (original)", "Shadow comparison", "Supported layers"},
+            "The same as Settings > Interface > Native world. Floors and sprites are in the World tab.")
+            .root()->SetId("debug-native-world");
+        bool_row(leftPane, rightPane, "Native dungeon HUD", SETTING(team_overlay),
+            "The same as Settings > Interface > Native dungeon HUD. Cards and map are in the HUD tab.")
+            .root()->SetId("debug-native-hud");
+        leftPane.register_control(
+            leftPane.add_button(ControlledButton::Props{.text = "All native parts on"}).on_pressed([set_all] {
+                play_sound(kSoundItemChange);
+                set_all(true);
+            }),
+            rightPane, [](Pane& pane) { pane.add_rml("Turns every part in the other tabs on (the default)."); })
+            .root()->SetId("debug-all-on");
+        leftPane.register_control(
+            leftPane.add_button(ControlledButton::Props{.text = "All native parts off"}).on_pressed([set_all] {
+                play_sound(kSoundItemChange);
+                set_all(false);
+            }),
+            rightPane, [](Pane& pane) {
+                pane.add_rml("Turns every part in the other tabs off: then turn on just the one to look at.");
+            })
+            .root()->SetId("debug-all-off");
+    });
+
+    add_tab("Game windows", [this, ui_off](Rml::Element* content) {
+        auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
+        auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
+        struct Row {
+            const char* key;
+            bool NativeParts::*part;
+            const char* help;
+            const char* id;
+        };
+        static const Row kRows[] = {
+            {"Menus", &NativeParts::menus, "Plain one-page menus: title menu, Yes/No, quiz answers, the ground and dungeon menus, item actions.", "debug-ui-menus"},
+            {"Menus with coloured names", &NativeParts::rich_menus, "Menus whose labels have colours or accented letters (the team list).", "debug-ui-rich"},
+            {"Paged menus", &NativeParts::advanced, "Advanced menus: the partner list, IQ skills.", "debug-ui-advanced"},
+            {"Shop and storage lists", &NativeParts::collection, "Collection menus: Kecleon goods and wares, Kangaskhan Storage lists.", "debug-ui-collection"},
+            {"Bag", &NativeParts::bag, "The item list of the bag (overlay 10).", "debug-ui-bag"},
+            {"Moves and amount boxes", &NativeParts::moves, "Advanced text boxes: the dungeon moves list, the bank's amount box.", "debug-ui-moves"},
+            {"Talk box", &NativeParts::dialogue, "Dialogue and narration.", "debug-ui-dialogue"},
+            {"Portraits", &NativeParts::portrait, "The speaker's portrait (with the talk box off it stays where the game puts it).", "debug-ui-portrait"},
+            {"Text boxes", &NativeParts::textboxes, "Descriptions, the area name and team info boxes, the name-entry keyboard and field.", "debug-ui-textboxes"},
+            {"Battle log", &NativeParts::alert, "The dungeon alert box / message log.", "debug-ui-alert"},
+            {"Top-screen talk boxes", &NativeParts::sub_screen, "Talk boxes on the other screen (the questionnaire's aura reading) and their portraits.", "debug-ui-sub"},
+        };
+        for (const Row& r : kRows) {
+            bool_row(leftPane, rightPane, r.key, [part = r.part](auto& s) -> auto& { return s.native_parts.*part; },
+                Rml::String(r.help) + "<br/><br/>Off: the game draws it. Applies while Native game windows is Supported.", ui_off)
+                .root()->SetId(r.id);
+        }
+    });
+
+    add_tab("HUD", [this, hud_off](Rml::Element* content) {
+        auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
+        auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
+        bool_row(leftPane, rightPane, "Team cards and floor", SETTING(native_parts.hud_cards),
+            "The team cards and floor number in the left column. Off: the game's own line at the top (floor, level, HP).",
+            hud_off).root()->SetId("debug-hud-cards");
+        bool_row(leftPane, rightPane, "Minimap", SETTING(native_parts.hud_map),
+            "The dungeon map in the bottom left. Off: the game's own map over the picture (the cells it has drawn come back "
+            "at once).", hud_off).root()->SetId("debug-hud-map");
+    });
+
+    add_tab("World", [this, world_off](Rml::Element* content) {
+        auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
+        auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
+        bool_row(leftPane, rightPane, "Floors and backgrounds", SETTING(native_parts.floors),
+            "Dungeon floors and tile grids, supported ground backgrounds. Off: the DS background layers. Applies while "
+            "Native world is Supported (OpenGL).", world_off).root()->SetId("debug-world-floors");
+        bool_row(leftPane, rightPane, "Sprites", SETTING(native_parts.sprites),
+            "Characters and objects (WAN sprites). Off: the DS sprites, with their 128-object limit. Applies while Native "
+            "world is Supported (OpenGL).", world_off).root()->SetId("debug-world-sprites");
+    });
+}
+
+void DebugWindow::hide(bool close) {
+    if (app().save_settings) {
+        app().save_settings();
+    }
+    Window::hide(close);
+}
+
 void SettingsWindow::update() {
     if (mPrelaunch && top_document() == this) {
         rom_setup::update_modals(*this);

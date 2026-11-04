@@ -138,6 +138,7 @@ struct TeamPanelView {
     bool leader_visible = false;  // guest FlashLeaderIcon phase, never host wall-clock time
     int warning = 0; // current guest warning phase (1 = low HP/red, 3 = starving/orange)
     int count = 0;
+    bool cards_shown = true;  // the cards (off: the game's own HUD line; F1 > Debug), the map alone stays
     TeamCardView cards[4];
     int floor = 0;          // the dungeon floor shown under the cards (0: none)
     bool floor_up = false;  // a dungeon that goes up: "3F", else "B3F"

@@ -227,7 +227,7 @@ void Overlay::update_team_panel() {
             e->SetProperty("height", px(b.h));
         }
     };
-    place(mTeamCardsBox, l.cards, !view.hide_cards, "block", false);
+    place(mTeamCardsBox, l.cards, view.cards_shown && !view.hide_cards, "block", false);
     mTeamCardsBox->SetProperty("width", px(l.cards.w));
     place(mTeamMap, l.map, view.map && !view.hide_map, "block", true);
     mTeamMap->SetProperty("padding", px(l.pad));

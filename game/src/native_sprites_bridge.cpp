@@ -167,10 +167,10 @@ ntr::SpriteLayerReplacement provide(const ntr::SpriteLayerRequest& q) {
 }
 }
 void reset(){journal.reset();scopes.clear();captures=mismatches=submission_order=0;shadow_reported={};cameras={};palette_states.clear();observing=visible=false;runtime=nullptr;}
-void configure(ntr::Runtime& rt,bool shadow,bool supported) {
+void configure(ntr::Runtime& rt,bool shadow,bool supported,bool draw) {
     const bool on=(shadow || supported || std::getenv("EOS_SPRITE_SHADOW_DIR")) && rt.video().renderer==ntr::Renderer::OpenGL;
     if(runtime!=&rt || observing!=on){reset();runtime=&rt;observing=on;}
-    visible=on && supported;
+    visible=on && supported && draw;
     rt.set_sprite_layer_provider(on?ntr::SpriteLayerProvider(provide):ntr::SpriteLayerProvider{});
     if(on)journal.collect();
     static uint64_t ticks=0;

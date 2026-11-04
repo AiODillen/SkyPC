@@ -2,6 +2,17 @@
 
 Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants).
 
+## Debug menu — 2026-11-04
+
+- **F1 > Debug**: native vs original rendering per part, live; **F4** = "Show original rendering" (everything original). Settings keys
+  `debug.show_original`, `debug.native.<part>` (default on; recorded in dumps). Details/evidence: top of EOS_STATUS.
+- A new native window class needs a `part::` bit (native_ui_bridge.hpp), its claim mapping in `claimed_window_impl`, a `ui_part`
+  gate in `place_native_ui` and a row in `DebugWindow` - or it cannot be switched back.
+- Trap: zeroing a window's cells in the screen-0 map buffer only reaches the BG object if its rectangle is in the buffer's copy
+  list (0x022AA39C + buf*0x904: entries x/y/w/h, count +0x900, max 16; EU sub_02029000/sub_02029054). Normal claims never needed it.
+- Trap: the dungeon minimap and window text share engine A BG1; never rewrite map cells blindly. World trace `serial=` counts provided
+  frames, not game frames.
+
 ## W3 handover — 2026-11-03
 
 - **W3 integration started:** native UI/HUD/world report gate and a forced wide 3D-darkness comparison. Commands,
@@ -436,6 +447,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] W2 independent WAN assets/palettes and native submission before OAM constraints; no-slot overflow/edge/order/affine/blend gates (2026-11-02; NATIVE_WORLD_SPRITES.md)
 - [x] W3 first integration gate: native UI/HUD/world report capture/replay, host-size override, virtual refresh checks and forced wide 3D darkness (2026-11-03; NATIVE_PRESENTATION_ROLLOUT.md)
 - [x] W3 combined fades/transitions: completed compositor brightness, native RGB coverage/white endpoint, deterministic game UI cosmetics, 45000 exact frames through boss/ground and exact captured-report PNG (2026-11-03)
+- [x] 2026-11-04 F1 > Debug: native vs original per part (UI classes, HUD cards/map, world floors/sprites), live, F4 = all original; [ ] F4 physical-keyboard check
 - [ ] W3 rollout: natural weather/darkness, masks/display capture/split effects, N3 coverage/default gate and scene-specific viewport rollout
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement

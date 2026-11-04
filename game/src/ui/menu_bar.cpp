@@ -132,6 +132,8 @@ std::vector<LocalDump> local_dumps() {
 void MenuBar::build_tabs() {
     mTabBar->add_tab("Settings", [this] { push(std::make_unique<SettingsWindow>()); }).root()->SetId("open-settings");
 
+    // Debug: native rendering vs the game's own, per part (testing the native replacements).
+    mTabBar->add_tab("Debug", [this] { push(std::make_unique<DebugWindow>()); }).root()->SetId("open-debug");
     mTabBar->add_tab("Screenshot", [this] {
         mTabBar->set_active_tab(-1);
         if (!app().game_running || !app().game_running()) return;

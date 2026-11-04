@@ -2,6 +2,7 @@
 
 W3 is in progress. Native menus and world rendering remain independent, opt-in settings; their defaults are `off`.
 The verified slice targets EU/OpenGL. F1 > Settings > Interface describes the supported classes and fallback limits.
+F1 > Debug switches each class/layer (and everything at once: F4) back to the original live, for comparisons.
 Do not remove existing width/visibility workarounds or enable defaults from this integration gate alone.
 
 ## Replay gate

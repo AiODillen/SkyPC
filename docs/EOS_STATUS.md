@@ -1,5 +1,34 @@
 # Explorers of Sky port status
 
+## 2026-11-04: F1 > Debug - native vs original rendering, per part, switched live
+
+- **User request:** a debug menu to switch native vs vanilla rendering for testing/debugging, everything at runtime.
+- **Done:** F1 tab **Debug** (`DebugWindow`, settings_window.cpp) with tabs Rendering / Game windows / HUD / World.
+  - **Show original rendering** (`debug.show_original`, hotkey **F4** = action `show_original`): everything drawn by the game, whatever
+    the native settings; native UI keeps capturing and world keeps observing, so switching back is instant.
+  - Mode rows (native UI, native world, native HUD = the Settings rows) plus "All native parts on/off".
+  - Per part (`debug.native.*`, struct `NativeParts`, default all on = old behaviour): menus, rich menus, paged (advanced) menus,
+    shop/storage lists, bag, moves/amount boxes, talk box, portraits, text boxes, battle log, top-screen talk boxes; HUD cards+floor,
+    minimap; world floors, sprites. Bridge: `eos::native_ui::set_parts(mask)` gates `claimed_window` per class; `place_native_ui`
+    draws only the same classes (`ui_part`), so claim and draw stay paired. World: `Shadow::supported(rt, on, floors, sprites)`.
+  - Live switching while a window is open: the frontend sets the game's own redraw request (bit 0 of the word at 0x020B0670, EU
+    sub_020287C4) when the claimed classes change; during that one frame `suppress_text_map` also registers the zeroed rectangle in
+    the buffer's copy list (otherwise the zeroes never reach the BG object). Minimap switched mid-floor: `restore_minimap_layer`
+    puts the game's entries back / blanks them, only on cells that hold the other mode's value (BG1 is shared with window text).
+  - Both guest writes are behind `behaviours.txt` key **`redraws N`** (old dumps: off until their checkpoint).
+- **Evidence:** dungeon fixture `tests/eos_ui_dungeon_inventory.txt` from the Beach Cave quicksave with `--set-at-frame` switches while
+  the root menu / moves list / talk box are open: original <-> native both ways with text, no ghosts, no vanishes (`EOS_UI_VANISH_TRACE`
+  silent); show_original round trip with menus open clean (`/tmp/dbg6/orig.png`, `/tmp/dbg4/*.png`). HUD: original HUD line/map back
+  at once and native back (`/tmp/dbg1`). World: `EOS_WORLD_TRACE` shows substitution stop/resume at the switch frames (`world parts:`
+  line logs each change). Dump captured with 9 live switches (incl. menus/textboxes off while the root menu is open) replays
+  `frame 6374, memory/clock MATCH`; user dumps 7893, 19690, 45460, 47314 still MATCH. ctest 29/29 (report gate and
+  background_audio run alone). Debug window screenshots: `/tmp/dbgui/shots`, `/tmp/dbgui2/tabs.png`.
+- **Broken / open:** F4 cannot be driven by `--ui-script` (app actions read `SDL_GetKeyboardState`; pushed key events do not set it,
+  same as F2/F3), so the hotkey is unverified on a real keyboard. Native world floors/sprites are pixel-identical to the original
+  by design, so their switch shows only in traces (and performance). Seen while testing (pre-existing, not from this change): the
+  native dungeon team-info box (0x022FF944) drops the Belly/Money/Weather/Play column (frame 9700 of the inventory fixture).
+- **Next:** user check of F4 on the desktop; use the Debug tab to bisect native-UI look bugs (e.g. the team-info box column above).
+
 ## 2026-11-03: Snapshots step 1 - guest threads resume from guest state alone (native resume points)
 
 - **User request:** dumps that load from a save instead of starting over (option 2, after the faster replay).

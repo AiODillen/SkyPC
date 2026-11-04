@@ -20,11 +20,12 @@ void Shadow::reset() {
     for(auto& engine:projected_maps_) for(auto& map:engine) map.clear();
     model_.reset(); ++epoch_; scene_=0; active_=false; reason_.clear(); log_.close(); directory_.clear();
 }
-void Shadow::supported(ntr::Runtime& rt,bool on) {
-    supported_=on;
-    const bool available=on && rt.video().renderer==ntr::Renderer::OpenGL;
-    scene_enable(available);
-    if (available) rt.set_bg_layer_provider([this,&rt](const ntr::BgLayerRequest& q){return provide(rt,q);});
+void Shadow::supported(ntr::Runtime& rt,bool on,bool floors,bool sprites) {
+    { static int last=-1; const int now=on|floors<<1|sprites<<2; if(now!=last && std::getenv("EOS_WORLD_TRACE")) std::fprintf(stderr,"world parts: supported=%d floors=%d sprites=%d\n",on,floors,sprites); last=now; }
+    supported_=on; sprites_=on && sprites;
+    const bool gl=rt.video().renderer==ntr::Renderer::OpenGL;
+    scene_enable(on && gl);
+    if (on && floors && gl) rt.set_bg_layer_provider([this,&rt](const ntr::BgLayerRequest& q){return provide(rt,q);});
     else rt.set_bg_layer_provider({});
 }
 ntr::BgLayerReplacement Shadow::provide(ntr::Runtime& rt,const ntr::BgLayerRequest& q) {
@@ -64,7 +65,7 @@ ntr::BgLayerReplacement Shadow::provide(ntr::Runtime& rt,const ntr::BgLayerReque
     return {texture,v.serial,v.engine,v.layer,v.width,v.height};
 }
 void Shadow::frame(ntr::Runtime& rt,uint64_t frame,bool enabled) {
-    eos::sprites::configure(rt,enabled,supported_);
+    eos::sprites::configure(rt,enabled,supported_,sprites_);
     rt.enable_bg_probe(enabled);
     if(!enabled) {
         if(active_) { model_.reset(); ++epoch_; scene_=0; active_=false; reason_.clear(); }
