@@ -62,6 +62,10 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   Start: dump `bug-20261102-162113-45460` (beach) or `tests/eos_opening_smoke.txt`, shots at 21:9; (a) map width vs picture
   (`edges`/mirror, `EOS_LOG_CAM=1`); (b) bubbles are effect sprites (VRAM-sourced groups since 2026-11-06) placed by the game
   relative to the DS screen: probably need a `wide_entrance`-style start past the wide edge, like cutscene actors.
+- 2026-11-06: same beach part, after the partner stares at the bubbles: one glitched frame between that cutscene and the return to
+  the beach scene (a scene/map switch). Start: per-frame shots over the transition (dump 45460 or opening replay); check whether
+  the picture of that frame is the old map at the new camera (HANDOFF trap: ground picture shows the previous frame's camera,
+  `shown_edges_`) or native floors/sprites one frame stale; compare native world off.
 
 ### Found by agents while testing
 - Fullscreen (`display.fullscreen = true`, F11) under Umbriel shows nothing: the window becomes a column tile (1536x960 at y 44)
