@@ -72,8 +72,10 @@ private:
 using Read=std::function<bool(uint32_t,uint8_t*,size_t)>;
 // Bounded WAN byte-assembly ownership for groups without committed OBJ allocations.
 bool capture_wan(Group&,const Read&,size_t budget);
+// `ext`: the extended OBJ palettes (SpriteAssets::ext_palette) for 8bpp fragments when DISPCNT bit 31 is set; without them those stay original.
 bool wan_pixels(const Group&,unsigned fragment,uint32_t dispcnt,const std::array<uint8_t,512>& palette,
-                int width,int height,std::vector<uint8_t>& rgba,std::string& reason);
+                int width,int height,std::vector<uint8_t>& rgba,std::string& reason,const std::vector<uint8_t>* ext=nullptr);
 // Raw untransformed fragment image; flip/affine/blend/order remain compositor responsibilities.
-bool pixels(const Read&,uint32_t dispcnt,int engine,const Attributes&,int width,int height,std::vector<uint8_t>& rgba,std::string& reason);
+bool pixels(const Read&,uint32_t dispcnt,int engine,const Attributes&,int width,int height,std::vector<uint8_t>& rgba,std::string& reason,
+            const std::vector<uint8_t>* ext=nullptr);
 }

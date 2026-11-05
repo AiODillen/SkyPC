@@ -63,7 +63,9 @@ void png(const std::string& file,const std::vector<uint8_t>& rgba,int w,int h) {
 }
 ntr::SpriteLayerReplacement provide(const ntr::SpriteLayerRequest& q) {
     if(std::getenv("EOS_SPRITE_TRACE") && q.serial%240==0)std::fprintf(stderr,"sprites REQUEST serial=%llu engine=%d rows=%d..%d sprites=%zu observed=%d\n",(unsigned long long)q.serial,q.engine,q.y0,q.y1,q.sprites.size(),observing);
-    if(!observing || !runtime || q.engine<0 || q.engine>1 || q.y0!=0 || q.y1!=192 || !q.assets || !q.assets->generation ||
+    // (a compositor segment, when another register changed mid-frame, e.g. every dungeon frame: the same OAM and assets, drawn under
+    // the segment's scissor)
+    if(!observing || !runtime || q.engine<0 || q.engine>1 || q.y0<0 || q.y1>192 || q.y0>=q.y1 || !q.assets || !q.assets->generation ||
        (!runtime->overlay_loaded(29) && !runtime->overlay_loaded(11)))return {};
     std::array<Attributes,256> actual{};
     for(unsigned i=0;i<256;++i)for(unsigned j=0;j<3;++j)actual[i][j]=runtime->peek16(0x07000000+i*8+j*2);

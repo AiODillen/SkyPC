@@ -2285,7 +2285,7 @@ public:
     // The same for the redraws when native parts are switched while shown (redraw_claimed_windows, restore_minimap_layer;
     // behaviours.txt "redraws N").
     uint64_t redraws_from = 0;
-    // Dungeon darkness as wide as a picture past the ring buffer's reach (cfie::native_wide; behaviours.txt "nativewide N").
+    // Dungeon darkness and monsters shown as far as the picture (cfie::native_wide; behaviours.txt "nativewide N").
     uint64_t nativewide_from = 0;
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;

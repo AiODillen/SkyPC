@@ -59,30 +59,38 @@ bool capture_wan(Group& g,const Read& read,size_t budget) {
     }
     g.wan_reason.clear();return true;
 }
-bool wan_pixels(const Group& g,unsigned fi,uint32_t dc,const std::array<uint8_t,512>& palette,int width,int height,std::vector<uint8_t>& rgba,std::string& why) {
+bool wan_pixels(const Group& g,unsigned fi,uint32_t dc,const std::array<uint8_t,512>& palette,int width,int height,std::vector<uint8_t>& rgba,std::string& why,
+                const std::vector<uint8_t>* ext) {
     const auto fail=[&](const char* reason){why=reason;rgba.clear();return false;};
     if(fi>=g.fragments.size() || fi>=g.wan_images.size() || fi>=g.wan_base_tiles.size() || width<8 || width>64 || height<8 || height>64 || width%8 || height%8)return fail("WAN fragment bounds");
     const auto& f=g.fragments[fi];const auto& a=f.attributes;const auto& image=g.wan_images[fi];
     if(((a[0]>>8)&3)==2)return fail("WAN disabled OBJ");
-    if(!(dc&16) || (a[0]&0x3000) || ((a[0]>>10)&3)>=2 || (a[0]>>14)==3)return fail("WAN format needs original source");
+    if(!(dc&16) || (a[0]&0x1000) || ((a[0]>>10)&3)>=2 || (a[0]>>14)==3)return fail("WAN format needs original source");
+    // 8bpp (dungeon monsters): the index is the colour in the 256-colour OBJ palette, or with extended palettes (DISPCNT bit 31) in
+    // extended palette `bank`; the committed colours are used as they are. 4bpp: the bank's colours must be the WAN's own.
+    const bool eight=a[0]&0x2000,extended=eight && (dc&0x80000000);
+    if(extended && (!ext || ext->size()!=16*256*2))return fail("WAN extended OBJ palette unavailable");
     // Palette modifications/tints not proven against owned ROM colours keep the original group.
-    const unsigned bank=a[2]>>12,source_bank=f.wan[4]>>12;
-    if(source_bank*64+64>g.wan_palette.size() || (f.parameters[5]&255))return fail("WAN palette selection");
-    for(unsigned i=1;i<16;++i) {
+    const unsigned bank=eight?0:a[2]>>12,source_bank=f.wan[4]>>12;
+    if(!eight && (source_bank*64+64>g.wan_palette.size() || (f.parameters[5]&255)))return fail("WAN palette selection");
+    for(unsigned i=1;i<16 && !eight;++i) {
         const auto* p=&g.wan_palette[source_bank*64+i*4];
         const uint16_t expected=(p[0]>>3)|uint16_t(p[1]>>3)<<5|uint16_t(p[2]>>3)<<10;
         const uint16_t actual=palette[(bank*16+i)*2]|uint16_t(palette[(bank*16+i)*2+1])<<8;
         if((actual&0x7fff)!=expected)return fail("WAN palette pending/modified");
     }
     const unsigned unit=1u<<(5+((dc>>20)&3));
-    const unsigned offset=((unsigned(f.tile)-g.wan_base_tiles[fi])&1023)*unit;
+    // (8bpp OBJs are uploaded from 4bpp WAN data: VRAM holds twice the bytes, so the WAN offset is half the VRAM one)
+    const unsigned offset=((unsigned(f.tile)-g.wan_base_tiles[fi])&1023)*unit/(eight?2:1);
     rgba.resize(width*height*4);
     for(int y=0;y<height;++y)for(int x=0;x<width;++x) {
         const unsigned p=offset+(y/8)*(width/8)*32+(x/8)*32+(y%8)*4+(x%8)/2;
         if(p>=image.size())return fail("WAN fragment assembly coverage");
-        const unsigned index=(image[p]>>((x&1)*4))&15;
+        const unsigned nibble=(image[p]>>((x&1)*4))&15;
+        // (8bpp: the WAN fragment's palette row selects the 16 colours within the 256: row * 16 + nibble, 0 transparent)
+        const unsigned index=eight && nibble ? source_bank*16+nibble : nibble;
         const unsigned pi=bank*16+index;
-        const uint16_t c=palette[pi*2]|uint16_t(palette[pi*2+1])<<8;
+        const uint16_t c=extended ? (*ext)[((a[2]>>12)*256+index)*2]|uint16_t((*ext)[((a[2]>>12)*256+index)*2+1])<<8 : palette[pi*2]|uint16_t(palette[pi*2+1])<<8;
         const unsigned rgb[3]={(c&31)*2u,((c>>5)&31)*2u+(c>>15),((c>>10)&31)*2u};
         auto* dst=&rgba[(y*width+x)*4];for(unsigned k=0;k<3;++k)dst[k]=uint8_t((rgb[k]*255+31)/63);dst[3]=index?255:0;
     }

@@ -117,12 +117,14 @@ void Journal::collect() {
     for(const auto& [_,b]:batches_)for(const auto* list:{&b.logical,&b.grouped})for(const auto& t:*list)if(t.ref)keep.insert(t.ref->group);
     for(auto i=groups_.begin();i!=groups_.end();)if(!keep.count(i->first))i=groups_.erase(i);else ++i;
 }
-bool pixels(const Read& read,uint32_t dc,int engine,const Attributes& a,int width,int height,std::vector<uint8_t>& out,std::string& why) {
+bool pixels(const Read& read,uint32_t dc,int engine,const Attributes& a,int width,int height,std::vector<uint8_t>& out,std::string& why,
+            const std::vector<uint8_t>* ext) {
     const auto fail=[&](const char* s){why=s;out.clear();return false;};
     if(engine<0 || engine>1 || width<8 || width>64 || height<8 || height>64 || width%8 || height%8)return fail("invalid dimensions");
     if(((a[0]>>10)&3)>=2 || ((a[0]>>14)&3)==3 || (a[0]&0x1000))return fail("OBJ window/bitmap/mosaic/shape");
     const bool eight=a[0]&0x2000;
-    if(eight && (dc&0x80000000))return fail("extended OBJ palette");
+    const bool extended=eight && (dc&0x80000000);
+    if(extended && (!ext || ext->size()!=16*256*2))return fail("extended OBJ palette");
     const unsigned base=(a[2]&1023)<<(dc&16 ? 5+((dc>>20)&3):5);
     const unsigned stride=dc&16 ? (width/8)*(eight?64:32):1024;
     const unsigned limit=engine?0x20000:0x40000;
@@ -136,7 +138,7 @@ bool pixels(const Read& read,uint32_t dc,int engine,const Attributes& a,int widt
         uint8_t value=0;if(!read((engine?0x06600000:0x06400000)+off,&value,1))return fail("tile read");
         const unsigned index=eight?value:((value>>((x&1)*4))&15);
         const unsigned pi=index+(eight?0:(a[2]>>12)*16);
-        const uint16_t c=palette[pi*2]|uint16_t(palette[pi*2+1])<<8;
+        const uint16_t c=extended ? (*ext)[((a[2]>>12)*256+index)*2]|uint16_t((*ext)[((a[2]>>12)*256+index)*2+1])<<8 : palette[pi*2]|uint16_t(palette[pi*2+1])<<8;
         auto* dst=&out[(y*width+x)*4];
         const unsigned rgb[3]={(c&31)*2u,((c>>5)&31)*2u+(c>>15),((c>>10)&31)*2u};
         for(unsigned i=0;i<3;++i)dst[i]=uint8_t((rgb[i]*255+31)/63);

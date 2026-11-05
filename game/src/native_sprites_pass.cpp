@@ -1,3 +1,5 @@
+#include <string>
+#include <cstdlib>
 #include "native_sprites_pass.hpp"
 #include "OpenGLSupport.h"
 #include <SDL3/SDL.h>
@@ -68,9 +70,15 @@ unsigned shader(GLenum kind,const char* text){
     if(!ok){char b[2048];glGetShaderInfoLog(s,sizeof b,nullptr,b);std::fprintf(stderr,"native sprite shader: %s\n",b);glDeleteShader(s);return 0;}return s;
 }
 }
+namespace { // testing: EOS_SPRITE_WHY prints why groups stay original (or "native"), every 600 scenes
+const bool why_trace=std::getenv("EOS_SPRITE_WHY")!=nullptr;
+std::map<std::string,unsigned> why_counts;
+void note_why(const char* reason){ if(why_trace) ++why_counts[reason]; }
+}
 NativeScene build_scene(Journal& journal,const ntr::SpriteLayerRequest& q,const std::array<Attributes,256>& actual,const std::set<uint32_t>& neutral_palettes) {
+    if(why_trace){static unsigned n=0;if(++n%600==0){std::fprintf(stderr,"sprites WHY");for(auto& [k,v]:why_counts)std::fprintf(stderr," %s=%u",k.c_str(),v);std::fprintf(stderr,"\n");why_counts.clear();}}
     NativeScene scene;scene.extra=q.extra;if(q.legacy_hud || !q.assets || q.engine<0 || q.engine>1)return scene;
-    for(unsigned i=0;i<128;++i)if(q.oam[i]!=actual[q.engine*128+i])return scene;
+    for(unsigned i=0;i<128;++i)if(q.oam[i]!=actual[q.engine*128+i]){note_why("latched-oam");return scene;}
     const auto selected=journal.selected(q.engine,actual);
     const auto ordered=journal.ordered(q.engine,actual);
     std::map<unsigned,Journal::Ordered> byslot;for(const auto& o:ordered)byslot[o.slot]=o;
@@ -81,8 +89,10 @@ NativeScene build_scene(Journal& journal,const ntr::SpriteLayerRequest& q,const 
         if(f.completed && !f.emitted && f.result!=-2)pressure.insert(g->info);
     std::map<unsigned,int> compiled;for(const auto& s:q.sprites)compiled[s.slot]=s.index;
     for(auto id:selected) {
-        const auto* g=journal.group(id);if(!g || duplicate.count(id) || !g->selected_complete || g->wan_images.size()!=g->fragments.size())continue;
-        const auto range=journal.range(g->info);if(!range)continue;
+        const auto* g=journal.group(id);
+        if(!g){note_why("no-group");continue;} if(duplicate.count(id)){note_why("duplicate");continue;} if(!g->selected_complete){note_why("incomplete");continue;}
+        if(g->wan_images.size()!=g->fragments.size()){note_why("wan-images");continue;}
+        const auto range=journal.range(g->info);if(!range){note_why("no-range");continue;}
         std::vector<NativeSprite> sprites;bool valid=true;
         for(unsigned i=0;i<g->fragments.size();++i) {
             const auto& f=g->fragments[i];const auto& a=f.attributes;
@@ -92,7 +102,7 @@ NativeScene build_scene(Journal& journal,const ntr::SpriteLayerRequest& q,const 
             const unsigned source_bank=f.wan[4]>>12,bank=a[2]>>12;
             const bool preserves_palette=!f.adjusted || ((f.adjustment[2]&0xf000)==0xf000 && !(f.adjustment[5]&0xf000));
             const bool has_emitted=std::any_of(g->fragments.begin(),g->fragments.end(),[](const Fragment& part){return part.emitted;});
-            const bool ordinary=preserves_palette && !(f.parameters[5]&255) && !(f.parameters[7]&0xff00) && !(f.wan[3]&0x400) &&
+            const bool ordinary=preserves_palette && !(a[0]&0x2000) && !(f.parameters[5]&255) && !(f.parameters[7]&0xff00) && !(f.wan[3]&0x400) &&
                                 (g->palette_custom==0xff || g->palette_custom==(f.parameters[4]&255));
             if(neutral_palettes.count(g->palette_data) && ordinary && source_bank*64+64<=g->wan_palette.size()) {
                 // The game's committed palette controller proves no colour effect is active. Native assets then
@@ -105,18 +115,18 @@ NativeScene build_scene(Journal& journal,const ntr::SpriteLayerRequest& q,const 
                 if(!has_emitted || pressure.count(g->info) || committed){palette=owned;s.owned_palette=true;}
             }
             std::string why;
-            if(f.y < -64 || f.y>=192 || !wan_pixels(*g,i,q.dispcnt,palette,s.width,s.height,s.rgba,why)){valid=false;break;}
+            if(f.y < -64 || f.y>=192){note_why("y-range");valid=false;break;} if(!wan_pixels(*g,i,q.dispcnt,palette,s.width,s.height,s.rgba,why,&q.assets->ext_palette)){note_why(("wan-pixels:"+why).c_str());valid=false;break;}
             const auto original=emitted.find({id,i});
-            if(f.emitted && original==emitted.end()){valid=false;break;}
+            if(f.emitted && original==emitted.end()){note_why("emitted-unmatched");valid=false;break;}
             if((a[0]&0x100) && !f.emitted) {
                 bool witnessed=false;
                 for(unsigned sibling=0;sibling<g->fragments.size();++sibling) {
                     const auto& other=g->fragments[sibling];
                     witnessed |= other.emitted && (other.attributes[0]&0x100) && ((other.attributes[1]>>9)&31)==((a[1]>>9)&31) && emitted.count({id,sibling});
                 }
-                if(!witnessed){valid=false;break;}
+                if(!witnessed){note_why("affine-unwitnessed");valid=false;break;}
             }
-            if(original!=emitted.end() && compiled.count(original->second)){s.original=compiled[original->second];if(q.sprites[s.original].attributes!=a){valid=false;break;}}
+            if(original!=emitted.end() && compiled.count(original->second)){s.original=compiled[original->second];if(q.sprites[s.original].attributes!=a){note_why("attributes");valid=false;break;}}
             if(f.emitted) {
                 const auto read=[&](uint32_t p,uint8_t* out,size_t n) {
                     const uint32_t tb=q.engine?0x06600000:0x06400000,pb=0x05000200+q.engine*0x400;
@@ -125,18 +135,19 @@ NativeScene build_scene(Journal& journal,const ntr::SpriteLayerRequest& q,const 
                     return false;
                 };
                 std::vector<uint8_t> committed;
-                if(!pixels(read,q.dispcnt,q.engine,a,s.width,s.height,committed,why) || committed!=s.rgba){valid=false;break;}
+                if(!pixels(read,q.dispcnt,q.engine,a,s.width,s.height,committed,why,&q.assets->ext_palette) || committed!=s.rgba){note_why("committed-pixels");valid=false;break;}
             }
             if(a[0]&0x100)s.affine=q.affine[(a[1]>>9)&31];
             // Insertion needs a witnessed order for every original visible object.
             if(s.original<0)for(const auto& o:q.sprites) {
                 const auto slot=unsigned(o.slot);
-                if(slot>=range->first && slot<range->first+range->second && (!byslot.count(slot) || byslot[slot].depth<0 || !byslot[slot].order)){valid=false;break;}
+                if(slot>=range->first && slot<range->first+range->second && (!byslot.count(slot) || byslot[slot].depth<0 || !byslot[slot].order)){note_why("order-witness");valid=false;break;}
             }
             if(!valid)break;
             sprites.push_back(std::move(s));
         }
         if(!valid)continue;
+        note_why("native");
         for(auto& s:sprites){if(s.original>=0)scene.suppress.push_back(s.original);scene.sprites.push_back(std::move(s));}
     }
     // Position extra native fragments between the unchanged ranks of the original compositor's objects.

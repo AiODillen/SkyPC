@@ -14,6 +14,7 @@ struct SpriteInstance {
 struct SpriteAssets {
     std::vector<uint8_t> tiles;
     std::array<uint8_t,512> palette{};
+    std::vector<uint8_t> ext_palette; // the 16 extended OBJ palettes (256 BGR555 colours each), as the renderer uploaded them
     uint64_t generation=0,palette_generation=0;
 };
 struct SpriteLayerRequest {

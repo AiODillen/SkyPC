@@ -1,5 +1,31 @@
 # Explorers of Sky port status
 
+## 2026-11-05 (evening): native sprites now draw in dungeons; monsters shown to the edges of a wide picture
+
+- **Found:** native sprites had never substituted in dungeons (any width). Three causes: (1) the sprite provider refused split
+  frames (every dungeon frame is split at lines 4-5); (2) dungeon monsters are **8bpp OBJs with extended OBJ palettes** (DISPCNT bit
+  31), which `wan_pixels` refused; (3) their WAN data is 4bpp: the game expands it on upload, VRAM index = WAN palette row * 16 +
+  nibble (0 transparent) in the extended palette of the attribute's bank, so the WAN offset is half the VRAM one.
+- **Done:** provider takes segments (drawn under the segment's scissor); `SpriteAssets::ext_palette` (the 16 extended OBJ palettes
+  melonDS uploads, patch in third_party/CMakeLists.txt); `wan_pixels`/`pixels` decode 8bpp + extended palettes; owned palettes stay
+  4bpp-only. Every emitted fragment is still compared with the committed VRAM decode: all pass (`EOS_SPRITE_WHY=1`: native=600/600).
+- **Done:** `ShouldDisplayEntity` (ov29 0x022E2EB4) has its own camera rectangle (-32/-64 .. 255+32/64 px): monsters vanished 64 px
+  past the DS edge even at 16:9. Point hook `eos_display_rect` (0x022E2F40) moves the x offset in by `side_reach()`;
+  `eos_visible_on_screen` uses the same reach. Reach = the picture (`max(wide_extra, ffcc_wide_obj)`) with behaviours key
+  `nativewide`, else `ffcc_wide_obj` (as before). Not tied to the native world setting (rendering does not change the game at
+  21:9 or narrower); without native sprites a monster past 96 px is shown to the game but culled by OAM.
+- **Evidence:** 32:9 Beach Cave, partner warped 12 tiles left / 2-3 up (`EOS_WARP_WHO=1 EOS_WARP_OFFSET=-12,-2`): drawn at DS x
+  about -160, past OAM's reach (`/tmp/wn_strip3.png`). 21:9 native world off vs supported, 12000 frames: 0 state differences; 1
+  picture difference at 4386 (dungeon fade-in) that did not reproduce on a rerun (both modes equal there). ctest 28/28; dumps
+  7893, 19690, 45460, 47314 MATCH.
+- **Test aid:** `EOS_SPRITE_WHY=1` prints why sprite groups stay original (or `native`), every 600 scenes.
+- **Open:** a natural monster in the far sides not seen yet (only the warp test); the one-frame 4386 picture difference (watch for
+  a race in segmented native draws); ground native sprites now also take segments/8bpp: no dedicated ground off/supported run yet;
+  ground still capped at 96.
+- **Next:** (1) ground past 96: unwrapped strip from `ground[engine][layer]` descriptors in `scene_project` (mirrored edges/wrap),
+  then lift `kMaxWideExtra` with native floors; ground sprite culling (`eos_ground_sprite_cull`, `kMaxWideObj`) by `side_reach`-like
+  rules; (2) a long off/supported comparison through ground (`tests/eos_native_transitions_smoke.py`).
+
 ## 2026-11-05 (later): wider world view - dungeons fill 32:9 with native floors; native sprites do not run in dungeons (found)
 
 - **User decision:** next native part = wider world view (lift the width caps with the native world).

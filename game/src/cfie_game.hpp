@@ -26,7 +26,8 @@ extern uint16_t aspect;
 extern int wide_extra;
 // The widest picture the current ground map can fill: half the room the camera has in it (the map's width less the screen's), so
 // the sides never show past its edges. Set by eos_ground_camera; the frontend keeps wide_extra at or under it.
-// Past kMaxDungeonExtra (native floors): the dungeon darkness reaches as far as the picture. Off before a dump's "nativewide" key.
+// Past kMaxDungeonExtra / OAM's reach (native world): the dungeon darkness reaches as far as the picture, and monsters are displayed
+// that far (eos_visible_on_screen, eos_display_rect). Off before a dump's "nativewide" key.
 extern bool native_wide;
 extern int map_extra_limit;
 extern bool after_restore;  // past the bug-dump checkpoint (always true outside a replay)

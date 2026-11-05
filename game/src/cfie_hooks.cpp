@@ -426,10 +426,17 @@ extern "C" void eos_tile_grid_hide(NtrCpu* c) {
 // (and before a message about it is shown): within 6 tiles across and 5 up or down of the camera's tile (display_data +
 // 0: dungeon + 0x1A21C), then in sight (lit floor, no camera target, or IsPositionActuallyInSight). The same, with the
 // range across widened by the sprites' reach into the wide picture's sides (ffcc_wide_obj), so monsters there are drawn.
+// How far entities are displayed into each side of a wide dungeon picture: with behaviours.txt "nativewide" the whole picture
+// (native sprites draw them there; eos_obj_offscreen still culls OAM objects at ffcc_wide_obj and the native group survives that),
+// else ffcc_wide_obj. Not tied to the native world setting, so rendering choices do not change the game.
+static int side_reach() {
+    if (!ffcc_wide_obj) return 0;
+    return cfie::native_wide ? std::max(cfie::wide_extra, int(ffcc_wide_obj)) : int(ffcc_wide_obj);
+}
 extern "C" void eos_visible_on_screen(NtrCpu* c) {
     constexpr uint32_t kLitFloor = 0x022E3EE4, kHasDropeye = 0x0230297C, kActuallyInSight = 0x022E9A7C;
     const uint32_t pos = c->r[0], disp = ntr_rd32(c, kDungeonPtr) + 0x1A21C;
-    const int across = 6 + (ffcc_wide_obj + 23) / 24;
+    const int across = 6 + (side_reach() + 23) / 24;
     if (std::abs(int16_t(ntr_rd16(c, disp)) - int16_t(ntr_rd16(c, pos))) > across ||
         std::abs(int16_t(ntr_rd16(c, disp + 2)) - int16_t(ntr_rd16(c, pos + 2))) > 5) {
         c->r[0] = 0;
@@ -660,6 +667,16 @@ extern "C" int eos_ground_clouds(NtrCpu* c) {
     }
     std::memcpy(c->r, saved, sizeof saved);
     return 1;
+}
+
+// ShouldDisplayEntity (ov29 0x022E2EB4) first tests the entity's pixel position against the camera: -m..255+m across (m = 32, 64
+// for monsters), which hid monsters 64 px past the DS edge of a wide picture. Before `rsb r3, r6, #0` (r2 = x offset, r7 = y offset)
+// the x offset is moved in by the sides' reach (only with "nativewide": a game decision, also for its messages).
+extern "C" void eos_display_rect(NtrCpu* c) {
+    if (!cfie::native_wide) return;
+    const int x = int32_t(c->r[2]), e = side_reach();
+    if (x < 0) c->r[2] = uint32_t(std::min(0, x + e));
+    else if (x > 255) c->r[2] = uint32_t(std::max(255, x - e));
 }
 
 extern "C" void eos_obj_offscreen(NtrCpu* c) {
@@ -1097,6 +1114,7 @@ void* find_hook(const char* name) {
         {"eos_dungeon_darkness", reinterpret_cast<void*>(&eos_dungeon_darkness)},
         {"eos_visible_on_screen", reinterpret_cast<void*>(&eos_visible_on_screen)},
         {"eos_obj_offscreen", reinterpret_cast<void*>(&eos_obj_offscreen)},
+        {"eos_display_rect", reinterpret_cast<void*>(&eos_display_rect)},
         {"eos_dungeon_floor_draw", reinterpret_cast<void*>(&eos_dungeon_floor_draw)},
         {"eos_dungeon_floor_column", reinterpret_cast<void*>(&eos_dungeon_floor_column)},
         {"eos_dungeon_floor_row", reinterpret_cast<void*>(&eos_dungeon_floor_row)},

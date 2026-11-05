@@ -70,9 +70,16 @@ The earlier committed-group atlas path remains useful for supported four/eight-b
 that cannot yet use independent WAN submission: it decodes the exact committed source and replaces **whole** groups in a
 private copy of the original atlas. Unknown cases keep every original fragment.
 
+## Dungeon sprites (2026-11-05)
+
+Dungeon monsters are 8bpp OBJs with extended OBJ palettes. Their WAN data is 4bpp; the game expands it on upload (VRAM index =
+WAN palette row * 16 + nibble, in the extended palette of the attribute's bank), so native decoding reads the 4bpp WAN bytes at half
+the VRAM offset and colours from `SpriteAssets::ext_palette`. Owned palettes stay 4bpp-only. Requests for split-frame segments are
+served (drawn under the segment's scissor); every dungeon frame is split.
+
 ## Explicit fallbacks
 
-- Independent WAN submission currently accepts checked 4bpp, 1D indexed groups. Other supported indexed groups can use
+- Independent WAN submission accepts checked 1D indexed groups: 4bpp, and 8bpp expanded from 4bpp WAN data (dungeon monsters). Other supported indexed groups can use
   the committed-group atlas path. Bitmap/OBJ-window/mosaic/extended-palette/unknown-shape groups retain the original.
 - Unknown/pending palette or tile state, unwitnessed affine matrices, invalid ownership, split sprite segments, upload/resource bounds and non-GL
   backends retain the original group or scene. Legacy `hud_edges` / non-100 `hud_scale` uses the committed path, preserving
