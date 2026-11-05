@@ -39,6 +39,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
 
 ### Found by agents while testing
+- Fullscreen (`display.fullscreen = true`, F11) under Umbriel shows nothing: the window becomes a column tile (1536x960 at y 44)
+  and the screen shows only the wallpaper; XWayland (SDL's default here) and `SDL_VIDEO_DRIVER=wayland` alike. Windowed is fine.
+  User hit it 2026-11-06 ("just a blank window"); fullscreen switched off in their settings.ini (backup /tmp/settings.ini.bak-fullscreen).
 - `ui_smoke` (ctest) times out on the real desktop display; passes with `SDL_VIDEO_DRIVER=offscreen`.
 - One-frame picture difference at frame 4386 (dungeon fade-in) between native world off/supported at 21:9; did not reproduce.
 - Single layout with `display.swap_screens=false`: in the Koffing/Zubat beach scene the view shows the top screen (sunset) while
