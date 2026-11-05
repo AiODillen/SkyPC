@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace eos::native_ui {
@@ -15,8 +16,11 @@ constexpr int kTextBoxes = 6; // TextBoxes and passive boxes drawn at once (Snap
 bool passive_box(uint32_t fn); // a passive box drawn as a TextBox (area name, ov11 team info)
 uint32_t advanced_rows_on_page(uint32_t visible, uint32_t page, uint32_t pages, uint32_t count); // rows on an advanced menu's page (0: not a sane list)
 constexpr uint32_t kMaxRows = 8; // single-page SimpleMenus up to this many rows are supported by the pilot adapter
-enum class Kind { Unknown, SimpleMenu, ParentMenu, AdvancedMenu, Inventory, Dialogue, Portrait, Text, Passive, Alert };
+enum class Kind { Unknown, SimpleMenu, ParentMenu, AdvancedMenu, Inventory, Dialogue, Portrait, Text, Passive, Alert, ScrollBox };
 const char* kind_name(Kind kind);
+// Length of a text code at the start of t that a rich menu label (drawn from its glyph journal) may carry: "[CR]", "[CS:x]" (colour),
+// "[CLUM_SET:n]" (column stop, the dungeon team list's heart column), "[M:xx]" (icon); 0 = a code the port does not draw.
+size_t rich_label_code(std::string_view t);
 std::string glyph_utf8(uint32_t code); // raw guest glyph code -> UTF-8 (Latin-1, Shift-JIS arrows 81A8-81AB, else '?')
 struct Row { uint64_t identity = 0; int32_t result = 0; std::string label; bool enabled = false; };
 struct RasterCommit {

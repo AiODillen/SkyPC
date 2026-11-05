@@ -733,7 +733,7 @@ DebugWindow::DebugWindow() {
             {"Moves and amount boxes", &NativeParts::moves, "Advanced text boxes: the dungeon moves list, the bank's amount box.", "debug-ui-moves"},
             {"Talk box", &NativeParts::dialogue, "Dialogue and narration.", "debug-ui-dialogue"},
             {"Portraits", &NativeParts::portrait, "The speaker's portrait (with the talk box off it stays where the game puts it).", "debug-ui-portrait"},
-            {"Text boxes", &NativeParts::textboxes, "Descriptions, the area name and team info boxes, the name-entry keyboard and field.", "debug-ui-textboxes"},
+            {"Text boxes", &NativeParts::textboxes, "Descriptions and Info boxes, the area name and team info boxes, the name-entry keyboard and field.", "debug-ui-textboxes"},
             {"Battle log", &NativeParts::alert, "The dungeon alert box / message log.", "debug-ui-alert"},
             {"Top-screen talk boxes", &NativeParts::sub_screen, "Talk boxes on the other screen (the questionnaire's aura reading) and their portraits.", "debug-ui-sub"},
         };

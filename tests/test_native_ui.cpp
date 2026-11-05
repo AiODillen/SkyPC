@@ -150,6 +150,10 @@ int main() {
         m.scroll(0,p,0x02030568,1);t=m.capture(a.reader(),53);CHECK(t->alert()->text.glyphs.empty());
         Fixture b;Model n;b.window(0,0,0x02030568);b.put(p+4,4);b.put(window_list+6,28,1);b.put(window_list+7,5,1);CHECK(!n.capture(b.reader(),55)->alert()); // closing
     }
+    // Rich menu labels: colour codes, column stops and icons (the dungeon team list) are drawn from the journal; other codes are not.
+    CHECK(rich_label_code("[CR]x")==4 && rich_label_code("[CS:Y]aa")==6 && rich_label_code("[CLUM_SET:80][M:H7]")==13
+        && rich_label_code("[M:H7]")==6 && rich_label_code("[CLUM_SET:]")==0 && rich_label_code("[CLUM_SET:8x]")==0
+        && rich_label_code("[M:H7")==0 && rich_label_code("[K]")==0 && rich_label_code("[M:ABCDE]")==0);
     CHECK(glyph_utf8('A')=="A" && glyph_utf8(0xE9)=="\u00e9" && glyph_utf8(0x85)=="\u2026" && glyph_utf8(0xBD)=="\u2642"
         && glyph_utf8(0xBE)=="\u2640" && glyph_utf8(0x81A8)=="\u2192" && glyph_utf8(0x81)=="?" && glyph_utf8(0x8140)=="?");
     // A CPU clear/redraw is not a GPU transfer. Preserve the previous commit until a new full copy completes.

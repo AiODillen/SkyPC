@@ -173,7 +173,7 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     const uint32_t mask=parts.load(std::memory_order_relaxed);
     {const uint32_t fn=ntr_rd32(c,window_list+slot*window_stride);
      const uint32_t bit=fn==0x0202F77C ? part::Dialogue : fn==0x0202FA00 ? part::Portrait
-        : (fn==0x0202FD50 || fn==0x02030080 || fn==0x022FF944) ? part::TextBoxes : fn==0x02030568 ? part::Alert
+        : (fn==0x0202FD50 || fn==0x02030080 || fn==0x022FF944 || fn==0x0202E9FC) ? part::TextBoxes : fn==0x02030568 ? part::Alert
         : fn==0x0202C058 ? part::Advanced : fn==0x02030DDC ? part::Moves : fn==0x0202CAFC ? part::Collection
         : fn==0x022BD7B4 ? part::Bag : part::Menus|part::RichMenus;  // (Simple/Parent menus: plain or rich, decided below)
      if(!(mask&bit)) return false;}
@@ -203,6 +203,8 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     // Passive boxes drawn as TextBoxes (Snapshot::textboxes): the ground menu's area name and the ov11 team info (only while overlay 11 is
     // loaded: the model's kind for 0x022FF944).
     if(ntr_rd32(c,w)==0x02030080) return !bad_glyph[slot] && !bad_icon[slot];
+    // Scroll box (0x0202E9FC: the "Info" descriptions): drawn as a TextBox (title, rule, text, close icon) from its journal.
+    if(ntr_rd32(c,w)==0x0202E9FC) return !bad_glyph[slot] && !bad_icon[slot];
     if(ntr_rd32(c,w)==0x022FF944) return ((loaded_overlays.load(std::memory_order_relaxed)>>11)&1) && !bad_glyph[slot] && !bad_icon[slot];
     // Alert box / battle log (0x02030568): runs, icons and separators from the journal while shown (states 1-3, as Snapshot::alert()).
     if(ntr_rd32(c,w)==0x02030568){const uint32_t p=ntr_rd32(c,w+12);
@@ -230,7 +232,7 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     if(ptr<0x02000000 || ptr>=0x02400000-0x200) return false;
     const uint32_t flags=ntr_rd32(c,ptr+0x14);
     const bool parent=fn==0x0202AEF0;
-    if(!(flags&1) || (flags&(0x800000|0x1000000|0x4000000|0x8000000|0x10000000|(parent?0:0x400000)))) return false;
+    if(!(flags&1) || (flags&(0x1000000|0x8000000|0x10000000|(parent?0:0x400000)))) return false;
     const uint32_t count=ntr_rd32(c,ptr+0xD4);
     if(!(count>=1 && count<=kMaxRows && ntr_rd32(c,ptr+0xC4)==count && (parent || ntr_rd32(c,ptr+0xD0)==1))) return false;
     // Same row-safety rule as the model (drawable): plain printable labels only, so a menu the model cannot draw stays original.
@@ -242,9 +244,8 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     bool rich=false;
     for(uint32_t r=0;r<count;++r){bool ended=false;uint32_t n=0;
         for(uint32_t k=0;k<256;++k){const uint8_t ch=ntr_rd8(c,items+r*260+k);if(!ch){ended=true;break;}if(ch==0x81&&k+1<256){const uint8_t d=ntr_rd8(c,items+r*260+k+1);if(d<0xA8||d>0xAB)return false;++k;++n;continue;}
-            if(ch=='['){char t[6]={};for(uint32_t j=0;j<6&&k+j<256;++j)t[j]=char(ntr_rd8(c,items+r*260+k+j));
-                if(!std::memcmp(t,"[CR]",4)){k+=3;rich=true;continue;}
-                if(!std::memcmp(t,"[CS:",4)&&t[4]>32&&t[4]<127&&t[5]==']'){k+=5;rich=true;continue;}
+            if(ch=='['){std::string t;for(uint32_t j=0;j<16&&k+j<256;++j){const uint8_t d=ntr_rd8(c,items+r*260+k+j);if(!d)break;t+=char(d);}
+                if(const size_t len=rich_label_code(t)){k+=uint32_t(len)-1;rich=true;continue;}
                 return false;}
             if(ch>=0xA0){rich=true;++n;continue;}
             if(ch<32||ch>126)return false;++n;}
@@ -255,6 +256,15 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
 bool claimed_window(NtrCpu* c,int slot) {
     const bool r=claimed_window_impl(c,slot);
     claimed_fn[slot]=r ? ntr_rd32(c,window_list+slot*window_stride) : 0;
+    // testing (N3 coverage survey): each change of a slot's (fn, screen, claimed) decision; "orig" = still drawn by the game.
+    static const bool claim_trace=std::getenv("EOS_UI_CLAIM_TRACE")!=nullptr;
+    if(claim_trace && slot>=0 && slot<20){static uint64_t last[20]{};const uint32_t w=window_list+slot*window_stride,fn=ntr_rd32(c,w);
+        const uint64_t key=(uint64_t(fn)<<16)|(uint64_t(ntr_rd8(c,w+8))<<8)|(r?1:2);
+        if(last[slot]!=key){last[slot]=key;const uint32_t p=ntr_rd32(c,w+12);const bool ok=p>=0x02000000&&p<0x02400000-0x200;
+            std::fprintf(stderr,"CLAIM f=%llu slot=%d fn=%08x scr=%u rect=%u,%u %ux%u %s live=%u st=%u flags=%08x count=%u/%u/%u glyph=%d icon=%d mirror=%u\n",
+            (unsigned long long)(trace().frame+1),slot,fn,ntr_rd8(c,w+8),ntr_rd8(c,w+4),ntr_rd8(c,w+5),ntr_rd8(c,w+6),ntr_rd8(c,w+7),r?"native":"orig",
+            ntr_rd8(c,w+0xB6),ok?ntr_rd32(c,p+4):0,ok?ntr_rd32(c,p+0x14):0,ok?ntr_rd32(c,p+0xD4):0,ok?ntr_rd32(c,p+0xC4):0,ok?ntr_rd32(c,p+0xD0):0,
+            int(bad_glyph[slot]),int(bad_icon[slot]),ntr_rd8(c,w+0x11));}}
     return r;
 }
 bool suppress_text_map(NtrCpu* c,int slot) {
@@ -344,7 +354,8 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame, const 
         if(std::getenv("EOS_UI_SUB_TRACE"))std::fprintf(stderr,"SUB f=%llu dispcnt_b=%08x bgcnt_b=%04x,%04x,%04x,%04x mb=%04x/%04x\n",(unsigned long long)frame,
             rd16(0x04001000)|uint32_t(rd16(0x04001002))<<16,rd16(0x04001008),rd16(0x0400100A),rd16(0x0400100C),rd16(0x0400100E),mb,mbb); }
     std::shared_ptr<const Snapshot> snapshot=captured;
-    if(std::getenv("EOS_UI_VANISH_TRACE")) {
+    static const bool vanish_trace=std::getenv("EOS_UI_VANISH_TRACE")!=nullptr,orig_trace=std::getenv("EOS_UI_ORIG_TRACE")!=nullptr;
+    if(vanish_trace || orig_trace) {
         bool drawn[20]{};
         if(auto* w=snapshot->menu())drawn[w->key.slot]=true;
         if(auto* w=snapshot->list())drawn[w->key.slot]=true;
@@ -358,11 +369,20 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame, const 
         if(auto* w=snapshot->alert())drawn[w->key.slot]=true;
         for(auto* w:snapshot->textboxes())drawn[w->key.slot]=true;
         bool empty[20]{};for(const auto& w:snapshot->windows)if((w.text.glyphs.empty()&&w.text.icons.empty())||(w.kind==Kind::Dialogue&&w.state==0))empty[w.key.slot]=true; // nothing to draw (or hidden by the game: inactive dialogue): not a loss
-        static uint32_t last[20]{};static int run[20]{};static const int vanish_min=std::getenv("EOS_UI_VANISH_MIN")?std::max(1,std::atoi(std::getenv("EOS_UI_VANISH_MIN"))):20;
+        // testing (N3 coverage survey): runs of a window with text that the port does not draw (the game's own window is shown).
+        if(orig_trace){static uint32_t shown[20]{};static uint64_t since[20]{};
+            for(int i=0;i<20;++i){uint32_t now=0;const char* kind="";unsigned state=0;
+                for(const auto& w:snapshot->windows)if(w.key.slot==i&&!empty[i]&&!drawn[i]){now=w.fn;kind=kind_name(w.kind);state=w.state;}
+                if(now!=shown[i]){if(shown[i])std::fprintf(stderr,"ORIG-END f=%llu slot=%d fn=%08x frames=%llu\n",(unsigned long long)frame,i,shown[i],(unsigned long long)(frame-since[i]));
+                    if(now)std::fprintf(stderr,"ORIG f=%llu slot=%d fn=%08x kind=%s state=%u\n",(unsigned long long)frame,i,now,kind,state);
+                    shown[i]=now;since[i]=frame;}}}
+        if(!vanish_trace) goto vanish_done;
+        {static uint32_t last[20]{};static int run[20]{};static const int vanish_min=std::getenv("EOS_UI_VANISH_MIN")?std::max(1,std::atoi(std::getenv("EOS_UI_VANISH_MIN"))):20;
         for(int i=0;i<20;++i){const uint32_t fn=claimed_fn[i];const uint32_t now=fn&&!drawn[i]&&!empty[i]?fn:0;
             run[i]=now&&now==last[i]?run[i]+1:(now?1:0);
             if(run[i]==vanish_min)std::fprintf(stderr,"VANISH f=%llu slot=%d fn=%08x (undrawn for %d captures)\n",(unsigned long long)(frame-vanish_min+1),i,now,vanish_min);
-            last[i]=now;}
+            last[i]=now;}}
+        vanish_done:;
     }
     auto& t=trace();
     t.frame=frame;t.fallbacks=0;

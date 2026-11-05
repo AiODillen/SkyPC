@@ -22,6 +22,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] F1 > Debug: each native part switched off/on live looks like the original / the native version.
 - [ ] Dungeon HUD at your own window size and aspect: cards top left, map bottom left, both inside the picture (not in the bars).
 - [ ] Dungeon team-info box (the box under the menu when X opens it): names/HP and the right column (Belly, Money, Weather, Play time); root menu above it.
+- [ ] Dungeon menus (native game windows Supported): X > Team: names in colour with the hearts and the close button; member > Check IQ
+      and Tactics meeting lists; their Info boxes (title, line, text, close button) look like the game's; closing them works.
+- [ ] Beach scene, chapter 1: Piplup's "Yes / No / Wh-what should I do?" menu appears native at once (no green bar until it can be picked).
 - [ ] Story scene with several speakers: native portraits/expressions, text boxes open/close/advance without a glitch frame.
 - [ ] Intro: storm and sunset beach stay 4:3; aura text box styled; questionnaire edges clean; name entry field visible.
 - [ ] Sound: listening test (music/effects normal, no crackle); audio keeps running when the window is in the background.
@@ -48,7 +51,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 1. [x] Native renderer coverage (2026-11-06): all sprite groups in town/Beach Cave native; shadows, floor items, stat arrows,
    thrown-item shadows past OAM's reach. Leader action icon (ov29_022F2B74) is drawn at the leader (centre): nothing to widen.
    Thrown items in flight: user check above.
-2. N3 native windows: survey still-original windows (`EOS_UI_WIN_TRACE=1`, kind=Info/Passive) and convert the common ones;
-   dungeon IQ/tactics advanced menus; off-mode hash gate. (Day care/job boards deferred by the user.)
+2. [x] N3 native windows (2026-11-06): survey (`EOS_UI_ORIG_TRACE`) of the opening, town scenes and dungeon menus: every main-screen
+   window with text is native (new: hidden-cursor menus, dungeon team list, Info scroll boxes; IQ/tactics lists were already native).
+   Off-mode gate vs pre-N3 passes. Left: second-screen windows (Controls chart, top-screen boxes: not shown in single-screen play);
+   day care / job boards and later-story shops (deferred by the user; need later saves).
 3. W3 rollout: natural weather and dark-floor fixtures, window masks / display capture / split effects, coverage gate, then
    native UI on by default and native world per scene.

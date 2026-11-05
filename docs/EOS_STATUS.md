@@ -1,5 +1,32 @@
 # Explorers of Sky port status
 
+## 2026-11-06 (night): N3 survey - every main-screen window native in town, dungeon and the opening; Info boxes and dungeon team list native; off-mode gate passes
+
+- **Asked (user):** next (native work list step 2: N3 window survey, convert the common ones, dungeon IQ/tactics, off-mode gate).
+- **Survey tools (testing):** `EOS_UI_ORIG_TRACE=1` prints runs of a window with text the port does not draw (`ORIG`/`ORIG-END f= slot= fn=
+  frames=`); `EOS_UI_CLAIM_TRACE=1` prints each change of a slot's claim decision with its inputs (live, state, flags, counts, bad glyph/icon).
+  Runs: opening to 64500, Beach Cave inventory fixture, Drenched Bluff coin fixture, five town scenes of dump 7893, dungeon team/IQ/tactics
+  scripts (inline in this section's evidence: X, Down, Down, A, A, then Down x2/x3 + A).
+- **Found and converted:**
+  - Menus with a hidden cursor (`invisible_cursor` 0x4000000 / `no_cursor` 0x800000; Piplup's Yes / No / Wh-what should I do? while
+    his line still prints) stayed original until the cursor appeared: now native without the selection bar, no clicks (`Window::cursor`).
+  - Dungeon team list (ParentMenu, labels `[CS:Y]name[CR][CLUM_SET:80][M:H7]`: column stop + heart icon) was original: label codes now
+    accepted by `rich_label_code` (model + claim); drawn from the journal with the hearts and close icon.
+  - Scroll boxes (EU UpdateScrollBox 0x0202E9FC: the "Info" descriptions of IQ skills, tactics, items, moves) were original
+    (kind Unknown): new `Kind::ScrollBox`, drawn as a TextBox (title, rule, text, close icon; `part::TextBoxes`), still an input window
+    (interactive, never actionable, so no click reaches the list under it).
+- **Left original (not shown in single-screen play):** second-screen windows: the Controls chart (0x02030204, top screen) and
+  top-screen TextBoxes (sky passcode on the continue screen, questionnaire/name-entry help). Menu "ORIG" runs of 1-2 frames are menus
+  closing after a pick (screenshots 6560-6563: nothing original drawn). IQ list state 8 for 6 frames: the game closes it before the Info box.
+- **Off-mode gate (open since 2026-11-03) passes:** new test env `EOS_BEHAVIOURS_FROM=N` keeps every keyed guest change off until frame N in
+  a normal run. With `EOS_BEHAVIOURS_FROM=100000`, `interface.native_ui=off`, `--no-settings`, 1280x720, `--frame-hash`: beach-cave
+  `tests/eos_resume_smoke.txt` 9001 frames and `tests/eos_opening_smoke.txt` 24001 frames: state hash identical to pre-N3 `df49752`
+  (worktree `../port-df49752`, already built) on every frame. Without the env: 6965 diffs from frame 386 (the keyed widescreen changes).
+- **Evidence:** `/tmp/n3p/grid2.png`..`grid4.png` (IQ/tactics lists, tactics and IQ Info native), `/tmp/n3p/team/b.png` (team list),
+  `/tmp/n3p/o51360.png` (menu without cursor). Vanish trace 0 on all scans. ctest 29/29 (test_native_ui: `rich_label_code`).
+  Dumps 7893, 19690, 45460, 47314 MATCH.
+- **Next:** native work list step 3 (W3 rollout): natural weather / dark-floor fixtures first (`docs/NATIVE_PRESENTATION_ROLLOUT.md`).
+
 ## 2026-11-05 (late): publishing survey (RecompLauncher + 13 DS ports); no code changes
 
 - **Asked (user):** package the port as a public repo for RecompLauncher; first compare other DS ports and decide whether to adopt work.

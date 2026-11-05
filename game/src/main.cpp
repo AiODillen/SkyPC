@@ -2972,6 +2972,9 @@ int main(int argc, char** argv) {
         if (const char* from = std::getenv("EOS_REPLAY_NEW")) behaviour_from = std::strtoull(from, nullptr, 10);  // (testing: 1 = from boot, N = after frame N)
         std::fprintf(stderr, "bug state: reconstructing %llu frames (ground behaviours after frame %llu)\n", (unsigned long long)restore_frame,
                      (unsigned long long)behaviour_from);
+    } else if (const char* from = std::getenv("EOS_BEHAVIOURS_FROM")) {  // testing: every keyed guest change off until frame N (off-mode gate vs old builds)
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from =
+            std::strtoull(from, nullptr, 10);
     }
 
     // Windows: the game's icon goes into this exe (app_icon.hpp), except in tests (--data-dir) and with --no-exe-icon.

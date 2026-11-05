@@ -343,7 +343,7 @@ void Diagnostic::update() {
             set_display(native_rows_[i],i < nm->rows.size() ? Rml::Style::Display::Block : Rml::Style::Display::None);
             if (i >= nm->rows.size()) continue;
             native_rows_[i]->SetProperty("height",std::to_string(rowh)+"px"); native_rows_[i]->SetProperty("line-height",std::to_string(rowh)+"px");
-            native_rows_[i]->SetClass("sel",nm->selected == uint32_t(i));
+            native_rows_[i]->SetClass("sel",nm->cursor && nm->selected == uint32_t(i));
             native_rows_[i]->SetClass("disabled",!nm->rows[i].enabled);
             set_text_content(native_rows_[i],nm->rows[i].label);
         }

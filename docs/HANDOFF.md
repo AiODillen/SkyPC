@@ -15,6 +15,9 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
   Keyboard app actions ignore keys pressed with Shift (Shift+F10 / Shift+F4 are fixed hotkeys; before, F10's action overrode them).
 - **F1 > Debug**: native vs original rendering per part, live; **F4** = "Show original rendering" (everything original). Settings keys
   `debug.show_original`, `debug.native.<part>` (default on; recorded in dumps). Details/evidence: top of EOS_STATUS.
+- N3 coverage survey: `EOS_UI_ORIG_TRACE=1` lists windows with text the port does not draw (runs with frame counts),
+  `EOS_UI_CLAIM_TRACE=1` each claim decision with its inputs. Off-mode gate vs an old build: `EOS_BEHAVIOURS_FROM=100000` (all keyed
+  guest changes off in a normal run) + `interface.native_ui=off` + `--frame-hash`, compare column 2 (pre-N3 worktree `../port-df49752`).
 - A new native window class needs a `part::` bit (native_ui_bridge.hpp), its claim mapping in `claimed_window_impl`, a `ui_part`
   gate in `place_native_ui` and a row in `DebugWindow` - or it cannot be switched back.
 - Trap: zeroing a window's cells in the screen-0 map buffer only reaches the BG object if its rectangle is in the buffer's copy
@@ -470,7 +473,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Native presentation N2 actual VRAM commits + indexed bitmap assets, mixed order, DTCM colour arguments, both-engine audits (docs/NATIVE_UI_TRANSFER.md)
 - [x] Native presentation N2 copied descriptor provenance + cursor OAM grouping/hardware attributes (docs/NATIVE_UI_DRAW.md)
 - [x] N3 prerequisite audit 2026-10-30: off/shadow/supported setting, menu result/cancel sentinels
-- [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01), Kecleon Shop/storage incl. collection menu (2026-11-02), team list (rich menus: coloured labels), area-name/team-info boxes, portrait ring closed, advanced menus (partner list, IQ skills), summary pages (2026-11-03), dungeon team-info box full column + menu growth fit (2026-11-05); open: other Info boxes, day care/job boards (postponed by the user); style pass done 2026-11-02 (talk box wait arrows, frontend green theme done)
+- [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01), Kecleon Shop/storage incl. collection menu (2026-11-02), team list (rich menus: coloured labels), area-name/team-info boxes, portrait ring closed, advanced menus (partner list, IQ skills), summary pages (2026-11-03), dungeon team-info box full column + menu growth fit (2026-11-05), survey: hidden-cursor menus, dungeon team list, Info scroll boxes, off-mode gate vs df49752 passes (2026-11-06); open: day care/job boards (postponed by the user), second-screen windows (not shown single-screen); style pass done 2026-11-02 (talk box wait arrows, frontend green theme done)
 - [x] H1 native HUD/map size controls: independent persisted 50–200% sizes, left-column fit, native placement overlap, guest icon blink (2026-11-02; docs/NATIVE_UI_HUD.md)
 - [x] H1 acceptance (EU/Linux, 2026-11-02): physical 1.25x/fullscreen/live growth, low HP/starvation/priority/recovery, dungeon portrait overlap and multi-speaker story
 - [x] W0 native world shadow renderer/compositor contract: isolated static/scrolled dungeon floor comparison, unchanged visible output and measured costs (2026-11-02; NATIVE_WORLD_FOUNDATION.md)

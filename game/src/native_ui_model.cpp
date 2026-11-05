@@ -30,11 +30,12 @@ Kind classify(uint32_t fn) {
     case 0x0202FD50: return Kind::Text;
     case 0x02030204: case 0x02030080: return Kind::Passive;
     case 0x02030568: return Kind::Alert;
+    case 0x0202E9FC: return Kind::ScrollBox;
     default: return Kind::Unknown;
     }
 }
 bool interactive(Kind k) {
-    return k == Kind::SimpleMenu || k == Kind::ParentMenu || k == Kind::AdvancedMenu || k == Kind::Inventory || k == Kind::Unknown;
+    return k == Kind::SimpleMenu || k == Kind::ParentMenu || k == Kind::AdvancedMenu || k == Kind::Inventory || k == Kind::ScrollBox || k == Kind::Unknown;
 }
 uint64_t identity(const Row& r) {
     uint64_t h = 14695981039346656037ull;
@@ -54,7 +55,7 @@ const char* kind_name(Kind k) {
     case Kind::SimpleMenu: return "SimpleMenu"; case Kind::ParentMenu: return "ParentMenu";
     case Kind::AdvancedMenu: return "Paged/custom menu"; case Kind::Inventory: return "Inventory";
     case Kind::Dialogue: return "Dialogue"; case Kind::Portrait: return "Portrait";
-    case Kind::Text: return "TextBox"; case Kind::Passive: return "Info"; case Kind::Alert: return "Alert"; default: return "Unknown";
+    case Kind::Text: return "TextBox"; case Kind::Passive: return "Info"; case Kind::Alert: return "Alert"; case Kind::ScrollBox: return "ScrollBox"; default: return "Unknown";
     }
 }
 const Window* Snapshot::menu() const {
@@ -91,12 +92,13 @@ const Window* Snapshot::list() const {
     return nullptr;
 }
 // Passive boxes drawn like TextBoxes (text, colours, icons in the game's layout): the ground menu's area name (0x02030080) and the
-// ov11 team-info box under it (0x022FF944: rank, points, money).
+// ov11 team-info box under it (0x022FF944: rank, points, money). Scroll boxes (EU UpdateScrollBox 0x0202E9FC: the "Info" descriptions of
+// items, IQ skills, tactics, moves) too; they stay an input window (interactive, never actionable: no clicks reach the list under them).
 bool passive_box(uint32_t fn) { return fn == 0x02030080 || fn == 0x022FF944; }
 std::vector<const Window*> Snapshot::textboxes() const {
     std::vector<const Window*> out;
     for (const auto& w : windows)
-        if ((w.kind == Kind::Text || (w.kind == Kind::Passive && passive_box(w.fn))) && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0
+        if ((w.kind == Kind::Text || w.kind == Kind::ScrollBox || (w.kind == Kind::Passive && passive_box(w.fn))) && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0
             && out.size() < kTextBoxes) out.push_back(&w);
     return out;
 }
@@ -131,6 +133,18 @@ const Window* Snapshot::alert() const {
 }
 // A raw glyph code as UTF-8. One-byte codes follow Windows-1252, as the ROM font (checked against its bitmaps), except BC/BD/BE,
 // which are drawn as left arrow, male and female signs; Shift-JIS 81A8-81AB are the arrows the game uses in text (right, left, up, down).
+size_t rich_label_code(std::string_view t) {
+    if (t.starts_with("[CR]")) return 4;
+    if (t.starts_with("[CS:") && t.size() >= 6 && t[4] > 32 && t[4] < 127 && t[5] == ']') return 6;
+    auto argument = [&](std::string_view head, auto ok) -> size_t {
+        if (!t.starts_with(head)) return 0;
+        size_t k = head.size(), n = 0;
+        for (; k < t.size() && t[k] != ']'; ++k, ++n) if (!ok(t[k])) return 0;
+        return k < t.size() && n >= 1 && n <= 4 ? k+1 : 0;
+    };
+    if (const size_t n = argument("[CLUM_SET:",[](char c){return c >= '0' && c <= '9';})) return n;
+    return argument("[M:",[](char c){return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');});
+}
 std::string glyph_utf8(uint32_t c) {
     static const uint16_t cp1252[32] = {0x20AC,0,0x201A,0x0192,0x201E,0x2026,0x2020,0x2021,0x02C6,0x2030,0x0160,0x2039,0x0152,0,0x017D,0,
         0,0x2018,0x2019,0x201C,0x201D,0x2022,0x2013,0x2014,0x02DC,0x2122,0x0161,0x203A,0x0153,0,0x017E,0x0178};
@@ -394,7 +408,9 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                 }
             const bool parent = v.kind == Kind::ParentMenu;
             if (parent) { v.pages = 1; v.page = 0; }
-            const uint32_t bad_flags = 0x800000 | 0x1000000 | 0x4000000 | 0x8000000 | 0x10000000 | (parent ? 0 : 0x400000);
+            // no_cursor (0x800000) / invisible_cursor (0x4000000, e.g. a menu shown while the talk box above it still prints): drawn
+            // without the selection bar, no clicks.
+            const uint32_t bad_flags = 0x1000000 | 0x8000000 | 0x10000000 | (parent ? 0 : 0x400000);
             bool safe = valid == 2 && v.state <= 9 && count >= 1 && count <= kMaxRows && visible == count && v.pages == 1 && v.page == 0 && v.selected < count
                 && (flags & 1) && !(flags & bad_flags)
                 && items >= 0x02000000 && items <= 0x02400000 - (count+1)*260;
@@ -409,10 +425,9 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                         if (d < 0xA8 || d > 0xAB) { safe = false; break; }
                         row.label += arrows[d-0xA8]; ++k; continue;
                     }
-                    if (c == '[') {  // colour codes: [CS:x] (x one letter) starts a colour, [CR] ends it; any other code stays unsupported
-                        char t[6] = {}; for (uint32_t j = 0; j < 6 && k+j < 256; ++j) t[j] = char(m.get(items+r*260+k+j,1));
-                        if (!std::memcmp(t,"[CR]",4)) { k += 3; v.rich = true; continue; }
-                        if (!std::memcmp(t,"[CS:",4) && t[4] > 32 && t[4] < 127 && t[5] == ']') { k += 5; v.rich = true; continue; }
+                    if (c == '[') {  // colour codes ([CS:x]..[CR]), column stops and icons (rich_label_code); any other code stays unsupported
+                        std::string t; for (uint32_t j = 0; j < 16 && k+j < 256; ++j) { const auto d = m.get(items+r*260+k+j,1); if (!d) break; t += char(d); }
+                        if (const size_t n = rich_label_code(t)) { k += uint32_t(n)-1; v.rich = true; continue; }
                         safe = false; break;
                     }
                     if (c >= 0xA0) { row.label += glyph_utf8(c); v.rich = true; continue; }  // accented letters (cp1252, as the font)
@@ -437,7 +452,8 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                 else v.row_line = uint32_t(lines.size() - count);
                 v.count = count;
             }
-            v.drawable = safe && m.ok; v.actionable = v.drawable && v.state == 4;
+            v.cursor = !(flags & (0x800000|0x4000000));
+            v.drawable = safe && m.ok; v.actionable = v.drawable && v.state == 4 && v.cursor;
             v.fallback = v.actionable ? "pilot input ready; original graphics" : "unsupported menu state/rows/flags";
         } else if (v.kind == Kind::Inventory) {
             // Same input-context layout as the menus (contents+4): state +0x19C, selection on page +0xC0, visible +0xC4, page +0xCC, pages +0xD0, count +0xD4.
