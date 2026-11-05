@@ -39,7 +39,7 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
 - 2026-11-06: the talk box text glitch of the beach scene (text jumping for a few frames while it prints; fixed there 2026-11-02, see
   EOS_STATUS "talk box line jumping to the centre") also happens in the game's intro before the questionnaire, and in the text
-  boxes after the aura questions (user, same day). No dump yet. Start:
+  boxes after the aura questions and in the Wigglytuff Explorer-kit (Pokémon box) scene (user, same day). No dump yet. Start:
   the centring rule in `game_ui.cpp` on the intro's text (narration, no speaker tag); replay `tests/eos_opening_smoke.txt` with
   per-frame shots over the intro text and scan the text's left edge as on the beach (`/tmp/ub2` method).
 - 2026-11-06: questionnaire (intro): after an answer is picked, the question's text box flashes for one frame. No dump yet. Start:
@@ -55,7 +55,7 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   run `EOS_UI_CLAIM_TRACE=1` / `EOS_UI_ORIG_TRACE=1` on the partner screen, page to the end; look for a bad glyph/icon or row count.
 - 2026-11-06: stormy sea movie (intro, storm bg 330, a picture sheet kept 4:3): the borders (sides beside the 4:3 picture) look
   broken. Same (user, same day) in the chapter title card after forming the team (title card bg 286 `S11P02C`, also a 4:3 still
-  picture), and in the Dugtrio scene before the guild (user; check whether that one is a still picture too, `EOS_LOG_CAM=1`
+  picture), in the scene where Wigglytuff gives the team the Pokémon box (Explorer kit; user), and in the Dugtrio scene before the guild (user; check whether that one is a still picture too, `EOS_LOG_CAM=1`
   bg id vs `game/src/picture_sheets.inc`): likely one cause for all 4:3 still pictures. Suspects: the new map-edge frame (stepped edge + dim blur, `Presenter::set_map_edges`, 2026-11-06) or edge repeat/mirror
   (`edges` key) applied to a still picture, or the blurred bar fill. Start: `tests/eos_opening_smoke.txt` shots during the storm at
   16:9; try `EOS_NO_EDGE_FRAME=1`, and `EOS_LOG_CAM=1` for the bg id.
