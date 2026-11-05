@@ -16,6 +16,7 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Cutscene entrances at 32:9: Koffing/Zubat (beach, chapter 1) walk in from past the right edge, shadows under them all the way.
 - [ ] Dungeon at 32:9: floor/darkness to both edges; team members and monsters in the sides keep their shadow / yellow circle; items
       on the floor in a lit room are visible in the sides; stat-drop arrows over a monster in the sides.
+- [ ] Dungeon at 32:9: throw an item sideways (bag > item > Throw): item and its shadow fly all the way to the picture's edge.
 - [ ] Keys on a physical keyboard: F4 (show original), F10 (DS/16:9/21:9), Shift+F10 (layout), Shift+F4 (side-screen position), Tab
       (speed-up; sound pitch rises with speed), Grave (controls overlay).
 - [ ] F1 > Debug: each native part switched off/on live looks like the original / the native version.
@@ -44,8 +45,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 
 ## Native work left (in order; details in HANDOFF roadmap / NATIVE_PRESENTATION_PLAN.md)
 
-1. Native renderer coverage: [x] all sprite groups in town/Beach Cave native (2026-11-06); thrown items in flight (needs a throw
-   fixture); leader action icon (ov29_022F2B74).
+1. [x] Native renderer coverage (2026-11-06): all sprite groups in town/Beach Cave native; shadows, floor items, stat arrows,
+   thrown-item shadows past OAM's reach. Leader action icon (ov29_022F2B74) is drawn at the leader (centre): nothing to widen.
+   Thrown items in flight: user check above.
 2. N3 native windows: survey still-original windows (`EOS_UI_WIN_TRACE=1`, kind=Info/Passive) and convert the common ones;
    dungeon IQ/tactics advanced menus; off-mode hash gate. (Day care/job boards deferred by the user.)
 3. W3 rollout: natural weather and dark-floor fixtures, window masks / display capture / split effects, coverage gate, then
