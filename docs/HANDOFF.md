@@ -2,6 +2,7 @@
 
 Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants), then
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
+Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
 ## Debug menu — 2026-11-04
 

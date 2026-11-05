@@ -1,5 +1,14 @@
 # Explorers of Sky port status
 
+## 2026-11-05 (late): publishing survey (RecompLauncher + 13 DS ports); no code changes
+
+- **Asked (user):** package the port as a public repo for RecompLauncher; first compare other DS ports and decide whether to adopt work.
+- **Done:** RecompLauncher's integration (`recomplauncher.json`, asset naming, `prepare`) and 13 DS ports cloned and compared:
+  [PUBLISHING.md](PUBLISHING.md). Verdict: no engine code to adopt first; adopt the release/launcher conventions.
+- **Broken / open (publishing blockers):** `hover.png` (EoS title art) is tracked and passed `tools/check_no_game_data.py`;
+  194 commits carry a work e-mail address; README/LEGAL still FFCC's; Windows build and CI never run since the fork.
+- **Next:** user decisions (repo name/folder, author identity, fresh history, which docs go public), then PUBLISHING.md §3 A→B.
+
 ## 2026-11-06 (evening): every sprite group in town and Beach Cave drawn natively (VRAM-sourced groups, retry, invisible rows)
 
 - **Asked (user):** next (native work list step 1, renderer coverage). Rule now: native first, bugs only listed in USER_CHECKS.md.
