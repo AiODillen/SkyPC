@@ -713,16 +713,10 @@ extern "C" void eos_ground_shadow(NtrCpu* c) {
     eos::sprites::simple_object(c, x, y, parked);
 }
 
-// DisplayMonsterShadow(show, type, yellow, x, y) (ov29 EU 0x02304888) draws nothing unless -32 < x < 287 (and -32 < y < 224). With
-// "objects" the range across is widened by the sides' reach (as eos_display_rect for the monsters); the rest is the game's code.
-extern "C" int eos_monster_shadow(NtrCpu* c) {
-    const int e = cfie::wide_objects ? side_reach() : 0;
-    if (e <= 0) return 0;
-    constexpr uint32_t kTemplates = 0x0237D488, kSimpleObjects = 0x020B0508, kAddSimpleObjToOam = 0x0201BA94;
-    const int x = int32_t(c->r[3]), y = int16_t(ntr_rd16(c, c->r[13]));
-    if (x <= -32 - e || y <= -32 || x >= 287 + e || y >= 224 || c->r[1] == 6) return 1;
-    const uint32_t t = kTemplates + uint32_t(int16_t(c->r[2])) * 72 + c->r[1] * 12;
-    if (!c->r[0]) return 1;
+// A dungeon shadow template (0x0237D488 + yellow * 72 + type * 12: OAM attributes, then x/y offsets at +8/+10) placed at screen x/y
+// and added as the game's shadow code does (AddSimpleObjToOam, depth 0); parked past OAM's reach, announced to the native sprite pass.
+static void add_dungeon_shadow(NtrCpu* c, uint32_t t, int x, int y) {
+    constexpr uint32_t kSimpleObjects = 0x020B0508, kAddSimpleObjToOam = 0x0201BA94;
     const int sx = x + int16_t(ntr_rd16(c, t + 8)), sy = y + int16_t(ntr_rd16(c, t + 10));
     ntr_wr16(c, t + 2, uint16_t((ntr_rd16(c, t + 2) & 0xFE00) | (sx & 0x1FF)));
     ntr_wr16(c, t + 6, uint16_t((ntr_rd16(c, t + 6) & 0xF) | ((sy << 4) & 0xFFF0)));
@@ -736,33 +730,71 @@ extern "C" int eos_monster_shadow(NtrCpu* c) {
     c->r[2] = 0;
     ntr_call(c, kAddSimpleObjToOam);
     std::memcpy(c->r, saved, sizeof saved);
+}
+constexpr uint32_t kShadowTemplates = 0x0237D488;
+
+// DisplayMonsterShadow(show, type, yellow, x, y) (ov29 EU 0x02304888) draws nothing unless -32 < x < 287 (and -32 < y < 224). With
+// "objects" the range across is widened by the sides' reach (as eos_display_rect for the monsters); the rest is the game's code.
+extern "C" int eos_monster_shadow(NtrCpu* c) {
+    const int e = cfie::wide_objects ? side_reach() : 0;
+    if (e <= 0) return 0;
+    const int x = int32_t(c->r[3]), y = int16_t(ntr_rd16(c, c->r[13]));
+    if (x <= -32 - e || y <= -32 || x >= 287 + e || y >= 224 || c->r[1] == 6) return 1;
+    const uint32_t t = kShadowTemplates + uint32_t(int16_t(c->r[2])) * 72 + c->r[1] * 12;
+    if (c->r[0]) add_dungeon_shadow(c, t, x, y);
     return 1;
 }
 
-// Dungeon floor items: DisplayItem (ov29 EU 0x023463B4) computes the item's screen x (r8) and y (r9), draws nothing unless
-// -32 <= x <= 287 (and -32 <= y <= 224), then puts x & 0x1FF in its template (0x0237D464) for AddSimpleObjToOam. With "objects":
-// before the test (`cmp r8, r2`) an x within the sides' reach is moved to the nearest passing value, and before the call the
-// template gets the true x back (r8 is still the moved one), parked past OAM's reach, and announced to the native sprite pass.
-static int item_x = 0;
-extern "C" void eos_item_range(NtrCpu* c) {
-    item_x = int32_t(c->r[8]);
+// DisplayThrownItemShadow(x, y, type) (ov29 EU 0x022E9E38; map pixels) draws the shadow (template type, not yellow) at x/y less the
+// camera (dungeon + 0x1A224/6) only if -16 <= x < 271 and -16 <= y < 208, and returns whether it did. Widened across as above.
+extern "C" int eos_thrown_shadow(NtrCpu* c) {
+    const int e = cfie::wide_objects ? side_reach() : 0;
+    if (e <= 0) return 0;
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    const int x = int32_t(c->r[0]) - int16_t(ntr_rd16(c, d + 0x1A224)), y = int32_t(c->r[1]) - int16_t(ntr_rd16(c, d + 0x1A226));
+    const bool shown = x >= -16 - e && y >= -16 && x < 271 + e && y < 208;
+    if (shown) add_dungeon_shadow(c, kShadowTemplates + c->r[2] * 12, x, y);
+    c->r[0] = shown;
+    return 1;
+}
+
+// Dungeon simple objects that test a screen x against a fixed range and then put it, cut to 9 bits, in a template for
+// AddSimpleObjToOam. With "objects": before the test an x within the sides' reach is moved to the nearest passing value
+// (widen_x), and before the call the template gets the true x back (plus whatever the code added to the moved x), parked past
+// OAM's reach, and announced to the native sprite pass (restore_x).
+struct WideX { int x = 0, moved = 0; };
+static void widen_x(NtrCpu* c, int reg, int lo, int hi, WideX& w) {
+    w.x = w.moved = int32_t(c->r[reg]);
+    if (const char* dx = std::getenv("EOS_TEST_SIMPLE_DX")) w.x = w.moved = w.x + std::atoi(dx);  // (testing: as if the object were further across)
     const int e = cfie::wide_objects ? side_reach() : 0;
     if (e <= 0) return;
-    if (item_x < -32 && item_x >= -32 - e) c->r[8] = uint32_t(-32);
-    else if (item_x > 287 && item_x <= 287 + e) c->r[8] = 287;
+    if (w.x < lo && w.x >= lo - e) w.moved = lo;
+    else if (w.x > hi && w.x <= hi + e) w.moved = hi;
+    c->r[reg] = uint32_t(w.moved);
 }
-extern "C" void eos_item_object(NtrCpu* c) {
-    const uint32_t t = c->r[1];
-    const int y = int16_t(ntr_rd16(c, t + 6)) >> 4;
+static void restore_x(NtrCpu* c, uint32_t t, const WideX& w, const char* what) {
+    const int x = w.x + (((((ntr_rd16(c, t + 2) & 0x1FF) - w.moved) & 0x1FF) ^ 0x100) - 0x100), y = int16_t(ntr_rd16(c, t + 6)) >> 4;
     bool parked = false;
     if (cfie::wide_objects && side_reach() > 0) {
-        ntr_wr16(c, t + 2, uint16_t((ntr_rd16(c, t + 2) & 0xFE00) | (item_x & 0x1FF)));
-        parked = !shadow_in_oam(item_x);
+        ntr_wr16(c, t + 2, uint16_t((ntr_rd16(c, t + 2) & 0xFE00) | (x & 0x1FF)));
+        parked = !shadow_in_oam(x);
         if (parked) park_shadow(c, t);
     }
-    if (std::getenv("EOS_SHADOW_TRACE") && (item_x < -32 || item_x > 287)) std::fprintf(stderr, "ITEM x=%d y=%d parked=%d\n", item_x, y, parked);
-    eos::sprites::simple_object(c, item_x, y, parked);
+    if (std::getenv("EOS_SHADOW_TRACE") && w.x != w.moved) std::fprintf(stderr, "%s x=%d y=%d parked=%d\n", what, x, y, parked);
+    eos::sprites::simple_object(c, x, y, parked);
 }
+
+// Floor items: DisplayItem (ov29 EU 0x023463B4): screen x in r8 (and y in r9), drawn only if -32 <= x <= 287 (`cmp r8, r2`);
+// template 0x0237D464 (r1 at the call).
+static WideX item_x;
+extern "C" void eos_item_range(NtrCpu* c) { widen_x(c, 8, -32, 287, item_x); }
+extern "C" void eos_item_object(NtrCpu* c) { restore_x(c, c->r[1], item_x, "ITEM"); }
+
+// Stat-change arrows over a monster ("Attack fell"): ov29_022DD0A4 (EU 0x022DD9E4): screen x in r5 (and y in r4), drawn only if
+// -32 <= x < 255 (`cmp r5, r3`); template 0x0235411C (r1 at the call).
+static WideX arrow_x;
+extern "C" void eos_stat_arrow_range(NtrCpu* c) { widen_x(c, 5, -32, 254, arrow_x); }
+extern "C" void eos_stat_arrow_object(NtrCpu* c) { restore_x(c, c->r[1], arrow_x, "ARROW"); }
 
 extern "C" void eos_obj_offscreen(NtrCpu* c) {
     const int x = int32_t(c->r[0]), e = ffcc_wide_obj;
@@ -1221,8 +1253,11 @@ void* find_hook(const char* name) {
         {"eos_display_rect", reinterpret_cast<void*>(&eos_display_rect)},
         {"eos_ground_shadow", reinterpret_cast<void*>(&eos_ground_shadow)},
         {"eos_monster_shadow", reinterpret_cast<void*>(&eos_monster_shadow)},
+        {"eos_thrown_shadow", reinterpret_cast<void*>(&eos_thrown_shadow)},
         {"eos_item_range", reinterpret_cast<void*>(&eos_item_range)},
         {"eos_item_object", reinterpret_cast<void*>(&eos_item_object)},
+        {"eos_stat_arrow_range", reinterpret_cast<void*>(&eos_stat_arrow_range)},
+        {"eos_stat_arrow_object", reinterpret_cast<void*>(&eos_stat_arrow_object)},
         {"eos_dungeon_floor_draw", reinterpret_cast<void*>(&eos_dungeon_floor_draw)},
         {"eos_dungeon_floor_column", reinterpret_cast<void*>(&eos_dungeon_floor_column)},
         {"eos_dungeon_floor_row", reinterpret_cast<void*>(&eos_dungeon_floor_row)},

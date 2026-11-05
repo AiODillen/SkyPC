@@ -54,9 +54,12 @@ ov029 022e2f40 point eos_display_rect            # ShouldDisplayEntity: before `
 # screen ("objects" key). Dungeon: DisplayMonsterShadow's range across widened by the sides' reach.
 main 02058f78 point eos_ground_shadow           # sub_02058AFC: before `bl AddSimpleObjToOam`; r1 = template, r6 = screen position
 ov029 02304888 instead eos_monster_shadow       # DisplayMonsterShadow(show, type, yellow, x, [sp] y)
+ov029 022e9e38 instead eos_thrown_shadow        # DisplayThrownItemShadow(x, y, type): map pixels; returns whether shown
 # Dungeon floor items (DisplayItem, simple objects too): range across widened, true x into the template ("objects" key).
 ov029 0234646c point eos_item_range             # DisplayItem: before `cmp r8, r2`; r8 = the item's screen x
 ov029 023465f8 point eos_item_object            # DisplayItem: before `bl AddSimpleObjToOam`; r1 = template
+ov029 022dda94 point eos_stat_arrow_range       # ov29_022DD0A4 (stat-change arrows): before `cmp r5, r3`; r5 = screen x
+ov029 022dde34 point eos_stat_arrow_object      # ov29_022DD0A4: before `bl AddSimpleObjToOam`; r1 = template
 
 # Dungeon cooperative tasks have guest stacks independent of NitroSDK threads.
 ov029 022de540 before eos_dungeon_tasks_reset

@@ -1,5 +1,24 @@
 # Explorers of Sky port status
 
+## 2026-11-06 (later): thrown-item shadows and stat-change arrows past the DS edge
+
+- **Asked (user):** next (= DisplayThrownItemShadow and the unknown simple objects).
+- **Found:** callers of AddSimpleObjToOam in a 45000-frame Beach Cave clear (temporary trace, removed): ground shadows, monster
+  shadows, floor items, and ov29_022DD0A4 (EU 0x022DD9E4) = the yellow stat-change arrow over a monster ("Attack fell", seen at
+  13400, `/tmp/wst2/frame_013400.png`), drawn only for -32 <= x < 255. ov29_022DC820 is its caller; ov29_022F2B74 comes from
+  SetLeaderAction (leader-centred, not widened).
+- **Done:** `eos_thrown_shadow` (instead, DisplayThrownItemShadow EU 0x022E9E38: -16 <= x < 271 widened by `side_reach()`; same
+  template table as monster shadows, shared `add_dungeon_shadow`). Stat arrows: `eos_stat_arrow_range` (point 0x022DDA94, r5) /
+  `eos_stat_arrow_object` (point 0x022DDE34) via the new `widen_x`/`restore_x` helpers (items use them too; restore adds whatever the
+  code added to the moved x). All under the `objects` key. Test aid `EOS_TEST_SIMPLE_DX=N`.
+- **Evidence:** Beach Cave clear script at 2560x720, `EOS_TEST_SIMPLE_DX=-250/-300`: arrow drawn at x -130 (OAM) and -180 (parked,
+  native only), `/tmp/war.png`. Off vs supported, Beach Cave clear script 24001 frames at 2560x720: 0 state-hash differences. Dumps
+  7893, 19690, 45460, 47314 MATCH; ctest 29/29.
+- **Open:** a thrown item in flight and its shadow not seen in a run (no throw in the fixtures); thrown items themselves go through
+  DisplayItem (r2 = 0: no tile/sight test), so they use the item hooks.
+- **Next:** (1) a fixture with a throw (bag > item > Throw in Beach Cave) to see thrown items/shadows at 32:9; (2) user look check at
+  32:9 in town and a dungeon; (3) back to the parked N3 Info boxes or W3 rollout (HANDOFF roadmap).
+
 ## 2026-11-06: dungeon floor items drawn past the DS edge in wide pictures (and past OAM's reach)
 
 - **Asked (user):** next (= the open item: `DisplayItem` the same way as shadows).
