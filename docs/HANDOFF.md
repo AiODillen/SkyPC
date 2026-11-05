@@ -1,6 +1,7 @@
 # SkyPC port: handoff guide
 
-Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants).
+Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants), then
+`docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 
 ## Debug menu — 2026-11-04
 
@@ -489,6 +490,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements
+- **Rule (user, 2026-11-06): native first, bugs parked.** Finish the native implementation and native renderer before investigating
+  bugs. Add look checks the user must do and every bug found (by the user or you) to `docs/USER_CHECKS.md`, one line each, and
+  continue the native work; only fix a bug that blocks it. Next native steps: bottom of USER_CHECKS.md.
 - Handover 2026-10-29 (questionnaire flicker): newest EOS_STATUS section. Local report fixture under
   `scenarios/eos-questionnaire-flicker/report/` is git-ignored. `--ignore-bug-state-version` allows validating the original
   `f19e7b8` dump with the fixed build; the hash must still match at frame 6600. Ground masks live in `cfie_hooks.cpp`

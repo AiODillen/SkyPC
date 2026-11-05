@@ -1,0 +1,52 @@
+# User checks and bug list
+
+**Rule (user, 2026-11-06):** finish the native implementation (native UI) and the native renderer (world: floors, sprites,
+effects) first. Bugs are only collected here, not investigated, unless they block that work. Agents: add every look/feel check
+you cannot do headless to **Verify**, and every bug you notice (or the user reports) to **Bugs**, one line each, then keep going
+with the native work. Tick/remove items when the user confirms them.
+
+## Verify (the user does these in the real game)
+
+Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supported, Native world = Supported; window
+2560x720 or fullscreen 32:9/21:9 (F10 cycles DS / 16:9 / 21:9).
+
+- [ ] Treasure Town at 32:9: NPCs, totems, Kecleon drawn to both picture edges, each with its shadow; no stray shadows inside the edge blur.
+- [ ] Ground map ends: stepped edge + dim blur on both sides; exits at the side show the mosaic band (Treasure Town west/east, Crew
+      Room, guild, beach, Sharpedo Bluff). Small rooms: outer wall repeated, no second copy of the room.
+- [ ] Cutscene entrances at 32:9: Koffing/Zubat (beach, chapter 1) walk in from past the right edge, shadows under them all the way.
+- [ ] Dungeon at 32:9: floor/darkness to both edges; team members and monsters in the sides keep their shadow / yellow circle; items
+      on the floor in a lit room are visible in the sides; stat-drop arrows over a monster in the sides.
+- [ ] Keys on a physical keyboard: F4 (show original), F10 (DS/16:9/21:9), Shift+F10 (layout), Shift+F4 (side-screen position), Tab
+      (speed-up; sound pitch rises with speed), Grave (controls overlay).
+- [ ] F1 > Debug: each native part switched off/on live looks like the original / the native version.
+- [ ] Dungeon HUD at your own window size and aspect: cards top left, map bottom left, both inside the picture (not in the bars).
+- [ ] Dungeon team-info box (the box under the menu when X opens it): names/HP and the right column (Belly, Money, Weather, Play time); root menu above it.
+- [ ] Story scene with several speakers: native portraits/expressions, text boxes open/close/advance without a glitch frame.
+- [ ] Intro: storm and sunset beach stay 4:3; aura text box styled; questionnaire edges clean; name entry field visible.
+- [ ] Sound: listening test (music/effects normal, no crackle); audio keeps running when the window is in the background.
+- [ ] Input on real hardware: gamepad (stick as stylus + trigger), mouse as touch, keyboard rebinding.
+- [ ] Saves: save in bed, quit, restart, continue (and an original-game save loads).
+
+## Bugs (collected, parked until the native work is done)
+
+### Found by the user
+- (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
+
+### Found by agents while testing
+- `ui_smoke` (ctest) times out on the real desktop display; passes with `SDL_VIDEO_DRIVER=offscreen`.
+- One-frame picture difference at frame 4386 (dungeon fade-in) between native world off/supported at 21:9; did not reproduce.
+- Single layout with `display.swap_screens=false`: in the Koffing/Zubat beach scene the view shows the top screen (sunset) while
+  the action is on the bottom; auto main screen only switches for a blank screen.
+- Ground map edge frame: exits at the top/bottom of a map are not marked; no setting to turn the frame off (`EOS_NO_EDGE_FRAME` only).
+- Past a map's edge the tiles under the blur are still the repeated wall / banded mirror.
+- An actor left standing at a DS edge in a still cutscene stays hidden until it or the camera moves.
+- "Match the window" (auto aspect): a window taller than 4:3 always has bars.
+
+## Native work left (in order; details in HANDOFF roadmap / NATIVE_PRESENTATION_PLAN.md)
+
+1. Native renderer coverage: ground WAN groups that stay on OAM (`wan-images` in `EOS_SPRITE_WHY`, e.g. the beach bubbles);
+   thrown items in flight (needs a throw fixture); leader action icon (ov29_022F2B74).
+2. N3 native windows: survey still-original windows (`EOS_UI_WIN_TRACE=1`, kind=Info/Passive) and convert the common ones;
+   dungeon IQ/tactics advanced menus; off-mode hash gate. (Day care/job boards deferred by the user.)
+3. W3 rollout: natural weather and dark-floor fixtures, window masks / display capture / split effects, coverage gate, then
+   native UI on by default and native world per scene.
