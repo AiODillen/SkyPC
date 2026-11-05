@@ -41,6 +41,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   EOS_STATUS "talk box line jumping to the centre") also happens in the game's intro before the questionnaire. No dump yet. Start:
   the centring rule in `game_ui.cpp` on the intro's text (narration, no speaker tag); replay `tests/eos_opening_smoke.txt` with
   per-frame shots over the intro text and scan the text's left edge as on the beach (`/tmp/ub2` method).
+- 2026-11-06: questionnaire (intro): after an answer is picked, the question's text box flashes for one frame. No dump yet. Start:
+  `tests/eos_opening_smoke.txt` (quiz ~12800+) with per-frame shots around each answer; `EOS_UI_WIN_TRACE=1` /
+  `EOS_UI_VANISH_TRACE=1` to see whether the box is unclaimed (original drawn) or the native box drops out/reappears for a frame.
 
 ### Found by agents while testing
 - Fullscreen (`display.fullscreen = true`, F11) under Umbriel shows nothing: the window becomes a column tile (1536x960 at y 44)
