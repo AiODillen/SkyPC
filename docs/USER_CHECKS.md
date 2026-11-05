@@ -37,6 +37,10 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 
 ### Found by the user
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
+- 2026-11-06: the talk box text glitch of the beach scene (text jumping for a few frames while it prints; fixed there 2026-11-02, see
+  EOS_STATUS "talk box line jumping to the centre") also happens in the game's intro before the questionnaire. No dump yet. Start:
+  the centring rule in `game_ui.cpp` on the intro's text (narration, no speaker tag); replay `tests/eos_opening_smoke.txt` with
+  per-frame shots over the intro text and scan the text's left edge as on the beach (`/tmp/ub2` method).
 
 ### Found by agents while testing
 - Fullscreen (`display.fullscreen = true`, F11) under Umbriel shows nothing: the window becomes a column tile (1536x960 at y 44)
