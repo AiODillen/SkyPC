@@ -32,7 +32,11 @@ struct Ground {
     uint32_t owner = 0;
     int width = 0, height = 0, col = 0, row = 0;
     std::vector<uint16_t> entries;
-} ground[2][4];
+};
+// Per engine/layer the latest few captures, newest first: the tilemap the hardware shows may be a draw behind or ahead of the
+// newest (the camera crossing a chunk), and the projection takes the one that matches the commit.
+constexpr int kGroundHistory=3;
+std::array<Ground,kGroundHistory> ground[2][4];
 int div8(int x) { return x>=0 ? x/8 : -((-x+7)/8); }
 int div3(int x) { return x >= 0 ? x/3 : -((-x+2)/3); }
 int mod(int x,int n) { return (x%n+n)%n; }
@@ -66,6 +70,49 @@ uint32_t resolve(NtrCpu* c,uint32_t d,int x,int y,bool bazaar) {
     if (!bazaar && (terrain&0x200)) return g+0xDE04+18*int16_t(ntr_rd16(c,g+0x14));
     return normal;
 }
+// Tilemap cell (x, y) of a ground layer's window (draw_map_window: chunk g.col + i at tile column 2 + 3i, rows from chunk g.row),
+// x unwrapped: also left of column 2 or right of 61, where the hardware tilemap ends but the map goes on. Past the map's left/right
+// edge the map is mirrored (or wraps); above/below it there is nothing the original would show (false).
+bool ground_entry(const Ground& g,int x,int y,uint16_t& out) {
+    int mx=g.col+div3(x-2),my=g.row+y/3;
+    bool flip=false;
+    if(g.wrap) { mx=mod(mx,g.width); my=mod(my,g.height); }
+    else {
+        if(mx<0) {mx=-mx-1;flip=true;}
+        if(mx>=g.width) {mx=2*g.width-1-mx;flip=!flip;}
+        mx=std::clamp(mx,0,g.width-1);
+        if(my<0 || my>=g.height) return false; // original's exceptional edge data: force fallback if sampled
+    }
+    const int tx=mod(x-2,3);
+    out=g.entries[(my*g.width+mx)*9+(y%3)*3+(flip?2-tx:tx)];
+    if(flip) out^=0x400;
+    return true;
+}
+// One ground capture against the commit: every cell the compositor samples (as far as the 64-column tilemap reaches) must be the
+// window's; wider than that, one unwrapped strip, source cell sx (tilemap column, unwrapped) from the window's chunks as
+// draw_map_window would place them. Changes s only when it matches.
+bool project_ground(const SceneContext& ctx,const Ground& g,Snapshot& s) {
+    const int cols=64,rows=32;
+    const int extra=ctx.ring_extra>0 ? std::min(ctx.extra,ctx.ring_extra) : ctx.extra;
+    const int wide_first=div8(s.scroll_x-extra),wide_last=div8(s.scroll_x+255+extra);
+    const int first=div8(s.scroll_x-ctx.extra),last=div8(s.scroll_x+255+ctx.extra);
+    const bool unwrapped=ctx.extra>extra;
+    const int width=unwrapped ? (last-first+2)&~1 : cols;  // (even: rows of 16-bit cells stay 4-byte aligned for the upload)
+    std::vector<uint16_t> out(size_t(width)*rows);
+    if(!unwrapped)  // (full window, also the rows/columns off the screen: the map stays viewport independent)
+        for(int y=0;y<27;++y) for(int x=2;x<62;++x) ground_entry(g,x,y,out[size_t(y)*cols+x]);
+    for(int y=div8(s.scroll_y);y<=div8(s.scroll_y+191);++y) for(int x=unwrapped ? first : wide_first;x<=(unwrapped ? last : wide_last);++x) {
+        const int r=mod(y,rows),c=mod(x,cols);
+        const int sx=unwrapped ? x : c;  // (the narrow map: the tilemap column the compositor wraps to)
+        uint16_t e=0;
+        if(r>=27 || (!unwrapped && (sx<2 || sx>=62)) || !ground_entry(g,sx,r,e)) return false;
+        if(x>=wide_first && x<=wide_last && e!=s.map[size_t(r)*cols+c]) return false;
+        out[size_t(r)*width+(unwrapped ? x-first : c)]=e;
+    }
+    s.map=std::move(out);
+    if(unwrapped) { s.unwrapped=true; s.map_cols=width; s.origin_x=first*8; }
+    return true;
+}
 bool read9(NtrCpu* c,uint32_t p,uint16_t* out) {
     if (!ram(p,18)) return false;
     for (int i=0;i<9;++i) out[i]=ntr_rd16(c,p+2*i);
@@ -73,7 +120,7 @@ bool read9(NtrCpu* c,uint32_t p,uint16_t* out) {
 }
 }
 uint32_t floor_entry_address(NtrCpu* c,uint32_t d,int x,int y,bool bazaar) { return resolve(c,d,x,y,bazaar); }
-void scene_reset() { floor={}; grid={}; for(auto& engine:ground) for(auto& g:engine) g={}; }
+void scene_reset() { floor={}; grid={}; for(auto& engine:ground) for(auto& h:engine) h={}; }
 void scene_enable(bool on) { if (enabled!=on) { scene_reset(); enabled=on; } }
 void floor_begin(NtrCpu* c,uint32_t d,bool bazaar) {
     if (!enabled) return;
@@ -119,11 +166,18 @@ void ground_capture(NtrCpu* c,uint32_t mr,int layers,bool wrap) {
         const auto reg=ntr_rd32(c,state+0xC);
         const int engine=(reg>>12)&1, layer=int(reg-(0x04000010+engine*0x1000))/4;
         if (layer<0 || layer>3 || (reg&3)) continue;
-        auto& g=ground[engine][layer]; g={};
-        if (!(ffcc_ground_layers[engine] & (1<<layer))) continue;
-        if (width<=0 || width>64 || height<=0 || height>64) continue;
+        auto& h=ground[engine][layer];
+        Ground g;
+        const auto store=[&]{
+            // (the same window drawn again: replace; a new one: shift the older ones down)
+            if (!g.valid || !h[0].valid || h[0].col!=g.col || h[0].row!=g.row || h[0].owner!=g.owner || h[0].entries!=g.entries)
+                std::move_backward(h.begin(),h.end()-1,h.end());
+            if (!g.valid) for(auto& o:h) o={};
+            h[0]=std::move(g);
+        };
+        if (!(ffcc_ground_layers[engine] & (1<<layer)) || width<=0 || width>64 || height<=0 || height>64) { store(); continue; }
         const auto map=ntr_rd32(c,mr+0x24+4*l), tiles=ntr_rd32(c,mr+0x1C+4*l);
-        if (!ram(map,128*height)) continue;
+        if (!ram(map,128*height)) { store(); continue; }
         g.width=width; g.height=height; g.owner=mr; g.wrap=wrap;
         g.col=int32_t(ntr_rd32(c,mr+0x44)); g.row=int32_t(ntr_rd32(c,mr+0x48));
         g.entries.resize(size_t(width*height*9)); g.valid=true;
@@ -131,6 +185,7 @@ void ground_capture(NtrCpu* c,uint32_t mr,int layers,bool wrap) {
             const auto p=tiles+18*ntr_rd16(c,map+2*(y*64+x));
             if (!read9(c,p,g.entries.data()+(y*width+x)*9)) { g.valid=false; break; }
         }
+        store();
     }
 }
 bool scene_project(ntr::Runtime& rt,Snapshot& s,std::string& why) {
@@ -180,25 +235,11 @@ bool scene_project(const SceneContext& ctx,Snapshot& s,std::string& why) {
         }
     } else {
         if (!ctx.ground) return reject("not a loaded ground scene");
-        const auto& g=ground[v.engine][v.layer];
         if (!(ffcc_ground_layers[v.engine] & (1<<v.layer))) return reject("ground picture/excluded layer");
-        if (!g.valid) return reject("no loaded chunk descriptors");
-        // Match the exact existing window origin; full maps above remain viewport independent.
-        for(int y=0;y<27;++y) for(int x=2;x<62;++x) {
-            int mx=g.col+(x-2)/3,my=g.row+y/3;
-            bool flip=false;
-            if(g.wrap) { mx=mod(mx,g.width); my=mod(my,g.height); }
-            else {
-                if(mx<0) {mx=-mx-1;flip=true;}
-                if(mx>=g.width) {mx=2*g.width-1-mx;flip=!flip;}
-                mx=std::clamp(mx,0,g.width-1);
-                if(my<0 || my>=g.height) continue; // original's exceptional edge data: force fallback if sampled
-            }
-            const int tx=(x-2)%3;
-            auto e=g.entries[(my*g.width+mx)*9+(y%3)*3+(flip?2-tx:tx)];
-            if(flip) e^=0x400;
-            expected[y*cols+x]=e; covered[y*cols+x]=true;
-        }
+        const auto& h=ground[v.engine][v.layer];
+        if (!h[0].valid) return reject("no loaded chunk descriptors");
+        for(const auto& g:h) if(g.valid && project_ground(ctx,g,s)) { why.clear(); return true; }
+        return reject("descriptor/commit mismatch");
     }
     // All pixels consumed by the existing compositor, including wide margins, must match this commit (as far as the hardware map
     // reaches: past it nothing was committed).

@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-11-05 (late): ground maps fill 32:9 with native floors; the game's reach no longer depends on the native setting
+
+- **Done:** ground past 96 px. `wanted_extra` lets a ground map reach `kMaxNativeExtra` with native floors (mirrored-edge maps;
+  `map_extra_limit` is no longer 96 there). `project_ground` (native_world_scene.cpp) builds an unwrapped strip from the window's
+  chunks as `draw_map_window` places them (mirror/wrap), checking every sampled cell within the tilemap's reach against the commit.
+  The game's own window/camera is unchanged (its hooks keep `min(wide_extra, 96)`).
+- **Done:** ground descriptor history (`kGroundHistory` = 3 captures per layer; the one matching the commit is used). The window is
+  often a draw ahead of the commit when the camera crosses a chunk; at 32:9 such a fallback shows black sides. Treasure Town walk
+  (dump 7893 + tests/eos_town_kecleon_post.txt): 74 fallbacks before, 4 after (scene load and change).
+- **Done:** `cfie::view_extra` = `wanted_extra(true)`: the picture's width as native floors would draw it, set whatever the native
+  setting. With `nativewide`: `side_reach()` (dungeon display rect/visibility, ground sprite cull, wide entrances, clouds) and the
+  dungeon darkness use it. Clouds wrap at `-512 - min(e, 96)` so the wrap point stays outside a 32:9 picture.
+- **Evidence:** 32:9 Crew Room (town save + tests/eos_resume_smoke.txt, 9000 frames): off vs supported state hash identical on every
+  frame (`/tmp/gw/*/hashes.txt`), picture fills (`/tmp/gw/supported/frame_009000.png`). 32:9 Beach Cave 12000 frames: state identical
+  (before: different at 32:9 because the reach followed the drawn width). Treasure Town filled to the edges (`/tmp/gt/frame_008900.png`).
+  Dumps 7893, 19690, 45460, 47314 MATCH; ctest 28/28 (background_audio failed once under load, passes alone).
+- **Open:** mirrored map edges in small rooms (Crew Room) show a second copy of the room at 32:9 (mirroring reaches 9 chunks
+  instead of 4). Ground sprites past 96 px with the `nativewide` key not yet seen (needs a fresh run, dumps predate the key).
+- **Next:** (1) decide the look past a small map's edge (limit mirror depth to ~96 px, then backdrop colour?); (2) a long ground
+  run with the key (new game to town) checking sprites/entrances at 32:9; (3) the parked N3 Info boxes.
+
 ## 2026-11-05 (evening): native sprites now draw in dungeons; monsters shown to the edges of a wide picture
 
 - **Found:** native sprites had never substituted in dungeons (any width). Three causes: (1) the sprite provider refused split

@@ -24,6 +24,9 @@ extern uint16_t aspect;
 // Explorers of Sky: the picture's extra pixels on each side (0 = 4:3), so the ground map's camera stays inside the map (see
 // eos_ground_camera in cfie_hooks.cpp). Set by the frontend from what the renderer is using.
 extern int wide_extra;
+// The picture's extra pixels on each side as far as the game is concerned (what native floors would draw, whether or not they do):
+// how far entities are displayed and dungeon darkness reaches with the "nativewide" key. 0 when the picture is 4:3.
+extern int view_extra;
 // The widest picture the current ground map can fill: half the room the camera has in it (the map's width less the screen's), so
 // the sides never show past its edges. Set by eos_ground_camera; the frontend keeps wide_extra at or under it.
 // Past kMaxDungeonExtra / OAM's reach (native world): the dungeon darkness reaches as far as the picture, and monsters are displayed

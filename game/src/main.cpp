@@ -726,6 +726,7 @@ public:
         if (const auto r = resizes.find(frames_); r != resizes.end())  // (testing)
             main_thread::run([&] { SDL_SetWindowSize(window_, r->second.first, r->second.second); });
         cfie::wide_extra = runtime_->video().wide_extra;
+        cfie::view_extra = wanted_extra(true);
         cfie::after_restore = frames_ > restore_frame;
         // Replaying a bug dump: the GPU draws nothing until two frames before the checkpoint (the next frame is the one this
         // decides), unless a screenshot is due (testing) or EOS_RESTORE_SHOW. The game's state does not depend on the drawing.
@@ -1586,7 +1587,10 @@ private:
     // Asks the runtime for new renderer settings when the settings or the window size call for them.
     // The picture's extra width on each side: from the preset, or (Auto) from the window's shape, for a layout where the
     // main screen has the whole window.
-    int wanted_extra() const {
+    // native: as wide as native floors draw (the game's own reach, cfie::view_extra, is always this one, so how the picture is drawn
+    // does not change the game).
+    int wanted_extra() const { return wanted_extra(native_wide_floors()); }
+    int wanted_extra(bool native) const {
         if (const char* force = std::getenv("EOS_FORCE_EXTRA"); force && settings.aspect == Aspect::Auto && !restore_frame) {  // testing: a fixed width in any layout, from the frame EOS_GROUND_AT (0 = always)
             const char* at = std::getenv("EOS_GROUND_AT");
             if (const char* dip = std::getenv("EOS_WIDE_DIP")) {
@@ -1611,9 +1615,10 @@ private:
         }
         // No wider than the ground tilemap holds, nor than the map in view has room for (a narrow room would show blank sides).
         // (a dungeon floor: as wide as its ring buffer holds; with native floors any width, drawn from the whole floor map)
-        if (!ground_) return std::min(extra, native_wide_floors() ? cfie::kMaxNativeExtra : cfie::kMaxDungeonExtra);
+        // (a ground map: as wide as the 64-column tilemap holds; with native floors any width, drawn from the map's chunks)
+        if (!ground_) return std::min(extra, native ? cfie::kMaxNativeExtra : cfie::kMaxDungeonExtra);
         if (cfie::still_picture) return 0;  // (a strip of separate pictures: the sides would show the next one)
-        return std::min({extra, cfie::kMaxWideExtra, cfie::map_extra_limit});
+        return std::min({extra, native ? cfie::kMaxNativeExtra : cfie::kMaxWideExtra, cfie::map_extra_limit});
     }
     // Native floors (W1) can be wider than the hardware map: Snapshot::unwrapped. Past the hardware reach (ffcc_ring_extra) the
     // compositor blanks a map layer the native provider did not supply (a fallback frame), instead of showing it repeat.

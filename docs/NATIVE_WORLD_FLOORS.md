@@ -53,7 +53,11 @@ returns an **unwrapped** replacement (`BgLayerReplacement::unwrapped`, `origin_x
 in source coordinates, sampled by the compositor without the 512-pixel wrap. Cells within the ring's reach are the committed ones;
 past it they come from the whole-floor descriptors (grid: evaluated cells only, else blank). Without a replacement, map layers are
 blank past `ffcc_ring_extra` rather than repeating. Segments of split frames are served when the layer's scroll is uniform within them.
-Ground layers are not unwrapped yet (ground stays capped at 96 px).
+Ground (2026-11-05, late): with native floors a ground map is as wide as 32:9 too. `project_ground` places the window's chunks as
+`draw_map_window` would past the 64-column tilemap (mirrored edges/wrap as there); within the tilemap's reach every sampled cell
+must still equal the commit. The last three captures per layer are kept (`kGroundHistory`) and the one matching the commit is used:
+the window is often a draw ahead of the commit while the camera crosses a chunk (74 fallbacks in a Treasure Town walk before, 4 after;
+the rest at scene changes, on blank screens).
 
 ## Fallback matrix
 

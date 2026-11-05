@@ -29,6 +29,7 @@ bool fast_saving = true;
 AnalogMovement analog_movement = AnalogMovement::SinglePlayer;
 uint16_t aspect = 0x1555;
 int wide_extra = 0;
+int view_extra = 0;
 int map_extra_limit = kMaxWideExtra;
 bool native_wide = false;
 bool mirror_edges = true;
@@ -170,7 +171,7 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
             } else extra = 0;
         } else extra = 0;
     } else {
-        cfie::map_extra_limit = cfie::kMaxWideExtra;
+        cfie::map_extra_limit = cfie::kMaxNativeExtra;
         if (extra > 0 && mode == 1 && !picture) cfie::camera_hook_calls++;
         else extra = 0;
     }
@@ -426,12 +427,13 @@ extern "C" void eos_tile_grid_hide(NtrCpu* c) {
 // (and before a message about it is shown): within 6 tiles across and 5 up or down of the camera's tile (display_data +
 // 0: dungeon + 0x1A21C), then in sight (lit floor, no camera target, or IsPositionActuallyInSight). The same, with the
 // range across widened by the sprites' reach into the wide picture's sides (ffcc_wide_obj), so monsters there are drawn.
-// How far entities are displayed into each side of a wide dungeon picture: with behaviours.txt "nativewide" the whole picture
-// (native sprites draw them there; eos_obj_offscreen still culls OAM objects at ffcc_wide_obj and the native group survives that),
-// else ffcc_wide_obj. Not tied to the native world setting, so rendering choices do not change the game.
+// How far entities are displayed into each side of a wide picture (dungeon and ground): with behaviours.txt "nativewide" the whole
+// picture native floors draw (cfie::view_extra; native sprites draw them there: eos_obj_offscreen still culls OAM objects at
+// ffcc_wide_obj and the native group survives that), else ffcc_wide_obj. view_extra does not depend on the native world setting,
+// so rendering choices do not change the game.
 static int side_reach() {
     if (!ffcc_wide_obj) return 0;
-    return cfie::native_wide ? std::max(cfie::wide_extra, int(ffcc_wide_obj)) : int(ffcc_wide_obj);
+    return cfie::native_wide ? std::max(cfie::view_extra, int(ffcc_wide_obj)) : int(ffcc_wide_obj);
 }
 extern "C" void eos_visible_on_screen(NtrCpu* c) {
     constexpr uint32_t kLitFloor = 0x022E3EE4, kHasDropeye = 0x0230297C, kActuallyInSight = 0x022E9A7C;
@@ -563,8 +565,8 @@ extern "C" void eos_actor_placed(NtrCpu* c, const uint32_t*) {
 // Ground sprites (ov11_022F5460): the game skips a sprite whose screen x is outside -64..320. r1 holds that x just before the test; moving
 // it to the nearest passing value for sprites inside the wide picture's margin keeps them drawn (the real x is used for drawing).
 extern "C" void eos_ground_sprite_cull(NtrCpu* c) {
-    wide_entrance(c, cfie::wide_entrances ? ffcc_wide_obj : 0);
-    const int x = int32_t(c->r[1]), e = ffcc_wide_obj;
+    wide_entrance(c, cfie::wide_entrances ? side_reach() : 0);
+    const int x = int32_t(c->r[1]), e = side_reach();
     if (std::getenv("EOS_CULL_TRACE")) {  // per entity (r5), only when its x/y/flags change
         static std::unordered_map<uint32_t, std::array<int, 3>> last;
         const int y = int32_t(c->r[6]), fl = ntr_rd16(c, c->r[5] + 0x90);
@@ -580,7 +582,7 @@ extern "C" void eos_ground_sprite_cull(NtrCpu* c) {
 // Ground clouds: ov11_022F2B28 places each cloud (a 3D element) at x = table - camera and parks it at x=300 unless -256 <= x <= 256. For a
 // cloud in the wide picture's sides r0 (the x just before the test) is moved to the nearest passing value; the real x is stored.
 extern "C" void eos_ground_cloud_x(NtrCpu* c) {
-    const int x = int32_t(c->r[0]), e = ffcc_wide_obj;
+    const int x = int32_t(c->r[0]), e = side_reach();
     if (e <= 0) return;
     if (x > 256 && x <= 256 + e) c->r[0] = 256;
     else if (x < -256 && x >= -256 - e) c->r[0] = uint32_t(-256);
@@ -594,7 +596,7 @@ extern "C" void eos_ground_cloud_x(NtrCpu* c) {
 // and for set 1: else the game's own code runs (and old bug dumps replay exactly).
 extern "C" int eos_ground_clouds(NtrCpu* c) {
     constexpr uint32_t kInitElement = 0x0201E874, kRenderElement = 0x0201F270, kLiterals = 0x022F34CC + 0x3DC;
-    const int e = ffcc_wide_obj;
+    const int e = side_reach();
     if (std::getenv("EOS_CLOUD_TRACE")) { static int n = 0; if (n++ % 120 == 0) std::fprintf(stderr, "CLOUDCALL e=%d mode=%u r1=%08x\n", e, ntr_rd32(c, ntr_rd32(c, kLiterals) + 0xC), c->r[1]); }
     if (e <= 0) return 0;
     const uint32_t S = ntr_rd32(c, kLiterals), arr = ntr_rd32(c, kLiterals + 8), T1 = ntr_rd32(c, kLiterals + 12), scroll = c->r[1];
@@ -603,7 +605,7 @@ extern "C" int eos_ground_clouds(NtrCpu* c) {
         return 0;
     uint32_t saved[16];
     std::memcpy(saved, c->r, sizeof saved);
-    const int32_t vx = int32_t(ntr_rd32(c, scroll)), vy = int32_t(ntr_rd32(c, scroll + 4)), left = -512 - e;
+    const int32_t vx = int32_t(ntr_rd32(c, scroll)), vy = int32_t(ntr_rd32(c, scroll + 4)), left = -512 - std::min(e, cfie::kMaxWideObj);  // (wider: the wrap stays past the right edge)
     bool hidden[0x30] = {};  // parked clouds are not drawn at all: the wide 3D layer would still draw a tile parked beside the picture
     if (std::getenv("EOS_CLOUD_TRACE")) std::fprintf(stderr, "CLOUD vx=%d vy=%d cam=%d,%d e=%d\n", vx, vy, last_cam_x, last_cam_y, e);
     for (uint32_t i = 0; i < 35; ++i) {
@@ -703,7 +705,7 @@ extern "C" void eos_dungeon_darkness(NtrCpu* c) {
         if (previous != alpha) std::fprintf(stderr, "darkness DRAW alpha=%u room=%u frame=%d\n", unsigned(alpha), room, frame);
         previous = alpha;
     }
-    const int e = std::clamp(cfie::wide_extra, 0, cfie::native_wide ? cfie::kMaxNativeExtra : cfie::kMaxDungeonExtra), left = -e, right = 256 + e;
+    const int e = cfie::native_wide ? std::clamp(cfie::view_extra, 0, cfie::kMaxNativeExtra) : std::clamp(cfie::wide_extra, 0, cfie::kMaxDungeonExtra), left = -e, right = 256 + e;
     uint32_t saved[16];
     std::memcpy(saved, c->r, sizeof saved);
     c->r[13] = (c->r[13] - 64) & ~7u;
