@@ -40,7 +40,8 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - 2026-11-06: the talk box text glitch of the beach scene (text jumping for a few frames while it prints; fixed there 2026-11-02, see
   EOS_STATUS "talk box line jumping to the centre") also happens in the game's intro before the questionnaire, and in the text
   boxes after the aura questions and in the Wigglytuff Explorer-kit (Pokémon box) scene, including the item-received messages
-  there, and the "Would you like to save?" box after going to sleep (Crew Room bed; fixture `scenarios/eos-guild/start/game.sav`)
+  there, and the "Would you like to save?" box after going to sleep and the exploration tip shown after saving (Crew Room bed; fixture
+  `scenarios/eos-guild/start/game.sav`)
   (user, same day). No dump yet. Start:
   the centring rule in `game_ui.cpp` on the intro's text (narration, no speaker tag); replay `tests/eos_opening_smoke.txt` with
   per-frame shots over the intro text and scan the text's left edge as on the beach (`/tmp/ub2` method).
