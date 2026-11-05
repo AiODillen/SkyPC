@@ -57,7 +57,7 @@ int read_main_windows(ntr::Runtime& rt, WindowRect out[20]) {
         const uint32_t w = kWindowList + i * kWindowSize;
         if (!rt.peek8(w + 0xB6) || rt.peek8(w + 0x8) != 0) continue;
         const int x = rt.peek8(w + 4) * 8, y = rt.peek8(w + 5) * 8;
-        out[n++] = {x, y, x + rt.peek8(w + 6) * 8, y + rt.peek8(w + 7) * 8};
+        out[n++] = {x, y, x + int(rt.peek8(w + 6)) * 8, y + int(rt.peek8(w + 7)) * 8};
     }
     return n;
 }

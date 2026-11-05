@@ -291,7 +291,7 @@ void sub_map_copy_begin(NtrCpu* c) {
     sub_now={};
     for(int i=0;i<20;++i){const uint32_t w=window_list+i*window_stride;
         if(ntr_rd8(c,w+0xB6) && ntr_rd8(c,w+8)==1 && claimed_window(c,i))
-            sub_now[i]={ntr_rd8(c,w+4),ntr_rd8(c,w+5),ntr_rd8(c,w+6),ntr_rd8(c,w+7)};}
+            sub_now[i]={uint8_t(ntr_rd8(c,w+4)),uint8_t(ntr_rd8(c,w+5)),uint8_t(ntr_rd8(c,w+6)),uint8_t(ntr_rd8(c,w+7))};}
     if(sub_now!=sub_masked){ntr_wr8(c,sub_text_obj+1,1);ntr_wr8(c,sub_frame_obj+1,1);sub_masked=sub_now;}
 }
 void sub_map_copied(NtrCpu* c,const uint32_t* entry) {
