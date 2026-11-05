@@ -17,6 +17,10 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   gate in `place_native_ui` and a row in `DebugWindow` - or it cannot be switched back.
 - Trap: zeroing a window's cells in the screen-0 map buffer only reaches the BG object if its rectangle is in the buffer's copy
   list (0x022AA39C + buf*0x904: entries x/y/w/h, count +0x900, max 16; EU sub_02029000/sub_02029054). Normal claims never needed it.
+- Trap: every dungeon frame is split into compositor segments (lines 4-5; message boxes add more): providers that only take
+  full-frame requests silently never substitute there (native sprites still do). Native floors take segments since 2026-11-05.
+- Wide pictures past the hardware map: `BgLayerReplacement::unwrapped`/`origin_x` (compositor `uUnwrap`); past `ffcc_ring_extra` a
+  map layer without one is blank. Guest code keeps its own clamps; guest-visible widening needs a `behaviours.txt` key (`nativewide`).
 - Trap: TextBox/dialogue journals restart on a glyph above-left of the previous one (page turn), except when it is left of all earlier
   text (a column printed after the one right of it, e.g. the dungeon team-info box); see `Model::record_glyph`.
 - Trap: the dungeon minimap and window text share engine A BG1; never rewrite map cells blindly. World trace `serial=` counts provided
@@ -457,6 +461,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] W3 first integration gate: native UI/HUD/world report capture/replay, host-size override, virtual refresh checks and forced wide 3D darkness (2026-11-03; NATIVE_PRESENTATION_ROLLOUT.md)
 - [x] W3 combined fades/transitions: completed compositor brightness, native RGB coverage/white endpoint, deterministic game UI cosmetics, 45000 exact frames through boss/ground and exact captured-report PNG (2026-11-03)
 - [x] 2026-11-04 F1 > Debug: native vs original per part (UI classes, HUD cards/map, world floors/sprites), live, F4 = all original, F10 = DS / 16:9 / 21:9 view, Tab = speed-up; [ ] F4/F10/Tab/Shift+F10 physical-keyboard check
+- [ ] Wider world view (2026-11-05): [x] dungeon floors/grid/darkness to 32:9 with native floors (unwrapped layers, split-frame segments); [ ] dungeon native sprites (never substitute in dungeons, see EOS_STATUS); [ ] ground past 96 px
 - [ ] W3 rollout: natural weather/darkness, masks/display capture/split effects, N3 coverage/default gate and scene-specific viewport rollout
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement

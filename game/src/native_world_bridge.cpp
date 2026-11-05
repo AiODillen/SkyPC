@@ -30,14 +30,15 @@ void Shadow::supported(ntr::Runtime& rt,bool on,bool floors,bool sprites) {
 }
 ntr::BgLayerReplacement Shadow::provide(ntr::Runtime& rt,const ntr::BgLayerRequest& q) {
     const auto& v=q.source;
-    if (!v.enabled || q.y0!=0 || q.y1!=192 || !v.stable || !v.complete) return {};
+    if (!v.enabled) return {};
     if (rt.overlay_loaded(29)) { if (v.engine || (v.layer!=2 && v.layer!=3)) return {}; }
     else if (!rt.overlay_loaded(11) || !(ffcc_ground_layers[v.engine] & (1<<v.layer))) return {};
     auto& why=fallback_[v.engine][v.layer];
     const auto skip=[&](const std::string& message) -> ntr::BgLayerReplacement {
-        if (why!=message && std::getenv("EOS_WORLD_TRACE")) std::fprintf(stderr,"world provider %d/%d FALLBACK: %s\n",v.engine,v.layer,message.c_str());
+        if (why!=message && std::getenv("EOS_WORLD_TRACE")) std::fprintf(stderr,"world provider %d/%d FALLBACK: %s (serial %llu)\n",v.engine,v.layer,message.c_str(),(unsigned long long)v.serial);
         why=message; return {};
     };
+    if (!v.stable) return skip("source changed within the frame");
     const auto read=[&](uint32_t p,uint8_t* out,size_t n) {
         for(size_t i=0;i<n;) {
             if (i+4<=n && !((p+i)&3)) {
@@ -48,7 +49,7 @@ ntr::BgLayerReplacement Shadow::provide(ntr::Runtime& rt,const ntr::BgLayerReque
         }
         return true;
     };
-    auto captured=models_[v.engine][v.layer].capture(read,[&](uint32_t p){return uint16_t(rt.peek_bg_ext_palette(p));},v,epoch_+1,++provided_);
+    auto captured=models_[v.engine][v.layer].capture(read,[&](uint32_t p){return uint16_t(rt.peek_bg_ext_palette(p));},v,epoch_+1,++provided_,q.y0,q.y1);
     if (!captured) return skip(models_[v.engine][v.layer].reason());
     Snapshot current=*captured;
     std::string reason;
@@ -62,6 +63,10 @@ ntr::BgLayerReplacement Shadow::provide(ntr::Runtime& rt,const ntr::BgLayerReque
     if ((!why.empty() || v.serial%120==0) && std::getenv("EOS_WORLD_TRACE"))
         std::fprintf(stderr,"world provider %d/%d SUBSTITUTE serial=%llu\n",v.engine,v.layer,(unsigned long long)v.serial);
     why.clear();
+    if (current.unwrapped) {
+        ntr::BgLayerReplacement r{texture,v.serial,v.engine,v.layer,current.map_width(),v.height};
+        r.unwrapped=true; r.origin_x=current.origin_x; return r;
+    }
     return {texture,v.serial,v.engine,v.layer,v.width,v.height};
 }
 void Shadow::frame(ntr::Runtime& rt,uint64_t frame,bool enabled) {

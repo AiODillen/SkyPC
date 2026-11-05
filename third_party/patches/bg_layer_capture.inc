@@ -28,11 +28,15 @@
     }
 
     GLuint skypc_sources[4];
+    GLint skypc_unwrap[8] = {}; // per layer: origin x, width (0: the hardware source, wrapping)
     for (int layer = 0; layer < 4; ++layer) {
         skypc_sources[layer] = BGLayerTex[layer];
         if (skypc_provider && skypc_provider_gpu == &GPU) {
             ntr::BgLayerRequest request{skypc_bg_probe[GPU2D.Num][layer].view, ystart, yend};
             const auto result = skypc_provider(request);
-            if (ntr::valid_replacement(request, result)) skypc_sources[layer] = result.texture;
+            if (ntr::valid_replacement(request, result)) {
+                skypc_sources[layer] = result.texture;
+                if (result.unwrapped) { skypc_unwrap[2*layer] = result.origin_x; skypc_unwrap[2*layer+1] = result.width; }
+            }
         }
     }

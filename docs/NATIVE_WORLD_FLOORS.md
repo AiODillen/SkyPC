@@ -46,6 +46,15 @@ ground requires overlay 11 and its own engine/layer ownership. Entry equality ch
 Descriptors may contain unseen map data, but only the original committed entries can pass the visible gate, and the original
 visibility/darkness passes remain in charge.
 
+## Wider than the hardware map (2026-11-05)
+
+With native floors a dungeon picture may be wider than the 64-column ring holds (up to `kMaxNativeExtra`, 32:9). The provider then
+returns an **unwrapped** replacement (`BgLayerReplacement::unwrapped`, `origin_x`): one strip from the picture's left to right edge
+in source coordinates, sampled by the compositor without the 512-pixel wrap. Cells within the ring's reach are the committed ones;
+past it they come from the whole-floor descriptors (grid: evaluated cells only, else blank). Without a replacement, map layers are
+blank past `ffcc_ring_extra` rather than repeating. Segments of split frames are served when the layer's scroll is uniform within them.
+Ground layers are not unwrapped yet (ground stays capped at 96 px).
+
 ## Fallback matrix
 
 | Situation | Result |

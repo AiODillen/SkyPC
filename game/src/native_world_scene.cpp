@@ -1,4 +1,5 @@
 #include "native_world_scene.hpp"
+#include "cfie_game.hpp"
 #include "ntr/runtime.hpp"
 #include <algorithm>
 #include <array>
@@ -135,6 +136,7 @@ void ground_capture(NtrCpu* c,uint32_t mr,int layers,bool wrap) {
 bool scene_project(ntr::Runtime& rt,Snapshot& s,std::string& why) {
     SceneContext ctx;
     ctx.dungeon=rt.overlay_loaded(29); ctx.ground=rt.overlay_loaded(11); ctx.extra=rt.video().wide_extra;
+    ctx.ring_extra=std::min(ctx.extra,ctx.dungeon ? cfie::kMaxDungeonExtra : cfie::kMaxWideExtra);
     if(ctx.dungeon) {
         ctx.dungeon_address=rt.peek32(0x02354138);
         if(!ram(ctx.dungeon_address,0x1A246)) { why="invalid dungeon allocation"; return false; }
@@ -198,9 +200,39 @@ bool scene_project(const SceneContext& ctx,Snapshot& s,std::string& why) {
             expected[y*cols+x]=e; covered[y*cols+x]=true;
         }
     }
-    // All pixels consumed by the existing compositor, including wide margins, must match this commit.
-    const int extra=ctx.extra;
-    for(int y=div8(s.scroll_y); y<=div8(s.scroll_y+191); ++y) for(int x=div8(s.scroll_x-extra); x<=div8(s.scroll_x+255+extra); ++x) {
+    // All pixels consumed by the existing compositor, including wide margins, must match this commit (as far as the hardware map
+    // reaches: past it nothing was committed).
+    const int extra=ctx.ring_extra>0 ? std::min(ctx.extra,ctx.ring_extra) : ctx.extra;
+    const int wide_first=div8(s.scroll_x-extra),wide_last=div8(s.scroll_x+255+extra);
+    if(dungeon && ctx.extra>extra) {
+        // Wider than the ring buffer: one unwrapped strip from the picture's left edge to its right, source cell sx showing world
+        // column w0 + (sx - s0) (s0: the screen's left cell, w0: its world column in the ring's window). Rows stay the ring's.
+        // Within the ring's reach the cells are the game's committed ones (what the original shows, also while a descriptor is
+        // stale: falling back would leave the sides blank); past it, the descriptors.
+        const bool is_grid=v.layer==2;
+        const int x0=(ctx.camera_x>>3)-16,y0=(ctx.camera_y>>3)-4;
+        const int s0=div8(s.scroll_x),w0=x0+mod(s0-x0,cols);
+        const int first=div8(s.scroll_x-ctx.extra),last=div8(s.scroll_x+255+ctx.extra);
+        const int width=(last-first+2)&~1;  // (even: rows of 16-bit cells stay 4-byte aligned for the upload)
+        std::vector<uint16_t> wide(size_t(width)*rows);
+        for(int r=0;r<rows;++r) {
+            const int y=y0+mod(r-y0,rows),my=div3(y),ty=y-my*3;
+            for(int j=0;j<width;++j) {
+                const int x=w0+(first+j-s0),mx=div3(x),tx=x-mx*3;
+                const auto* entries=mx<0 || mx>=56 || my<0 || my>=32 ? floor.outside.data() : floor.entries.data()+(my*56+mx)*9;
+                if(is_grid) {
+                    const int i=(my+16)*120+mx+32;
+                    // (cells the game never evaluated, e.g. past the drawn columns, show no grid rather than a guess)
+                    entries=!grid.hidden && mx>=-32 && mx<88 && my>=-16 && my<48 && grid.known[i] ? grid.entries.data()+i*9 : grid.blank.data();
+                }
+                const int sx=first+j;
+                wide[size_t(r)*width+j]=sx>=wide_first && sx<=wide_last ? s.map[size_t(r)*cols+mod(sx,cols)] : entries[ty*3+tx];
+            }
+        }
+        s.map=std::move(wide); s.unwrapped=true; s.map_cols=width; s.origin_x=first*8;
+        why.clear(); return true;
+    }
+    for(int y=div8(s.scroll_y); y<=div8(s.scroll_y+191); ++y) for(int x=wide_first; x<=wide_last; ++x) {
         const int sx=mod(x,cols),sy=mod(y,rows);
         if(!covered[sy*cols+sx] || expected[sy*cols+sx]!=s.map[sy*cols+sx]) return reject("descriptor/commit mismatch");
     }

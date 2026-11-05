@@ -1,5 +1,39 @@
 # Explorers of Sky port status
 
+## 2026-11-05 (later): wider world view - dungeons fill 32:9 with native floors; native sprites do not run in dungeons (found)
+
+- **User decision:** next native part = wider world view (lift the width caps with the native world).
+- **Done (dungeon floors):** with `graphics.native_world=supported` (floors part on, OpenGL, not "show original") a dungeon picture
+  may be up to `kMaxNativeExtra` 216 px wider per side (32:9 = 214) instead of `kMaxDungeonExtra` 112 (the 64-column ring).
+  - API: `ntr::BgLayerReplacement::unwrapped` + `origin_x`: a texture wider than the hardware map, column 0 = source x origin, no
+    x wrap (text-mode only). melonDS patch: `uUnwrap[4]` per layer in the compositor, `SkyPcLayerCoord` in the BG fetches;
+    `ffcc_ring_extra`/`uRing`: a map layer the provider did not supply is blank past the hardware reach instead of repeating.
+  - `scene_project` (dungeon BG3 floor, BG2 grid): past the ring's reach an unwrapped strip from the picture's left to right edge;
+    within the reach the game's committed cells (what the original shows, also while a descriptor is stale), beyond them the
+    whole-floor descriptors (`floor_begin` re-snapshots all 56x32 tiles on every column/row draw). Grid cells never evaluated: blank.
+  - Native floors now also serve **split frames** (`Model::capture(..., y0, y1)`: this layer's scroll uniform within the segment).
+    Every dungeon frame is split at lines 4-5 and every message box splits more; before, those frames silently used the original
+    (invisible then, black bands now).
+  - Darkness (`eos_dungeon_darkness`) reaches the full picture past 112 px: guest-visible, behind `behaviours.txt` key
+    **`nativewide N`** (`cfie::native_wide`). Guest code otherwise keeps its clamps (ring draws 112, OAM 96, ground 96).
+- **Evidence:** Beach Cave 32:9 (2560x720): `/tmp/w32a/frame_006000.png` before (bars past 112), `/tmp/w32b/frame_006000.png` and
+  `/tmp/w32-final/frame_009400.png` after (floor + darkness to both edges). Walk to 24000 at a shot every 10 frames
+  (`/tmp/w32h`, band scan): no blank bands except title cards; the boss room ("Pit") shows black where its map ends (no art there).
+  21:9 native world off vs supported, Beach Cave walk 12000 frames: 0 state / 0 picture hash differences (split-frame
+  substitution is pixel-exact). ctest 28/28 (+ unwrapped checks in `test_native_world`); dumps 7893, 19690, 45460, 47314 MATCH.
+- **Broken / open:**
+  - **Native sprites never substitute in dungeons** (any width): the provider refused split frames (`q.y0!=0 || q.y1!=192`), and
+    with that relaxed (tried, reverted) `build_scene` selects 2 groups and rejects them in the per-fragment checks (cause not found).
+    So monsters past OAM's 96 px are not drawn; the visibility widening (`eos_visible_on_screen`) was tried and reverted (it
+    would mark monsters seen without drawing them). Test aid used: warp `EOS_WARP_WHO=1 EOS_WARP_OFFSET=-12,0`; Beach Cave is
+    not lit, so the game's sight rule hides other rooms anyway (correct).
+  - Ground scenes still capped at 96 (`kMaxWideExtra`, 21:9 needs 100, 32:9 214): same unwrapped path for ground descriptors not done.
+  - Map edges past the floor (outside tile) show the out-of-bounds tile / black, as the game would.
+- **Next:** (1) dungeon native sprites: allow split segments in `native_sprites_bridge.cpp` `provide`, then find which check in
+  `build_scene` (`native_sprites_pass.cpp`) rejects the 2 selected groups (add a reason per `valid=false`); then widen
+  `eos_visible_on_screen` to the picture when native sprites draw (guest change: key). (2) ground: unwrapped strip from
+  `ground[engine][layer]` descriptors (mirrored edges/wrap as `scene_project`), lift `kMaxWideExtra` with native floors.
+
 ## 2026-11-05: N3 - dungeon team-info box keeps its Belly/Money/Weather/Play column; root menu growth no longer covers it
 
 - **Bug (seen 2026-11-04):** the native dungeon team-info box (TextBox 0x0202FD50 under the root menu) showed only names and HP.

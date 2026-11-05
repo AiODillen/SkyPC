@@ -26,6 +26,8 @@ extern uint16_t aspect;
 extern int wide_extra;
 // The widest picture the current ground map can fill: half the room the camera has in it (the map's width less the screen's), so
 // the sides never show past its edges. Set by eos_ground_camera; the frontend keeps wide_extra at or under it.
+// Past kMaxDungeonExtra (native floors): the dungeon darkness reaches as far as the picture. Off before a dump's "nativewide" key.
+extern bool native_wide;
 extern int map_extra_limit;
 extern bool after_restore;  // past the bug-dump checkpoint (always true outside a replay)
 extern bool mirror_edges;  // the picture shows the map mirrored past its edges (false while replaying an older bug dump)
@@ -62,6 +64,8 @@ extern std::atomic<uint32_t> leader_icon_calls;
 constexpr int kMaxWideExtra = 96;
 // The most the dungeon floor's 64-column ring buffer can show on each side (the window plus the column drawn next must fit in it).
 constexpr int kMaxDungeonExtra = 112;
+// The most any picture is wider on each side (32:9; window_extra's limit): native floors drawn from the whole map can fill it.
+constexpr int kMaxNativeExtra = 216;
 // The most a sprite can reach into each side: OAM's 9-bit x has to hold -64 - this to 256 + this.
 constexpr int kMaxWideObj = 96;
 // Set by the hook when it moves a ground camera (testing).

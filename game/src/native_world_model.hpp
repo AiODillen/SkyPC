@@ -15,12 +15,20 @@ struct Snapshot {
     int scroll_x = 0, scroll_y = 0;
     bool eight_bit = false, extended = false;
     std::vector<uint16_t> map; // logical row-major 8x8 cells, independent of DS screen-block storage
+    // Unwrapped (scene_project, a picture wider than the hardware map holds): `map` is map_cols x (source height / 8) cells whose
+    // column 0 is source x origin_x; x does not repeat (ntr::BgLayerReplacement::unwrapped).
+    bool unwrapped = false;
+    int map_cols = 0, origin_x = 0;
+    int map_width() const { return unwrapped ? map_cols * 8 : source.width; }
     std::array<uint8_t, 65536> tiles{}; // 1024 decoded index tiles in a 32x32 tile atlas
     std::array<uint16_t, 4096> palette{};
 };
 class Model {
 public:
-    std::shared_ptr<const Snapshot> capture(const Read&, const Palette&, const ntr::BgLayerView&, uint64_t epoch, uint64_t frame);
+    // Rows [y0, y1) of the frame: one compositor segment (another register changed mid-frame); this layer's scroll must be
+    // uniform within it.
+    std::shared_ptr<const Snapshot> capture(const Read&, const Palette&, const ntr::BgLayerView&, uint64_t epoch, uint64_t frame,
+                                            int y0 = 0, int y1 = 192);
     const std::string& reason() const { return reason_; }
     void reset() { last_.reset(); reason_.clear(); }
 private:

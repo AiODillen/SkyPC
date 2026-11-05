@@ -122,7 +122,7 @@ bool Renderer::init(std::string& error) {
 }
 unsigned Renderer::draw(const Snapshot& s) {
     // Content was revalidated against this segment's committed source before this call. Reuse only identical assets.
-    if (outputs_[0] && epoch_==s.epoch && width_==s.source.width && height_==s.source.height &&
+    if (outputs_[0] && epoch_==s.epoch && width_==s.map_width() && height_==s.source.height &&
         tiles_==s.tiles_generation && palette_==s.palette_generation && map_==s.map_generation) return outputs_[0];
     Comparison result;
     GlScope scope;
@@ -141,17 +141,17 @@ unsigned Renderer::draw(const Snapshot& s) {
     }
     if(fresh || map_!=s.map_generation) {
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,inputs_[0]);
-        glTexImage2D(GL_TEXTURE_2D,0,GL_R16UI,s.source.width/8,s.source.height/8,0,GL_RED_INTEGER,GL_UNSIGNED_SHORT,s.map.data());
+        glTexImage2D(GL_TEXTURE_2D,0,GL_R16UI,s.map_width()/8,s.source.height/8,0,GL_RED_INTEGER,GL_UNSIGNED_SHORT,s.map.data());
         result.upload_bytes+=s.map.size()*2;
     }
-    if(width_!=s.source.width || height_!=s.source.height) {
+    if(width_!=s.map_width() || height_!=s.source.height) {
         for(int i=0;i<2;++i) {
             glBindTexture(GL_TEXTURE_2D,outputs_[i]); params();
-            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,i?256:s.source.width,i?192:s.source.height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,i?256:s.map_width(),i?192:s.source.height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb_[i]); glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,outputs_[i],0);
             if(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) result.error="native world FBO incomplete";
         }
-        width_=s.source.width; height_=s.source.height;
+        width_=s.map_width(); height_=s.source.height;
     }
     result.upload_cpu_ms=ms(upload);
     const auto draw=Clock::now();

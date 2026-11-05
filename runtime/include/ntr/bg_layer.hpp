@@ -27,11 +27,16 @@ struct BgLayerReplacement {
     uint64_t serial = 0;
     int engine = -1, layer = -1, width = 0, height = 0;
     BgLayerEncoding encoding = BgLayerEncoding::SixBitRgbAlpha;
+    // Unwrapped (wider than the hardware map): texture column 0 is source x `origin_x` and x does not repeat, so a wide
+    // picture can show more than the 512-pixel hardware map holds. Text-mode layers with one x scroll for all rows only.
+    bool unwrapped = false;
+    int origin_x = 0;
 };
 using BgLayerProvider = std::function<BgLayerReplacement(const BgLayerRequest&)>;
 inline bool valid_replacement(const BgLayerRequest& q, const BgLayerReplacement& r) {
     return r.encoding == q.source.encoding && r.texture && r.texture != q.source.texture && r.serial == q.source.serial &&
         r.engine == q.source.engine && r.layer == q.source.layer &&
-        r.width == q.source.width && r.height == q.source.height;
+        (r.unwrapped ? r.width > 0 && r.width <= 4096 && q.source.type >= 0 && q.source.type < 2 : r.width == q.source.width) &&
+        r.height == q.source.height;
 }
 }

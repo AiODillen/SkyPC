@@ -3,10 +3,10 @@
 
 namespace eos::world {
 std::shared_ptr<const Snapshot> Model::capture(const Read& read, const Palette& ext, const ntr::BgLayerView& v,
-                                             uint64_t epoch, uint64_t frame) {
+                                             uint64_t epoch, uint64_t frame, int y0, int y1) {
     const auto reject = [&](const char* why) -> std::shared_ptr<const Snapshot> { reason_ = why; return {}; };
-    if (!v.enabled || !v.complete || !v.stable || v.rows != 192 || v.segments != 1)
-        return reject("inactive/incomplete or split-frame layer");
+    if (y0 < 0 || y1 > 192 || y0 >= y1 || !v.enabled || !v.stable || v.rows != y1 || (y0 == 0 && y1 == 192 && v.segments != 1))
+        return reject("inactive/incomplete layer");
     if (v.engine < 0 || v.engine > 1 || v.layer < 0 || v.layer > 3 || v.type < 0 || v.type > 1 || (v.bgcnt & 0x40))
         return reject("native source requires text tiles without mosaic");
     const int width = (v.bgcnt & 0x4000) ? 512 : 256, height = (v.bgcnt & 0x8000) ? 512 : 256;
@@ -14,14 +14,15 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, const Palette& 
     if (extended && v.engine) return reject("engine B extended palette reader unavailable");
     if (v.width != width || v.height != height || v.type != int(eight) || v.tile_base >= 0x100000 || v.map_base >= 0x100000 ||
         v.palette_offset != (extended ? 1 + 16*(v.layer + (v.layer<2 && (v.bgcnt&0x2000) ? 2 : 0)) : 0)) return reject("inconsistent BG format/bases/palette slot");
-    if (v.scroll[0] < -512 || v.scroll[0] > 511 || v.scroll[1] < -512 || v.scroll[1] > 511)
+    const int scroll_x = v.scroll[2*y0], scroll_y = v.scroll[2*y0+1] - y0;
+    if (scroll_x < -512 || scroll_x > 511 || scroll_y < -512 || scroll_y > 511)
         return reject("text scroll outside hardware range");
-    for (int y = 0; y < 192; ++y)
-        if (v.scroll[2*y] != v.scroll[0] || v.scroll[2*y+1] != v.scroll[1] + y)
+    for (int y = y0; y < y1; ++y)
+        if (v.scroll[2*y] != scroll_x || v.scroll[2*y+1] != scroll_y + y)
             return reject("scanline scroll/effect outside pilot contract");
     auto s = std::make_shared<Snapshot>();
     s->source = v; s->epoch = epoch; s->frame = frame; s->eight_bit = eight; s->extended = extended;
-    s->scroll_x = v.scroll[0]; s->scroll_y = v.scroll[1];
+    s->scroll_x = scroll_x; s->scroll_y = scroll_y;
     const auto vram = [&](uint32_t offset, uint8_t* out, size_t n) {
         // Engine A BG address space wraps at 512 KiB, including global character/screen bases.
         while (n) {

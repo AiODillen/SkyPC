@@ -30,6 +30,7 @@ AnalogMovement analog_movement = AnalogMovement::SinglePlayer;
 uint16_t aspect = 0x1555;
 int wide_extra = 0;
 int map_extra_limit = kMaxWideExtra;
+bool native_wide = false;
 bool mirror_edges = true;
 bool wide_entrances = true;
 bool wrap_floor = true;
@@ -685,7 +686,7 @@ extern "C" void eos_dungeon_darkness(NtrCpu* c) {
         if (previous != alpha) std::fprintf(stderr, "darkness DRAW alpha=%u room=%u frame=%d\n", unsigned(alpha), room, frame);
         previous = alpha;
     }
-    const int e = std::clamp(cfie::wide_extra, 0, cfie::kMaxDungeonExtra), left = -e, right = 256 + e;
+    const int e = std::clamp(cfie::wide_extra, 0, cfie::native_wide ? cfie::kMaxNativeExtra : cfie::kMaxDungeonExtra), left = -e, right = 256 + e;
     uint32_t saved[16];
     std::memcpy(saved, c->r, sizeof saved);
     c->r[13] = (c->r[13] - 64) & ~7u;

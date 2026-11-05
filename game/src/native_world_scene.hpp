@@ -20,6 +20,9 @@ struct SceneContext {
     uint32_t dungeon_address=0;
     uint16_t floor_identity=0;
     int camera_x=0, camera_y=0, extra=0;
+    // The most the game's hardware map holds on each side (its ring buffer / tilemap; 0: extra). A wider picture gets an unwrapped
+    // map (Snapshot::unwrapped): within ring_extra checked against the commits as before, past it from the descriptors alone.
+    int ring_extra=0;
 };
 bool scene_project(const SceneContext&, Snapshot&, std::string& reason);
 bool scene_project(ntr::Runtime&, Snapshot&, std::string& reason);

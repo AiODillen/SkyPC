@@ -16,6 +16,14 @@ int main() {
     replacement.texture=0; CHECK(!ntr::valid_replacement(request,replacement));
     replacement.texture=20; replacement.encoding=static_cast<ntr::BgLayerEncoding>(99);
     CHECK(!ntr::valid_replacement(request,replacement));
+    // Unwrapped (a picture wider than the hardware map): any width up to 4096, text-mode sources only, same height.
+    replacement.encoding=ntr::BgLayerEncoding::SixBitRgbAlpha; replacement.unwrapped=true; replacement.width=704; replacement.origin_x=-120;
+    request.source.type=-1; CHECK(!ntr::valid_replacement(request,replacement));
+    request.source.type=0; CHECK(ntr::valid_replacement(request,replacement));
+    request.source.type=2; CHECK(!ntr::valid_replacement(request,replacement));
+    request.source.type=0; replacement.width=5000; CHECK(!ntr::valid_replacement(request,replacement));
+    replacement.width=704; replacement.height=512; CHECK(!ntr::valid_replacement(request,replacement));
+    replacement.height=256; replacement.unwrapped=false; CHECK(!ntr::valid_replacement(request,replacement));
     WorldFixture f;
     eos::world::Model m;
     f.entry(32,2,0x5C03); // second screen block, tile 3, both flips, bank 5

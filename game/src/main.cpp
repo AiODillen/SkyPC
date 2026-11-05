@@ -67,6 +67,7 @@
 extern "C" int ffcc_ground_layers[2];  // melonDS (patched): the ground map BG mask for each engine
 int g_window_w = 0, g_window_h = 0;  // --window-size (0: the layout's default)
 extern "C" int ffcc_map_layers;  // melonDS (patched): engine A layers that continue into the sides (the dungeon floor)
+extern "C" int ffcc_ring_extra;  // melonDS (patched): the most a hardware BG map shows on each side (past it: native or blank)
 extern "C" int ffcc_wide_3d_sides;  // melonDS (patched): 3D keeps its 4:3 place but may draw into the sides (dungeons, wide ground maps)
 extern "C" int ffcc_wide_obj;  // melonDS (patched): engine A OAM x below 256 + this is right of the screen (the dungeon)
 
@@ -736,6 +737,7 @@ public:
         cfie::wide_entrances = frames_ > entrances_from;
         cfie::wrap_floor = frames_ > wraps_from;
         cfie::picture_sheets = frames_ > sheets_from;
+        cfie::native_wide = frames_ > nativewide_from;
         eos::native_ui::set_sub_screen(sub_screen_);
         eos::native_ui::set_advanced_menus(frames_ > advanced_from);
         if (std::getenv("EOS_BG_TRACE") && frames_ > restore_frame && frames_ % 20 == 0) {  // testing: both engines' DISPCNT, BG control and scroll, blend
@@ -786,6 +788,7 @@ public:
             ground_ = ground;
             if (!ground) ffcc_ground_layers[0] = ffcc_ground_layers[1] = 0, cfie::still_picture = 0;
             if (!dungeon) ffcc_map_layers = ffcc_wide_3d_sides = ffcc_wide_obj = 0;
+            ffcc_ring_extra = dungeon ? cfie::kMaxDungeonExtra : cfie::kMaxWideExtra;
             if (wanted_extra() != runtime_->video().wide_extra) {  // (the picture's width follows what is on screen)
                 sync_video();
                 update_layout();
@@ -1415,7 +1418,8 @@ private:
         add("timeline.txt", timeline.str());
         add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\nwraps " + std::to_string(wraps_from)
             + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from)
-            + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from) + "\n");
+            + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from)
+            + "\nnativewide " + std::to_string(nativewide_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
         add("widths.txt", widths.str());
@@ -1606,9 +1610,16 @@ private:
             extra = restore_extra_ >= 0 ? restore_extra_ : window_extra(pw, ph);
         }
         // No wider than the ground tilemap holds, nor than the map in view has room for (a narrow room would show blank sides).
-        if (!ground_) return std::min(extra, cfie::kMaxDungeonExtra);  // (a dungeon floor: as wide as its ring buffer holds)
+        // (a dungeon floor: as wide as its ring buffer holds; with native floors any width, drawn from the whole floor map)
+        if (!ground_) return std::min(extra, native_wide_floors() ? cfie::kMaxNativeExtra : cfie::kMaxDungeonExtra);
         if (cfie::still_picture) return 0;  // (a strip of separate pictures: the sides would show the next one)
         return std::min({extra, cfie::kMaxWideExtra, cfie::map_extra_limit});
+    }
+    // Native floors (W1) can be wider than the hardware map: Snapshot::unwrapped. Past the hardware reach (ffcc_ring_extra) the
+    // compositor blanks a map layer the native provider did not supply (a fallback frame), instead of showing it repeat.
+    bool native_wide_floors() const {
+        return settings.native_world == NativeWorldMode::Supported && settings.native_parts.floors && !settings.show_original
+            && runtime_ && runtime_->video().renderer == ntr::Renderer::OpenGL && !std::getenv("EOS_NO_NATIVE_WIDE");
     }
     // A dungeon floor is drawn wide (eos_dungeon_floor_draw); EOS_NO_DUNGEON_WIDE keeps dungeons 4:3.
     bool dungeon_wide() const { return presenter_.dungeon() && !std::getenv("EOS_NO_DUNGEON_WIDE"); }
@@ -2274,6 +2285,8 @@ public:
     // The same for the redraws when native parts are switched while shown (redraw_claimed_windows, restore_minimap_layer;
     // behaviours.txt "redraws N").
     uint64_t redraws_from = 0;
+    // Dungeon darkness as wide as a picture past the ring buffer's reach (cfie::native_wide; behaviours.txt "nativewide N").
+    uint64_t nativewide_from = 0;
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;
     size_t restore_event_ = 0, restore_width_event_ = 0;
@@ -2607,7 +2620,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, advanced_from = 0, redraws_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -2896,7 +2909,7 @@ int main(int argc, char** argv) {
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = advanced_from = redraws_from = restore_frame;
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = advanced_from = redraws_from = nativewide_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
             bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
@@ -2906,7 +2919,8 @@ int main(int argc, char** argv) {
                     || (key == "subwindows" && behaviours >> subwindows_from && subwindows_from <= restore_frame)
                     || (key == "sheets" && behaviours >> sheets_from && sheets_from <= restore_frame)
                     || (key == "advanced" && behaviours >> advanced_from && advanced_from <= restore_frame)
-                    || (key == "redraws" && behaviours >> redraws_from && redraws_from <= restore_frame);
+                    || (key == "redraws" && behaviours >> redraws_from && redraws_from <= restore_frame)
+                    || (key == "nativewide" && behaviours >> nativewide_from && nativewide_from <= restore_frame);
             if (!ok || !behaviours.eof()) {
                 std::fprintf(stderr, "invalid bug checkpoint behaviours.txt\n");
                 return 2;
@@ -3001,6 +3015,7 @@ int main(int argc, char** argv) {
     host.sheets_from = sheets_from;
     host.advanced_from = advanced_from;
     host.redraws_from = redraws_from;
+    host.nativewide_from = nativewide_from;
     host.restore_settings = std::move(restore_settings);
     host.restore_widths = std::move(restore_widths);
     host.verify_state_only = verify_state_only;
