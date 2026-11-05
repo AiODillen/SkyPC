@@ -67,6 +67,11 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   the picture of that frame is the old map at the new camera (HANDOFF trap: ground picture shows the previous frame's camera,
   `shown_edges_`) or native floors/sprites one frame stale; compare native world off.
 
+- 2026-11-06: the move replace screen ("forget a move" when a team member learns a 5th move, e.g. after Page Up level-up) has no
+  cursor: the native list does not show which row is selected. Start: dungeon level-up with 4 known moves (Beach Cave save +
+  `levelup 5` script step, A presses); `EOS_UI_WIN_TRACE=1` / `EOS_UI_CLAIM_TRACE=1` for the window kind (moves list 0x02030DDC
+  or a menu), then the cursor source (input cursor contexts 0x022A845C, HANDOFF trap) for its selection bar.
+
 ### Found by agents while testing
 - Fullscreen (`display.fullscreen = true`, F11) under Umbriel shows nothing: the window becomes a column tile (1536x960 at y 44)
   and the screen shows only the wallpaper; XWayland (SDL's default here) and `SDL_VIDEO_DRIVER=wayland` alike. Windowed is fine.
