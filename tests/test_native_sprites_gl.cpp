@@ -33,7 +33,8 @@ void simple_object() {
     const auto scene=build_scene(journal,q,actual);
     CHECK(scene.sprites.size()==1 && scene.sprites[0].x==-300 && scene.sprites[0].y==20 && !scene.sprites[0].owned_palette);
     CHECK(scene.sprites[0].rgba.size()==256 && scene.sprites[0].rgba[0]>=248 && scene.sprites[0].rgba[1]==0 && scene.sprites[0].rgba[3]==255);
-    g->simple=false;CHECK(build_scene(journal,q,actual).sprites.empty());  // (the same group as a WAN one: no images)
+    g->simple=false;CHECK(build_scene(journal,q,actual).sprites.size()==1);  // (a WAN group without owned images: its VRAM pixels too)
+    g->fragments[0].tile_observed=false;journal.end(id);CHECK(build_scene(journal,q,actual).sprites.empty());  // (no resolved tile: original)
 }
 void native_pass() {
     using namespace eos::sprites;

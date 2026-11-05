@@ -91,9 +91,16 @@ NativeScene build_scene(Journal& journal,const ntr::SpriteLayerRequest& q,const 
     for(auto id:selected) {
         const auto* g=journal.group(id);
         if(!g){note_why("no-group");continue;} if(g->simple)note_why("simple-selected"); if(duplicate.count(id)){note_why("duplicate");continue;} if(!g->selected_complete){note_why("incomplete");continue;}
-        if(!g->simple && g->wan_images.size()!=g->fragments.size()){note_why("wan-images");continue;}
+        // Without owned WAN images (simple objects; WANs whose images stay resident in VRAM, e.g. effects whose first fragment has
+        // no image index) the fragments' committed VRAM pixels are used, as the original draws them; past OAM's reach they come
+        // from the same resolved tiles.
+        // A WAN group whose own pixels differ from the committed ones (a palette effect) is tried again from VRAM.
+        bool vram=g->simple || g->wan_images.size()!=g->fragments.size();
+        if(vram && !g->simple)note_why(("vram:"+(g->wan_reason.empty()?std::string("not captured"):g->wan_reason)).c_str());
         const auto range=journal.range(g->info);if(!range){note_why("no-range");continue;}
         std::vector<NativeSprite> sprites;bool valid=true;
+        for(int attempt=0;attempt<2;++attempt){
+        if(attempt){if(vram || valid)break;vram=true;valid=true;sprites.clear();note_why("vram-retry");}
         const auto read=[&](uint32_t p,uint8_t* out,size_t n) {
             const uint32_t tb=q.engine?0x06600000:0x06400000,pb=0x05000200+q.engine*0x400;
             if(p>=tb && uint64_t(p-tb)+n<=q.assets->tiles.size()){std::copy_n(q.assets->tiles.data()+p-tb,n,out);return true;}
@@ -110,7 +117,7 @@ NativeScene build_scene(Journal& journal,const ntr::SpriteLayerRequest& q,const 
             const bool has_emitted=std::any_of(g->fragments.begin(),g->fragments.end(),[](const Fragment& part){return part.emitted;});
             const bool ordinary=preserves_palette && !(a[0]&0x2000) && !(f.parameters[5]&255) && !(f.parameters[7]&0xff00) && !(f.wan[3]&0x400) &&
                                 (g->palette_custom==0xff || g->palette_custom==(f.parameters[4]&255));
-            if(!g->simple && neutral_palettes.count(g->palette_data) && ordinary && source_bank*64+64<=g->wan_palette.size()) {
+            if(!vram && neutral_palettes.count(g->palette_data) && ordinary && source_bank*64+64<=g->wan_palette.size()) {
                 // The game's committed palette controller proves no colour effect is active. Native assets then
                 // own their palette, independent of finite DS banks or a later actor reusing the same bank.
                 auto owned=palette;bool committed=true;
@@ -121,10 +128,10 @@ NativeScene build_scene(Journal& journal,const ntr::SpriteLayerRequest& q,const 
                 if(!has_emitted || pressure.count(g->info) || committed){palette=owned;s.owned_palette=true;}
             }
             std::string why;
-            if(f.y < -64 || f.y>=192){note_why("y-range");valid=false;break;}
-            // (a simple object has no WAN data: its committed VRAM pixels, as the original draws them)
-            if(g->simple ? !pixels(read,q.dispcnt,q.engine,a,s.width,s.height,s.rgba,why,&q.assets->ext_palette)
-                         : !wan_pixels(*g,i,q.dispcnt,palette,s.width,s.height,s.rgba,why,&q.assets->ext_palette)){note_why(((g->simple?"simple-pixels:":"wan-pixels:")+why).c_str());valid=false;break;}
+            // (above or below the screen: nothing to draw; an original copy, if the game emitted one, stays as it is)
+            if(f.y < -64 || f.y>=192){note_why("y-range-skipped");continue;}
+            if(vram ? !pixels(read,q.dispcnt,q.engine,a,s.width,s.height,s.rgba,why,&q.assets->ext_palette)
+                         : !wan_pixels(*g,i,q.dispcnt,palette,s.width,s.height,s.rgba,why,&q.assets->ext_palette)){note_why(((vram?"vram-pixels:":"wan-pixels:")+why).c_str());valid=false;break;}
             const auto original=emitted.find({id,i});
             if(f.emitted && original==emitted.end()){note_why("emitted-unmatched");valid=false;break;}
             if((a[0]&0x100) && !f.emitted) {
@@ -136,7 +143,7 @@ NativeScene build_scene(Journal& journal,const ntr::SpriteLayerRequest& q,const 
                 if(!witnessed){note_why("affine-unwitnessed");valid=false;break;}
             }
             if(original!=emitted.end() && compiled.count(original->second)){s.original=compiled[original->second];if(q.sprites[s.original].attributes!=a){note_why("attributes");valid=false;break;}}
-            if(f.emitted && !g->simple) {
+            if(f.emitted && !vram) {
                 const auto read_owned=[&](uint32_t p,uint8_t* out,size_t n) {
                     const uint32_t tb=q.engine?0x06600000:0x06400000,pb=0x05000200+q.engine*0x400;
                     if(p>=tb && uint64_t(p-tb)+n<=q.assets->tiles.size()){std::copy_n(q.assets->tiles.data()+p-tb,n,out);return true;}
@@ -154,6 +161,7 @@ NativeScene build_scene(Journal& journal,const ntr::SpriteLayerRequest& q,const 
             }
             if(!valid)break;
             sprites.push_back(std::move(s));
+        }
         }
         if(!valid)continue;
         note_why("native"); if(g->simple)note_why("simple-native");

@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-11-06 (evening): every sprite group in town and Beach Cave drawn natively (VRAM-sourced groups, retry, invisible rows)
+
+- **Asked (user):** next (native work list step 1, renderer coverage). Rule now: native first, bugs only listed in USER_CHECKS.md.
+- **Found (`EOS_SPRITE_WHY`, reasons now printed):** groups left on OAM were `wan-images: WAN assembly index` (effects such as the
+  beach bubbles: first fragment has no image index, tiles resident in VRAM), `non-2D WAN`, `WAN palette mode/bounds`; then
+  `y-range` (a fragment above/below the screen rejected its group) and `committed-pixels` (WAN pixels differ from the committed
+  ones: palette effects).
+- **Done (`build_scene`):** a group without owned WAN images takes its fragments' committed VRAM pixels (like simple objects); a WAN
+  group that fails its own pixels/committed check is tried once more from VRAM (`vram-retry`); fragments outside rows -64..191 are
+  skipped (their original copy, if any, stays). New `EOS_SPRITE_WHY` keys: `vram:<reason>`, `vram-retry`, `y-range-skipped`.
+- **Evidence:** Beach Cave clear script, 45000 frames at 16:9, native world off vs supported: 0 state and 0 picture hash differences;
+  every selected group native (no rejection keys left). Beach dump 45460 at 16:9, 1230 frames: 0/0. Town dump 7893: only native.
+  Dumps 7893, 19690, 45460, 47314 MATCH; ctest 29/29 (test_native_sprites_gl: WAN group without images uses VRAM).
+- **Next (native list step 1 rest):** leader action icon ov29_022F2B74 (simple object, leader-centred); thrown items need a throw
+  fixture; then step 2 (N3 window survey).
+
 ## 2026-11-06 (later): thrown-item shadows and stat-change arrows past the DS edge
 
 - **Asked (user):** next (= DisplayThrownItemShadow and the unknown simple objects).

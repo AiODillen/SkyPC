@@ -44,8 +44,8 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 
 ## Native work left (in order; details in HANDOFF roadmap / NATIVE_PRESENTATION_PLAN.md)
 
-1. Native renderer coverage: ground WAN groups that stay on OAM (`wan-images` in `EOS_SPRITE_WHY`, e.g. the beach bubbles);
-   thrown items in flight (needs a throw fixture); leader action icon (ov29_022F2B74).
+1. Native renderer coverage: [x] all sprite groups in town/Beach Cave native (2026-11-06); thrown items in flight (needs a throw
+   fixture); leader action icon (ov29_022F2B74).
 2. N3 native windows: survey still-original windows (`EOS_UI_WIN_TRACE=1`, kind=Info/Passive) and convert the common ones;
    dungeon IQ/tactics advanced menus; off-mode hash gate. (Day care/job boards deferred by the user.)
 3. W3 rollout: natural weather and dark-floor fixtures, window masks / display capture / split effects, coverage gate, then
