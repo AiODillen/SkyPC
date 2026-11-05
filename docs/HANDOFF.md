@@ -17,6 +17,8 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   gate in `place_native_ui` and a row in `DebugWindow` - or it cannot be switched back.
 - Trap: zeroing a window's cells in the screen-0 map buffer only reaches the BG object if its rectangle is in the buffer's copy
   list (0x022AA39C + buf*0x904: entries x/y/w/h, count +0x900, max 16; EU sub_02029000/sub_02029054). Normal claims never needed it.
+- Trap: TextBox/dialogue journals restart on a glyph above-left of the previous one (page turn), except when it is left of all earlier
+  text (a column printed after the one right of it, e.g. the dungeon team-info box); see `Model::record_glyph`.
 - Trap: the dungeon minimap and window text share engine A BG1; never rewrite map cells blindly. World trace `serial=` counts provided
   frames, not game frames.
 
@@ -445,7 +447,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Native presentation N2 actual VRAM commits + indexed bitmap assets, mixed order, DTCM colour arguments, both-engine audits (docs/NATIVE_UI_TRANSFER.md)
 - [x] Native presentation N2 copied descriptor provenance + cursor OAM grouping/hardware attributes (docs/NATIVE_UI_DRAW.md)
 - [x] N3 prerequisite audit 2026-10-30: off/shadow/supported setting, menu result/cancel sentinels
-- [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01), Kecleon Shop/storage incl. collection menu (2026-11-02), team list (rich menus: coloured labels), area-name/team-info boxes, portrait ring closed, advanced menus (partner list, IQ skills), summary pages (2026-11-03); open: other Info boxes, day care/job boards (postponed by the user); style pass done 2026-11-02 (talk box wait arrows, frontend green theme done)
+- [ ] N3 native windows (supported mode): menus, dialogue, bag, TextBoxes, portrait, moves, battle log + icons/colours (2026-11-01), Kecleon Shop/storage incl. collection menu (2026-11-02), team list (rich menus: coloured labels), area-name/team-info boxes, portrait ring closed, advanced menus (partner list, IQ skills), summary pages (2026-11-03), dungeon team-info box full column + menu growth fit (2026-11-05); open: other Info boxes, day care/job boards (postponed by the user); style pass done 2026-11-02 (talk box wait arrows, frontend green theme done)
 - [x] H1 native HUD/map size controls: independent persisted 50–200% sizes, left-column fit, native placement overlap, guest icon blink (2026-11-02; docs/NATIVE_UI_HUD.md)
 - [x] H1 acceptance (EU/Linux, 2026-11-02): physical 1.25x/fullscreen/live growth, low HP/starvation/priority/recovery, dungeon portrait overlap and multi-speaker story
 - [x] W0 native world shadow renderer/compositor contract: isolated static/scrolled dungeon floor comparison, unchanged visible output and measured costs (2026-11-02; NATIVE_WORLD_FOUNDATION.md)

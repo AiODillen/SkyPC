@@ -239,12 +239,25 @@ void Model::record_glyph(int i,uint32_t contents,uint32_t update,GlyphAtom atom)
     if(s.text.glyphs.size()+s.text.icons.size()>=2048) {s.text.unsupported=true;return;}
     // Dialogue / TextBox page turn: the guest wipes the window pixels without ClearWindow, then prints from the top again. A glyph above and not to the
     // right of the previous one can only be a new page, so the journal restarts (otherwise the old page stays under the new text). A glyph above but
-    // to the right is the next column of a box drawn column by column (the name-entry keyboard), not a new page.
-    if((update==0x0202F77C || update==0x0202FD50) && !s.text.glyphs.empty() && atom.y<s.text.glyphs.back().y && atom.x<=s.text.glyphs.back().x) {
-        s.text.glyphs.clear();s.text.icons.clear();
+    // to the right is the next column of a box drawn column by column (the name-entry keyboard), not a new page; so is a glyph left of
+    // everything drawn so far (the dungeon team-info box prints Belly/Money/Weather/Play first, then the names and HP left of them).
+    const auto left_of_all=[&]{return std::all_of(s.text.glyphs.begin(),s.text.glyphs.end(),[&](const GlyphAtom& g){return g.x>=atom.x+atom.advance;});};
+    // A later glyph landing on that earlier text shows the guest had wiped it after all (a new page whose first line is wider than all
+    // of the old page's lines, e.g. centred narration): the earlier text goes. (Exactly the same place is a redraw, e.g. the play time.)
+    const auto overlaps=[&](const GlyphAtom& g){return g.y==atom.y && g.x!=atom.x && g.x<atom.x+atom.advance && atom.x<g.x+g.advance;};
+    auto& t=s.text;
+    if((update==0x0202F77C || update==0x0202FD50) && !t.glyphs.empty() && atom.y<t.glyphs.back().y && atom.x<=t.glyphs.back().x) {
+        if(left_of_all()) {t.column_glyphs=t.glyphs.size();t.column_icons=t.icons.size();}
+        else {t.glyphs.clear();t.icons.clear();t.column_glyphs=t.column_icons=0;}
+    } else if(t.column_glyphs && std::any_of(t.glyphs.begin(),t.glyphs.begin()+t.column_glyphs,overlaps)) {
+        t.glyphs.erase(t.glyphs.begin(),t.glyphs.begin()+t.column_glyphs);
+        t.icons.erase(t.icons.begin(),t.icons.begin()+std::min(t.column_icons,t.icons.size()));
+        t.column_glyphs=t.column_icons=0;
     }
     // Drawing again at exactly the same place covers the old glyph (the alert box redraws its incoming message every scroll frame).
-    std::erase_if(s.text.glyphs,[&](const GlyphAtom& g){return g.x==atom.x && g.y==atom.y;});
+    const auto same=[&](const GlyphAtom& g){return g.x==atom.x && g.y==atom.y;};
+    t.column_glyphs-=std::count_if(t.glyphs.begin(),t.glyphs.begin()+t.column_glyphs,same);
+    std::erase_if(t.glyphs,same);
     atom.ordinal=uint32_t(s.text.glyphs.size()+s.text.icons.size());
     s.text.glyphs.push_back(std::move(atom));
 }
@@ -263,6 +276,7 @@ void Model::scroll(int i,uint32_t contents,uint32_t update,int rows) {
     auto& s=slots_[i];
     if(s.contents!=contents || s.update!=update){invalidate(i);s.contents=contents;s.update=update;s.live=true;s.text.unsupported=true;return;}
     auto& t=s.text;
+    t.column_glyphs=t.column_icons=0;
     for(auto& g:t.glyphs)g.y-=rows;
     for(auto& g:t.icons)g.y-=rows;
     for(auto& r:t.rules)r.y-=rows;
@@ -278,7 +292,7 @@ void Model::record_icon(int i,uint32_t contents,uint32_t update,IconAtom atom) {
     if(!atom.asset || atom.advance!=atom.asset->width || s.text.glyphs.size()+s.text.icons.size()>=2048) {
         s.text.unsupported=true;return;
     }
-    std::erase_if(s.text.icons,[&](const IconAtom& g){return g.x==atom.x && g.y==atom.y;});
+    if(std::erase_if(s.text.icons,[&](const IconAtom& g){return g.x==atom.x && g.y==atom.y;}))s.text.column_glyphs=s.text.column_icons=0;
     atom.ordinal=uint32_t(s.text.glyphs.size()+s.text.icons.size());s.text.icons.push_back(std::move(atom));
 }
 bool Model::transfer(const Read& read,const Read& video,uint32_t source,uint32_t destination,uint32_t length) {

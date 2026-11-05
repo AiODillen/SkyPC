@@ -532,9 +532,10 @@ public:
                 // The original window is suppressed (claimed_window), so the native panel takes its place exactly.
                 // First flexible-layout test: 1.6x larger than the DS window, keeping its bottom-right corner.
                 // The growth stops (down to 1.0 = the original rectangle) before the menu would cover another window of its screen.
+                // (Checked where it ends up: a menu near the top is pushed down by the clamp below, onto the box under it.)
                 float kGrow = 1.6f;
                 const auto overlaps = [&](float g) {
-                    const float gx = w->x - (g-1)*w->width, gy = w->y - (g-1)*w->height, gw = w->width*g, gh = w->height*g;
+                    const float gx = std::max(w->x - (g-1)*w->width, -extra), gy = std::max(w->y - (g-1)*w->height, 0.0f), gw = w->width*g, gh = w->height*g;
                     for (const auto& o : native_ui_snapshot_->windows)
                         if (&o != w && o.key.screen == w->key.screen && o.width > 0 && o.height > 0
                             && gx < o.x+o.width && o.x < gx+gw && gy < o.y+o.height && o.y < gy+gh) return true;

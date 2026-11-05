@@ -45,6 +45,7 @@ struct TextPage {
     std::vector<IconAtom> icons; // Ordinals preserve ordering across both producer types.
     std::vector<RuleAtom> rules; // alert box group separators
     bool from_clear=false, unsupported=false;
+    size_t column_glyphs=0, column_icons=0; // glyphs/icons drawn before a column left of all earlier text began (0: none; Model::record_glyph)
     // Observation only: other raster/icon producers and visibility still need ownership verification.
 };
 class IconAtlas {

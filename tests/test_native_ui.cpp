@@ -119,6 +119,22 @@ int main() {
     for(int i=0;i<2050;++i){auto h=g;h.x=i;model.record_glyph(0,0x02100000,0x0202B8BC,h);}
     s=model.capture(f.reader(),32);CHECK(s->windows[0].text.unsupported && s->windows[0].text.glyphs.size()==2048);
     model.reset();s=model.capture(f.reader(),33);CHECK(s->windows[0].text.glyphs.empty());
+    {   // TextBox page turn vs a column drawn left of earlier text (dungeon team info: Belly/Money first, then names/HP at the left).
+        Fixture a;Model m;const uint32_t p=0x02100000,fn=0x0202FD50;a.window(0,0,fn);m.clear_text(0,p,fn);
+        const auto at=[&](int x,int y){GlyphAtom q=g;q.x=x;q.y=y;m.record_glyph(0,p,fn,q);};
+        const auto count=[&](uint64_t f){return m.capture(a.reader(),f)->windows[0].text.glyphs.size();};
+        at(115,0);at(121,0);at(115,12);at(160,12);  // right column
+        at(4,0);at(10,0);at(4,12);                  // left column: kept with the right one
+        CHECK(count(60)==7);
+        at(160,12);CHECK(count(61)==7);             // redraw at the same place (play time): nothing else goes
+        at(4,0);CHECK(count(62)==1);                // ordinary page turn (above, not right, overlapping): restart
+        Model c;c.clear_text(0,p,fn);
+        const auto cat=[&](int x,int y){GlyphAtom q=g;q.x=x;q.y=y;c.record_glyph(0,p,fn,q);};
+        cat(80,0);cat(86,0);cat(80,12);             // centred page 1
+        cat(60,0);CHECK(c.capture(a.reader(),63)->windows[0].text.glyphs.size()==4);  // wider page 2: looks like a left column
+        cat(66,0);cat(72,0);cat(78,0);              // ... until it lands on page 1's text: page 1 goes
+        CHECK(c.capture(a.reader(),64)->windows[0].text.glyphs.size()==4);
+    }
     {   // Alert box: overdraw at the same place replaces, pixel scrolls move/drop atoms, separators scroll too; shown in states 1-3 only.
         Fixture a;Model m;a.window(0,0,0x02030568);const uint32_t p=0x02100000;a.put(p+4,2);a.put(window_list+6,28,1);a.put(window_list+7,5,1);
         m.clear_text(0,p,0x02030568);

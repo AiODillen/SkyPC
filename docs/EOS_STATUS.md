@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-11-05: N3 - dungeon team-info box keeps its Belly/Money/Weather/Play column; root menu growth no longer covers it
+
+- **Bug (seen 2026-11-04):** the native dungeon team-info box (TextBox 0x0202FD50 under the root menu) showed only names and HP.
+  **Cause:** the game prints the right column first, then the names/HP from the top left; `Model::record_glyph`'s page-turn rule
+  (a glyph above and not right of the previous one restarts the journal) threw the right column away. **Fix:** a glyph left of
+  everything drawn so far starts a new column, not a page (mirror of the name-entry keyboard rule). If a later glyph lands on that
+  earlier text at another x (a new page whose first line is wider than all old lines, e.g. centred narration), the earlier text
+  goes after all; a redraw at exactly the same place (play time) does not count. `TextPage::column_glyphs/column_icons`.
+- **Bug:** the native root menu (grown 1.6x up-left) was checked for overlap before the clamp to the screen top; the clamp then
+  pushed it down over the team-info box (names hidden). The overlap check now uses the clamped rectangle (`place_native_ui`).
+- **Evidence:** `tests/eos_ui_dungeon_inventory.txt` from the Beach Cave quicksave, 1280x720, native UI supported:
+  `/tmp/ti4/frame_009700.png` (full box, coloured names, coin icon, play time 0:18:49 as the original `/tmp/ti0/frame_009700.png`;
+  menu shrunk to fit above the box); `EOS_UI_VANISH_TRACE` 0. Unit test (`test_native_ui`): left column kept, same-place redraw,
+  ordinary page turn, wider centred page. ctest 28/28 (all but the report gate). Dumps 7893, 19690, 45460, 47314: MATCH.
+  Opening replay to 64000 (native UI supported, 1280x720, `--frame-hash`) vs HEAD 1a2161f: 64000/64000 state hashes equal; pictures
+  equal except 60804-61201 = exactly while the dungeon root menu is open (X at 60800, B at 61200): dialogue/narration paging unchanged.
+- **Broken / open:** remaining Passive/Info boxes not yet surveyed (`EOS_UI_WIN_TRACE`, kind=Info); other advanced-menu uses
+  (dungeon IQ/tactics); off-mode gate vs `df49752`.
+- **Next:** (1) survey still-original windows: run the town dump 7893 and the dungeon fixture with `EOS_UI_WIN_TRACE=1` and list
+  fns not handled by `claimed_window_impl` (native_ui_bridge.cpp); (2) convert the common ones; (3) off-mode hash gate.
+
 ## 2026-11-04 (night): dungeon HUD stays on the picture when it is letterboxed
 
 - **User report:** at 16:9 / 21:9 the blurred bars above/below the picture hold the team cards and map. **Cause:** the bars are only
