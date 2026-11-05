@@ -55,7 +55,8 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   run `EOS_UI_CLAIM_TRACE=1` / `EOS_UI_ORIG_TRACE=1` on the partner screen, page to the end; look for a bad glyph/icon or row count.
 - 2026-11-06: stormy sea movie (intro, storm bg 330, a picture sheet kept 4:3): the borders (sides beside the 4:3 picture) look
   broken. Same (user, same day) in the chapter title card after forming the team (title card bg 286 `S11P02C`, also a 4:3 still
-  picture): likely one cause for all 4:3 still pictures. Suspects: the new map-edge frame (stepped edge + dim blur, `Presenter::set_map_edges`, 2026-11-06) or edge repeat/mirror
+  picture), and in the Dugtrio scene before the guild (user; check whether that one is a still picture too, `EOS_LOG_CAM=1`
+  bg id vs `game/src/picture_sheets.inc`): likely one cause for all 4:3 still pictures. Suspects: the new map-edge frame (stepped edge + dim blur, `Presenter::set_map_edges`, 2026-11-06) or edge repeat/mirror
   (`edges` key) applied to a still picture, or the blurred bar fill. Start: `tests/eos_opening_smoke.txt` shots during the storm at
   16:9; try `EOS_NO_EDGE_FRAME=1`, and `EOS_LOG_CAM=1` for the bg id.
 - 2026-11-06: beach cutscene where the Krabby start blowing bubbles (chapter 1): (a) a black bar on the right side of the picture;
