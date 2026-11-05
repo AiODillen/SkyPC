@@ -44,6 +44,11 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - 2026-11-06: questionnaire (intro): after an answer is picked, the question's text box flashes for one frame. No dump yet. Start:
   `tests/eos_opening_smoke.txt` (quiz ~12800+) with per-frame shots around each answer; `EOS_UI_WIN_TRACE=1` /
   `EOS_UI_VANISH_TRACE=1` to see whether the box is unclaimed (original drawn) or the native box drops out/reappears for a frame.
+- 2026-11-06: intro, after the aura reading: the screen stays black (what should show there is unclear: the aura result /
+  "this is your aura" picture?), and the next screen (partner selection?) has a broken background. No dump yet (user's settings:
+  single layout, 16:9, native UI + native world Supported). Start: `tests/eos_opening_smoke.txt` shots ~17000-19700 (aura talk box on
+  screen 1 is native since 2026-11-03; partner-screen edge band fix 2026-11-03 in HANDOFF roadmap); compare `debug.native.*` off/on
+  and native world off to find the part; dump `bug-20261102-160003-19690` is just after this point.
 
 ### Found by agents while testing
 - Fullscreen (`display.fullscreen = true`, F11) under Umbriel shows nothing: the window becomes a column tile (1536x960 at y 44)
