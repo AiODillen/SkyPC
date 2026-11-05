@@ -39,9 +39,10 @@ extern bool mirror_edges;  // the picture shows the map mirrored past its edges 
 // With mirror_edges: past the map's left/right edge its outer wall repeats (edge_column) instead of the map mirrored (false while
 // replaying a bug dump recorded before this).
 extern bool repeat_edges;
-// Dungeon monster shadows (DisplayMonsterShadow) drawn as far as monsters are displayed (eos_monster_shadow; false while replaying a
+// Simple objects (shadows, dungeon floor items: AddSimpleObjToOam) drawn as far as monsters are displayed, parked off OAM past its
+// reach (eos_ground_shadow, eos_monster_shadow, eos_item_range/eos_item_object; behaviours key "objects"; false while replaying a
 // bug dump recorded before this).
-extern bool wide_shadows;
+extern bool wide_objects;
 // Past a ground map's left/right edge (repeat_edges), per side: the map's outer wall, the block of its `period` edge chunk columns
 // repeated as often as the picture needs (period: eos::world::edge_periods), or with period 0 (an edge that does not repeat, e.g.
 // a river bank) its outer kEdgeBand chunk columns, alternately mirrored and not (seamless, and never more than that band of the map).

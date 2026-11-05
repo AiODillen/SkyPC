@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-11-06: dungeon floor items drawn past the DS edge in wide pictures (and past OAM's reach)
+
+- **Asked (user):** next (= the open item: `DisplayItem` the same way as shadows).
+- **Cause:** DisplayItem (ov29 EU 0x023463B4) draws an item only with -32 <= x <= 287 (screen x in r8), then writes x & 0x1FF into
+  its template (0x0237D464) for AddSimpleObjToOam. In a wide dungeon picture items in the sides were not drawn at all (16:9 too).
+- **Done:** `eos_item_range` (point 0x0234646C, before `cmp r8, r2`): an x within `side_reach()` is moved into the range, the true x
+  kept; `eos_item_object` (point 0x023465F8, before the call): true x into the template, parked at y 192 past OAM's reach, announced
+  with `eos::sprites::simple_object` (native copy from committed VRAM). Behaviours key renamed `shadows` -> **`objects N`**
+  (`cfie::wide_objects`; no dump had the old name). Test aids: `EOS_WARP_ITEM=n,dx[,dx2..]`, `EOS_TEST_ALL_IN_SIGHT=1` (HANDOFF).
+- **Evidence:** Beach Cave B1F quicksave, 2560x720, native world supported, `/tmp/item_warp.txt` (tile grid script + a 2nd warp at
+  5500), `EOS_TEST_ALL_IN_SIGHT=1 EOS_WARP_ITEM=0,1,N`: Poké drawn at DS x -88 (N=9, `/tmp/wiv9/frame_005800.png`), -168 and -192
+  (N=12/13, parked in OAM, native only: `/tmp/wiv_far.png`). Off vs supported (N=12): 0/7001 state-hash differences; off picture has no
+  item and no ghost (`/tmp/wih_cmp.png`). Dumps 7893, 19690, 45460, 47314 MATCH; ctest 29/29.
+- **Not a bug:** without the test switch, Beach Cave is dark: an item 7+ tiles from the leader is in another room and out of sight
+  (the game hides it; its rooms are too small for an in-sight item past 96 px).
+- **Open:** thrown items in flight (HandleRegularProjectileThrow/HandleCurvedProjectileThrow call DisplayItem with r2 = 0: they pass
+  the same hooks, not seen) and DisplayThrownItemShadow; ov29_022DC820/022DD0A4/022F2B74 (unknown simple objects); a lit dungeon
+  fixture to see items in the sides naturally.
+- **Next:** (1) DisplayThrownItemShadow the same way (or check where thrown shadows go); (2) identify ov29_022DC820 / 022DD0A4 /
+  022F2B74 (`EOS_SPRITE_WHY` + a trace); (3) user look check at 32:9.
+
 ## 2026-11-05 (night, last): sprites and entrances past 96 px checked at 32:9; shadows drawn past OAM's reach
 
 - **Asked (user):** continue on the native rendering (open item: ground sprites/entrances past 96 px with `nativewide`).
@@ -16,7 +37,7 @@
     (instead): the game's body with the range widened by `side_reach()`. Both call `eos::sprites::simple_object(x, y, parked)`; the
     journal turns the next ungrouped object of that context into a one-fragment `Group::simple`; `build_scene` takes its pixels
     from committed VRAM (`pixels`). Outside OAM's reach the game's copy is parked at y 192 (template). Guest-visible: behaviours key
-    **`shadows N`** (`cfie::wide_shadows`); 4:3 unchanged.
+    **`shadows N`** (`cfie::wide_shadows`); 4:3 unchanged. (Renamed to `objects` / `cfie::wide_objects` in the next entry.)
 - **Evidence:** Koffing/Zubat shadows at x 378-445 (`/tmp/kz32c/frame_0466{26,46}.png`; before: none until x < 352). Beach Cave 32:9,
   partner warped 12 left: yellow circle drawn (`/tmp/wsh/frame_005800.png`). Native world off vs supported, Beach Cave 7000 frames at
   2560x720 with the warp: 0 state-hash differences. Town 8200: right-edge ghost shadows gone (`/tmp/gs_diff.png` top before, bottom

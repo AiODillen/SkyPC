@@ -34,7 +34,7 @@ int map_extra_limit = kMaxWideExtra;
 bool native_wide = false;
 bool mirror_edges = true;
 bool repeat_edges = true;
-bool wide_shadows = true;
+bool wide_objects = true;
 MapEdges map_edges;
 bool wide_entrances = true;
 bool wrap_floor = true;
@@ -463,7 +463,7 @@ extern "C" void eos_visible_on_screen(NtrCpu* c) {
     c->r[0] = disp;
     ntr_call(c, kLitFloor);
     uint32_t result = 1;
-    if ((c->r[0] & 0xFF) == 0 && target) {
+    if ((c->r[0] & 0xFF) == 0 && target && !std::getenv("EOS_TEST_ALL_IN_SIGHT")) {  // (testing: everything within the range is in sight)
         c->r[0] = target;
         ntr_call(c, kHasDropeye);
         c->r[2] = c->r[0];
@@ -696,7 +696,7 @@ extern "C" void eos_display_rect(NtrCpu* c) {
 
 // Shadows are simple objects (AddSimpleObjToOam, EU 0x0201BA94): a template's attributes with the x already cut to OAM's 9 bits,
 // never culled across. OAM x 0..255+ffcc_wide_obj is drawn to the right, the rest to the left (melonDS patch), so a shadow outside
-// -(256 - w)..255 + w would show on the wrong side: with "shadows" it is parked below the screen (template y 192), and the native
+// -(256 - w)..255 + w would show on the wrong side: with "objects" it is parked below the screen (template y 192), and the native
 // sprite pass draws it at its true place (eos::sprites::simple_object).
 static bool shadow_in_oam(int x) { const int w = ffcc_wide_obj; return w <= 0 || (x >= -(256 - w) && x < 256 + w); }  // (4:3: as the game)
 static void park_shadow(NtrCpu* c, uint32_t t) { ntr_wr16(c, t + 6, uint16_t((ntr_rd16(c, t + 6) & 0xF) | (192 << 4))); }
@@ -707,16 +707,16 @@ extern "C" void eos_ground_shadow(NtrCpu* c) {
     const uint32_t t = c->r[1];
     const int px = int16_t(ntr_rd16(c, c->r[6]));
     const int x = px + ((((int(ntr_rd16(c, t + 2)) - px) & 0x1FF) ^ 0x100) - 0x100), y = int16_t(ntr_rd16(c, t + 6)) >> 4;
-    const bool parked = cfie::wide_shadows && !shadow_in_oam(x);
+    const bool parked = cfie::wide_objects && !shadow_in_oam(x);
     if (parked) park_shadow(c, t);
     if (std::getenv("EOS_SHADOW_TRACE")) std::fprintf(stderr, "SHADOW ground x=%d y=%d parked=%d w=%d\n", x, y, parked, int(ffcc_wide_obj));
     eos::sprites::simple_object(c, x, y, parked);
 }
 
 // DisplayMonsterShadow(show, type, yellow, x, y) (ov29 EU 0x02304888) draws nothing unless -32 < x < 287 (and -32 < y < 224). With
-// "shadows" the range across is widened by the sides' reach (as eos_display_rect for the monsters); the rest is the game's code.
+// "objects" the range across is widened by the sides' reach (as eos_display_rect for the monsters); the rest is the game's code.
 extern "C" int eos_monster_shadow(NtrCpu* c) {
-    const int e = cfie::wide_shadows ? side_reach() : 0;
+    const int e = cfie::wide_objects ? side_reach() : 0;
     if (e <= 0) return 0;
     constexpr uint32_t kTemplates = 0x0237D488, kSimpleObjects = 0x020B0508, kAddSimpleObjToOam = 0x0201BA94;
     const int x = int32_t(c->r[3]), y = int16_t(ntr_rd16(c, c->r[13]));
@@ -737,6 +737,31 @@ extern "C" int eos_monster_shadow(NtrCpu* c) {
     ntr_call(c, kAddSimpleObjToOam);
     std::memcpy(c->r, saved, sizeof saved);
     return 1;
+}
+
+// Dungeon floor items: DisplayItem (ov29 EU 0x023463B4) computes the item's screen x (r8) and y (r9), draws nothing unless
+// -32 <= x <= 287 (and -32 <= y <= 224), then puts x & 0x1FF in its template (0x0237D464) for AddSimpleObjToOam. With "objects":
+// before the test (`cmp r8, r2`) an x within the sides' reach is moved to the nearest passing value, and before the call the
+// template gets the true x back (r8 is still the moved one), parked past OAM's reach, and announced to the native sprite pass.
+static int item_x = 0;
+extern "C" void eos_item_range(NtrCpu* c) {
+    item_x = int32_t(c->r[8]);
+    const int e = cfie::wide_objects ? side_reach() : 0;
+    if (e <= 0) return;
+    if (item_x < -32 && item_x >= -32 - e) c->r[8] = uint32_t(-32);
+    else if (item_x > 287 && item_x <= 287 + e) c->r[8] = 287;
+}
+extern "C" void eos_item_object(NtrCpu* c) {
+    const uint32_t t = c->r[1];
+    const int y = int16_t(ntr_rd16(c, t + 6)) >> 4;
+    bool parked = false;
+    if (cfie::wide_objects && side_reach() > 0) {
+        ntr_wr16(c, t + 2, uint16_t((ntr_rd16(c, t + 2) & 0xFE00) | (item_x & 0x1FF)));
+        parked = !shadow_in_oam(item_x);
+        if (parked) park_shadow(c, t);
+    }
+    if (std::getenv("EOS_SHADOW_TRACE") && (item_x < -32 || item_x > 287)) std::fprintf(stderr, "ITEM x=%d y=%d parked=%d\n", item_x, y, parked);
+    eos::sprites::simple_object(c, item_x, y, parked);
 }
 
 extern "C" void eos_obj_offscreen(NtrCpu* c) {
@@ -900,6 +925,25 @@ static void debug_warp(NtrCpu* c) {
             const uint32_t at = ntr_rd32(c, leader + 4);
             ntr_wr16(c, scratch, uint16_t(int16_t(at & 0xFFFF) + dx));
             ntr_wr16(c, scratch + 2, uint16_t(int16_t(at >> 16) + dy));
+        }
+        if (const char* item = std::getenv("EOS_WARP_ITEM")) {  // testing: "n,dx[,dx2...]": dx tiles right of floor item n (dungeon + 0x12BC8:
+            static int warps = 0;                                // the items); the k-th warp uses the k-th dx (the last one after that)
+            int n = 0, dx = 0;
+            std::sscanf(item, "%d", &n);
+            const char* p = item;
+            for (int k = 0; k <= warps && (p = std::strchr(p, ',')); ++k) dx = std::atoi(++p);
+            ++warps;
+            for (uint32_t k = 0; k < 64; ++k)
+                if (const uint32_t o = ntr_rd32(c, ntr_rd32(c, kDungeonPtr) + 0x12BC8 + 4u * k); o && ntr_rd32(c, o) == 3 && warps == 1) {
+                    const uint32_t at = ntr_rd32(c, o + 4);
+                    std::fprintf(stderr, "debug warp: floor item %u at (%d,%d)\n", k, int16_t(at & 0xFFFF), int16_t(at >> 16));
+                }
+            if (const uint32_t it = ntr_rd32(c, ntr_rd32(c, kDungeonPtr) + 0x12BC8 + 4u * uint32_t(n))) {
+                const uint32_t at = ntr_rd32(c, it + 4);
+                std::fprintf(stderr, "debug warp: item %d at (%d,%d)\n", n, int16_t(at & 0xFFFF), int16_t(at >> 16));
+                ntr_wr16(c, scratch, uint16_t(int16_t(at & 0xFFFF) + dx));
+                ntr_wr16(c, scratch + 2, uint16_t(int16_t(at >> 16)));
+            }
         }
         uint32_t who = leader;  // testing: EOS_WARP_WHO=<n> warps team member n (dungeon + 0x12B78: the team's entities) instead
         if (const char* w = std::getenv("EOS_WARP_WHO"))
@@ -1177,6 +1221,8 @@ void* find_hook(const char* name) {
         {"eos_display_rect", reinterpret_cast<void*>(&eos_display_rect)},
         {"eos_ground_shadow", reinterpret_cast<void*>(&eos_ground_shadow)},
         {"eos_monster_shadow", reinterpret_cast<void*>(&eos_monster_shadow)},
+        {"eos_item_range", reinterpret_cast<void*>(&eos_item_range)},
+        {"eos_item_object", reinterpret_cast<void*>(&eos_item_object)},
         {"eos_dungeon_floor_draw", reinterpret_cast<void*>(&eos_dungeon_floor_draw)},
         {"eos_dungeon_floor_column", reinterpret_cast<void*>(&eos_dungeon_floor_column)},
         {"eos_dungeon_floor_row", reinterpret_cast<void*>(&eos_dungeon_floor_row)},
