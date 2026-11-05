@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-11-05 (night): public repo SkyPC prepared (branch `publish`, export to ~/dev/personal/SkyPC-public), Linux release built
+
+- **Asked (user):** publish as SkyPC, author dillen@aio.rest, keep history, all port docs public, releases by hand only.
+- **Done (branch `publish`, worktree `../port-publish`; port's own line and its uncommitted edits untouched):**
+  `hover.png` (game title art) removed, guard rejects unlisted media (`tools/media_allowlist.txt`); rebrand (README,
+  LEGAL, NOTICE, repo URL github.com/AiODillen/SkyPC, mutex names); RecompLauncher (`tools/recomplauncher.json`,
+  `progress` lines from `--setup-only`, `RECOMPLAUNCHER*` env); package names/SOURCE.txt/version check; release workflow
+  removed; GOALS.md in docs. Export: `../tools/publish_sync.sh` (filter-repo, deterministic, ff-only, never pushes).
+- **Found and fixed:** the port only built with gcc: two clang narrowing errors, CMake module scanning, and an
+  **LLVM 22.1.8 loop-vectorizer miscompile** at -O2 (bisected to `loop-vectorize`; caught by `native_world_scene` in
+  the package build; `-fno-vectorize` for clang >= 22, HANDOFF trap).
+- **Evidence:** public repo 204+ commits, every address dillen@aio.rest, `hover.png` in no commit, re-export gives the
+  same hashes; clean clone build with clang 18: 23/23 ctest; `package.py linux`: 23/23 in Docker (LLVM 22), AppImage
+  225 MB; `--smoke`: setup from the EU ROM with the bundled compiler (73 `progress` lines, 65 files), boots to the start
+  screen; with `RECOMPLAUNCHER=1` it goes straight to the game. `recomplauncher.json` validates against the schema.
+- **Broken / open:** Windows build never tried (RecompLauncher is Windows-only today); Big Picture fullscreen not seen
+  (xvfb window = screen); CI never run on GitHub; `RECOMPLAUNCHER_PAD`, `exit_codes` not used.
+- **Next:** user pushes and releases (USER_CHECKS Verify); merge `publish` into the port's line after the other
+  session commits (conflicts likely only in `game/src/main.cpp`, `native_ui_bridge.cpp`); Windows build on a Windows PC.
+
 ## 2026-11-06 (night): N3 survey - every main-screen window native in town, dungeon and the opening; Info boxes and dungeon team list native; off-mode gate passes
 
 - **Asked (user):** next (native work list step 2: N3 window survey, convert the common ones, dungeon IQ/tactics, off-mode gate).

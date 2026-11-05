@@ -25,6 +25,10 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Dungeon menus (native game windows Supported): X > Team: names in colour with the hearts and the close button; member > Check IQ
       and Tactics meeting lists; their Info boxes (title, line, text, close button) look like the game's; closing them works.
 - [ ] Beach scene, chapter 1: Piplup's "Yes / No / Wh-what should I do?" menu appears native at once (no green bar until it can be picked).
+- [ ] Publishing (PUBLISHING.md §3 C): create the empty GitHub repo AiODillen/SkyPC, `git push -u origin main` from
+      `~/dev/personal/SkyPC-public`, tag `v0.4.0-alpha`, upload `dist/SkyPC-0.4.0-alpha-Linux-x64.AppImage` + `SHA256SUMS.txt`
+      as a pre-release; watch the first CI run (build.yml, guard.yml).
+- [ ] The release AppImage on your desktop: choose the ROM, it builds, Play; RecompLauncher Big Picture starts it fullscreen.
 - [ ] Story scene with several speakers: native portraits/expressions, text boxes open/close/advance without a glitch frame.
 - [ ] Intro: storm and sunset beach stay 4:3; aura text box styled; questionnaire edges clean; name entry field visible.
 - [ ] Sound: listening test (music/effects normal, no crackle); audio keeps running when the window is in the background.

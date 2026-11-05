@@ -452,7 +452,15 @@ def package_linux(args):
         out.unlink()
     run(["/opt/appimagetool", "--appimage-extract-and-run", "--no-appstream", "--runtime-file", "/opt/runtime-x86_64", appdir, out],
         env=dict(os.environ, ARCH="x86_64"))
+    give_back(out)
     print(f"\n{out} ({out.stat().st_size / 1e6:.1f} MB)")
+
+
+def give_back(path: Path):
+    """In the container (root): hands a file in the bind-mounted repo, and dist/, to the repo's owner."""
+    st = os.stat(ROOT)
+    for p in (path, path.parent):
+        os.chown(p, st.st_uid, st.st_gid)
 
 
 def smoke_linux(args, version):
@@ -472,7 +480,7 @@ def smoke_linux(args, version):
         "printf '900 shot smoke.png\\n910 quit\\n' > /tmp/smoke.txt; "
         "xvfb-run -a -s '-screen 0 1280x720x24' /tmp/skypc.AppImage --appimage-extract-and-run --data-dir /tmp/data "
         "--first-run --unpaced --input-script /tmp/smoke.txt; "
-        "cp /tmp/smoke.png /src/dist/smoke-linux.png; echo SMOKE OK"
+        "cp /tmp/smoke.png /src/dist/smoke-linux.png; chown --reference=/src /src/dist/smoke-linux.png; echo SMOKE OK"
     )
     run(["docker", "run", "--rm", "-v", f"{ROOT}:/src", "-v", f"{rom}:/rom/game.nds:ro", IMAGE, "bash", "-c", script])
     print(f"\nboot screenshot: {ROOT / 'dist' / 'smoke-linux.png'}")

@@ -65,27 +65,51 @@ Conclusion: **no engine/runtime code needs adopting before the first public rele
 went its own way under the hood; ours (melonDS + native UI/world replacement + rewritten game code) is the right fit for
 EoS and nothing above is a drop-in. What is worth adopting first is release presentation and launcher integration (§3).
 
-## 3. Plan
+## 3. Plan and state
 
-### A. Blockers (before anything is pushed)
-1. **Game art in git:** `hover.png` (repo root) is a screenshot of the EoS title art; it is in history (`de5cb07`). The
-   copyright guard passed it: `check_no_game_data.py` needs to reject images/fonts outside an allowlist.
-2. **History:** 194 of 198 commits carry a work e-mail address; history also holds `hover.png` and old FFCC art/site files.
-   Publish with a **fresh history** (one initial commit, GitHub noreply author).
-3. **Rebrand leftovers:** `README.md` and `docs/LEGAL.md` are still FFCC's; FFCC names in `runtime/src/instance_lan.cpp`,
-   `runtime/src/local_wireless.cpp` (mutex names), `tools/scenario.py` (data dir), `tools/import_dsd.py`; `.recomp.json`
-   targets; `report::kRepositoryUrl` (`game/src/report.hpp`) empty until the repo exists.
-4. **Windows build** has not been built since the fork (no evidence in EOS_STATUS); RecompLauncher needs it.
-   CI (`build.yml`) has never run on this fork either.
+Owner's decisions (2026-11-05): name **SkyPC**, repo **github.com/AiODillen/SkyPC** (account inferred from
+`~/dev/infra/nix`'s remote: change `report::kRepositoryUrl`, `tools/recomplauncher.json`, `tools/package.py`,
+`.recomp.json` and the README if it is another one), author address **dillen@aio.rest**, **history kept**, all port docs
+public, **releases by hand only** (no release workflow).
 
-### B. Adopt before the first release (small)
-5. `recomplauncher.json` in both packages (levels 1-3), `progress <f> <text>` on stdout from `--setup-only`,
-   `RECOMPLAUNCHER_MODE`/`_PAD` handling, documented exit codes, `saves`/`logs` paths.
-6. RecompLauncher asset names in `tools/package.py`; `SHA256SUMS.txt` (release.yml already) and `SOURCE.txt` (commit + melonDS pin).
-7. Release workflow checks tag == version; README rewritten in the shape the others use (what it is, no game data,
-   AI disclosure, pret notice, install per OS, SmartScreen, where files are, controls, building, credits, legal).
-8. Developer docs: agent logs (`EOS_STATUS.md`, `HANDOFF.md`, `USER_CHECKS.md`, plan docs) go to `docs/dev/` or stay private.
+### How the public repo is made
+- Development stays in `port/`; the public line is the branch **`publish`** (worktree `../port-publish`).
+- `../tools/publish_sync.sh` (in the maintainer's workspace, not in this repo) clones `publish`, rewrites it with
+  git-filter-repo (every address → dillen@aio.rest; `hover.png` dropped from all commits) and fast-forwards
+  `~/dev/personal/SkyPC-public` (`origin` = git@github.com:AiODillen/SkyPC.git). The rewrite is deterministic, so a
+  re-run only adds the new commits; it never pushes.
+- To publish new work: merge it into `publish`, run the script, push from `SkyPC-public`.
 
-### C. After publishing (feature ideas, not blockers)
+### A. Blockers
+1. [x] `hover.png` removed from the tree and from the exported history; the guard now rejects any picture, font or
+   sound not listed in `tools/media_allowlist.txt`, and knows the EoS ROM hash.
+2. [x] History kept, addresses rewritten by the export script (no work address left).
+3. [x] Rebrand: README, LEGAL, NOTICE, mutex names, scenario data dir, `kRepositoryUrl`, `.recomp.json`; ARCHITECTURE
+   and ROADMAP marked as inherited; unused stb_image removed. Kept on purpose: `cfie.sav`/`cfie.nds`/`libcfie_game.so`,
+   `cfie_hooks.cpp` and `ffcc_*` identifiers (renaming would orphan existing saves and data folders).
+4. [ ] **Windows build**: never built since the fork. RecompLauncher is Windows-only today, so the listing is of little
+   use before it. Needs a Windows PC: `cmake --preset release`, then `python tools/package.py windows`.
+   CI (`build.yml`, `guard.yml`) has never run on this fork: watch the first push.
+
+### B. Adopted for the first release
+5. [x] `tools/recomplauncher.json` (schema-valid; ROM + verified-dump CRC, `prepare`, config paths per system and
+   portable, saves/logs folders, six settings); `--setup-only` prints `progress <f> <step>` on stdout;
+   `RECOMPLAUNCHER=1` skips the start screen and our own update check; `RECOMPLAUNCHER_MODE=bigpicture` starts
+   fullscreen. Not done: `RECOMPLAUNCHER_PAD` (our button names already follow the connected pad), `exit_codes`.
+6. [x] Asset names `SkyPC-<ver>-Windows-x64.zip` / `SkyPC-<ver>-Linux-x64.AppImage`; `SOURCE.txt` and
+   `recomplauncher.json` in every package; `SHA256SUMS.txt` by hand (PACKAGING.md §0).
+7. [x] Version from `CMakeLists.txt`, a tag must match it; README rewritten (AI disclosure, pret notice, no game data,
+   install, files, controls, building, credits, legal).
+8. [x] All port docs public as they are; `GOALS.md` copied into `docs/`.
+
+### C. Left for the owner
+- Push: `cd ~/dev/personal/SkyPC-public && git push -u origin main` (create the empty GitHub repo first, no README).
+- Release: tag `v0.4.0-alpha`, upload `dist/SkyPC-0.4.0-alpha-Linux-x64.AppImage` + `SHA256SUMS.txt` as a pre-release.
+- RecompLauncher: "Submit a Game" on recomplauncher.com with the repo; for the AppImage (no zip to carry it) send
+  `tools/recomplauncher.json` with the submission.
+- Merge `publish` into the port's working line once the other session's uncommitted edits are committed
+  (`main.cpp` is touched by both), then make `../GOALS.md` point at `port/docs/GOALS.md` and update the skypc-port skill.
+
+### D. After publishing (feature ideas, not blockers)
 Frame interpolation (DS Kart), achievements + Discord Rich Presence (ie3ogre), mods as folders/zips, LCD/Scale2x filters
 (Egg of Time), sanitizer CI job (khdays), macOS.
