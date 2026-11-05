@@ -415,6 +415,9 @@ or JIT is used. `docs/ARCHITECTURE.md` contains inherited FFCC plans: prefer cur
 ## Build and run
 Repo: `git@git.aio.rest:dillen/skypc-port.git` (remote `gitea`, public; commit as `dillen@aio.rest`, set in the repo config).
 Container path (preferred from 2026-11-19): `../dev port build|test|smoke`, `../dev game` (workspace `DEVENV.md`); the host commands below still work.
+Trap (2026-11-05): **LLVM 22.1.8 (the packages' clang) miscompiles at -O2**: its loop vectorizer drops the stores of
+`for(y..) for(int x=lo;x<=46;++x) m[y*64+((x%64)+64)%64]=...` for x >= 0 (`lo` not a constant). CMakeLists.txt adds
+`-fno-vectorize` for clang >= 22; the game module (-O1) is not affected. Host dev builds use gcc; the dev container (`../dev port`) uses the release clang.
 ```sh
 cd port
 R="../Pokemon Mystery Dungeon - Explorers of Sky (Europe) (En,Fr,De,Es,It).nds"
