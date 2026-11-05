@@ -57,6 +57,13 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   broken. Suspects: the new map-edge frame (stepped edge + dim blur, `Presenter::set_map_edges`, 2026-11-06) or edge repeat/mirror
   (`edges` key) applied to a still picture, or the blurred bar fill. Start: `tests/eos_opening_smoke.txt` shots during the storm at
   16:9; try `EOS_NO_EDGE_FRAME=1`, and `EOS_LOG_CAM=1` for the bg id.
+- 2026-11-06: beach cutscene where the Krabby start blowing bubbles (chapter 1): (a) a black bar on the right side of the picture;
+  (b) at 21:9 the bubbles do not start offscreen (they appear inside the wide picture instead of floating in from past its edge).
+  Start: dump `bug-20261102-162113-45460` (beach) or `tests/eos_opening_smoke.txt`, shots at 21:9; (a) map width vs picture
+  (`edges`/mirror, `EOS_LOG_CAM=1`); (b) bubbles are effect sprites (VRAM-sourced groups since 2026-11-06) placed by the game
+  relative to the DS screen: probably need a `wide_entrance`-style start past the wide edge, like cutscene actors.
+
+### Found by agents while testing
 - Fullscreen (`display.fullscreen = true`, F11) under Umbriel shows nothing: the window becomes a column tile (1536x960 at y 44)
   and the screen shows only the wallpaper; XWayland (SDL's default here) and `SDL_VIDEO_DRIVER=wayland` alike. Windowed is fine.
   User hit it 2026-11-06 ("just a blank window"); fullscreen switched off in their settings.ini (backup /tmp/settings.ini.bak-fullscreen).
