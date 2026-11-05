@@ -1,6 +1,6 @@
 # SkyPC port: handoff guide
 
-Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `../GOALS.md` (what the user wants), then
+Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `docs/GOALS.md` (what the user wants), then
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
@@ -283,6 +283,8 @@ our runtime supplies native dispatch, thread/task fibers and high-level BIOS/IRQ
 or JIT is used. `docs/ARCHITECTURE.md` contains inherited FFCC plans: prefer current code for the actual EoS implementation.
 
 ## Layout (repo = `port/`, its own git repo; parent `SkyPC/` is not a repo)
+Paths starting with `../` (`../pmd-sky`, `../.venv`, `../.gcroots`, the ROM) are the maintainer's workspace around this repo:
+a checkout of [pret/pmd-sky](https://github.com/pret/pmd-sky) built locally, a Python venv and ARM binutils. None of it is needed to build or play.
 | Path | What |
 |---|---|
 | `recompiler/` | ARM/Thumb decode, analysis, C emitter (`ntr-recomp`). Game-agnostic. |
@@ -534,7 +536,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
   (`cfie_hooks.cpp`, generated list `game/src/picture_sheets.inc`); a scene still showing a neighbouring picture or a seam in the sides: check with `EOS_LOG_CAM=1`, then fix the scan, not the list. Full-screen fades
   in wide ground/dungeon rely on `ffcc_wide_3d_sides` + the edge-vertex rule in `third_party/CMakeLists.txt` (GPU3D vertex patch).
 - Handover 2026-10-27 (packaging): Linux AppImage builds and works end to end: `python3 tools/package.py linux --version 0.4.0-alpha`
-  (Docker, ~20 min cold, faster cached) -> `dist/FFCCEOT-Recomp-*.AppImage`; check it with `... --smoke "<EU ROM>"` and read
+  (Docker, ~20 min cold, faster cached) -> `dist/SkyPC-*.AppImage`; check it with `... --smoke "<EU ROM>"` and read
   `dist/smoke-linux.png`. Trap: embedded config is `../config/eosEU/*` (`config_dir()` in `game/src/setup.cpp`); a new region needs its own
   folder plus a branch there. Next job: rebrand (package.py `README_TXT`/names/desktop, start-screen title/art/version string in `game/ui`).
 - Handover 2026-10-27: start with the top section of EOS_STATUS.md. Open question to the user was: supply a Treasure Town save, or script a Drenched Bluff clear (slow). Wide gate is `title_seen_ && overlay 11 && !dungeon` in `main.cpp`.

@@ -20,7 +20,7 @@ First playable deliverable: one native Yes/No menu and one dialogue/portrait seq
 still running. Then cover common menus, finish adjustable dungeon overlays, and introduce native world passes behind flags.
 Do not begin with a wholesale GPU or script-engine rewrite.
 
-Product constraints from ../GOALS.md:
+Product constraints from GOALS.md:
 - One screen, with required secondary-screen information rebuilt as native UI.
 - Preserve saves/gameplay, art proportions and unstretched/uncropped gameplay.
 - Default dungeon overlays stay within the left 20%: cards top, map/floor bottom, middle clear.
@@ -356,7 +356,7 @@ Do not start by hard-coding menu labels/coordinates or writing guest result fiel
 
 ## 8. Next-agent brief (N2)
 
-Read repository AGENTS.md, skypc-port, HANDOFF/EOS_STATUS, ../GOALS.md, this plan, NATIVE_UI_INVENTORY.md and
+Read repository AGENTS.md, skypc-port, HANDOFF/EOS_STATUS, GOALS.md, this plan, NATIVE_UI_INVENTORY.md and
 NATIVE_UI_FOUNDATION.md. N0/N1 are complete. N2 now has owned portraits, completed glyph journals, font masks, indexed assets
 and actual VRAM commits (NATIVE_UI_ASSETS.md, NATIVE_UI_TEXT.md, NATIVE_UI_TRANSFER.md). Continue N2 with complete selective
 draw ownership, visibility and palette/composition: bind window keys through the copied descriptor queue and cursor producers.

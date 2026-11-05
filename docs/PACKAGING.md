@@ -14,7 +14,7 @@ its name, so the binary holds nothing of the build machine; the C/C++ runtime is
 nothing), builds the program, runs the tests, takes **clang, lld-link and clang's own headers** from LLVM 22.1.8 (an install
 given with `--llvm-dir`, or the official archive downloaded once into `build/pkgcache` and checked against a pinned
 SHA-256), adds the licences (`NOTICE.md`, `licenses/`), scans the result for game data (ROM or save files, a built game
-module, generated code) and writes `dist/FFCCEOT-Recomp-<version>-windows-x64.zip`. Releases are published by hand, as drafts.
+module, generated code) and writes `dist/SkyPC-<version>-Windows-x64.zip`. Releases are published by hand, as drafts.
 
 ```
 python tools/package.py linux [--version 0.3.1-alpha]

@@ -1,6 +1,6 @@
 #pragma once
 
-// The game's own icon: the 32x32 picture a DS shows for the game, kept in the ROM's banner. It is Square Enix artwork, so it
+// The game's own icon: the 32x32 picture a DS shows for the game, kept in the ROM's banner. It is Nintendo / Spike Chunsoft artwork, so it
 // is never shipped or committed: it is read from the player's ROM (the copy setup keeps) when the program starts and used
 //   - as the icon of the program's windows (and so the taskbar's), and
 //   - on Windows, written into the player's own copy of skypc.exe, so that Explorer and a pinned taskbar entry show it.
