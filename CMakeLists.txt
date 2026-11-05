@@ -31,6 +31,17 @@ if(FFCC_PACKAGE)
   endif()
 endif()
 
+# LLVM 22's loop vectorizer drops stores from a nested loop with signed modulo indexing at -O2/-O3 (LLVM 22.1.8, the
+# packages' compiler; found by test_native_world_scene, minimal repro in docs/HANDOFF.md). Off for every target until a fixed
+# release; the game module is built at -O1, which does not run it.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 22)
+  if(MSVC)
+    add_compile_options(/clang:-fno-vectorize)
+  else()
+    add_compile_options(-fno-vectorize)
+  endif()
+endif()
+
 option(FFCC_BUILD_TESTS "Build unit tests" ON)
 option(FFCC_BUILD_GAME "Build the runtime and game executable (needs the melonDS submodule)" ON)
 

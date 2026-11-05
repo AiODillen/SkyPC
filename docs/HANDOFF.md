@@ -297,6 +297,9 @@ a checkout of [pret/pmd-sky](https://github.com/pret/pmd-sky) built locally, a P
 | `docs/ARCHITECTURE.md` | Inherited FFCC architecture/plans; use current source and this guide for EoS behavior. |
 
 ## Build and run
+Trap (2026-11-05): **LLVM 22.1.8 (the packages' clang) miscompiles at -O2**: its loop vectorizer drops the stores of
+`for(y..) for(int x=lo;x<=46;++x) m[y*64+((x%64)+64)%64]=...` for x >= 0 (`lo` not a constant). CMakeLists.txt adds
+`-fno-vectorize` for clang >= 22; the game module (-O1) is not affected. Dev builds use gcc: build once with clang before a release.
 ```sh
 cd port
 R="../Pokemon Mystery Dungeon - Explorers of Sky (Europe) (En,Fr,De,Es,It).nds"
