@@ -43,6 +43,10 @@ bool after_restore = true;
 uint32_t still_picture = 0;
 std::atomic<bool> request_warp{false};
 std::atomic<bool> track_stairs{false};
+std::atomic<bool> request_stairs{false};
+std::atomic<int> request_levels{0};
+std::atomic<bool> request_skip{false};
+std::atomic<int> cheat_note{0};
 std::atomic<int> leader_x{-1}, leader_y{-1}, stairs_x{-1}, stairs_y{-1};
 std::atomic<bool> native_dungeon_hud{false};
 std::atomic<int> hud_floor{0};
@@ -992,6 +996,90 @@ static void debug_warp(NtrCpu* c) {
     std::memcpy(c->r, saved, sizeof saved);
 }
 
+// Cheats (Page Down / Page Up / End, input script `stairs` / `levelup N` / `skipfloors`): in SetLeaderAction's wait for the
+// player (EU 0x022F3318, before `mov r0, #15; bl AdvanceFrame`), where the game itself shows messages and menus. A nonzero
+// return continues at 0x022F3324, the loop's own exit once an action is set (hooks.txt `jump`): SetLeaderAction returns, and
+// RunLeaderTurn ends the floor (IsFloorOver) or runs the action.
+//   stairs: the leader is warped onto the stairs (TryWarp, WARP_POSITION_EXACT) and gets the stairs prompt (StairsMenuAfterStep,
+//           as after a step); "Proceed" sets the leader's action, which the loop then hands back.
+//   levels: LevelUpItemEffect (the Golden Seed's: "grew to Lv. N", stats, new moves) for every team member.
+//   skip:   before the last floor, the floor number becomes the one before it and the floor ends (dungeon::end_floor_flag, as the
+//           stairs do), so the game loads the last floor; on the last floor the floor ends, which finishes the dungeon.
+//           Not during a boss fight (IsCurrentFixedRoomBossFight): story flags hang on beating it.
+extern "C" int eos_leader_cheats(NtrCpu* c) {
+    constexpr uint32_t kDungeonPtr = 0x02354138, kGetLeader = 0x022E9F30, kTryWarp = 0x02321770, kGetStairsPos = 0x02336F90,
+                       kStairsMenu = 0x0234F504, kLevelUpItemEffect = 0x02303488, kGetNbFloors = 0x0204F8B4,
+                       kBossFight = 0x022E11C0;
+    const bool stairs = cfie::request_stairs.exchange(false, std::memory_order_relaxed);
+    const int levels = cfie::request_levels.exchange(0, std::memory_order_relaxed);
+    const bool skip = cfie::request_skip.exchange(false, std::memory_order_relaxed);
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    if ((!stairs && levels <= 0 && !skip) || !d) return 0;
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    c->r[13] = (c->r[13] - 32) & ~7u;
+    const uint32_t scratch = c->r[13];
+    int leave = 0;
+    ntr_call(c, kGetLeader);
+    if (const uint32_t leader = c->r[0]) {
+        const uint32_t action = ntr_rd32(c, leader + 0xB4) + 0x4A;  // (monster::action, its id first)
+        for (uint32_t i = 0; levels > 0 && i < 4; ++i) {
+            const uint32_t m = ntr_rd32(c, d + 0x12B78 + 4 * i);  // (the team's entities)
+            if (!m || ntr_rd32(c, m) != 1) continue;              // (entity type 1: a monster)
+            const uint32_t info = ntr_rd32(c, m + 0xB4);
+            const int before = ntr_rd8(c, info + 0xA);
+            ntr_wr32(c, scratch, 1);  // stack[0]: the team member's "I leveled up!" line
+            c->r[0] = leader;
+            c->r[1] = m;
+            c->r[2] = uint32_t(levels);
+            c->r[3] = 1;  // messages
+            ntr_call(c, kLevelUpItemEffect);
+            std::fprintf(stderr, "cheat: team member %u Lv %d -> %d\n", i, before, int(ntr_rd8(c, info + 0xA)));
+        }
+        if (skip) {
+            c->r[0] = ntr_rd8(c, d + 0x748);
+            ntr_call(c, kGetNbFloors);
+            const int last = int(c->r[0]), floor = ntr_rd8(c, d + 0x749);
+            ntr_call(c, kBossFight);
+            const bool boss = (c->r[0] & 0xFF) != 0;
+            std::fprintf(stderr, "cheat: skip, floor %d of %d%s\n", floor, last, boss ? ", boss fight" : "");
+            if (boss) cfie::cheat_note = 1;
+            else {
+                if (floor + 1 < last) ntr_wr8(c, d + 0x749, uint8_t(last - 1));
+                cfie::cheat_note = floor < last ? 2 : 3;
+                ntr_wr8(c, d + 6, 1);  // end_floor_flag
+                if (!ntr_rd16(c, action)) ntr_wr16(c, action, 1);  // (any action leaves the loop; the floor ends before it runs)
+                leave = 1;
+            }
+        }
+        if (stairs && !leave) {
+            c->r[0] = scratch + 8;
+            c->r[1] = scratch + 12;
+            ntr_call(c, kGetStairsPos);
+            const int sx = int16_t(ntr_rd16(c, scratch + 8)), sy = int16_t(ntr_rd16(c, scratch + 12));  // (16-bit outputs)
+            ntr_wr16(c, scratch + 4, uint16_t(sx));
+            ntr_wr16(c, scratch + 6, uint16_t(sy));
+            c->r[0] = leader;
+            c->r[1] = leader;
+            c->r[2] = 3;  // WARP_POSITION_EXACT
+            c->r[3] = scratch + 4;
+            ntr_call(c, kTryWarp);
+            const uint32_t at = ntr_rd32(c, leader + 4);
+            const bool on = int16_t(at & 0xFFFF) == sx && int16_t(at >> 16) == sy;
+            std::fprintf(stderr, "cheat: stairs (%d,%d), leader now at (%d,%d)\n", sx, sy, int16_t(at & 0xFFFF), int16_t(at >> 16));
+            if (!on) cfie::cheat_note = 4;
+            else {
+                c->r[0] = leader;
+                c->r[1] = 0;
+                ntr_call(c, kStairsMenu);
+                leave = ntr_rd16(c, action) != 0;  // ("Proceed")
+            }
+        }
+    }
+    std::memcpy(c->r, saved, sizeof saved);
+    return leave;
+}
+
 extern "C" void eos_dungeon_tasks_dispatch(NtrCpu* c) {
     ntr::nitro::save_stack_context(c);
     ntr_wr32(c, kDungeonCallerSp, c->r[13]);
@@ -1267,6 +1355,7 @@ void* find_hook(const char* name) {
         {"eos_dungeon_task_init", reinterpret_cast<void*>(&eos_dungeon_task_init)},
         {"eos_dungeon_tasks_dispatch", reinterpret_cast<void*>(&eos_dungeon_tasks_dispatch)},
         {"eos_dungeon_task_yield", reinterpret_cast<void*>(&eos_dungeon_task_yield)},
+        {"eos_leader_cheats", reinterpret_cast<void*>(&eos_leader_cheats)},
         {"ntr_nitro_save_context", reinterpret_cast<void*>(&ntr_nitro_save_context)},
         {"ntr_nitro_load_context", reinterpret_cast<void*>(&ntr_nitro_load_context)},
         {"ntr_nitro_init_context", reinterpret_cast<void*>(&ntr_nitro_init_context)},

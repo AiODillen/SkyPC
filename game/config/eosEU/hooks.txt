@@ -5,6 +5,7 @@
 #   instead: the C function (returning int) is called on entry; the recompiled body runs if it returns 0.
 #   after: called after normal host return with (NtrCpu*, const uint32_t entry_registers[16]).
 #   point: on reaching an existing decoded instruction, before its condition; (NtrCpu*). Never creates a function seed.
+#   jump <target>: a point hook returning int; nonzero continues at <target> (a decoded instruction of the same function).
 
 # NitroSDK thread context switches: guest threads run on host fibers (runtime/src/nitro.cpp).
 main 0207a0a0 replace ntr_nitro_save_context   # OS_SaveContext
@@ -66,6 +67,9 @@ ov029 022de540 before eos_dungeon_tasks_reset
 ov029 022de5e4 before eos_dungeon_task_init
 ov029 022de770 replace eos_dungeon_tasks_dispatch
 ov029 022de838 replace eos_dungeon_task_yield
+# Cheats (Page Down: onto the stairs, Page Up: team +5 levels, End: last floor / finish): SetLeaderAction's wait for the player,
+# before `mov r0, #15; bl AdvanceFrame`; nonzero continues at the loop's exit for a chosen action.
+ov029 022f3318 jump eos_leader_cheats 022f3324
 
 # Passive native UI inventory (host logging only when EOS_UI_TRACE is set).
 main 020279b4 before eos_observe_NewWindow

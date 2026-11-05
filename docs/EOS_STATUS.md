@@ -1,5 +1,23 @@
 # Explorers of Sky port status
 
+## 2026-11-07: cheat keys for fast story progress (stairs, +5 levels, skip floors); recompiler `jump` hooks
+
+- **Asked (user):** a key to teleport to the stairs, one to level the team up 5 levels (on-screen messages / move learning fine),
+  and one to skip to the last floor / boss or finish the dungeon.
+- **Done:** bindable actions (F1 > Controls), dungeon only (toast otherwise), recorded as script steps so bug-dump replays repeat them:
+  - **Page Down** (`stairs`): leader warped onto the stairs (TryWarp exact) + the game's stairs prompt (StairsMenuAfterStep).
+  - **Page Up** (`levelup 5`): LevelUpItemEffect (Golden Seed) for each team member: level messages, stats, new moves.
+  - **End** (`skipfloors`): floor = last-1 + `end_floor_flag` -> the game loads the last floor; on the last floor it ends the
+    dungeon (story continues normally). Refused during a boss fight (IsCurrentFixedRoomBossFight; toast).
+  - All run in `eos_leader_cheats`, a new **`jump` hook** (hooks.txt `<mod> <addr> jump <fn> <target>`: int point hook, nonzero
+    = `goto` target; recompiler parse/analysis/emit) at SetLeaderAction's idle wait (EU 0x022F3318) -> loop exit 0x022F3324.
+- **Evidence:** Beach Cave save, scripts `/tmp/cheat4.txt`/`cheat5.txt` (resume script + steps; 17501 frames): team Lv 5 -> 10
+  (both, "learned Charge"), stairs prompt -> Proceed -> B2F, skip on B2F -> B4F ("floor 2 of 4"), skip on B4F -> Beach Cave Pit
+  cutscene + boss, skip in the boss fight refused. Shots `/tmp/cheat4_grid.png`. ctest 26/26 (without background_audio/ui_smoke/bug_report).
+- **Open:** not tried in an upward dungeon, a dungeon with several segments, or with a full move list (forget-a-move prompt).
+- **Next:** unchanged: W3 rollout (natural weather / dark-floor fixtures).
+
+
 ## 2026-11-06 (night): N3 survey - every main-screen window native in town, dungeon and the opening; Info boxes and dungeon team list native; off-mode gate passes
 
 - **Asked (user):** next (native work list step 2: N3 window survey, convert the common ones, dungeon IQ/tactics, off-mode gate).

@@ -61,6 +61,8 @@ struct Hook {
     bool instead = false;     // call it on entry; it returns nonzero if it did the call, 0 to run the recompiled body
     bool after = false;       // after a normal host return; signature (NtrCpu*, const uint32_t entry_registers[16])
     bool point = false;       // on reaching a decoded instruction, before evaluating its condition; (NtrCpu*)
+    bool jump = false;        // a point hook returning int: nonzero continues at jump_to (an instruction of the same function)
+    uint32_t jump_to = 0;
 };
 
 struct Config {
@@ -129,6 +131,7 @@ struct Function {
     std::string hook_instead;  // non-empty: called on entry; the recompiled body runs if it returns 0
     std::string hook_after;    // non-empty: observes returned CPU and copied entry registers after the body
     std::map<uint32_t,std::string> point_hooks; // Exact decoded instruction sites; never create/split functions.
+    std::map<uint32_t,std::pair<std::string,uint32_t>> jump_hooks; // Point hooks that may continue elsewhere (int hook, target).
     bool encrypted = false;
     std::map<uint32_t, Instr> instrs;
     std::set<uint32_t> labels;

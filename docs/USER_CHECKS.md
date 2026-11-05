@@ -17,6 +17,8 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Dungeon at 32:9: floor/darkness to both edges; team members and monsters in the sides keep their shadow / yellow circle; items
       on the floor in a lit room are visible in the sides; stat-drop arrows over a monster in the sides.
 - [ ] Dungeon at 32:9: throw an item sideways (bag > item > Throw): item and its shadow fly all the way to the picture's edge.
+- [ ] Cheats in a dungeon: Page Down (onto the stairs, prompt), Page Up (team +5 levels, incl. a "forget a move?" prompt with 4
+      moves), End (last floor; again on the last floor: dungeon done; refused in a boss fight). Try an upward dungeon ("3F").
 - [ ] Keys on a physical keyboard: F4 (show original), F10 (DS/16:9/21:9), Shift+F10 (layout), Shift+F4 (side-screen position), Tab
       (speed-up; sound pitch rises with speed), Grave (controls overlay).
 - [ ] F1 > Debug: each native part switched off/on live looks like the original / the native version.

@@ -4,6 +4,16 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
+## Cheat keys — 2026-11-07
+
+- In a dungeon: **Page Down** onto the stairs (+ stairs prompt), **Page Up** team +5 levels, **End** last floor / finish dungeon
+  (not in boss fights). Actions `warp_stairs`/`level_up`/`skip_floors`; script steps `stairs`, `levelup N`, `skipfloors` (recorded).
+  Code: `eos_leader_cheats` (cfie_hooks.cpp), hooks.txt `jump` at EU 0x022F3318.
+- Trap: SetLeaderAction (EU 0x022F1890) waits inside its own loop (`mov r0,#15; bl AdvanceFrame; b +0x230`, EU 0x022F3318) and
+  never re-checks the leader's action there; RunLeaderTurn runs once per turn. Code that sets an action from the idle wait must
+  continue at the loop's exit 0x022F3324: new hook kind `jump` (point hook returning int, nonzero = goto target in the same function).
+- Trap: GetStairsSpawnPosition writes 16-bit coordinates; reading 32 bits gives garbage upper halves.
+
 ## Debug menu — 2026-11-04
 
 - **F10** (bindable action `cycle_view`, also F1 > Debug > View): DS view (layout side, top left, 4:3) -> 16:9 -> 21:9 single screen

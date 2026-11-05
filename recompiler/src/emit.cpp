@@ -152,6 +152,9 @@ public:
             if(auto hook=fn_.point_hooks.find(in.addr);hook!=fn_.point_hooks.end()) {
                 line(hook->second+"(c);");known_.clear();
             }
+            if(auto hook=fn_.jump_hooks.find(in.addr);hook!=fn_.jump_hooks.end()) {
+                line(fmt("if (%s(c)) goto L_%08x;", hook->second.first.c_str(), hook->second.second));known_.clear();
+            }
             cur_ = &in;
             if (in.thumb)
                 emit_thumb(in);
@@ -816,6 +819,7 @@ EmitStats emit_c(const Program& program, const Analysis& analysis, const std::fi
             if (!f->hook_instead.empty()) instead_hooks.insert(f->hook_instead);
             if (!f->hook_after.empty()) after_hooks.insert(f->hook_after);
             for(const auto& [address,name]:f->point_hooks)hooks.insert(name);
+            for(const auto& [address,jump]:f->jump_hooks)instead_hooks.insert(jump.first);
         }
         // The hooks live in the host: the module calls them through pointers that ntr_game_load fills in by name.
         for (const std::string& hk : hooks)

@@ -12,6 +12,9 @@
 //   shot file.png          save the window
 //   go [frames]            testing: in a dungeon, steer the leader toward the stairs (D-pad, from the game's own positions)
 //   warp                   testing: in a dungeon, warp the leader to within 2 tiles of the stairs (the game's own TryWarp)
+//   stairs                 cheat: in a dungeon, at the leader's next turn it is warped onto the stairs (stairs prompt)
+//   levelup N              cheat: in a dungeon, at the leader's next turn every team member gains N levels (Golden Seed)
+//   skipfloors             cheat: in a dungeon, at the leader's next turn go to the last floor (on it: finish the dungeon)
 //   quit                   exit
 // Blank lines and lines starting with # are ignored, except these comments, which carry what a recording needs:
 //   # require key=value ...   the emulation settings it was made with (a replay with others would drift)
@@ -45,6 +48,9 @@ struct Step {
     bool quit = false;
     bool go = false;    // testing: for `frames` frames the D-pad steers the dungeon leader toward the stairs
     bool warp = false;  // testing: the dungeon leader (and its team) is warped next to the stairs
+    bool stairs = false;  // cheat: the leader onto the stairs (cfie::request_stairs)
+    int levels = 0;       // cheat: the team gains this many levels (cfie::request_levels)
+    bool skip = false;    // cheat: to the last floor / finish the dungeon (cfie::request_skip)
 };
 
 struct Mark {
@@ -84,6 +90,7 @@ public:
     void flush();  // Finish current runs through the last sampled frame; keep recording.
     void mark(std::uint64_t frame, const std::string& label = {});
     void warning(std::uint64_t frame, const std::string& text);
+    void command(std::uint64_t frame, const std::string& text);  // a step line, e.g. "stairs" (cheats a replay must repeat)
 
 private:
     void end_runs(std::uint64_t frame);

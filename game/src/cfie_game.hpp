@@ -75,6 +75,15 @@ extern uint32_t still_picture;
 extern std::atomic<bool> request_warp;
 // Testing (input script `go`): while set, the hook publishes where the dungeon leader and the stairs are (tiles), for the D-pad to steer by.
 extern std::atomic<bool> track_stairs;
+// Cheats (Page Down / Page Up / End, input script `stairs` / `levelup N` / `skipfloors`): while a dungeon waits for the
+// leader's action, the leader is warped onto the stairs (with the stairs prompt) / every team member gains this many levels /
+// the game goes to the dungeon's last floor (on the last floor: finishes it). Consumed by eos_leader_cheats.
+extern std::atomic<bool> request_stairs;
+extern std::atomic<int> request_levels;
+extern std::atomic<bool> request_skip;
+// What a cheat could not do or did, for a toast (the frontend resets it): 1 boss fight (no skip), 2 to the last floor,
+// 3 dungeon finished, 4 the warp onto the stairs failed.
+extern std::atomic<int> cheat_note;
 extern std::atomic<int> leader_x, leader_y, stairs_x, stairs_y;
 // Dungeon HUD (eos_dungeon_hud): with native_dungeon_hud set (by the frontend, when its team panel is on) the game's own line at the
 // top of the dungeon screen is not drawn; the hook publishes the floor it would show instead (0: none, e.g. a boss fight; up: "3F",

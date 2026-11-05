@@ -155,10 +155,14 @@ Config load_config(const Program& program, const std::filesystem::path& dir) {
         std::string mod, addr, kind, repl;
         ss >> mod >> addr >> kind >> repl;
         const Module* m = program.module_by_name(mod);
-        if (!m || (kind != "replace" && kind != "before" && kind != "instead" && kind != "after" && kind != "point") || repl.empty())
+        std::string target;
+        if (kind == "jump") ss >> target;
+        if (!m || (kind != "replace" && kind != "before" && kind != "instead" && kind != "after" && kind != "point" && kind != "jump") ||
+            repl.empty() || (kind == "jump" && target.empty()))
             throw std::runtime_error("hooks.txt:" + std::to_string(lineno) +
-                                     ": expected '<module> <addr> replace|before|instead|after|point <c_function>'");
-        cfg.hooks.push_back({m->id, uint32_t(std::stoul(addr, nullptr, 16)), repl, kind == "before", kind == "instead", kind == "after", kind == "point"});
+                                     ": expected '<module> <addr> replace|before|instead|after|point <c_function>' or '... jump <c_function> <target>'");
+        cfg.hooks.push_back({m->id, uint32_t(std::stoul(addr, nullptr, 16)), repl, kind == "before", kind == "instead", kind == "after", kind == "point",
+                             kind == "jump", target.empty() ? 0u : uint32_t(std::stoul(target, nullptr, 16))});
     }
     return cfg;
 }

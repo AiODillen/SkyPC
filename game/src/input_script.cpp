@@ -98,6 +98,9 @@ bool load(const std::filesystem::path& path, Script& script, std::string& error)
         else if (cmd == "shot") s.shot = arg, ok = !arg.empty();
         else if (cmd == "quit") s.quit = true;
         else if (cmd == "warp") s.warp = true;
+        else if (cmd == "stairs") s.stairs = true;
+        else if (cmd == "skipfloors") s.skip = true;
+        else if (cmd == "levelup") ok = (s.levels = std::atoi(arg.c_str())) > 0;
         else if (cmd == "go") s.go = true;
         else ok = false;
         if (cmd == "press" || cmd == "touch" || cmd == "stick" || cmd == "analog" || cmd == "rstick" || cmd == "go") {
@@ -169,6 +172,11 @@ void Recorder::warning(std::uint64_t frame, const std::string& text) {
     if (!f_) return;
     std::fprintf(f_, "# warning: frame %llu: %s\n", (unsigned long long)frame, text.c_str());
     std::fflush(f_);
+}
+
+void Recorder::command(std::uint64_t frame, const std::string& text) {
+    if (!f_) return;
+    std::fprintf(f_, "%llu %s\n", (unsigned long long)frame, text.c_str());
 }
 
 void Recorder::add(std::uint64_t frame, std::uint32_t held, std::uint32_t pressed, bool touching, int x, int y, float ax,

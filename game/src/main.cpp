@@ -1567,6 +1567,24 @@ private:
                             std::chrono::seconds(2)});
             return;
         }
+        case input::Action::WarpStairs:
+        case input::Action::LevelUp:
+        case input::Action::SkipFloors: {  // (cheats: recorded as script steps, so a replay repeats them)
+            const char* title = a == input::Action::WarpStairs ? "Onto the stairs" : a == input::Action::LevelUp ? "Team +5 levels" : "Skip floors";
+            if ((restore_frame || !script.empty()) && !mix_real_input) return;  // (a replay's own steps do this)
+            if (!runtime_->overlay_loaded(29)) {
+                ui::push_toast({"info", title, "Only in a dungeon.", std::chrono::seconds(2)});
+                return;
+            }
+            const std::string step = a == input::Action::WarpStairs ? "stairs" : a == input::Action::LevelUp ? "levelup 5" : "skipfloors";
+            if (a == input::Action::WarpStairs) cfie::request_stairs = true;
+            else if (a == input::Action::LevelUp) cfie::request_levels = 5;
+            else cfie::request_skip = true;
+            recorder.command(frames_ + 1, step);
+            checkpoint_recorder_.command(frames_ + 1, step);
+            ui::push_toast({"info", title, "When the game waits for your next move.", std::chrono::seconds(2)});
+            return;
+        }
         case input::Action::SwapScreens: layout.swap = !layout.swap; break;
         case input::Action::OtherScreen:
             if (layout.layout != video::Layout::Single) return;
@@ -1868,6 +1886,11 @@ private:
             if (down[i] && !app_down_[i] && !input_hold_) app_action(input::Action(i));
             app_down_[i] = down[i];
         }
+        if (const int note = cfie::cheat_note.exchange(0, std::memory_order_relaxed)) {  // (what a cheat did, eos_leader_cheats)
+            static const char* const kNotes[] = {"", "Boss fight: beat it to go on (Page Up levels the team).", "On to the last floor.",
+                                                 "Dungeon finished.", "The stairs could not be reached."};
+            if (note > 0 && note < int(std::size(kNotes))) ui::push_toast({"info", "Cheat", kNotes[note], std::chrono::seconds(3)});
+        }
 
         // Mouse on the bottom screen (wherever the layout puts it, picture-in-picture included) = stylus.
         float mx, my, sx = 0, sy = 0;
@@ -2007,6 +2030,9 @@ private:
             if (s.frame > f) break;
             if (s.quit && !script_quit_) script_quit_ = s.frame;
             if (s.warp && s.frame == f) cfie::request_warp = true;
+            if (s.stairs && s.frame == f) cfie::request_stairs = true;
+            if (s.levels && s.frame == f) cfie::request_levels = s.levels;
+            if (s.skip && s.frame == f) cfie::request_skip = true;
             if (s.go) {
                 const bool active = f >= s.frame && f < s.frame + s.frames;
                 cfie::track_stairs = active;

@@ -18,6 +18,8 @@ const ActionInfo kActions[kActionCount] = {
     {"fullscreen", "Fullscreen"},         {"open_menu", "Open menu"},
     {"show_controls", "Show controls overlay"}, {"show_original", "Show original rendering"},
     {"cycle_view", "View: DS / 16:9 / 21:9"}, {"speed_up", "Speed-up (on/off)"},
+    {"warp_stairs", "Cheat: onto the stairs"}, {"level_up", "Cheat: team +5 levels"},
+    {"skip_floors", "Cheat: last floor / finish dungeon"},
 };
 
 // Settings-file names of the gamepad buttons, by position (SDL's own names call the bottom button "a").
@@ -81,6 +83,9 @@ Bindings Bindings::defaults() {
     bind(Action::ShowControls, SDL_SCANCODE_GRAVE, {});  // (the key left of 1: ` or ^)
     bind(Action::ShowOriginal, SDL_SCANCODE_F4, {});     // (debugging: native rendering vs the game's own, see Settings::show_original)
     bind(Action::CycleView, SDL_SCANCODE_F10, {});
+    bind(Action::WarpStairs, SDL_SCANCODE_PAGEDOWN, {});  // (cheats, in a dungeon: see cfie::request_stairs / request_levels)
+    bind(Action::LevelUp, SDL_SCANCODE_PAGEUP, {});
+    bind(Action::SkipFloors, SDL_SCANCODE_END, {});
     bind(Action::SpeedUp, SDL_SCANCODE_TAB, {});         // (the game runs faster while on: Settings::speedup)       // (DS screens side by side -> 16:9 -> 21:9 single screen, see view_mode)
     return b;
 }

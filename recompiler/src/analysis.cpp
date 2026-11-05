@@ -209,7 +209,7 @@ Analysis analyze(const Program& program) {
         out.functions[i].extent = s.size;
     }
     for (const Hook& h : program.config.hooks) {
-        if(h.point)continue;
+        if(h.point||h.jump)continue;
         auto it = out.index.find({h.module, h.addr});
         if (it == out.index.end()) {
             out.warnings.push_back("hook target is not a known function: " + hex(h.addr));
@@ -234,6 +234,17 @@ Analysis analyze(const Program& program) {
     for (size_t i = 0; i < known; i++) b.explore(i);
     drain();
     out.discovered = out.functions.size() - seeds;
+    for(const Hook& h:program.config.hooks) if(h.jump) {
+        Function* owner=nullptr;
+        for(auto& f:out.functions) if(f.module==h.module && f.instrs.count(h.addr) && f.instrs.count(h.jump_to)) {
+            if(owner)throw std::runtime_error("ambiguous jump hook: "+hex(h.addr));
+            owner=&f;
+        }
+        if(!owner)throw std::runtime_error("jump hook site and target are not decoded instructions of one function: "+hex(h.addr));
+        if(owner->point_hooks.count(h.addr) || !owner->jump_hooks.emplace(h.addr,std::make_pair(h.replacement,h.jump_to)).second)
+            throw std::runtime_error("duplicate instruction hook: "+hex(h.addr));
+        owner->labels.insert(h.jump_to);
+    }
     for(const Hook& h:program.config.hooks) if(h.point) {
         Function* owner=nullptr;
         for(auto& f:out.functions) if(f.module==h.module && f.instrs.count(h.addr)) {
