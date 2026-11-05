@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 
 extern "C" int ffcc_ground_layers[2];
 
@@ -113,6 +114,8 @@ bool project_ground(const SceneContext& ctx,const Ground& g,Snapshot& s) {
         if(x>=wide_first && x<=wide_last && e!=s.map[size_t(r)*cols+c]) return false;
         out[size_t(r)*width+(unwrapped ? x-first : c)]=e;
     }
+    static const bool edge_trace=std::getenv("EOS_EDGE_TRACE")!=nullptr;  // (testing: the map's left edge as drawn, cf. Presenter::set_map_edges)
+    if(edge_trace && s.source.layer==3) std::fprintf(stderr,"edge native e%d left=%d\n",s.source.engine,(2-3*g.col)*8-s.scroll_x);
     s.map=std::move(out);
     if(unwrapped) { s.unwrapped=true; s.map_cols=width; s.origin_x=first*8; }
     return true;

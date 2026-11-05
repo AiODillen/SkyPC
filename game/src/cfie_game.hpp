@@ -57,6 +57,14 @@ inline int edge_column(int cx, int width, int left, int right, bool& mirrored) {
 extern bool wrap_floor;  // wrapping ground maps left of chunk 0 read the map's last chunks (false while replaying an older bug dump)
 extern bool picture_sheets;  // the ROM's picture-sheet maps stay 4:3 (only bg 286 while replaying an older bug dump)
 extern bool wide_entrances;  // cutscene actors walk in from past the wide picture's edge (false while replaying an older bug dump)
+// Where the ground map in view ends, on the DS screen (pixels: its left and right edges, its top), from the map windows drawn
+// (draw_map_window; the widest map when two are). on: a map that ends (not a wrapping one). Presentation only (Presenter::set_map_edges).
+struct MapEdges {
+    bool on = false;
+    int left = 0, right = 0, top = 0, width = 0;
+    uint32_t render = 0;
+};
+extern MapEdges map_edges;
 // The ground_bg showing a background of separate still pictures (eos_ground_camera), 0 if none: the picture stays 4:3.
 extern uint32_t still_picture;
 // Testing (input script `warp`): asks the game to warp the dungeon leader next to the stairs. Consumed by eos_debug_warp.

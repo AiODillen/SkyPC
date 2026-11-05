@@ -34,6 +34,7 @@ int map_extra_limit = kMaxWideExtra;
 bool native_wide = false;
 bool mirror_edges = true;
 bool repeat_edges = true;
+MapEdges map_edges;
 bool wide_entrances = true;
 bool wrap_floor = true;
 bool picture_sheets = true;
@@ -258,6 +259,11 @@ static void draw_map_window(NtrCpu* c, uint32_t mr, int layers, bool wrap) {
         }
     }
     eos::world::ground_capture(c, mr, layers, wrap, repeat);
+    // (the camera, eos_ground_camera: the DS screen's top-left corner in the map, so the map's edges are at -x and width * 24 - x)
+    if (!wrap && width > 0 && (!cfie::map_edges.on || cfie::map_edges.render == mr || width * 24 >= cfie::map_edges.width)) {
+        const int32_t x = int32_t(ntr_rd32(c, mr + 0x34)), y = int32_t(ntr_rd32(c, mr + 0x38));
+        cfie::map_edges = {true, -x, width * 24 - x, -y, width * 24, mr};
+    }
 }
 extern "C" void eos_map_render_1(NtrCpu* c) { draw_map_window(c, c->r[0], 1, false); }
 extern "C" void eos_map_render_1w(NtrCpu* c) { draw_map_window(c, c->r[0], 1, true); }

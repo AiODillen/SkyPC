@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-11-05 (night, later): the end of a ground map is framed: stepped edge, dim blur; exits dissolve in a mosaic
+
+- **Asked (user):** mirrored or repeated map past the edge looks odd ("make it look intentional, not broken"); then "blur with a
+  jagged or pixelated edge fitting to the game so it's clear that a screen transition is happening there"; then "hook the position
+  of screen transitions".
+- **Done (presentation only, no guest state):** `draw_map_window` records the map's edges on screen (`cfie::map_edges`: -x,
+  width*24 - x, top -y). The picture shows the **previous** frame's camera (measured at an exact 2x window: drawn edge = hook N-1
+  on every scrolling frame), so show_frame passes the previous frame's edges. Screen transitions = the scene's live events
+  (EU 0x02325838 + 0x10, 32 x `live_event`, used when `hanger` != 0, trigger box 1/256 map px) touching the map's left/right edge.
+  `Presenter::set_map_edges` -> screen shader (`uEdges`, `uExits`): past the edge, per 8-px map row, a stepped edge (0/8/16 px out,
+  fixed per row), then a dim desaturated blur (quarter-size 4x4 box-averaged copy, `uBox` pre-pass); on exit rows first a 2/4/8-px
+  mosaic band (DS-transition look) and a lighter dim. Applied to the physical screen showing the ground engine (engine A is on the
+  bottom screen in ground scenes).
+- **Evidence:** Treasure Town west exit (dump 7893 + tests/eos_town_kecleon_post.txt, 32:9): `/tmp/ge/frame_008900.png`; Crew Room
+  `/tmp/gw/supported/frame_009000.png`. ctest 28/28 (offscreen); dumps 7893, 47314 MATCH.
+- **Open:** the tiles under the effect are still the repeated wall / banded mirror (only the blur's colours come from them). Exits at
+  the top/bottom of a map are not marked (the picture never reaches past those edges). No setting to turn the effect off yet
+  (`EOS_NO_EDGE_FRAME` for testing).
+- **Next:** user look check; then the long fresh ground run at 32:9 (sprites/entrances past 96 px).
+
 ## 2026-11-05 (night): past a ground map's edge its outer wall repeats instead of the whole map mirrored
 
 - **Asked (user):** "if we get to the edge of the map, then just repeat the full wall tiles enough times, so that it looks nice"

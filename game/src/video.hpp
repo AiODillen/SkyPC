@@ -74,6 +74,12 @@ struct ScreenView {
 
 class FlipPresenter;
 
+// A screen transition at a side of the ground map (side 0: left, 1: right), DS screen rows y0 to y1.
+struct MapExit {
+    int side = 0;
+    float y0 = 0, y1 = 0;
+};
+
 class Presenter {
 public:
     Presenter();
@@ -93,6 +99,15 @@ public:
     // which the bottom screen is in the middle. Takes effect with the next layout().
     // `both`: the bottom screen's picture is wide too (the 2D engines draw past the DS screen's sides), not centred.
     void set_wide(int extra, bool both = false) { wide_extra_ = extra, wide_both_ = both && extra > 0; }
+    // Where the ground map in view ends (DS screen pixels: left and right edge, its top). Past those edges a wide top screen shows a
+    // dim, blocky mosaic of the picture, with a stepped edge on the map's 8-pixel grid: the end of the scene, not missing map.
+    // exits: the map's screen transitions on its sides (rows where the edge looks like a passage to the next screen).
+    void set_map_edges(bool on, int screen, float left, float right, float top, const std::vector<MapExit>& exits) {
+        edges_on_ = on, edges_screen_ = screen, edges_[0] = left, edges_[1] = right, edges_[2] = top;
+        exit_count_ = 0;
+        for (const MapExit& x : exits)
+            if (exit_count_ < kMaxExits) exits_[3 * exit_count_] = float(x.side), exits_[3 * exit_count_ + 1] = x.y0, exits_[3 * exit_count_++ + 2] = x.y1;
+    }
     int wide_extra() const { return wide_extra_; }
     // Lays the screens out for the window's current size.
     void layout(int window_px_w, int window_px_h, const LayoutSettings& settings);
@@ -231,7 +246,14 @@ private:
     int layout_w_ = 0, layout_h_ = 0;
     LayoutSettings layout_settings_;
     int u_uv_x_ = -1;
-    int u_dest_ = -1, u_layer_ = -1, u_sharp_ = -1, u_out_size_ = -1, u_tex_ = -1, u_opacity_ = -1;
+    int u_dest_ = -1, u_layer_ = -1, u_sharp_ = -1, u_out_size_ = -1, u_tex_ = -1, u_opacity_ = -1, u_edges_ = -1, u_span_ = -1;
+    bool edges_on_ = false;
+    static constexpr int kMaxExits = 8;
+    float exits_[3 * kMaxExits] = {};
+    int exit_count_ = 0, u_exits_ = -1, u_exit_count_ = -1;
+    int edges_screen_ = 0, u_box_ = -1, u_blur_ = -1, edge_w_ = 0;
+    unsigned edge_fbo_ = 0, edge_tex_ = 0;
+    float edges_[3] = {};
     int width_ = 0, height_ = 0;
     ScreenView views_[2];
     int view_count_ = 0;

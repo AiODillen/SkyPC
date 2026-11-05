@@ -675,6 +675,34 @@ public:
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
+        // Past the ground map's edges the picture shows a dim mosaic (Presenter::set_map_edges), from the map windows drawn. The
+        // picture shows the previous frame's camera (the window drawn now is committed at this VBlank; measured: the drawn edge is
+        // the previous frame's on every scrolling frame). EOS_NO_EDGE_FRAME (testing): none.
+        {
+            static const bool none = std::getenv("EOS_NO_EDGE_FRAME") != nullptr;
+            const cfie::MapEdges& e = shown_edges_;
+            // (the physical screen showing the engine with the map's layers: engine A is the top one while POWCNT1 bit 15 is set)
+            const int engine = ffcc_ground_layers[0] || !ffcc_ground_layers[1] ? 0 : 1;
+            const int screen = runtime_->engine_a_on_top() == (engine == 0) ? 0 : 1;
+            // Screen transitions at the map's sides: the scene's live events (ov11 GROUND_STATE_PTRS + 0x10: 32 x live_event, used when
+            // `hanger` is set; trigger box at +0x10..+0x1F, 1/256 map pixels) whose box touches the left or right edge. Their rows
+            // get the transition look (Presenter::set_map_edges).
+            std::vector<video::MapExit> exits;
+            if (e.on && ground_) {
+                const uint32_t list = runtime_->peek32(0x02325838 + 0x10);
+                for (int i = 0; list >= 0x02000000 && list < 0x023FFC00 && i < 32; ++i) {
+                    const uint32_t ev = list + 32u * uint32_t(i);
+                    if (!runtime_->peek16(ev + 4)) continue;
+                    const int x0 = int32_t(runtime_->peek32(ev + 16)) / 256, y0 = int32_t(runtime_->peek32(ev + 20)) / 256;
+                    const int x1 = int32_t(runtime_->peek32(ev + 24)) / 256, y1 = int32_t(runtime_->peek32(ev + 28)) / 256;
+                    if (y1 <= y0 || (x0 > 8 && x1 < e.width - 8)) continue;
+                    exits.push_back({x0 <= 8 ? 0 : 1, float(e.top + y0), float(e.top + y1)});
+                }
+            }
+            presenter_.set_map_edges(!none && ground_ && e.on && !cfie::still_picture, screen, float(e.left), float(e.right), float(e.top), exits);
+            if (std::getenv("EOS_EDGE_TRACE") && e.on) std::fprintf(stderr, "edge frame %llu left=%d right=%d top=%d\n", (unsigned long long)frames_, e.left, e.right, e.top);
+            shown_edges_ = cfie::map_edges;
+        }
         // A requested checkpoint picture must contain the game, not the loading dialog from the preceding replay frames.
         if (restore_progress_ && (frames_ >= restore_frame || screenshots.count(frames_))) {
             ui::close_all_documents();
@@ -788,7 +816,7 @@ public:
             const bool ground_changed = ground != ground_;
             if (ground_changed) std::fprintf(stderr, "layout: %s (frame %llu)\n", ground ? "ground mode" : "not ground mode", (unsigned long long)frames_);
             ground_ = ground;
-            if (!ground) ffcc_ground_layers[0] = ffcc_ground_layers[1] = 0, cfie::still_picture = 0;
+            if (!ground) ffcc_ground_layers[0] = ffcc_ground_layers[1] = 0, cfie::still_picture = 0, cfie::map_edges = {};
             if (!dungeon) ffcc_map_layers = ffcc_wide_3d_sides = ffcc_wide_obj = 0;
             ffcc_ring_extra = dungeon ? cfie::kMaxDungeonExtra : cfie::kMaxWideExtra;
             if (wanted_extra() != runtime_->video().wide_extra) {  // (the picture's width follows what is on screen)
@@ -2295,6 +2323,7 @@ public:
     uint64_t nativewide_from = 0;
     // Past a ground map's left/right edge its outer wall repeats instead of the map mirrored (cfie::repeat_edges; behaviours.txt "edges N").
     uint64_t edges_from = 0;
+    cfie::MapEdges shown_edges_;  // (the previous frame's map edges: what this frame's picture shows)
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;
     size_t restore_event_ = 0, restore_width_event_ = 0;
