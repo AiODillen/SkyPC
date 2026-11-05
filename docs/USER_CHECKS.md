@@ -75,6 +75,10 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 stormy sea cutscene the picture is on one screen and the narration text on the other (only the picture is seen). Related: the
 Koffing/Zubat beach scene, second-screen windows left original by N3 (top-screen TextBoxes, Controls chart). GOALS P0 already says
 useful top-screen content becomes in-game overlays.
+**Decided (user, 2026-11-06): hand-made layout per scene** (GOALS.md): a table, one row per scene (shown screen, where the other
+screen's text/windows go, drawn natively); unlisted scenes keep the automatic choice. Steps: (a) survey tool listing every moment
+both screens carry content, keyed by the game's scene id, with both screens' pictures; (b) the table format + loader; (c) native
+drawing of the other screen's windows at the table's place; (d) fill the table for the opening, then later chapters from dumps.
 
 1. [x] Native renderer coverage (2026-11-06): all sprite groups in town/Beach Cave native; shadows, floor items, stat arrows,
    thrown-item shadows past OAM's reach. Leader action icon (ov29_022F2B74) is drawn at the leader (centre): nothing to widen.
