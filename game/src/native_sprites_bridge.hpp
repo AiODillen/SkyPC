@@ -14,6 +14,9 @@ void palette_completed(NtrCpu*,const uint32_t*);
 void wan_resolved(NtrCpu*,const uint32_t*);
 void tile_resolved(NtrCpu*,const uint32_t*);
 void object(NtrCpu*);
+// The next ungrouped object this guest context adds (AddSimpleObjToOam) is at screen x/y: its native copy is drawn there, past
+// the x OAM can hold (shadows in a wide picture's sides). parked: the game's copy was moved below the screen (OAM y 192).
+void simple_object(NtrCpu*,int x,int y,bool parked);
 void grouping(NtrCpu*);
 void grouped(NtrCpu*);
 void transfer(NtrCpu*,const uint32_t*);

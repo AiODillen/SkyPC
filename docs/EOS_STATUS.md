@@ -1,5 +1,32 @@
 # Explorers of Sky port status
 
+## 2026-11-05 (night, last): sprites and entrances past 96 px checked at 32:9; shadows drawn past OAM's reach
+
+- **Asked (user):** continue on the native rendering (open item: ground sprites/entrances past 96 px with `nativewide`).
+- **Checked (no change needed):** Treasure Town dump 7893 at 2560x720, native world supported: NPCs drawn to both picture edges
+  (Taillow at DS x -208 cut at the left edge, `/tmp/gs2/frame_008200.png`; totem at x 447 on the right, `/tmp/gs2/frame_008620.png`).
+  Koffing/Zubat entrance (dump 45460 + opening input after 45463, single layout, `display.swap_screens=true`): parked at x 1000, start
+  at x 506 (past the 464 edge) at 46529 and walk in (`/tmp/kz32c`). With `swap_screens=false` the single view shows the top screen
+  (sunset) in that scene: the user plays with swap on.
+- **Bug found and fixed: shadows vanished past 96 px** (ground and dungeon, also the yellow team circle). Shadows are simple objects
+  (AddSimpleObjToOam, EU 0x0201BA94): the caller writes the x cut to 9 bits into a template, no WAN group, so the native pass never
+  had them and OAM cannot hold them past -(256-w)..255+w (w = ffcc_wide_obj <= 96); beyond that melonDS showed them on the other side
+  (ghost shadows inside the right edge blur in town). Dungeon: DisplayMonsterShadow (ov29 0x02304888) draws nothing outside x -32..287.
+  - `eos_ground_shadow` (point, main 0x02058F78 in sub_02058AFC): true x from pos.x and the template's 9-bit x; `eos_monster_shadow`
+    (instead): the game's body with the range widened by `side_reach()`. Both call `eos::sprites::simple_object(x, y, parked)`; the
+    journal turns the next ungrouped object of that context into a one-fragment `Group::simple`; `build_scene` takes its pixels
+    from committed VRAM (`pixels`). Outside OAM's reach the game's copy is parked at y 192 (template). Guest-visible: behaviours key
+    **`shadows N`** (`cfie::wide_shadows`); 4:3 unchanged.
+- **Evidence:** Koffing/Zubat shadows at x 378-445 (`/tmp/kz32c/frame_0466{26,46}.png`; before: none until x < 352). Beach Cave 32:9,
+  partner warped 12 left: yellow circle drawn (`/tmp/wsh/frame_005800.png`). Native world off vs supported, Beach Cave 7000 frames at
+  2560x720 with the warp: 0 state-hash differences. Town 8200: right-edge ghost shadows gone (`/tmp/gs_diff.png` top before, bottom
+  after). Dumps 7893, 19690, 45460, 47314 MATCH. ctest 29/29 (+ `simple_object` case in test_native_sprites_gl).
+- **Open:** other simple objects (dungeon items `DisplayItem`, thrown-item shadows, trap/stairs hallucinations) still go through OAM
+  only: past 96 px they are not drawn natively (no true x hook). Many ground WAN groups count `wan-images` in `EOS_SPRITE_WHY` in the
+  beach scene (bubbles?), so they stay on OAM: not checked.
+- **Next:** (1) `DisplayItem` (ov29) the same way, so items on the floor show past 96 px; (2) find what the beach scene's `wan-images`
+  groups are (`EOS_SPRITE_WHY=1` on dump 45460) and whether they are visible past 96 px; (3) user look check at 32:9.
+
 ## 2026-11-05 (night, later): the end of a ground map is framed: stepped edge, dim blur; exits dissolve in a mosaic
 
 - **Asked (user):** mirrored or repeated map past the edge looks odd ("make it look intentional, not broken"); then "blur with a

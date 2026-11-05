@@ -16,6 +16,8 @@ Journal journal;
 bool observing=false,visible=false;
 ntr::Runtime* runtime=nullptr;
 struct Scope {uint32_t source=0;uint64_t group=0;int fragment=-1;};
+struct Simple {uint64_t context=0;int x=0,y=0;bool parked=false,pending=false;};
+Simple simple;
 std::map<uint64_t,std::vector<Scope>> scopes;
 uint64_t captures=0,mismatches=0,submission_order=0;
 Atlas atlas;Pass pass;
@@ -168,7 +170,7 @@ ntr::SpriteLayerReplacement provide(const ntr::SpriteLayerRequest& q) {
     return result;
 }
 }
-void reset(){journal.reset();scopes.clear();captures=mismatches=submission_order=0;shadow_reported={};cameras={};palette_states.clear();observing=visible=false;runtime=nullptr;}
+void reset(){journal.reset();scopes.clear();simple={};captures=mismatches=submission_order=0;shadow_reported={};cameras={};palette_states.clear();observing=visible=false;runtime=nullptr;}
 void configure(ntr::Runtime& rt,bool shadow,bool supported,bool draw) {
     const bool on=(shadow || supported || std::getenv("EOS_SPRITE_SHADOW_DIR")) && rt.video().renderer==ntr::Renderer::OpenGL;
     if(runtime!=&rt || observing!=on){reset();runtime=&rt;observing=on;}
@@ -311,8 +313,21 @@ void object(NtrCpu* c) {
         if(f.verified)ref=Reference{g->id,unsigned(s->fragment),attrs};
         else if(mismatches++<8)std::fprintf(stderr,"sprites descriptor MISMATCH actor=%08x fragment=%08x native=%04x,%04x,%04x guest=%04x,%04x,%04x\n",g->actor,f.source,f.attributes[0],f.attributes[1],f.attributes[2],attrs[0],attrs[1],attrs[2]);
     }
+    if(simple.pending && simple.context==ntr::execution_context(c) && !ref) {
+        simple.pending=false;
+        // (the packed copy must be the true position's: else this is not the object the hook announced)
+        if((simple.x&511)==(attrs[1]&511) && ((simple.parked ? 192 : simple.y)&255)==(attrs[0]&255) && simple.y>=-64 && simple.y<192)
+            if(const auto id=journal.begin(0,{},0))if(auto* g=journal.group(id)) {
+                Fragment f;f.wan[3]=0x800;f.tile_observed=f.emitted=f.verified=f.completed=true;f.order=order;
+                f.x=simple.x;f.y=simple.y;f.depth=int(c->r[3]/2);f.attributes=attrs;
+                g->simple=true;g->info=c->r[0];g->fragments.push_back(f);
+                journal.end(id);g->selected_complete=true;  // (no WAN frame table: end() cannot tell it complete)
+                ref=Reference{id,0,attrs};
+            }
+    }
     journal.object(c->r[0],index,ref,attrs,int(c->r[3]/2),order);
 }
+void simple_object(NtrCpu* c,int x,int y,bool parked){if(observing)simple={ntr::execution_context(c),x,y,parked,true};}
 void grouping(NtrCpu* c){if(observing)journal.grouping(c->r[0]);}
 void grouped(NtrCpu* c) {
     if(!observing)return;

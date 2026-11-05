@@ -34,6 +34,7 @@ int map_extra_limit = kMaxWideExtra;
 bool native_wide = false;
 bool mirror_edges = true;
 bool repeat_edges = true;
+bool wide_shadows = true;
 MapEdges map_edges;
 bool wide_entrances = true;
 bool wrap_floor = true;
@@ -693,6 +694,51 @@ extern "C" void eos_display_rect(NtrCpu* c) {
     else if (x > 255) c->r[2] = uint32_t(std::max(255, x - e));
 }
 
+// Shadows are simple objects (AddSimpleObjToOam, EU 0x0201BA94): a template's attributes with the x already cut to OAM's 9 bits,
+// never culled across. OAM x 0..255+ffcc_wide_obj is drawn to the right, the rest to the left (melonDS patch), so a shadow outside
+// -(256 - w)..255 + w would show on the wrong side: with "shadows" it is parked below the screen (template y 192), and the native
+// sprite pass draws it at its true place (eos::sprites::simple_object).
+static bool shadow_in_oam(int x) { const int w = ffcc_wide_obj; return w <= 0 || (x >= -(256 - w) && x < 256 + w); }  // (4:3: as the game)
+static void park_shadow(NtrCpu* c, uint32_t t) { ntr_wr16(c, t + 6, uint16_t((ntr_rd16(c, t + 6) & 0xF) | (192 << 4))); }
+
+// Ground shadows: sub_02058AFC(type, pos, ...) (EU 0x02058E78), before its `bl AddSimpleObjToOam` (r1 = the template, r6 = the
+// sprite's screen position). The template's x is pos.x plus a small offset, cut to 9 bits; its y (bits 4-15 of the 4th word) is whole.
+extern "C" void eos_ground_shadow(NtrCpu* c) {
+    const uint32_t t = c->r[1];
+    const int px = int16_t(ntr_rd16(c, c->r[6]));
+    const int x = px + ((((int(ntr_rd16(c, t + 2)) - px) & 0x1FF) ^ 0x100) - 0x100), y = int16_t(ntr_rd16(c, t + 6)) >> 4;
+    const bool parked = cfie::wide_shadows && !shadow_in_oam(x);
+    if (parked) park_shadow(c, t);
+    if (std::getenv("EOS_SHADOW_TRACE")) std::fprintf(stderr, "SHADOW ground x=%d y=%d parked=%d w=%d\n", x, y, parked, int(ffcc_wide_obj));
+    eos::sprites::simple_object(c, x, y, parked);
+}
+
+// DisplayMonsterShadow(show, type, yellow, x, y) (ov29 EU 0x02304888) draws nothing unless -32 < x < 287 (and -32 < y < 224). With
+// "shadows" the range across is widened by the sides' reach (as eos_display_rect for the monsters); the rest is the game's code.
+extern "C" int eos_monster_shadow(NtrCpu* c) {
+    const int e = cfie::wide_shadows ? side_reach() : 0;
+    if (e <= 0) return 0;
+    constexpr uint32_t kTemplates = 0x0237D488, kSimpleObjects = 0x020B0508, kAddSimpleObjToOam = 0x0201BA94;
+    const int x = int32_t(c->r[3]), y = int16_t(ntr_rd16(c, c->r[13]));
+    if (x <= -32 - e || y <= -32 || x >= 287 + e || y >= 224 || c->r[1] == 6) return 1;
+    const uint32_t t = kTemplates + uint32_t(int16_t(c->r[2])) * 72 + c->r[1] * 12;
+    if (!c->r[0]) return 1;
+    const int sx = x + int16_t(ntr_rd16(c, t + 8)), sy = y + int16_t(ntr_rd16(c, t + 10));
+    ntr_wr16(c, t + 2, uint16_t((ntr_rd16(c, t + 2) & 0xFE00) | (sx & 0x1FF)));
+    ntr_wr16(c, t + 6, uint16_t((ntr_rd16(c, t + 6) & 0xF) | ((sy << 4) & 0xFFF0)));
+    const bool parked = !shadow_in_oam(sx);
+    if (parked) park_shadow(c, t);
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    eos::sprites::simple_object(c, sx, sy, parked);
+    c->r[0] = ntr_rd32(c, kSimpleObjects);
+    c->r[1] = t;
+    c->r[2] = 0;
+    ntr_call(c, kAddSimpleObjToOam);
+    std::memcpy(c->r, saved, sizeof saved);
+    return 1;
+}
+
 extern "C" void eos_obj_offscreen(NtrCpu* c) {
     const int x = int32_t(c->r[0]), e = ffcc_wide_obj;
     c->r[0] = x < -64 - e || x >= 256 + e;
@@ -1129,6 +1175,8 @@ void* find_hook(const char* name) {
         {"eos_visible_on_screen", reinterpret_cast<void*>(&eos_visible_on_screen)},
         {"eos_obj_offscreen", reinterpret_cast<void*>(&eos_obj_offscreen)},
         {"eos_display_rect", reinterpret_cast<void*>(&eos_display_rect)},
+        {"eos_ground_shadow", reinterpret_cast<void*>(&eos_ground_shadow)},
+        {"eos_monster_shadow", reinterpret_cast<void*>(&eos_monster_shadow)},
         {"eos_dungeon_floor_draw", reinterpret_cast<void*>(&eos_dungeon_floor_draw)},
         {"eos_dungeon_floor_column", reinterpret_cast<void*>(&eos_dungeon_floor_column)},
         {"eos_dungeon_floor_row", reinterpret_cast<void*>(&eos_dungeon_floor_row)},

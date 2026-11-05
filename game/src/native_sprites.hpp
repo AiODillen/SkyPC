@@ -41,6 +41,9 @@ struct Group {
     std::string wan_reason;
     Camera camera;
     int anchor_x=0,anchor_y=0;
+    // One object added without a WAN fragment (AddSimpleObjToOam: shadows), with the true position the game computed before
+    // OAM's 9-bit x; drawn from its committed VRAM pixels.
+    bool simple=false;
 };
 struct Reference {uint64_t group=0;unsigned fragment=0;Attributes attributes{};};
 class Journal {

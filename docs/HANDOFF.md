@@ -25,6 +25,12 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
   map layer without one is blank. Guest code keeps its own clamps; guest-visible widening needs a `behaviours.txt` key (`nativewide`).
   The game's reach (`cfie::view_extra` = `wanted_extra(true)`) never depends on the native world setting: off vs supported runs
   stay state-identical at every width (check with `--frame-hash`, column 2).
+- Shadows (ground sub_02058AFC, dungeon DisplayMonsterShadow) are simple objects (AddSimpleObjToOam): x already cut to OAM's 9 bits, no
+  WAN group. `eos::sprites::simple_object` announces the true x/y before the call; the journal makes a one-fragment `Group::simple`
+  that the native pass draws from committed VRAM. Outside OAM's reach (-(256-w)..255+w, w = ffcc_wide_obj) they are parked at y 192
+  (`shadows` key), else melonDS draws them on the other side. Test aids: `EOS_SHADOW_TRACE=1`; `EOS_CULL_TRACE=1` now also prints
+  `FRAME n` marks after the checkpoint.
+- Trap: `ntr::execution_context` is 64-bit; storing it in a uint32_t silently never matches.
 - Trap: a ground picture shows the previous frame's camera: anything aligned to the map in the presenter uses the edges recorded one
   frame earlier (`shown_edges_`). In ground scenes engine A (the map) is usually on the physical bottom screen (`engine_a_on_top`).
 - Trap: `ui_smoke` (ctest) uses the real display and times out when the desktop gives its window no frames; rerun with
@@ -469,7 +475,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] W3 first integration gate: native UI/HUD/world report capture/replay, host-size override, virtual refresh checks and forced wide 3D darkness (2026-11-03; NATIVE_PRESENTATION_ROLLOUT.md)
 - [x] W3 combined fades/transitions: completed compositor brightness, native RGB coverage/white endpoint, deterministic game UI cosmetics, 45000 exact frames through boss/ground and exact captured-report PNG (2026-11-03)
 - [x] 2026-11-04 F1 > Debug: native vs original per part (UI classes, HUD cards/map, world floors/sprites), live, F4 = all original, F10 = DS / 16:9 / 21:9 view, Tab = speed-up; [ ] F4/F10/Tab/Shift+F10 physical-keyboard check
-- [ ] Wider world view (2026-11-05): [x] dungeon floors/grid/darkness to 32:9 with native floors (unwrapped layers, split-frame segments); [x] dungeon native sprites (8bpp + extended OBJ palettes, split frames) and monsters shown to the edges (`eos_display_rect`); [x] ground past 96 px (`project_ground`, capture history); [x] past a ground map's edge its outer wall repeats (`edges` key, `cfie::edge_column`; non-repeating edges: 4-chunk band mirrored back and forth); [x] the end of a ground map is framed (stepped edge + dim blur; exits at the sides dissolve in a mosaic: `Presenter::set_map_edges`); [ ] a ground sprite past 96 px seen with the `nativewide` key
+- [ ] Wider world view (2026-11-05): [x] dungeon floors/grid/darkness to 32:9 with native floors (unwrapped layers, split-frame segments); [x] dungeon native sprites (8bpp + extended OBJ palettes, split frames) and monsters shown to the edges (`eos_display_rect`); [x] ground past 96 px (`project_ground`, capture history); [x] past a ground map's edge its outer wall repeats (`edges` key, `cfie::edge_column`; non-repeating edges: 4-chunk band mirrored back and forth); [x] the end of a ground map is framed (stepped edge + dim blur; exits at the sides dissolve in a mosaic: `Presenter::set_map_edges`); [x] ground sprites/NPCs and cutscene entrances past 96 px seen at 32:9 (town dump 7893, Koffing/Zubat dump 45460); [x] shadows past OAM's reach (simple objects: `eos_ground_shadow`, `eos_monster_shadow`, `shadows` key)
 - [ ] W3 rollout: natural weather/darkness, masks/display capture/split effects, N3 coverage/default gate and scene-specific viewport rollout
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement

@@ -16,6 +16,25 @@ std::vector<GLint> state() {
     for(GLenum key:{GL_BLEND,GL_SCISSOR_TEST,GL_DEPTH_TEST,GL_FRAMEBUFFER_SRGB,GL_RASTERIZER_DISCARD})out.push_back(glIsEnabled(key));
     return out;
 }
+// A simple object (a shadow: AddSimpleObjToOam, no WAN data) past OAM's reach, parked below the screen in OAM: drawn at its true
+// place with its committed VRAM pixels.
+void simple_object() {
+    using namespace eos::sprites;
+    Journal journal;const auto id=journal.begin(0,{},0);auto* g=journal.group(id);CHECK(g);
+    Fragment f;f.wan[3]=0x800;f.tile_observed=f.emitted=f.verified=f.completed=true;f.order=1;f.x=-300;f.y=20;f.depth=10;
+    f.attributes={192,uint16_t(f.x&511),1};g->simple=true;g->info=1;g->fragments={f};
+    journal.object(1,0,Reference{id,0,f.attributes},f.attributes,10,1);
+    journal.end(id);g->selected_complete=true;journal.grouping(1);journal.grouped(1,0,0,f.attributes);journal.commit(1,0,{f.attributes});
+    std::array<Attributes,256> actual{};actual[0]=f.attributes;
+    ntr::SpriteLayerRequest q;q.engine=0;q.extra=384;q.dispcnt=16;q.oam[0]=f.attributes;
+    auto assets=std::make_shared<ntr::SpriteAssets>();assets->generation=1;assets->tiles.assign(64,0);
+    for(unsigned i=32;i<64;++i)assets->tiles[i]=0x11;
+    assets->palette[2]=31;q.assets=assets;
+    const auto scene=build_scene(journal,q,actual);
+    CHECK(scene.sprites.size()==1 && scene.sprites[0].x==-300 && scene.sprites[0].y==20 && !scene.sprites[0].owned_palette);
+    CHECK(scene.sprites[0].rgba.size()==256 && scene.sprites[0].rgba[0]>=248 && scene.sprites[0].rgba[1]==0 && scene.sprites[0].rgba[3]==255);
+    g->simple=false;CHECK(build_scene(journal,q,actual).sprites.empty());  // (the same group as a WAN one: no images)
+}
 void native_pass() {
     using namespace eos::sprites;
     // 150 independently owned selected groups, committed with no OAM slots at all.
@@ -136,6 +155,7 @@ int main() {
     CHECK(atlas.read(fresh,1024,512)==expected2 && state()==before && glGetError()==GL_NO_ERROR);
     atlas.shutdown();CHECK(atlas.draw(source,{a}) && state()==before);atlas.shutdown();
     glBindBuffer(GL_PIXEL_PACK_BUFFER,0);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);glDeleteBuffers(2,buffers);glDeleteTextures(1,&source);
+    simple_object();
     native_pass();
     SDL_GL_DestroyContext(context);SDL_DestroyWindow(window);SDL_Quit();
     std::puts("PASS: native sprite atlas, unowned/original preservation, frame refresh, bad descriptors, poisoned GL state and resource reset");
