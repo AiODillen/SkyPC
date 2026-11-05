@@ -37,6 +37,30 @@ Packaging mechanics themselves are in [PACKAGING.md](PACKAGING.md); licence rule
 | xgcModding/platinum | pokeplatinum fork, Lua mods | no licence: do not copy | Win/Linux/mac | nothing |
 | BountyHunterKanden/SecondHunt | C# reimplementation (MphRead fork) | MIT | Win/Android | update-check opt-out wording |
 
+How each one runs the DS hardware:
+
+| Hardware | Projects |
+|---|---|
+| melonDS core as the hardware (like us) | FFCCEOT-Recomp (submodule + configure-time patches), ssrecomp (vendored melonDS 1.1 + 1182-line patch) |
+| own runtime with parts translated from melonDS (3D, Wi-Fi) | ndsrecomp (+ MPH, SM64DS), DQIX Enhanced |
+| own runtime from GBATEK, melonDS only as reference | Egg of Time, DS Kart, Inazuma 3 |
+| no emulation (decomp + HLE / SDK replacement / rewrite) | khdays-port, pokeplatinum (libntr), xgc platinum, Second Hunt |
+
+### Tech worth adopting later (licence-compatible with GPL-3)
+1. **ssrecomp melonDS speed-ups** (GPL-3; patch is against 1.1, ours is a newer upstream pin, so port by hand): 2D renderer
+   redraws a line only when its inputs changed; 512-cycle CPU slices instead of 64; ARM7 direct RAM/WRAM reads; SPI/card
+   wait loops skipped to the slice end; FreeBIOS IRQ path recompiled. ~20-30% less frame time. Only if Steam Deck needs it.
+2. **ssrecomp scene detection** (which game functions ran in the last N frames → layout, with hysteresis) and
+   touch buttons moved into a bottom strip: ideas for the remaining second-screen windows / P0 single screen.
+3. **ssrecomp wide 3D** (`GPU3D_Wide.cpp`: polygons re-submitted with a squeezed clip, own rasteriser at output size,
+   `BoxTest` against the wide view so objects do not pop in at the DS edge): only if EoS 3D layers pop in at the sides.
+4. **60+ fps** (GOALS P2): ssrecomp/DS Kart interpolate 3D polygons; for EoS (2D) the native world renderer could
+   interpolate scroll and sprite positions itself instead.
+5. **Display filters** (Egg of Time, MIT; lcd3x shader public domain): Scale2x, Sharp, LCD grid. GOALS P2 smoothing.
+6. **HD asset replacement** (khdays `docs/HD_SCREENS.md`, `HD_FONTS.md`, MIT): format ideas for HD sprite/portrait mods,
+   now that sprites and windows are drawn natively.
+7. **Save states + rewind, achievements, Discord Rich Presence** (Inazuma 3, MIT); melonDS savestates already exist.
+
 Conclusion: **no engine/runtime code needs adopting before the first public release.** Every DS port that plays well
 went its own way under the hood; ours (melonDS + native UI/world replacement + rewritten game code) is the right fit for
 EoS and nothing above is a drop-in. What is worth adopting first is release presentation and launcher integration (§3).
