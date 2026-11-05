@@ -57,13 +57,6 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   broken. Suspects: the new map-edge frame (stepped edge + dim blur, `Presenter::set_map_edges`, 2026-11-06) or edge repeat/mirror
   (`edges` key) applied to a still picture, or the blurred bar fill. Start: `tests/eos_opening_smoke.txt` shots during the storm at
   16:9; try `EOS_NO_EDGE_FRAME=1`, and `EOS_LOG_CAM=1` for the bg id.
-- 2026-11-06: after the stormy sea cutscene, single-screen mode shows only the background picture; the text is on the other DS
-  screen and never seen. User wants that text drawn on the shown (background) screen. Same family as the Koffing/Zubat swap_screens
-  item below and the second-screen windows N3 left original (top-screen TextBoxes): draw those native over the shown screen
-  (GOALS P0 single screen). Start: opening shots after the storm with `EOS_LAYOUT=side` to see which screen holds the text;
-  `EOS_UI_ORIG_TRACE=1` for the window.
-
-### Found by agents while testing
 - Fullscreen (`display.fullscreen = true`, F11) under Umbriel shows nothing: the window becomes a column tile (1536x960 at y 44)
   and the screen shows only the wallpaper; XWayland (SDL's default here) and `SDL_VIDEO_DRIVER=wayland` alike. Windowed is fine.
   User hit it 2026-11-06 ("just a blank window"); fullscreen switched off in their settings.ini (backup /tmp/settings.ini.bak-fullscreen).
@@ -77,6 +70,11 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - "Match the window" (auto aspect): a window taller than 4:3 always has bars.
 
 ## Native work left (in order; details in HANDOFF roadmap / NATIVE_PRESENTATION_PLAN.md)
+
+**Open design decision (user, 2026-11-06): how to show scenes that use both DS screens in single-screen play.** Example: after the
+stormy sea cutscene the picture is on one screen and the narration text on the other (only the picture is seen). Related: the
+Koffing/Zubat beach scene, second-screen windows left original by N3 (top-screen TextBoxes, Controls chart). GOALS P0 already says
+useful top-screen content becomes in-game overlays.
 
 1. [x] Native renderer coverage (2026-11-06): all sprite groups in town/Beach Cave native; shadows, floor items, stat arrows,
    thrown-item shadows past OAM's reach. Leader action icon (ov29_022F2B74) is drawn at the leader (centre): nothing to widen.
