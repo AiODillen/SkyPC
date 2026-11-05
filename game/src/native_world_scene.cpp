@@ -28,7 +28,8 @@ struct Grid {
     std::array<uint16_t,120*64*9> entries{};
 } grid;
 struct Ground {
-    bool valid = false, wrap = false;
+    bool valid = false, wrap = false, repeat = false;  // repeat: past the left/right edge the outer wall (cfie::edge_column), else mirrored
+    int periods[2] = {0, 0};
     uint32_t owner = 0;
     int width = 0, height = 0, col = 0, row = 0;
     std::vector<uint16_t> entries;
@@ -72,12 +73,15 @@ uint32_t resolve(NtrCpu* c,uint32_t d,int x,int y,bool bazaar) {
 }
 // Tilemap cell (x, y) of a ground layer's window (draw_map_window: chunk g.col + i at tile column 2 + 3i, rows from chunk g.row),
 // x unwrapped: also left of column 2 or right of 61, where the hardware tilemap ends but the map goes on. Past the map's left/right
-// edge the map is mirrored (or wraps); above/below it there is nothing the original would show (false).
+// edge the map's outer wall repeats, or the map is mirrored (or wraps); above/below it there is nothing the original would show (false).
 bool ground_entry(const Ground& g,int x,int y,uint16_t& out) {
     int mx=g.col+div3(x-2),my=g.row+y/3;
     bool flip=false;
     if(g.wrap) { mx=mod(mx,g.width); my=mod(my,g.height); }
-    else {
+    else if(g.repeat) {
+        mx=cfie::edge_column(mx,g.width,g.periods[0],g.periods[1],flip);
+        if(my<0 || my>=g.height) return false;
+    } else {
         if(mx<0) {mx=-mx-1;flip=true;}
         if(mx>=g.width) {mx=2*g.width-1-mx;flip=!flip;}
         mx=std::clamp(mx,0,g.width-1);
@@ -154,12 +158,37 @@ void grid_observe(NtrCpu* c,int x,int y,uint32_t set) {
     const int i=(y+16)*120+x+32;
     grid.known[i]=read9(c,set,grid.entries.data()+i*9);
 }
-void ground_capture(NtrCpu* c,uint32_t mr,int layers,bool wrap) {
+// A ground map's edge periods for cfie::edge_column: per side the smallest block of 1 to kEdgeBand chunk columns whose repeat matches
+// the map itself (all layers' tiles) on all but at most one row in eight, else 0 (no repeat: the banded mirror).
+void edge_periods(NtrCpu* c,uint32_t mr,int layers,int out[2]) {
+    out[0]=out[1]=0;
+    const int width=int32_t(ntr_rd32(c,mr+8)), height=int32_t(ntr_rd32(c,mr+12));
+    if(width<=0 || width>64 || height<=0 || height>64) return;
+    const auto same=[&](int a,int b,int y) {
+        for(int l=0;l<layers;++l) {
+            const auto map=ntr_rd32(c,mr+0x24+4*l), tiles=ntr_rd32(c,mr+0x1C+4*l);
+            const auto ia=ntr_rd16(c,map+2*(y*64+a)), ib=ntr_rd16(c,map+2*(y*64+b));
+            if(ia!=ib) for(int t=0;t<9;++t) if(ntr_rd16(c,tiles+18*ia+2*t)!=ntr_rd16(c,tiles+18*ib+2*t)) return false;
+        }
+        return true;
+    };
+    for(int side=0;side<2;++side) for(int p=1;p<=cfie::kEdgeBand && 2*p<=width;++p) {
+        int miss=0;  // (rows where the block differs from the next one inward)
+        for(int y=0;y<height;++y) for(int k=0;k<p;++k) {
+            const int a=side ? width-1-k : k,b=side ? a-p : a+p;
+            if(!same(a,b,y)) { ++miss; break; }
+        }
+        if(miss*8<=height) { out[side]=p; break; }
+    }
+}
+void ground_capture(NtrCpu* c,uint32_t mr,int layers,bool wrap,bool repeat) {
     if (!enabled) return;
     // Persistent bg_screen identities, not scroll equality. Picture strips/mode zero are excluded.
     const auto screens=ntr_rd32(c,0x023257FC);
     if (!ram(screens,4*0x1C)) return;
     const int width=ntr_rd32(c,mr+8), height=ntr_rd32(c,mr+12);
+    int periods[2]={0,0};
+    if(repeat && !wrap) edge_periods(c,mr,layers,periods);
     for(int l=0;l<layers;++l) for(int slot=0;slot<4;++slot) {
         const auto state=screens+slot*0x1C;
         if (ntr_rd32(c,state+0x18)!=ntr_rd32(c,mr+0x2C+4*l)) continue;
@@ -170,7 +199,7 @@ void ground_capture(NtrCpu* c,uint32_t mr,int layers,bool wrap) {
         Ground g;
         const auto store=[&]{
             // (the same window drawn again: replace; a new one: shift the older ones down)
-            if (!g.valid || !h[0].valid || h[0].col!=g.col || h[0].row!=g.row || h[0].owner!=g.owner || h[0].entries!=g.entries)
+            if (!g.valid || !h[0].valid || h[0].col!=g.col || h[0].row!=g.row || h[0].owner!=g.owner || h[0].repeat!=g.repeat || h[0].entries!=g.entries)
                 std::move_backward(h.begin(),h.end()-1,h.end());
             if (!g.valid) for(auto& o:h) o={};
             h[0]=std::move(g);
@@ -179,6 +208,8 @@ void ground_capture(NtrCpu* c,uint32_t mr,int layers,bool wrap) {
         const auto map=ntr_rd32(c,mr+0x24+4*l), tiles=ntr_rd32(c,mr+0x1C+4*l);
         if (!ram(map,128*height)) { store(); continue; }
         g.width=width; g.height=height; g.owner=mr; g.wrap=wrap;
+        g.repeat=!wrap && repeat;
+        if(g.repeat) { g.periods[0]=periods[0]; g.periods[1]=periods[1]; }
         g.col=int32_t(ntr_rd32(c,mr+0x44)); g.row=int32_t(ntr_rd32(c,mr+0x48));
         g.entries.resize(size_t(width*height*9)); g.valid=true;
         for(int y=0;y<height && g.valid;++y) for(int x=0;x<width;++x) {

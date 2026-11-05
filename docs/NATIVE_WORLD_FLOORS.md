@@ -57,7 +57,8 @@ Ground (2026-11-05, late): with native floors a ground map is as wide as 32:9 to
 `draw_map_window` would past the 64-column tilemap (mirrored edges/wrap as there); within the tilemap's reach every sampled cell
 must still equal the commit. The last three captures per layer are kept (`kGroundHistory`) and the one matching the commit is used:
 the window is often a draw ahead of the commit while the camera crosses a chunk (74 fallbacks in a Treasure Town walk before, 4 after;
-the rest at scene changes, on blank screens).
+the rest at scene changes, on blank screens). With the `edges` key the map past its left/right edge is its outer wall repeated, or a
+4-chunk band mirrored back and forth where the edge does not repeat (`cfie::edge_column`, `edge_periods`), in the guest window and here.
 
 ## Fallback matrix
 

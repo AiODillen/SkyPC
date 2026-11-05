@@ -739,6 +739,7 @@ public:
         cfie::wrap_floor = frames_ > wraps_from;
         cfie::picture_sheets = frames_ > sheets_from;
         cfie::native_wide = frames_ > nativewide_from;
+        cfie::repeat_edges = frames_ > edges_from;
         eos::native_ui::set_sub_screen(sub_screen_);
         eos::native_ui::set_advanced_menus(frames_ > advanced_from);
         if (std::getenv("EOS_BG_TRACE") && frames_ > restore_frame && frames_ % 20 == 0) {  // testing: both engines' DISPCNT, BG control and scroll, blend
@@ -1420,7 +1421,7 @@ private:
         add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\nwraps " + std::to_string(wraps_from)
             + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from)
             + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from)
-            + "\nnativewide " + std::to_string(nativewide_from) + "\n");
+            + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
         add("widths.txt", widths.str());
@@ -2292,6 +2293,8 @@ public:
     uint64_t redraws_from = 0;
     // Dungeon darkness and monsters shown as far as the picture (cfie::native_wide; behaviours.txt "nativewide N").
     uint64_t nativewide_from = 0;
+    // Past a ground map's left/right edge its outer wall repeats instead of the map mirrored (cfie::repeat_edges; behaviours.txt "edges N").
+    uint64_t edges_from = 0;
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;
     size_t restore_event_ = 0, restore_width_event_ = 0;
@@ -2625,7 +2628,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -2914,7 +2917,7 @@ int main(int argc, char** argv) {
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = advanced_from = redraws_from = nativewide_from = restore_frame;
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = advanced_from = redraws_from = nativewide_from = edges_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
             bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
@@ -2925,7 +2928,8 @@ int main(int argc, char** argv) {
                     || (key == "sheets" && behaviours >> sheets_from && sheets_from <= restore_frame)
                     || (key == "advanced" && behaviours >> advanced_from && advanced_from <= restore_frame)
                     || (key == "redraws" && behaviours >> redraws_from && redraws_from <= restore_frame)
-                    || (key == "nativewide" && behaviours >> nativewide_from && nativewide_from <= restore_frame);
+                    || (key == "nativewide" && behaviours >> nativewide_from && nativewide_from <= restore_frame)
+                    || (key == "edges" && behaviours >> edges_from && edges_from <= restore_frame);
             if (!ok || !behaviours.eof()) {
                 std::fprintf(stderr, "invalid bug checkpoint behaviours.txt\n");
                 return 2;
@@ -3021,6 +3025,7 @@ int main(int argc, char** argv) {
     host.advanced_from = advanced_from;
     host.redraws_from = redraws_from;
     host.nativewide_from = nativewide_from;
+    host.edges_from = edges_from;
     host.restore_settings = std::move(restore_settings);
     host.restore_widths = std::move(restore_widths);
     host.verify_state_only = verify_state_only;

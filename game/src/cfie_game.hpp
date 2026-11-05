@@ -1,6 +1,7 @@
 // State the game hooks (CFIE, CFIP) share with the frontend.
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -35,6 +36,24 @@ extern bool native_wide;
 extern int map_extra_limit;
 extern bool after_restore;  // past the bug-dump checkpoint (always true outside a replay)
 extern bool mirror_edges;  // the picture shows the map mirrored past its edges (false while replaying an older bug dump)
+// With mirror_edges: past the map's left/right edge its outer wall repeats (edge_column) instead of the map mirrored (false while
+// replaying a bug dump recorded before this).
+extern bool repeat_edges;
+// Past a ground map's left/right edge (repeat_edges), per side: the map's outer wall, the block of its `period` edge chunk columns
+// repeated as often as the picture needs (period: eos::world::edge_periods), or with period 0 (an edge that does not repeat, e.g.
+// a river bank) its outer kEdgeBand chunk columns, alternately mirrored and not (seamless, and never more than that band of the map).
+constexpr int kEdgeBand = 4;
+// The map's chunk column shown at chunk column cx (any, also past the edges); mirrored: its columns reversed, tiles flipped.
+inline int edge_column(int cx, int width, int left, int right, bool& mirrored) {
+    mirrored = false;
+    if (cx >= 0 && cx < width) return cx;
+    const int period = cx < 0 ? left : right, d = cx < 0 ? -cx - 1 : cx - width;  // (d: chunks past the edge, from 0)
+    if (period > 0) return cx < 0 ? period - 1 - d % period : width - period + d % period;
+    const int band = std::min(kEdgeBand, width), o = d % band;
+    mirrored = (d / band) % 2 == 0;
+    const int inward = mirrored ? o : band - 1 - o;  // (columns from the edge)
+    return cx < 0 ? inward : width - 1 - inward;
+}
 extern bool wrap_floor;  // wrapping ground maps left of chunk 0 read the map's last chunks (false while replaying an older bug dump)
 extern bool picture_sheets;  // the ROM's picture-sheet maps stay 4:3 (only bg 286 while replaying an older bug dump)
 extern bool wide_entrances;  // cutscene actors walk in from past the wide picture's edge (false while replaying an older bug dump)

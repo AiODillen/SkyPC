@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-11-05 (night): past a ground map's edge its outer wall repeats instead of the whole map mirrored
+
+- **Asked (user):** "if we get to the edge of the map, then just repeat the full wall tiles enough times, so that it looks nice"
+  (at 32:9 the mirrored edge showed a second copy of the Crew Room).
+- **Done:** behaviours key `edges` (`cfie::repeat_edges`, with `mirror_edges`). `draw_map_window` (guest tilemap, so keyed) and the
+  native `ground_entry` use `cfie::edge_column`: per side the smallest block of 1-4 chunk columns that repeats in the map itself (all
+  layers' tiles, at most 1 row in 8 differing; `eos::world::edge_periods`) is repeated as often as needed; an edge that does not
+  repeat (a river bank) shows its outer 4 chunks alternately mirrored and not (seamless, never more than 96 px of the map).
+  A one-column repeat on Treasure Town's river edge made stripes (its second layer differs on 20 of 21 rows), hence the band.
+- **Evidence:** Crew Room 32:9 right side = the map's plain border repeated (`/tmp/gw/supported/frame_009000.png`); Treasure Town
+  river edge (`/tmp/gt3/frame_008900.png`). Crew Room 9000 frames native off vs on: state identical. Dumps 7893, 19690, 45460, 47314
+  MATCH. test_native_world_scene: edge_column cases + an unwrapped repeated ground strip, checked against the commit within reach.
+- **Broken / open:** `ui_smoke` times out on the real display (also on e3d3275; passes with `SDL_VIDEO_DRIVER=offscreen` in 4 s):
+  the desktop session, not this change. Ground sprites past 96 px with `nativewide` still not seen.
+- **Next:** (1) user look check of edges in more maps (guild, beach, Sharpedo Bluff); (2) long fresh ground run with the keys at 32:9
+  (sprites/entrances past 96 px); (3) parked N3 Info boxes.
+
 ## 2026-11-05 (late): ground maps fill 32:9 with native floors; the game's reach no longer depends on the native setting
 
 - **Done:** ground past 96 px. `wanted_extra` lets a ground map reach `kMaxNativeExtra` with native floors (mirrored-edge maps;

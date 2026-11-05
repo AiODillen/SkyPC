@@ -33,6 +33,7 @@ int view_extra = 0;
 int map_extra_limit = kMaxWideExtra;
 bool native_wide = false;
 bool mirror_edges = true;
+bool repeat_edges = true;
 bool wide_entrances = true;
 bool wrap_floor = true;
 bool picture_sheets = true;
@@ -221,6 +222,9 @@ static void draw_map_window(NtrCpu* c, uint32_t mr, int layers, bool wrap) {
         chunks = std::clamp((scroll - 16 + 256 + std::min(cfie::wide_extra, cfie::kMaxWideExtra) + 23) / 24 + 1, 12, 20);
     }
     if (wrap && (width <= 0 || height <= 0)) return;
+    const bool repeat = !wrap && cfie::mirror_edges && cfie::repeat_edges;
+    int periods[2] = {0, 0};
+    if (repeat) eos::world::edge_periods(c, mr, layers, periods);
     for (int layer = 0; layer < layers; layer++) {
         const uint32_t chunk_map = ntr_rd32(c, mr + 0x24 + 4u * layer), tileset = ntr_rd32(c, mr + 0x1C + 4u * layer),
                        tilemap = ntr_rd32(c, mr + 0x2C + 4u * layer);
@@ -232,7 +236,9 @@ static void draw_map_window(NtrCpu* c, uint32_t mr, int layers, bool wrap) {
             for (int i = 0; i < chunks; i++) {
                 int32_t cx = wrap ? wrapped(col + i, width) : col + i;
                 bool mirrored = false;  // past the map's left/right edge: the map's edge chunks, mirrored (columns reversed, tiles flipped)
-                if (!wrap && width > 0 && cfie::mirror_edges) {
+                if (repeat && width > 0) {
+                    cx = cfie::edge_column(cx, width, periods[0], periods[1], mirrored);  // (or its outer wall repeated)
+                } else if (!wrap && width > 0 && cfie::mirror_edges) {
                     if (cx < 0) cx = -cx - 1, mirrored = true;
                     if (cx >= width) cx = 2 * width - 1 - cx, mirrored = !mirrored;
                     cx = std::clamp(cx, 0, width - 1);
@@ -251,7 +257,7 @@ static void draw_map_window(NtrCpu* c, uint32_t mr, int layers, bool wrap) {
             }
         }
     }
-    eos::world::ground_capture(c, mr, layers, wrap);
+    eos::world::ground_capture(c, mr, layers, wrap, repeat);
 }
 extern "C" void eos_map_render_1(NtrCpu* c) { draw_map_window(c, c->r[0], 1, false); }
 extern "C" void eos_map_render_1w(NtrCpu* c) { draw_map_window(c, c->r[0], 1, true); }

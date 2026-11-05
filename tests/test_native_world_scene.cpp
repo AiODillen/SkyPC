@@ -1,4 +1,5 @@
 #include "native_world_scene.hpp"
+#include "cfie_game.hpp"
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
@@ -77,6 +78,23 @@ int main() {
     ffcc_ground_layers[1]=1<<3; s=ground_committed; s.source.engine=0;
     CHECK(!eos::world::scene_project(ctx,s,reason)); // engine identity must not alias
     s=ground_committed; ctx.extra=96; CHECK(!eos::world::scene_project(ctx,s,reason)); // unknown source coverage
+    // Past the map's edges with repeat_edges: a repeating wall block, or the outer band alternately mirrored.
+    bool m=false;
+    CHECK(cfie::edge_column(-1,16,2,1,m)==1 && !m && cfie::edge_column(-2,16,2,1,m)==0 && cfie::edge_column(-3,16,2,1,m)==1);
+    CHECK(cfie::edge_column(16,16,2,1,m)==15 && cfie::edge_column(17,16,2,1,m)==15 && !m && cfie::edge_column(5,16,0,0,m)==5);
+    CHECK(cfie::edge_column(-1,16,0,0,m)==0 && m && cfie::edge_column(-4,16,0,0,m)==3 && m);
+    CHECK(cfie::edge_column(-5,16,0,0,m)==3 && !m && cfie::edge_column(-8,16,0,0,m)==0 && !m && cfie::edge_column(-9,16,0,0,m)==0 && m);
+    CHECK(cfie::edge_column(16,16,0,0,m)==15 && m && cfie::edge_column(20,16,0,0,m)==12 && !m);
+    // A ground layer wider than the tilemap: one unwrapped strip, the uniform map's edge repeated (period 1, no flips).
+    int periods[2]={-1,-1}; eos::world::edge_periods(&c,mr,1,periods); CHECK(periods[0]==1 && periods[1]==1);
+    eos::world::ground_capture(&c,mr,1,false,true);
+    s=ground_committed;
+    for(int y=0;y<24;++y) for(int x=-10;x<=46;++x) s.map[y*64+((x%64)+64)%64]=uint16_t(200+(y%3)*3+((x-2)%3+3)%3);
+    ctx.extra=200; ctx.ring_extra=96;
+    const auto wide_committed=s;
+    CHECK(eos::world::scene_project(ctx,s,reason)); CHECK(s.unwrapped && s.map_cols==82 && s.origin_x==-23*8);
+    CHECK(s.map[0]==202 && s.map[81]==200+((58-2)%3) && s.map[3*82+5]==200+3*0+((-18-2)%3+3)%3);
+    s=wide_committed; s.map[2]^=1; CHECK(!eos::world::scene_project(ctx,s,reason)); // still checked within the tilemap's reach
     CHECK(c.cycles==123);
     std::puts("PASS: passive floor selection, bounds, visibility, hallucination, traps, stairs/bazaar and invalid pointers");
 }

@@ -12,7 +12,10 @@ void floor_begin(NtrCpu*, uint32_t dungeon, bool bazaar);
 void floor_verify(int x, int y, uint32_t guest_entries);
 void grid_begin(NtrCpu*, uint32_t dungeon, bool hidden = false);
 void grid_observe(NtrCpu*, int x, int y, uint32_t entries);
-void ground_capture(NtrCpu*, uint32_t map_render, int layers, bool wrap);
+// repeat: past the map's left/right edge the outer wall repeats (draw_map_window with cfie::repeat_edges), else it is mirrored.
+void ground_capture(NtrCpu*, uint32_t map_render, int layers, bool wrap, bool repeat = false);
+// Per side (left, right) how many edge chunk columns repeat past the map's edge, 0: none (see cfie::edge_column).
+void edge_periods(NtrCpu*, uint32_t map_render, int layers, int out[2]);
 // Fill a hardware-sized source from authoritative descriptors. Verify every sampled entry against the
 // current committed layer; disagreement (including a pending commit) keeps the original for this segment.
 struct SceneContext {
