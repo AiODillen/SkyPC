@@ -37,8 +37,16 @@ FORBIDDEN_MAGICS = [
 
 # SHA-1 of known game dumps (verification facts, not data).
 KNOWN_ROM_SHA1 = {
-    "1df23d5a3a655bdd587c360b581202931d0f66e1",  # CFIE (USA)
-    "18f7004f74c83feba40f003641ec00571e52a301",  # CFIP (Europe)
+    "c838a5adf1ed32d2da8454976e5b1a1aa189c139",  # C2SP (Explorers of Sky, Europe)
+}
+
+# Pictures, fonts, sound and video: a screenshot or a ripped sprite passes every other check, so each such file has to
+# be listed in MEDIA_ALLOWLIST_FILE with where it comes from (our own work or a free licence).
+MEDIA_EXTS = {
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tga", ".ico", ".icns", ".svg",
+    ".ttf", ".otf", ".woff", ".woff2",
+    ".wav", ".ogg", ".mp3", ".flac", ".opus", ".mid",
+    ".mp4", ".webm", ".mkv", ".avi",
 }
 
 # Marker the recompiler writes at the top of every generated file.
@@ -46,6 +54,7 @@ GENERATED_MARKER = b"@ntr-recomp-generated"
 
 MAX_BINARY_SIZE = 1 * 1024 * 1024  # larger binaries need an explicit allowlist entry
 ALLOWLIST_FILE = REPO / "tools" / "game_data_allowlist.txt"
+MEDIA_ALLOWLIST_FILE = REPO / "tools" / "media_allowlist.txt"
 
 
 def git(*args: str) -> list[str]:
@@ -68,20 +77,24 @@ def looks_like_nds_header(data: bytes) -> bool:
     return len(data) >= 0x200 and data[0x15C:0x15E] == b"\x56\xCF"
 
 
-def load_allowlist() -> set[str]:
-    if not ALLOWLIST_FILE.exists():
+def load_allowlist(path: Path = ALLOWLIST_FILE) -> set[str]:
+    if not path.exists():
         return set()
+    # One path per line; anything after the path (separated by whitespace) is a note on where the file comes from.
     return {
-        line.strip() for line in ALLOWLIST_FILE.read_text().splitlines()
+        line.split()[0] for line in path.read_text().splitlines()
         if line.strip() and not line.startswith("#")
     }
 
 
-def check_file(rel: str, data: bytes, allow: set[str]) -> list[str]:
+def check_file(rel: str, data: bytes, allow: set[str], media: set[str] = frozenset()) -> list[str]:
     problems = []
     p = Path(rel)
     if p.suffix.lower() in FORBIDDEN_EXTS:
         problems.append(f"forbidden file type '{p.suffix}'")
+    if p.suffix.lower() in MEDIA_EXTS and rel not in media:
+        problems.append(f"picture/font/sound file not in {MEDIA_ALLOWLIST_FILE.name} (screenshots and game art never go "
+                        "in the repo; our own or freely licensed assets are listed there with their source)")
     if hashlib.sha1(data).hexdigest() in KNOWN_ROM_SHA1:
         problems.append("file is a known game ROM")
     if is_binary(data):
@@ -121,6 +134,7 @@ def main() -> int:
         return 0
 
     allow = load_allowlist()
+    media = load_allowlist(MEDIA_ALLOWLIST_FILE)
     if args.paths:
         files = [(p, Path(p).read_bytes()) for p in args.paths]
     elif args.staged:
@@ -133,7 +147,7 @@ def main() -> int:
 
     failed = False
     for rel, data in files:
-        for problem in check_file(rel, data, allow):
+        for problem in check_file(rel, data, allow, media):
             print(f"BLOCKED {rel}: {problem}", file=sys.stderr)
             failed = True
 
