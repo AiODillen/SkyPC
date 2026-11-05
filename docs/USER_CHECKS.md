@@ -50,6 +50,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   single layout, 16:9, native UI + native world Supported). Start: `tests/eos_opening_smoke.txt` shots ~17000-19700 (aura talk box on
   screen 1 is native since 2026-11-03; partner-screen edge band fix 2026-11-03 in HANDOFF roadmap); compare `debug.native.*` off/on
   and native world off to find the part; dump `bug-20261102-160003-19690` is just after this point.
+- 2026-11-06: partner selection (intro): the last page of the partner list (the one with Munchlax) is drawn by the game (vanilla
+  look), the other pages are native. Probably the claim rule refuses that page (advanced menu 0x0202C058, `tests/eos_native_ui_partner_ui.txt`):
+  run `EOS_UI_CLAIM_TRACE=1` / `EOS_UI_ORIG_TRACE=1` on the partner screen, page to the end; look for a bad glyph/icon or row count.
 
 ### Found by agents while testing
 - Fullscreen (`display.fullscreen = true`, F11) under Umbriel shows nothing: the window becomes a column tile (1536x960 at y 44)
