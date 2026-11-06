@@ -47,6 +47,14 @@ int main() {
     k.overlays = 0;
     check(t.find(k) == nullptr, "no row: automatic");
     check(describe(k).find("chapter=1.1 map=11") == 0, "describe");
+    Table st;
+    check(st.parse("script=M01A0103 show=top\nscript=request/3/211 show=bottom\n"), "script rows");
+    Key s1; s1.script = "request/6/11/M01A0103";
+    check(st.find(s1) && st.find(s1)->show == Show::Top, "script matches the last part");
+    s1.script = "request/6/11/XM01A0103";
+    check(!st.find(s1), "script matches whole parts only");
+    s1.script = "request/3/211";
+    check(st.find(s1) && st.find(s1)->show == Show::Bottom, "script matches the whole request");
 
     Table builtin;
     errors.clear();

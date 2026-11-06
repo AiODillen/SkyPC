@@ -29,7 +29,7 @@ std::string short_name(ntr::Runtime& rt,uint32_t p) {
 // finish the scene. Unlike ssb_info (cleared when the main routine ends), this identifies
 // the scene's script consistently. EU ov11_022F800C copies the request to +0xF4;
 // types 1/2 dispatch the common coroutine ID at +0xF8 via GetCoroutineInfo.
-std::string script(ntr::Runtime& rt) {
+std::string script_impl(ntr::Runtime& rt) {
     const auto routine=rt.peek32(0x02325834);
     if(!ram(routine,0x124))return "none";
     const auto type=rt.peek32(routine+0xF4);
@@ -59,7 +59,7 @@ std::string scene(ntr::Runtime& rt) {
     } else if(rt.overlay_loaded(11)) {
         s<<":level="<<int16_t(rt.peek16(0x02325ABA));
         const auto map=rt.peek32(0x02325804);
-        s<<":map="<<(ram(map,2)?int16_t(rt.peek16(map)):-1)<<":script="<<script(rt);
+        s<<":map="<<(ram(map,2)?int16_t(rt.peek16(map)):-1)<<":script="<<script_impl(rt);
         // GROUND_STATE_MAP / WEATHER own ground_bg objects (+0x1BE = MAP_BG id).
         for(auto a:{0x02325800u,0x0232580Cu}) {
             const auto bg=rt.peek32(a);
@@ -242,4 +242,5 @@ void frame(ntr::Runtime& rt,const ntr::Frame& f,uint64_t number,const native_ui:
     if(s.shown.empty()||s.shown.back().second!=shown)s.shown.emplace_back(number,shown);
 }
 void finish(){if(enabled())survey().flush();}
+std::string script(ntr::Runtime& rt) { return rt.overlay_loaded(11) ? script_impl(rt) : "none"; }
 }

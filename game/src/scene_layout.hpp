@@ -14,9 +14,11 @@ namespace eos::scene {
 // The game's scene identity, read from its script variables (SCRIPT_VARS_VALUES, EU 0x022AB9EC; pmdsky-debug
 // struct script_var_value_table): ground_map +0x34, ground_enter +0x30 (s16), scenario_main +0xBC (chapter, step).
 // `overlays` = the loaded overlays (bit n = overlay n), for the screens outside ground mode (title, questionnaire).
+// `script` = the scene's main script request (screen_survey::script, e.g. "request/6/11/M01A0103"; "none" outside ground mode).
 struct Key {
     int map = -1, enter = -1, chapter = -1, step = -1;
     uint64_t overlays = 0;
+    std::string script;
     bool operator==(const Key&) const = default;
 };
 constexpr uint32_t kScriptVars = 0x022AB9EC;  // EU
@@ -27,6 +29,7 @@ enum class Other { Overlay, Hide };          // the hidden screen's windows: dra
 struct Row {
     // Match fields (-1 = any). `ovl`: an overlay that must be loaded (-1 = any).
     int map = -1, enter = -1, chapter = -1, step = -1, ovl = -1;
+    std::string script;  // the script request, whole or its last part ("M01A0103"); empty = any
     Show show = Show::Auto;
     Other other = Other::Overlay;
     std::string note;  // the scene's name, for people reading the table
@@ -49,7 +52,7 @@ private:
 
 // The compiled-in table text (game/src/scene_layouts.txt).
 const char* builtin_table();
-// One line describing a key, as the table writes it ("chapter=1.2 map=7 enter=3 ovl=11,13").
+// One line describing a key, as the table writes it ("chapter=1.2 map=7 enter=3 ovl=11,13 script=request/6/11/M01A0103").
 std::string describe(const Key& k);
 
 }  // namespace eos::scene

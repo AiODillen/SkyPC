@@ -5,12 +5,29 @@
 # One row per scene; the first row that matches wins. Match fields (all given ones must match):
 #   chapter=M or chapter=M.S   the story progress (script variable SCENARIO_MAIN: chapter M, step S)
 #   map=N                      the ground map (GROUND_MAP)          enter=N   the ground entry (GROUND_ENTER)
-#   ovl=N                      overlay N is loaded (title 0/1, ground 11, dungeon 29, questionnaire 13)
+#   ovl=N                      overlay N is loaded (top menu 1, ground 11, dungeon 29)
+#   script=NAME                the scene's main script (whole request "request/6/11/M01A0103" or its last part "M01A0103")
 # Layout fields:
 #   show=top|bottom|auto       the DS screen shown (auto: the automatic choice)
 #   other=overlay|hide         the hidden screen's native windows: drawn over the shown screen (talk boxes at its
 #                              bottom or top, others at their own place) or not at all. Default: overlay.
 # `EOS_SCENE_TRACE=1` prints the current scene's fields whenever they change.
+# Survey of these scenes (pictures of both screens): docs/SCREEN_SURVEY_RESULTS.md (numbers in brackets).
 
-# Opening (chapter 2.1 = after the partner is chosen)
-chapter=2.1 map=328 show=top     # beach, waking up: "Where... where am I?" talk box on the bottom screen under the sky
+# Top menu: the Controls chart / sky passcode on top; New Game / Continue below.
+ovl=1 show=bottom other=hide                    # top menu [12]
+
+# Questionnaire (SCENARIO_MAIN 1.0; overlay 13 stays loaded through chapter 1). The aura reading: its instructions/result talk box is on the top screen, the bow below.
+chapter=1.0 map=316 show=bottom                      # aura reading: touch the bow; instruction talk box over it [21-30]
+chapter=1.0 map=317 show=bottom                      # aura result: coloured bow, result talk box over it [31-33]
+chapter=1.0 show=bottom other=hide                  # questions, partner list, name entry (top: waves / Controls chart) [13-58]
+
+# Chapter 1 (scripts M01A01xx-M01A02xx), after the storm.
+script=M01A0103 map=328 show=top                # waking up: sea picture on top, "Where... where am I?" on black below [60]
+script=M01A0103 show=bottom                     # beach wake-up: Piplup and the hero below, sea picture on top [61]
+script=M01A0104 show=bottom                     # guild front at sunset (top: clouds, footprint-stone insert) [62]
+map=333 show=bottom                             # Krabby cutaway 1 [64]
+map=334 show=bottom                             # Krabby cutaway 2 [65]
+map=12 show=bottom                              # beach at sunset (top: sea): Krabby bubbles, Koffing/Zubat, after Beach Cave [63,66,68,70,78]
+script=M02A0101 map=198 show=bottom             # guild front again (chapter 2 start) [80]
+script=request/3/211 show=bottom other=hide     # Crew Room, free to walk (top: Controls chart) [81]

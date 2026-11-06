@@ -25,7 +25,10 @@ const char* builtin_table() { return kBuiltin; }
 
 bool Row::matches(const Key& k) const {
     return (map < 0 || map == k.map) && (enter < 0 || enter == k.enter) && (chapter < 0 || chapter == k.chapter)
-           && (step < 0 || step == k.step) && (ovl < 0 || ((k.overlays >> ovl) & 1));
+           && (step < 0 || step == k.step) && (ovl < 0 || ((k.overlays >> ovl) & 1))
+           && (script.empty() || k.script == script
+               || (k.script.size() > script.size() && k.script.compare(k.script.size() - script.size(), script.size(), script) == 0
+                   && k.script[k.script.size() - script.size() - 1] == '/'));
 }
 
 bool Table::parse(const std::string& text, std::vector<std::string>* errors) {
@@ -56,6 +59,9 @@ bool Table::parse(const std::string& text, std::vector<std::string>* errors) {
                 int v;
                 if (!parse_int(value, &v) || (name == "ovl" && (v < 0 || v > 63))) why = "bad number: " + w;
                 else (name == "map" ? r.map : name == "enter" ? r.enter : r.ovl) = v;
+            } else if (name == "script") {
+                if (value.empty()) why = "empty script";
+                else r.script = value;
             } else if (name == "chapter") {  // chapter=M or chapter=M.S (the game's scenario_main pair)
                 const auto dot = value.find('.');
                 if (!parse_int(value.substr(0, dot), &r.chapter)
@@ -77,7 +83,8 @@ bool Table::parse(const std::string& text, std::vector<std::string>* errors) {
         }
         if (!any) continue;  // blank or comment line
         if (why.empty() && !show) why = "missing show=";
-        if (why.empty() && r.map < 0 && r.enter < 0 && r.chapter < 0 && r.ovl < 0) why = "a row needs at least one of map/enter/chapter/ovl";
+        if (why.empty() && r.map < 0 && r.enter < 0 && r.chapter < 0 && r.ovl < 0 && r.script.empty())
+            why = "a row needs at least one of map/enter/chapter/ovl/script";
         if (!why.empty()) {
             ok = false;
             if (errors) errors->push_back("line " + std::to_string(n) + ": " + why);
@@ -103,6 +110,7 @@ std::string describe(const Key& k) {
             s += (first ? "" : ",") + std::to_string(i);
             first = false;
         }
+    if (!k.script.empty()) s += " script=" + k.script;
     return s;
 }
 

@@ -539,6 +539,7 @@ public:
         k.chapter = int(runtime_->peek8(v + 0xBC));
         k.step = int(runtime_->peek8(v + 0xBD));
         for (int i = 0; i < 36; i++) if (runtime_->overlay_loaded(i)) k.overlays |= uint64_t(1) << i;
+        k.script = eos::screen_survey::script(*runtime_);
         const bool off = std::getenv("EOS_NO_SCENE_LAYOUTS") != nullptr || !settings.native_parts.scene_layouts || settings.show_original;
         const eos::scene::Row* row = off ? nullptr : scene_table_.find(k);
         if (std::getenv("EOS_SCENE_TRACE") && (!(k == scene_key_) || row != scene_row_))
