@@ -25,6 +25,7 @@ void test_eos_layout_defaults() {
     CHECK(d.layout.swap);      // Explorers of Sky: gameplay is on the bottom screen
     CHECK(!d.layout.second_screen);  // single screen at all times: no inset by default
     CHECK(d.native_ui == NativeUiMode::Supported);
+    CHECK(d.native_world == NativeWorldMode::Supported);
     CHECK(d.controls.pad_stylus);  // right stick = stylus cursor
     CHECK(d.layout.fill_bars);  // bars beside the main screen show a blurred copy
     CHECK(d.layout.auto_main);  // a blank screen is hidden, the other becomes main

@@ -1,8 +1,9 @@
 # W3: integration and rollout
 
-W3 is in progress. Native menus and world rendering remain independent settings. **Native game windows are on by default
-(`interface.native_ui = supported`, user decision 2026-11-07; Off/Shadow stay selectable, each window class switchable in
-F1 > Debug); native world stays `off` by default.** The off-regression gate sets `interface.native_ui=off` explicitly.
+W3 is in progress. Native menus and world rendering remain independent settings. **All native rendering is on by default
+(user, 2026-11-07: "vanilla is for debugging only"): `interface.native_ui = supported`, `graphics.native_world = supported`,
+native HUD on. Off/Shadow are switched only in F1 > Debug (Rendering tab; per class/layer in the other tabs; F4 = all original);
+Settings > Interface no longer offers them.** Gates that need the original pass `native_ui=off` / `native_world=off` themselves.
 The verified slice targets EU/OpenGL. F1 > Debug describes the supported classes and fallback limits.
 F1 > Debug switches each class/layer (and everything at once: F4) back to the original live, for comparisons.
 Do not remove existing width/visibility workarounds or enable defaults from this integration gate alone.

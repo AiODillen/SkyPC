@@ -31,8 +31,8 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
       box over it; the aura result shows the coloured bow with "a stately ..." over it; after the storm, "Where... where am I?" is
       over the sea picture. F1 > Debug > Game windows > Scene layouts off: those texts are gone again. Rows to change or add:
       `game/src/scene_layouts.txt` (or a `scene_layouts.txt` next to settings.ini); scenes: docs/SCREEN_SURVEY_RESULTS.md.
-- [ ] Fresh profile (no settings.ini): native game windows are on from the start; Settings > Interface > Native game menus
-      Off switches every window back to the original at once.
+- [ ] Fresh profile (no settings.ini): native windows, native world and native HUD are on from the start; Settings > Interface
+      has no native/vanilla switches any more; F1 > Debug > Rendering switches each back to the original (F4: everything).
 - [ ] Story scene with several speakers: native portraits/expressions, text boxes open/close/advance without a glitch frame.
 - [ ] Intro: storm and sunset beach stay 4:3; aura text box styled; questionnaire edges clean; name entry field visible.
 - [ ] Sound: listening test (music/effects normal, no crackle); audio keeps running when the window is in the background.

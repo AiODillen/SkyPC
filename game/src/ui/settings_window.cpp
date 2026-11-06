@@ -544,9 +544,6 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
         auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
 
-        bool_row(leftPane, rightPane, "Native dungeon HUD", SETTING(team_overlay),
-            "Shows team cards, floor and minimap in the left column. Off restores the game's original HUD and map.")
-            .root()->SetId("native-dungeon-hud");
         number_row(leftPane, rightPane, "Team cards and text size", SETTING(team_size),
             "Requested size of the dungeon team cards and floor text. Sizes shrink to fit the left 20% of the window "
             "and keep the middle clear. Narrow windows can limit increases.",
@@ -569,19 +566,6 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         bool_row(leftPane, rightPane, "Skip the main menu at start", SETTING(skip_prelaunch),
             "Starts the game right away when it is set up, without the main menu. The menu is still available in "
             "the game: press F1 or R+Start.");
-        enum_row(leftPane, rightPane, "Native game menus", SETTING(native_ui), {0, 1, 2},
-            {"Off (original)", "Shadow (beside original)", "Supported (replaces original)"},
-            "Replaces supported dialogue, portraits, menus, inventory and summary windows. Mouse clicks and keyboard/gamepad "
-            "buttons use the game's own selection and dialogue timing. Unrecognized windows keep their original graphics. "
-            "Later-story shops and custom windows are still being checked. Title artwork stays proportional at 4:3. "
-            "On by default (Supported). Off uses the original windows; Shadow shows a diagnostic menu beside the original. "
-            "Each window class can be switched back to the original in F1 > Debug > Game windows. Independent of Native world.");
-        enum_row(leftPane, rightPane, "Native world (experimental)", SETTING(native_world), {0, 1, 2},
-            {"Off (original)", "Shadow comparison", "Supported layers"},
-            "Uses native dungeon floors, tile grids, supported ground backgrounds and sprites. Other layers and effects "
-            "keep their original rendering, including unsupported sprite effects. Broad weather, darkness and display-capture "
-            "coverage is still being checked. Picture-sheet scenes stay at 4:3; existing world visibility and width limits remain. "
-            "Currently verified on EU/OpenGL. Shadow compares without changing the picture. Independent of Native game menus.");
         bool_row(leftPane, rightPane, "Controls overlay", SETTING(controls_overlay),
             "Shows the DS buttons at the top right of the window with the key (and gamepad button) for each, lit "
             "while the game gets it, plus the touch position. The \"Show controls overlay\" key (default: the key left "
@@ -689,14 +673,17 @@ DebugWindow::DebugWindow() {
             .root()->SetId("debug-view");
         enum_row(leftPane, rightPane, "Native game windows", SETTING(native_ui), {0, 1, 2},
             {"Off (original)", "Shadow (beside original)", "Supported (replaces original)"},
-            "The same as Settings > Interface > Native game menus. The window classes are in the next tab.")
+            "Debugging. Supported (the default) draws the game's windows natively; Off draws the original windows, Shadow a "
+            "diagnostic menu beside them. The window classes are in the next tab.")
             .root()->SetId("debug-native-ui");
         enum_row(leftPane, rightPane, "Native world", SETTING(native_world), {0, 1, 2},
             {"Off (original)", "Shadow comparison", "Supported layers"},
-            "The same as Settings > Interface > Native world. Floors and sprites are in the World tab.")
+            "Debugging. Supported (the default) draws floors, backgrounds and sprites natively (wider than the DS can); Off "
+            "draws the original layers, Shadow compares without changing the picture. Floors and sprites are in the World tab.")
             .root()->SetId("debug-native-world");
         bool_row(leftPane, rightPane, "Native dungeon HUD", SETTING(team_overlay),
-            "The same as Settings > Interface > Native dungeon HUD. Cards and map are in the HUD tab.")
+            "Debugging. On (the default): team cards, floor and minimap in the left column; their sizes are in Settings > "
+            "Interface. Off: the game's original HUD and map. Cards and map are in the HUD tab.")
             .root()->SetId("debug-native-hud");
         leftPane.register_control(
             leftPane.add_button(ControlledButton::Props{.text = "All native parts on"}).on_pressed([set_all] {

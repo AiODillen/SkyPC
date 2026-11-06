@@ -7,7 +7,7 @@ export EOS_SAVE=scenarios/eos-beach-cave/start/game.sav
 mkdir -p "$out"
 sha256sum "$EOS_SAVE" > "$out/save-before.sha256"
 for mode in original supported; do
-    args=()
+    args=(--set-at-frame 1 graphics.native_world=off)  # (native world is on by default)
     if [[ $mode == supported ]]; then
         args=(--set-at-frame 1 graphics.native_world=supported --set-at-frame 6100 graphics.native_world=off
               --set-at-frame 6250 graphics.native_world=supported)

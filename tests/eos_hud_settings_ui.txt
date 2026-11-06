@@ -25,11 +25,6 @@ text:75
 key:Return
 wait:10
 shot:sizes
-click:[id=native-dungeon-hud]
-wait:10
-shot:disabled
-click:[id=native-dungeon-hud]
-wait:10
 key:Escape
 wait:10
 quit

@@ -7,7 +7,7 @@ export EOS_SAVE=scenarios/eos-beach-cave/start/game.sav
 mkdir -p "$out"
 sha256sum "$EOS_SAVE" > "$out/save-before.sha256"
 for mode in off shadow supported; do
-    extra=()
+    extra=(--set-at-frame 1 graphics.native_world=off)  # (native world is on by default)
     audit=()
     if [[ $mode != off ]]; then
         audit=("EOS_SPRITE_SHADOW_DIR=$out/$mode/sprites")

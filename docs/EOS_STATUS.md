@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-11-07 (late night): all native rendering on by default; vanilla only in F1 > Debug
+
+- **Asked (user):** "we want all native renderings to be on by default. vanilla is for debugging only".
+- **Done:** `native_world` defaults to Supported too (native UI since `d5bbe0d`, HUD and every F1 > Debug part already on). The
+  Native game menus / Native world / Native dungeon HUD rows left Settings > Interface (HUD sizes stay); F1 > Debug > Rendering
+  keeps them with debugging help texts, plus the per-class/layer tabs and F4. Smokes that need the original now say so:
+  `eos_world_supported_smoke.sh`, `eos_native_sprites_smoke.sh`, `eos_native_off_regression.py`; `eos_hud_settings_ui.txt` no
+  longer toggles the HUD in Settings. Existing settings.ini values are kept (the user's own file already has both Supported).
+- **Evidence:** ctest 26/26 + bug_report; `tests/eos_world_supported_smoke.sh /tmp/wss` PASS (6400 identical hashes); fresh
+  `--no-settings` Crew Room run at 2560x720: native world substituted (125 SUBSTITUTE lines), 32:9 picture `/tmp/defw/s.png`.
+- **Open:** native_presentation_report ctest not re-run; parked transition-gate centre differences now affect the default.
+- **Next:** custom menu layouts (HANDOFF roadmap) or later-chapter scene rows (survey on new saves).
+
 ## 2026-11-07 (night): native game windows on by default (still switchable)
 
 - **Asked (user):** next = native UI on by default, "but keep them togglable".
