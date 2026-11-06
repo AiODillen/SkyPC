@@ -27,9 +27,10 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Dungeon menus (native game windows Supported): X > Team: names in colour with the hearts and the close button; member > Check IQ
       and Tactics meeting lists; their Info boxes (title, line, text, close button) look like the game's; closing them works.
 - [ ] Beach scene, chapter 1: Piplup's "Yes / No / Wh-what should I do?" menu appears native at once (no green bar until it can be picked).
-- [ ] Scene layouts (single layout, native windows Supported): opening, after the storm, the beach wake-up "Where... where am
-      I?" shows the sky with the talk box over it (before: the sky without text). F1 > Debug > Game windows > Scene layouts off:
-      the box is gone again.
+- [ ] Scene layouts (single layout, native windows Supported), opening: the aura reading shows the bow with its instruction talk
+      box over it; the aura result shows the coloured bow with "a stately ..." over it; after the storm, "Where... where am I?" is
+      over the sea picture. F1 > Debug > Game windows > Scene layouts off: those texts are gone again. Rows to change or add:
+      `game/src/scene_layouts.txt` (or a `scene_layouts.txt` next to settings.ini); scenes: docs/SCREEN_SURVEY_RESULTS.md.
 - [ ] Story scene with several speakers: native portraits/expressions, text boxes open/close/advance without a glitch frame.
 - [ ] Intro: storm and sunset beach stay 4:3; aura text box styled; questionnaire edges clean; name entry field visible.
 - [ ] Sound: listening test (music/effects normal, no crackle); audio keeps running when the window is in the background.
@@ -51,7 +52,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - 2026-11-06: questionnaire (intro): after an answer is picked, the question's text box flashes for one frame. No dump yet. Start:
   `tests/eos_opening_smoke.txt` (quiz ~12800+) with per-frame shots around each answer; `EOS_UI_WIN_TRACE=1` /
   `EOS_UI_VANISH_TRACE=1` to see whether the box is unclaimed (original drawn) or the native box drops out/reappears for a frame.
-- 2026-11-06: intro, after the aura reading: the screen stays black (what should show there is unclear: the aura result /
+- 2026-11-06 (2026-11-07: probably fixed by the scene layout rows for maps 316/317: the result talk box was on the top screen and
+  the native box left that screen black, so the automatic choice hid the bow; the user should re-check the "broken background" part):
+  intro, after the aura reading: the screen stays black (what should show there is unclear: the aura result /
   "this is your aura" picture?), and the next screen (partner selection?) has a broken background. No dump yet (user's settings:
   single layout, 16:9, native UI + native world Supported). Start: `tests/eos_opening_smoke.txt` shots ~17000-19700 (aura talk box on
   screen 1 is native since 2026-11-03; partner-screen edge band fix 2026-11-03 in HANDOFF roadmap); compare `debug.native.*` off/on
@@ -89,8 +92,8 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   User hit it 2026-11-06 ("just a blank window"); fullscreen switched off in their settings.ini (backup /tmp/settings.ini.bak-fullscreen).
 - `ui_smoke` (ctest) times out on the real desktop display; passes with `SDL_VIDEO_DRIVER=offscreen`.
 - One-frame picture difference at frame 4386 (dungeon fade-in) between native world off/supported at 21:9; did not reproduce.
-- Single layout with `display.swap_screens=false`: in the Koffing/Zubat beach scene the view shows the top screen (sunset) while
-  the action is on the bottom; auto main screen only switches for a blank screen.
+- (fixed 2026-11-07 by the scene layout row `map=12 show=bottom`) Single layout with `display.swap_screens=false`: in the Koffing/Zubat
+  beach scene the view showed the top screen (sunset) while the action is on the bottom.
 - Ground map edge frame: exits at the top/bottom of a map are not marked; no setting to turn the frame off (`EOS_NO_EDGE_FRAME` only).
 - Past a map's edge the tiles under the blur are still the repeated wall / banded mirror.
 - An actor left standing at a DS edge in a still cutscene stays hidden until it or the camera moves.
@@ -104,9 +107,13 @@ Koffing/Zubat beach scene, second-screen windows left original by N3 (top-screen
 useful top-screen content becomes in-game overlays.
 **Decided (user, 2026-11-06): hand-made layout per scene** (GOALS.md): a table, one row per scene (shown screen, where the other
 screen's text/windows go, drawn natively); unlisted scenes keep the automatic choice. Steps: (a) survey tool listing every moment
-both screens carry content, keyed by the game's scene id, with both screens' pictures; [x] (b) the table format + loader
+both screens carry content, keyed by the game's scene id, with both screens' pictures [x] (`EOS_SCREEN_SURVEY`,
+docs/SCREEN_SURVEY.md, 81 keys in docs/SCREEN_SURVEY_RESULTS.md); [x] (b) the table format + loader
 (`game/src/scene_layouts.txt`, 2026-11-07); [x] (c) the hidden screen's native windows drawn over the shown one (talk boxes at its
-bottom/top, others at their DS place); (d) fill the table for the opening, then later chapters from dumps.
+bottom/top, others at their DS place); (d) [x] opening rows (2026-11-07); later chapters from dumps/saves (run the survey on each, add rows).
+Not decided yet (user): the opening montage/logos (both screens one tall picture), the storm-movie tail, the moonlit bubble
+pictures (map 412) and the guild cutaway (map 337) keep the automatic choice; footprint-stone / Relic Fragment inserts on the top
+screen during beach scripts M01A0104/M01A0702 are not seen while the bottom is shown (no sub-scene id inside one script yet).
 
 1. [x] Native renderer coverage (2026-11-06): all sprite groups in town/Beach Cave native; shadows, floor items, stat arrows,
    thrown-item shadows past OAM's reach. Leader action icon (ov29_022F2B74) is drawn at the leader (centre): nothing to widen.

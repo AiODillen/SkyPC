@@ -12,7 +12,13 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
   `EOS_SCENE_TRACE=1` prints each scene change and its row; `EOS_NO_SCENE_LAYOUTS=1` or F1 > Debug > Game windows > Scene layouts off.
 - Code: `scene_layout.{hpp,cpp}` (parser), `SdlHost::update_scene_layout` (main.cpp), `Presenter::set_forced_main` (no inset
   then), `place_native_ui`'s `rect_for` maps a hidden screen's window onto the shown view. Presentation only: state hashes equal.
-- Trap: the opening's GROUND_MAP is -1/0 on title and menus, and chapter 1.0 covers the whole questionnaire; add `ovl=` there.
+- `script=NAME` matches the scene's main script request (`screen_survey::script`, GROUND_STATE_PTRS EU 0x02325834 +0xF4..;
+  whole request or its last part, e.g. `M01A0103`). Survey of two-screen scenes: `EOS_SCREEN_SURVEY=FILE` (docs/SCREEN_SURVEY.md).
+- Traps: overlay 13 stays loaded through all of chapter 1 (the questionnaire is SCENARIO_MAIN 1.0, not `ovl=13`); the script
+  request changes a frame or two before GROUND_MAP; a native talk box leaves its screen black, so the automatic choice
+  (blank screen hidden) hides it: that is what rows fix.
+- Codex workers for port tasks: `../tools/codex_port_worker.sh <name> <prompt.md>` (sandboxed workspace-write, own worktree
+  `../port-wt-<name>`); the sandbox cannot write the worktree's git index, so the orchestrator commits their work.
 
 ## Cheat keys — 2026-11-07
 
