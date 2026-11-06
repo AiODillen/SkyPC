@@ -39,6 +39,7 @@
 #include "ntr/runtime.hpp"
 #include "perf_log.hpp"
 #include "native_ui_observer.hpp"
+#include "screen_survey.hpp"
 #include "native_ui_bridge.hpp"
 #include "native_world_bridge.hpp"
 #include "scene_layout.hpp"
@@ -250,6 +251,7 @@ public:
 
     // The game is gone (its window stays for the start screen).
     void detach() {
+        eos::screen_survey::finish();
         eos::native_ui::lifecycle_reset();
         native_ui_router_.cancel();
         native_ui_snapshot_.reset();
@@ -755,8 +757,9 @@ public:
             native_ui_enabled_ = settings.native_ui != NativeUiMode::Off;
             eos::native_ui::lifecycle_reset(); native_ui_router_.cancel();
         }
-        const bool glyph_trace = std::getenv("EOS_UI_GLYPH_TRACE") != nullptr || std::getenv("EOS_UI_DRAW_TRACE") != nullptr;
+        const bool glyph_trace = std::getenv("EOS_UI_GLYPH_TRACE") != nullptr || std::getenv("EOS_UI_DRAW_TRACE") != nullptr || eos::screen_survey::enabled();
         auto native_snapshot = (native_ui_enabled_ || glyph_trace) ? eos::native_ui::capture(*runtime_,frames_,&frame.presentation) : nullptr;
+        if (eos::screen_survey::enabled()) eos::screen_survey::frame(*runtime_,frame,frames_,native_snapshot.get(),settings.layout);
         native_ui_snapshot_ = native_ui_enabled_ ? native_snapshot : nullptr;
         ui::game_ui::publish(native_ui_snapshot_);
         // (The model keeps capturing while "show original" is on, so switching back draws the windows already open.)

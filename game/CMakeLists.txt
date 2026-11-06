@@ -103,6 +103,7 @@ file(GLOB FFCC_UI_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/*
 # The game executable: takes the user's ROM on the command line.
 add_executable(skypc src/main.cpp src/game_module.cpp src/process.cpp src/setup.cpp src/crash_report.cpp src/crash_dialog.cpp src/report.cpp src/video.cpp src/team_overlay.cpp src/overlay_layout.cpp src/level_table.cpp src/portrait_table.cpp src/cfie_hooks.cpp src/native_ui_observer.cpp src/native_ui_model.cpp src/native_ui_text.cpp src/native_ui_draw.cpp src/native_ui_draw_bridge.cpp src/native_ui_bridge.cpp src/settings.cpp src/input.cpp src/app_icon.cpp src/input_script.cpp src/release_info.cpp src/update_check.cpp ${FFCC_UI_SOURCES} ${FFCC_UI_ASSETS})
 target_include_directories(skypc PRIVATE src)
+target_sources(skypc PRIVATE src/screen_survey.cpp)
 target_sources(skypc PRIVATE src/native_world_model.cpp src/native_world_renderer.cpp src/native_world_bridge.cpp src/native_world_scene.cpp)
 # The built-in scene layout table (src/scene_layouts.txt), compiled in as a string (scene_layout.cpp includes the .inc).
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/scene_layouts.txt)
