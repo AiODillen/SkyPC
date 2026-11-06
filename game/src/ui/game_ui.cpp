@@ -19,8 +19,9 @@ std::optional<Action> queued;
 PortraitView portrait_view;
 Placement moves_placement, alert_placement, collection_placement, rich_menu_placement, advanced_placement;
 bool captured = false;
+bool backdrop = false;
 Placement placement, dialogue_placement, list_placement; std::vector<Placement> text_placement;
-const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><link type="text/rcss" href="res/rml/native_ui.rcss"/></head><body><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
+const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><link type="text/rcss" href="res/rml/native_ui.rcss"/></head><body><div id="native-backdrop"/><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
 @@DROWS@@
 </div>
 <div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/><div id="native-list-prev" class="native-list-arrow">&lt;</div><div id="native-list-next" class="native-list-arrow">&gt;</div></div>
@@ -236,6 +237,7 @@ void queue(const std::shared_ptr<const Snapshot>& s, int r) {
 }
 }
 void set_placement(const Placement& p,const Placement& d,const Placement& l,const std::vector<Placement>& t) { std::lock_guard lock(mutex); text_placement = t; placement = p; dialogue_placement = d; list_placement = l; }
+void set_backdrop(bool shown) { std::lock_guard lock(mutex); backdrop = shown; }
 void set_moves_placement(const Placement& p) { std::lock_guard lock(mutex); moves_placement = p; }
 void set_collection_placement(const Placement& p) { std::lock_guard lock(mutex); collection_placement = p; }
 void set_rich_menu_placement(const Placement& p) { std::lock_guard lock(mutex); rich_menu_placement = p; }
@@ -267,6 +269,7 @@ bool pointer(const SDL_Event& e, float ratio) {
 }
 Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     panel_ = mDocument->GetElementById("native-ui-panel");
+    backdrop_ = mDocument->GetElementById("native-backdrop");
     summary_ = mDocument->GetElementById("native-ui-summary"); status_ = mDocument->GetElementById("native-ui-status");
     native_ = mDocument->GetElementById("native-yn");
     dialogue_ = mDocument->GetElementById("native-dlg");
@@ -318,7 +321,7 @@ void Diagnostic::update() {
     { std::lock_guard lock(mutex); shown_ = latest; }
     bool diag; { std::lock_guard lock(mutex); diag = diagnostic; }
     set_display(panel_,shown_ && diag && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
-    if (!shown_) { std::lock_guard lock(mutex); panel_visible = false; displayed.reset(); return; }
+    if (!shown_) { set_display(backdrop_,Rml::Style::Display::None); std::lock_guard lock(mutex); panel_visible = false; displayed.reset(); return; }
     const auto* w = shown_->target();
     const auto dimensions = host::context()->GetDimensions();
     const auto p = panel(dimensions.x,dimensions.y,w ? int(w->rows.size()) : 0);
@@ -328,7 +331,8 @@ void Diagnostic::update() {
     std::ostringstream text; text << "N1 observer | frame " << shown_->frame << "\n";
     for (const auto& v : shown_->windows) text << int(v.key.screen) << ':' << int(v.key.slot) << ' ' << kind_name(v.kind) << " g" << v.key.generation << "  ";
     set_text_content(summary_,text.str());
-    Placement pl; { std::lock_guard lock(mutex); pl = placement; }
+    Placement pl; bool dim; { std::lock_guard lock(mutex); pl = placement; dim = backdrop; }
+    set_display(backdrop_,dim && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
     const auto* nm = shown_->menu();
     const bool yn = nm && pl.valid && !nm->rows.empty() && !any_document_visible();
     set_display(native_,yn ? Rml::Style::Display::Block : Rml::Style::Display::None);
@@ -357,7 +361,10 @@ void Diagnostic::update() {
         const size_t nrows = std::min<size_t>(lines.size() > 0 ? lines.size()-1 : 0,16);
         list_->SetProperty("left",std::to_string(int(lp.x))+"px"); list_->SetProperty("top",std::to_string(int(lp.y))+"px");
         list_->SetProperty("width",std::to_string(int(lp.w))+"px"); list_->SetProperty("height",std::to_string(int(lp.h))+"px");
-        const int rowh = std::max(14,int(lp.h/float(std::max<uint32_t>(lst->visible,8)+3)));
+        // Row height from the DS scale (8 rows + title/page room = 136 DS px in the ground bag: 12.4 DS px a row), so a short
+        // list (the dungeon's one-item inventory) keeps the same text size; at most what the box holds.
+        const float ls = lp.w / float(std::max(1,lst->width));
+        const int rowh = std::max(14,int(std::min(12.4f*ls,lp.h/float(std::max<uint32_t>(lst->visible,1)+3))));
         list_->SetProperty("font-size",std::to_string(std::max(12,int(rowh*0.6f)))+"px");
         for (auto* e : {list_title_,list_page_}) { e->SetProperty("height",std::to_string(rowh)+"px"); e->SetProperty("line-height",std::to_string(rowh)+"px"); }
         set_text_content(list_title_,lines.empty() ? "" : lines[0]);

@@ -4,6 +4,15 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
+## Menu columns — 2026-11-07
+
+- Open menus spread over the whole window: `eos::menu_layout::arrange` (pure, ctest `menu_layout`) called at the end of
+  `place_native_ui` (main.cpp) overrides the placements of menu()/list()/moves/collection/rich/advanced/textboxes. Stable
+  geometry on purpose (reference scale + fixed anchors): windows of one menu open over several frames, a content-dependent
+  scale jumped for a frame. `EOS_MENU_COLUMNS_TRACE=1` prints each decision; `EOS_NO_MENU_COLUMNS=1` / F1 > Debug "Menu columns".
+- Traps: native panels draw the game's layout scaled by width (rich_panel, textboxes): keep DS proportions, never reflow; a lone
+  menu (title New Game) shows a frame before its help box, so lone menus keep the game's place; 4:3 pictures keep the game's places.
+
 ## Scene layouts — 2026-11-07
 
 - Table `game/src/scene_layouts.txt` (compiled in; `scene_layouts.txt` next to settings.ini replaces it; `EOS_SCENE_LAYOUTS=FILE`
@@ -516,7 +525,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [x] Scene layouts (2026-11-07): per-scene table picks the shown screen, hidden screen's native windows over it; opening, guild
   registration, walking/talking, dungeons (`game/src/scene_layouts.txt`, survey `EOS_SCREEN_SURVEY`); later chapters: add rows
-- [ ] Custom menu layouts (bottom-screen content merged into main view), dungeon HUD/minimap placement
+- [ ] Custom menu layouts: [x] menus in columns over the whole window (2026-11-07, `menu_layout.{hpp,cpp}`, user choice: menus | list | boxes, dimmed picture), [ ] dungeon HUD/minimap placement
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
   (2026-10-27: start-screen title/colours + FFCC-only settings rows removed from the UI only; underlying code, window title, binary names, art still open)
 - [ ] US + JP (ROM hashes, ELFs per region, per-region hooks)

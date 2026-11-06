@@ -1,0 +1,29 @@
+// Custom menu layout (GOALS.md "Custom menu layouts that use the full screen"; user, 2026-11-07: "columns across width").
+// While a menu is open, the native windows of its screen are spread over the whole window in three columns: menus at the
+// left (root/parent/simple menus), the list in the middle (bag, team, moves, shop, advanced lists), boxes at the right
+// (descriptions, area name, rank, team info). Each window keeps its DS proportions (the native panels draw the game's own
+// layout scaled by width), all with one scale. Pure geometry: main.cpp feeds the windows and applies the boxes.
+#pragma once
+
+#include <vector>
+
+namespace eos::menu_layout {
+
+enum class Column { Menu, List, Info };
+struct Box { float x = 0, y = 0, w = 0, h = 0; };
+// One window: its column and its rectangle on its DS screen (DS px).
+struct Item { Column column = Column::Menu; Box ds; };
+struct Result {
+    bool columns = false;   // false: keep the game's own places (not enough room, nothing to arrange)
+    float scale = 0;        // window px per DS px
+    std::vector<Box> boxes; // window px, one per item, in the items' order
+};
+// `view`: the screen's picture in window px (h = 192 DS px; w can be wider than the window, it is cropped);
+// `win_w`/`win_h`: the window. `bottom`: window y the columns must end above (a talk box under them), 0 = none.
+// One scale for all windows, at most 1.5x the picture's, at least 0.7x of it and 2 window px per DS px (or the picture's own
+// scale, if that is smaller): where the columns do not fit at that (a 4:3 picture), the game's places stay.
+// `boxes_alone`: boxes without a menu or list are arranged too (the boxes left for a few frames after a menu in columns
+// closed, so they do not jump back to the game's places); otherwise such a set keeps the game's places.
+Result arrange(const std::vector<Item>& items, Box view, float win_w, float win_h, float bottom = 0, bool boxes_alone = false);
+
+}  // namespace eos::menu_layout

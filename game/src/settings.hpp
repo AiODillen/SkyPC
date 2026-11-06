@@ -32,6 +32,8 @@ struct NativeParts {
     bool floors = true, sprites = true;
     // Scene layouts (single layout): the table's shown screen and the other screen's windows over it (scene_layout.hpp)
     bool scene_layouts = true;
+    // Custom menu layout (menu_layout.hpp): open menus spread in columns over the whole window; off: the game's places
+    bool menu_columns = true;
     bool operator==(const NativeParts&) const = default;
 };
 enum class Aspect { Original, W16x9, W16x10, W21x9, W32x9, Auto };

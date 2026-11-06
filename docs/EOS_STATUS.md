@@ -1,5 +1,34 @@
 # Explorers of Sky port status
 
+## 2026-11-07 (late night 2): custom menu layout - open menus spread in columns over the whole window
+
+- **Asked (user):** next on the native port. Taken: HANDOFF roadmap "Custom menu layouts". User decision (2026-11-07, asked with
+  mockups): **columns across the width** - menus at the left, the list in the middle, description/info boxes at the right, picture
+  dimmed behind (not a side panel, not just bigger DS spots).
+- **Done:** `game/src/menu_layout.{hpp,cpp}` (pure geometry, ctest `menu_layout`) + the pass at the end of `place_native_ui`
+  (main.cpp). Columns: Menu = menu() (simple/parent menus, submenus), List = bag list, moves, collection (shops/storage), rich
+  menu (team list), advanced (partner list, IQ), Info = textboxes (descriptions, area name, rank, money, dungeon team info). Each
+  window keeps its DS proportions; one scale for all, from a reference set (menu 96 + list 144 + box 144 DS px) and fixed anchors
+  (menus at the left edge, list after the menu slot, boxes right-aligned, fixed top), so a window appearing a frame later never moves
+  the others (trace: scale 3.04 constant through root menu -> bag -> item submenu -> team -> member submenu at 1280x720). Packed
+  fallback only for oversized sets (never larger). Area at most 2:1 of the height (32:9 stays central). Dim backdrop
+  (`#native-backdrop`, pointer-events none). Not used: a lone menu (title New Game, Yes/No prompts), a talk box unless a list is
+  open (shop: columns end above it), a talk box at the top, frameless narration, the name-entry keyboard, the battle log, or where
+  the scale would drop below 0.7x the picture's / 2 px per DS px (a 4:3 picture, e.g. Continue screen: game's places). Boxes
+  left over for a few frames after a columns menu closes stay in columns (`menu_columns_`). F1 > Debug > Game windows "Menu columns"
+  (`debug.native.menu_columns`), `EOS_NO_MENU_COLUMNS=1`, `EOS_MENU_COLUMNS_TRACE=1` (decision + windows per change).
+- **Fixed on the way:** short bag lists (dungeon "One-item inventory") drew tiny text (row height = box height / 11); now from the
+  DS scale (12.4 DS px a row, at most what the box holds). The 8-row ground bag is unchanged.
+- **Evidence:** Crew Room bag (`tests/eos_native_ui_bag_pages.sh`, `/tmp/cml/bag5`), Beach Cave X menu/bag/submenu/team
+  (`/tmp/cml/dun2.txt` + apples poked into BAG_ITEMS at 5500, `/tmp/cml/dun7`), 21:9 and 32:9 (`/tmp/cml/wide.png`), Kecleon shop
+  (dump 7893 + `tests/eos_town_kecleon_post.txt`, `/tmp/cml/kec.png`, MATCH), opening to 25000 (title, questionnaire, partner list,
+  name entry unchanged or as intended, `/tmp/cml/op1.png`, `op2.png`). Columns on vs `EOS_NO_MENU_COLUMNS=1`: 7300/7300 state
+  hashes equal. ctest 31/31 offscreen (incl. native_presentation_report, bug_report).
+- **Open:** look not checked by the user (USER_CHECKS); a menu column wider than 96 DS px or a list wider than 144 packs instead
+  (scale may change between submenus there); day care / job boards / later shops not seen; HUD cards hide under the menu column at
+  21:9 (existing under_window rule); Settings > Interface has no switch (only F1 > Debug).
+- **Next:** user look check; then dungeon HUD/minimap placement (rest of the same roadmap line) or later-chapter scene rows.
+
 ## 2026-11-07 (late night): all native rendering on by default; vanilla only in F1 > Debug
 
 - **Asked (user):** "we want all native renderings to be on by default. vanilla is for debugging only".

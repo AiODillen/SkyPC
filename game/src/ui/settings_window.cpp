@@ -650,7 +650,7 @@ DebugWindow::DebugWindow() {
     const auto set_all = [](bool on) {
         NativeParts& p = cfg().native_parts;
         for (bool* b : {&p.menus, &p.rich_menus, &p.advanced, &p.collection, &p.bag, &p.moves, &p.dialogue, &p.portrait,
-                        &p.textboxes, &p.alert, &p.sub_screen, &p.hud_cards, &p.hud_map, &p.floors, &p.sprites, &p.scene_layouts})
+                        &p.textboxes, &p.alert, &p.sub_screen, &p.hud_cards, &p.hud_map, &p.floors, &p.sprites, &p.scene_layouts, &p.menu_columns})
             *b = on;
         commit();
     };
@@ -735,6 +735,10 @@ DebugWindow::DebugWindow() {
             "screen's talk boxes and windows over it (built-in table, or scene_layouts.txt next to settings.ini).<br/><br/>"
             "Off: the automatic choice (a blank screen is hidden) and the other screen's windows are not shown.",
             [] { return cfg().show_original; }).root()->SetId("debug-scene-layouts");
+        bool_row(leftPane, rightPane, "Menu columns", SETTING(native_parts.menu_columns),
+            "While a menu is open, its windows are spread over the whole window in columns (menus, the list, the boxes "
+            "with descriptions and info) over a dimmed picture.<br/><br/>Off: the windows stay at the game's own places.",
+            ui_off).root()->SetId("debug-menu-columns");
     });
 
     add_tab("HUD", [this, hud_off](Rml::Element* content) {

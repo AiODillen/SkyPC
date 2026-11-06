@@ -43,6 +43,7 @@
 #include "native_ui_bridge.hpp"
 #include "native_world_bridge.hpp"
 #include "scene_layout.hpp"
+#include "menu_layout.hpp"
 #include "ui/game_ui.hpp"
 #include "settings.hpp"
 #include "setup.hpp"
@@ -668,28 +669,24 @@ public:
             const float s = mr->h / 192.0f, extra = (mr->w / s - 256.0f) / 2.0f;
             mvp.valid = true; mvp.w = mvw->width * s; mvp.h = mvw->height * s; mvp.y = mr->y + mvw->y * s; mvp.x = mr->x + (mvw->x + extra) * s;
         }
-        ui::game_ui::set_moves_placement(mvp);
         ui::game_ui::Placement cop;
         const auto* cow = native_ui_snapshot_ && ui_part(Part::Collection) ? native_ui_snapshot_->collection() : nullptr;
         if (const auto* cr = cow ? rect_for(cow->key.screen) : nullptr; cr && cr->h > 0) {
             const float s = cr->h / 192.0f, extra = (cr->w / s - 256.0f) / 2.0f;
             cop.valid = true; cop.w = cow->width * s; cop.h = cow->height * s; cop.y = cr->y + cow->y * s; cop.x = cr->x + (cow->x + extra) * s;
         }
-        ui::game_ui::set_collection_placement(cop);
         ui::game_ui::Placement rmp;
         const auto* rmw = native_ui_snapshot_ && ui_part(Part::RichMenus) ? native_ui_snapshot_->rich_menu() : nullptr;
         if (const auto* rr = rmw ? rect_for(rmw->key.screen) : nullptr; rr && rr->h > 0) {
             const float s = rr->h / 192.0f, extra = (rr->w / s - 256.0f) / 2.0f;
             rmp.valid = true; rmp.w = rmw->width * s; rmp.h = rmw->height * s; rmp.y = rr->y + rmw->y * s; rmp.x = rr->x + (rmw->x + extra) * s;
         }
-        ui::game_ui::set_rich_menu_placement(rmp);
         ui::game_ui::Placement adp;
         const auto* adw = native_ui_snapshot_ && ui_part(Part::Advanced) ? native_ui_snapshot_->advanced() : nullptr;
         if (const auto* ar = adw ? rect_for(adw->key.screen) : nullptr; ar && ar->h > 0) {
             const float s = ar->h / 192.0f, extra = (ar->w / s - 256.0f) / 2.0f;
             adp.valid = true; adp.w = adw->width * s; adp.h = adw->height * s; adp.y = ar->y + adw->y * s; adp.x = ar->x + (adw->x + extra) * s;
         }
-        ui::game_ui::set_advanced_placement(adp);
         ui::game_ui::Placement alp;
         const auto* alw = native_ui_snapshot_ && ui_part(Part::Alert) ? native_ui_snapshot_->alert() : nullptr;
         if (const auto* ar = alw ? rect_for(alw->key.screen) : nullptr; ar && ar->h > 0) {
@@ -697,6 +694,68 @@ public:
             alp.valid = true; alp.w = alw->width * s; alp.h = alw->height * s; alp.y = ar->y + alw->y * s; alp.x = ar->x + (alw->x + extra) * s;
         }
         ui::game_ui::set_alert_placement(alp);
+        // Custom menu layout (menu_layout.hpp): while a menu is open its screen's native windows are spread in columns over the
+        // whole window (menus | list | boxes) over a dimmed picture. Not with a battle log or a name-entry keyboard (laid out as one
+        // piece), not beside a talk box unless a list is open (a shop: the columns end above the talk box), and only where they
+        // fit (else the game's places above stay).
+        bool backdrop = false;
+        if (ui_mode == NativeUiMode::Supported && settings.native_parts.menu_columns && !settings.show_original && !alp.valid
+            && !std::getenv("EOS_NO_MENU_COLUMNS")) {
+            struct Slot { const eos::native_ui::Window* w; ui::game_ui::Placement* pl; eos::menu_layout::Column c; };
+            std::vector<Slot> slots;
+            const auto add = [&](const eos::native_ui::Window* win, ui::game_ui::Placement* pl, eos::menu_layout::Column c) {
+                if (!win || !pl->valid) return;
+                for (const auto& o : slots) if (o.w == win) return;  // (a rich menu is also the menu)
+                slots.push_back({win, pl, c});
+            };
+            using eos::menu_layout::Column;
+            add(lst, &l, Column::List); add(mvw, &mvp, Column::List); add(cow, &cop, Column::List);
+            add(rmw, &rmp, Column::List); add(adw, &adp, Column::List);
+            add(w, &p, Column::Menu);
+            const auto tbs = native_ui_snapshot_ && ui_part(Part::TextBoxes) ? native_ui_snapshot_->textboxes() : std::vector<const eos::native_ui::Window*>{};
+            bool keyboard = false;
+            for (size_t k = 0; k < tbs.size() && k < t.size(); ++k) { keyboard |= tbs[k]->interactive; add(tbs[k], &t[k], Column::Info); }
+            const bool list_open = std::any_of(slots.begin(), slots.end(), [](const Slot& o) { return o.c == Column::List; });
+            // (a lone menu is a prompt of something else, e.g. the title's New Game menu a frame before its help box: game's place)
+            const bool lone = slots.size() < 2 && !list_open && !menu_columns_;
+            const bool talk = d.valid && !dlg->frameless;
+            const auto* view = slots.empty() ? nullptr : rect_for(slots.front().w->key.screen);
+            bool same = view != nullptr;
+            for (const auto& o : slots) same = same && rect_for(o.w->key.screen) == view;
+            const bool talk_top = talk && view && d.y < view->y + view->h / 2;
+            if (std::getenv("EOS_MENU_COLUMNS_TRACE") && !lone && !(same && !keyboard && (!talk || (list_open && !talk_top))))
+                std::fprintf(stderr, "MENUCOL f=%llu skip n=%zu same=%d keyboard=%d talk=%d list=%d talk_top=%d\n", (unsigned long long)frames_,
+                             slots.size(), int(same), int(keyboard), int(talk), int(list_open), int(talk_top));
+            if (!lone && same && !keyboard && (!talk || (list_open && !talk_top)) && !(d.valid && dlg->frameless)) {
+                std::vector<eos::menu_layout::Item> items;
+                for (const auto& o : slots) items.push_back({o.c, {float(o.w->x), float(o.w->y), float(o.w->width), float(o.w->height)}});
+                float bottom = 0;
+                if (talk) bottom = pv.valid && pv.cutin ? std::min(d.y, pv.place.y) : d.y;
+                const auto r = eos::menu_layout::arrange(items, {view->x, view->y, view->w, view->h},
+                                                         float(presenter_.layout_width()), float(presenter_.layout_height()), bottom,
+                                                         menu_columns_);
+                if (std::getenv("EOS_MENU_COLUMNS_TRACE")) {
+                    std::fprintf(stderr, "MENUCOL f=%llu %s n=%zu talk=%d bottom=%.0f view=%.0f,%.0f,%.0fx%.0f scale=%.2f:",
+                                 (unsigned long long)frames_, r.columns ? "columns" : "places", slots.size(), int(talk), bottom,
+                                 view->x, view->y, view->w, view->h, r.scale);
+                    for (const auto& o : slots) std::fprintf(stderr, " %s:%d,%d,%dx%d", eos::native_ui::kind_name(o.w->kind), o.w->x, o.w->y, o.w->width, o.w->height);
+                    std::fputc('\n', stderr);
+                }
+                if (r.columns) {
+                    for (size_t i = 0; i < slots.size(); ++i) {
+                        auto& q = *slots[i].pl;
+                        q.x = r.boxes[i].x; q.y = r.boxes[i].y; q.w = r.boxes[i].w; q.h = r.boxes[i].h; q.pad = 0;
+                    }
+                    backdrop = true;
+                }
+            }
+        }
+        menu_columns_ = backdrop;
+        ui::game_ui::set_backdrop(backdrop);
+        ui::game_ui::set_moves_placement(mvp);
+        ui::game_ui::set_collection_placement(cop);
+        ui::game_ui::set_rich_menu_placement(rmp);
+        ui::game_ui::set_advanced_placement(adp);
         ui::game_ui::set_portrait(pv);
         ui::game_ui::set_placement(p,d,l,t);
         // Keep HUD collision in host pixels, including enlarged menus and the relocated dialogue/portrait cut-in.
@@ -706,7 +765,7 @@ public:
             if (q.valid) native_ui_bounds_.push_back({q.x-rim, q.y-rim, q.w+2*rim, q.h+2*rim});
         };
         reserve(p); reserve(d, d.valid ? d.h * 0.10f : 0.0f); reserve(l);
-        reserve(mvp); reserve(cop); reserve(alp);
+        reserve(mvp); reserve(cop); reserve(alp); reserve(rmp); reserve(adp);
         for (const auto& q : t) reserve(q);
         if (pv.valid) {
             auto portrait_bounds = pv.place;
@@ -2529,6 +2588,7 @@ public:
     int team_count_ = 0;
     bool map_shown_ = false;       // the game's dungeon map has something to show (eos::read_minimap)
     std::vector<overlay::Box> native_ui_bounds_; // current native windows in window pixels (N3 placement)
+    bool menu_columns_ = false; // last frame's native windows were spread in columns (menu_layout.hpp)
     eos::FloorExtent floor_extent_;  // the floor's rooms and corridors (tiles), what the map shows
     bool floor_extent_known_ = false;
     int extent_floor_ = 0;           // the floor the extent was read on

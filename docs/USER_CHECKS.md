@@ -31,6 +31,10 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
       box over it; the aura result shows the coloured bow with "a stately ..." over it; after the storm, "Where... where am I?" is
       over the sea picture. F1 > Debug > Game windows > Scene layouts off: those texts are gone again. Rows to change or add:
       `game/src/scene_layouts.txt` (or a `scene_layouts.txt` next to settings.ini); scenes: docs/SCREEN_SURVEY_RESULTS.md.
+- [ ] Menu columns (16:9 or wider): Crew Room X menu (menu left, area name + rank right), bag (list, description right), item
+      submenu; dungeon X menu (team info right), bag, Team + member submenu; Kecleon shop (goods, money/description right). Picture
+      dimmed behind; nothing jumps while menus open/close; mouse clicks on rows still work. F1 > Debug > Game windows > Menu columns off: the
+      game's places again.
 - [ ] Fresh profile (no settings.ini): native windows, native world and native HUD are on from the start; Settings > Interface
       has no native/vanilla switches any more; F1 > Debug > Rendering switches each back to the original (F4: everything).
 - [ ] Story scene with several speakers: native portraits/expressions, text boxes open/close/advance without a glitch frame.
