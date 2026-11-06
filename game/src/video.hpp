@@ -124,6 +124,17 @@ public:
         if (layout_w_) layout(layout_w_, layout_h_, layout_settings_);
     }
 
+    // Single layout: a scene layout (scene_layout.hpp) fixes the shown screen: 0 = top, 1 = bottom, -1 = automatic. No
+    // picture-in-picture then (the other screen's windows are drawn natively over this one). Relays out.
+    void set_forced_main(int physical) {
+        if (physical == forced_main_) return;
+        forced_main_ = physical;
+        if (layout_w_) layout(layout_w_, layout_h_, layout_settings_);
+    }
+    int forced_main() const { return forced_main_; }
+    // The physical screen of the main view (0 = top), or -1 before the first layout.
+    int main_screen() const { return view_count_ ? views_[0].screen : -1; }
+
     // The Windows layout: the other screen is shown in a window of its own (opened and closed by the frontend, which
     // owns it), drawn and shown with every frame that present() shows. It has no menu or screenshots.
     bool open_second(SDL_Window* window, bool allow_flip_model = true);
@@ -234,6 +245,7 @@ private:
     // track(): a 2 x (128 x 96) probe target, the debounced and the pending blank states, and the last layout() call.
     unsigned probe_fbo_ = 0, probe_tex_ = 0;
     bool blank_[2] = {false, false}, pending_blank_[2] = {false, false};
+    int forced_main_ = -1;
     int pending_count_[2] = {0, 0};
     unsigned track_tick_ = 0;
     bool dungeon_ = false;

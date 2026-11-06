@@ -665,7 +665,7 @@ DebugWindow::DebugWindow() {
     const auto set_all = [](bool on) {
         NativeParts& p = cfg().native_parts;
         for (bool* b : {&p.menus, &p.rich_menus, &p.advanced, &p.collection, &p.bag, &p.moves, &p.dialogue, &p.portrait,
-                        &p.textboxes, &p.alert, &p.sub_screen, &p.hud_cards, &p.hud_map, &p.floors, &p.sprites})
+                        &p.textboxes, &p.alert, &p.sub_screen, &p.hud_cards, &p.hud_map, &p.floors, &p.sprites, &p.scene_layouts})
             *b = on;
         commit();
     };
@@ -742,6 +742,11 @@ DebugWindow::DebugWindow() {
                 Rml::String(r.help) + "<br/><br/>Off: the game draws it. Applies while Native game windows is Supported.", ui_off)
                 .root()->SetId(r.id);
         }
+        bool_row(leftPane, rightPane, "Scene layouts", SETTING(native_parts.scene_layouts),
+            "Single layout: in scenes that use both DS screens, a hand-made table picks the screen shown and draws the other "
+            "screen's talk boxes and windows over it (built-in table, or scene_layouts.txt next to settings.ini).<br/><br/>"
+            "Off: the automatic choice (a blank screen is hidden) and the other screen's windows are not shown.",
+            [] { return cfg().show_original; }).root()->SetId("debug-scene-layouts");
     });
 
     add_tab("HUD", [this, hud_off](Rml::Element* content) {

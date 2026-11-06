@@ -1,0 +1,55 @@
+// Hand-made single-screen layouts for scenes that use both DS screens (GOALS.md: "Two-screen scenes"). A table names each
+// scene by the game's own story/map ids and says which DS screen is shown and where the other screen's windows go
+// (drawn natively). Scenes not in the table keep the automatic choice (Presenter::track). The built-in table is
+// game/src/scene_layouts.txt (compiled in); a scene_layouts.txt next to settings.ini replaces it (user layouts).
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace eos::scene {
+
+// The game's scene identity, read from its script variables (SCRIPT_VARS_VALUES, EU 0x022AB9EC; pmdsky-debug
+// struct script_var_value_table): ground_map +0x34, ground_enter +0x30 (s16), scenario_main +0xBC (chapter, step).
+// `overlays` = the loaded overlays (bit n = overlay n), for the screens outside ground mode (title, questionnaire).
+struct Key {
+    int map = -1, enter = -1, chapter = -1, step = -1;
+    uint64_t overlays = 0;
+    bool operator==(const Key&) const = default;
+};
+constexpr uint32_t kScriptVars = 0x022AB9EC;  // EU
+
+enum class Show { Auto, Top, Bottom };       // the physical DS screen shown
+enum class Other { Overlay, Hide };          // the hidden screen's windows: drawn natively over the shown screen, or not at all
+
+struct Row {
+    // Match fields (-1 = any). `ovl`: an overlay that must be loaded (-1 = any).
+    int map = -1, enter = -1, chapter = -1, step = -1, ovl = -1;
+    Show show = Show::Auto;
+    Other other = Other::Overlay;
+    std::string note;  // the scene's name, for people reading the table
+    int line = 0;      // source line, for messages
+    bool matches(const Key& k) const;
+};
+
+class Table {
+public:
+    // Parses the table text; bad lines are skipped and reported in `errors` ("line N: why").
+    bool parse(const std::string& text, std::vector<std::string>* errors = nullptr);
+    // The first row that matches, or nullptr.
+    const Row* find(const Key& k) const;
+    size_t size() const { return rows_.size(); }
+    const std::vector<Row>& rows() const { return rows_; }
+
+private:
+    std::vector<Row> rows_;
+};
+
+// The compiled-in table text (game/src/scene_layouts.txt).
+const char* builtin_table();
+// One line describing a key, as the table writes it ("chapter=1.2 map=7 enter=3 ovl=11,13").
+std::string describe(const Key& k);
+
+}  // namespace eos::scene

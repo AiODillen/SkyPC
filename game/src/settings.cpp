@@ -124,6 +124,7 @@ const Field kFields[] = {
     BOOL_FIELD("debug.native.hud_map", native_parts.hud_map),
     BOOL_FIELD("debug.native.floors", native_parts.floors),
     BOOL_FIELD("debug.native.sprites", native_parts.sprites),
+    BOOL_FIELD("debug.native.scene_layouts", native_parts.scene_layouts),
     BOOL_FIELD("display.hud_edges", hud_edges),
     Field{"display.hud_size", [](const Settings& s) { return std::to_string(s.hud_scale); },
           [](Settings& s, const std::string& v) { return parse_int(v, 50, 200, s.hud_scale); }},

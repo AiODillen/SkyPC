@@ -41,6 +41,7 @@
 #include "native_ui_observer.hpp"
 #include "native_ui_bridge.hpp"
 #include "native_world_bridge.hpp"
+#include "scene_layout.hpp"
 #include "ui/game_ui.hpp"
 #include "settings.hpp"
 #include "setup.hpp"
@@ -511,6 +512,41 @@ public:
         world_shadow_.supported(rt, on, draw && settings.native_parts.floors, draw && settings.native_parts.sprites);
     }
 
+    // Scene layouts (scene_layout.hpp): the table is loaded on the first frame (EOS_SCENE_LAYOUTS=FILE, else the user's
+    // scene_layouts.txt, else the built-in one); every frame the game's scene ids pick a row, which fixes the shown screen.
+    void update_scene_layout() {
+        if (!scene_table_loaded_) {
+            scene_table_loaded_ = true;
+            std::string text = eos::scene::builtin_table(), from = "built-in";
+            std::filesystem::path p = std::getenv("EOS_SCENE_LAYOUTS") ? std::filesystem::path(std::getenv("EOS_SCENE_LAYOUTS")) : scene_layouts_path;
+            std::error_code ec;
+            if (!p.empty() && std::filesystem::exists(p, ec)) {
+                std::ifstream f(p);
+                text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+                from = p.string();
+            }
+            std::vector<std::string> errors;
+            scene_table_.parse(text, &errors);
+            for (const auto& e : errors) std::fprintf(stderr, "scene layouts (%s): %s\n", from.c_str(), e.c_str());
+            std::fprintf(stderr, "scene layouts: %zu rows (%s)\n", scene_table_.size(), from.c_str());
+        }
+        eos::scene::Key k;
+        const uint32_t v = eos::scene::kScriptVars;
+        k.map = int16_t(runtime_->peek16(v + 0x34));
+        k.enter = int16_t(runtime_->peek16(v + 0x30));
+        k.chapter = int(runtime_->peek8(v + 0xBC));
+        k.step = int(runtime_->peek8(v + 0xBD));
+        for (int i = 0; i < 36; i++) if (runtime_->overlay_loaded(i)) k.overlays |= uint64_t(1) << i;
+        const bool off = std::getenv("EOS_NO_SCENE_LAYOUTS") != nullptr || !settings.native_parts.scene_layouts || settings.show_original;
+        const eos::scene::Row* row = off ? nullptr : scene_table_.find(k);
+        if (std::getenv("EOS_SCENE_TRACE") && (!(k == scene_key_) || row != scene_row_))
+            std::fprintf(stderr, "SCENE f=%llu %s -> %s\n", (unsigned long long)frames_, eos::scene::describe(k).c_str(),
+                         row ? ("line " + std::to_string(row->line) + " " + row->note).c_str() : "automatic");
+        scene_key_ = k;
+        scene_row_ = row;
+        presenter_.set_forced_main(!row || row->show == eos::scene::Show::Auto ? -1 : row->show == eos::scene::Show::Top ? 0 : 1);
+    }
+
     // Native panel placement. Shadow: beside the original two-row menu. Supported: where it was (the original is suppressed).
     // The original's rectangle on the window (the picture maps DS x -extra..256+extra, y 0..192, as in
     // under_window); the native copy is drawn beside it, to the right of it or else to its left.
@@ -518,9 +554,13 @@ public:
         ui::game_ui::Placement p;
         const auto* w = native_ui_snapshot_ ? native_ui_snapshot_->menu() : nullptr;
         // Guest screen 0 is engine A: physical top only while POWCNT1 bit 15 is set (the title/quiz screens swap it).
+        // A window of the screen that single-screen play hides comes over the shown one when the scene's layout says so.
+        const bool overlay_hidden = scene_row_ && scene_row_->other == eos::scene::Other::Overlay;
         const auto rect_for = [&](uint8_t guest) {
             const bool top = runtime_->engine_a_on_top() == (guest == 0);
-            return presenter_.rect_of_screen(top ? 0 : 1);
+            const auto* r = presenter_.rect_of_screen(top ? 0 : 1);
+            if (!r && overlay_hidden && presenter_.main_screen() >= 0) r = presenter_.rect_of_screen(presenter_.main_screen());
+            return r;
         };
         const auto* menu_rect = w ? rect_for(w->key.screen) : nullptr;
         const NativeUiMode ui_mode = native_ui_mode(settings);
@@ -730,6 +770,7 @@ public:
             claims_ = claims;
             if (frames_ > redraws_from) redraw_claimed_windows();
         }
+        update_scene_layout();
         place_native_ui();
         if (std::getenv("EOS_UI_INV_TRACE") && native_snapshot)
             for (const auto& w : native_snapshot->windows)
@@ -2285,7 +2326,11 @@ private:
     bool input_active_ = false;
     bool native_ui_enabled_ = false;
     uint32_t ui_parts_ = Part::All;  // native game-window classes on (F1 > Debug)
-    bool sub_screen_ = true;         // screen-1 talk boxes claimed (and so drawn) this frame
+    bool sub_screen_ = true;
+    eos::scene::Table scene_table_;
+    bool scene_table_loaded_ = false;
+    eos::scene::Key scene_key_;
+    const eos::scene::Row* scene_row_ = nullptr;  // (points into scene_table_, loaded once)         // screen-1 talk boxes claimed (and so drawn) this frame
     bool minimap_native_ = false;    // the game's map layer holds blanks (the port draws the map)
     uint32_t claims_ = 0;            // claim_config() last frame
     std::shared_ptr<const eos::native_ui::Snapshot> native_ui_snapshot_;
@@ -2361,6 +2406,7 @@ public:
     std::vector<std::pair<uint64_t, int>> restore_widths;
     Settings settings;
     std::filesystem::path settings_path;
+    std::filesystem::path scene_layouts_path;  // the user's scene_layouts.txt (replaces the built-in table if it exists)
     uint64_t exit_after_frames = 0;  // 0 = run until the window closes
     uint64_t crash_at_frame = 0, abort_at_frame = 0, report_at_frame = 0;  // testing the crash dialog and the report
     std::map<uint64_t, std::string> screenshots;  // debugging: save the window at these frames
@@ -3096,6 +3142,7 @@ int main(int argc, char** argv) {
     host.restore_was_unpaced = unpaced;
     host.settings = settings;
     host.settings_path = settings_path;
+    if (!settings_path.empty()) host.scene_layouts_path = settings_path.parent_path() / "scene_layouts.txt";
     host.exit_after_frames = exit_after_frames;
     host.crash_at_frame = crash_at_frame;
     host.abort_at_frame = abort_at_frame;

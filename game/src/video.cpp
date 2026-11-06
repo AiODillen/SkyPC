@@ -355,6 +355,11 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
         if (blank_[first] && !blank_[second]) std::swap(first, second);  // the preferred screen is blank: show the other
         if (blank_[second] || blank_[first]) show_second = false;        // a blank screen is not worth an inset
     }
+    if (forced_main_ >= 0 && s.layout == Layout::Single) {  // a scene layout names the screen (no inset: its windows come over)
+        first = forced_main_;
+        second = 1 - first;
+        show_second = false;
+    }
     // Width over height of each screen: the top one is wider with widescreen.
     const float standard = float(kScreenW) / kScreenH;
     const float wide_aspect = float(kScreenW + 2 * wide_extra_) / kScreenH;

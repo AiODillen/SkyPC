@@ -184,3 +184,7 @@ endif()
 add_executable(test_frame_presentation test_frame_presentation.cpp)
 target_include_directories(test_frame_presentation PRIVATE ${PROJECT_SOURCE_DIR}/runtime/include)
 add_test(NAME frame_presentation COMMAND test_frame_presentation)
+
+add_executable(test_scene_layout test_scene_layout.cpp ${PROJECT_SOURCE_DIR}/game/src/scene_layout.cpp)
+target_include_directories(test_scene_layout PRIVATE ${PROJECT_SOURCE_DIR}/game/src ${PROJECT_BINARY_DIR}/game/gen)
+add_test(NAME scene_layout COMMAND test_scene_layout)

@@ -30,6 +30,8 @@ struct NativeParts {
     bool hud_cards = true, hud_map = true;
     // Native world (graphics.native_world = supported)
     bool floors = true, sprites = true;
+    // Scene layouts (single layout): the table's shown screen and the other screen's windows over it (scene_layout.hpp)
+    bool scene_layouts = true;
     bool operator==(const NativeParts&) const = default;
 };
 enum class Aspect { Original, W16x9, W16x10, W21x9, W32x9, Auto };
