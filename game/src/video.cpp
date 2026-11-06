@@ -132,6 +132,31 @@ bool Presenter::save_kept_picture(const char* path) {
     return kept_picture_ && SDL_SavePNG(kept_picture_, path);
 }
 
+bool Presenter::ds_centre_hashes(const ntr::Frame& frame, std::uint64_t (&hashes)[2]) {
+    if (frame.top || !frame.gl_texture || frame.scale != 1) return false;
+    GLint previous, alignment, row_length;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previous);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+    glGetIntegerv(GL_PACK_ROW_LENGTH, &row_length);
+    if (!centre_fbo_) glGenFramebuffers(1, &centre_fbo_);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, centre_fbo_);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    std::vector<std::uint8_t> pixels(kScreenW * kScreenH * 4);
+    bool valid = true;
+    for (int screen = 0; screen < 2; ++screen) {
+        glFramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, frame.gl_texture, 0, screen);
+        if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) { valid = false; break; }
+        glReadPixels(frame.wide_extra, 0, kScreenW, kScreenH, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        hashes[screen] = ntr::hash64(pixels.data(), pixels.size());
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, unsigned(previous));
+    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+    glPixelStorei(GL_PACK_ROW_LENGTH, row_length);
+    return valid;
+}
+
 void Presenter::gpu_begin() {
     serial_++;
     if (!gpu_timing_ || gpu_active_ || !GLAD_GL_VERSION_3_3) return;
@@ -340,6 +365,8 @@ void Presenter::shutdown() {
     if (probe_fbo_) glDeleteFramebuffers(1, &probe_fbo_);
     if (probe_tex_) glDeleteTextures(1, &probe_tex_);
     probe_fbo_ = probe_tex_ = 0;
+    if (centre_fbo_) glDeleteFramebuffers(1, &centre_fbo_);
+    centre_fbo_ = 0;
     if (b) glDeleteBuffers(1, &b);
     if (a) glDeleteVertexArrays(1, &a);
     if (program_) glDeleteProgram(program_);

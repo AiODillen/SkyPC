@@ -37,7 +37,7 @@ the incompatible-build and corrupt-memory rejection checks.
 | Case | Evidence / current policy |
 | --- | --- |
 | Native floors/sprites with native menu and HUD | Report gate above; original compositor retains layer ordering |
-| Wide movement/combat, floor transitions, boss and ground | 45000 exact state/picture hashes with native UI/HUD enabled; W1/W2 retain town/cloud/shop evidence |
+| Wide movement/combat, floor transitions, boss and ground | 45000 exact state hashes; exact full pictures outside widened ground, exact common DS world in ground; named open renderer-change difference at 43945 (see below) |
 | Original 3D darkness over native floors/sprites | Natural room bands and corridor circle asserted by the transition gate; `tests/eos_native_darkness_smoke.py` adds forced alpha 16/24 coverage |
 | Master brightness/fades on native UI/HUD | RGB coverage and completed-frame phase; natural black/white dungeon/ground comparison plus GL/RmlUi pixel tests |
 | Weather palette effects and unsupported sprite formats | `tests/eos_native_weather_smoke.py`: seven weathers then clear, using weather-move counters and the game’s own update/palettes/overlays; ROM-weather floors still need a later-story save |
@@ -75,18 +75,50 @@ absolutely positioned: the parent needs explicit viewport bounds or a filter cli
 ```sh
 SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy LP_NUM_THREADS=2 \
   ctest --test-dir build -R '^game_brightness_gl$' --output-on-failure
-python3 tests/eos_native_transitions_smoke.py /tmp/w3merge/transitions
+python3 tests/eos_native_transitions_smoke.py /tmp/w3gate/transitions
 ```
 
 The transition gate runs the existing Beach Cave quicksave script through frame 45000 (exit at 45001) with native UI/HUD enabled
-in both world modes, at 640x360 / 21:9. It requires all 45000 RAM/clock/picture hashes to agree, four floors, boss exit
+in both world modes, at 640x360 / 21:9. All 45000 RAM/clock hashes must agree, with four floors, boss exit
 and ground, native dialogue/portrait, natural partial dungeon/ground fades and real floor/sprite substitution.
+Whole presented pictures must agree whenever the completed frames' actual renderer spans agree (including dungeons
+and 4:3 ground). Ground at wide aspect intentionally differs since native wide ground landed:
+`main.cpp::wanted_extra` caps original ground at 96 extra pixels/side, native at 216; the 21:9 preset requests 100.
+Original dungeons allow 112, so the whole dungeon picture remains comparable at this preset. `cfie_hooks.cpp`'s
+`native_wide`/`side_reach` keeps guest visibility independent of the rendering choice; `native_world_bridge.cpp::provide`
+substitutes committed map layers and `native_world_scene.cpp::project_ground` unwraps the larger native map window.
+`video.cpp::draw_views` scales these different ground spans (448 versus 456 DS pixels) and draws the map-edge frame.
+Thus even central **host-window** crops differ in scale, letterboxing and UI placement.
+The completed span is authoritative: at frame 23736, the last unequal-width ground picture is presented after the
+host has already cleared its live ground flag. Unequal spans are accepted only in ground or its immediately following
+frame, and only the expected off/supported pair of 96/100 extra DS pixels per side; other span differences fail.
+
+`EOS_WORLD_CENTRE_TRACE=FILE` supplies exact per-frame hashes of **both completed GL textures' central 256x192 DS areas**
+at 1x, before host scaling, native UI or the map-edge blur/mosaic. The gate requires this evidence on all 45000 frames
+and exact equality of the common world. There is no resampling or pixel tolerance. This detects broken common ground
+without prohibiting intentionally wider sides; it does not certify new side art or map-edge styling. Native ground floor
+substitution and positive `sprites USE independent=` witnesses are required during the log's ground-mode intervals;
+provider serials are not treated as game-frame numbers. Paired PNGs still check size and exact equality where applicable;
+the original natural darkness, fade, HUD colour and census assertions remain.
+
+**Named known difference: `renderer-change-43945` (open).** Only frame 43945's picture/centre comparison is exempt:
+the Chapter 2 title-card -> guild renderer change produces a corrupt picture in both modes. `summary.json` records its
+picture hashes, whether full/centre differences reproduced, and both `renderer-change.png` paths. Every other eligible
+picture/centre difference fails. State hashes, presentation trace and effect census have no exception, even at 43945.
+This is a gate pass with a reported known difference, not a claim that the transition bug is fixed.
+
+**Result 2026-11-07 (`/tmp/w3g`, GPU, both modes captured in parallel then `--mode check`): FAIL.** State equal on all 45000
+frames; whole pictures equal on all 24834 eligible frames (18992 dungeon, 1596 ground at 4:3); 280 ground floor and 68 ground
+sprite substitution witnesses. The common DS centre differs on 325 ground frames outside 43945: 23639-23726 (white fade before
+the Beach Cave Pit, sub brightness 0x8010) and 43952-44188 (Chapter 2 card -> guild), plus single scene-change frames 20275,
+44215, 44527. Cause not investigated (parked, USER_CHECKS); host PNGs cannot show it (different spans scale differently).
 `EOS_PRESENTATION_TRACE=FILE` writes passive per-frame scene/HUD/window/brightness CSV; `EOS_PRESENTATION_SHOTS=DIR`
-captures changing half/full brightness states. Every paired PNG must be exact and source save/profile hashes unchanged.
-Artifacts include `summary.json`, each mode's `presentation.csv`, `hashes.txt`, `run.log` and `fades/*.png`.
+captures changing half/full brightness states. Source save/profile hashes must stay unchanged.
+Artifacts include `summary.json`, `comparison.json` (also written before unexpected-pixel rejection), each mode's
+`centre.csv`, `presentation.csv`, `hashes.txt`, `run.log` and `fades/*.png`.
 Use a fresh output directory. `--mode off` and `--mode supported` capture separately; `--mode check` validates both
 against their recorded input hashes. The default runs both sequentially. Do not run timing-sensitive audio checks alongside it.
-Verified `/tmp/w3-deterministic-transitions`: all 45000 hashes and 352 paired PNGs exact; 657 partial-fade frames,
+Historical pre-wide-ground evidence `/tmp/w3-deterministic-transitions`: all 45000 hashes and 352 paired PNGs exact; 657 partial-fade frames,
 339 with native dialogue, 279 with HUD, 477 completed/live phase differences; full-black and partial black/white HUD
 pixels checked. Source save/profile unchanged. The corresponding report gate reproduces its captured PNG exactly.
 
@@ -120,8 +152,10 @@ differs from 23317 in OAM x positions (widescreen sprite placement since the bas
 `EOS_HASH_REFERENCE=<hashes.txt>` logs `hash-reference: frame N differs (state …, picture …)` for every frame that differs
 from an earlier `--frame-hash` run (use `--frame-hash` in the comparison run too) and saves that frame's picture next to the reference file.
 
-Weather and transition gates automatically reference the off capture during the supported run, saving a diagnostic PNG
-next to `off/hashes.txt` for each mismatch. Both gates force `EOS_LAYOUT=default` and `--layout single`; `tools/eos_smoke.sh` otherwise uses `--layout side`,
+The weather gate automatically references the off capture during the supported run, saving a diagnostic PNG
+next to `off/hashes.txt` for each mismatch. The transition gate disables this full-picture reference dumping because
+wider ground would create about 19000 intentional-difference PNGs; it keeps targeted scene/fade PNGs and per-frame hashes.
+Both gates force `EOS_LAYOUT=default` and `--layout single`; `tools/eos_smoke.sh` otherwise uses `--layout side`,
 which suppresses HEAD’s native HUD. Run from the worktree root, with the Beach Cave save above present. The off-regression
 harness runs one pair at a time (two game processes maximum; `--jobs 1` leaves a slot for another gate); its baseline must already be built. Saves are read-only,
 `--no-settings` is always passed, and each run uses its own output/data directory. Use fresh absolute output paths.
@@ -193,7 +227,7 @@ The worktree changes and `/home/niklas/dev/personal/SkyPC/work/w3merge/w3-port.p
 
 ## Remaining rollout gates
 
-1. Resolve the ground/cutscene exact-picture transition failure above before accepting rollout; its cause was not investigated here.
+1. Keep the transition gate's common-world/full-picture contract; the named renderer-change bug at 43945 remains open before full rollout acceptance.
 2. Later-story ROM-weather floors and any scene using hardware masks/display capture/HBlank DMA, with inspected screenshots.
 3. N3’s main-screen survey and state-only off gate are complete on HEAD; retain the full state/picture off-regression gate and deferred second-screen/day-care/job-board cases.
 4. Accept native UI defaults only after the window/input coverage matrix passes. World defaults remain a separate scene decision.
