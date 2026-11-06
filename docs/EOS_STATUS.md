@@ -1,5 +1,27 @@
 # Explorers of Sky port status
 
+## 2026-11-07 (later): scene layouts for two-screen scenes (table + survey + opening rows); Codex port workers
+
+- **Asked (user):** continue the native work, Codex subagents allowed. Taken: the two-screen scene plan (USER_CHECKS bottom,
+  steps a-d) myself + Codex; the unmerged `w3-rollout` gates (weather/darkness/effect census) and a later-fixture survey by Codex.
+- **Done:**
+  - Table `game/src/scene_layouts.txt` (compiled in; user file `scene_layouts.txt` next to settings.ini replaces it): rows of
+    `chapter= map= enter= ovl= script=` -> `show=top|bottom|auto other=overlay|hide`. `Presenter::set_forced_main` fixes the shown
+    screen (no inset); `place_native_ui` puts the hidden screen's native windows on the shown view (talk boxes at its bottom/top).
+    F1 > Debug > Game windows > Scene layouts; `EOS_SCENE_TRACE=1`, `EOS_NO_SCENE_LAYOUTS=1`. Presentation only.
+  - Survey (Codex, `62fbc2a`): `EOS_SCREEN_SURVEY=FILE` + `_SHOTS=DIR`, `tools/screen_survey.py`; 81 scene keys over the opening,
+    Beach Cave clear and Crew Room (docs/SCREEN_SURVEY_RESULTS.md); passive (6000/6000 hashes equal).
+  - Opening rows (12): top menu, questionnaire (SCENARIO_MAIN 1.0), aura reading/result (maps 316/317: their talk boxes are on the
+    top screen), beach wake-up, guild front, Krabby cutaways, sunset beach (map 12), Crew Room.
+- **Evidence:** opening replay 51001 frames at 1280x720, native UI supported, bottom preferred: state hashes identical table on/off;
+  `/tmp/sc4grid.png` (on|off pairs): aura instructions over the bow (8900, 12000), "a stately silver!" (17300), "Where..." (25450)
+  only with the table; other scenes unchanged. ctest scene_layout/layout/settings pass.
+- **Open:** opening montage/logos, storm tail, moonlit bubbles (412), guild cutaway (337) keep the automatic choice (user decision:
+  a tall picture over both screens); top-screen inserts inside one script (footprint stone, Relic Fragment) not shown while the
+  bottom is; "broken background" of the partner screen still to re-check by the user.
+- **Next:** merge `wt/w3merge` (W3 gates) and `wt/survey2` (rows for town/Drenched Bluff/dumps) after review; then W3 rollout
+  defaults (user decision) or custom menu layouts (HANDOFF roadmap).
+
 ## 2026-11-07: cheat keys for fast story progress (stairs, +5 levels, skip floors); recompiler `jump` hooks
 
 - **Asked (user):** a key to teleport to the stairs, one to level the team up 5 levels (on-screen messages / move learning fine),
