@@ -87,6 +87,10 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   or a menu), then the cursor source (input cursor contexts 0x022A845C, HANDOFF trap) for its selection bar.
 
 ### Found by agents while testing
+- Native world supported, wide ground (21:9): the central DS area differs from native world off on 325 frames of the Beach Cave
+  replay: 23639-23726 (white fade before the Beach Cave Pit) and 43952-44188 (Chapter 2 card -> guild), plus scene-change frames
+  20275, 44215, 44527 (`tests/eos_native_transitions_smoke.py`, `/tmp/w3g/comparison.json`). Not looked at: dump the GL centre
+  of both modes at 23705 (`EOS_WORLD_CENTRE_TRACE` gives hashes only) and compare native floors off/on.
 - Weather in a dungeon (fog, sandstorm) at 640x360 21:9: the tint stops near x=608 of 640 in both world modes (Codex w3merge,
   `tests/eos_native_weather_smoke.py`, `/tmp/w3merge/weather/supported/`).
 - Transition replay frame 43945 (Chapter 2 title card -> guild, a renderer change frame): picture corrupt for a frame in both world

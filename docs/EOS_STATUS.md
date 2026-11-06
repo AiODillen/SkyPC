@@ -12,8 +12,13 @@
   6001 frames, town save 12202, Drenched Bluff 12001: state hashes identical; on = the game, off = only the Controls chart.
   ctest scene_layout passes (wildcard cases).
 - **Broken / open:** survey2's bug-dump runs failed (exit 2, not looked into); registration rows (M02A01xx, UM02) still being checked
-  with survey2's 72600-frame replay; transition gate rework (`../port-wt-w3gate`) captured, check step running.
-- **Next:** finish those two checks, merge `wt/w3gate`; then W3 rollout defaults (user decision) or custom menu layouts.
+  with survey2's 72600-frame replay.
+- **Transition gate rework merged (`wt/w3gate`, Codex design, run by hand):** state exact on 45000 frames, whole pictures exact on
+  all 24834 frames with equal spans (dungeons, 4:3 ground), native ground substitution witnessed; **FAIL** on 325 ground frames
+  whose common DS centre differs (two fades + three scene-change frames; parked in USER_CHECKS, details in
+  NATIVE_PRESENTATION_ROLLOUT.md).
+- **Next:** registration rows check (`/tmp/sv/run.sh registration ...`); then W3 rollout defaults (user decision; the gate's
+  centre differences are parked) or custom menu layouts.
 
 ## 2026-11-07 (later): scene layouts for two-screen scenes (table + survey + opening rows); Codex port workers
 
