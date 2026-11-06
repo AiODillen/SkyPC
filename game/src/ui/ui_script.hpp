@@ -16,6 +16,7 @@
 //                           (SELECTOR@0.8 is a point 80% along the element's width, to land on a slider)
 //   close                   the window's X button is pressed
 //   mousedown / mouseup     the left button goes down / up where the mouse is (hover first, then hover elsewhere to drag)
+//   move:X,Y                the mouse moves to window pixel X,Y (a drag to a place: hover, mousedown, move, mouseup)
 //   wheel:N                 the mouse wheel turns N notches (negative: the other way)
 //   text:abc                text is typed
 //   choose:PATH             answers the file dialog with this file (the real dialog is not shown while scripted)

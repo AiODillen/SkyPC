@@ -254,6 +254,10 @@ void run_step(const std::string& step, const Hooks& hooks) {
         e.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
         e.window.windowID = SDL_GetWindowID(window);
         SDL_PushEvent(&e);
+    } else if (verb == "move") {  // move:X,Y (window pixels): the pointer to a place, e.g. between mousedown and mouseup (a drag)
+        int x = 0, y = 0;
+        if (std::sscanf(arg.c_str(), "%d,%d", &x, &y) != 2) { fail("move:X,Y, not " + arg); return; }
+        if (Rml::Context* c = host::context()) c->ProcessMouseMove(x, y, 0);
     } else if (verb == "mousedown" || verb == "mouseup") {
         if (Rml::Context* c = host::context()) {
             if (verb == "mousedown") {

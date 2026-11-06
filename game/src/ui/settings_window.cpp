@@ -6,6 +6,7 @@
 #include "app.hpp"
 #include "bool_button.hpp"
 #include "controls_window.hpp"
+#include "hud_arrange.hpp"
 #include "host.hpp"
 #include "number_button.hpp"
 #include "pane.hpp"
@@ -545,13 +546,27 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
 
         number_row(leftPane, rightPane, "Team cards and text size", SETTING(team_size),
-            "Requested size of the dungeon team cards and floor text. Sizes shrink to fit the left 20% of the window "
-            "and keep the middle clear. Narrow windows can limit increases.",
+            "Requested size of the dungeon team cards and floor text. In the automatic place, sizes shrink to fit the left "
+            "20% of the window and keep the middle clear; cards placed with Arrange dungeon HUD may grow to 30% of the width.",
             50, 200, 25, "%", [] { return !cfg().team_overlay; }).root()->SetId("native-team-size");
         number_row(leftPane, rightPane, "Minimap size", SETTING(minimap_size),
             "Requested size of the dungeon minimap. Keeps the map's proportions and fits it in the bottom left, "
             "leaving space between the map and team cards.",
             50, 200, 25, "%", [] { return !cfg().team_overlay; }).root()->SetId("native-minimap-size");
+        leftPane.register_control(
+            leftPane.add_button(ControlledButton::Props{.text = "Arrange dungeon HUD",
+                                                        .isDisabled = [] { return !cfg().team_overlay; }})
+                .on_pressed([this] {
+                    play_sound(kSoundClick);
+                    push(std::make_unique<HudArrange>());
+                }),
+            rightPane, [](Pane& pane) {
+                pane.add_rml("Move and resize the dungeon team cards and the map (with the floor) anywhere on the window: drag a "
+                             "panel, drag its corner or use the wheel to resize. Keyboard and gamepad: arrows / D-pad move, +/- or "
+                             "L/R resize, Tab or A picks the other panel. R puts both back in the left column. Esc or B: done. "
+                             "Placed panels stay at the same edges at any window size.");
+            })
+            .root()->SetId("hud-arrange");
 
         enum_row(leftPane, rightPane, "Game text", SETTING(game_font), {int(GameFont::Pixel), int(GameFont::Smooth)},
             {"Pixel", "Smooth"},

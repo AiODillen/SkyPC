@@ -1,5 +1,33 @@
 # Explorers of Sky port status
 
+## 2026-11-07 (night 5): drag-to-place dungeon HUD (Arrange dungeon HUD); top-screen Controls charts stay hidden (user)
+
+- **Asked (user):** continue the native work. Survey of the windows left original on the second screen (opening replay,
+  `EOS_UI_CLAIM_TRACE=1`, `scr=1`): only the game's **Controls charts** (name-entry TextBox 0x0202FD50 28x20 at 19702/43296/52313,
+  dungeon chart, chart window 0x02030204 at 3506). **User decision:** never show key/button charts; both screens are only shown or
+  combined for atmospheric or map content (GOALS.md). So nothing to convert there. Dungeon HUD: user chose **drag to place**.
+- **Done:**
+  - `overlay::layout` takes `cards_at` / `map_at` (fractions of the free room in the HUD area, 0 = left/top edge, 1 = right/bottom;
+    negative = the automatic column). Map and floor tab move as one group (`Layout::map_group`, tab right-aligned in the right
+    half: `floor_right`). A placed panel keeps the column's size at 100% (moving never resizes) but may grow to 30% of the window;
+    placed panels only need to fit the height alone. `overlay::position_of` converts a box back. ctest `overlay_layout`:
+    `check_placed` over all sizes/aspects + a 200% growth case.
+  - Settings `display.hud_cards_at` / `display.hud_map_at` (`auto` or `x,y` in thousandths; ctest `settings`).
+  - `ui/hud_arrange.{hpp,cpp}`: Settings > Interface > **Arrange dungeon HUD** (`#hud-arrange`). Outlines over the live HUD
+    (placeholders outside a dungeon: 4 cards + map); drag a panel to move, its corner (`#hud-arrange-cards-grip`) or the wheel to
+    resize; arrows/D-pad move, +/- or L/R resize, Tab/A other panel, R = both back to the column at 100%, Esc/B done (saves, back to
+    Settings). Help bar picks a free band (top / bottom / middle). While open (`ui::hud_arranging()`) the HUD shows over the
+    interface and is not hidden under game windows.
+  - UI scripts: `move:X,Y` (absolute pointer move, for drags).
+- **Evidence:** `tests/eos_hud_arrange_ui.txt` (Beach Cave save, 1280x720): settings.ini gets `hud_cards_at = 0,0`,
+  `hud_map_at = 1000,1000`, `team_size = 200`; shots `/tmp/ha/run/ui/arrange{0,1,2}.png`, `back.png` (Settings shows 200%),
+  `game.png` (cards top left 200%, map bottom right with its tab). Same settings at 2560x720 and 1024x768 keep the edges; keyboard
+  path (Tab, Up x3, Left, =) moves/grows the map; R resets (`/tmp/ha/sizes.png`). ctest 31/31 offscreen (background_audio alone).
+- **Open:** user look/feel check (USER_CHECKS); the floor tab's size follows the card size (as before), so at 200% cards the tab
+  is wider than a 100% map; positions are per window shape-independent fractions, not per-aspect presets.
+- **Next:** later-chapter scene rows (needs saves past chapter 3: ask the user for a dump), or the parked bug list once the user
+  lifts the native-first rule. Remaining native roadmap items are user decisions (per-menu layout presets, GOALS P2).
+
 ## 2026-11-07 (night 4): gamepad-only play - the aura reading by holding A (touch actions)
 
 - **Asked (user):** next. Taken: GOALS P1 "Gamepad-only play (touch actions mapped to buttons)".

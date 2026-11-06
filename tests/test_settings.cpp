@@ -51,6 +51,7 @@ void test_round_trip() {
     a.hud_scale = 150;
     a.team_size = 125;
     a.minimap_size = 75;
+    a.hud_cards_at[0] = 1000, a.hud_cards_at[1] = 0;
     a.team_overlay = false;
     a.language = GameLanguage::German;
     input::assign_key(a.controls, input::Action::OpenMenu, SDL_SCANCODE_F9);
@@ -71,6 +72,7 @@ void test_round_trip() {
     CHECK(b.volume == 40);
     CHECK(b.hud_scale == 150);
     CHECK(b.team_size == 125 && b.minimap_size == 75 && !b.team_overlay);
+    CHECK(b.hud_cards_at[0] == 1000 && b.hud_cards_at[1] == 0 && b.hud_map_at[0] == -1 && b.hud_map_at[1] == -1);
     CHECK(b.language == GameLanguage::German);
     CHECK(b.controls == a.controls);
     CHECK(b.controls.key[int(input::Action::OpenMenu)] == SDL_SCANCODE_F9);
@@ -143,6 +145,9 @@ void test_set_setting() {
     CHECK(s.team_size == 200 && s.minimap_size == 50);
     CHECK(!set_setting(s, "display.team_size", "invalid"));
     CHECK(s.team_size == 200);
+    CHECK(set_setting(s, "display.hud_map_at", "250,1200") && s.hud_map_at[0] == 250 && s.hud_map_at[1] == 1000);
+    CHECK(!set_setting(s, "display.hud_map_at", "250") && s.hud_map_at[0] == 250);
+    CHECK(set_setting(s, "display.hud_map_at", "auto") && s.hud_map_at[0] == -1 && s.hud_map_at[1] == -1);
 }
 
 void test_assign_key_swaps() {

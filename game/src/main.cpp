@@ -364,6 +364,10 @@ public:
         view.card_scale = settings.team_size / 100.0f;
         view.smooth_font = settings.game_font == GameFont::Smooth;
         view.map_scale = settings.minimap_size / 100.0f;
+        for (int i = 0; i < 2; i++) {
+            view.cards_at[i] = settings.hud_cards_at[0] < 0 ? -1.0f : settings.hud_cards_at[i] / 1000.0f;
+            view.map_at[i] = settings.hud_map_at[0] < 0 ? -1.0f : settings.hud_map_at[i] / 1000.0f;
+        }
         const bool cards = hud_cards_on(), map = hud_map_on();
         cfie::native_dungeon_hud.store(cards, std::memory_order_relaxed);  // (the game's HUD line is not drawn)
         cfie::native_minimap.store(map, std::memory_order_relaxed);        // (nor its map: drawn by the overlay)
@@ -437,14 +441,16 @@ public:
             if (h < min_h) y -= (min_h - h) / 2, h = min_h;
             view.map_crop[0] = x, view.map_crop[1] = y, view.map_crop[2] = w, view.map_crop[3] = h;
         }
-        if (view.count > 0 && presenter_.view_count() > 0) {
+        if (presenter_.view_count() > 0) {  // (the picture also outside dungeons: Arrange dungeon HUD shows its outlines there)
             const auto& r = presenter_.main_rect();
             view.x = r.x, view.y = r.y, view.w = r.w, view.h = r.h;
             view.sw = float(presenter_.layout_width()), view.sh = float(presenter_.layout_height());
+        }
+        if (view.count > 0 && presenter_.view_count() > 0 && !ui::hud_arranging()) {
             const overlay::Layout l = ui::team_layout(view);
             view.hide_cards = under_window(view, l.cards);
             view.hide_map = (view.map && under_window(view, l.map)) || (view.floor > 0 && under_window(view, l.floor));
-        } else {
+        } else if (presenter_.view_count() == 0) {
             view.count = 0;
         }
         ui::set_team_panel(view);

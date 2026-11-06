@@ -1,0 +1,49 @@
+# Arrange dungeon HUD (Settings > Interface): drag the map to the bottom right, resize the cards by their corner, Esc back.
+# EOS_LAYOUT=default SDL_VIDEO_DRIVER=offscreen EOS_SAVE=scenarios/eos-beach-cave/start/game.sav bash tools/eos_smoke.sh
+#   tests/eos_resume_smoke.txt 60001 OUT 60000 --window-size 1280x720 --data-dir OUT/data --mix-real-input
+#   --ui-script tests/eos_hud_arrange_ui.txt --ui-shots OUT/ui
+# Then OUT/data/settings.ini: display.hud_map_at = 1000,1000, display.hud_cards_at = 0,0, display.team_size = 200.
+timeout:120
+until:frame=5600
+key:F1
+sleep:800
+click:[id=open-settings]
+sleep:800
+key:4
+wait:20
+until:sel=[id=hud-arrange]
+click:[id=hud-arrange]
+wait:10
+until:sel=[id=hud-arrange-map]
+wait:10
+shot:arrange0
+hover:[id=hud-arrange-map]
+mousedown
+move:900,500
+wait:5
+move:1270,700
+wait:5
+mouseup
+wait:10
+shot:arrange1
+hover:[id=hud-arrange-cards-grip]
+mousedown
+move:260,220
+wait:5
+move:330,260
+wait:5
+mouseup
+wait:10
+shot:arrange2
+key:Escape
+wait:30
+shot:back
+key:Escape
+sleep:500
+key:Escape
+sleep:500
+key:F1
+sleep:500
+wait:60
+shot:game
+quit

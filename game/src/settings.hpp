@@ -76,6 +76,10 @@ struct Settings {
     bool team_overlay = true;  // dungeons: the team list is drawn by the port over the single screen (see team_overlay.hpp)
     int team_size = 100;       // native cards and floor text, percent (50-200); constrained by the left column
     int minimap_size = 100;    // native minimap, percent (50-200); constrained by the left column
+    // Where the player put the team cards / the map with its floor tab (Arrange dungeon HUD): thousandths of the free room across
+    // and down (0 = left/top edge, 1000 = right/bottom edge), {-1, -1} = the automatic left column (overlay::Input cards_at/map_at).
+    int hud_cards_at[2] = {-1, -1};
+    int hud_map_at[2] = {-1, -1};
     // Native rendering is the game (user, 2026-11-07): windows and world on by default; Off/Shadow (vanilla) are for debugging,
     // switched in F1 > Debug only.
     NativeUiMode native_ui = NativeUiMode::Supported;

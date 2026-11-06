@@ -44,6 +44,16 @@ bool parse_int(const std::string& v, int lo, int hi, int& out) {
     }
 }
 
+// A HUD panel's place (F1 > Settings > Interface > Arrange dungeon HUD): "auto" or "x,y" in thousandths of the free room.
+std::string str_at(const int (&at)[2]) { return at[0] < 0 ? "auto" : std::to_string(at[0]) + "," + std::to_string(at[1]); }
+bool parse_at(const std::string& v, int (&out)[2]) {
+    if (v == "auto") return out[0] = out[1] = -1, true;
+    const size_t comma = v.find(',');
+    int x = 0, y = 0;
+    if (comma == std::string::npos || !parse_int(v.substr(0, comma), 0, 1000, x) || !parse_int(v.substr(comma + 1), 0, 1000, y)) return false;
+    return out[0] = x, out[1] = y, true;
+}
+
 // Enum <-> name tables.
 template <typename E, size_t N>
 bool parse_enum(const std::string& v, const char* const (&names)[N], E& out) {
@@ -106,6 +116,10 @@ const Field kFields[] = {
           [](Settings& s, const std::string& v) { return parse_int(v, 50, 200, s.team_size); }},
     Field{"display.minimap_size", [](const Settings& s) { return std::to_string(s.minimap_size); },
           [](Settings& s, const std::string& v) { return parse_int(v, 50, 200, s.minimap_size); }},
+    Field{"display.hud_cards_at", [](const Settings& s) { return str_at(s.hud_cards_at); },
+          [](Settings& s, const std::string& v) { return parse_at(v, s.hud_cards_at); }},
+    Field{"display.hud_map_at", [](const Settings& s) { return str_at(s.hud_map_at); },
+          [](Settings& s, const std::string& v) { return parse_at(v, s.hud_map_at); }},
     BOOL_FIELD("display.controls_overlay", controls_overlay),
     ENUM_FIELD("interface.native_ui", native_ui, kNativeUiModes),
     ENUM_FIELD("graphics.native_world", native_world, kNativeWorldModes),

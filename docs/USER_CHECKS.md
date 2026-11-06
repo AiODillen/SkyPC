@@ -37,6 +37,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
       game's places again.
 - [ ] Settings > Interface > Game text = Smooth: talk boxes, menus, lists, shop goods and team cards in the smooth font, nothing
       overlapping; Talk box size 150%: talk box larger, text re-wrapped, Yes/No and answer menus above it.
+- [ ] Arrange dungeon HUD (Settings > Interface): drag the cards and the map anywhere (also to the right side), resize by the
+      corner and the wheel, keyboard/gamepad moves; Esc saves; in the dungeon the panels stay where put at 16:9, 21:9 and after
+      F10; R puts them back in the left column. Outside a dungeon placeholder outlines show.
 - [ ] Gamepad only, new game: at the aura reading a "Hold A to press the bow" hint shows; holding A (no stick/mouse) completes the reading.
 - [ ] Fresh profile (no settings.ini): native windows, native world and native HUD are on from the start; Settings > Interface
       has no native/vanilla switches any more; F1 > Debug > Rendering switches each back to the original (F4: everything).
@@ -137,7 +140,9 @@ screen during beach scripts M01A0104/M01A0702 are not seen while the bottom is s
    Thrown items in flight: user check above.
 2. [x] N3 native windows (2026-11-06): survey (`EOS_UI_ORIG_TRACE`) of the opening, town scenes and dungeon menus: every main-screen
    window with text is native (new: hidden-cursor menus, dungeon team list, Info scroll boxes; IQ/tactics lists were already native).
-   Off-mode gate vs pre-N3 passes. Left: second-screen windows (Controls chart, top-screen boxes: not shown in single-screen play);
-   day care / job boards and later-story shops (deferred by the user; need later saves).
+   Off-mode gate vs pre-N3 passes. Second-screen windows left original are only the game's Controls charts (name entry,
+   dungeon, walking): never shown (user, 2026-11-07: both screens only for atmospheric/map content). Left: day care / job boards
+   and later-story shops (deferred by the user; need later saves).
+4. [x] Dungeon HUD drag to place (2026-11-07): Settings > Interface > Arrange dungeon HUD (user check above).
 3. W3 rollout: natural weather and dark-floor fixtures, window masks / display capture / split effects, coverage gate, then
    native UI on by default and native world per scene.

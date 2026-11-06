@@ -110,6 +110,7 @@ overlay::Layout team_layout(const TeamPanelView& view) noexcept {
     in.cards = view.count;
     in.card_scale = view.card_scale;
     in.map_scale = view.map_scale;
+    for (int i = 0; i < 2; i++) in.cards_at[i] = view.cards_at[i], in.map_at[i] = view.map_at[i];
     in.floor = view.floor > 0;
     in.map = view.map;
     in.map_aspect = std::max(view.map_crop[2], 1.0f) / std::max(view.map_crop[3], 1.0f);
@@ -195,7 +196,7 @@ void Overlay::update_team_panel() {
         mTeamMapLeader = append(view, "div");
         mTeamMapLeader->SetClass("map-leader", true);
     }
-    if (view.count <= 0 || view.h <= 0 || any_document_visible()) {
+    if (view.count <= 0 || view.h <= 0 || (any_document_visible() && !hud_arranging())) {
         mTeamPanel->SetProperty("display", "none");
         return;
     }
@@ -278,8 +279,11 @@ void Overlay::update_team_panel() {
         }
     }
     const std::string floor = (view.floor_up ? "" : "B") + std::to_string(view.floor) + "F";
-    place(mTeamFloor, l.floor, view.floor > 0 && !view.hide_map, "block", false);
-    mTeamFloor->SetProperty("width", px(font * 1.15f * (0.62f * float(floor.size()) + 1.4f)));  // (the text, padding and frame)
+    const float floor_w = font * 1.15f * (0.62f * float(floor.size()) + 1.4f);  // (the text, padding and frame)
+    overlay::Box floor_box = l.floor;
+    if (l.floor_right) floor_box.x = l.floor.right() - floor_w;  // (a map placed at the right: the tab ends with it)
+    place(mTeamFloor, floor_box, view.floor > 0 && !view.hide_map, "block", false);
+    mTeamFloor->SetProperty("width", px(floor_w));
     if (view.floor > 0) set_text_content(mTeamFloor, floor);
 }
 

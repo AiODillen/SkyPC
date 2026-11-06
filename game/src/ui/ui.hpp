@@ -135,6 +135,7 @@ struct TeamPanelView {
     uint16_t brightness = 0; // engine A master brightness; updated every frame, independently of the HUD's data cadence
     float brightness_white_level = 1.0f;
     float card_scale = 1.0f, map_scale = 1.0f;
+    float cards_at[2] = {-1, -1}, map_at[2] = {-1, -1};  // placed by the player (overlay::Input), negative = the left column
     bool smooth_font = false;  // Settings > Interface > Game text = Smooth
     bool leader_visible = false;  // guest FlashLeaderIcon phase, never host wall-clock time
     int warning = 0; // current guest warning phase (1 = low HP/red, 3 = starving/orange)
@@ -173,6 +174,9 @@ void set_ui_image(const std::string& id, int width, int height, std::vector<uint
 bool has_ui_image(const std::string& id) noexcept;
 bool get_ui_image(const std::string& id, int& width, int& height, std::vector<uint8_t>& rgba) noexcept;
 const TeamPanelView& get_team_panel() noexcept;
+// The "Arrange dungeon HUD" screen is open (hud_arrange.hpp): the HUD stays shown over the interface and is not hidden under game
+// windows.
+bool hud_arranging() noexcept;
 
 // The controls overlay (settings.controls_overlay, toggled by the "Show controls" key): the twelve DS buttons in the order of
 // input::Action, each with its key (and gamepad input while a pad is connected), lit while the game gets it. Set every input frame.

@@ -84,6 +84,35 @@ void check(int w, int h, Aspect aspect) {
     }
 }
 
+// Panels placed by the player: inside the area at every position (corners included), the map's floor tab with it, the same sizes
+// as the column at 100% (moving never resizes), and position_of gives back the position of a placed box.
+void check_placed(int w, int h, Aspect aspect) {
+    const overlay::Box screen{0, 0, float(w), float(h)};
+    const int a = int(aspect);
+    overlay::Input in;
+    in.screen = screen;
+    in.picture = picture_for(w, h, aspect);
+    in.cards = 4;
+    in.floor = in.map = true;
+    const overlay::Layout automatic = overlay::layout(in);
+    for (float fx : {0.0f, 0.3f, 1.0f}) for (float fy : {0.0f, 0.5f, 1.0f}) for (float scale : {1.0f, 2.0f}) {
+        in.card_scale = in.map_scale = scale;
+        in.cards_at[0] = fx, in.cards_at[1] = fy, in.map_at[0] = 1 - fx, in.map_at[1] = 1 - fy;
+        const overlay::Layout l = overlay::layout(in);
+        for (const overlay::Box* b : {&l.cards, &l.floor, &l.map, &l.map_group}) CHECK_AT(inside(*b, l.area), w, h, a, 4);
+        CHECK_AT(inside(l.map, l.map_group) && inside(l.floor, l.map_group) && l.floor.bottom() <= l.map.y + 0.5f, w, h, a, 4);
+        if (scale == 1 && l.cards.h <= l.area.h && l.map_group.h <= l.area.h && automatic.font == l.font) {
+            CHECK_AT(std::abs(l.cards.w - automatic.cards.w) < 0.5f && std::abs(l.map.w - automatic.map.w) < 0.5f, w, h, a, 4);
+        }
+        float back[2];
+        overlay::position_of(l.area, l.cards.w, l.cards.h, l.cards.x, l.cards.y, back);
+        if (l.area.w - l.cards.w > 1) CHECK_AT(std::abs(back[0] - fx) < 0.01f, w, h, a, 4);
+        if (l.area.h - l.cards.h > 1) CHECK_AT(std::abs(back[1] - fy) < 0.01f, w, h, a, 4);
+        if (fx == 1.0f) CHECK_AT(!l.floor_right && l.floor.x == l.map.x, w, h, a, 4);  // (the map is at the left then)
+        if (fx == 0.0f) CHECK_AT(l.floor_right && std::abs(l.floor.right() - l.map_group.right()) < 0.5f, w, h, a, 4);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -105,6 +134,19 @@ int main(int argc, char** argv) {
     independent.map_scale = 2;
     const auto large_map = overlay::layout(independent);
     CHECK_AT(large_map.map.w - 2 * large_map.pad >= normal.map.w - 2 * normal.pad, 3840, 2160, 0, 1);
+    // A placed map at 200% grows past the 20% column (up to 30% of the window); in the column it stays capped.
+    overlay::Input wide;
+    wide.screen = wide.picture = {0, 0, 1280, 720};
+    wide.picture = picture_for(1280, 720, Aspect::Auto);
+    wide.cards = 2;
+    wide.floor = wide.map = true;
+    wide.map_scale = wide.card_scale = 2;
+    const auto capped = overlay::layout(wide);
+    wide.map_at[0] = wide.map_at[1] = 1;
+    wide.cards_at[0] = 1, wide.cards_at[1] = 0;
+    const auto grown = overlay::layout(wide);
+    CHECK_AT(grown.map.w > capped.map.w + 10 && grown.map.w <= 1280 * 0.30f + 0.5f, 1280, 720, 0, 2);
+    CHECK_AT(grown.cards.w > capped.cards.w + 10 && grown.map.right() > 1265 && grown.cards.right() > 1265 && grown.cards.y < 20, 1280, 720, 0, 2);
     const bool table = argc > 1 && std::strcmp(argv[1], "--table") == 0;
     const int sizes[][2] = {{640, 360},   {640, 480},   {800, 600},   {1024, 768},  {1280, 720},  {1280, 800},  {1366, 768},
                             {1440, 900},  {1600, 900},  {1920, 1080}, {1920, 1200}, {2560, 1080}, {2560, 1440}, {2560, 1600},
@@ -112,7 +154,7 @@ int main(int argc, char** argv) {
                             {1080, 1920}, {768, 1024},  {1000, 1000}, {2160, 3840}, {1200, 300},  {3000, 600}};
     const Aspect aspects[] = {Aspect::Auto, Aspect::Original, Aspect::W16x9, Aspect::W16x10, Aspect::W21x9, Aspect::W32x9};
     for (Aspect aspect : aspects) {
-        for (const auto& s : sizes) check(s[0], s[1], aspect);
+        for (const auto& s : sizes) check(s[0], s[1], aspect), check_placed(s[0], s[1], aspect);
         for (int w = 400; w <= 8000; w += 173)  // and a sweep of odd sizes
             for (int h = 300; h <= 4400; h += 151) check(w, h, aspect);
     }

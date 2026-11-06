@@ -4,6 +4,16 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
+## Arrange dungeon HUD — 2026-11-07
+
+- Settings > Interface > Arrange dungeon HUD (`ui/hud_arrange.cpp`): drag/resize team cards and map(+floor tab); positions in
+  `display.hud_cards_at` / `display.hud_map_at` (thousandths of the free room, `auto` = left column), sizes in team_size/minimap_size.
+  Geometry stays in `overlay::layout` (`cards_at`/`map_at`, `map_group`, `position_of`; ctest `overlay_layout`). Test:
+  `tests/eos_hud_arrange_ui.txt` (header has the command). UI-script `move:X,Y` drags.
+- Traps: in game runs a `--ui-script` needs `--mix-real-input`, `until:frame=N` (not `wait:N`: it counts presented frames, few when
+  unpaced) and `key:4` for the Interface tab (5 on the start screen); give `--exit-after-frames` room, sleeps are wall-clock.
+- User decision: the game's Controls charts (top screen) are never shown; second-screen content only for atmosphere/maps.
+
 ## Menu columns — 2026-11-07
 
 - Open menus spread over the whole window: `eos::menu_layout::arrange` (pure, ctest `menu_layout`) called at the end of
@@ -525,7 +535,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [x] Scene layouts (2026-11-07): per-scene table picks the shown screen, hidden screen's native windows over it; opening, guild
   registration, walking/talking, dungeons (`game/src/scene_layouts.txt`, survey `EOS_SCREEN_SURVEY`); later chapters: add rows
-- [ ] Custom menu layouts: [x] menus in columns over the whole window (2026-11-07, `menu_layout.{hpp,cpp}`, user choice: menus | list | boxes, dimmed picture), [ ] dungeon HUD/minimap placement
+- [x] Custom menu layouts: [x] menus in columns over the whole window (2026-11-07, `menu_layout.{hpp,cpp}`, user choice: menus | list | boxes, dimmed picture), [x] dungeon HUD/minimap placement: drag to place (2026-11-07, Arrange dungeon HUD)
 - [x] Clearer / larger text (2026-11-07): Settings > Interface > Game text Pixel/Smooth (`interface.game_font`), Talk box size 100-150% (`interface.talk_size`)
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
   (2026-10-27: start-screen title/colours + FFCC-only settings rows removed from the UI only; underlying code, window title, binary names, art still open)
