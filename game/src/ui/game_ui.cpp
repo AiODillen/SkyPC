@@ -20,6 +20,7 @@ PortraitView portrait_view;
 Placement moves_placement, alert_placement, collection_placement, rich_menu_placement, advanced_placement;
 bool captured = false;
 bool backdrop = false;
+bool smooth_font = false;
 Placement placement, dialogue_placement, list_placement; std::vector<Placement> text_placement;
 const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><link type="text/rcss" href="res/rml/native_ui.rcss"/></head><body><div id="native-backdrop"/><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
 @@DROWS@@
@@ -237,6 +238,7 @@ void queue(const std::shared_ptr<const Snapshot>& s, int r) {
 }
 }
 void set_placement(const Placement& p,const Placement& d,const Placement& l,const std::vector<Placement>& t) { std::lock_guard lock(mutex); text_placement = t; placement = p; dialogue_placement = d; list_placement = l; }
+void set_smooth_font(bool smooth) { std::lock_guard lock(mutex); smooth_font = smooth; }
 void set_backdrop(bool shown) { std::lock_guard lock(mutex); backdrop = shown; }
 void set_moves_placement(const Placement& p) { std::lock_guard lock(mutex); moves_placement = p; }
 void set_collection_placement(const Placement& p) { std::lock_guard lock(mutex); collection_placement = p; }
@@ -331,7 +333,8 @@ void Diagnostic::update() {
     std::ostringstream text; text << "N1 observer | frame " << shown_->frame << "\n";
     for (const auto& v : shown_->windows) text << int(v.key.screen) << ':' << int(v.key.slot) << ' ' << kind_name(v.kind) << " g" << v.key.generation << "  ";
     set_text_content(summary_,text.str());
-    Placement pl; bool dim; { std::lock_guard lock(mutex); pl = placement; dim = backdrop; }
+    Placement pl; bool dim, smooth; { std::lock_guard lock(mutex); pl = placement; dim = backdrop; smooth = smooth_font; }
+    if (auto* body = mDocument; body->IsClassSet("smooth") != smooth) body->SetClass("smooth", smooth);
     set_display(backdrop_,dim && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
     const auto* nm = shown_->menu();
     const bool yn = nm && pl.valid && !nm->rows.empty() && !any_document_visible();

@@ -200,6 +200,7 @@ void Overlay::update_team_panel() {
         return;
     }
     mTeamPanel->SetProperty("display", "block");
+    mTeamPanel->SetClass("smooth", view.smooth_font);
     // Preserve the game's low-HP/empty-belly frame warning, with the guest's own blink phase.
     // Removing the override restores the current theme rather than baking its normal colour into code.
     const char* warning = view.warning == 1 ? "#ff5b52" : view.warning == 3 ? "#ffbc52" : nullptr;

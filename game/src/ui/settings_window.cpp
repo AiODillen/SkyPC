@@ -553,6 +553,14 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "leaving space between the map and team cards.",
             50, 200, 25, "%", [] { return !cfg().team_overlay; }).root()->SetId("native-minimap-size");
 
+        enum_row(leftPane, rightPane, "Game text", SETTING(game_font), {int(GameFont::Pixel), int(GameFont::Smooth)},
+            {"Pixel", "Smooth"},
+            "The letters of the game's windows (talk boxes, menus, lists) and the dungeon team cards. Pixel: a pixel font "
+            "in the manner of the game. Smooth: a plain, smooth font that reads more easily on large screens.")
+            .root()->SetId("game-font");
+        number_row(leftPane, rightPane, "Talk box size", SETTING(talk_size),
+            "Size of the talk box and its text. The text is re-wrapped to the larger box; the game's pages stay the same.",
+            100, 150, 10, "%").root()->SetId("talk-size");
         {
             std::vector<int> values(std::begin(kUiScales), std::end(kUiScales));
             std::vector<Rml::String> labels;

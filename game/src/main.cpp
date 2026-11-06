@@ -362,6 +362,7 @@ public:
     void team_update(bool dungeon) {
         ui::TeamPanelView view;
         view.card_scale = settings.team_size / 100.0f;
+        view.smooth_font = settings.game_font == GameFont::Smooth;
         view.map_scale = settings.minimap_size / 100.0f;
         const bool cards = hud_cards_on(), map = hud_map_on();
         cfie::native_dungeon_hud.store(cards, std::memory_order_relaxed);  // (the game's HUD line is not drawn)
@@ -627,13 +628,15 @@ public:
             const float s = view.h / 192.0f, margin = std::max(12.0f, view.h * 0.055f);  // (room for the slanted layers)
             // (only the part of the picture inside the window: a wide picture can be cropped at the sides)
             const float vx = std::max(view.x, 0.0f), vw = std::min(view.x + view.w, float(presenter_.layout_width())) - vx;
-            d.valid = true; d.h = dlg->height * s * 1.12f;
+            // (Settings > Interface > Talk box size: box and text larger; the text is re-wrapped to the box)
+            const float grow = 1.12f * std::clamp(settings.talk_size, 100, 150) / 100.0f;
+            d.valid = true; d.h = dlg->height * s * grow;
             if (dlg->frameless) {  // narration without a frame: plain text at the game's own place (screen centre)
                 const float extra = (view.w / s - 256.0f) / 2.0f;
                 d.w = dlg->width * s; d.h = dlg->height * s; d.x = view.x + (dlg->x + extra) * s; d.y = view.y + dlg->y * s;
             } else {
                 const float cut = pv.valid ? d.h * 1.5f : 0.0f, reserve = cut * 0.95f;
-                const float group = std::min(vw - 2 * margin, dlg->width * s * 1.12f + reserve);
+                const float group = std::min(vw - 2 * margin, dlg->width * s * grow + reserve);
                 d.x = vx + (vw - group) / 2 + reserve; d.w = group - reserve;
                 // Where the game put its box in the upper half (the speaker stands low on the screen), the talk box hangs from the top
                 // (below the name tag's room) and the portrait cut-in hangs down from it; otherwise it sits on the bottom.
@@ -645,6 +648,10 @@ public:
                 }
             }
         }
+        // A menu over a bottom talk box (the questionnaire's answers, Yes/No) ends above it: the native talk box is larger than the
+        // game's (Talk box size), so the menu at the game's place could reach into it.
+        if (p.valid && d.valid && !dlg->frameless && d.y > p.y && p.y + p.h > d.y - 4)
+            p.y = std::max(menu_rect->y, d.y - 4 - p.h);
         ui::game_ui::Placement l;
         const auto* lst = native_ui_snapshot_ && ui_part(Part::Bag) ? native_ui_snapshot_->list() : nullptr;
         const auto* lst_rect = lst ? rect_for(lst->key.screen) : nullptr;
@@ -752,6 +759,7 @@ public:
         }
         menu_columns_ = backdrop;
         ui::game_ui::set_backdrop(backdrop);
+        ui::game_ui::set_smooth_font(settings.game_font == GameFont::Smooth);
         ui::game_ui::set_moves_placement(mvp);
         ui::game_ui::set_collection_placement(cop);
         ui::game_ui::set_rich_menu_placement(rmp);

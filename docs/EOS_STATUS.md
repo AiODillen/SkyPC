@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-11-07 (night 3): clearer / larger text options (Smooth game text, talk box size)
+
+- **Asked (user):** next. Taken: GOALS P1 "Larger / clearer text and menus option" (no user decision needed beyond the goal).
+- **Done:** Settings > Interface:
+  - **Game text: Pixel / Smooth** (`interface.game_font`): Smooth = Alegreya Sans (already bundled, OFL, LICENSING.md) for every
+    native game window (body class `smooth`, native_ui.rcss) and the dungeon team cards/floor (overlay.rcss `.smooth`). Rich panels
+    keep the game's run positions; columns (team info Belly/Money) stay aligned at 1280x720.
+  - **Talk box size 100-150%** (`interface.talk_size`): the native talk box (and portrait cut-in) grows, text re-wrapped; pages
+    unchanged. A menu over a bottom talk box (questionnaire answers, Yes/No) is moved up to end above it (main.cpp, after the
+    dialogue placement).
+  - Menus/lists are not enlarged by the option: they draw the game's fixed layout (menu columns already size them to the window).
+- **Evidence:** `/tmp/cml/smooth.png` (smooth + 130%: dungeon root/bag/team, questionnaire, partner list), `/tmp/cml/talk150.png`
+  (150%: Yes/No, answers, Male/Female above the box, title help). ctest 31/31 offscreen.
+- **Open:** user look check; frameless narration keeps its DS-size text (only the font changes); HUD card text size is the
+  existing "Team cards and text size".
+- **Next:** later-chapter scene rows (needs saves past chapter 3), or gamepad-only play (touch actions on buttons; GOALS P1).
+
 ## 2026-11-07 (late night 2): custom menu layout - open menus spread in columns over the whole window
 
 - **Asked (user):** next on the native port. Taken: HANDOFF roadmap "Custom menu layouts". User decision (2026-11-07, asked with

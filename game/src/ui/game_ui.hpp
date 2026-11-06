@@ -17,6 +17,7 @@ void set_alert_placement(const Placement& placement); // the dungeon alert box /
 void set_collection_placement(const Placement& placement); // the collection menu: shop goods, storage lists (supported mode)
 void set_rich_menu_placement(const Placement& placement); // a menu with coloured names (Snapshot::rich_menu), in the game's layout
 void set_advanced_placement(const Placement& placement); // the advanced menu (Snapshot::advanced), in the game's layout
+void set_smooth_font(bool smooth); // Settings > Interface > Game text = Smooth (body class `smooth`)
 void set_backdrop(bool shown); // the dimmed picture behind menus in columns (main.cpp, menu_layout.hpp)
 void set_placement(const Placement& placement,const Placement& dialogue = {}, const Placement& list = {}, const std::vector<Placement>& text = {});
 std::optional<Action> take_action();

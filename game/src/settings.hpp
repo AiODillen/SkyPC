@@ -19,6 +19,7 @@ inline constexpr bool kComputeRenderer = false;
 // Native game-UI presentation. Off: original DS graphics/input only. Shadow: native panels are drawn next to the original
 // (comparison, diagnostics). Supported: native replaces the original for verified window classes.
 enum class NativeUiMode { Off, Shadow, Supported };
+enum class GameFont { Pixel, Smooth };  // the native game windows' and HUD's letters: pixel font (Jersey 10) or smooth (Alegreya Sans)
 enum class NativeWorldMode { Off, Shadow, Supported };
 // Debugging (F1 > Debug): each native replacement can be switched back to the original on its own, live. All on (the default)
 // leaves the decision to the settings above them (native_ui, native_world, team_overlay); a part that is off draws the original.
@@ -102,6 +103,8 @@ struct Settings {
     bool menu_sounds = true;  // the game's own sounds for the menus
     // Interface
     int ui_scale = 0;           // the menus' size in percent (50-200), 0 = the display's
+    GameFont game_font = GameFont::Pixel;  // letters of the native game windows and HUD (clearer text: Smooth)
+    int talk_size = 100;        // the native talk box's size in percent (100-150; its text is re-wrapped to it)
     bool skip_prelaunch = false;  // start straight into the game when it is set up
     bool check_updates = true;    // look for a newer release on GitHub at start (see update_check.hpp)
     bool preset_chosen = false;   // the Welcome window has been answered (it shows on the first run)

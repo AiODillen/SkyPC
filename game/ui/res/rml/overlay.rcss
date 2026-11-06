@@ -297,6 +297,9 @@ toast icon {
     background-color: #7fd0ff;
 }
 
+/* Settings > Interface > Game text = Smooth: a smooth font instead of the pixel font. */
+.smooth .team-card, .smooth .team-floor { font-family: Alegreya Sans; }
+
 /* Over the map: the floor, in the colours of the game's HUD line it replaces. */
 .team-floor {
     display: none;

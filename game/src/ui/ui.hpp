@@ -135,6 +135,7 @@ struct TeamPanelView {
     uint16_t brightness = 0; // engine A master brightness; updated every frame, independently of the HUD's data cadence
     float brightness_white_level = 1.0f;
     float card_scale = 1.0f, map_scale = 1.0f;
+    bool smooth_font = false;  // Settings > Interface > Game text = Smooth
     bool leader_visible = false;  // guest FlashLeaderIcon phase, never host wall-clock time
     int warning = 0; // current guest warning phase (1 = low HP/red, 3 = starving/orange)
     int count = 0;

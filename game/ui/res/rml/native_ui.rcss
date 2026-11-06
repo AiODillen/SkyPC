@@ -16,6 +16,9 @@ body {
     font-family: Jersey 10;
 }
 
+/* Settings > Interface > Game text = Smooth: a smooth font instead of the pixel font. */
+body.smooth { font-family: Alegreya Sans; }
+
 /* N1 observer panel (shadow mode only). */
 #native-ui-panel { display: block; position: absolute; background: #0d2a20ee; color: #ffffff; border: 2dp #e8f6d2;
     padding: 0px; font-size: 14px; pointer-events: auto; overflow: hidden; }
