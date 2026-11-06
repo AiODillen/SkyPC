@@ -4,6 +4,16 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
+## Scene layouts — 2026-11-07
+
+- Table `game/src/scene_layouts.txt` (compiled in; `scene_layouts.txt` next to settings.ini replaces it; `EOS_SCENE_LAYOUTS=FILE`
+  in tests): rows `chapter=M[.S] map=N enter=N ovl=N show=top|bottom|auto other=overlay|hide # note`, first match wins.
+  Key from the script variables (SCRIPT_VARS_VALUES EU 0x022AB9EC: +0x34 GROUND_MAP, +0x30 GROUND_ENTER, +0xBC SCENARIO_MAIN).
+  `EOS_SCENE_TRACE=1` prints each scene change and its row; `EOS_NO_SCENE_LAYOUTS=1` or F1 > Debug > Game windows > Scene layouts off.
+- Code: `scene_layout.{hpp,cpp}` (parser), `SdlHost::update_scene_layout` (main.cpp), `Presenter::set_forced_main` (no inset
+  then), `place_native_ui`'s `rect_for` maps a hidden screen's window onto the shown view. Presentation only: state hashes equal.
+- Trap: the opening's GROUND_MAP is -1/0 on title and menus, and chapter 1.0 covers the whole questionnaire; add `ovl=` there.
+
 ## Cheat keys — 2026-11-07
 
 - In a dungeon: **Page Down** onto the stairs (+ stairs prompt), **Page Up** team +5 levels, **End** last floor / finish dungeon

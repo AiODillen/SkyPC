@@ -27,6 +27,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Dungeon menus (native game windows Supported): X > Team: names in colour with the hearts and the close button; member > Check IQ
       and Tactics meeting lists; their Info boxes (title, line, text, close button) look like the game's; closing them works.
 - [ ] Beach scene, chapter 1: Piplup's "Yes / No / Wh-what should I do?" menu appears native at once (no green bar until it can be picked).
+- [ ] Scene layouts (single layout, native windows Supported): opening, after the storm, the beach wake-up "Where... where am
+      I?" shows the sky with the talk box over it (before: the sky without text). F1 > Debug > Game windows > Scene layouts off:
+      the box is gone again.
 - [ ] Story scene with several speakers: native portraits/expressions, text boxes open/close/advance without a glitch frame.
 - [ ] Intro: storm and sunset beach stay 4:3; aura text box styled; questionnaire edges clean; name entry field visible.
 - [ ] Sound: listening test (music/effects normal, no crackle); audio keeps running when the window is in the background.
@@ -101,8 +104,9 @@ Koffing/Zubat beach scene, second-screen windows left original by N3 (top-screen
 useful top-screen content becomes in-game overlays.
 **Decided (user, 2026-11-06): hand-made layout per scene** (GOALS.md): a table, one row per scene (shown screen, where the other
 screen's text/windows go, drawn natively); unlisted scenes keep the automatic choice. Steps: (a) survey tool listing every moment
-both screens carry content, keyed by the game's scene id, with both screens' pictures; (b) the table format + loader; (c) native
-drawing of the other screen's windows at the table's place; (d) fill the table for the opening, then later chapters from dumps.
+both screens carry content, keyed by the game's scene id, with both screens' pictures; [x] (b) the table format + loader
+(`game/src/scene_layouts.txt`, 2026-11-07); [x] (c) the hidden screen's native windows drawn over the shown one (talk boxes at its
+bottom/top, others at their DS place); (d) fill the table for the opening, then later chapters from dumps.
 
 1. [x] Native renderer coverage (2026-11-06): all sprite groups in town/Beach Cave native; shadows, floor items, stat arrows,
    thrown-item shadows past OAM's reach. Leader action icon (ov29_022F2B74) is drawn at the leader (centre): nothing to widen.
