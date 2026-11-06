@@ -128,6 +128,10 @@ void Presenter::save_png(const char* path, unsigned target, int width, int heigh
     SDL_DestroySurface(surf);
 }
 
+bool Presenter::save_kept_picture(const char* path) {
+    return kept_picture_ && SDL_SavePNG(kept_picture_, path);
+}
+
 void Presenter::gpu_begin() {
     serial_++;
     if (!gpu_timing_ || gpu_active_ || !GLAD_GL_VERSION_3_3) return;
@@ -317,6 +321,8 @@ void Presenter::set_picture(const std::uint8_t* rgb, int w, int h, std::uint64_t
 }
 
 void Presenter::shutdown() {
+    if (kept_picture_) SDL_DestroySurface(kept_picture_);
+    kept_picture_ = nullptr;
     if (!context_) return;
     close_second();
     flip_.reset();
@@ -831,7 +837,8 @@ void Presenter::swap(const char* screenshot) {
     if (hash_pictures_) {
         if (SDL_Surface* surf = read_back(target_, width_, height_)) {
             picture_hash_ = ntr::hash64(surf->pixels, size_t(surf->pitch) * size_t(surf->h), picture_hash_);
-            SDL_DestroySurface(surf);
+            if (keep_picture_) std::swap(surf, kept_picture_);
+            if (surf) SDL_DestroySurface(surf);
         }
     }
 #ifdef _WIN32

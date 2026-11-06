@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Natural EU Beach Cave floor/boss/ground transitions, native UI/HUD in both world modes.
 
+Also the natural 3D darkness fixture: Beach Cave B1F-B4F hallways have a vision range of 2 (ROM floor data), so the game
+draws its darkness pass naturally, as bands around rooms and as the light circle in corridors (EOS_EFFECT_CENSUS).
 Run from port/: python3 tests/eos_native_transitions_smoke.py /tmp/w3-transitions
 All game output remains local; cartridge save and companion profile stay read-only.
 """
@@ -22,25 +24,28 @@ parser.add_argument('--mode', choices=('all', 'off', 'supported', 'check'), defa
 args = parser.parse_args()
 out = args.output.resolve()
 save = Path('scenarios/eos-beach-cave/start/game.sav')
+assert save.is_file(), f'missing fixture: {save}'
 sources = [save, save.with_suffix('.wfc')]
 before = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in sources if p.exists()}
 env = dict(os.environ, SDL_VIDEO_DRIVER=os.environ.get('SDL_VIDEO_DRIVER', 'offscreen'),
            SDL_AUDIO_DRIVER='dummy', LP_NUM_THREADS='2', EOS_LAYOUT='default', EOS_SAVE=str(save),
-           EOS_WORLD_TRACE='1', EOS_SPRITE_TRACE='1', EOS_UI_VANISH_TRACE='1')
+           EOS_WORLD_TRACE='1', EOS_SPRITE_TRACE='1', EOS_UI_VANISH_TRACE='1', EOS_EFFECT_TRACE='1')
 def run(mode):
     folder = out / mode
     assert not folder.exists() or not any(folder.iterdir()), 'use a fresh output directory'
     folder.mkdir(parents=True, exist_ok=True)
     (folder / 'inputs-before.json').write_text(json.dumps({str(p): h for p, h in before.items()}))
     run_env = dict(env, EOS_PRESENTATION_TRACE=str(folder / 'presentation.csv'),
-                   EOS_PRESENTATION_SHOTS=str(folder / 'fades'))
+                   EOS_PRESENTATION_SHOTS=str(folder / 'fades'), EOS_EFFECT_CENSUS=str(folder / 'census.csv'))
     args = ['bash', 'tools/eos_smoke.sh', 'tests/eos_beach_cave_smoke.txt', '45001', str(folder), '45000',
-            '--scale', '1', '--no-settings', '--data-dir', str(folder / 'data'), '--window-size', '640x360', '--aspect', '21:9',
+            '--layout', 'single', '--scale', '1', '--no-settings', '--data-dir', str(folder / 'data'), '--window-size', '640x360', '--aspect', '21:9',
             '--set-at-frame', '1', 'interface.native_ui=supported',
-            '--set-at-frame', '1', f'graphics.native_world={mode}', '--frame-hash', str(folder / 'hashes.txt')]
+            '--set-at-frame', '1', f'graphics.native_world={mode}', '--frame-hash', str(folder / 'hashes.txt'), '--fps-probe']
     for name, frame in [('floor', 8000), ('corridor', 11600), ('boss', 25800),
-                        ('victory', 29400), ('beach', 39000), ('guild', 44900)]:
+                        ('victory', 29400), ('beach', 39000), ('guild', 44900), ('renderer-change', 43945), ('guild-picture', 44400)]:
         args += ['--screenshot-at-frame', str(frame), str(folder / f'{name}.png')]
+    if mode == 'supported' and (out / 'off' / 'hashes.txt').is_file():
+        run_env['EOS_HASH_REFERENCE'] = str(out / 'off' / 'hashes.txt')
     subprocess.run(args, env=run_env, check=True)
     log = (folder / 'run.log').read_text()
     assert not any(error in log for error in ('fatal:', 'MISMATCH', 'VANISH')), mode
@@ -89,6 +94,21 @@ assert any(row['cards'] or row['map'] for row in partial), 'no HUD visible durin
 assert all(row['valid'] and row['uniform_main'] for row in partial), 'fade fixture has incomplete/split compositor evidence'
 assert any(row['main'] != row['main_live'] for row in partial), 'live/completed-frame phase difference not exercised'
 
+def census(mode):
+    with (out / mode / 'census.csv').open() as f:
+        return list(csv.DictReader(f))
+
+effects = census('off')
+assert len(effects) == 45001 and effects == census('supported'), 'effect census differs between world modes'
+dark_room = [int(r['frame']) for r in effects if r['dark_room'] != '0']
+dark_corridor = [int(r['frame']) for r in effects if r['dark_corridor'] != '0']
+assert dark_room and dark_corridor, 'natural darkness (room bands and corridor circle) not exercised'
+assert {r['frame']: r for r in effects}['11600']['dark_corridor'] == '1', 'corridor screenshot not under darkness'
+captures = sum(int(n) for n in re.findall(r'capture (\d+)/60', (out / 'off' / 'run.log').read_text()))
+masks = dict(windows=sum((int(r['dispcnt_a'], 16) | int(r['dispcnt_b'], 16)) >> 13 & 7 != 0 for r in effects),
+             hblank_dma=sum(r['hdma'] != '0' for r in effects), mosaic=sum(r['mosaic_a'] != '0' or r['mosaic_b'] != '0' for r in effects),
+             display_capture_frames=captures)
+
 files = sorted(p.relative_to(out / 'off') for p in (out / 'off').rglob('*.png'))
 assert any(p.parts[0] == 'fades' for p in files), 'no fade screenshots'
 assert files == sorted(p.relative_to(out / 'supported') for p in (out / 'supported').rglob('*.png'))
@@ -126,6 +146,8 @@ summary = dict(frames=45000, identical_pngs=len(files), floors=sorted(set(row['f
                faded_hud_frames=sum(row['cards'] or row['map'] for row in partial),
                latched_phase_differences=sum(row['main'] != row['main_live'] for row in partial),
                full_black_pngs=full_black, full_white_pngs=full_white,
-               white_hud_pngs=white_hud, black_hud_pngs=black_hud, saves_unchanged=True)
+               white_hud_pngs=white_hud, black_hud_pngs=black_hud, natural_dark_room_frames=len(dark_room),
+               natural_dark_corridor_frames=len(dark_corridor), first_dark_corridor=dark_corridor[0],
+               mask_capture_split_frames=masks, saves_unchanged=True)
 (out / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
 print('PASS: 45000 exact RAM/clock/picture hashes through four floors, boss and ground; ' + json.dumps(summary))

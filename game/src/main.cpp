@@ -262,6 +262,7 @@ public:
     // Testing: what the presenter measures for --frame-hash (the picture) and --perf-log (the GPU time).
     void test_logs(bool pictures, bool gpu) {
         presenter_.hash_pictures(pictures);
+        presenter_.keep_picture(std::getenv("EOS_HASH_REFERENCE") != nullptr);
         presenter_.gpu_timing(gpu);
     }
 
@@ -716,8 +717,8 @@ public:
 
     bool show_frame(const ntr::Frame& frame) {
         if (title_dirty_) update_title();  // a change made last frame is now in effect
-        if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
+        if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         // Past the ground map's edges the picture shows a dim mosaic (Presenter::set_map_edges), from the map windows drawn. The
         // picture shows the previous frame's camera (the window drawn now is committed at this VBlank; measured: the drawn edge is
         // the previous frame's on every scrolling frame). EOS_NO_EDGE_FRAME (testing): none.
@@ -811,6 +812,7 @@ public:
         cfie::wide_entrances = frames_ > entrances_from;
         cfie::wrap_floor = frames_ > wraps_from;
         cfie::picture_sheets = frames_ > sheets_from;
+        cfie::screen_pictures = frames_ > screens_from;
         cfie::native_wide = frames_ > nativewide_from;
         cfie::repeat_edges = frames_ > edges_from;
         cfie::wide_objects = frames_ > objects_from;
@@ -904,6 +906,44 @@ public:
                 screenshots.emplace(frames_, (std::filesystem::path(directory) / ("fade-" + std::to_string(frames_) + ".png")).string());
             }
             presentation_brightness_ = {brightness,sub};
+        }
+        // Passive census of the DS effects W3 must keep (docs/NATIVE_PRESENTATION_ROLLOUT.md): frame-end register state of both
+        // engines, HBlank DMA/VCount IRQ (scanline splits), the dungeon darkness pass and weather. Reads only; display captures
+        // clear themselves before the frame ends: count them with --fps-probe.
+        if (const char* path = std::getenv("EOS_EFFECT_CENSUS")) {
+            if (!effect_log_.is_open()) {
+                effect_log_.open(path);
+                effect_log_ << "frame,dungeon,ground,dispcnt_a,dispcnt_b,win_a,win_b,bldcnt_a,bldcnt_b,mosaic_a,mosaic_b,hdma,"
+                               "vcount_irq,dark_room,dark_corridor,dark_flag,dark_alpha,weather,natural_weather\n";
+            }
+            const auto hex = [](uint32_t v) { char b[12]; std::snprintf(b, sizeof b, "%x", v); return std::string(b); };
+            const auto mosaic = [&](uint32_t base) {  // BG0-3 control words; only the mosaic bit (6) of each is kept
+                uint32_t m = 0;
+                for (uint32_t i = 0; i < 4; ++i) m |= ((runtime_->peek16(base + 8 + 2 * i) >> 6) & 1) << i;
+                return m;
+            };
+            uint32_t hdma = 0;  // ARM9 DMA channels enabled with HBlank start timing
+            for (uint32_t i = 0; i < 4; ++i) {
+                const uint32_t cnt = runtime_->peek32(0x040000B8 + 12 * i);
+                hdma |= uint32_t((cnt >> 31) && ((cnt >> 27) & 7) == 2) << i;
+            }
+            const uint32_t draws[2] = {cfie::darkness_draws[0].load(std::memory_order_relaxed),
+                                       cfie::darkness_draws[1].load(std::memory_order_relaxed)};
+            int weather = -1, natural = -1;
+            const bool dungeon = runtime_->overlay_loaded(29);
+            if (dungeon) {
+                const uint32_t d = runtime_->peek32(0x02354138);  // EU DUNGEON_PTR
+                if (d >= 0x02000000 && d < 0x02400000) weather = int(runtime_->peek8(d + 0xCD38)), natural = int(runtime_->peek8(d + 0xCD39));
+            }
+            effect_log_ << frames_ << ',' << dungeon << ',' << ground_ << ',' << hex(runtime_->peek32(0x04000000)) << ','
+                << hex(runtime_->peek32(0x04001000)) << ',' << hex(runtime_->peek32(0x04000048)) << ','
+                << hex(runtime_->peek32(0x04001048)) << ',' << hex(runtime_->peek16(0x04000050)) << ','
+                << hex(runtime_->peek16(0x04001050)) << ',' << mosaic(0x04000000) << ',' << mosaic(0x04001000) << ','
+                << hdma << ',' << ((runtime_->peek32(0x04000210) >> 2) & 1) << ','
+                << draws[0] - effect_darkness_[0] << ',' << draws[1] - effect_darkness_[1] << ',' << (dungeon ? runtime_->peek8(0x0235419C) : 0)
+                << ',' << (dungeon ? runtime_->peek8(0x023541A0) : 0) << ',' << weather << ',' << natural << '\n';
+            effect_darkness_[0] = draws[0];
+            effect_darkness_[1] = draws[1];
         }
         if (exit_after_frames && frames_ >= exit_after_frames) return false;
         if (crash_at_frame && frames_ == crash_at_frame) *static_cast<volatile int*>(nullptr) = 1;  // (--crash-at-frame)
@@ -1085,7 +1125,27 @@ public:
             while (presenter_.poll_gpu_time(serial, ms)) perf_log.gpu(serial, ms);
             perf_log.emulated(frames_, frame.emu_ms, frame.interp_steps, pace_late_ms_);
         }
-        hash_log.add(frames_, frame.state_hash, presenter_.take_picture_hash());
+        const std::uint64_t picture = presenter_.take_picture_hash();
+        hash_log.add(frames_, frame.state_hash, picture);
+        // Testing: EOS_HASH_REFERENCE=<hashes.txt of an earlier run> logs each frame whose state or picture differs from it and
+        // saves the differing picture next to the reference file (find intermittent single-frame differences).
+        if (const char* reference = std::getenv("EOS_HASH_REFERENCE")) {
+            if (!hash_reference_loaded_) {
+                hash_reference_loaded_ = true;
+                std::ifstream in(reference);
+                unsigned long long f, a, b;
+                std::string line;
+                while (std::getline(in, line))
+                    if (std::sscanf(line.c_str(), "%llu %llx %llx", &f, &a, &b) == 3) hash_reference_[f] = {a, b};
+            }
+            const auto it = hash_reference_.find(frames_);
+            if (it != hash_reference_.end() && (it->second.first != frame.state_hash || it->second.second != picture)) {
+                const std::string path = std::string(reference) + ".differs-" + std::to_string(frames_) + ".png";
+                std::fprintf(stderr, "hash-reference: frame %llu differs (state %s, picture %s), saved %s\n", (unsigned long long)frames_,
+                             it->second.first == frame.state_hash ? "same" : "DIFFERENT", it->second.second == picture ? "same" : "DIFFERENT",
+                             presenter_.save_kept_picture(path.c_str()) ? path.c_str() : "nothing");
+            }
+        }
     }
 
     void on_audio(const int16_t* samples, size_t frames) override {
@@ -1495,7 +1555,7 @@ private:
         add("timeline.txt", timeline.str());
         add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\nwraps " + std::to_string(wraps_from)
             + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from)
-            + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from)
+            + "\nscreens " + std::to_string(screens_from) + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from)
             + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\nobjects " + std::to_string(objects_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
@@ -2391,6 +2451,8 @@ public:
     uint64_t subwindows_from = 0;
     // The same for the picture-sheet maps kept 4:3 (cfie::picture_sheets; behaviours.txt "sheets N").
     uint64_t sheets_from = 0;
+    // One-screen ground art stays 4:3 (cfie::screen_pictures; behaviours.txt "screens N").
+    uint64_t screens_from = 0;
     // The same for native advanced menus (eos::native_ui::set_advanced_menus; behaviours.txt "advanced N").
     uint64_t advanced_from = 0;
     // The same for the redraws when native parts are switched while shown (redraw_claimed_windows, restore_minimap_layer;
@@ -2414,6 +2476,8 @@ public:
     uint64_t exit_after_frames = 0;  // 0 = run until the window closes
     uint64_t crash_at_frame = 0, abort_at_frame = 0, report_at_frame = 0;  // testing the crash dialog and the report
     std::map<uint64_t, std::string> screenshots;  // debugging: save the window at these frames
+    std::ofstream effect_log_;      // EOS_EFFECT_CENSUS
+    uint32_t effect_darkness_[2]{};
     std::ofstream presentation_log_;
     std::pair<uint16_t,uint16_t> presentation_brightness_{};
     std::map<uint64_t, std::pair<int, int>> resizes;  // testing: resize the window at these frames (--resize-at-frame)
@@ -2421,6 +2485,8 @@ public:
     std::string dump_movie_dir;      // debugging: --dump-movie-frames
     PerfLog perf_log;  // testing: --perf-log
     HashLog hash_log;  // testing: --frame-hash
+    bool hash_reference_loaded_ = false;
+    std::map<uint64_t, std::pair<uint64_t, uint64_t>> hash_reference_;  // testing: EOS_HASH_REFERENCE
     double pace_late_ms_ = 0, refresh_late_ms_ = 0;
     input_script::Recorder recorder;  // testing: --record-input (writes nothing unless opened)
     bool mix_real_input = false;      // testing: --mix-real-input: a replay also gets the real keyboard, mouse and gamepad
@@ -2737,7 +2803,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -3026,7 +3092,7 @@ int main(int argc, char** argv) {
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = restore_frame;
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
             bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
@@ -3035,6 +3101,7 @@ int main(int argc, char** argv) {
                     || (key == "wraps" && behaviours >> wraps_from && wraps_from <= restore_frame)
                     || (key == "subwindows" && behaviours >> subwindows_from && subwindows_from <= restore_frame)
                     || (key == "sheets" && behaviours >> sheets_from && sheets_from <= restore_frame)
+                    || (key == "screens" && behaviours >> screens_from && screens_from <= restore_frame)
                     || (key == "advanced" && behaviours >> advanced_from && advanced_from <= restore_frame)
                     || (key == "redraws" && behaviours >> redraws_from && redraws_from <= restore_frame)
                     || (key == "nativewide" && behaviours >> nativewide_from && nativewide_from <= restore_frame)
@@ -3049,7 +3116,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "bug state: reconstructing %llu frames (ground behaviours after frame %llu)\n", (unsigned long long)restore_frame,
                      (unsigned long long)behaviour_from);
     } else if (const char* from = std::getenv("EOS_BEHAVIOURS_FROM")) {  // testing: every keyed guest change off until frame N (off-mode gate vs old builds)
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from =
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from =
             std::strtoull(from, nullptr, 10);
     }
 
@@ -3135,6 +3202,7 @@ int main(int argc, char** argv) {
     host.wraps_from = wraps_from;
     host.subwindows_from = subwindows_from;
     host.sheets_from = sheets_from;
+    host.screens_from = screens_from;
     host.advanced_from = advanced_from;
     host.redraws_from = redraws_from;
     host.nativewide_from = nativewide_from;

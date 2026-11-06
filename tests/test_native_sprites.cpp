@@ -42,7 +42,13 @@ int main() {
     const auto ordinary=rgba;
     CHECK(pixels(read,16,0,Attributes{0x500,0x3000,0x2001},8,8,rgba,why) && rgba==ordinary); // affine/semitransparent: compositor owns transforms/blend
     ram[0x06400420]=0x01;CHECK(pixels(read,0,0,a,8,16,rgba,why));CHECK(rgba[(8*8)*4+3]==255);
-    CHECK(!pixels(read,0x80000010,0,Attributes{0x2000,0,0},8,8,rgba,why));
+    // Extended OBJ slot 3, index 1; absent or truncated committed palettes must retain the original.
+    std::vector<uint8_t> extended(16*512);extended[3*512+2]=0x1f;
+    CHECK(pixels(read,0x80000010,0,Attributes{0x2000,0,0x3001},8,8,rgba,why,&extended));
+    CHECK((rgba[0]>>2)==62 && rgba[3]==255 && rgba[7]==0);
+    CHECK(!pixels(read,0x80000010,0,Attributes{0x2000,0,0x3001},8,8,rgba,why));
+    extended.resize(512);
+    CHECK(!pixels(read,0x80000010,0,Attributes{0x2000,0,0x3001},8,8,rgba,why,&extended));
     CHECK(!pixels(read,16,0,Attributes{0x800,0,0},8,8,rgba,why));
     CHECK(!pixels(read,16,0,Attributes{0x1000,0,0},8,8,rgba,why));
     CHECK(!pixels(read,16,0,a,65,8,rgba,why));
@@ -65,6 +71,15 @@ int main() {
     CHECK(wan_pixels(wan,1,16,pal,8,8,rgba,why));CHECK(rgba[3]==0);
     pal[66]^=1;CHECK(!wan_pixels(wan,0,16,pal,8,8,rgba,why));pal[66]^=1;
     CHECK(!wan_pixels(wan,0,0,pal,8,8,rgba,why));
+    // Dungeon interleave: WAN row 1 selects indices 17/18 within committed extended slot 2.
+    extended.assign(16*512,0);extended[2*512+17*2]=0x1f;extended[2*512+18*2+1]=0x7c;
+    auto eight=wan;eight.fragments[0].attributes[0]|=0x2000;eight.fragments[0].wan[4]=0x1000;
+    CHECK(wan_pixels(eight,0,0x80000010,pal,8,8,rgba,why,&extended));
+    CHECK((rgba[0]>>2)==62 && rgba[3]==255 && (rgba[6]>>2)==62 && rgba[7]==255);
+    CHECK(!wan_pixels(eight,0,0x80000010,pal,8,8,rgba,why));
+    // Zero nibble stays transparent even when the palette row is nonzero.
+    eight.wan_images[0][0]=0x20;
+    CHECK(wan_pixels(eight,0,0x80000010,pal,8,8,rgba,why,&extended) && rgba[3]==0 && rgba[7]==255);
     auto invalid=wan;invalid.fragments[0].wan[0]=1;CHECK(!capture_wan(invalid,read,1024));
     invalid=wan;invalid.fragments[0].wan[0]=0xffff;CHECK(!capture_wan(invalid,read,1024));
     put32(0x02001304,131076);CHECK(!capture_wan(wan,read,1024));put32(0x02001304,32);

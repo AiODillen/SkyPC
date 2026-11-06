@@ -63,12 +63,30 @@ void png(const std::string& file,const std::vector<uint8_t>& rgba,int w,int h) {
     auto* s=SDL_CreateSurfaceFrom(w,h,SDL_PIXELFORMAT_RGBA32,const_cast<uint8_t*>(rgba.data()),w*4);
     if(s){if(!SDL_SavePNG(s,file.c_str()))std::fprintf(stderr,"sprites PNG: %s\n",SDL_GetError());SDL_DestroySurface(s);}
 }
+// Counts compositor requests (including split-frame segments) separately for each engine.
+struct Use {unsigned requests=0, independent=0, atlas=0;size_t fragments=0;uint64_t last_report=0;};
+std::array<Use,2> use{};
+ntr::SpriteLayerReplacement provide_request(const ntr::SpriteLayerRequest& q);
 ntr::SpriteLayerReplacement provide(const ntr::SpriteLayerRequest& q) {
+    auto result=provide_request(q);
+    if(std::getenv("EOS_SPRITE_TRACE") && q.engine>=0 && q.engine<=1) {
+        auto& u=use[q.engine];
+        u.independent+=bool(result.draw);u.atlas+=bool(result.texture);
+        if(q.serial/600>u.last_report) {
+            std::fprintf(stderr,"sprites USE serial=%llu engine=%d requests=%u independent=%u atlas=%u fragments=%zu\n",
+                (unsigned long long)q.serial,q.engine,u.requests,u.independent,u.atlas,u.fragments);
+            u={0,0,0,0,q.serial/600};
+        }
+    }
+    return result;
+}
+ntr::SpriteLayerReplacement provide_request(const ntr::SpriteLayerRequest& q) {
     if(std::getenv("EOS_SPRITE_TRACE") && q.serial%240==0)std::fprintf(stderr,"sprites REQUEST serial=%llu engine=%d rows=%d..%d sprites=%zu observed=%d\n",(unsigned long long)q.serial,q.engine,q.y0,q.y1,q.sprites.size(),observing);
     // (a compositor segment, when another register changed mid-frame, e.g. every dungeon frame: the same OAM and assets, drawn under
     // the segment's scissor)
     if(!observing || !runtime || q.engine<0 || q.engine>1 || q.y0<0 || q.y1>192 || q.y0>=q.y1 || !q.assets || !q.assets->generation ||
        (!runtime->overlay_loaded(29) && !runtime->overlay_loaded(11)))return {};
+    if(std::getenv("EOS_SPRITE_TRACE"))++use[q.engine].requests;
     std::array<Attributes,256> actual{};
     for(unsigned i=0;i<256;++i)for(unsigned j=0;j<3;++j)actual[i][j]=runtime->peek16(0x07000000+i*8+j*2);
     std::set<uint32_t> neutral;
@@ -124,7 +142,7 @@ ntr::SpriteLayerReplacement provide(const ntr::SpriteLayerRequest& q) {
     if(std::getenv("EOS_SPRITE_TRACE") && q.serial%120==0)std::fprintf(stderr,"sprites CAPTURE serial=%llu engine=%d groups=%zu owned=%zu selected=%zu fragments=%llu mismatches=%llu\n",(unsigned long long)q.serial,q.engine,journal.groups().size(),owned.size(),images.size(),(unsigned long long)captures,(unsigned long long)mismatches);
     if(images.empty() && !independent)return {};
     const char* directory=std::getenv("EOS_SPRITE_SHADOW_DIR");
-    const bool audit=directory && (!shadow_reported[q.engine] || q.serial%120==0);
+    const bool audit=directory && (!shadow_reported[q.engine] || (q.serial/2)%60==0);
     bool exact=true;
     if(audit) {
         const auto original=atlas.read(q.texture,1024,512);
@@ -164,13 +182,13 @@ ntr::SpriteLayerReplacement provide(const ntr::SpriteLayerRequest& q) {
         result.positions.push_back({s.index,image.fragment->x,image.fragment->y});
     }
     if(!patches.empty())result.texture=atlas.draw(q.texture,patches);
-    if(independent){result.suppress=native->suppress;result.draw=[native](){pass.draw(*native);};}
+    if(independent){result.suppress=native->suppress;result.draw=[native](){pass.draw(*native);};if(std::getenv("EOS_SPRITE_TRACE"))use[q.engine].fragments+=native->sprites.size();}
     if(!result.texture && !result.draw)return {};
     if(std::getenv("EOS_SPRITE_TRACE") && q.serial%120==0)std::fprintf(stderr,"sprites SUBSTITUTE serial=%llu engine=%d atlas=%zu independent=%zu\n",(unsigned long long)q.serial,q.engine,images.size(),independent?native->sprites.size():size_t(0));
     return result;
 }
 }
-void reset(){journal.reset();scopes.clear();simple={};captures=mismatches=submission_order=0;shadow_reported={};cameras={};palette_states.clear();observing=visible=false;runtime=nullptr;}
+void reset(){journal.reset();scopes.clear();simple={};captures=mismatches=submission_order=0;shadow_reported={};use={};cameras={};palette_states.clear();observing=visible=false;runtime=nullptr;}
 void configure(ntr::Runtime& rt,bool shadow,bool supported,bool draw) {
     const bool on=(shadow || supported || std::getenv("EOS_SPRITE_SHADOW_DIR")) && rt.video().renderer==ntr::Renderer::OpenGL;
     if(runtime!=&rt || observing!=on){reset();runtime=&rt;observing=on;}

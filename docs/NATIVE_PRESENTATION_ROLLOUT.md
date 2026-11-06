@@ -1,7 +1,7 @@
 # W3: integration and rollout
 
 W3 is in progress. Native menus and world rendering remain independent, opt-in settings; their defaults are `off`.
-The verified slice targets EU/OpenGL. F1 > Settings > Interface describes the supported classes and fallback limits.
+The verified slice targets EU/OpenGL. F1 > Debug describes the supported classes and fallback limits.
 F1 > Debug switches each class/layer (and everything at once: F4) back to the original live, for comparisons.
 Do not remove existing width/visibility workarounds or enable defaults from this integration gate alone.
 
@@ -10,7 +10,7 @@ Do not remove existing width/visibility workarounds or enable defaults from this
 With the local EU ROM and Beach Cave quicksave configured:
 
 ```sh
-cmake --build build -j12
+cmake --build build -j4
 SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy LP_NUM_THREADS=2 \
   ctest --test-dir build -R '^native_presentation_report$' --output-on-failure
 ```
@@ -38,12 +38,12 @@ the incompatible-build and corrupt-memory rejection checks.
 | --- | --- |
 | Native floors/sprites with native menu and HUD | Report gate above; original compositor retains layer ordering |
 | Wide movement/combat, floor transitions, boss and ground | 45000 exact state/picture hashes with native UI/HUD enabled; W1/W2 retain town/cloud/shop evidence |
-| Original 3D darkness over native floors/sprites | `python3 tests/eos_native_darkness_smoke.py /tmp/w3-darkness`; forced render flag/alpha, not a natural dark-floor fixture |
+| Original 3D darkness over native floors/sprites | Natural room bands and corridor circle asserted by the transition gate; `tests/eos_native_darkness_smoke.py` adds forced alpha 16/24 coverage |
 | Master brightness/fades on native UI/HUD | RGB coverage and completed-frame phase; natural black/white dungeon/ground comparison plus GL/RmlUi pixel tests |
-| Weather palette effects and unsupported sprite formats | Whole-group original/committed-source fallback; natural weather fixture still required |
-| Window masks, display capture and scanline changes | Retain original compositor and existing source guards; targeted fixtures still required |
+| Weather palette effects and unsupported sprite formats | `tests/eos_native_weather_smoke.py`: seven weathers then clear, using weather-move counters and the game’s own update/palettes/overlays; ROM-weather floors still need a later-story save |
+| Window masks, display capture and scanline changes | W3 branch census of opening 64500 + Beach Cave 45000 found no hardware windows, HBlank DMA, BG mosaic or display capture; split brightness only at boot frame 12. Guards stay; later scenes remain unverified |
 | Interpolated presentation | Virtual 60/144 Hz report gate; physical refresh/device checks remain separate |
-| Picture sheets/title | Proportional 4:3; ordinary supported world scenes can widen within existing caps |
+| Picture sheets/title | Proportional 4:3, also engine-A ground art at most 11 chunks wide (`screens N`); ordinary maps can widen |
 | Later-story/custom windows | Unrecognized windows retain original graphics; day care/job boards deferred by user |
 | Other regions/backends/OS | No rollout claim; EU/OpenGL first |
 
@@ -75,10 +75,10 @@ absolutely positioned: the parent needs explicit viewport bounds or a filter cli
 ```sh
 SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy LP_NUM_THREADS=2 \
   ctest --test-dir build -R '^game_brightness_gl$' --output-on-failure
-python3 tests/eos_native_transitions_smoke.py /tmp/w3-transitions
+python3 tests/eos_native_transitions_smoke.py /tmp/w3merge/transitions
 ```
 
-The transition gate runs the existing Beach Cave quicksave script through frame 45001 with native UI/HUD enabled
+The transition gate runs the existing Beach Cave quicksave script through frame 45000 (exit at 45001) with native UI/HUD enabled
 in both world modes, at 640x360 / 21:9. It requires all 45000 RAM/clock/picture hashes to agree, four floors, boss exit
 and ground, native dialogue/portrait, natural partial dungeon/ground fades and real floor/sprite substitution.
 `EOS_PRESENTATION_TRACE=FILE` writes passive per-frame scene/HUD/window/brightness CSV; `EOS_PRESENTATION_SHOTS=DIR`
@@ -90,9 +90,111 @@ Verified `/tmp/w3-deterministic-transitions`: all 45000 hashes and 352 paired PN
 339 with native dialogue, 279 with HUD, 477 completed/live phase differences; full-black and partial black/white HUD
 pixels checked. Source save/profile unchanged. The corresponding report gate reproduces its captured PNG exactly.
 
+## Effect census, weather and default-off gates
+
+`EOS_EFFECT_CENSUS=FILE` writes passive per-frame CSV from frame-end register reads: DISPCNT/WININ/BLDCNT/BG mosaic bits of
+both engines, ARM9 HBlank DMA channels, the VCount IRQ enable, the darkness pass by form (`dark_room`, `dark_corridor`,
+counted in `eos_dungeon_darkness`), its flag/alpha and the dungeon's current/natural weather (EU `DUNGEON_PTR` + 0xCD38).
+Display captures clear themselves before the frame ends: count them with `--fps-probe` (`capture N/60`).
+`EOS_SPRITE_TRACE` now also logs `sprites USE` per engine once per 600-serial interval: eligible requests and how many were drawn by
+the independent pass or the atlas. Split-frame segments count as separate requests. The older single-line traces sample one engine at `serial % 120`; do not use them as
+evidence of use.
+
+```sh
+python3 tests/eos_native_transitions_smoke.py /tmp/w3merge/transitions   # also asserts natural room/corridor darkness
+python3 tests/eos_native_weather_smoke.py /tmp/w3merge/weather           # 640x360 21:9, 9800 frames, ~1 min per mode
+python3 tests/eos_native_off_regression.py /tmp/w3merge/off --baseline ../port-df49752 --aspect 4:3
+```
+
+The weather fixture walks in Beach Cave B1F's first room and writes one weather-turn counter (`dungeon + 0xCD3A + 2 * id`,
+what `DoMoveRainDance` and the other weather moves write) every 600 frames; the game's per-turn TryActivateWeather does the
+rest. The dungeon pointer is fixed in this deterministic replay and is checked through the census.
+
+The default-off gate runs the same replays with this build and a baseline worktree (`df49752`, before N3), native HUD off
+in both, and `EOS_BEHAVIOURS_FROM=<last frame + 1>` for this build: it keeps off the deliberate ground behaviours that change guest memory
+and are recorded per bug dump (including HEAD’s redraws, nativewide, edges, objects and the added screens key; bisected:
+`0367da3` changes frame 386 of the opening otherwise). Historical W3 branch result at 4:3: opening 64500 and Beach Cave clear 45000 frames,
+every state **and** picture hash identical. At the default (wide) aspect Beach Cave state is still identical; the opening
+differs from 23317 in OAM x positions (widescreen sprite placement since the baseline, same picture at that frame).
+
+`EOS_HASH_REFERENCE=<hashes.txt>` logs `hash-reference: frame N differs (state …, picture …)` for every frame that differs
+from an earlier `--frame-hash` run (use `--frame-hash` in the comparison run too) and saves that frame's picture next to the reference file.
+
+Weather and transition gates automatically reference the off capture during the supported run, saving a diagnostic PNG
+next to `off/hashes.txt` for each mismatch. Both gates force `EOS_LAYOUT=default` and `--layout single`; `tools/eos_smoke.sh` otherwise uses `--layout side`,
+which suppresses HEAD’s native HUD. Run from the worktree root, with the Beach Cave save above present. The off-regression
+harness runs one pair at a time (two game processes maximum; `--jobs 1` leaves a slot for another gate); its baseline must already be built. Saves are read-only,
+`--no-settings` is always passed, and each run uses its own output/data directory. Use fresh absolute output paths.
+
+### W3 branch findings and integration decisions
+
+- The apparent stale ground layer at 43945 was traced to replacing melonDS’s renderer during a width change, leaving its
+  3D framebuffer uninitialised. Ported `apply_video`’s redraw of the current polygon list after replacement; no speculative
+  ground-descriptor workaround. The gate captures `renderer-change.png` at 43945 for direct comparison.
+- HEAD’s 6df1530 already supplies dungeon 8bpp/extended OBJ palettes, WAN row decoding and split-frame substitution;
+  34125d6 adds committed-VRAM fallback/retry and invisible-row handling. Kept those implementations instead of W3’s older
+  row-witness scan and synthetic extended-palette read address. Added `sprites USE`, both-engine atlas-audit sampling and missing positive extended-palette/interleave unit checks
+  adapted to HEAD’s palette-vector API.
+  HEAD also already exposes `--fps-probe`; no duplicate parser/runtime path was needed.
+- HEAD had picture-sheet detection but lacked 5be91e6’s one-screen-art rule. The branch surveyed all 64 maps at most
+  11 chunks (264 pixels) wide: story art, logos, warnings and skies, no walkable rooms. Ported engine-A-only detection to
+  avoid mirrored copies/the hidden-strip seam at the guild close-up (bg 338). Engine B’s sky cannot constrain the main map.
+  The `screens N` key preserves old dump timing and joins HEAD’s existing `EOS_BEHAVIOURS_FROM` mechanism.
+- Historical branch bug: intermittent missing 2x2 quads, mostly native window borders on AMD radeonsi/Phoenix. Stage
+  hashes localised most losses to the RmlUi overlay; two readbacks of the final framebuffer agreed. Also rarely seen with
+  native UI off, and once in melonDS output. Software EGL: 0/18 runs. Ruled out or insufficient: DCC/HiZ, raster/binning,
+  shader variants, glthread, transforms, gradients, shadows, MSAA, stencil clear, finishes/barriers and 1x1 readback.
+  Full readback each frame hid it by stalling. Forced high GPU clocks still lost one frame (3989) in 64 runs (7a24015);
+  this is unresolved, not evidence that a power setting fixes it. Parked; do not deep-dive during native rollout.
+- Historical branch cosmetic issue: wrong side margins for 2–3 frames after the Chapter 2 widen (43945–43947), independent
+  of native mode. Delaying the widen moved it; BG3’s committed layer was exact. Not explained by map loading/tilemap upload.
+  Keep separate from the uninitialised 3D framebuffer fix and report any recurrence.
+
+## Current-worktree evidence (2026-11-06)
+
+Configured/built this worktree in Release with local dependencies and at most four build jobs. The missing melonDS
+checkout was populated from the pinned local submodule commit (7d8dea42), without network or main-checkout edits.
+The sandbox exposes no `/dev/dri`; these are offscreen software-OpenGL checks, not a hardware-driver claim.
+Git staging/commit is blocked: creating `port/.git/worktrees/port-wt-w3merge/index.lock` returns “Read-only file system”.
+The worktree changes and `/home/niklas/dev/personal/SkyPC/work/w3merge/w3-port.patch` carry the port for the orchestrator.
+
+- `python3 tests/eos_native_weather_smoke.py /tmp/w3merge/weather`: PASS, 9800 exact state/picture hashes, nine exact
+  PNG pairs, identical census and unchanged save/profile. Activations: 5174 rain, then 5774 fog, 6374 sandstorm,
+  6974 hail, 7574 cloudy, 8174 sunny, 8774 snow, 9374 clear. Native floor and independent sprites used under all eight;
+  this supersedes W3’s historical tinted-actor fallback observation for this fixture on HEAD’s newer sprite code.
+  Inspected all eight `supported/{5400-rain,...,9600-clear}.png`. Fog/sandstorm show a tint cutoff near x=608 of 640 in
+  both modes; parked as a visual issue, not investigated here.
+- `SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy LP_NUM_THREADS=2 ctest --test-dir build -E
+  'background_audio|ui_smoke|bug_report|native_presentation_report' -j2`: PASS, 25/25, including the adapted positive
+  extended-palette/interleave checks. Full output: `/tmp/w3merge/ctest.log`.
+
+- Transition captures: `python3 tests/eos_native_transitions_smoke.py /tmp/w3merge/transitions-serial --mode off`,
+  then `--mode supported`, then `--mode check`: both captures complete 45000 hash rows; **check FAILS** with 18844
+  picture-only differences, zero state differences. First: frame 20164 (Beach Cave Pit ground card), state
+  `1ad4a1190d87b557`, off picture `f797da14800cf953`, supported `b2443e7fabc76f08`. Inspected the saved supported PNG
+  `off/hashes.txt.differs-20164.png`; the reference-capture path works on real mismatches. No root-cause investigation.
+  Ranges: 20164–20166, 20275–23736, 26836–27423, 27472–29763, 29835–41612, 43945–44188, 44212–44214, 44527–45000.
+- **Frame 43945 still differs:** matching state `142ec6618ea22777`, off picture `400e77b00e735993`, supported
+  `3c536158c3d9bf61`. Both `renderer-change.png` files were inspected: title-card/guild/company-logo imagery and corrupt
+  right columns remain, with a visible horizontal difference between world modes. Porting the renderer redraw alone
+  does not close this finding on current HEAD. Both `guild-picture.png` shots (44400) show a proper 4:3 close-up.
+  Also inspected the corridor and boss shots. 29 of 354 normal paired PNGs differ; no exact-transition-pass claim.
+- Independently checked the full transition census after the hash assertion failed: both 45001-row censuses are exact,
+  room-band frames 10796, corridor-circle frames 4668 (first 5072, corridor shot 11600 witnessed), no hardware windows,
+  HBlank DMA, BG mosaic or display captures. Save/profile hashes unchanged. Full counts/ranges and PNG differences:
+  `/tmp/w3merge/transitions-serial/analysis.json`; failing gate output: `/tmp/w3merge/transitions-check.log`.
+- Two earlier concurrent transition attempts ended externally with status 143, at frames 12546 and 5475, without crash
+  diagnostics. The separate serial captures above finish normally. The long off-regression run was stopped at 9377 HEAD
+  frames to leave one game process running; no full off-regression pass is claimed.
+- Short off-mode validation: compared the first 9000 HEAD Beach Cave frames (`EOS_BEHAVIOURS_FROM=45001`, HUD off,
+  4:3) with a fresh 9000-frame `df49752` baseline capture, using identical arguments otherwise: **zero state and picture
+  differences**. `/tmp/w3merge/off43/beach/short-summary.json`. The default harness still covers Beach Cave 45000 +
+  opening 64500; that full pair was not completed in this sandbox.
+
 ## Remaining rollout gates
 
-1. Natural dark/weather scenes and masks/display capture/split-scanline effects, with inspected screenshots.
-2. Expand N3's common-window coverage matrix and complete its default-off regression gate; keep deferred story cases explicit.
-3. Accept native UI defaults only after the window/input coverage matrix passes. World defaults remain a separate scene decision.
-4. Broader viewport limits require replacements for each protected floor/sprite/effect case; leave current caps until then.
+1. Resolve the ground/cutscene exact-picture transition failure above before accepting rollout; its cause was not investigated here.
+2. Later-story ROM-weather floors and any scene using hardware masks/display capture/HBlank DMA, with inspected screenshots.
+3. N3’s main-screen survey and state-only off gate are complete on HEAD; retain the full state/picture off-regression gate and deferred second-screen/day-care/job-board cases.
+4. Accept native UI defaults only after the window/input coverage matrix passes. World defaults remain a separate scene decision.
+5. HEAD already widens floors, actors and simple objects beyond OAM/map-ring limits. Retain per-effect fallback guards; broader scene/default rollout still needs coverage.
