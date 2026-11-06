@@ -196,6 +196,9 @@ public:
         picture_hash_ = 0;
         return h;
     }
+    // Testing (EOS_HASH_REFERENCE): keeps the last hashed picture so that one differing from a reference run can be saved.
+    void keep_picture(bool on) { keep_picture_ = on; }
+    bool save_kept_picture(const char* path);
     // The GPU time of present()'s drawing, from timer queries read a few presents late so that nothing stalls. Each
     // present has a serial (1, 2, ...; present_serial() is the last one begun); poll_gpu_time() gives the finished ones in
     // order, and not at all where the driver has no timer queries.
@@ -263,6 +266,8 @@ private:
     ScreenView view2_;
     bool hash_pictures_ = false, gpu_timing_ = false, gpu_active_ = false;
     std::uint64_t picture_hash_ = 0, serial_ = 0;
+    bool keep_picture_ = false;
+    SDL_Surface* kept_picture_ = nullptr;
     struct GpuQuery {
         unsigned id = 0;
         std::uint64_t serial = 0;

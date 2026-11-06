@@ -59,6 +59,7 @@ inline int edge_column(int cx, int width, int left, int right, bool& mirrored) {
     return cx < 0 ? inward : width - 1 - inward;
 }
 extern bool wrap_floor;  // wrapping ground maps left of chunk 0 read the map's last chunks (false while replaying an older bug dump)
+extern bool screen_pictures;  // one-screen ground art on engine A stays 4:3 (behaviours.txt "screens")
 extern bool picture_sheets;  // the ROM's picture-sheet maps stay 4:3 (only bg 286 while replaying an older bug dump)
 extern bool wide_entrances;  // cutscene actors walk in from past the wide picture's edge (false while replaying an older bug dump)
 // Where the ground map in view ends, on the DS screen (pixels: its left and right edges, its top), from the map windows drawn
@@ -92,6 +93,8 @@ extern std::atomic<bool> native_dungeon_hud;
 extern std::atomic<int> hud_floor;
 extern std::atomic<bool> hud_floor_up;
 extern std::atomic<int> hud_warning; // current guest window warning: 0 = normal, 1 = red (low HP), 3 = orange (empty belly)
+// Passive darkness-form counters for EOS_EFFECT_CENSUS: room bands, corridor circle.
+extern std::atomic<uint32_t> darkness_draws[2];
 extern std::atomic<uint32_t> hud_calls;
 // Dungeon map (eos_minimap_entry): the game's map is engine A background 1, 8bpp tiles; the hook keeps each tilemap entry the game
 // writes on that screen here ([row][column], 32 x 32; the map is columns 1-28, rows 1-16, entry 0x1140 + n = character 0x140 + n,

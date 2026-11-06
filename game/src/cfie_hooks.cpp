@@ -39,6 +39,7 @@ MapEdges map_edges;
 bool wide_entrances = true;
 bool wrap_floor = true;
 bool picture_sheets = true;
+bool screen_pictures = true;
 bool after_restore = true;
 uint32_t still_picture = 0;
 std::atomic<bool> request_warp{false};
@@ -52,6 +53,7 @@ std::atomic<bool> native_dungeon_hud{false};
 std::atomic<int> hud_floor{0};
 std::atomic<bool> hud_floor_up{false};
 std::atomic<int> hud_warning{0};
+std::atomic<uint32_t> darkness_draws[2]{};
 std::atomic<uint32_t> hud_calls{0};
 std::atomic<bool> native_minimap{false};
 uint16_t minimap_cells[32][32] = {};
@@ -131,6 +133,19 @@ static void mark_ground_layers(NtrCpu* c, uint32_t mr, bool extend) {
     }
 }
 
+// The engine (0 = A, 1 = B) whose bg_screen tilemaps this map_render draws, -1 if none is matched (as mark_ground_layers).
+static int map_engine(NtrCpu* c, uint32_t mr) {
+    const uint32_t screens = ntr_rd32(c, 0x023257FC);
+    if (screens < 0x02000000 || screens >= 0x02400000) return -1;
+    const int count = std::clamp(int(int16_t(ntr_rd16(c, mr + 4))), 0, 2);
+    for (int slot = 0; slot < 4; ++slot) {
+        const uint32_t state = screens + uint32_t(slot * 0x1C), tilemap = ntr_rd32(c, state + 0x18);
+        for (int layer = 0; tilemap && layer < count; ++layer)
+            if (tilemap == ntr_rd32(c, mr + 0x2C + uint32_t(layer * 4))) return int((ntr_rd32(c, state + 0xC) >> 12) & 1);
+    }
+    return -1;
+}
+
 // Ground mode: ov11_022EE9B0(map_render*, camera*) turns one map layer's camera position into the numbers the tilemap
 // renderer works from (map_render + 0x34: x, 0x38: y, 0x3C/0x40: in tiles, 0x44/0x48: the first chunk column/row of the
 // window drawn into the 512 x 256 background tilemap, 0x4C/0x50: the background's scroll within it). It is replaced by
@@ -158,7 +173,12 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
     int extra = std::min(cfie::wide_extra, cfie::kMaxWideExtra);  // (the 512-pixel tilemap holds at most about 96 pixels more on each side)
     // The map_render is ground_bg + 0x210 (layer 0, with the backgrounds) or + 0x264 (layer 1); ground_bg + 0x1BE: the bg_list id.
     const uint32_t ground_bg = mr - ((ntr_rd32(c, mr + 4) & 0xFFFF) != 0 ? 0x210 : 0x264);
-    const bool picture = mode == 1 && is_still_picture(int16_t(ntr_rd32(c, ground_bg + 0x1BC) >> 16));
+    // (A map at most 11 chunks / 264 pixels wide is one DS screen of art: all 64 such maps in the ROM are story pictures, logos,
+    // warnings and skies, none a walkable room. Mirrored edges would show copies of the picture and its hidden 8-pixel strip.
+    // Only on engine A, the screen the ground scene is shown on: a sky on the other screen does not keep the scene 4:3.)
+    const bool screen = cfie::screen_pictures && mode == 1 && int32_t(ntr_rd32(c, mr + 8)) > 0 && int32_t(ntr_rd32(c, mr + 8)) <= 11 &&
+                        map_engine(c, mr) == 0;
+    const bool picture = mode == 1 && (screen || is_still_picture(int16_t(ntr_rd32(c, ground_bg + 0x1BC) >> 16)));
     mark_ground_layers(c, mr, mode == 1 && !picture);
     if (picture) cfie::still_picture = ground_bg;
     else if (cfie::still_picture == ground_bg) cfie::still_picture = 0;
@@ -824,6 +844,7 @@ extern "C" void eos_dungeon_darkness(NtrCpu* c) {
         if (previous != alpha) std::fprintf(stderr, "darkness DRAW alpha=%u room=%u frame=%d\n", unsigned(alpha), room, frame);
         previous = alpha;
     }
+    cfie::darkness_draws[frame || room == 0xFF].fetch_add(1, std::memory_order_relaxed);
     const int e = cfie::native_wide ? std::clamp(cfie::view_extra, 0, cfie::kMaxNativeExtra) : std::clamp(cfie::wide_extra, 0, cfie::kMaxDungeonExtra), left = -e, right = 256 + e;
     uint32_t saved[16];
     std::memcpy(saved, c->r, sizeof saved);

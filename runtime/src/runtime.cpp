@@ -1138,6 +1138,7 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     melonDS::FfccHudEdges = s.hud_edges && s.wide_extra;
     melonDS::FfccHudScale = s.hud_scale;
     // (A new width needs the renderer's textures made again: a new renderer does that.)
+    const melonDS::Renderer* previous_renderer = &n.GetRenderer();
     if (!video_applied_ || s.renderer != video_.renderer || s.wide_extra != video_.wide_extra || s.wide_2d != video_.wide_2d) {
         if (s.renderer == Renderer::Software)
             n.SetRenderer(std::make_unique<melonDS::SoftRenderer>(n));
@@ -1148,10 +1149,14 @@ void RuntimeImpl::apply_video(VideoSettings s) {
             s.renderer = Renderer::Software;
         }
     }
+    const bool replaced = video_applied_ && &n.GetRenderer() != previous_renderer;
     melonDS::RendererSettings rs{s.scale, s.threaded, s.hires_coordinates, s.better_polygons};
     n.GetRenderer().SetRenderSettings(rs);
     int current = 0, count = 0;
     while (n.GetRenderer().NeedsShaderCompile()) n.GetRenderer().ShaderCompileStep(current, count);
+    // (The next frame's 3D picture was drawn at scanline 215 by the old renderer; a new one would show its uninitialised
+    // framebuffer, i.e. whatever the driver left in that memory, for a frame. The polygon list is still this frame's.)
+    if (replaced) n.GetRenderer().Start3DRendering();
     if (s.renderer == Renderer::Software) s.scale = 1;
     s.display_rate = s.display_rate && s.interpolate && s.renderer != Renderer::Software;
     if (s.interpolate && !gx_) gx_ = std::make_unique<gx::Streams>(n.GPU.GPU3D);
