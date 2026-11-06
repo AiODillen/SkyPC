@@ -27,6 +27,7 @@ bool Row::matches(const Key& k) const {
     return (map < 0 || map == k.map) && (enter < 0 || enter == k.enter) && (chapter < 0 || chapter == k.chapter)
            && (step < 0 || step == k.step) && (ovl < 0 || ((k.overlays >> ovl) & 1))
            && (script.empty() || k.script == script
+               || (script.back() == '*' && k.script.compare(0, script.size() - 1, script, 0, script.size() - 1) == 0)
                || (k.script.size() > script.size() && k.script.compare(k.script.size() - script.size(), script.size(), script) == 0
                    && k.script[k.script.size() - script.size() - 1] == '/'));
 }

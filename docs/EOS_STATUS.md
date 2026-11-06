@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-11-07 (evening): scene layouts for walking, talking, dungeons and guild registration; Codex tasks finished by hand
+
+- **Asked (user):** finish the two Codex tasks stopped by the usage limit myself.
+- **Done (survey2 rows, reviewed and generalised):** `script=` takes a trailing `*` (prefix). New rows: `request/3/*` (walking),
+  `request/8/*` (talking while walking), `UM02` (guild hall), `ovl=29` (every dungeon floor), M02A0104/0105/0110 (guild
+  registration, team-name keyboard); the per-map `request/3/211` row is replaced. Survey of the later fixtures (/tmp/survey2/runs):
+  with the bottom screen preferred every scene was already right (top = Controls chart / help box / sky); the rows fix the
+  top-preferred case.
+- **Evidence:** top screen preferred, 1280x720, native UI supported, table on vs off (`/tmp/sv/run.sh`, `/tmp/svgrid.png`): Crew Room
+  6001 frames, town save 12202, Drenched Bluff 12001: state hashes identical; on = the game, off = only the Controls chart.
+  ctest scene_layout passes (wildcard cases).
+- **Broken / open:** survey2's bug-dump runs failed (exit 2, not looked into); registration rows (M02A01xx, UM02) still being checked
+  with survey2's 72600-frame replay; transition gate rework (`../port-wt-w3gate`) captured, check step running.
+- **Next:** finish those two checks, merge `wt/w3gate`; then W3 rollout defaults (user decision) or custom menu layouts.
+
 ## 2026-11-07 (later): scene layouts for two-screen scenes (table + survey + opening rows); Codex port workers
 
 - **Asked (user):** continue the native work, Codex subagents allowed. Taken: the two-screen scene plan (USER_CHECKS bottom,

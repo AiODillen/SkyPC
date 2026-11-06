@@ -6,7 +6,8 @@
 #   chapter=M or chapter=M.S   the story progress (script variable SCENARIO_MAIN: chapter M, step S)
 #   map=N                      the ground map (GROUND_MAP)          enter=N   the ground entry (GROUND_ENTER)
 #   ovl=N                      overlay N is loaded (top menu 1, ground 11, dungeon 29)
-#   script=NAME                the scene's main script (whole request "request/6/11/M01A0103" or its last part "M01A0103")
+#   script=NAME                the scene's main script (whole request "request/6/11/M01A0103", its last part "M01A0103", or
+#                              a prefix ending in * "request/3/*")
 # Layout fields:
 #   show=top|bottom|auto       the DS screen shown (auto: the automatic choice)
 #   other=overlay|hide         the hidden screen's native windows: drawn over the shown screen (talk boxes at its
@@ -30,4 +31,16 @@ map=333 show=bottom                             # Krabby cutaway 1 [64]
 map=334 show=bottom                             # Krabby cutaway 2 [65]
 map=12 show=bottom                              # beach at sunset (top: sea): Krabby bubbles, Koffing/Zubat, after Beach Cave [63,66,68,70,78]
 script=M02A0101 map=198 show=bottom             # guild front again (chapter 2 start) [80]
-script=request/3/211 show=bottom other=hide     # Crew Room, free to walk (top: Controls chart) [81]
+
+# Chapter 2: guild registration (survey of a Beach Cave save played on to the guild hall).
+script=M02A0104 show=bottom                     # inside the guild: actors and talk below, sunset above
+script=M02A0105 show=bottom                     # guild front: actors below, sunset clouds above
+script=M02A0110 map=207 show=bottom other=hide  # team-name keyboard below (top: the name-entry help box)
+
+# Walking and talking in ground mode: the top screen only shows the Controls chart.
+script=request/3/* show=bottom other=hide       # walking: Crew Room, guild hall, town [81]
+script=request/8/* show=bottom other=hide       # talking to someone while walking (Crew Room partner)
+script=UM02 show=bottom other=hide              # the guild hall's own script while walking there
+
+# Dungeons: the top screen is a help text box (the native HUD shows the team and the map).
+ovl=29 show=bottom other=hide                   # every dungeon floor [71-77, Drenched Bluff]

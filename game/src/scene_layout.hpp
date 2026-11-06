@@ -29,7 +29,7 @@ enum class Other { Overlay, Hide };          // the hidden screen's windows: dra
 struct Row {
     // Match fields (-1 = any). `ovl`: an overlay that must be loaded (-1 = any).
     int map = -1, enter = -1, chapter = -1, step = -1, ovl = -1;
-    std::string script;  // the script request, whole or its last part ("M01A0103"); empty = any
+    std::string script;  // the script request, whole, its last part ("M01A0103") or a prefix ending in * ("request/3/*"); empty = any
     Show show = Show::Auto;
     Other other = Other::Overlay;
     std::string note;  // the scene's name, for people reading the table

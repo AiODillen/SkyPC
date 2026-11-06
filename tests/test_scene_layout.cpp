@@ -55,6 +55,12 @@ int main() {
     check(!st.find(s1), "script matches whole parts only");
     s1.script = "request/3/211";
     check(st.find(s1) && st.find(s1)->show == Show::Bottom, "script matches the whole request");
+    Table wt;
+    check(wt.parse("script=request/3/* show=bottom\n"), "wildcard row");
+    s1.script = "request/3/203";
+    check(wt.find(s1) != nullptr, "trailing * matches a prefix");
+    s1.script = "request/31/203";
+    check(wt.find(s1) == nullptr, "prefix includes the slash");
 
     Table builtin;
     errors.clear();
