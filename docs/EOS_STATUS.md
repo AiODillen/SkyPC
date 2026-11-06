@@ -9,8 +9,10 @@
   off by default. `tests/eos_native_off_regression.py` now passes `interface.native_ui=off`.
 - **Evidence:** fresh `--no-settings` opening run without any native flag: native top menu/help box (3700) and "Where..." over the
   sea (25450), `/tmp/defgrid.png`. ctest 26/26 (test_settings checks the new default).
-- **Open:** registration rows check still running (`/tmp/sv/registration-*`); bug_report / native_presentation_report ctests not
-  re-run (they set their settings explicitly).
+- **Registration rows verified:** survey2's replay (Beach Cave save -> guild hall, 72601 frames, top preferred), table on/off: state
+  identical; on shows Diglett's footprint talk, guild front with the team, the team-name keyboard and the guild hall, off shows
+  the vine wall, an empty sunset sky and Controls charts (`/tmp/reggrid.png`).
+- **Open:** bug_report / native_presentation_report ctests not re-run (they set their settings explicitly).
 - **Next:** native world default (user decision; parked centre differences in the transition gate) or custom menu layouts.
 
 ## 2026-11-07 (evening): scene layouts for walking, talking, dungeons and guild registration; Codex tasks finished by hand
