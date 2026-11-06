@@ -73,7 +73,7 @@ struct Settings {
     bool team_overlay = true;  // dungeons: the team list is drawn by the port over the single screen (see team_overlay.hpp)
     int team_size = 100;       // native cards and floor text, percent (50-200); constrained by the left column
     int minimap_size = 100;    // native minimap, percent (50-200); constrained by the left column
-    NativeUiMode native_ui = NativeUiMode::Off; // N1 diagnostics/input pilot and N3 native menu drawing
+    NativeUiMode native_ui = NativeUiMode::Supported; // native game windows (N3), on by default since 2026-11-07; Off/Shadow stay selectable
     NativeWorldMode native_world = NativeWorldMode::Off;
     NativeParts native_parts;    // debugging: per-part native/original switches (F1 > Debug)
     bool show_original = false;  // debugging: everything original, whatever the native settings (F1 > Debug, "Show original" key)

@@ -53,6 +53,7 @@ def capture(tree, label, name, script, frames, cartridge):
         env['EOS_SAVE'] = str(cartridge)
     cmd = ['bash', 'tools/eos_smoke.sh', script, str(frames + 1), str(folder), str(frames), '--layout', 'single', '--scale', '1', '--no-settings',
            '--data-dir', str(folder / 'data'), '--window-size', '640x360', '--set-at-frame', '1', 'display.team_overlay=false',
+           '--set-at-frame', '1', 'interface.native_ui=off',
            '--frame-hash', str(folder / 'hashes.txt')] + (['--aspect', args.aspect] if args.aspect else [])
     return subprocess.Popen(cmd, cwd=tree, env=env)
 

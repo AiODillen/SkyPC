@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-11-07 (night): native game windows on by default (still switchable)
+
+- **Asked (user):** next = native UI on by default, "but keep them togglable".
+- **Done:** `Settings::native_ui` defaults to Supported (settings.hpp); Settings > Interface "Native game menus" (no longer
+  "experimental") keeps Off / Shadow / Supported, F1 > Debug > Game windows keeps each class and the scene layouts; F4 still shows
+  the original. Existing settings.ini files keep their saved value; bug dumps replay their recorded settings. Native world stays
+  off by default. `tests/eos_native_off_regression.py` now passes `interface.native_ui=off`.
+- **Evidence:** fresh `--no-settings` opening run without any native flag: native top menu/help box (3700) and "Where..." over the
+  sea (25450), `/tmp/defgrid.png`. ctest 26/26 (test_settings checks the new default).
+- **Open:** registration rows check still running (`/tmp/sv/registration-*`); bug_report / native_presentation_report ctests not
+  re-run (they set their settings explicitly).
+- **Next:** native world default (user decision; parked centre differences in the transition gate) or custom menu layouts.
+
 ## 2026-11-07 (evening): scene layouts for walking, talking, dungeons and guild registration; Codex tasks finished by hand
 
 - **Asked (user):** finish the two Codex tasks stopped by the usage limit myself.

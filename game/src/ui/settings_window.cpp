@@ -569,12 +569,13 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         bool_row(leftPane, rightPane, "Skip the main menu at start", SETTING(skip_prelaunch),
             "Starts the game right away when it is set up, without the main menu. The menu is still available in "
             "the game: press F1 or R+Start.");
-        enum_row(leftPane, rightPane, "Native game menus (experimental)", SETTING(native_ui), {0, 1, 2},
+        enum_row(leftPane, rightPane, "Native game menus", SETTING(native_ui), {0, 1, 2},
             {"Off (original)", "Shadow (beside original)", "Supported (replaces original)"},
             "Replaces supported dialogue, portraits, menus, inventory and summary windows. Mouse clicks and keyboard/gamepad "
             "buttons use the game's own selection and dialogue timing. Unrecognized windows keep their original graphics. "
             "Later-story shops and custom windows are still being checked. Title artwork stays proportional at 4:3. "
-            "Off uses the original windows; Shadow shows a diagnostic menu beside the original. Independent of Native world.");
+            "On by default (Supported). Off uses the original windows; Shadow shows a diagnostic menu beside the original. "
+            "Each window class can be switched back to the original in F1 > Debug > Game windows. Independent of Native world.");
         enum_row(leftPane, rightPane, "Native world (experimental)", SETTING(native_world), {0, 1, 2},
             {"Off (original)", "Shadow comparison", "Supported layers"},
             "Uses native dungeon floors, tile grids, supported ground backgrounds and sprites. Other layers and effects "

@@ -1,6 +1,8 @@
 # W3: integration and rollout
 
-W3 is in progress. Native menus and world rendering remain independent, opt-in settings; their defaults are `off`.
+W3 is in progress. Native menus and world rendering remain independent settings. **Native game windows are on by default
+(`interface.native_ui = supported`, user decision 2026-11-07; Off/Shadow stay selectable, each window class switchable in
+F1 > Debug); native world stays `off` by default.** The off-regression gate sets `interface.native_ui=off` explicitly.
 The verified slice targets EU/OpenGL. F1 > Debug describes the supported classes and fallback limits.
 F1 > Debug switches each class/layer (and everything at once: F4) back to the original live, for comparisons.
 Do not remove existing width/visibility workarounds or enable defaults from this integration gate alone.
