@@ -1,6 +1,7 @@
 #pragma once
 #include "document.hpp"
 #include "../native_ui_model.hpp"
+#include <map>
 #include <optional>
 namespace ui::game_ui {
 using namespace eos::native_ui;
@@ -44,5 +45,10 @@ private:
     void rich_panel(RichPanel& p, const Window* w, const Placement& pl, bool rows);
     RichPanel moves_panel_, coll_panel_, rmenu_panel_, adv_panel_;
     std::string alert_html_, dialogue_html_, dialogue_name_html_, textbox_html_[kTextBoxes];
+    // Centred talk-box rows (signs, narration): where a row still printing starts, fixed when its first glyphs appear (key: glyph row y,
+    // first glyph x), and the host font's width per DS px of the guest's, learnt from finished rows (the estimate for unprinted text).
+    struct CentreRow { int start = 0; bool learnt = false; };
+    std::map<std::pair<int,int>, CentreRow> centre_start_;
+    float centre_ratio_ = 0.0f;
 };
 }

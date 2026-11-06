@@ -24,7 +24,8 @@ struct Key {
 constexpr uint32_t kScriptVars = 0x022AB9EC;  // EU
 
 enum class Show { Auto, Top, Bottom };       // the physical DS screen shown
-enum class Other { Overlay, Hide };          // the hidden screen's windows: drawn natively over the shown screen, or not at all
+// The hidden screen's windows: drawn natively over the shown screen, not at all, or only its talk box (with the portrait)
+enum class Other { Overlay, Hide, Talk };
 
 struct Row {
     // Match fields (-1 = any). `ovl`: an overlay that must be loaded (-1 = any).

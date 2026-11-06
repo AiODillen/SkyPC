@@ -1,5 +1,48 @@
 # Explorers of Sky port status
 
+## 2026-11-07 (night 6): user bug list fixed (text jumping, quiz flash, aura black screen, partner page, borders, Krabby, glitch frame, move cursor)
+
+- **Asked (user):** fix the bugs they reported (USER_CHECKS "Found by the user"), all before Wigglytuff's guild. Fixtures: opening
+  replay (`tests/eos_opening_smoke.txt`), Beach Cave save + `tests/eos_beach_cave_smoke.txt` + `tests/eos_guild_checkpoint_tail.txt`
+  (Explorer kit ~59000-61500, bed save / tip ~65000-65700), Beach Cave save + `levelup 5` steps (forget-a-move ~10000). Runs with
+  `--no-settings --swap-screens --aspect 16:9|21:9 --window-size 960x540|1260x540 --scale 1`, per-frame `--shots`, text-edge scans.
+- **Done:**
+  - **Text jumping** (`game_ui.cpp`): the "centred" rule checked a still-printing row's margins (equal by chance for a frame) and
+    a key wait inside the text (wait 1) counted as finished. Now: rows indented (x >= 8) with no speaker are centred text; the last
+    row while printing (wait != 2) only needs its start; centred text keeps the game's rows (not re-wrapped); a row's start is fixed
+    when it appears (printed width via RmlUi `GetStringWidth` + unprinted part at a learnt host/DS width ratio, 0.62 at first)
+    and kept when finished (a few px off centre at most); rows that appear whole are centred exactly. Evidence: left-edge scans
+    of every frame 3880-6400 (intro), 17000-19400 (aura result), 59000-61500 (Explorer kit, item messages), 65000-65730 (save
+    prompt, tip): only page turns change a row's start.
+  - **Questionnaire flash:** `Snapshot::dialogue()` dropped a box whose journal was just cleared (6563: original keeps its empty
+    box); empty boxes are drawn now, the speaker tag kept. 6550-8600 per frame: no box-less frame except where the game closes one
+    box and opens the next (8186-8188, same in the original).
+  - **Black screen after the aura reading:** the "Your aura has now been identified" talk box is on the top screen while the
+    questionnaire row hid every top-screen window. New scene-layout value `other=talk` (only the hidden screen's talk box +
+    portrait); chapter 1.0 row uses it (`scene_layouts.txt`, `rect_for(guest, talk)` in main.cpp).
+  - **Waves' broken right edge** (questionnaire, partner screen): the map-edge frame was switched on by the waves' first
+    non-wrapping draw and never off; a wrapping redraw of the same map_render now clears `cfie::map_edges`.
+  - **Partner list last page** (one partner): `visible` (+0xC4) is that page's row count there; `advanced_rows_on_page` accepts it
+    (count = (pages-1) * per + visible). Claim + model use the same function.
+  - **Blocky / flickering bars beside 4:3 pictures** (storm, title card, aura result, Explorer kit): the bar fill was a 64x48
+    copy sampled with plain bilinear (aliased, blocky). Shader `uSoft`: the shrink averages each pixel's whole footprint, the
+    stretch is a tent filter over 1.6 texels.
+  - **Krabby close-ups (bg 334/335) black bar + mirrored Krabby at 21:9:** single story pictures (BMA V.., <= 13 chunks) are 4:3
+    still pictures now: `tools/picture_sheets.py --write-pictures game/src/story_pictures.inc` (85 ids), behaviours key `pictures`.
+  - **Glitch frame after a 4:3 picture** (33799, 34831, 35851: beach after the Krabby/sea pictures): (1) the map window was drawn
+    for the old 4:3 width, stale tiles at the sides: `cfie::reach_extra` (the width ignoring a still picture) is used for the
+    window too (key `reach`); (2) the fade stretch `ffcc_wide_3d_sides` followed the renderer's width a tick late: now the wanted
+    width; (3) the first frame after a width change has 3D set up for the old width: `show_frame` holds it (previous picture stays;
+    `EOS_HOLD_TRACE=1`). Scan 33790-36100 at 21:9: no bright-side/dark-centre frame.
+  - **Forget-a-move list without cursor:** that list has no list input (count 0); the row comes from the window's input cursor
+    context (kind 1 choosing, 2 under the submenu, screen y). Tackle -> Leer -> Quick Attack follows Down presses.
+  - Testing aid: `--dump-ram-at-frame F FILE` also writes `FILE.io` (both engines' display registers, latched BG scroll).
+- **Evidence:** ctest 28/28 offscreen (without background_audio/ui_smoke/bug_report); dumps 45460, 47314 MATCH; screenshots
+  `/tmp/fx/` (ephemeral).
+- **Open:** Krabby bubbles "not starting offscreen" at 21:9 not reproduced (USER_CHECKS); 21:9 room edge look needs the user's
+  word (the stepped edge is the 2026-11-05 design); dump 7893 MISMATCH also before these changes (not looked at).
+- **Next:** user re-check (USER_CHECKS Verify); then back to native work / later-chapter scene rows.
+
 ## 2026-11-07 (night 5): drag-to-place dungeon HUD (Arrange dungeon HUD); top-screen Controls charts stay hidden (user)
 
 - **Asked (user):** continue the native work. Survey of the windows left original on the second screen (opening replay,

@@ -4,6 +4,15 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
+## User bug pass — 2026-11-07 (night 6)
+
+- Centred talk text (`game_ui.cpp`, dialogue): game rows kept, start fixed per row while printing (`centre_start_`,
+  `centre_ratio_`); `EOS_UI_CENTRE_TRACE=1`. Scene layouts: `other=talk`. Still pictures: `story_pictures.inc` (key `pictures`);
+  map windows drawn for `cfie::reach_extra` (key `reach`); `show_frame` holds the first frame after a width change (`EOS_HOLD_TRACE`).
+- Traps: a dialogue journal is empty for a frame between pages (the box stays); advanced menus' +0xC4 is the last page's row
+  count; the "forget a move" list (0x02030DDC, count 0) has its row arrow only in the input cursor context (kind 1/2);
+  the render width changes a frame before the GPU's 3D follows (hold that frame); `--dump-ram-at-frame` writes `.io` (BG regs).
+
 ## Arrange dungeon HUD — 2026-11-07
 
 - Settings > Interface > Arrange dungeon HUD (`ui/hud_arrange.cpp`): drag/resize team cards and map(+floor tab); positions in
@@ -26,7 +35,7 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 ## Scene layouts — 2026-11-07
 
 - Table `game/src/scene_layouts.txt` (compiled in; `scene_layouts.txt` next to settings.ini replaces it; `EOS_SCENE_LAYOUTS=FILE`
-  in tests): rows `chapter=M[.S] map=N enter=N ovl=N show=top|bottom|auto other=overlay|hide # note`, first match wins.
+  in tests): rows `chapter=M[.S] map=N enter=N ovl=N show=top|bottom|auto other=overlay|hide|talk # note`, first match wins.
   Key from the script variables (SCRIPT_VARS_VALUES EU 0x022AB9EC: +0x34 GROUND_MAP, +0x30 GROUND_ENTER, +0xBC SCENARIO_MAIN).
   `EOS_SCENE_TRACE=1` prints each scene change and its row; `EOS_NO_SCENE_LAYOUTS=1` or F1 > Debug > Game windows > Scene layouts off.
 - Code: `scene_layout.{hpp,cpp}` (parser), `SdlHost::update_scene_layout` (main.cpp), `Presenter::set_forced_main` (no inset

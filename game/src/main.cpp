@@ -567,11 +567,13 @@ public:
         const auto* w = native_ui_snapshot_ ? native_ui_snapshot_->menu() : nullptr;
         // Guest screen 0 is engine A: physical top only while POWCNT1 bit 15 is set (the title/quiz screens swap it).
         // A window of the screen that single-screen play hides comes over the shown one when the scene's layout says so.
+        // (`other=talk`: only the talk box and its portrait, e.g. the aura result line over the questionnaire's hidden help boxes)
         const bool overlay_hidden = scene_row_ && scene_row_->other == eos::scene::Other::Overlay;
-        const auto rect_for = [&](uint8_t guest) {
+        const bool overlay_talk = scene_row_ && scene_row_->other == eos::scene::Other::Talk;
+        const auto rect_for = [&](uint8_t guest, bool talk = false) {
             const bool top = runtime_->engine_a_on_top() == (guest == 0);
             const auto* r = presenter_.rect_of_screen(top ? 0 : 1);
-            if (!r && overlay_hidden && presenter_.main_screen() >= 0) r = presenter_.rect_of_screen(presenter_.main_screen());
+            if (!r && (overlay_hidden || (talk && overlay_talk)) && presenter_.main_screen() >= 0) r = presenter_.rect_of_screen(presenter_.main_screen());
             return r;
         };
         const auto* menu_rect = w ? rect_for(w->key.screen) : nullptr;
@@ -610,7 +612,7 @@ public:
         if (!pw && pchg && pchg->state == 2) pw = pchg;
         if (pw && pw->key.screen == 1 && !sub_screen_) pw = nullptr;  // (screen-1 windows stay original then: not claimed)
         if (pchg && pchg->key.screen == 1 && !sub_screen_) pchg = nullptr;
-        if (const auto* pr = pw ? rect_for(pw->key.screen) : nullptr; pr && pr->h > 0) {
+        if (const auto* pr = pw ? rect_for(pw->key.screen,true) : nullptr; pr && pr->h > 0) {
             if (const auto key = portraits.resolve(pw->portrait,pw->expression,pw->portrait_try_flip,pw->portrait_allow_default)) {
                 if (portraits_sent_.insert(*key).second)
                     if (const auto* rgba = portraits.rgba(*key)) ui::set_portrait_image(*key, rgba->data());
@@ -626,7 +628,7 @@ public:
         ui::game_ui::Placement d;
         const auto* dlg = native_ui_snapshot_ && ui_part(Part::Dialogue) ? native_ui_snapshot_->dialogue() : nullptr;
         if (dlg && dlg->key.screen == 1 && !sub_screen_) dlg = nullptr;
-        const auto* dlg_rect = dlg ? rect_for(dlg->key.screen) : nullptr;
+        const auto* dlg_rect = dlg ? rect_for(dlg->key.screen,true) : nullptr;
         if (dlg_rect && dlg_rect->h > 0) {
             // Talk box (the original is suppressed): anchored to the bottom (or top) of its screen's picture, a little larger than the DS box and
             // centred; with a portrait, the portrait becomes a cut-in at its left end (the pair is centred together).
@@ -788,6 +790,7 @@ public:
         }
     }
 
+    int shown_extra_ = -1;  // the wide_extra of the last frame shown (show_frame holds the first one after a change)
     bool show_frame(const ntr::Frame& frame) {
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         ++frames_;
@@ -874,6 +877,7 @@ public:
             main_thread::run([&] { SDL_SetWindowSize(window_, r->second.first, r->second.second); });
         cfie::wide_extra = runtime_->video().wide_extra;
         cfie::view_extra = wanted_extra(true);
+        cfie::reach_extra = ground_ ? wanted_extra(false, false) : 0;
         cfie::after_restore = frames_ > restore_frame;
         // Replaying a bug dump: the GPU draws nothing until two frames before the checkpoint (the next frame is the one this
         // decides), unless a screenshot is due (testing) or EOS_RESTORE_SHOW. The game's state does not depend on the drawing.
@@ -886,6 +890,8 @@ public:
         cfie::wrap_floor = frames_ > wraps_from;
         cfie::picture_sheets = frames_ > sheets_from;
         cfie::screen_pictures = frames_ > screens_from;
+        cfie::story_pictures = frames_ > pictures_from;
+        cfie::early_reach = frames_ > reach_from;
         cfie::native_wide = frames_ > nativewide_from;
         cfie::repeat_edges = frames_ > edges_from;
         cfie::wide_objects = frames_ > objects_from;
@@ -949,7 +955,9 @@ public:
                 update_layout();
             }
             // (a wide ground map: 3D keeps its 4:3 place but may reach the sides, so a full-screen fade covers them too)
-            if (!dungeon) ffcc_wide_3d_sides = ground && runtime_->video().wide_extra > 0;
+            // (the fade: from the width just asked for: the renderer takes it on at its next frame, and a fade drawn 4:3 then left the
+            // sides bright; the sprite reach stays with the renderer's width, the game culls by it)
+            if (!dungeon) ffcc_wide_3d_sides = ground && wanted_extra() > 0;
             if (!dungeon) ffcc_wide_obj = ground && frames_ > behaviour_from && !std::getenv("EOS_NO_GROUND_OBJ") ? std::clamp(runtime_->video().wide_extra, 0, cfie::kMaxWideObj) : 0;  // (sprites in the wide picture's sides are not culled at the DS edge)
         } else if (frames_ % 3 == 0 && presenter_.dungeon() && (hud_cards_on() || hud_map_on() || minimap_native_)) {
             team_update(true);
@@ -1096,6 +1104,19 @@ public:
         if (report_countdown_ > 0 && !ui::any_document_visible() && --report_countdown_ == 0) {
             shot_path = report_shot_.c_str();  // (the game itself, a few frames after the menu closed)
             report_shot = true;
+        }
+        // The first frame after the ground picture's width changed (a still picture ending, a resize) was drawn half for the old width:
+        // the game's 3D (a fade) was set up for it, so the sides showed the scene unfaded for a frame. It is not shown: the previous
+        // picture stays one frame longer. (Screenshots asked for at that frame are not taken.)
+        if (frame.wide_extra != shown_extra_) {
+            const bool hold = shown_extra_ >= 0 && ground_ && !report_shot && !standalone_shot && !script_shot;
+            shown_extra_ = frame.wide_extra;
+            if (hold) {
+                if (std::getenv("EOS_HOLD_TRACE")) std::fprintf(stderr, "HOLD f=%llu extra=%d\n", (unsigned long long)frames_, frame.wide_extra);
+                if (!unpaced) pace();
+                log_frame(frame);
+                return true;
+            }
         }
         if (fast_forward_ && !shot_path) {
             // Speed-up: frames come faster than the display shows them; present at most 60 a second (on the frame timer, no vsync).
@@ -1638,7 +1659,7 @@ private:
         add("timeline.txt", timeline.str());
         add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\nwraps " + std::to_string(wraps_from)
             + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from)
-            + "\nscreens " + std::to_string(screens_from) + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from)
+            + "\nscreens " + std::to_string(screens_from) + "\npictures " + std::to_string(pictures_from) + "\nreach " + std::to_string(reach_from) + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from)
             + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\nobjects " + std::to_string(objects_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
@@ -1827,7 +1848,8 @@ private:
     // native: as wide as native floors draw (the game's own reach, cfie::view_extra, is always this one, so how the picture is drawn
     // does not change the game).
     int wanted_extra() const { return wanted_extra(native_wide_floors()); }
-    int wanted_extra(bool native) const {
+    // (`pictures` false: as if no still picture were shown, the width the next map gets)
+    int wanted_extra(bool native, bool pictures = true) const {
         if (const char* force = std::getenv("EOS_FORCE_EXTRA"); force && settings.aspect == Aspect::Auto && !restore_frame) {  // testing: a fixed width in any layout, from the frame EOS_GROUND_AT (0 = always)
             const char* at = std::getenv("EOS_GROUND_AT");
             if (const char* dip = std::getenv("EOS_WIDE_DIP")) {
@@ -1854,7 +1876,7 @@ private:
         // (a dungeon floor: as wide as its ring buffer holds; with native floors any width, drawn from the whole floor map)
         // (a ground map: as wide as the 64-column tilemap holds; with native floors any width, drawn from the map's chunks)
         if (!ground_) return std::min(extra, native ? cfie::kMaxNativeExtra : cfie::kMaxDungeonExtra);
-        if (cfie::still_picture) return 0;  // (a strip of separate pictures: the sides would show the next one)
+        if (pictures && cfie::still_picture) return 0;  // (a strip of separate pictures: the sides would show the next one)
         return std::min({extra, native ? cfie::kMaxNativeExtra : cfie::kMaxWideExtra, cfie::map_extra_limit});
     }
     // Native floors (W1) can be wider than the hardware map: Snapshot::unwrapped. Past the hardware reach (ffcc_ring_extra) the
@@ -2558,6 +2580,10 @@ public:
     uint64_t sheets_from = 0;
     // One-screen ground art stays 4:3 (cfie::screen_pictures; behaviours.txt "screens N").
     uint64_t screens_from = 0;
+    // Single story pictures stay 4:3 (cfie::story_pictures; behaviours.txt "pictures N").
+    uint64_t pictures_from = 0;
+    // Ground map windows drawn for the coming width at once (cfie::early_reach; behaviours.txt "reach N").
+    uint64_t reach_from = 0;
     // The same for native advanced menus (eos::native_ui::set_advanced_menus; behaviours.txt "advanced N").
     uint64_t advanced_from = 0;
     // The same for the redraws when native parts are switched while shown (redraw_claimed_windows, restore_minimap_layer;
@@ -2911,7 +2937,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -3200,7 +3226,7 @@ int main(int argc, char** argv) {
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = restore_frame;
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
             bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
@@ -3210,6 +3236,8 @@ int main(int argc, char** argv) {
                     || (key == "subwindows" && behaviours >> subwindows_from && subwindows_from <= restore_frame)
                     || (key == "sheets" && behaviours >> sheets_from && sheets_from <= restore_frame)
                     || (key == "screens" && behaviours >> screens_from && screens_from <= restore_frame)
+                    || (key == "pictures" && behaviours >> pictures_from && pictures_from <= restore_frame)
+                    || (key == "reach" && behaviours >> reach_from && reach_from <= restore_frame)
                     || (key == "advanced" && behaviours >> advanced_from && advanced_from <= restore_frame)
                     || (key == "redraws" && behaviours >> redraws_from && redraws_from <= restore_frame)
                     || (key == "nativewide" && behaviours >> nativewide_from && nativewide_from <= restore_frame)
@@ -3224,7 +3252,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "bug state: reconstructing %llu frames (ground behaviours after frame %llu)\n", (unsigned long long)restore_frame,
                      (unsigned long long)behaviour_from);
     } else if (const char* from = std::getenv("EOS_BEHAVIOURS_FROM")) {  // testing: every keyed guest change off until frame N (off-mode gate vs old builds)
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from =
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from =
             std::strtoull(from, nullptr, 10);
     }
 
@@ -3311,6 +3339,8 @@ int main(int argc, char** argv) {
     host.subwindows_from = subwindows_from;
     host.sheets_from = sheets_from;
     host.screens_from = screens_from;
+    host.pictures_from = pictures_from;
+    host.reach_from = reach_from;
     host.advanced_from = advanced_from;
     host.redraws_from = redraws_from;
     host.nativewide_from = nativewide_from;

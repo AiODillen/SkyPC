@@ -270,7 +270,7 @@ private:
     static constexpr int kMaxExits = 8;
     float exits_[3 * kMaxExits] = {};
     int exit_count_ = 0, u_exits_ = -1, u_exit_count_ = -1;
-    int edges_screen_ = 0, u_box_ = -1, u_blur_ = -1, edge_w_ = 0;
+    int edges_screen_ = 0, u_box_ = -1, u_blur_ = -1, u_soft_ = -1, edge_w_ = 0;
     unsigned edge_fbo_ = 0, edge_tex_ = 0;
     float edges_[3] = {};
     int width_ = 0, height_ = 0;

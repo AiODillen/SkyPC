@@ -46,6 +46,8 @@ uniform vec3 uExits[8];  // the map's screen transitions: side (0 left, 1 right)
 uniform int uExitCount;
 uniform int uBox;     // 1: draw the picture's 4 x 4 DS pixel averages (into the quarter-size blur texture for uEdges)
 uniform sampler2DArray uBlur;  // that texture (layer 0; its rows run bottom to top)
+uniform int uSoft;    // the blurred bar fill: 1 = shrinking the picture (each pixel the average of its whole footprint), 2 = stretching
+                      // the small copy into the bars (a tent filter over 1.6 of its texels, not the blocks of plain bilinear)
 in vec3 fTex;
 out vec4 oColor;
 float hash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
@@ -93,6 +95,19 @@ void main() {
             oColor = vec4(col, uOpacity);
             return;
         }
+    }
+    if (uSoft != 0) {
+        vec2 size = vec2(textureSize(uTex, 0).xy);
+        vec2 r = max(fwidth(uv) * size * 0.5, vec2(uSoft == 2 ? 1.6 : 0.5));
+        vec3 sum = vec3(0.0);
+        float total = 0.0;
+        for (int i = -2; i <= 2; ++i) for (int j = -2; j <= 2; ++j) {
+            float w = (uSoft == 2 ? (3.0 - abs(float(i))) * (3.0 - abs(float(j))) : 1.0);
+            sum += texture(uTex, vec3(uv + vec2(float(i), float(j)) * 0.5 * r / size, fTex.z)).rgb * w;
+            total += w;
+        }
+        oColor = vec4(sum / total, uOpacity);
+        return;
     }
     if (uSharp != 0) {
         vec2 size = vec2(textureSize(uTex, 0).xy);
@@ -274,6 +289,7 @@ bool Presenter::init(SDL_Window* window, bool allow_flip_model) {
     u_edges_ = glGetUniformLocation(prog, "uEdges");
     u_span_ = glGetUniformLocation(prog, "uSpan");
     u_box_ = glGetUniformLocation(prog, "uBox");
+    u_soft_ = glGetUniformLocation(prog, "uSoft");
     u_exits_ = glGetUniformLocation(prog, "uExits");
     u_exit_count_ = glGetUniformLocation(prog, "uExitCount");
     u_blur_ = glGetUniformLocation(prog, "uBlur");
@@ -706,6 +722,7 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
         glUniform2f(u_uv_y_, 0.0f, 1.0f);
         glUniform4f(u_edges_, 0, 0, 0, 0);
         glUniform1i(u_box_, 0);
+        glUniform1i(u_soft_, in_fill_ ? 1 : 0);
         glUniform1i(u_blur_, 1);
         glUniform1i(u_tex_, 0);
         glUniform1i(u_sharp_, filter == Filter::Sharp);
@@ -725,9 +742,11 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
             glUniform1f(u_layer_, 0.0f);
             glUniform2f(u_out_size_, c.w, c.h);
             glUniform1f(u_opacity_, 0.4f);
+            glUniform1i(u_soft_, 2);
             glEnable(GL_BLEND);
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
             glDisable(GL_BLEND);
+            glUniform1i(u_soft_, 0);
             glUniform1i(u_sharp_, filter == Filter::Sharp);
             glBindTexture(GL_TEXTURE_2D_ARRAY, frame->top ? soft_tex_ : frame->gl_texture);
         }

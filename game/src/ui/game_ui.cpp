@@ -3,6 +3,7 @@
 #include "ui.hpp"
 #include "game_brightness.hpp"
 #include "game_animation.hpp"
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <mutex>
@@ -84,7 +85,7 @@ std::string glyph_source(const GlyphAsset& a, uint16_t colour) {
 // palette indices): coloured text runs and icons in x order, icons joined to the nearest glyph row. Glyphs the host font cannot show
 // (male/female signs, unknown codes) are drawn from the ROM font bitmap. `s` = host px per DS px for icons and bitmap glyphs.
 // A gap of more than `gap` DS px between glyphs (spaces are glyphs too) starts a new item.
-struct RowItem { int x; std::string rml; bool text = false; int end = 0; int icon = -1; bool blank = false; };
+struct RowItem { int x; std::string rml; bool text = false; int end = 0; int icon = -1; bool blank = false; std::string plain; };
 // `split`: {row y, x}: on that row an item also ends before the first glyph at or right of x (the entry caret goes there).
 std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<uint16_t,256>& palette, float s, int gap = 6, std::pair<int,int> split = {-1, 0}) {
     const auto px = [&](float v) { return std::to_string(int(v * s)) + "px"; };
@@ -97,7 +98,7 @@ std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<
         // (RmlUi drops a whitespace-only span: e.g. the space after a speaker's colon icon before a coloured number; keep it as U+00A0)
         const auto flush = [&] { if (colour >= 0) { cur.blank = text.find_first_not_of(' ') == std::string::npos;
             if (cur.blank) { std::string t; for (size_t i = 0; i < text.size(); ++i) t += "\u00a0"; text = t; }
-            cur.rml = "<span style='color:"+css_colour(palette[colour])+"'>"+escape(text)+"</span>"; cur.text = true; cur.end = end; rows[y].push_back(cur); } colour = -1; text.clear(); };
+            cur.rml = "<span style='color:"+css_colour(palette[colour])+"'>"+escape(text)+"</span>"; cur.text = true; cur.end = end; cur.plain = text; rows[y].push_back(cur); } colour = -1; text.clear(); };
         for (const auto* g : atoms) {
             const uint32_t c = g->requested_code;
             if (c < 0x20 || c == 0x7F) continue;  // 0x7F: blank digit-width padding (right-aligned prices); the number keeps its own x
@@ -417,9 +418,17 @@ void Diagnostic::update() {
         for (const auto& [y, items] : rows) for (size_t i = 1; i < items.size(); ++i) table |= items[i].x > items[i-1].end + 6;
         // Text the game centred in the box (every row with equal margins: signs, announcements) stays centred. Decided on the guest's
         // rows before the speaker is cut off (the rest of "Name: text" can have equal margins by chance) and never with a speaker.
+        // A row still printing (the last one before the text's end wait) can only be checked for its start: centred text starts
+        // indented (x >= 8; left text starts at the box's margin) and never reaches past its mirror margin. Before, the printing row
+        // counted as centred only when its margins happened to be equal: one frame centred, then left again (text jumping).
         bool centred = !table && !rows.empty();
-        for (const auto& [y, items] : rows) if (!items.empty()) centred = centred && items.front().x >= 8
-            && std::abs(items.front().x - (dlg->width - items.back().end)) <= 4;
+        for (auto it = rows.begin(); it != rows.end(); ++it) {
+            const auto& items = it->second;
+            if (items.empty()) continue;
+            const int left = items.front().x, right = dlg->width - items.back().end;
+            const bool printing = std::next(it) == rows.end() && dlg->wait != 2;  // (wait 1: a key wait inside the text, more follows)
+            centred = centred && left >= 8 && (printing ? right >= left - 4 : std::abs(left - right) <= 4);
+        }
         // The speaker ("Name" + the colon icon 0x3C at the start of the first row) goes to the name tag.
         std::string name;
         if (!table && !rows.empty() && !dlg->frameless) {
@@ -431,10 +440,59 @@ void Diagnostic::update() {
             }
         }
         centred = centred && name.empty();
+        // (a box cleared for its next page keeps the speaker's tag until the new text shows who speaks)
+        if (rows.empty()) name = dialogue_name_html_;
         if (name != dialogue_name_html_) { dialogue_name_html_ = name; dialogue_name_->SetInnerRML(name); }
         set_display(dialogue_name_,name.empty() ? Rml::Style::Display::None : Rml::Style::Display::Block);
         std::string t; bool first = true;
+        if (rows.empty()) centre_start_.clear();
         if (table) t = "<div class='table'>"+rich_html(*dlg,shown_->palette_of(*dlg),ds,true)+"</div>";
+        else if (centred) {
+            // Centred text keeps the game's rows (not re-wrapped), each centred in the text area. The host font is narrower than the
+            // game's, so a row's start is where the finished row will start: the printed part's width plus the unprinted part (from
+            // the game's mirror margin) at the learnt ratio, fixed when the row appears so it never moves while printing; once the
+            // row is finished it is centred exactly (and the ratio learnt from it).
+            auto* fonts = Rml::GetFontEngineInterface();
+            const auto face = dialogue_text_->GetFontFaceHandle();
+            const float area = dp.w - left - side;
+            const Rml::String lang;
+            const Rml::TextShapingContext shaping{lang};
+            for (auto it = rows.begin(); it != rows.end(); ++it) {
+                const auto& [y, items] = *it;
+                if (items.empty()) continue;
+                float host = 0;
+                for (const auto& item : items)
+                    host += item.text && fonts && face ? float(fonts->GetStringWidth(face, item.plain, shaping)) : float(item.end - item.x) * ds;
+                const int guest = items.back().end - items.front().x, full = dlg->width - 2 * items.front().x;
+                // (finished: a row follows, or the text waits at its end / the page's end)
+                const bool printing = std::next(it) == rows.end() && dlg->wait != 2;
+                const auto key = std::make_pair(y, items.front().x);
+                int start;
+                // A row seen printing keeps its start when finished (a few px off centre at most, never a jump); the ratio is learnt
+                // from it once. A row that appears whole is centred exactly.
+                auto found = centre_start_.find(key);
+                if (!printing && found == centre_start_.end()) {
+                    start = int(std::lround((area - host) / 2));
+                    if (centre_ratio_ <= 0 && guest > 40) centre_ratio_ = host / (guest * ds);
+                } else {
+                    if (found == centre_start_.end()) {
+                        const float ratio = centre_ratio_ > 0 ? centre_ratio_ : 0.62f;
+                        found = centre_start_.emplace(key, CentreRow{int(std::lround((area - host - ratio * float(std::max(0, full - guest)) * ds) / 2))}).first;
+                    }
+                    if (!printing && !found->second.learnt && guest > 40) {
+                        found->second.learnt = true;
+                        centre_ratio_ = centre_ratio_ > 0 ? centre_ratio_ * 0.7f + 0.3f * host / (guest * ds) : host / (guest * ds);
+                    }
+                    start = found->second.start;
+                }
+                if (std::getenv("EOS_UI_CENTRE_TRACE")) std::fprintf(stderr,"CENTRE y=%d x=%d guest=%d full=%d host=%.1f ds=%.3f area=%.1f ratio=%.3f printing=%d start=%d\n",y,items.front().x,guest,full,host,ds,area,centre_ratio_,int(printing),start);
+                t += "<div style='display:block;white-space:pre;padding-left:"+std::to_string(std::max(0,start))+"px'>";
+                for (const auto& item : items) t += item.rml;
+                if (dlg->wait == 1 && std::next(it) == rows.end())
+                    t += "<span class='dlg-more' style='width:"+std::to_string(int(ds*5))+"px;height:"+std::to_string(int(ds*9))+"px;decorator:image("+wait_arrow(false)+" fill)'/>";
+                t += "</div>";
+            }
+        }
         // Rows are joined with a space inside the previous text span (RmlUi drops whitespace-only text between elements).
         else for (const auto& [y, items] : rows) {
             if (items.empty()) continue;
@@ -442,10 +500,10 @@ void Diagnostic::update() {
             first = false; for (const auto& it : items) t += it.rml;
         }
         // A key wait inside the text: the guest's arrow after the last glyph, here inline after the text.
-        if (dlg->wait == 1 && !table) t += "<span class='dlg-more' style='width:"+std::to_string(int(ds*5))+"px;height:"+std::to_string(int(ds*9))
+        if (dlg->wait == 1 && !table && !centred) t += "<span class='dlg-more' style='width:"+std::to_string(int(ds*5))+"px;height:"+std::to_string(int(ds*9))
             + "px;decorator:image("+wait_arrow(false)+" fill)'/>";
         if (t != dialogue_html_) { dialogue_html_ = t; dialogue_text_->SetInnerRML(t); }
-        dialogue_text_->SetProperty("text-align",centred ? "center" : "left");
+        dialogue_text_->SetProperty("text-align","left");
         // The wait at the end of a page / the text: a bobbing down arrow in the box's bottom-right corner.
         set_display(dialogue_next_,dlg->wait == 2 ? Rml::Style::Display::Block : Rml::Style::Display::None);
         if (dlg->wait == 2) {
@@ -524,8 +582,12 @@ void Diagnostic::rich_panel(RichPanel& p, const Window* mv, const Placement& mp,
     std::string html;
     // line 0 = header (row_line: the first row's line), then one line per row; a box without rows (count 0, e.g. the bank's amount box)
     // has no selection
-    if (mv->count > 0 && mv->cursor && mv->selected+mv->row_line < ys.size())
-        html += "<div class=\"selrow\" style=\"top:"+std::to_string(int((ys[mv->selected+mv->row_line]-2)*s))+"px;height:"+std::to_string(int(14*s))+"px\"/>";
+    int selrow = mv->count > 0 && mv->cursor && mv->selected+mv->row_line < ys.size() ? int(ys[mv->selected+mv->row_line]) : -1;
+    // (no list input: the row the guest's arrow points at, from its input cursor context in screen px)
+    if (mv->count == 0 && mv->input_cursor.shown) for (size_t k = mv->row_line; k < ys.size(); ++k)
+        if (std::abs(ys[k] - (mv->input_cursor.y - mv->y)) <= 6) { selrow = ys[k]; break; }
+    if (selrow >= 0)
+        html += "<div class=\"selrow\" style=\"top:"+std::to_string(int((selrow-2)*s))+"px;height:"+std::to_string(int(14*s))+"px\"/>";
     html += rich_html(*mv,shown_->palette,s,true);  // game colours, icons, separator rules, columns at the game's x
     const auto* tgt = shown_->target();
     // Rows the router can select (the input target's parsed rows, one per glyph line after the title): click areas from the row's line

@@ -43,6 +43,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Gamepad only, new game: at the aura reading a "Hold A to press the bow" hint shows; holding A (no stick/mouse) completes the reading.
 - [ ] Fresh profile (no settings.ini): native windows, native world and native HUD are on from the start; Settings > Interface
       has no native/vanilla switches any more; F1 > Debug > Rendering switches each back to the original (F4: everything).
+- [ ] 2026-11-07 fixes: intro/aura/Explorer-kit/save-prompt text no longer jumps (centred lines start where they end); no flash
+      between questionnaire questions; "Your aura has now been identified" shows after the reading; partner list's last page native;
+      blurred sides of 4:3 pictures smooth; Krabby close-ups 4:3; no glitch frame back to the bubble beach; cursor on "forget a move".
 - [ ] Story scene with several speakers: native portraits/expressions, text boxes open/close/advance without a glitch frame.
 - [ ] Intro: storm and sunset beach stay 4:3; aura text box styled; questionnaire edges clean; name entry field visible.
 - [ ] Sound: listening test (music/effects normal, no crackle); audio keeps running when the window is in the background.
@@ -53,52 +56,25 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 
 ### Found by the user
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
-- 2026-11-06: the talk box text glitch of the beach scene (text jumping for a few frames while it prints; fixed there 2026-11-02, see
-  EOS_STATUS "talk box line jumping to the centre") also happens in the game's intro before the questionnaire, and in the text
-  boxes after the aura questions and in the Wigglytuff Explorer-kit (Pokémon box) scene, including the item-received messages
-  there, and the "Would you like to save?" box after going to sleep and the exploration tip shown after saving (Crew Room bed; fixture
-  `scenarios/eos-guild/start/game.sav`)
-  (user, same day). No dump yet. Start:
-  the centring rule in `game_ui.cpp` on the intro's text (narration, no speaker tag); replay `tests/eos_opening_smoke.txt` with
-  per-frame shots over the intro text and scan the text's left edge as on the beach (`/tmp/ub2` method).
-- 2026-11-06: questionnaire (intro): after an answer is picked, the question's text box flashes for one frame. No dump yet. Start:
-  `tests/eos_opening_smoke.txt` (quiz ~12800+) with per-frame shots around each answer; `EOS_UI_WIN_TRACE=1` /
-  `EOS_UI_VANISH_TRACE=1` to see whether the box is unclaimed (original drawn) or the native box drops out/reappears for a frame.
-- 2026-11-06 (2026-11-07: probably fixed by the scene layout rows for maps 316/317: the result talk box was on the top screen and
-  the native box left that screen black, so the automatic choice hid the bow; the user should re-check the "broken background" part):
-  intro, after the aura reading: the screen stays black (what should show there is unclear: the aura result /
-  "this is your aura" picture?), and the next screen (partner selection?) has a broken background. No dump yet (user's settings:
-  single layout, 16:9, native UI + native world Supported). Start: `tests/eos_opening_smoke.txt` shots ~17000-19700 (aura talk box on
-  screen 1 is native since 2026-11-03; partner-screen edge band fix 2026-11-03 in HANDOFF roadmap); compare `debug.native.*` off/on
-  and native world off to find the part; dump `bug-20261102-160003-19690` is just after this point.
-- 2026-11-06: partner selection (intro): the last page of the partner list (the one with Munchlax) is drawn by the game (vanilla
-  look), the other pages are native. Probably the claim rule refuses that page (advanced menu 0x0202C058, `tests/eos_native_ui_partner_ui.txt`):
-  run `EOS_UI_CLAIM_TRACE=1` / `EOS_UI_ORIG_TRACE=1` on the partner screen, page to the end; look for a bad glyph/icon or row count.
-- 2026-11-06: stormy sea movie (intro, storm bg 330, a picture sheet kept 4:3): the borders (sides beside the 4:3 picture) look
-  broken. Same (user, same day) in the chapter title card after forming the team (title card bg 286 `S11P02C`, also a 4:3 still
-  picture), in the scene where Wigglytuff gives the team the Pokémon box (Explorer kit; user), and in the Dugtrio scene before the guild (user; check whether that one is a still picture too, `EOS_LOG_CAM=1`
-  bg id vs `game/src/picture_sheets.inc`). Also at 21:9 in Wigglytuff's room and the Crew Room (normal small ground maps, not still pictures; Crew
-  Room fixture: `scenarios/eos-guild/start/game.sav` + `tests/eos_resume_smoke.txt`): borders
-  broken / jagged, i.e. the map-edge frame itself (stepped edge + dim blur past the room's end, `Presenter::set_map_edges`) looks wrong
-  to the user. So likely one cause for the side areas in general, not only still pictures. Suspects: the new map-edge frame (stepped edge + dim blur, `Presenter::set_map_edges`, 2026-11-06) or edge repeat/mirror
-  (`edges` key) applied to a still picture, or the blurred bar fill. Start: `tests/eos_opening_smoke.txt` shots during the storm at
-  16:9; try `EOS_NO_EDGE_FRAME=1`, and `EOS_LOG_CAM=1` for the bg id.
-- 2026-11-06: beach cutscene where the Krabby start blowing bubbles (chapter 1): (a) a black bar on the right side of the picture;
-  (b) at 21:9 the bubbles do not start offscreen (they appear inside the wide picture instead of floating in from past its edge).
-  Start: dump `bug-20261102-162113-45460` (beach) or `tests/eos_opening_smoke.txt`, shots at 21:9; (a) map width vs picture
-  (`edges`/mirror, `EOS_LOG_CAM=1`); (b) bubbles are effect sprites (VRAM-sourced groups since 2026-11-06) placed by the game
-  relative to the DS screen: probably need a `wide_entrance`-style start past the wide edge, like cutscene actors.
-- 2026-11-06: same beach part, after the partner stares at the bubbles: one glitched frame between that cutscene and the return to
-  the beach scene (a scene/map switch). Start: per-frame shots over the transition (dump 45460 or opening replay); check whether
-  the picture of that frame is the old map at the new camera (HANDOFF trap: ground picture shows the previous frame's camera,
-  `shown_edges_`) or native floors/sprites one frame stale; compare native world off.
-
-- 2026-11-06: the move replace screen ("forget a move" when a team member learns a 5th move, e.g. after Page Up level-up) has no
-  cursor: the native list does not show which row is selected. Start: dungeon level-up with 4 known moves (Beach Cave save +
-  `levelup 5` script step, A presses); `EOS_UI_WIN_TRACE=1` / `EOS_UI_CLAIM_TRACE=1` for the window kind (moves list 0x02030DDC
-  or a menu), then the cursor source (input cursor contexts 0x022A845C, HANDOFF trap) for its selection bar.
+- 2026-11-07 (agent): all user bugs below fixed except (b) of the Krabby bubbles and the map-edge frame look; details EOS_STATUS
+  "2026-11-07 (night 6)". Re-check them (Verify list).
+- [fixed 2026-11-07] Talk box text jumping while it prints (intro narration, aura result, Explorer kit, save prompt, exploration tip).
+- [fixed 2026-11-07] Questionnaire: question box gone for one frame after an answer.
+- [fixed 2026-11-07] Black screen after the aura reading (the "aura identified" line was hidden) + broken right edge on the waves.
+- [fixed 2026-11-07] Partner list: last page (one partner) drawn by the game.
+- [fixed 2026-11-07] Borders beside 4:3 pictures (storm, title card, Explorer kit, ...) blocky/flickering: now a smooth blur.
+- [fixed 2026-11-07] Krabby close-ups: black bar on the right + mirrored Krabby at 21:9 (now 4:3 pictures).
+- [fixed 2026-11-07] One glitched frame when a 4:3 picture switches back to the wide beach.
+- [fixed 2026-11-07] Move replace screen ("forget a move") without cursor.
+- Open: Krabby bubbles at 21:9 "do not start offscreen". Not reproduced: on the beach the bubble field is there from the first
+  frame (also at 4:3), and the close-ups where bubbles rise are 4:3 now. If still seen: F1 bug dump at that moment.
+- Open (needs the user's eye): 21:9 Crew Room / Wigglytuff's room edges "broken / jagged". The stepped edge + dim blur is the
+  design asked for on 2026-11-05 (EOS_STATUS); the questionnaire waves had it by mistake (fixed). Say what should change
+  (straight edge? no blur? only at exits?) or send a screenshot.
 
 ### Found by agents while testing
+- 2026-11-07: dump `bug-20261031-025241-7893` (Treasure Town, clouds3) replays to MISMATCH at 7897, also on the code before this
+  session's changes (dumps 45460, 47314 MATCH). Not looked at.
 - Native world supported, wide ground (21:9): the central DS area differs from native world off on 325 frames of the Beach Cave
   replay: 23639-23726 (white fade before the Beach Cave Pit) and 43952-44188 (Chapter 2 card -> guild), plus scene-change frames
   20275, 44215, 44527 (`tests/eos_native_transitions_smoke.py`, `/tmp/w3g/comparison.json`). Not looked at: dump the GL centre

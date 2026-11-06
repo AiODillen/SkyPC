@@ -10,8 +10,9 @@
 #                              a prefix ending in * "request/3/*")
 # Layout fields:
 #   show=top|bottom|auto       the DS screen shown (auto: the automatic choice)
-#   other=overlay|hide         the hidden screen's native windows: drawn over the shown screen (talk boxes at its
-#                              bottom or top, others at their own place) or not at all. Default: overlay.
+#   other=overlay|hide|talk    the hidden screen's native windows: drawn over the shown screen (talk boxes at its
+#                              bottom or top, others at their own place), not at all, or only its talk box (with the
+#                              portrait). Default: overlay.
 # `EOS_SCENE_TRACE=1` prints the current scene's fields whenever they change.
 # Survey of these scenes (pictures of both screens): docs/SCREEN_SURVEY_RESULTS.md (numbers in brackets).
 
@@ -21,7 +22,8 @@ ovl=1 show=bottom other=hide                    # top menu [12]
 # Questionnaire (SCENARIO_MAIN 1.0; overlay 13 stays loaded through chapter 1). The aura reading: its instructions/result talk box is on the top screen, the bow below.
 chapter=1.0 map=316 show=bottom                      # aura reading: touch the bow; instruction talk box over it [21-30]
 chapter=1.0 map=317 show=bottom                      # aura result: coloured bow, result talk box over it [31-33]
-chapter=1.0 show=bottom other=hide                  # questions, partner list, name entry (top: waves / Controls chart) [13-58]
+chapter=1.0 show=bottom other=talk                  # questions, partner list, name entry (top: waves / Controls chart; the
+                                                    # "aura identified" line after the reading) [13-58]
 
 # Chapter 1 (scripts M01A01xx-M01A02xx), after the storm.
 script=M01A0103 map=328 show=top                # waking up: sea picture on top, "Where... where am I?" on black below [60]

@@ -77,7 +77,8 @@ bool Table::parse(const std::string& text, std::vector<std::string>* errors) {
             } else if (name == "other") {
                 if (value == "overlay") r.other = Other::Overlay;
                 else if (value == "hide") r.other = Other::Hide;
-                else why = "other must be overlay or hide: " + w;
+                else if (value == "talk") r.other = Other::Talk;
+                else why = "other must be overlay, hide or talk: " + w;
             } else {
                 why = "unknown field: " + name;
             }

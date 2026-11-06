@@ -30,6 +30,8 @@ AnalogMovement analog_movement = AnalogMovement::SinglePlayer;
 uint16_t aspect = 0x1555;
 int wide_extra = 0;
 int view_extra = 0;
+int reach_extra = 0;
+bool early_reach = true;
 int map_extra_limit = kMaxWideExtra;
 bool native_wide = false;
 bool mirror_edges = true;
@@ -40,6 +42,7 @@ bool wide_entrances = true;
 bool wrap_floor = true;
 bool picture_sheets = true;
 bool screen_pictures = true;
+bool story_pictures = true;
 bool after_restore = true;
 uint32_t still_picture = 0;
 std::atomic<bool> request_warp{false};
@@ -103,6 +106,12 @@ static bool is_still_picture(int bg_id) {
     static constexpr int kSheets[] = {
 #include "picture_sheets.inc"
     };
+    // Single story pictures (the cutscene art maps up to 312 pixels wide, e.g. the Krabby close-ups): mirrored past their edges
+    // otherwise (behaviours.txt "pictures"; tools/picture_sheets.py --write-pictures).
+    static constexpr int kPictures[] = {
+#include "story_pictures.inc"
+    };
+    if (cfie::story_pictures && std::find(std::begin(kPictures), std::end(kPictures), bg_id) != std::end(kPictures)) return true;
     if (!cfie::picture_sheets) return bg_id == 286;
     return std::find(std::begin(kSheets), std::end(kSheets), bg_id) != std::end(kSheets);
 }
@@ -155,6 +164,12 @@ static int map_engine(NtrCpu* c, uint32_t mr) {
 //  - the window starts early enough that the tilemap holds `extra` pixels of map left of the screen too (the game starts
 //    it at the camera's chunk, which leaves 16 to 40 pixels), and the scroll is moved to match.
 static int32_t last_cam_x = 0, last_cam_y = 0;
+// The extra width the ground map window is drawn for: the picture's, or already the width it is about to get (cfie::reach_extra:
+// a map loaded while a 4:3 still picture was shown is drawn wide at once; before, the picture widened a few frames later and
+// showed the 4:3 window's stale tiles at its sides until the camera next crossed a chunk; behaviours.txt "reach").
+static int ground_extra() {
+    return std::min(cfie::early_reach ? std::max(cfie::wide_extra, cfie::reach_extra) : cfie::wide_extra, cfie::kMaxWideExtra);
+}
 extern "C" void eos_ground_camera(NtrCpu* c) {
     const uint32_t mr = c->r[0], pos = c->r[1];
     int32_t x = int32_t(ntr_rd32(c, pos)), y = int32_t(ntr_rd32(c, pos + 4));
@@ -170,7 +185,7 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
         }
     }
     if (mode == 1) cfie::map_layer_calls++;
-    int extra = std::min(cfie::wide_extra, cfie::kMaxWideExtra);  // (the 512-pixel tilemap holds at most about 96 pixels more on each side)
+    int extra = ground_extra();  // (the 512-pixel tilemap holds at most about 96 pixels more on each side)
     // The map_render is ground_bg + 0x210 (layer 0, with the backgrounds) or + 0x264 (layer 1); ground_bg + 0x1BE: the bg_list id.
     const uint32_t ground_bg = mr - ((ntr_rd32(c, mr + 4) & 0xFFFF) != 0 ? 0x210 : 0x264);
     // (A map at most 11 chunks / 264 pixels wide is one DS screen of art: all 64 such maps in the ROM are story pictures, logos,
@@ -243,9 +258,9 @@ static void draw_map_window(NtrCpu* c, uint32_t mr, int layers, bool wrap) {
     const int32_t col = int32_t(ntr_rd32(c, mr + 0x44)), row = int32_t(ntr_rd32(c, mr + 0x48));
     const int32_t width = int32_t(ntr_rd32(c, mr + 8)), height = int32_t(ntr_rd32(c, mr + 12));
     int chunks = 12;
-    if (cfie::wide_extra > 0) {
+    if (ground_extra() > 0) {
         const int32_t scroll = int32_t(ntr_rd32(c, mr + 0x4C));  // where the screen's left edge is in the tilemap
-        chunks = std::clamp((scroll - 16 + 256 + std::min(cfie::wide_extra, cfie::kMaxWideExtra) + 23) / 24 + 1, 12, 20);
+        chunks = std::clamp((scroll - 16 + 256 + ground_extra() + 23) / 24 + 1, 12, 20);
     }
     if (wrap && (width <= 0 || height <= 0)) return;
     const bool repeat = !wrap && cfie::mirror_edges && cfie::repeat_edges;
@@ -288,6 +303,8 @@ static void draw_map_window(NtrCpu* c, uint32_t mr, int layers, bool wrap) {
     if (!wrap && width > 0 && (!cfie::map_edges.on || cfie::map_edges.render == mr || width * 24 >= cfie::map_edges.width)) {
         const int32_t x = int32_t(ntr_rd32(c, mr + 0x34)), y = int32_t(ntr_rd32(c, mr + 0x38));
         cfie::map_edges = {true, -x, width * 24 - x, -y, width * 24, mr};
+    } else if (wrap && cfie::map_edges.render == mr) {
+        cfie::map_edges = {};  // (the same map_render now wraps, e.g. the questionnaire's waves after their first, non-wrapping draw: no ends)
     }
 }
 extern "C" void eos_map_render_1(NtrCpu* c) { draw_map_window(c, c->r[0], 1, false); }

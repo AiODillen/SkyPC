@@ -72,7 +72,12 @@ const Window* Snapshot::advanced() const {
     return nullptr;
 }
 // Rows of an advanced menu's current page (the last page may be short); 0 if the context is not a sane paged list.
+// On a short last page the context's `visible` (+0xC4) is that page's row count (the partner list's last page: Munchlax alone, 19 = 3 x 6 + 1).
 uint32_t advanced_rows_on_page(uint32_t visible, uint32_t page, uint32_t pages, uint32_t count) {
+    if (visible >= 1 && pages > 1 && pages <= 64 && page + 1 == pages && count > pages*visible && (count - visible) % (pages - 1) == 0) {
+        const uint32_t per = (count - visible) / (pages - 1);
+        return per >= visible && per <= 16 ? visible : 0;
+    }
     if (visible < 1 || visible > 16 || pages < 1 || pages > 64 || page >= pages || count < 1 || count > pages*visible) return 0;
     return std::min(visible, count - std::min(count, page*visible));
 }
@@ -182,8 +187,10 @@ std::vector<TextRun> Snapshot::runs(const Window& w) {
 }
 const Window* Snapshot::dialogue() const {
     for (const auto& w : windows)
-        // (state 0 = DIALOGUE_BOX_STATE_INACTIVE: the box stays allocated but hidden, e.g. under the Kecleon shop's goods list)
-        if (w.kind == Kind::Dialogue && w.key.screen <= 1 && w.state != 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
+        // (state 0 = DIALOGUE_BOX_STATE_INACTIVE: the box stays allocated but hidden, e.g. under the Kecleon shop's goods list.
+        // An empty journal is a box just cleared for the next text (questionnaire: the frame between two questions): the game still
+        // shows its frame, so the native box stays too; it vanished for that frame before.)
+        if (w.kind == Kind::Dialogue && w.key.screen <= 1 && w.state != 0 && !w.text.unsupported && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
 std::vector<std::string> Snapshot::dialogue_lines(const Window& w) {
@@ -480,7 +487,16 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             v.actionable = v.state == 23 && v.pages >= 1 && v.pages <= 16 && v.page < v.pages;
             // One item per page (the member summary: Stats / Features / Info, count = pages = 3): no row cursor, as in the original.
             v.cursor = !(v.pages > 1 && v.count == v.pages);
-            if (std::getenv("EOS_UI_MOVES_TRACE")) std::fprintf(stderr,"MOVES f=%llu slot=%d state=%u sel=%u page=%u pages=%u count=%u flags=%x\n",(unsigned long long)frame,i,v.state,v.selected,v.page,v.pages,v.count,m.get(ptr+0x14));
+            // Without list input (count 0: the "forget a move" list after a level-up) the game still shows its row arrow from the window's input
+            // cursor context (kind 1 = row arrow while choosing, 2 = while a submenu is open over it; at the row's screen y): the selection bar
+            // follows that.
+            if (v.count == 0) {
+                const uint32_t ctx = 0x022A845C + uint32_t(i) * 0x30;
+                auto& ic = v.input_cursor;
+                ic.kind = m.get(ctx+4); ic.x = int32_t(m.get(ctx+0xC)); ic.y = int32_t(m.get(ctx+0x10));
+                ic.shown = m.get(ctx,1) != 0 && m.get(ctx+0x2A,1) == m.get(w+8,1) && (ic.kind == 1 || ic.kind == 2);
+            }
+            if (std::getenv("EOS_UI_MOVES_TRACE")) std::fprintf(stderr,"MOVES f=%llu slot=%d state=%u sel=%u page=%u pages=%u count=%u flags=%x ic=%d,%u,%d,%d\n",(unsigned long long)frame,i,v.state,v.selected,v.page,v.pages,v.count,m.get(ptr+0x14),v.input_cursor.shown,v.input_cursor.kind,v.input_cursor.x,v.input_cursor.y);
         } else if (v.kind == Kind::AdvancedMenu && fn == 0x0202C058) {
             // Advanced menu (EU UpdateAdvancedMenu 0x0202C058: partner list, IQ skills, ...): input context at contents+4 as the menus, state +0x19C.
             v.state = m.get(ptr+0x19C); v.selected = m.get(ptr+0xC0); v.visible = m.get(ptr+0xC4); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0); v.count = m.get(ptr+0xD4);

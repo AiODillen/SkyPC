@@ -416,6 +416,19 @@ void RuntimeImpl::end_frame() {
             }
             std::fclose(f);
         }
+        if (FILE* f = std::fopen((d.second + ".io").c_str(), "wb")) {  // both engines' display registers (0x04000000 / 0x04001000, 0x80 bytes each)
+            for (u32 base : {0x04000000u, 0x04001000u}) for (u32 a = base; a < base + 0x80; a += 4) {
+                u32 v = ntr_rd32(&cpu, a);
+                // (the scroll registers are write-only: their latched values)
+                if (a - base >= 0x10 && a - base < 0x20) {
+                    const auto& u = base == 0x04000000u ? n.GPU.GPU2D_A : n.GPU.GPU2D_B;
+                    const int b = int((a - base - 0x10) / 4);
+                    v = u32(u.BGXPos[b]) | u32(u.BGYPos[b]) << 16;
+                }
+                std::fwrite(&v, 4, 1, f);
+            }
+            std::fclose(f);
+        }
         // Native UI audits must also cover engine B's independent tile allocations.
         if (FILE* f = std::fopen((d.second + ".subbgvram").c_str(), "wb")) {
             for (u32 a = 0x06200000; a < 0x06220000; a += 4) {

@@ -28,6 +28,8 @@ extern int wide_extra;
 // The picture's extra pixels on each side as far as the game is concerned (what native floors would draw, whether or not they do):
 // how far entities are displayed and dungeon darkness reaches with the "nativewide" key. 0 when the picture is 4:3.
 extern int view_extra;
+extern int reach_extra;   // ground: the picture's extra width ignoring a still picture shown now (the width a newly loaded map gets)
+extern bool early_reach;  // ground map windows are drawn for reach_extra too (behaviours.txt "reach")
 // The widest picture the current ground map can fill: half the room the camera has in it (the map's width less the screen's), so
 // the sides never show past its edges. Set by eos_ground_camera; the frontend keeps wide_extra at or under it.
 // Past kMaxDungeonExtra / OAM's reach (native world): the dungeon darkness reaches as far as the picture, and monsters are displayed
@@ -60,6 +62,7 @@ inline int edge_column(int cx, int width, int left, int right, bool& mirrored) {
 }
 extern bool wrap_floor;  // wrapping ground maps left of chunk 0 read the map's last chunks (false while replaying an older bug dump)
 extern bool screen_pictures;  // one-screen ground art on engine A stays 4:3 (behaviours.txt "screens")
+extern bool story_pictures;  // the ROM's single story pictures (up to 312 px) stay 4:3 (behaviours.txt "pictures")
 extern bool picture_sheets;  // the ROM's picture-sheet maps stay 4:3 (only bg 286 while replaying an older bug dump)
 extern bool wide_entrances;  // cutscene actors walk in from past the wide picture's edge (false while replaying an older bug dump)
 // Where the ground map in view ends, on the DS screen (pixels: its left and right edges, its top), from the map windows drawn
