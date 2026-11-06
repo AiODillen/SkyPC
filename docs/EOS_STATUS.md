@@ -28,8 +28,13 @@
   in ground; frame 43945 (renderer change, Chapter 2 card -> guild) still corrupt in both modes; opening montage/logos, storm tail, moonlit bubbles (412), guild cutaway (337) keep the automatic choice (user decision:
   a tall picture over both screens); top-screen inserts inside one script (footprint stone, Relic Fragment) not shown while the
   bottom is; "broken background" of the partner screen still to re-check by the user.
-- **Next:** merge `wt/w3merge` (W3 gates) and `wt/survey2` (rows for town/Drenched Bluff/dumps) after review; then W3 rollout
-  defaults (user decision) or custom menu layouts (HANDOFF roadmap).
+- **Stopped (Codex usage limit, 2026-11-06 10:52, resets 14:32):** two workers left unfinished, uncommitted work in their worktrees:
+  `../port-wt-survey2` (7 unverified rows in `game/src/scene_layouts.txt`: Crew Room partner talk, guild registration M02A0105 /
+  M02A0110 team-name keyboard, guild hall UM02, Drenched Bluff floors `chapter=3.3 ovl=29`; survey runs under /tmp/survey2) and
+  `../port-wt-w3gate` (transition gate rework, prompt `../work/port_task_w3gate.md`).
+- **Next:** (1) resume or redo those two tasks (`../tools/codex_port_worker.sh survey2|w3gate ../work/port_prompt_<name>.md`
+  reuses the worktree); verify survey2's rows on/off before merging; (2) W3 rollout defaults (user decision) or custom menu
+  layouts (HANDOFF roadmap).
 
 ## 2026-11-07: cheat keys for fast story progress (stairs, +5 levels, skip floors); recompiler `jump` hooks
 
