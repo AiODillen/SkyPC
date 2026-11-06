@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-11-07 (night 4): gamepad-only play - the aura reading by holding A (touch actions)
+
+- **Asked (user):** next. Taken: GOALS P1 "Gamepad-only play (touch actions mapped to buttons)".
+- **Found:** the aura reading (questionnaire, chapter 1.0, map 316: "press your fingertip gently on the Bow") is touch-only:
+  holding A for 4000 frames does nothing (`/tmp/cml/opa.png`). Every other step of the game seen so far (menus, name entry,
+  partner list, dungeon, shops) works with buttons, so this was the one place a gamepad player needed the stick-stylus.
+- **Done:** touch actions (main.cpp `kTouchActions` + `touch_action`, after `script_input`, before the recorder): while the scene
+  matches (chapter/step/map from the scene key), holding A also touches the spot (bow: DS 128,96) like a stylus; recorded as touch,
+  so replays repeat it. A hint toast once a session ("Hold A to press the bow (or touch it).", 8 s). Live input only; scripts
+  keep their recorded input unless `EOS_TOUCH_ACTIONS=1`. New touch-only spots: add a row to `kTouchActions`.
+- **Evidence:** opening replay with `12800 press A 4000` instead of the touch, `EOS_TOUCH_ACTIONS=1`: the bow glows (13000), the
+  reading completes, coloured bow (17000) and the result text follow (`/tmp/cml/opa2.png`, `opa3.png`). ctest 31/31.
+- **Open:** later-story touch-only spots not surveyed (none known); keyboard/gamepad on real hardware still a user check.
+- **Next:** later-chapter scene rows (needs saves past chapter 3) or the parked bug list (USER_CHECKS) once the user lifts the
+  native-first rule.
+
 ## 2026-11-07 (night 3): clearer / larger text options (Smooth game text, talk box size)
 
 - **Asked (user):** next. Taken: GOALS P1 "Larger / clearer text and menus option" (no user decision needed beyond the goal).

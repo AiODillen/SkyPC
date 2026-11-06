@@ -2134,6 +2134,7 @@ private:
         b &= ~(1u << 31);
         if (exclusive) presses_ = 0;
         script_input(b, touching, sx, sy);
+        touch_action(b, touching, sx, sy);
         if (!exclusive && ui::game_ui::pointer_captured()) touching = false;
         const auto native_action = ui::game_ui::take_action();
         if (native_ui_snapshot_) {
@@ -2184,6 +2185,27 @@ private:
         }
         if (v.shown || controls_shown_) ui::set_controls_view(v);
         controls_shown_ = v.shown;
+    }
+
+    // Touch actions (gamepad-only play, GOALS.md): scenes the game lets the player do only by touch get a button. While the scene
+    // matches, holding A touches the spot (DS bottom-screen px), as a stylus would; the touch is recorded like a real one, so
+    // replays repeat it. Live input only (a script's A is taken as recorded; EOS_TOUCH_ACTIONS=1 applies it in scripts too).
+    struct TouchAction { int chapter, step, map, x, y; const char* hint; };
+    static constexpr TouchAction kTouchActions[] = {
+        // The aura reading (questionnaire): "press your fingertip gently on the Bow" and hold it until the reading ends.
+        {1, 0, 316, 128, 96, "Hold A to press the bow (or touch it)."},
+    };
+    void touch_action(uint32_t b, bool& touching, float& sx, float& sy) {
+        static const bool in_scripts = std::getenv("EOS_TOUCH_ACTIONS") != nullptr;
+        const TouchAction* hit = nullptr;
+        for (const auto& t : kTouchActions)
+            if (scene_key_.chapter == t.chapter && scene_key_.step == t.step && scene_key_.map == t.map) hit = &t;
+        if (hit && !touch_hinted_.count(hit) && !restore_progress_) {  // (the hint once a session: the scene ids flicker during the reading)
+            touch_hinted_.insert(hit);
+            ui::push_toast({"info", "Touch", hit->hint, std::chrono::seconds(8)});
+        }
+        if (!hit || touching || !(b & ntr::KeyA) || (!script.empty() && !in_scripts)) return;
+        touching = true, sx = float(hit->x), sy = float(hit->y);
     }
 
     // The left stick from --input-script steps active in the next emulated frame, if any (replacing the real one).
@@ -2597,6 +2619,7 @@ public:
     bool map_shown_ = false;       // the game's dungeon map has something to show (eos::read_minimap)
     std::vector<overlay::Box> native_ui_bounds_; // current native windows in window pixels (N3 placement)
     bool menu_columns_ = false; // last frame's native windows were spread in columns (menu_layout.hpp)
+    std::set<const TouchAction*> touch_hinted_; // touch actions whose hint was shown (touch_action)
     eos::FloorExtent floor_extent_;  // the floor's rooms and corridors (tiles), what the map shows
     bool floor_extent_known_ = false;
     int extent_floor_ = 0;           // the floor the extent was read on

@@ -486,7 +486,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Complete Beach Cave from checkpoint: stairs/floor changes, final encounter, return to ground mode
 - [x] Normal bed save -> return to title -> fresh-process Crew Room reload (see TESTING.md; hardware compatibility still untested)
 - [x] Gamepad stylus (right stick + trigger), [x] single-screen layout with auto main screen, inset placement, blurred bar fill
-- [ ] Input: keyboard/gamepad on real hardware, mouse-as-touch real test; more ground/menu/dungeon smoke tests
+- [x] Gamepad-only: touch-only aura bow on A (`kTouchActions`, 2026-11-07); [ ] Input: keyboard/gamepad on real hardware, mouse-as-touch real test; more ground/menu/dungeon smoke tests
 - [x] Sound produced (`--audio-stats`, levels sane); [ ] listening test by the user; [ ] saves (card backup hook for fast saving: `Cardi_RequestStreamCommand` 0x02083db0)
 - [x] Wide (16:9+, dynamic from window) 2D picture for ground maps/story scenes (intro, title, dungeons stay 4:3)
 - [x] 2026-10-29 Beach Cave ending at 16:9: narration/fades cover the sides, title card (picture strip) stays 4:3

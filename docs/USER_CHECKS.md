@@ -37,6 +37,7 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
       game's places again.
 - [ ] Settings > Interface > Game text = Smooth: talk boxes, menus, lists, shop goods and team cards in the smooth font, nothing
       overlapping; Talk box size 150%: talk box larger, text re-wrapped, Yes/No and answer menus above it.
+- [ ] Gamepad only, new game: at the aura reading a "Hold A to press the bow" hint shows; holding A (no stick/mouse) completes the reading.
 - [ ] Fresh profile (no settings.ini): native windows, native world and native HUD are on from the start; Settings > Interface
       has no native/vanilla switches any more; F1 > Debug > Rendering switches each back to the original (F4: everything).
 - [ ] Story scene with several speakers: native portraits/expressions, text boxes open/close/advance without a glitch frame.
