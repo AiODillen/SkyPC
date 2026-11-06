@@ -17,6 +17,7 @@ itcm 01ff95e8 replace eos_os_irq_handler       # HardwareInterrupt
 
 # Ground maps: keep a widened picture inside the map (the camera of each map layer is re-clamped).
 ov011 022ef2f0 replace eos_ground_camera      # ov11_022EE9B0(map_render*, camera*)
+ov011 022ebd30 after eos_ground_camera_clamp  # ov11_022EB3F0: the ground cameras' update (camera 0: 0x02389D38 +0x48)
 # The tilemap window drawn for a map layer, as wide as the picture needs (map_render*): one/two backgrounds, wrapping or not.
 ov011 022ef3ec replace eos_map_render_1       # ov11_022EEAAC
 ov011 022ef538 replace eos_map_render_1w      # ov11_022EEBF8

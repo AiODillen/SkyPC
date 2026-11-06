@@ -11,8 +11,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 2560x720 or fullscreen 32:9/21:9 (F10 cycles DS / 16:9 / 21:9).
 
 - [ ] Treasure Town at 32:9: NPCs, totems, Kecleon drawn to both picture edges, each with its shadow; no stray shadows inside the edge blur.
-- [ ] Ground map ends: stepped edge + dim blur on both sides; exits at the side show the mosaic band (Treasure Town west/east, Crew
-      Room, guild, beach, Sharpedo Bluff). Small rooms: outer wall repeated, no second copy of the room.
+- [ ] Ground map ends (2026-11-07, user design): past a map's end the picture is black, no blur/steps. At a side with an exit
+      the camera stops at the map's edge, so you walk off the picture's edge (Crew Room left, Treasure Town west/east, beach).
+      A room narrower than the picture (Crew Room at 32:9) shows black on both sides.
 - [ ] Cutscene entrances at 32:9: Koffing/Zubat (beach, chapter 1) walk in from past the right edge, shadows under them all the way.
 - [ ] Dungeon at 32:9: floor/darkness to both edges; team members and monsters in the sides keep their shadow / yellow circle; items
       on the floor in a lit room are visible in the sides; stat-drop arrows over a monster in the sides.
@@ -56,8 +57,8 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 
 ### Found by the user
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
-- 2026-11-07 (agent): all user bugs below fixed except (b) of the Krabby bubbles and the map-edge frame look; details EOS_STATUS
-  "2026-11-07 (night 6)". Re-check them (Verify list).
+- 2026-11-07 (agent): all user bugs below fixed except (b) of the Krabby bubbles; details EOS_STATUS "2026-11-07 (night 6)"
+  and "(night 7)" (map edges). Re-check them (Verify list).
 - [fixed 2026-11-07] Talk box text jumping while it prints (intro narration, aura result, Explorer kit, save prompt, exploration tip).
 - [fixed 2026-11-07] Questionnaire: question box gone for one frame after an answer.
 - [fixed 2026-11-07] Black screen after the aura reading (the "aura identified" line was hidden) + broken right edge on the waves.
@@ -68,13 +69,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [fixed 2026-11-07] Move replace screen ("forget a move") without cursor.
 - Open: Krabby bubbles at 21:9 "do not start offscreen". Not reproduced: on the beach the bubble field is there from the first
   frame (also at 4:3), and the close-ups where bubbles rise are 4:3 now. If still seen: F1 bug dump at that moment.
-- Open (needs the user's eye): 21:9 Crew Room / Wigglytuff's room edges "broken / jagged". The stepped edge + dim blur is the
-  design asked for on 2026-11-05 (EOS_STATUS); the questionnaire waves had it by mistake (fixed). Say what should change
-  (straight edge? no blur? only at exits?) or send a screenshot.
+- [changed 2026-11-07] Map edges "broken / jagged": edge frame replaced (user): black past the map, camera stops at exit sides.
 
 ### Found by agents while testing
-- 2026-11-07: dump `bug-20261031-025241-7893` (Treasure Town, clouds3) replays to MISMATCH at 7897, also on the code before this
-  session's changes (dumps 45460, 47314 MATCH). Not looked at.
 - Native world supported, wide ground (21:9): the central DS area differs from native world off on 325 frames of the Beach Cave
   replay: 23639-23726 (white fade before the Beach Cave Pit) and 43952-44188 (Chapter 2 card -> guild), plus scene-change frames
   20275, 44215, 44527 (`tests/eos_native_transitions_smoke.py`, `/tmp/w3g/comparison.json`). Not looked at: dump the GL centre
@@ -90,8 +87,6 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - One-frame picture difference at frame 4386 (dungeon fade-in) between native world off/supported at 21:9; did not reproduce.
 - (fixed 2026-11-07 by the scene layout row `map=12 show=bottom`) Single layout with `display.swap_screens=false`: in the Koffing/Zubat
   beach scene the view showed the top screen (sunset) while the action is on the bottom.
-- Ground map edge frame: exits at the top/bottom of a map are not marked; no setting to turn the frame off (`EOS_NO_EDGE_FRAME` only).
-- Past a map's edge the tiles under the blur are still the repeated wall / banded mirror.
 - An actor left standing at a DS edge in a still cutscene stays hidden until it or the camera moves.
 - "Match the window" (auto aspect): a window taller than 4:3 always has bars.
 

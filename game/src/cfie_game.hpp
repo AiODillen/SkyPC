@@ -29,7 +29,8 @@ extern int wide_extra;
 // how far entities are displayed and dungeon darkness reaches with the "nativewide" key. 0 when the picture is 4:3.
 extern int view_extra;
 extern int reach_extra;   // ground: the picture's extra width ignoring a still picture shown now (the width a newly loaded map gets)
-extern bool early_reach;  // ground map windows are drawn for reach_extra too (behaviours.txt "reach")
+extern bool early_reach;
+extern bool exit_clamp;   // at a ground map side with a screen transition the camera stops at the map's edge (behaviours.txt "exits")  // ground map windows are drawn for reach_extra too (behaviours.txt "reach")
 // The widest picture the current ground map can fill: half the room the camera has in it (the map's width less the screen's), so
 // the sides never show past its edges. Set by eos_ground_camera; the frontend keeps wide_extra at or under it.
 // Past kMaxDungeonExtra / OAM's reach (native world): the dungeon darkness reaches as far as the picture, and monsters are displayed

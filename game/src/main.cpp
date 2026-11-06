@@ -795,32 +795,18 @@ public:
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         ++frames_;
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
-        // Past the ground map's edges the picture shows a dim mosaic (Presenter::set_map_edges), from the map windows drawn. The
-        // picture shows the previous frame's camera (the window drawn now is committed at this VBlank; measured: the drawn edge is
-        // the previous frame's on every scrolling frame). EOS_NO_EDGE_FRAME (testing): none.
+        // Past the ground map's left/right edge the picture is black (Presenter::set_map_edges; at a side with a screen transition the
+        // camera already stops at the edge: eos_ground_camera). The picture shows the previous frame's camera (the window drawn now
+        // is committed at this VBlank; measured: the drawn edge is the previous frame's on every scrolling frame). EOS_NO_EDGE_FRAME
+        // (testing): none.
         {
             static const bool none = std::getenv("EOS_NO_EDGE_FRAME") != nullptr;
             const cfie::MapEdges& e = shown_edges_;
             // (the physical screen showing the engine with the map's layers: engine A is the top one while POWCNT1 bit 15 is set)
             const int engine = ffcc_ground_layers[0] || !ffcc_ground_layers[1] ? 0 : 1;
             const int screen = runtime_->engine_a_on_top() == (engine == 0) ? 0 : 1;
-            // Screen transitions at the map's sides: the scene's live events (ov11 GROUND_STATE_PTRS + 0x10: 32 x live_event, used when
-            // `hanger` is set; trigger box at +0x10..+0x1F, 1/256 map pixels) whose box touches the left or right edge. Their rows
-            // get the transition look (Presenter::set_map_edges).
-            std::vector<video::MapExit> exits;
-            if (e.on && ground_) {
-                const uint32_t list = runtime_->peek32(0x02325838 + 0x10);
-                for (int i = 0; list >= 0x02000000 && list < 0x023FFC00 && i < 32; ++i) {
-                    const uint32_t ev = list + 32u * uint32_t(i);
-                    if (!runtime_->peek16(ev + 4)) continue;
-                    const int x0 = int32_t(runtime_->peek32(ev + 16)) / 256, y0 = int32_t(runtime_->peek32(ev + 20)) / 256;
-                    const int x1 = int32_t(runtime_->peek32(ev + 24)) / 256, y1 = int32_t(runtime_->peek32(ev + 28)) / 256;
-                    if (y1 <= y0 || (x0 > 8 && x1 < e.width - 8)) continue;
-                    exits.push_back({x0 <= 8 ? 0 : 1, float(e.top + y0), float(e.top + y1)});
-                }
-            }
-            presenter_.set_map_edges(!none && ground_ && e.on && !cfie::still_picture, screen, float(e.left), float(e.right), float(e.top), exits);
-            if (std::getenv("EOS_EDGE_TRACE") && e.on) std::fprintf(stderr, "edge frame %llu left=%d right=%d top=%d\n", (unsigned long long)frames_, e.left, e.right, e.top);
+            presenter_.set_map_edges(!none && ground_ && e.on && !cfie::still_picture, screen, float(e.left), float(e.right));
+            if (std::getenv("EOS_EDGE_TRACE") && e.on) std::fprintf(stderr, "edge frame %llu left=%d right=%d\n", (unsigned long long)frames_, e.left, e.right);
             shown_edges_ = cfie::map_edges;
         }
         // A requested checkpoint picture must contain the game, not the loading dialog from the preceding replay frames.
@@ -877,7 +863,7 @@ public:
             main_thread::run([&] { SDL_SetWindowSize(window_, r->second.first, r->second.second); });
         cfie::wide_extra = runtime_->video().wide_extra;
         cfie::view_extra = wanted_extra(true);
-        cfie::reach_extra = ground_ ? wanted_extra(false, false) : 0;
+        cfie::reach_extra = ground_ ? wanted_extra(true, false) : 0;
         cfie::after_restore = frames_ > restore_frame;
         // Replaying a bug dump: the GPU draws nothing until two frames before the checkpoint (the next frame is the one this
         // decides), unless a screenshot is due (testing) or EOS_RESTORE_SHOW. The game's state does not depend on the drawing.
@@ -892,6 +878,7 @@ public:
         cfie::screen_pictures = frames_ > screens_from;
         cfie::story_pictures = frames_ > pictures_from;
         cfie::early_reach = frames_ > reach_from;
+        cfie::exit_clamp = frames_ > exits_from;
         cfie::native_wide = frames_ > nativewide_from;
         cfie::repeat_edges = frames_ > edges_from;
         cfie::wide_objects = frames_ > objects_from;
@@ -1659,7 +1646,7 @@ private:
         add("timeline.txt", timeline.str());
         add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\nwraps " + std::to_string(wraps_from)
             + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from)
-            + "\nscreens " + std::to_string(screens_from) + "\npictures " + std::to_string(pictures_from) + "\nreach " + std::to_string(reach_from) + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from)
+            + "\nscreens " + std::to_string(screens_from) + "\npictures " + std::to_string(pictures_from) + "\nreach " + std::to_string(reach_from) + "\nexits " + std::to_string(exits_from) + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from)
             + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\nobjects " + std::to_string(objects_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
@@ -2584,6 +2571,8 @@ public:
     uint64_t pictures_from = 0;
     // Ground map windows drawn for the coming width at once (cfie::early_reach; behaviours.txt "reach N").
     uint64_t reach_from = 0;
+    // At a side of a ground map with a screen transition the camera stops at the map's edge (cfie::exit_clamp; behaviours.txt "exits N").
+    uint64_t exits_from = 0;
     // The same for native advanced menus (eos::native_ui::set_advanced_menus; behaviours.txt "advanced N").
     uint64_t advanced_from = 0;
     // The same for the redraws when native parts are switched while shown (redraw_claimed_windows, restore_minimap_layer;
@@ -2937,7 +2926,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, exits_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -3226,7 +3215,7 @@ int main(int argc, char** argv) {
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = restore_frame;
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
             bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
@@ -3238,6 +3227,7 @@ int main(int argc, char** argv) {
                     || (key == "screens" && behaviours >> screens_from && screens_from <= restore_frame)
                     || (key == "pictures" && behaviours >> pictures_from && pictures_from <= restore_frame)
                     || (key == "reach" && behaviours >> reach_from && reach_from <= restore_frame)
+                    || (key == "exits" && behaviours >> exits_from && exits_from <= restore_frame)
                     || (key == "advanced" && behaviours >> advanced_from && advanced_from <= restore_frame)
                     || (key == "redraws" && behaviours >> redraws_from && redraws_from <= restore_frame)
                     || (key == "nativewide" && behaviours >> nativewide_from && nativewide_from <= restore_frame)
@@ -3252,7 +3242,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "bug state: reconstructing %llu frames (ground behaviours after frame %llu)\n", (unsigned long long)restore_frame,
                      (unsigned long long)behaviour_from);
     } else if (const char* from = std::getenv("EOS_BEHAVIOURS_FROM")) {  // testing: every keyed guest change off until frame N (off-mode gate vs old builds)
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from =
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from =
             std::strtoull(from, nullptr, 10);
     }
 
@@ -3341,6 +3331,7 @@ int main(int argc, char** argv) {
     host.screens_from = screens_from;
     host.pictures_from = pictures_from;
     host.reach_from = reach_from;
+    host.exits_from = exits_from;
     host.advanced_from = advanced_from;
     host.redraws_from = redraws_from;
     host.nativewide_from = nativewide_from;

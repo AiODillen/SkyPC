@@ -1,5 +1,29 @@
 # Explorers of Sky port status
 
+## 2026-11-07 (night 7): map edges: black past the map, camera stops at exit sides (edge frame removed)
+
+- **Asked (user):** no jagged edges; where a map is not large enough for the picture keep it black; at a side with a loading zone
+  limit the view to the map's edge so the scene is left at the left/right picture edge.
+- **Done:**
+  - Presenter: past `cfie::map_edges` left/right the picture is black (straight edge). Stepped edge, dim blur, exit mosaic, the
+    quarter-size blur pre-pass (`uBox`/`uBlur`/edge FBO) and `MapExit` removed; `set_map_edges(on, screen, left, right)`.
+  - Camera: `eos_ground_camera_clamp`, an `after` hook on the ground cameras' update (ov11 EU 0x022EBD30; camera 0 at
+    0x02389D38, x/y +0x48/+0x4C, read by the map (via 0x022EBD08) and the actors alike). Sides with a screen transition =
+    live events (0x02325838 + 0x10) whose box touches x <= 8 / >= width - 8 (`map_exits`). Left exit: x >= reach, right exit:
+    x <= max - reach, both and too narrow: centred; always within [0, max] (the game's range; sprites follow). Reach =
+    max(view_extra, reach_extra) (native-independent). Scene map (max, GROUND_MAP id) cached by `eos_ground_camera` (engine A,
+    not a picture). Behaviours key `exits`.
+  - Trap found: writing the map_render's camera (`pos`, ground_bg + 0x200) moves only the map, not the actors (the old 4:3 clamp
+    path only looked right where its value equalled the game's); clamp the camera table instead.
+- **Evidence:** guild save + walk left (`/tmp/fx/walk.txt`): 21:9 the Crew Room's left edge stays at the picture's edge, characters
+  between the beds as at 4:3, the hero leaves at the left edge into the morning assembly; 32:9 the room is narrower: black both
+  sides. Dump 7893 + `tests/eos_town_kecleon_post.txt` (MATCH): Treasure Town west, the bridge at the picture's left edge, the
+  team walks off it. ctest 28/28; dumps 45460, 47314 MATCH (7893 MATCHes via `tools/eos_dump_run.sh`, which sets
+  `EOS_REPLAY_NEW=1` for dumps without behaviours.txt: my earlier "MISMATCH" was a plain `--load-bug-state` without it).
+- **Open:** user look check; maps whose exit boxes do not reach within 8 px of the side are not detected (seen none);
+  top/bottom exits unchanged (the picture never passes those).
+- **Next:** user re-check (USER_CHECKS Verify).
+
 ## 2026-11-07 (night 6): user bug list fixed (text jumping, quiz flash, aura black screen, partner page, borders, Krabby, glitch frame, move cursor)
 
 - **Asked (user):** fix the bugs they reported (USER_CHECKS "Found by the user"), all before Wigglytuff's guild. Fixtures: opening

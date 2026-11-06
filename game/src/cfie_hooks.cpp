@@ -32,6 +32,7 @@ int wide_extra = 0;
 int view_extra = 0;
 int reach_extra = 0;
 bool early_reach = true;
+bool exit_clamp = true;
 int map_extra_limit = kMaxWideExtra;
 bool native_wide = false;
 bool mirror_edges = true;
@@ -170,6 +171,47 @@ static int32_t last_cam_x = 0, last_cam_y = 0;
 static int ground_extra() {
     return std::min(cfie::early_reach ? std::max(cfie::wide_extra, cfie::reach_extra) : cfie::wide_extra, cfie::kMaxWideExtra);
 }
+// The sides of the scene's ground map with a screen transition (bit 0 left, bit 1 right): the scene's live events (ov11
+// GROUND_STATE_PTRS EU 0x02325834 + 4 + 0x10: 32 x live_event, used when `hanger` (+4) is set; trigger box +0x10..+0x1F in 1/256
+// map pixels) whose box touches the map's left or right end (within 8 pixels). `width`: the map's width in pixels.
+static int32_t scene_max_x = -1, scene_map = -1;  // the scene map's camera range (its width less the screen's) and its GROUND_MAP id
+constexpr uint32_t kScriptVars = 0x022AB9EC;      // EU SCRIPT_VARS_VALUES (+0x34: GROUND_MAP)
+static int map_exits(NtrCpu* c, int32_t width) {
+    const uint32_t list = ntr_rd32(c, 0x02325838 + 0x10);
+    int sides = 0;
+    for (int i = 0; list >= 0x02000000 && list < 0x023FFC00 && i < 32; ++i) {
+        const uint32_t ev = list + 32u * uint32_t(i);
+        if (!ntr_rd16(c, ev + 4)) continue;
+        const int32_t x0 = int32_t(ntr_rd32(c, ev + 16)) / 256, y0 = int32_t(ntr_rd32(c, ev + 20)) / 256;
+        const int32_t x1 = int32_t(ntr_rd32(c, ev + 24)) / 256, y1 = int32_t(ntr_rd32(c, ev + 28)) / 256;
+        if (y1 <= y0) continue;
+        if (x0 <= 8) sides |= 1;
+        if (x1 >= width - 8) sides |= 2;
+    }
+    return sides;
+}
+// After the ground cameras' update (ov11 EU 0x022EBD30; camera 0 at 0x02389D38: +0x48/+0x4C its x/y, read by the map and the
+// actors alike): at a side of the scene's map with a screen transition the camera stops where the wide picture's edge meets the
+// map's (user, 2026-11-07: the scene is left at the picture's edge, as on the DS); a side without one shows black past the map
+// (Presenter::set_map_edges). Exits on both sides of a map narrower than the picture: centred; never past the game's own range
+// [0, max]. The width is the game's own reach (view_extra, the same whether native floors draw it or not) or the one it is about to
+// get (reach_extra). behaviours.txt "exits".
+extern "C" void eos_ground_camera_clamp(NtrCpu* c, const uint32_t*) {
+    const int reach = std::max(cfie::view_extra, cfie::early_reach ? cfie::reach_extra : 0);
+    if (!cfie::exit_clamp || reach <= 0 || scene_max_x < 0 || int16_t(ntr_rd16(c, kScriptVars + 0x34)) != scene_map) return;
+    constexpr uint32_t kCamera = 0x02389D38;
+    const int32_t x = int32_t(ntr_rd32(c, kCamera + 0x48)), max_x = scene_max_x;
+    const int sides = map_exits(c, max_x + 256);
+    int32_t nx = x;
+    if (sides == 3 && max_x < 2 * reach) nx = max_x / 2;
+    else {
+        if (sides & 1) nx = std::max(nx, int32_t(reach));
+        if (sides & 2) nx = std::min(nx, max_x - reach);
+    }
+    nx = std::clamp(nx, int32_t(0), max_x);
+    if (std::getenv("EOS_CAMPOS_TRACE")) std::fprintf(stderr, "CAMCLAMP x=%d -> %d max=%d sides=%d reach=%d\n", x, nx, max_x, sides, reach);
+    if (nx != x) ntr_wr32(c, kCamera + 0x48, uint32_t(nx));
+}
 extern "C" void eos_ground_camera(NtrCpu* c) {
     const uint32_t mr = c->r[0], pos = c->r[1];
     int32_t x = int32_t(ntr_rd32(c, pos)), y = int32_t(ntr_rd32(c, pos + 4));
@@ -197,8 +239,8 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
     mark_ground_layers(c, mr, mode == 1 && !picture);
     if (picture) cfie::still_picture = ground_bg;
     else if (cfie::still_picture == ground_bg) cfie::still_picture = 0;
-    // Past the map's left/right edge the picture shows the map mirrored (draw_map_window), so the camera stays where the game put it
-    // and the picture's width is not limited by the map's size.
+    // Past the map's left/right edge the picture is black (the tilemap still holds the map's repeated/mirrored edge, draw_map_window),
+    // so the camera stays where the game put it, except at a side with a screen transition (below).
     if (!cfie::mirror_edges) {  // (replaying a bug dump recorded before the mirrored edges: the camera is clamped inside the map, as then)
         if (mode == 1 && !picture) {
             const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
@@ -214,6 +256,11 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
         } else extra = 0;
     } else {
         cfie::map_extra_limit = cfie::kMaxNativeExtra;
+        // (the scene's map, for the camera clamp at screen transitions: eos_ground_camera_clamp)
+        if (mode == 1 && !picture && map_engine(c, mr) == 0) {
+            const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
+            if (max_x >= 0 && max_x <= 4096) scene_max_x = max_x, scene_map = int16_t(ntr_rd16(c, kScriptVars + 0x34));
+        }
         if (extra > 0 && mode == 1 && !picture) cfie::camera_hook_calls++;
         else extra = 0;
     }
@@ -1366,6 +1413,7 @@ void* find_hook(const char* name) {
         {"eos_observe_Render3dElement64", reinterpret_cast<void*>(&eos_observe_Render3dElement64)},
         {"eos_os_irq_handler", reinterpret_cast<void*>(&eos_os_irq_handler)},
         {"eos_ground_camera", reinterpret_cast<void*>(&eos_ground_camera)},
+        {"eos_ground_camera_clamp", reinterpret_cast<void*>(&eos_ground_camera_clamp)},
         {"eos_map_render_1", reinterpret_cast<void*>(&eos_map_render_1)},
         {"eos_map_render_1w", reinterpret_cast<void*>(&eos_map_render_1w)},
         {"eos_map_render_2", reinterpret_cast<void*>(&eos_map_render_2)},

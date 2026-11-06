@@ -4,6 +4,13 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
+## Map edges — 2026-11-07 (night 7)
+
+- Past a ground map's end: black (`Presenter::set_map_edges`, shader `uEdges`); the edge frame (steps/blur/mosaic) is gone (user).
+  Exit sides: `eos_ground_camera_clamp` (after hook, ov11 0x022EBD30) clamps camera 0 (0x02389D38 +0x48) so the picture's edge
+  meets the map's; key `exits`. Trap: clamp the camera table, not the map_render's `pos` (actors do not follow that).
+- Trap: old dumps without behaviours.txt need `EOS_REPLAY_NEW=1` (tools/eos_dump_run.sh sets it) or they report MISMATCH.
+
 ## User bug pass — 2026-11-07 (night 6)
 
 - Centred talk text (`game_ui.cpp`, dialogue): game rows kept, start fixed per row while printing (`centre_start_`,
@@ -539,7 +546,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] W3 first integration gate: native UI/HUD/world report capture/replay, host-size override, virtual refresh checks and forced wide 3D darkness (2026-11-03; NATIVE_PRESENTATION_ROLLOUT.md)
 - [x] W3 combined fades/transitions: completed compositor brightness, native RGB coverage/white endpoint, deterministic game UI cosmetics, 45000 exact frames through boss/ground and exact captured-report PNG (2026-11-03)
 - [x] 2026-11-04 F1 > Debug: native vs original per part (UI classes, HUD cards/map, world floors/sprites), live, F4 = all original, F10 = DS / 16:9 / 21:9 view, Tab = speed-up; [ ] F4/F10/Tab/Shift+F10 physical-keyboard check
-- [ ] Wider world view (2026-11-05): [x] dungeon floors/grid/darkness to 32:9 with native floors (unwrapped layers, split-frame segments); [x] dungeon native sprites (8bpp + extended OBJ palettes, split frames) and monsters shown to the edges (`eos_display_rect`); [x] ground past 96 px (`project_ground`, capture history); [x] past a ground map's edge its outer wall repeats (`edges` key, `cfie::edge_column`; non-repeating edges: 4-chunk band mirrored back and forth); [x] the end of a ground map is framed (stepped edge + dim blur; exits at the sides dissolve in a mosaic: `Presenter::set_map_edges`); [x] ground sprites/NPCs and cutscene entrances past 96 px seen at 32:9 (town dump 7893, Koffing/Zubat dump 45460); [x] shadows and dungeon floor items past OAM's reach (simple objects: `eos_ground_shadow`, `eos_monster_shadow`, `eos_item_*`, `objects` key); [x] thrown-item shadows (`eos_thrown_shadow`, not seen in play) and stat-change arrows (`eos_stat_arrow_*`); [ ] ov29_022F2B74 (from SetLeaderAction, leader-centred: probably harmless)
+- [ ] Wider world view (2026-11-05): [x] dungeon floors/grid/darkness to 32:9 with native floors (unwrapped layers, split-frame segments); [x] dungeon native sprites (8bpp + extended OBJ palettes, split frames) and monsters shown to the edges (`eos_display_rect`); [x] ground past 96 px (`project_ground`, capture history); [x] past a ground map's edge its outer wall repeats (`edges` key, `cfie::edge_column`; non-repeating edges: 4-chunk band mirrored back and forth); [x] past a ground map's end black, camera stops at exit sides (2026-11-07, replaced the stepped-edge frame: `Presenter::set_map_edges`, `eos_ground_camera_clamp`); [x] ground sprites/NPCs and cutscene entrances past 96 px seen at 32:9 (town dump 7893, Koffing/Zubat dump 45460); [x] shadows and dungeon floor items past OAM's reach (simple objects: `eos_ground_shadow`, `eos_monster_shadow`, `eos_item_*`, `objects` key); [x] thrown-item shadows (`eos_thrown_shadow`, not seen in play) and stat-change arrows (`eos_stat_arrow_*`); [ ] ov29_022F2B74 (from SetLeaderAction, leader-centred: probably harmless)
 - [ ] W3 rollout: [x] weather/darkness/effect census gates (2026-11-07), [x] all native rendering on by default (2026-11-07; vanilla only in F1 > Debug), [ ] transition gate's 325 common-centre ground frames (parked), scene-specific viewport rollout
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [x] Scene layouts (2026-11-07): per-scene table picks the shown screen, hidden screen's native windows over it; opening, guild

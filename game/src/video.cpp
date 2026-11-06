@@ -40,61 +40,18 @@ uniform sampler2DArray uTex;
 uniform int uSharp;
 uniform vec2 uOutSize;  // the screen's size on the window, in pixels
 uniform float uOpacity;
-uniform vec4 uEdges;  // the ground map's left/right edge and top (DS pixels), w: on (see Presenter::set_map_edges)
+uniform vec4 uEdges;  // the ground map's left/right edge (DS pixels), w: on (see Presenter::set_map_edges)
 uniform vec2 uSpan;   // the DS x at the texture's left edge, and the DS pixels across it
-uniform vec3 uExits[8];  // the map's screen transitions: side (0 left, 1 right), DS rows y0..y1
-uniform int uExitCount;
-uniform int uBox;     // 1: draw the picture's 4 x 4 DS pixel averages (into the quarter-size blur texture for uEdges)
-uniform sampler2DArray uBlur;  // that texture (layer 0; its rows run bottom to top)
 uniform int uSoft;    // the blurred bar fill: 1 = shrinking the picture (each pixel the average of its whole footprint), 2 = stretching
                       // the small copy into the bars (a tent filter over 1.6 of its texels, not the blocks of plain bilinear)
 in vec3 fTex;
 out vec4 oColor;
-float hash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
-vec3 fetch(vec2 ds) { return texture(uTex, vec3((ds.x - uSpan.x) / uSpan.y, ds.y / 192.0, fTex.z)).rgb; }
-vec3 blur(vec2 ds) { return texture(uBlur, vec3((ds.x - uSpan.x) / uSpan.y, 1.0 - ds.y / 192.0, 0.0)).rgb; }
 void main() {
     vec2 uv = fTex.xy;
-    if (uBox != 0) {
-        vec2 ds = vec2(uSpan.x + uv.x * uSpan.y, uv.y * 192.0);
-        vec3 sum = vec3(0.0);
-        for (int i = 0; i < 4; ++i) for (int j = 0; j < 4; ++j) sum += fetch(ds + vec2(float(i) - 1.5, float(j) - 1.5));
-        oColor = vec4(sum / 16.0, 1.0);
-        return;
-    }
     if (uEdges.w > 0.5) {
-        // Past the map's edge: a soft blur of the picture, toned down and darkened outward: the end of the scene. Where the map has
-        // a screen transition (an exit at that side, in whole 8-pixel rows), first a mosaic (blocks of 2, 4, then 8 pixels on a
-        // grid from the edge and the map's top, like the DS mosaic of the game's transitions): the path dissolving into the next
-        // screen. The edge steps by whole tiles: per 8-pixel row of the map it lies 0, 8 or 16 pixels further out (fixed per row:
-        // it scrolls with the map).
-        vec2 ds = vec2(uSpan.x + uv.x * uSpan.y, uv.y * 192.0);
-        bool left = ds.x < uEdges.x;
-        float edge = left ? uEdges.x : uEdges.y, out_ = left ? edge - ds.x : ds.x - edge;
-        float row = floor((ds.y - uEdges.z) / 8.0);
-        float o = out_ - floor(hash(row + (left ? 0.0 : 517.0)) * 3.0) * 8.0;
-        if (o >= 0.0) {
-            vec3 col = vec3(0.0);
-            float mid = uEdges.z + (row + 0.5) * 8.0;
-            bool exit_row = false;
-            for (int i = 0; i < uExitCount; ++i)
-                exit_row = exit_row || (uExits[i].x == (left ? 0.0 : 1.0) && mid >= uExits[i].y - 4.0 && mid <= uExits[i].z + 4.0);
-            if (exit_row && o < 40.0) {
-                float b = o < 8.0 ? 2.0 : o < 20.0 ? 4.0 : 8.0;
-                vec2 cell = (floor(vec2(out_, ds.y - uEdges.z) / b) + 0.5) * b;
-                vec2 c = vec2(left ? edge - cell.x : edge + cell.x, cell.y + uEdges.z);
-                float q = b * 0.25;
-                col = (fetch(c + vec2(-q, -q)) + fetch(c + vec2(q, -q)) + fetch(c + vec2(-q, q)) + fetch(c + vec2(q, q))) * 0.25;
-            } else {
-                float r = mix(3.0, 8.0, clamp((o - 40.0) / 120.0, 0.0, 1.0));
-                for (int i = -1; i <= 1; ++i) for (int j = -1; j <= 1; ++j) col += blur(ds + vec2(float(i), float(j)) * r);
-                col /= 9.0;
-            }
-            float t = clamp(o / 160.0, 0.0, 1.0);
-            col = mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 0.75) * (exit_row ? mix(0.85, 0.4, t) : mix(0.6, 0.35, t));
-            oColor = vec4(col, uOpacity);
-            return;
-        }
+        // Past the map's left/right edge: black (the scene ends there; nothing of the map is repeated or mirrored).
+        float x = uSpan.x + uv.x * uSpan.y;
+        if (x < uEdges.x || x >= uEdges.y) { oColor = vec4(0.0, 0.0, 0.0, uOpacity); return; }
     }
     if (uSoft != 0) {
         vec2 size = vec2(textureSize(uTex, 0).xy);
@@ -288,11 +245,7 @@ bool Presenter::init(SDL_Window* window, bool allow_flip_model) {
     u_uv_y_ = glGetUniformLocation(prog, "uUvY");
     u_edges_ = glGetUniformLocation(prog, "uEdges");
     u_span_ = glGetUniformLocation(prog, "uSpan");
-    u_box_ = glGetUniformLocation(prog, "uBox");
     u_soft_ = glGetUniformLocation(prog, "uSoft");
-    u_exits_ = glGetUniformLocation(prog, "uExits");
-    u_exit_count_ = glGetUniformLocation(prog, "uExitCount");
-    u_blur_ = glGetUniformLocation(prog, "uBlur");
 
     const float quad[] = {0, 0, 1, 0, 0, 1, 1, 1};  // triangle strip
     GLuint b, a, t;
@@ -641,54 +594,7 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
         draw_views(fill_fbo_, kBlurW, kBlurH, &small, 1, frame, Filter::Linear);
         in_fill_ = false;
     }
-    // The map's edges (set_map_edges): a quarter-size copy of the map's screen, each texel the average of 4 x 4 DS pixels, for
-    // the blur past them.
     const bool edges = edges_on_ && !in_fill_ && frame && !frame->top && frame->wide_extra > 0 && frame->wide_2d;
-    if (edges) {
-        const int bw = (kScreenW + 2 * frame->wide_extra) / 4, bh = kScreenH / 4;
-        if (!edge_fbo_ || edge_w_ != bw) {
-            if (!edge_fbo_) {
-                glGenTextures(1, &edge_tex_);
-                glGenFramebuffers(1, &edge_fbo_);
-            }
-            glBindTexture(GL_TEXTURE_2D_ARRAY, edge_tex_);
-            glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, bw, bh, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glBindFramebuffer(GL_FRAMEBUFFER, edge_fbo_);
-            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, edge_tex_, 0, 0);
-            edge_w_ = bw;
-        }
-        glBindFramebuffer(GL_FRAMEBUFFER, edge_fbo_);
-        glDisable(GL_BLEND);
-        glDisable(GL_SCISSOR_TEST);
-        glDisable(GL_DEPTH_TEST);
-        glViewport(0, 0, bw, bh);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, frame->gl_texture);
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glUseProgram(program_);
-        glUniform1i(u_tex_, 0);
-        glUniform1i(u_box_, 1);
-        glUniform1i(u_sharp_, 0);
-        glUniform4f(u_edges_, 0, 0, 0, 0);
-        glUniform2f(u_span_, float(-frame->wide_extra), float(kScreenW + 2 * frame->wide_extra));
-        glUniform2f(u_uv_x_, 0.0f, 1.0f);
-        glUniform2f(u_uv_y_, 0.0f, 1.0f);
-        glUniform4f(u_dest_, -1, 1, 1, -1);
-        glUniform1f(u_layer_, float(edges_screen_));
-        glUniform1f(u_opacity_, 1.0f);
-        glBindVertexArray(vao_);
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        glUniform1i(u_box_, 0);
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, edge_tex_);
-        glActiveTexture(GL_TEXTURE0);
-        glUseProgram(0);
-    }
     // melonDS's GL renderers share this context: put back the state the screen pass relies on.
     glBindFramebuffer(GL_FRAMEBUFFER, target);
     glDisable(GL_DEPTH_TEST);
@@ -721,9 +627,7 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
         glUseProgram(program_);
         glUniform2f(u_uv_y_, 0.0f, 1.0f);
         glUniform4f(u_edges_, 0, 0, 0, 0);
-        glUniform1i(u_box_, 0);
         glUniform1i(u_soft_, in_fill_ ? 1 : 0);
-        glUniform1i(u_blur_, 1);
         glUniform1i(u_tex_, 0);
         glUniform1i(u_sharp_, filter == Filter::Sharp);
         glBindVertexArray(vao_);
@@ -775,9 +679,7 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
             glUniform2f(u_out_size_, v.screen == 1 && inner < 1.0f ? pr.w / inner : pr.w, pr.h);
             glUniform1f(u_opacity_, v.opacity);
             // (the map's edges: the screen showing the map, in a wide GL picture whose screens both fill the texture)
-            glUniform4f(u_edges_, edges_[0], edges_[1], edges_[2], edges && v.screen == edges_screen_ ? 1.0f : 0.0f);
-            glUniform3fv(u_exits_, kMaxExits, exits_);
-            glUniform1i(u_exit_count_, exit_count_);
+            glUniform4f(u_edges_, edges_[0], edges_[1], 0.0f, edges && v.screen == edges_screen_ ? 1.0f : 0.0f);
             glUniform2f(u_span_, float(-frame->wide_extra), float(kScreenW + 2 * frame->wide_extra));
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
             glUniform4f(u_edges_, 0, 0, 0, 0);
