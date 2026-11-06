@@ -210,6 +210,9 @@ public:
     // Testing (EOS_HASH_REFERENCE): keeps the last hashed picture so that one differing from a reference run can be saved.
     void keep_picture(bool on) { keep_picture_ = on; }
     bool save_kept_picture(const char* path);
+    // Testing: exact common DS area of both completed GL screens, before host scaling/UI/map-edge framing.
+    // Only the 1x GL fixture is supported; false means missing evidence, never a matching zero hash.
+    bool ds_centre_hashes(const ntr::Frame& frame, std::uint64_t (&hashes)[2]);
     // The GPU time of present()'s drawing, from timer queries read a few presents late so that nothing stalls. Each
     // present has a serial (1, 2, ...; present_serial() is the last one begun); poll_gpu_time() gives the finished ones in
     // order, and not at all where the driver has no timer queries.
@@ -247,6 +250,7 @@ private:
     bool wide_view(int screen) const { return wide_extra_ > 0 && (screen == 0 || wide_both_); }  // a screen whose view spans the wide picture
     // track(): a 2 x (128 x 96) probe target, the debounced and the pending blank states, and the last layout() call.
     unsigned probe_fbo_ = 0, probe_tex_ = 0;
+    unsigned centre_fbo_ = 0;  // EOS_WORLD_CENTRE_TRACE readback, separate from the automatic screen-choice probe
     bool blank_[2] = {false, false}, pending_blank_[2] = {false, false};
     int forced_main_ = -1;
     int pending_count_[2] = {0, 0};

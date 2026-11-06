@@ -1127,6 +1127,16 @@ public:
         }
         const std::uint64_t picture = presenter_.take_picture_hash();
         hash_log.add(frames_, frame.state_hash, picture);
+        if (const char* path = std::getenv("EOS_WORLD_CENTRE_TRACE")) {
+            if (!centre_log_.is_open()) {
+                centre_log_.open(path);
+                centre_log_ << "frame,extra,valid,top,bottom\n";
+            }
+            std::uint64_t hashes[2] = {};
+            const bool valid = presenter_.ds_centre_hashes(frame, hashes);
+            centre_log_ << frames_ << ',' << frame.wide_extra << ',' << valid << ','
+                        << std::hex << hashes[0] << ',' << hashes[1] << std::dec << '\n';
+        }
         // Testing: EOS_HASH_REFERENCE=<hashes.txt of an earlier run> logs each frame whose state or picture differs from it and
         // saves the differing picture next to the reference file (find intermittent single-frame differences).
         if (const char* reference = std::getenv("EOS_HASH_REFERENCE")) {
@@ -2477,6 +2487,7 @@ public:
     uint64_t crash_at_frame = 0, abort_at_frame = 0, report_at_frame = 0;  // testing the crash dialog and the report
     std::map<uint64_t, std::string> screenshots;  // debugging: save the window at these frames
     std::ofstream effect_log_;      // EOS_EFFECT_CENSUS
+    std::ofstream centre_log_;      // EOS_WORLD_CENTRE_TRACE (passive 1x completed GL texture readback)
     uint32_t effect_darkness_[2]{};
     std::ofstream presentation_log_;
     std::pair<uint16_t,uint16_t> presentation_brightness_{};
