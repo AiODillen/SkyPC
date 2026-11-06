@@ -17,6 +17,8 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 - Traps: overlay 13 stays loaded through all of chapter 1 (the questionnaire is SCENARIO_MAIN 1.0, not `ovl=13`); the script
   request changes a frame or two before GROUND_MAP; a native talk box leaves its screen black, so the automatic choice
   (blank screen hidden) hides it: that is what rows fix.
+- W3 gates (merged 2026-11-07, docs/NATIVE_PRESENTATION_ROLLOUT.md): run the transition/weather smokes serially (two at once got
+  killed, status 143); gates select the single layout themselves (`EOS_LAYOUT=default`); the Codex sandbox has no /dev/dri (software GL).
 - Codex workers for port tasks: `../tools/codex_port_worker.sh <name> <prompt.md>` (sandboxed workspace-write, own worktree
   `../port-wt-<name>`); the sandbox cannot write the worktree's git index, so the orchestrator commits their work.
 

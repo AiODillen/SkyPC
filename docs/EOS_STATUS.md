@@ -16,7 +16,16 @@
 - **Evidence:** opening replay 51001 frames at 1280x720, native UI supported, bottom preferred: state hashes identical table on/off;
   `/tmp/sc4grid.png` (on|off pairs): aura instructions over the bow (8900, 12000), "a stately silver!" (17300), "Where..." (25450)
   only with the table; other scenes unchanged. ctest scene_layout/layout/settings pass.
-- **Open:** opening montage/logos, storm tail, moonlit bubbles (412), guild cutaway (337) keep the automatic choice (user decision:
+- **W3 gates merged (Codex, `wt/w3merge`; supersedes branch `w3-rollout`, not merged itself):** `EOS_EFFECT_CENSUS=FILE`,
+  `EOS_HASH_REFERENCE=<hashes.txt>`, `sprites USE` witness (`EOS_SPRITE_TRACE`), `tests/eos_native_weather_smoke.py` (9800 exact
+  hashes off vs supported world, 9 PNG pairs, eight weathers inspected), `tests/eos_native_off_regression.py` (now
+  `EOS_BEHAVIOURS_FROM`; 9000 frames exact vs `df49752` at 4:3, full run not done), renderer-swap redraw (runtime.cpp), and keyed
+  behaviour `screens N`: ground art at most 11 chunks wide on engine A stays 4:3 (aura result / storm cliff now plain 4:3 with bars,
+  `/tmp/sc5grid.png`; state differs from before only in the questionnaire, frames 3866-20698). ctest 26/26 after the merge.
+  Transition gate: 45000 frames, 0 state differences; **its exact-picture rule is outdated for ground** (native wide ground draws past
+  the original's reach since 2026-11-05: 18844 ground frames differ by design, dungeon frames equal); frame 43945 still differs.
+- **Open:** transition gate should compare pictures only where native world does not widen (dungeon) or compare state + substitution
+  in ground; frame 43945 (renderer change, Chapter 2 card -> guild) still corrupt in both modes; opening montage/logos, storm tail, moonlit bubbles (412), guild cutaway (337) keep the automatic choice (user decision:
   a tall picture over both screens); top-screen inserts inside one script (footprint stone, Relic Fragment) not shown while the
   bottom is; "broken background" of the partner screen still to re-check by the user.
 - **Next:** merge `wt/w3merge` (W3 gates) and `wt/survey2` (rows for town/Drenched Bluff/dumps) after review; then W3 rollout

@@ -87,6 +87,10 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   or a menu), then the cursor source (input cursor contexts 0x022A845C, HANDOFF trap) for its selection bar.
 
 ### Found by agents while testing
+- Weather in a dungeon (fog, sandstorm) at 640x360 21:9: the tint stops near x=608 of 640 in both world modes (Codex w3merge,
+  `tests/eos_native_weather_smoke.py`, `/tmp/w3merge/weather/supported/`).
+- Transition replay frame 43945 (Chapter 2 title card -> guild, a renderer change frame): picture corrupt for a frame in both world
+  modes (`tests/eos_native_transitions_smoke.py`, `renderer-change.png`).
 - Fullscreen (`display.fullscreen = true`, F11) under Umbriel shows nothing: the window becomes a column tile (1536x960 at y 44)
   and the screen shows only the wallpaper; XWayland (SDL's default here) and `SDL_VIDEO_DRIVER=wayland` alike. Windowed is fine.
   User hit it 2026-11-06 ("just a blank window"); fullscreen switched off in their settings.ini (backup /tmp/settings.ini.bak-fullscreen).
