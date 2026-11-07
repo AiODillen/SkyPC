@@ -47,6 +47,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] 2026-11-07 fixes: intro/aura/Explorer-kit/save-prompt text no longer jumps (centred lines start where they end); no flash
       between questionnaire questions; "Your aura has now been identified" shows after the reading; partner list's last page native;
       blurred sides of 4:3 pictures smooth; Krabby close-ups 4:3; no glitch frame back to the bubble beach; cursor on "forget a move".
+- [ ] 2026-11-07 night 8 fixes: after A the talk box text slides up out of the box (no other text flashes); guild front, guild
+      hall and the bed scene (and after it) wide again; beach after the Krabby close-ups: Piplup walks in from past the right
+      edge, bubbles come in past the right edge and leave past the left edge (21:9 / 32:9).
 - [ ] Story scene with several speakers: native portraits/expressions, text boxes open/close/advance without a glitch frame.
 - [ ] Intro: storm and sunset beach stay 4:3; aura text box styled; questionnaire edges clean; name entry field visible.
 - [ ] Sound: listening test (music/effects normal, no crackle); audio keeps running when the window is in the background.
@@ -70,6 +73,10 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - Open: Krabby bubbles at 21:9 "do not start offscreen". Not reproduced: on the beach the bubble field is there from the first
   frame (also at 4:3), and the close-ups where bubbles rise are 4:3 now. If still seen: F1 bug dump at that moment.
 - [changed 2026-11-07] Map edges "broken / jagged": edge frame replaced (user): black past the map, camera stops at exit sides.
+- [fixed 2026-11-07 night 8] Talk boxes show a different text for a frame or so after advancing them (page scroll-out).
+- [fixed 2026-11-07 night 8] Beach scene, wide: Piplup does not walk in from off screen; Krabby bubbles spawn inside the picture at
+  the right (spawn moves with the camera) and vanish too early at the left at 21:9.
+- [fixed 2026-11-07 night 8] Scenes 4:3 with blurred bars: guild front/hall (sky on the hidden screen); bed scene assumed same cause.
 
 ### Found by agents while testing
 - Native world supported, wide ground (21:9): the central DS area differs from native world off on 325 frames of the Beach Cave

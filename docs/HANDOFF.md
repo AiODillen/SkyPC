@@ -4,6 +4,17 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
+## User retest fixes — 2026-11-07 (night 8)
+
+- Still pictures are per engine (`cfie::still_picture[2]`, `shown_still_picture()` in main.cpp): only a picture on the shown screen's
+  engine keeps the picture 4:3. Trap: the sunset sky over the guild front (bg 339) and the cutaway sky (bg 341) are story pictures
+  on engine B; checked for both engines they kept the guild 4:3 until ground mode ended. `EOS_PICTURE_TRACE=1` prints on/off.
+- Talk box page turn: the game scrolls the finished page up out of the box (Model::scroll) before the next prints; `TextPage::scrolled`
+  (px since the last glyph) -> game_ui slides the page as last drawn (class `scrolling`: RmlUi needs `overflow: hidden; clip: always`).
+- Entrances use `entrance_reach()` (= max(side_reach, reach_extra)): a scene after a 4:3 picture places its actors before the
+  picture widens. Ground bubbles (EU ov11 0x02315C58) wrap in screen coordinates: point hooks widen the wraps (key `bubbles`).
+- Agent runs: always `SDL_AUDIO_DRIVER=dummy` (user: no sound from background runs).
+
 ## Map edges — 2026-11-07 (night 7)
 
 - Past a ground map's end: black (`Presenter::set_map_edges`, shader `uEdges`); the edge frame (steps/blur/mosaic) is gone (user).

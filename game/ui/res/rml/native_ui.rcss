@@ -115,6 +115,8 @@ body.smooth { font-family: Alegreya Sans; }
 }
 #native-dlg-text { display: block; position: absolute; }
 #native-dlg-text .table { position: absolute; left: 0px; top: 0px; right: 0px; bottom: 0px; }
+/* A finished page scrolling out of the box (game_ui.cpp): cut at the text area's top. */
+#native-dlg-text.scrolling { overflow: hidden; clip: always; }
 #native-dlg-name {
     display: none;
     position: absolute;

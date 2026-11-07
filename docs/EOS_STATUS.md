@@ -1,5 +1,36 @@
 # Explorers of Sky port status
 
+## 2026-11-07 (night 8): user retest: talk box page turn, 4:3 guild/bed, beach entrance and bubbles
+
+- **Asked (user, retesting):** (1) talk boxes show a different text for a frame or so after advancing (prominent after the aura
+  check); (2) beach scene (Piplup goes down from the guild, Koffing/Zubat follow), wide: Piplup does not walk in from off screen,
+  the Krabby bubbles appear inside the picture at the right (spawn moves with the camera) and vanish too early at the left (21:9);
+  (3) some scenes 4:3 with blurred bars again: the bed scene wide at first then not, the guild not wide. Also: agent game runs silent.
+- **Done:**
+  - **Page turn** (`game_ui.cpp`, `native_ui_model.cpp`): after A the game scrolls the finished page up out of the box row by row
+    (Model::scroll) before printing the next; the rows left were re-wrapped into "may make mistakes more often..." / "And what a
+    waste..." for ~10 frames. `TextPage::scrolled` (px since the last glyph); while > 0 the page as last drawn slides up by the same
+    share, cut at the text area (`#native-dlg-text.scrolling`: overflow hidden + clip always). Deterministic: seen in unpaced runs.
+  - **4:3 guild** (`cfie_hooks.cpp`, main.cpp): the night-6 story-picture list matched the sunset sky over the guild front (bg 339)
+    and the cutaway sky (bg 341) on engine B; `still_picture` then stayed set (only that ground_bg cleared it) until ground mode
+    ended. Now per engine (`still_picture[2]`, cleared by any non-picture map on that engine) and only the shown screen's engine
+    counts (`shown_still_picture`). The one-screen rule (<= 11 chunks) no longer needs engine A for the same reason.
+  - **Piplup's entrance:** the beach scene starts ~10 frames before the picture is wide again after the 4:3 Krabby close-ups, so the
+    actor was placed at reach 0 and never parked. `entrance_reach()` = max(side_reach, reach_extra) (gated by key `reach`).
+  - **Bubbles:** ground routine EU ov11 0x02315C58 (US ov11_02315278) keeps each bubble in screen coordinates and wraps at the DS
+    edges (mode 1: x < -96 -> +368; modes 0/2+: x < -48 -> +340; mode 0: y < -224 -> x 280). Point hooks (hooks.txt
+    0x02315D7C/DA8/DD8/DFC) move each wrap `side_reach()` further out on both sides. Behaviours key `bubbles`.
+- **Evidence:** opening replay at 21:9 (`--no-settings --swap-screens --aspect 21:9 --window-size 1260x540`): page turn 18444-18458
+  slides and clears, no foreign text (`/tmp/tb/v/t_*.png`; before: `/tmp/tb/u`, user settings); beach 33794-34600: Piplup parked
+  from the first frame (x 1000), starts at 431 (edge 352) and walks in (`/tmp/tb/v`); bubbles wrap -197 -> 370 (before -97 -> 270).
+  Beach Cave save + `eos_beach_cave_smoke.txt` + `eos_guild_checkpoint_tail.txt` at 16:9: guild front (map 198), guild floors
+  (201/202/204/207) and Wigglytuff's room wide again (`/tmp/tb/bed`; before: 4:3 from 44704 on, `/tmp/tb/bed0`). ctest 29/29
+  offscreen (without background_audio/ui_smoke); dump 45460 memory/clock MATCH.
+- **Open:** the bed scene itself not reached by the fixture (its replay stalls at the team-name entry); same cause assumed (a night
+  picture on the hidden screen), user check. Bubble modes 0/2+ not seen on screen (only mode 1 on the beach). Mode 0's
+  "y > 0: x += 256" branch left as is.
+- **Next:** user re-check (USER_CHECKS Verify); then back to native work.
+
 ## 2026-11-07 (night 7): map edges: black past the map, camera stops at exit sides (edge frame removed)
 
 - **Asked (user):** no jagged edges; where a map is not large enough for the picture keep it black; at a side with a loading zone

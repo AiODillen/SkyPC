@@ -46,6 +46,9 @@ extern bool repeat_edges;
 // reach (eos_ground_shadow, eos_monster_shadow, eos_item_range/eos_item_object; behaviours key "objects"; false while replaying a
 // bug dump recorded before this).
 extern bool wide_objects;
+// Ground bubbles (the beach's Krabby bubbles) wrap past the wide picture's edges, not the DS screen's (eos_bubble_wrap_*; behaviours key
+// "bubbles"; false while replaying a bug dump recorded before this).
+extern bool wide_bubbles;
 // Past a ground map's left/right edge (repeat_edges), per side: the map's outer wall, the block of its `period` edge chunk columns
 // repeated as often as the picture needs (period: eos::world::edge_periods), or with period 0 (an edge that does not repeat, e.g.
 // a river bank) its outer kEdgeBand chunk columns, alternately mirrored and not (seamless, and never more than that band of the map).
@@ -74,8 +77,9 @@ struct MapEdges {
     uint32_t render = 0;
 };
 extern MapEdges map_edges;
-// The ground_bg showing a background of separate still pictures (eos_ground_camera), 0 if none: the picture stays 4:3.
-extern uint32_t still_picture;
+// Per graphics engine (0 = A, 1 = B): the ground_bg showing a still picture there (eos_ground_camera), 0 if none. While the
+// screen shown shows one, the picture stays 4:3 (a sky or picture on the hidden screen does not).
+extern uint32_t still_picture[2];
 // Testing (input script `warp`): asks the game to warp the dungeon leader next to the stairs. Consumed by eos_debug_warp.
 extern std::atomic<bool> request_warp;
 // Testing (input script `go`): while set, the hook publishes where the dungeon leader and the stairs are (tiles), for the D-pad to steer by.

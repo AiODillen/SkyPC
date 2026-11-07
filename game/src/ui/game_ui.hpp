@@ -45,6 +45,11 @@ private:
     void rich_panel(RichPanel& p, const Window* w, const Placement& pl, bool rows);
     RichPanel moves_panel_, coll_panel_, rmenu_panel_, adv_panel_;
     std::string alert_html_, dialogue_html_, dialogue_name_html_, textbox_html_[kTextBoxes];
+    // The talk box's page as last drawn before it scrolls out (TextPage::scrolled): its text, its native height (measured on the first
+    // scroll frame, -1 before) and the DS y where its last row ends.
+    std::string dialogue_page_html_;
+    float dialogue_page_h_ = -1.0f;
+    int dialogue_page_bottom_ = 0;
     // Centred talk-box rows (signs, narration): where a row still printing starts, fixed when its first glyphs appear (key: glyph row y,
     // first glyph x), and the host font's width per DS px of the guest's, learnt from finished rows (the estimate for unprinted text).
     struct CentreRow { int start = 0; bool learnt = false; };

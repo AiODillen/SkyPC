@@ -38,6 +38,7 @@ bool native_wide = false;
 bool mirror_edges = true;
 bool repeat_edges = true;
 bool wide_objects = true;
+bool wide_bubbles = true;
 MapEdges map_edges;
 bool wide_entrances = true;
 bool wrap_floor = true;
@@ -45,7 +46,7 @@ bool picture_sheets = true;
 bool screen_pictures = true;
 bool story_pictures = true;
 bool after_restore = true;
-uint32_t still_picture = 0;
+uint32_t still_picture[2] = {};
 std::atomic<bool> request_warp{false};
 std::atomic<bool> track_stairs{false};
 std::atomic<bool> request_stairs{false};
@@ -231,14 +232,20 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
     // The map_render is ground_bg + 0x210 (layer 0, with the backgrounds) or + 0x264 (layer 1); ground_bg + 0x1BE: the bg_list id.
     const uint32_t ground_bg = mr - ((ntr_rd32(c, mr + 4) & 0xFFFF) != 0 ? 0x210 : 0x264);
     // (A map at most 11 chunks / 264 pixels wide is one DS screen of art: all 64 such maps in the ROM are story pictures, logos,
-    // warnings and skies, none a walkable room. Mirrored edges would show copies of the picture and its hidden 8-pixel strip.
-    // Only on engine A, the screen the ground scene is shown on: a sky on the other screen does not keep the scene 4:3.)
-    const bool screen = cfie::screen_pictures && mode == 1 && int32_t(ntr_rd32(c, mr + 8)) > 0 && int32_t(ntr_rd32(c, mr + 8)) <= 11 &&
-                        map_engine(c, mr) == 0;
+    // warnings and skies, none a walkable room. Mirrored edges would show copies of the picture and its hidden 8-pixel strip.)
+    // Kept per engine: only the engine on the screen shown keeps the picture 4:3 (main.cpp, shown_still_picture), so a sky on the
+    // other screen (the sunset over the guild front, bg 339) does not. A map_render without a picture on an engine clears its
+    // entry (before, a picture on engine B stayed set until ground mode ended: the guild front and hall stayed 4:3).
+    const int engine = std::max(0, map_engine(c, mr));
+    const bool screen = cfie::screen_pictures && mode == 1 && int32_t(ntr_rd32(c, mr + 8)) > 0 && int32_t(ntr_rd32(c, mr + 8)) <= 11;
     const bool picture = mode == 1 && (screen || is_still_picture(int16_t(ntr_rd32(c, ground_bg + 0x1BC) >> 16)));
     mark_ground_layers(c, mr, mode == 1 && !picture);
-    if (picture) cfie::still_picture = ground_bg;
-    else if (cfie::still_picture == ground_bg) cfie::still_picture = 0;
+    uint32_t& still = cfie::still_picture[engine];
+    if (std::getenv("EOS_PICTURE_TRACE") && (picture ? still != ground_bg : still != 0 && (mode == 1 || still == ground_bg)))
+        std::fprintf(stderr, "picture: %s bg %d engine %d chunks %d (ground_bg %08x)\n", picture ? "on" : "off",
+                     int(int16_t(ntr_rd32(c, ground_bg + 0x1BC) >> 16)), engine, int(ntr_rd32(c, mr + 8)), ground_bg);
+    if (picture) still = ground_bg;
+    else if (mode == 1 || still == ground_bg) still = 0;
     // Past the map's left/right edge the picture is black (the tilemap still holds the map's repeated/mirrored edge, draw_map_window),
     // so the camera stays where the game put it, except at a side with a screen transition (below).
     if (!cfie::mirror_edges) {  // (replaying a bug dump recorded before the mirrored edges: the camera is clamped inside the map, as then)
@@ -536,6 +543,10 @@ static int side_reach() {
     if (!ffcc_wide_obj) return 0;
     return cfie::native_wide ? std::max(cfie::view_extra, int(ffcc_wide_obj)) : int(ffcc_wide_obj);
 }
+// Cutscene entrances (wide_entrance): the picture's reach, or the width it is about to get (cfie::reach_extra, behaviours.txt "reach").
+// A scene that follows a 4:3 still picture places its actors a few frames before the picture is wide again (the beach after the
+// Krabby close-ups: Piplup at x 285 was placed at reach 0, never parked, and stood in the wide picture's right side).
+static int entrance_reach() { return std::max(side_reach(), cfie::early_reach ? cfie::reach_extra : 0); }
 extern "C" void eos_visible_on_screen(NtrCpu* c) {
     constexpr uint32_t kLitFloor = 0x022E3EE4, kHasDropeye = 0x0230297C, kActuallyInSight = 0x022E9A7C;
     const uint32_t pos = c->r[0], disp = ntr_rd32(c, kDungeonPtr) + 0x1A21C;
@@ -656,7 +667,7 @@ extern "C" void eos_actor_placed(NtrCpu* c, const uint32_t*) {
     const uint32_t actor = base + kActorSize * uint32_t(idx);
     EntranceState& s = entrances[idx];
     s = {};
-    if (ffcc_wide_obj <= 0 || !cfie::wide_entrances) return;
+    if (entrance_reach() <= 0 || !cfie::wide_entrances) return;
     s.state = Entrance::placed;
     s.kind = int16_t(ntr_rd16(c, actor + 2));
     s.box_x = int32_t(ntr_rd32(c, actor + kActorBox));
@@ -666,7 +677,7 @@ extern "C" void eos_actor_placed(NtrCpu* c, const uint32_t*) {
 // Ground sprites (ov11_022F5460): the game skips a sprite whose screen x is outside -64..320. r1 holds that x just before the test; moving
 // it to the nearest passing value for sprites inside the wide picture's margin keeps them drawn (the real x is used for drawing).
 extern "C" void eos_ground_sprite_cull(NtrCpu* c) {
-    wide_entrance(c, cfie::wide_entrances ? side_reach() : 0);
+    wide_entrance(c, cfie::wide_entrances ? entrance_reach() : 0);
     const int x = int32_t(c->r[1]), e = side_reach();
     if (std::getenv("EOS_CULL_TRACE")) {  // per entity (r5), only when its x/y/flags change
         static std::unordered_map<uint32_t, std::array<int, 3>> last;
@@ -679,6 +690,26 @@ extern "C" void eos_ground_sprite_cull(NtrCpu* c) {
     else if (x >= 320 && x < 320 + e) c->r[1] = 319;
 }
 
+
+// Ground bubbles (ov11 EU 0x02315C58, US ov11_02315278: each bubble of the beach's Krabby bubbles, one call a frame): the position is kept
+// in DS screen coordinates (x/y 20.12 at +4/+8, moved along when the camera moves) and wraps at the DS screen's edges: mode 1 past
+// x -96 goes 368 px right (to ~270), modes 0 and 2+ past x -48 go 340 px right, mode 0 above y -224 restarts at x 280. A wide picture
+// showed them vanish at its left edge and reappear inside its right side, where actors walk in (user, 2026-11-07). Point hooks at the
+// tests (r2 = x in pixels, r1 = x in 20.12, used by the wrap): with reach e the wrap is e further left and lands e further right.
+static void bubble_wrap(NtrCpu* c, int limit) {
+    const int e = cfie::wide_bubbles ? side_reach() : 0;
+    const int x = int32_t(c->r[2]);
+    if (e <= 0 || x >= limit) return;
+    if (x >= limit - e) c->r[2] = uint32_t(limit);   // (still in the picture's side: no wrap yet)
+    else c->r[1] += uint32_t(2 * e) << 12;           // (wraps: lands as far past the right edge as on the DS)
+}
+extern "C" void eos_bubble_wrap_96(NtrCpu* c) { bubble_wrap(c, -96); }  // EU 0x02315DD8, mode 1, before `mvn r0, #0x5f`
+extern "C" void eos_bubble_wrap_48(NtrCpu* c) { bubble_wrap(c, -48); }  // EU 0x02315D7C (mode 0) / 0x02315DFC (2+), before `mvn r0, #0x2f`
+// EU 0x02315DA8, mode 0, after `strlt r0, [r8, #4]` (x = 280 when y (ip) < -224): past the wide right edge instead.
+extern "C" void eos_bubble_respawn(NtrCpu* c) {
+    const int e = cfie::wide_bubbles ? side_reach() : 0;
+    if (e > 0 && int32_t(c->r[12]) < -224) ntr_wr32(c, c->r[8] + 4, ntr_rd32(c, c->r[8] + 4) + (uint32_t(e) << 12));
+}
 
 // Ground clouds: ov11_022F2B28 places each cloud (a 3D element) at x = table - camera and parks it at x=300 unless -256 <= x <= 256. For a
 // cloud in the wide picture's sides r0 (the x just before the test) is moved to the nearest passing value; the real x is stored.
@@ -1360,6 +1391,9 @@ void* find_hook(const char* name) {
         {"eos_ui_draw_queue_reset", reinterpret_cast<void*>(&eos_ui_draw_queue_reset)},
         {"eos_ui_draw_pair_copied", reinterpret_cast<void*>(&eos_ui_draw_pair_copied)},
         {"eos_ground_sprite_cull", reinterpret_cast<void*>(&eos_ground_sprite_cull)},
+        {"eos_bubble_wrap_96", reinterpret_cast<void*>(&eos_bubble_wrap_96)},
+        {"eos_bubble_wrap_48", reinterpret_cast<void*>(&eos_bubble_wrap_48)},
+        {"eos_bubble_respawn", reinterpret_cast<void*>(&eos_bubble_respawn)},
         {"eos_actor_placed", reinterpret_cast<void*>(&eos_actor_placed)},
         {"eos_ground_cloud_x", reinterpret_cast<void*>(&eos_ground_cloud_x)},
         {"eos_ground_clouds", reinterpret_cast<void*>(&eos_ground_clouds)},

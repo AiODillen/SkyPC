@@ -805,7 +805,7 @@ public:
             // (the physical screen showing the engine with the map's layers: engine A is the top one while POWCNT1 bit 15 is set)
             const int engine = ffcc_ground_layers[0] || !ffcc_ground_layers[1] ? 0 : 1;
             const int screen = runtime_->engine_a_on_top() == (engine == 0) ? 0 : 1;
-            presenter_.set_map_edges(!none && ground_ && e.on && !cfie::still_picture, screen, float(e.left), float(e.right));
+            presenter_.set_map_edges(!none && ground_ && e.on && !shown_still_picture(), screen, float(e.left), float(e.right));
             if (std::getenv("EOS_EDGE_TRACE") && e.on) std::fprintf(stderr, "edge frame %llu left=%d right=%d\n", (unsigned long long)frames_, e.left, e.right);
             shown_edges_ = cfie::map_edges;
         }
@@ -882,6 +882,7 @@ public:
         cfie::native_wide = frames_ > nativewide_from;
         cfie::repeat_edges = frames_ > edges_from;
         cfie::wide_objects = frames_ > objects_from;
+        cfie::wide_bubbles = frames_ > bubbles_from;
         if (std::getenv("EOS_CULL_TRACE") && frames_ > restore_frame) std::fprintf(stderr, "FRAME %llu\n", (unsigned long long)frames_);  // (frame marks for the ENT lines)
         eos::native_ui::set_sub_screen(sub_screen_);
         eos::native_ui::set_advanced_menus(frames_ > advanced_from);
@@ -931,7 +932,7 @@ public:
             const bool ground_changed = ground != ground_;
             if (ground_changed) std::fprintf(stderr, "layout: %s (frame %llu)\n", ground ? "ground mode" : "not ground mode", (unsigned long long)frames_);
             ground_ = ground;
-            if (!ground) ffcc_ground_layers[0] = ffcc_ground_layers[1] = 0, cfie::still_picture = 0, cfie::map_edges = {};
+            if (!ground) ffcc_ground_layers[0] = ffcc_ground_layers[1] = 0, cfie::still_picture[0] = cfie::still_picture[1] = 0, cfie::map_edges = {};
             if (!dungeon) ffcc_map_layers = ffcc_wide_3d_sides = ffcc_wide_obj = 0;
             ffcc_ring_extra = dungeon ? cfie::kMaxDungeonExtra : cfie::kMaxWideExtra;
             if (wanted_extra() != runtime_->video().wide_extra) {  // (the picture's width follows what is on screen)
@@ -1647,7 +1648,7 @@ private:
         add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\nwraps " + std::to_string(wraps_from)
             + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from)
             + "\nscreens " + std::to_string(screens_from) + "\npictures " + std::to_string(pictures_from) + "\nreach " + std::to_string(reach_from) + "\nexits " + std::to_string(exits_from) + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from)
-            + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\nobjects " + std::to_string(objects_from) + "\n");
+            + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\nobjects " + std::to_string(objects_from) + "\nbubbles " + std::to_string(bubbles_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
         add("widths.txt", widths.str());
@@ -1863,8 +1864,17 @@ private:
         // (a dungeon floor: as wide as its ring buffer holds; with native floors any width, drawn from the whole floor map)
         // (a ground map: as wide as the 64-column tilemap holds; with native floors any width, drawn from the map's chunks)
         if (!ground_) return std::min(extra, native ? cfie::kMaxNativeExtra : cfie::kMaxDungeonExtra);
-        if (pictures && cfie::still_picture) return 0;  // (a strip of separate pictures: the sides would show the next one)
+        if (pictures && shown_still_picture()) return 0;  // (a strip of separate pictures: the sides would show the next one)
         return std::min({extra, native ? cfie::kMaxNativeExtra : cfie::kMaxWideExtra, cfie::map_extra_limit});
+    }
+    // A still picture on the screen shown (cfie::still_picture of its engine; the single layout's main screen, else the main/first one).
+    bool shown_still_picture() const {
+        if (!runtime_) return false;
+        int screen = presenter_.forced_main();
+        if (screen < 0) screen = presenter_.main_screen();
+        if (screen < 0) screen = settings.layout.swap ? 1 : 0;
+        const int engine = runtime_->engine_a_on_top() == (screen == 0) ? 0 : 1;
+        return cfie::still_picture[engine] != 0;
     }
     // Native floors (W1) can be wider than the hardware map: Snapshot::unwrapped. Past the hardware reach (ffcc_ring_extra) the
     // compositor blanks a map layer the native provider did not supply (a fallback frame), instead of showing it repeat.
@@ -2584,6 +2594,8 @@ public:
     uint64_t edges_from = 0;
     // Simple objects (shadows, dungeon floor items) drawn as far as monsters are displayed (cfie::wide_objects; behaviours.txt "objects N").
     uint64_t objects_from = 0;
+    // Ground bubbles wrap past the wide picture's edges (cfie::wide_bubbles; behaviours.txt "bubbles N").
+    uint64_t bubbles_from = 0;
     cfie::MapEdges shown_edges_;  // (the previous frame's map edges: what this frame's picture shows)
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -2926,7 +2938,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, exits_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, exits_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0, bubbles_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -3215,7 +3227,7 @@ int main(int argc, char** argv) {
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = restore_frame;
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
             bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
@@ -3232,7 +3244,8 @@ int main(int argc, char** argv) {
                     || (key == "redraws" && behaviours >> redraws_from && redraws_from <= restore_frame)
                     || (key == "nativewide" && behaviours >> nativewide_from && nativewide_from <= restore_frame)
                     || (key == "edges" && behaviours >> edges_from && edges_from <= restore_frame)
-                    || (key == "objects" && behaviours >> objects_from && objects_from <= restore_frame);
+                    || (key == "objects" && behaviours >> objects_from && objects_from <= restore_frame)
+                    || (key == "bubbles" && behaviours >> bubbles_from && bubbles_from <= restore_frame);
             if (!ok || !behaviours.eof()) {
                 std::fprintf(stderr, "invalid bug checkpoint behaviours.txt\n");
                 return 2;
@@ -3242,7 +3255,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "bug state: reconstructing %llu frames (ground behaviours after frame %llu)\n", (unsigned long long)restore_frame,
                      (unsigned long long)behaviour_from);
     } else if (const char* from = std::getenv("EOS_BEHAVIOURS_FROM")) {  // testing: every keyed guest change off until frame N (off-mode gate vs old builds)
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from =
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from =
             std::strtoull(from, nullptr, 10);
     }
 
@@ -3337,6 +3350,7 @@ int main(int argc, char** argv) {
     host.nativewide_from = nativewide_from;
     host.edges_from = edges_from;
     host.objects_from = objects_from;
+    host.bubbles_from = bubbles_from;
     host.restore_settings = std::move(restore_settings);
     host.restore_widths = std::move(restore_widths);
     host.verify_state_only = verify_state_only;

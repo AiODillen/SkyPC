@@ -44,6 +44,11 @@ main 0201ba4c replace eos_obj_offscreen         # sub_0201B9B0(x)
 # Ground sprites: ov11_022F5460 skips a sprite whose screen x is outside -64..320 (the DS view); with a wide ground picture the margin counts as on screen.
 ov011 022f605c point eos_ground_sprite_cull    # before `mvn r2, #0x3f`; r1 = the sprite's screen x (the draw keeps the real x from the stack)
 # Cutscene entrances: an actor placed at a DS edge waits hidden and walks in from past the wide picture's edge (see wide_entrance).
+# Ground bubbles (US ov11_02315278): they wrap at the DS screen's edges in screen coordinates; with a wide picture past its edges instead.
+ov011 02315d7c point eos_bubble_wrap_48       # mode 0: before `mvn r0, #0x2f` (x < -48: +340); r2 = x, r1 = x 20.12
+ov011 02315da8 point eos_bubble_respawn       # mode 0: after `strlt r0, [r8, #4]` (y < -224: x = 280)
+ov011 02315dd8 point eos_bubble_wrap_96       # mode 1: before `mvn r0, #0x5f` (x < -96: +368)
+ov011 02315dfc point eos_bubble_wrap_48       # modes 2+: before `mvn r0, #0x2f` (x < -48: +340)
 ov011 022f8818 after eos_actor_placed         # US ov11_022F7E78: places a layout entry's actor, returns its index
 # Ground clouds (ov11_022F2B28, three cloud sets): a cloud counts as placed only for x in -256..256 (else it is parked at x=300); the wide picture's sides count too.
 ov011 022f34cc instead eos_ground_clouds    # ov11_022F2B28: cloud set 1 (Treasure Town) placed over the whole wide picture; other sets / no widening: the game's own code

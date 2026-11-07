@@ -281,6 +281,7 @@ void Model::record_glyph(int i,uint32_t contents,uint32_t update,GlyphAtom atom)
     std::erase_if(t.glyphs,same);
     atom.ordinal=uint32_t(s.text.glyphs.size()+s.text.icons.size());
     s.text.glyphs.push_back(std::move(atom));
+    t.scrolled=0;
 }
 void Model::record_rule(int i,uint32_t contents,uint32_t update,RuleAtom rule) {
     if(i<0 || i>=20)return;
@@ -298,6 +299,7 @@ void Model::scroll(int i,uint32_t contents,uint32_t update,int rows) {
     if(s.contents!=contents || s.update!=update){invalidate(i);s.contents=contents;s.update=update;s.live=true;s.text.unsupported=true;return;}
     auto& t=s.text;
     t.column_glyphs=t.column_icons=0;
+    t.scrolled+=rows;
     for(auto& g:t.glyphs)g.y-=rows;
     for(auto& g:t.icons)g.y-=rows;
     for(auto& r:t.rules)r.y-=rows;
@@ -314,7 +316,7 @@ void Model::record_icon(int i,uint32_t contents,uint32_t update,IconAtom atom) {
         s.text.unsupported=true;return;
     }
     if(std::erase_if(s.text.icons,[&](const IconAtom& g){return g.x==atom.x && g.y==atom.y;}))s.text.column_glyphs=s.text.column_icons=0;
-    atom.ordinal=uint32_t(s.text.glyphs.size()+s.text.icons.size());s.text.icons.push_back(std::move(atom));
+    atom.ordinal=uint32_t(s.text.glyphs.size()+s.text.icons.size());s.text.icons.push_back(std::move(atom));s.text.scrolled=0;
 }
 bool Model::transfer(const Read& read,const Read& video,uint32_t source,uint32_t destination,uint32_t length) {
     if(!video || !length)return false;

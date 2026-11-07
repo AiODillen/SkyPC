@@ -46,6 +46,9 @@ struct TextPage {
     std::vector<RuleAtom> rules; // alert box group separators
     bool from_clear=false, unsupported=false;
     size_t column_glyphs=0, column_icons=0; // glyphs/icons drawn before a column left of all earlier text began (0: none; Model::record_glyph)
+    // DS pixels scrolled up since the last glyph (Model::scroll): a talk box scrolls its finished page out of the top after the key
+    // press, row by row, before the next page prints; the glyphs left are the page's tail (game_ui slides the whole page instead).
+    int scrolled=0;
     // Observation only: other raster/icon producers and visibility still need ownership verification.
 };
 class IconAtlas {
