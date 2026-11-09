@@ -17,6 +17,8 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Cutscene entrances at 32:9: Koffing/Zubat (beach, chapter 1) walk in from past the right edge, shadows under them all the way.
 - [ ] Dungeon at 32:9: floor/darkness to both edges; team members and monsters in the sides keep their shadow / yellow circle; items
       on the floor in a lit room are visible in the sides; stat-drop arrows over a monster in the sides.
+- [ ] Dungeon at 21:9 / 32:9 with fog or sandstorm (a weather move, or a floor with it): the haze/streaks reach both picture
+      edges, no seam or darker/lighter band where they continue.
 - [ ] Dungeon at 32:9: throw an item sideways (bag > item > Throw): item and its shadow fly all the way to the picture's edge.
 - [ ] Cheats in a dungeon: Page Down (onto the stairs, prompt), Page Up (team +5 levels, incl. a "forget a move?" prompt with 4
       moves), End (last floor; again on the last floor: dungeon done; refused in a boss fight). Try an upward dungeon ("3F").
@@ -83,8 +85,7 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   replay: 23639-23726 (white fade before the Beach Cave Pit) and 43952-44188 (Chapter 2 card -> guild), plus scene-change frames
   20275, 44215, 44527 (`tests/eos_native_transitions_smoke.py`, `/tmp/w3g/comparison.json`). Not looked at: dump the GL centre
   of both modes at 23705 (`EOS_WORLD_CENTRE_TRACE` gives hashes only) and compare native floors off/on.
-- Weather in a dungeon (fog, sandstorm) at 640x360 21:9: the tint stops near x=608 of 640 in both world modes (Codex w3merge,
-  `tests/eos_native_weather_smoke.py`, `/tmp/w3merge/weather/supported/`).
+- [fixed 2026-11-09] Weather in a dungeon (fog, sandstorm) at 21:9: the tint stopped near x=608 of 640 (`eos_weather_columns`).
 - Transition replay frame 43945 (Chapter 2 title card -> guild, a renderer change frame): picture corrupt for a frame in both world
   modes (`tests/eos_native_transitions_smoke.py`, `renderer-change.png`).
 - Fullscreen (`display.fullscreen = true`, F11) under Umbriel shows nothing: the window becomes a column tile (1536x960 at y 44)

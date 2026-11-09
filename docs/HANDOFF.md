@@ -4,6 +4,12 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
+## Dungeon weather — 2026-11-09
+
+- RenderWeather3D tiles 3 x 3 of 128 px from a scroll of -128..0: only 384 px wide. `eos_weather_columns` (point hook after each
+  row's columns, EU ov29 0x02339750) adds columns into both sides; key `weather`. Render3dElement64 copies the element, so one
+  tile can be moved and drawn several times.
+
 ## User retest fixes — 2026-11-07 (night 8)
 
 - Still pictures are per engine (`cfie::still_picture[2]`, `shown_still_picture()` in main.cpp): only a picture on the shown screen's
@@ -528,7 +534,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Wide (16:9+, dynamic from window) 2D picture for ground maps/story scenes (intro, title, dungeons stay 4:3)
 - [x] 2026-10-29 Beach Cave ending at 16:9: narration/fades cover the sides, title card (picture strip) stays 4:3
 - [ ] Wide picture: 2026-10-27 Crew Room tested at 16:9/21:9/32:9 (edge gaps fixed 2026-10-27: width capped at 96 px and at what the map has room for); Treasure Town (mirrored map edges 2026-10-30, see EOS_STATUS; needs a save past Drenched Bluff: `tests/eos_drenched_bluff_clear.txt` now clears the dungeon, the ending is not scripted yet; save to `scenarios/eos-town/start/game.sav`), map-edge fill
-- [x] Dungeon wide view 2026-10-29: floor ring buffer, darkness, sprites/visibility widened (see EOS_STATUS); [x] tile grid overlay (2026-10-29), [x] HUD/map in a left column (2026-10-29), [ ] weather
+- [x] Dungeon wide view 2026-10-29: floor ring buffer, darkness, sprites/visibility widened (see EOS_STATUS); [x] tile grid overlay (2026-10-29), [x] HUD/map in a left column (2026-10-29), [x] weather (fog/sandstorm 3D tiles to both edges, `eos_weather_columns`, 2026-11-09; tileset weather unseen)
 - [x] Dungeon team overlay: native RmlUi panel from guest memory (portrait from kaomado.kao, nickname/Lv/HP/XP bars in the game's window style; no DS screen); 2026-10-29 top-left, floor box, game HUD line hidden (`eos_dungeon_hud`); [x] map leader icon + crop fix (2026-10-29); [ ] ground-mode custom layouts
 - [x] 2026-10-29 user bug dump: questionnaire side-band flicker fixed by tracking ground BG identity per engine; verified old-report reload and foreground interpolation
 - [x] 2026-11-03 questionnaire/partner-screen edge band (wrapping map, negative chunk) fixed; aura talk box (screen 1) native

@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-11-09: 3D weather (fog, sandstorm) across the whole wide dungeon picture
+
+- **Asked (user):** continue the native work; is all of it done? Not yet: this session took the dungeon weather gap (roadmap
+  "Dungeon wide view ... [ ] weather"; USER_CHECKS agent bug "tint stops near x=608 of 640").
+- **Cause:** RenderWeather3D (EU ov29 0x02339694, US 0x02338AC4) draws each of two layers as a 3 x 3 grid of 128 x 128 tiles
+  (render_3d_element_64 at layer + col * 0x40 + row * 0xC0) at x = col * 128 + scroll, scroll -128..0: 384 px from the scroll,
+  so a wide picture's sides were covered on one side by up to 128 px and on the other by what was left (21:9: 96 left, 33 right).
+- **Done:** `eos_weather_columns` (cfie_hooks.cpp), point hook EU 0x02339750 (after each row's column loop: sl = row, r9 = y,
+  r4 = scroll x 24.8): more columns left and right, from the row's first tile moved across (Render3dElement64 copies it into
+  RENDER_3D's queue), as far as the darkness reaches (same width rule as `eos_dungeon_darkness`). Only with 3D sides on
+  (`ffcc_wide_3d_sides`). Behaviours key `weather` (old dumps replay without it). Queue use at the weather draw: at most 18/128 (32:9).
+- **Evidence:** `python3 tests/eos_native_weather_smoke.py /tmp/wg`: PASS (9800 frames, original vs native world exact, 9 PNGs
+  identical). Shots `/tmp/wx/supported/{6000-fog,6600-sandstorm}.png` (21:9) and a 32:9 copy of the fixture (`/tmp/wx32/supported/`):
+  tint/streaks to both picture edges, no seam/double tint; centre pixels and clear/rain frames unchanged vs before
+  (`/tmp/w3merge/weather/supported/`). ctest 29/29 offscreen (without background_audio/ui_smoke). Dump 45460 memory/clock MATCH.
+- **Open:** tileset weather (floors with their own 3D weather, layer type 9 = the sine wobble path) not seen yet: needs a later
+  dungeon save. Native work still left: W3 transition gate's 325 frames (parked as a bug), later-chapter scene layout rows, day
+  care / job boards (postponed by the user): all three need later saves or are parked.
+- **Next:** user look check (USER_CHECKS Verify, weather line); a later-story save to cover tileset-weather floors and the
+  later-chapter scene layouts (`EOS_SCREEN_SURVEY`).
+
 ## 2026-11-07 (night 8): user retest: talk box page turn, 4:3 guild/bed, beach entrance and bubbles
 
 - **Asked (user, retesting):** (1) talk boxes show a different text for a frame or so after advancing (prominent after the aura

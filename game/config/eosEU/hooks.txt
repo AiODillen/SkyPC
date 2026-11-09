@@ -67,6 +67,8 @@ ov029 0234646c point eos_item_range             # DisplayItem: before `cmp r8, r
 ov029 023465f8 point eos_item_object            # DisplayItem: before `bl AddSimpleObjToOam`; r1 = template
 ov029 022dda94 point eos_stat_arrow_range       # ov29_022DD0A4 (stat-change arrows): before `cmp r5, r3`; r5 = screen x
 ov029 022dde34 point eos_stat_arrow_object      # ov29_022DD0A4: before `bl AddSimpleObjToOam`; r1 = template
+# 3D weather (fog, sandstorm, tileset weather): 3 columns of 128 px tiles; more columns into the wide picture's sides.
+ov029 02339750 point eos_weather_columns         # RenderWeather3D: after a row's columns (`add r7, r7, #1`); sl = row, r9 = y, r4 = scroll x
 
 # Dungeon cooperative tasks have guest stacks independent of NitroSDK threads.
 ov029 022de540 before eos_dungeon_tasks_reset

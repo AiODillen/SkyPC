@@ -883,6 +883,7 @@ public:
         cfie::repeat_edges = frames_ > edges_from;
         cfie::wide_objects = frames_ > objects_from;
         cfie::wide_bubbles = frames_ > bubbles_from;
+        cfie::wide_weather = frames_ > weather_from;
         if (std::getenv("EOS_CULL_TRACE") && frames_ > restore_frame) std::fprintf(stderr, "FRAME %llu\n", (unsigned long long)frames_);  // (frame marks for the ENT lines)
         eos::native_ui::set_sub_screen(sub_screen_);
         eos::native_ui::set_advanced_menus(frames_ > advanced_from);
@@ -1648,7 +1649,7 @@ private:
         add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\nwraps " + std::to_string(wraps_from)
             + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from)
             + "\nscreens " + std::to_string(screens_from) + "\npictures " + std::to_string(pictures_from) + "\nreach " + std::to_string(reach_from) + "\nexits " + std::to_string(exits_from) + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from)
-            + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\nobjects " + std::to_string(objects_from) + "\nbubbles " + std::to_string(bubbles_from) + "\n");
+            + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\nobjects " + std::to_string(objects_from) + "\nbubbles " + std::to_string(bubbles_from) + "\nweather " + std::to_string(weather_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
         add("widths.txt", widths.str());
@@ -2596,6 +2597,8 @@ public:
     uint64_t objects_from = 0;
     // Ground bubbles wrap past the wide picture's edges (cfie::wide_bubbles; behaviours.txt "bubbles N").
     uint64_t bubbles_from = 0;
+    // 3D weather tiled across the wide dungeon picture (cfie::wide_weather; behaviours.txt "weather N").
+    uint64_t weather_from = 0;
     cfie::MapEdges shown_edges_;  // (the previous frame's map edges: what this frame's picture shows)
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -2938,7 +2941,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, exits_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0, bubbles_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, exits_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0, bubbles_from = 0, weather_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -3227,7 +3230,7 @@ int main(int argc, char** argv) {
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = restore_frame;
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
             bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
@@ -3245,7 +3248,8 @@ int main(int argc, char** argv) {
                     || (key == "nativewide" && behaviours >> nativewide_from && nativewide_from <= restore_frame)
                     || (key == "edges" && behaviours >> edges_from && edges_from <= restore_frame)
                     || (key == "objects" && behaviours >> objects_from && objects_from <= restore_frame)
-                    || (key == "bubbles" && behaviours >> bubbles_from && bubbles_from <= restore_frame);
+                    || (key == "bubbles" && behaviours >> bubbles_from && bubbles_from <= restore_frame)
+                    || (key == "weather" && behaviours >> weather_from && weather_from <= restore_frame);
             if (!ok || !behaviours.eof()) {
                 std::fprintf(stderr, "invalid bug checkpoint behaviours.txt\n");
                 return 2;
@@ -3255,7 +3259,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "bug state: reconstructing %llu frames (ground behaviours after frame %llu)\n", (unsigned long long)restore_frame,
                      (unsigned long long)behaviour_from);
     } else if (const char* from = std::getenv("EOS_BEHAVIOURS_FROM")) {  // testing: every keyed guest change off until frame N (off-mode gate vs old builds)
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from =
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from =
             std::strtoull(from, nullptr, 10);
     }
 
@@ -3351,6 +3355,7 @@ int main(int argc, char** argv) {
     host.edges_from = edges_from;
     host.objects_from = objects_from;
     host.bubbles_from = bubbles_from;
+    host.weather_from = weather_from;
     host.restore_settings = std::move(restore_settings);
     host.restore_widths = std::move(restore_widths);
     host.verify_state_only = verify_state_only;

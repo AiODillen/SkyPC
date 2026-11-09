@@ -49,6 +49,9 @@ extern bool wide_objects;
 // Ground bubbles (the beach's Krabby bubbles) wrap past the wide picture's edges, not the DS screen's (eos_bubble_wrap_*; behaviours key
 // "bubbles"; false while replaying a bug dump recorded before this).
 extern bool wide_bubbles;
+// 3D weather (fog, sandstorm, tileset weather) tiled across the wide dungeon picture (eos_weather_columns; behaviours key "weather";
+// false while replaying a bug dump recorded before this).
+extern bool wide_weather;
 // Past a ground map's left/right edge (repeat_edges), per side: the map's outer wall, the block of its `period` edge chunk columns
 // repeated as often as the picture needs (period: eos::world::edge_periods), or with period 0 (an edge that does not repeat, e.g.
 // a river bank) its outer kEdgeBand chunk columns, alternately mirrored and not (seamless, and never more than that band of the map).

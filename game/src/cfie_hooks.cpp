@@ -39,6 +39,7 @@ bool mirror_edges = true;
 bool repeat_edges = true;
 bool wide_objects = true;
 bool wide_bubbles = true;
+bool wide_weather = true;
 MapEdges map_edges;
 bool wide_entrances = true;
 bool wrap_floor = true;
@@ -998,6 +999,32 @@ extern "C" void eos_dungeon_darkness(NtrCpu* c) {
     std::memcpy(c->r, saved, sizeof saved);
 }
 
+// 3D weather (RenderWeather3D, EU ov29 0x02339694: fog, sandstorm and tileset weather): each of two layers is a 3 x 3 grid of 128 x 128
+// tiles (render_3d_element_64, 0x40 apart, rows 0xC0 apart) at x = column * 128 + scroll (scroll -128..0), so its three columns cover
+// 384 px from the scroll: in a wide dungeon one side stopped a few tiles past the DS edge (fog/sandstorm cut at x 608 of 640, 21:9).
+// Point hook after each row's columns (EU 0x02339750; r6 = layer, sl = the row's first tile, r9 = its y, r4 = scroll x 24.8): more
+// columns, from the row's first tile moved across, as far as the darkness reaches (eos_dungeon_darkness). Behaviours key "weather".
+extern "C" void eos_weather_columns(NtrCpu* c) {
+    constexpr uint32_t kRenderElement = 0x0201F270;
+    if (!cfie::wide_weather || !ffcc_wide_3d_sides || int32_t(c->r[9]) >= 192) return;
+    const int e = cfie::native_wide ? std::clamp(cfie::view_extra, 0, cfie::kMaxNativeExtra) : std::clamp(cfie::wide_extra, 0, cfie::kMaxDungeonExtra);
+    if (e <= 0) return;
+    const uint32_t tile = c->r[10];
+    const int scroll = int32_t(c->r[4]) >> 8;
+    const uint16_t x = ntr_rd16(c, tile);
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    auto draw = [&](int at) {
+        ntr_wr16(c, tile, uint16_t(at));
+        c->r[0] = tile;
+        ntr_call(c, kRenderElement);
+    };
+    for (int at = scroll - 128; at + 128 > -e; at -= 128) draw(at);
+    for (int at = scroll + 3 * 128; at < 256 + e; at += 128) draw(at);
+    ntr_wr16(c, tile, x);
+    std::memcpy(c->r, saved, sizeof saved);
+}
+
 extern "C" void eos_dungeon_floor_column(NtrCpu* c) {
     const int dx = int32_t(c->r[0]), dy = int32_t(c->r[1]), e = floor_extra_cols();
     if (e != floor_drawn_cols) return draw_whole_floor(c);  // (the picture's width changed: all of it)
@@ -1462,6 +1489,7 @@ void* find_hook(const char* name) {
         {"eos_ground_shadow", reinterpret_cast<void*>(&eos_ground_shadow)},
         {"eos_monster_shadow", reinterpret_cast<void*>(&eos_monster_shadow)},
         {"eos_thrown_shadow", reinterpret_cast<void*>(&eos_thrown_shadow)},
+        {"eos_weather_columns", reinterpret_cast<void*>(&eos_weather_columns)},
         {"eos_item_range", reinterpret_cast<void*>(&eos_item_range)},
         {"eos_item_object", reinterpret_cast<void*>(&eos_item_object)},
         {"eos_stat_arrow_range", reinterpret_cast<void*>(&eos_stat_arrow_range)},
