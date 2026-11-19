@@ -25,6 +25,10 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Keys on a physical keyboard: F4 (show original), F10 (DS/16:9/21:9), Shift+F10 (layout), Shift+F4 (side-screen position), Tab
       (speed-up; sound pitch rises with speed), Grave (controls overlay).
 - [ ] F1 > Debug: each native part switched off/on live looks like the original / the native version.
+- [ ] DS comparison window (2026-11-19): F1 > Debug > Rendering > "DS comparison window" opens a second window (1024x384,
+      title "DS view: the original game...") that catches up (a few seconds per minute played) and then plays along: walk,
+      open menus, fight; both windows show the same thing, the second one as on the DS (two screens, original HUD, no sound).
+      Closing either window closes the DS one; the button again closes it. Note where they drift apart (scene/frame).
 - [ ] Dungeon HUD at your own window size and aspect: cards top left, map bottom left, both inside the picture (not in the bars).
 - [ ] Dungeon team-info box (the box under the menu when X opens it): names/HP and the right column (Belly, Money, Weather, Play time); root menu above it.
 - [ ] Dungeon menus (native game windows Supported): X > Team: names in colour with the hearts and the close button; member > Check IQ

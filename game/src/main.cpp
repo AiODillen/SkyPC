@@ -55,6 +55,7 @@
 #include "ui/modal.hpp"
 #include "ui/overlay.hpp"
 #include "process.hpp"
+#include "ds_compare.hpp"
 #include "ui/prelaunch.hpp"
 #include "update_check.hpp"
 #include "ui/preset.hpp"
@@ -187,6 +188,7 @@ public:
 
     // Game thread, once the runtime is gone.
     void shutdown_graphics() {
+        compare_.reset();  // (the DS window quits at the pipe's end)
         world_shadow_.shutdown();
         flush_save();
         if (settings_dirty_ && !settings_path.empty()) save_settings(settings_path, settings);
@@ -298,9 +300,11 @@ public:
             restore_widths.clear();
             unpaced = restore_was_unpaced;
             if (verify_state_only) return false;
-            bool waiting = !std::getenv("EOS_RESTORE_AUTORESUME");  // (testing: no dialog)
+            // (the DS window goes on at once: the width the other window gave the game makes its memory differ)
+            bool waiting = !std::getenv("EOS_RESTORE_AUTORESUME") && !follow_input;  // (testing: no dialog)
             ui::close_all_documents();
-            if (!matches && std::getenv("EOS_RESTORE_CONTINUE")) waiting = false;
+            if (follow_input) std::fprintf(stderr, "ds view: caught up at frame %llu, following\n", (unsigned long long)frames_);
+            if (!matches && (std::getenv("EOS_RESTORE_CONTINUE") || follow_input)) waiting = false;
             else if (waiting || !matches) ui::push_document(std::make_unique<ui::Modal>(ui::Modal::Props{
                 .title = matches ? "Bug checkpoint loaded" : "Checkpoint replay differed",
                 .bodyText = matches ? "The captured frame is ready. Resume when you are ready to investigate."
@@ -316,7 +320,7 @@ public:
                 script_shot_.clear();
                 SDL_Delay(8);
             }
-            if (!matches && !std::getenv("EOS_RESTORE_CONTINUE")) return false;  // (testing: go on from a differing replay)
+            if (!matches && !std::getenv("EOS_RESTORE_CONTINUE") && !follow_input) return false;  // (testing: go on from a differing replay)
             native_ui_router_.cancel(); ui::game_ui::clear_actions();
             eos::native_ui::lifecycle_reset();
             input_hold_ = true;
@@ -324,6 +328,7 @@ public:
         while (restore_event_ < restore_settings.size() && restore_settings[restore_event_].frame == frames_) {
             const auto event = restore_settings[restore_event_++];
             settings = event.value;
+            if (follow_input) follower_view(settings);
             // --window-size is a host-output override for replay checks. Keep it across the recorded settings
             // timeline; the separate recorded width timeline still determines the guest's gameplay viewport.
             if (g_window_w && g_window_h) {
@@ -334,7 +339,19 @@ public:
             else if (event.kind == 2) update_layout();
             else apply_settings();
         }
-        update_input();
+        if (compare_at_frame && frames_ >= compare_at_frame) compare_at_frame = 0, compare_requested_ = true;
+        if (compare_requested_) {
+            compare_requested_ = false;
+            toggle_compare();
+        }
+        if (compare_ && frames_ % 30 == 0 && !compare_->running()) {
+            compare_.reset();
+            ui::push_toast({"info", "DS window closed", "", std::chrono::seconds(2)});
+        }
+        if (follow_input && !restore_frame) {
+            if (!follow_frame()) return false;
+        } else
+            update_input();
         if (const char* at = std::getenv("EOS_SPEEDUP_AT"); at && frames_ == std::strtoull(at, nullptr, 10))  // (testing: the Speed-up key)
             app_action(input::Action::SpeedUp);
         return true;
@@ -1499,6 +1516,8 @@ private:
         a.report_issue = [this](const std::string& text) { report_description_ = text; report_requested_ = true; };
         a.screenshot = [this] { screenshot_requested_ = true; };
         a.load_bug_dump = [this](const std::filesystem::path& state) { load_bug_dump(state); };
+        a.ds_compare = [this] { compare_requested_ = true; };
+        a.ds_compare_open = [this] { return compare_ != nullptr; };
         a.quit = [this] { quit_requested_ = true; };
         a.data_dir = data_dir;
         a.toolchain_dir = toolchain_dir;
@@ -1627,22 +1646,22 @@ private:
 
     uint64_t checkpoint_hash() { return runtime_->state_hash(); }
 
-    void finish_report() {
+    // The files that rebuild this frame by replay from boot (--load-bug-state): a bug dump's, and the DS window's start.
+    // The settings files are written into `dir` as they are made (and also added to `files`).
+    bool checkpoint_files(const std::filesystem::path& dir, std::vector<report::File>& files) {
         checkpoint_recorder_.flush();
-        std::vector<report::File> files;
         const auto add = [&](std::string name, std::string text) { files.push_back({std::move(name), report::bytes(text)}); };
-        files.push_back({"screenshot.png", report::read_file(report_shot_)});
         files.push_back({"initial.sav", checkpoint_save_});
         files.push_back({"initial.wfc", checkpoint_wifi_});
         files.push_back({"inputs.txt", report::read_file(checkpoint_input_)});
-        bool ok = checkpoint_recorder_.good() && !files[0].data.empty() && !files[3].data.empty();
+        bool ok = checkpoint_recorder_.good() && !files.back().data.empty();
         std::ostringstream manifest;
         manifest << "SKYPC_REPLAY_STATE_1\n" << report::version() << "\n" << checkpoint_rom_ << ' '
                  << uint64_t(frames_) << ' ' << checkpoint_hash() << ' ' << checkpoint_settings_.size() << '\n';
         add("state.sky", manifest.str());
         std::ostringstream timeline;
         for (size_t i = 0; i < checkpoint_settings_.size(); ++i) {
-            const auto path = report_dir_ / ("settings-" + std::to_string(i) + ".ini");
+            const auto path = dir / ("settings-" + std::to_string(i) + ".ini");
             ok = save_settings(path, checkpoint_settings_[i].value) && ok;
             files.push_back({path.filename().string(), report::read_file(path)});
             timeline << checkpoint_settings_[i].frame << ' ' << checkpoint_settings_[i].kind << '\n';
@@ -1655,6 +1674,24 @@ private:
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
         add("widths.txt", widths.str());
+        return ok;
+    }
+    static bool write_files(const std::filesystem::path& dir, const std::vector<report::File>& files) {
+        bool ok = true;
+        for (const auto& f : files) {
+            std::ofstream out(dir / f.name, std::ios::binary);
+            out.write(reinterpret_cast<const char*>(f.data.data()), std::streamsize(f.data.size()));
+            out.close();
+            ok = bool(out) && ok;
+        }
+        return ok;
+    }
+
+    void finish_report() {
+        std::vector<report::File> files;
+        const auto add = [&](std::string name, std::string text) { files.push_back({std::move(name), report::bytes(text)}); };
+        files.push_back({"screenshot.png", report::read_file(report_shot_)});
+        bool ok = checkpoint_files(report_dir_, files) && !files[0].data.empty();
         add("description.txt", report_description_ + "\n");
         add("system.txt", report::redact(report::system_info()));
         add("skypc.log", report::redact(report::read_lines(report::log_path(), 80, 600)));
@@ -1664,12 +1701,7 @@ private:
             "The game pauses at the captured frame and checks emulated RAM and the clock before resuming.\n"
             "The original save is never written while loading a report. No ROM is included.\n"
             "This report includes cartridge save and console profile data; review it before sharing.\n");
-        for (const auto& f : files) {
-            std::ofstream out(report_dir_ / f.name, std::ios::binary);
-            out.write(reinterpret_cast<const char*>(f.data.data()), std::streamsize(f.data.size()));
-            out.close();
-            ok = bool(out) && ok;
-        }
+        ok = write_files(report_dir_, files) && ok;
         const auto zip = ok ? report::write_bundle(report_stamp_, files) : std::filesystem::path{};
         std::fprintf(stderr, "bug dump: %s (%s)\n", report_dir_.string().c_str(), ok ? "complete" : "FAILED");
         if (!ok || zip.empty()) {
@@ -1677,6 +1709,70 @@ private:
         } else {
             ui::push_toast({"info", "Bug dump saved", "Saved in the data folder:\nreports/" + zip.filename().string(), std::chrono::seconds(12)});
         }
+    }
+
+    // F1 > Debug > DS comparison window: opens it (a checkpoint of this frame in <data>/compare, and this program started again
+    // on it with --follow-input) or closes it. Called at a frame boundary, before this frame's input is taken.
+    void toggle_compare() {
+        if (compare_) {
+            compare_.reset();
+            ui::push_toast({"info", "DS window closed", "", std::chrono::seconds(2)});
+            return;
+        }
+        if (!runtime_) return;
+        const auto exe = proc::self_exe();
+        if (exe.empty() || rom_path.empty()) { show_error("DS window failed", "The program or ROM path is unknown."); return; }
+        if (!checkpoint_recorder_.is_open()) { show_error("DS window failed", "This session keeps no input history."); return; }
+        const auto dir = report::data_dir() / "compare";
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        std::filesystem::create_directories(dir, ec);
+        std::vector<report::File> files;
+        bool ok = checkpoint_files(dir, files);
+        ok = write_files(dir, files) && ok;
+        if (!ok) { show_error("DS window failed", "Could not write the checkpoint to " + dir.string() + "."); return; }
+        std::vector<std::string> args{rom_path.string(), "--load-bug-state", (dir / "state.sky").string(), "--follow-input",
+                                      "--window-size", "1024x384"};
+        if (data_dir_given) args.insert(args.end(), {"--data-dir", data_dir.string()});
+        if (const char* extra = std::getenv("EOS_DS_COMPARE_ARGS")) {  // (testing: e.g. "--shots DIR FROM TO STEP" for the DS window)
+            std::istringstream words(extra);
+            for (std::string w; words >> w;) args.push_back(w);
+        }
+        auto leader = std::make_unique<ds_compare::Leader>();
+        std::string error;
+        if (!leader->start(exe, args, error)) { show_error("DS window failed", "Could not start " + exe.string() + ": " + error); return; }
+        compare_ = std::move(leader);
+        compare_steps_.clear();
+        std::fprintf(stderr, "ds view: started at frame %llu\n", (unsigned long long)frames_);
+        ui::push_toast({"info", "DS window", "It replays this session from the start, then plays along with your input.",
+                        std::chrono::seconds(5)});
+    }
+
+    // --follow-input (the DS window): the leader's input for the next frame, waited for (the leader paces this process).
+    bool follow_frame() {
+        ds_compare::Input in;
+        for (;;) {
+            const int got = follower_.take(frames_ + 1, in, 50);
+            if (got > 0) break;
+            if (got < 0) {
+                std::fprintf(stderr, "ds view: the other window is gone\n");
+                return false;
+            }
+            if (!pump_events()) return false;
+        }
+        for (const std::string& step : in.steps) {  // (the cheats, as script_input does them)
+            if (step == "stairs") cfie::request_stairs = true;
+            else if (step.rfind("levelup ", 0) == 0) cfie::request_levels = std::atoi(step.c_str() + 8);
+            else if (step == "skipfloors") cfie::request_skip = true;
+        }
+        cfie::stick = {in.ax, in.ay};
+        cfie::analog_movement = cfie::AnalogMovement(in.analog);
+        runtime_->set_buttons(in.held, in.pressed);
+        if (in.touching) runtime_->touch(in.x, in.y);
+        else runtime_->release_touch();
+        presses_ = 0;
+        input_active_ = in.held != 0 || in.touching;
+        return true;
     }
 
 public:
@@ -1782,6 +1878,7 @@ private:
             else cfie::request_skip = true;
             recorder.command(frames_ + 1, step);
             checkpoint_recorder_.command(frames_ + 1, step);
+            if (compare_) compare_steps_.push_back(step);
             ui::push_toast({"info", title, "When the game waits for your next move.", std::chrono::seconds(2)});
             return;
         }
@@ -1927,6 +2024,7 @@ private:
         else
             t += v.interpolate ? ", 60 fps 3D" : ", 30 fps 3D";
         t += "  |  F1 menu";
+        if (follow_input) t = std::string(kTitle) + "  |  DS view: the original game, following the other window";
         main_thread::run([w = window_, t] { SDL_SetWindowTitle(w, t.c_str()); }, false);
     }
 
@@ -2176,6 +2274,11 @@ private:
         const int tx = std::clamp(int(sx), 0, kScreenW - 1), ty = std::clamp(int(sy), 0, kScreenH - 1);
         recorder.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
         checkpoint_recorder_.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
+        if (compare_) {  // (the DS window gets the same input for the same frame; its cheats first)
+            for (const std::string& step : compare_steps_) compare_->send("C " + std::to_string(frames_ + 1) + " " + step + "\n");
+            compare_steps_.clear();
+            compare_->send(ds_compare::format({frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y, int(c.analog_movement), {}}));
+        }
         runtime_->set_buttons(b, presses_);
         controls_update(b | presses_, touching, tx, ty, stick);
         presses_ = 0;
@@ -2637,6 +2740,14 @@ public:
     std::filesystem::path data_dir, toolchain_dir, ui_shot_dir;
     bool data_dir_given = false;      // --data-dir (passed on when the program starts itself again)
     std::filesystem::path rom_path;   // the ROM the game was loaded from (for F1 > Load dump)
+    // Debugging: the DS comparison window (ds_compare.hpp). This process leads (compare_: the follower process), or with
+    // --follow-input it is the DS window and follows (follower_: the leader's input).
+    std::unique_ptr<ds_compare::Leader> compare_;
+    bool compare_requested_ = false;          // F1 > Debug: open or close it at the next frame boundary
+    uint64_t compare_at_frame = 0;            // --ds-compare / --ds-compare-at-frame
+    std::vector<std::string> compare_steps_;  // cheats for the next frame, sent before its input
+    bool follow_input = false;
+    ds_compare::Follower follower_;
     std::optional<app_icon::Icon> icon_;  // the game's icon, once it is set up
     std::thread exe_icon_thread_;
     bool patch_exe_icon = false;          // write it into skypc.exe (not in tests: --data-dir, nor with --no-exe-icon)
@@ -2893,7 +3004,7 @@ int main(int argc, char** argv) {
     for (int i = first_option; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--no-settings" || a == "--input-script" || a == "--ui-script" || a == "--unpaced" ||
-            a == "--exit-after-frames" || a == "--help" || a == "-h")
+            a == "--exit-after-frames" || a == "--follow-input" || a == "--help" || a == "-h")
             testing = true;
     }
     report::set_data_dir(data_dir);
@@ -2964,6 +3075,9 @@ int main(int argc, char** argv) {
                      "  --crash-at-frame <n>               crash (access violation) at frame n, to see the crash dialog\n"
                      "  --abort-at-frame <n>                 abort at frame n, likewise\n"
                      "  --load-bug-state <state.sky>         reconstruct a captured bug checkpoint (read-only save)\n"
+                     "  --ds-compare                         debugging: open the DS comparison window at once (F1 > Debug)\n"
+                     "  --ds-compare-at-frame <n>            ... at frame n\n"
+                     "  --follow-input                       with --load-bug-state: be the DS comparison window (input from stdin)\n"
                      "  --ignore-bug-state-version          debug a report in a modified build; memory check still required\n"
                      "  --verify-bug-state                   exit after verifying the restored memory\n"
                      "  --report-at-frame <n>                make a problem report at frame n, as the menu's Bug dump does\n"
@@ -3026,6 +3140,8 @@ int main(int argc, char** argv) {
     uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, exits_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0, bubbles_from = 0, weather_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
+    bool follow_input = false;  // --follow-input
+    uint64_t ds_compare_at = 0;
     std::vector<CheckpointSettings> restore_settings;
     std::vector<std::pair<uint64_t, int>> restore_widths;
     for (int i = first_option; i < argc; i++) {
@@ -3033,6 +3149,12 @@ int main(int argc, char** argv) {
         const bool has_value = i + 1 < argc;
         if (a == "--load-bug-state" && has_value)
             bug_state_path = argv[++i];
+        else if (a == "--follow-input")
+            follow_input = true;
+        else if (a == "--ds-compare")
+            ds_compare_at = 1;
+        else if (a == "--ds-compare-at-frame" && has_value)
+            ds_compare_at = std::max<uint64_t>(1, std::strtoull(argv[++i], nullptr, 10));
         else if (a == "--verify-bug-state") verify_state_only = true;
         else if (a == "--ignore-bug-state-version") ignore_bug_state_version = true;
         else if (a == "--trace-calls")
@@ -3349,6 +3471,16 @@ int main(int argc, char** argv) {
             std::strtoull(from, nullptr, 10);
     }
 
+    if (follow_input) {  // the DS comparison window (ds_compare.hpp): the session's checkpoint, shown as on the DS, muted
+        if (bug_state_path.empty()) {
+            std::fprintf(stderr, "--follow-input needs --load-bug-state\n");
+            return 2;
+        }
+        follower_view(settings);
+        for (CheckpointSettings& c : restore_settings) follower_view(c.value);
+        SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+    }
+
     // Windows: the game's icon goes into this exe (app_icon.hpp), except in tests (--data-dir) and with --no-exe-icon.
     const bool patch_exe_icon = !data_dir_given && !no_exe_icon && !explicit_rom;
 #ifdef _WIN32
@@ -3445,7 +3577,10 @@ int main(int argc, char** argv) {
     host.restore_settings = std::move(restore_settings);
     host.restore_widths = std::move(restore_widths);
     host.verify_state_only = verify_state_only;
-    host.restore_was_unpaced = unpaced;
+    host.restore_was_unpaced = unpaced || follow_input;  // (the DS window is paced by the input it is sent)
+    host.follow_input = follow_input;
+    host.compare_at_frame = ds_compare_at;
+    if (follow_input) host.follower_.start();
     host.settings = settings;
     host.settings_path = settings_path;
     if (!settings_path.empty()) host.scene_layouts_path = settings_path.parent_path() / "scene_layouts.txt";

@@ -1,5 +1,24 @@
 # Explorers of Sky port status
 
+## 2026-11-19 (night): DS comparison window (original DS game next to the single screen, in lockstep)
+
+- **Asked (user):** a debug view: one window the DS version, the other our single-screen version (chosen: a second game process
+  in lockstep, since the aspect changes guest code and one game cannot be both).
+- **Done:**
+  - F1 > Debug > Rendering > "DS comparison window" (toggle), `--ds-compare`, `--ds-compare-at-frame N`. The leader writes a
+    checkpoint (bug-dump format) to `<data>/compare/` and starts `skypc ROM --load-bug-state .../state.sky --follow-input
+    --window-size 1024x384`; the follower replays to that frame unseen, then gets every frame's input over its stdin
+    (`game/src/ds_compare.*`). Follower: DS view, original rendering, muted, read-only save, no settings written.
+  - Fix found on the way: a library switches LC_NUMERIC (de_DE here) mid-run, so `%f` text broke; the pipe sends float bits and
+    input_script's `analog` lines use to_chars/from_chars (was a latent bug-dump replay drift for stick input).
+- **Evidence:** Beach Cave save, leader 16:9 single, window opened at frame 3600, walking 9000-9900, 10200 frames: follower
+  "caught up at frame 3600, following", both exit 0, 20 + 20 shots `/tmp/dsc/lead`, `/tmp/dsc/ds`; side by side
+  `/tmp/dsc/cmp_frame_009300.png` / `009900.png`: same room, same team positions. ctest input_script/settings/input pass
+  (input_script fails 6 checks under de_DE without the fix).
+- **Broken / open:** not yet tried on the real desktop by the user (USER_CHECKS Verify). Emulation-setting changes after opening
+  are not forwarded. Drift where wide-only guest code differs is possible and not yet measured over a long session.
+- **Next:** user check; then back to the special-episode survey (previous entry's Next).
+
 ## 2026-11-19 (later): every main-story routine surveyed; 25 more scene rows; show=top gives way to a blank top
 
 - **Done:**

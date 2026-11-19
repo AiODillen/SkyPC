@@ -1,5 +1,6 @@
 // Scripted input and its recorder: a recording read back gives the input it was made from (buttons, taps, touch, the analog
 // stick as exact floats), marks and warnings come through, and a recording made with other settings is refused.
+#include <clocale>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -170,6 +171,12 @@ int main() {
     test_parse();
     test_comments();
     test_round_trip();
+    // Again with a decimal comma (a library may switch LC_NUMERIC while the program runs): the text must not change.
+    if (std::setlocale(LC_NUMERIC, "de_DE.UTF-8")) {
+        test_parse();
+        test_round_trip();
+        std::setlocale(LC_NUMERIC, "C");
+    }
     if (failures) std::fprintf(stderr, "%d check(s) failed\n", failures);
     else std::printf("input script: all checks passed\n");
     return failures ? 1 : 0;

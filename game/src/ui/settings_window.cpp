@@ -694,6 +694,23 @@ DebugWindow::DebugWindow() {
             "widescreen picture (ground maps and dungeons; menus and the title stay 4:3). The \"View\" key (default F10) "
             "cycles DS, 16:9, 21:9. Sets Layout and Aspect ratio; the single-screen layout comes back from DS.")
             .root()->SetId("debug-view");
+        leftPane.register_control(
+            leftPane.add_button(ControlledButton::Props{
+                .text = "DS comparison window",
+                .isSelected = [] { return app().ds_compare_open && app().ds_compare_open(); },
+                .isDisabled = [] { return !app().ds_compare || !app().game_running || !app().game_running(); },
+            }).on_pressed([] {
+                play_sound(kSoundItemChange);
+                app().ds_compare();
+            }),
+            rightPane, [](Pane& pane) {
+                pane.add_rml("Opens (or closes) a second window with the original DS game next to this one: both screens side "
+                             "by side at 4:3, drawn by the game itself, muted. It replays this session from the start (unseen), "
+                             "then plays along with every input given here, frame by frame.<br/><br/>"
+                             "This window's width changes some of the game's own code (camera, tile counts), so the two can "
+                             "drift apart in places. The DS window never saves.");
+            })
+            .root()->SetId("debug-ds-compare");
         enum_row(leftPane, rightPane, "Native game windows", SETTING(native_ui), {0, 1, 2},
             {"Off (original)", "Shadow (beside original)", "Supported (replaces original)"},
             "Debugging. Supported (the default) draws the game's windows natively; Off draws the original windows, Shadow a "

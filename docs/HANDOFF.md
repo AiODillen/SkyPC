@@ -4,6 +4,24 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
+## DS comparison window (debugging) — 2026-11-19
+
+- F1 > Debug > Rendering > **DS comparison window** (or `--ds-compare` / `--ds-compare-at-frame N`): a second skypc process shows
+  the original DS game (two 4:3 screens side by side, `show_original`, 30 fps 3D, muted, read-only save; `follower_view` in
+  settings.hpp) next to the single-screen window, in lockstep. Code: `game/src/ds_compare.{hpp,cpp}`, `SdlHost::toggle_compare`
+  / `follow_frame` (main.cpp).
+- How: the leader writes a bug-dump checkpoint of the current frame to `<data>/compare/` (`checkpoint_files`, shared with
+  finish_report) and starts itself with `--load-bug-state <that>/state.sky --follow-input`; the follower replays unseen to the
+  checkpoint (memory MISMATCH there is expected: the aspect changes guest code), then takes each frame's final input (buttons,
+  presses, touch, stick as float bits, analog mode, cheats) from stdin (SDL process pipe). EOF = quit; the leader polls the
+  process every 30 frames. Paced by the input (follower unpaced). Testing: `EOS_DS_COMPARE_ARGS="--shots DIR A B STEP"` is
+  appended to the follower's arguments.
+- Limits: emulation settings changed after the window opened (cpu speed, fast loading) are not sent (reopen it); the two can
+  drift where wide-only guest code differs (camera clamps, tile counts, key-read latch).
+- Trap: this machine has `LC_NUMERIC=de_DE` and a library switches the locale while the program runs (seen mid-run in the
+  follower): `%f`/`%g` text then uses a decimal comma. Never put floats through printf/scanf text that another run parses;
+  input_script's `analog` uses to_chars/from_chars now (ctest input_script also runs under de_DE).
+
 ## Scene jump (testing) — 2026-11-19
 
 - Script source: `tools/eos_decompile_scripts.py ROM /tmp/exps/out` (skytemple-files in `/tmp/stvenv`, user allowed 2026-11-19)
@@ -583,6 +601,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] W3 first integration gate: native UI/HUD/world report capture/replay, host-size override, virtual refresh checks and forced wide 3D darkness (2026-11-03; NATIVE_PRESENTATION_ROLLOUT.md)
 - [x] W3 combined fades/transitions: completed compositor brightness, native RGB coverage/white endpoint, deterministic game UI cosmetics, 45000 exact frames through boss/ground and exact captured-report PNG (2026-11-03)
 - [x] 2026-11-04 F1 > Debug: native vs original per part (UI classes, HUD cards/map, world floors/sprites), live, F4 = all original, F10 = DS / 16:9 / 21:9 view, Tab = speed-up; [ ] F4/F10/Tab/Shift+F10 physical-keyboard check
+- [x] 2026-11-19 DS comparison window: original DS game in a second window, lockstep with the single screen (F1 > Debug > Rendering, `--ds-compare`); [ ] user check on the desktop
 - [ ] Wider world view (2026-11-05): [x] dungeon floors/grid/darkness to 32:9 with native floors (unwrapped layers, split-frame segments); [x] dungeon native sprites (8bpp + extended OBJ palettes, split frames) and monsters shown to the edges (`eos_display_rect`); [x] ground past 96 px (`project_ground`, capture history); [x] past a ground map's edge its outer wall repeats (`edges` key, `cfie::edge_column`; non-repeating edges: 4-chunk band mirrored back and forth); [x] past a ground map's end black, camera stops at exit sides (2026-11-07, replaced the stepped-edge frame: `Presenter::set_map_edges`, `eos_ground_camera_clamp`); [x] ground sprites/NPCs and cutscene entrances past 96 px seen at 32:9 (town dump 7893, Koffing/Zubat dump 45460); [x] shadows and dungeon floor items past OAM's reach (simple objects: `eos_ground_shadow`, `eos_monster_shadow`, `eos_item_*`, `objects` key); [x] thrown-item shadows (`eos_thrown_shadow`, not seen in play) and stat-change arrows (`eos_stat_arrow_*`); [ ] ov29_022F2B74 (from SetLeaderAction, leader-centred: probably harmless)
 - [ ] W3 rollout: [x] weather/darkness/effect census gates (2026-11-07), [x] all native rendering on by default (2026-11-07; vanilla only in F1 > Debug), [ ] transition gate's 325 common-centre ground frames (parked), scene-specific viewport rollout
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)

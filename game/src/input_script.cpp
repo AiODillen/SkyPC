@@ -1,6 +1,7 @@
 #include "input_script.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -20,6 +21,22 @@ bool same_name(const char* a, const std::string& b) {
     for (std::size_t i = 0; i < b.size(); i++)
         if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
     return true;
+}
+
+// "x,y" floats without the locale (a library may switch LC_NUMERIC to a decimal comma while the program runs), exact.
+std::string pair(float x, float y) {
+    char text[64];
+    char* end = std::to_chars(text, text + 30, x).ptr;
+    *end++ = ',';
+    end = std::to_chars(end, text + sizeof text, y).ptr;
+    return std::string(text, end);
+}
+bool parse_pair(const std::string& text, float& x, float& y) {
+    const char* const last = text.data() + text.size();
+    const auto a = std::from_chars(text.data(), last, x);
+    if (a.ec != std::errc() || a.ptr == last || *a.ptr != ',') return false;
+    const auto b = std::from_chars(a.ptr + 1, last, y);
+    return b.ec == std::errc() && b.ptr == last;
 }
 
 }  // namespace
@@ -93,7 +110,7 @@ bool load(const std::filesystem::path& path, Script& script, std::string& error)
         else if (cmd == "tap") ok = parse_buttons(arg, s.taps);
         else if (cmd == "touch") ok = std::sscanf(arg.c_str(), "%d,%d", &s.touch_x, &s.touch_y) == 2;
         else if (cmd == "stick") s.stick = ok = std::sscanf(arg.c_str(), "%d,%d", &s.stick_x, &s.stick_y) == 2;
-        else if (cmd == "analog") s.analog = ok = std::sscanf(arg.c_str(), "%f,%f", &s.analog_x, &s.analog_y) == 2;
+        else if (cmd == "analog") s.analog = ok = parse_pair(arg, s.analog_x, s.analog_y);
         else if (cmd == "rstick") s.rstick = ok = std::sscanf(arg.c_str(), "%d,%d", &s.rstick_x, &s.rstick_y) == 2;
         else if (cmd == "shot") s.shot = arg, ok = !arg.empty();
         else if (cmd == "quit") s.quit = true;
@@ -201,7 +218,7 @@ void Recorder::add(std::uint64_t frame, std::uint32_t held, std::uint32_t presse
     }
     if (analog_changed) {
         if (last_ax_ != 0 || last_ay_ != 0)
-            std::fprintf(f_, "%llu analog %.9g,%.9g %llu\n", (unsigned long long)analog_from_, last_ax_, last_ay_,
+            std::fprintf(f_, "%llu analog %s %llu\n", (unsigned long long)analog_from_, pair(last_ax_, last_ay_).c_str(),
                          (unsigned long long)(frame - analog_from_));
         analog_from_ = frame;
     }
@@ -230,7 +247,7 @@ void Recorder::end_runs(std::uint64_t frame) {
         std::fprintf(f_, "%llu touch %d,%d %llu\n", (unsigned long long)touch_from_, last_x_, last_y_,
                      (unsigned long long)(frame - touch_from_));
     if ((last_ax_ != 0 || last_ay_ != 0) && frame > analog_from_)
-        std::fprintf(f_, "%llu analog %.9g,%.9g %llu\n", (unsigned long long)analog_from_, last_ax_, last_ay_,
+        std::fprintf(f_, "%llu analog %s %llu\n", (unsigned long long)analog_from_, pair(last_ax_, last_ay_).c_str(),
                      (unsigned long long)(frame - analog_from_));
     std::fflush(f_);
 }

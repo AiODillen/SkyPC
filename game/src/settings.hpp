@@ -158,6 +158,15 @@ inline void set_view_mode(Settings& s, View v) {
         s.aspect = v == View::Wide16x9 ? Aspect::W16x9 : Aspect::W21x9;
     }
 }
+// --follow-input (the DS comparison window, ds_compare.hpp): whatever the session's settings say, both 4:3 screens side by
+// side, drawn by the game itself, 3D at the DS's 30 fps, in a window (the other window paces it).
+inline void follower_view(Settings& s) {
+    set_view_mode(s, View::Ds);
+    s.show_original = true;
+    s.interpolate = s.display_rate = false;
+    s.fullscreen = false;
+    s.controls_overlay = false;
+}
 // DS -> 16:9 -> 21:9 -> DS (any other view goes to DS first).
 inline View next_view(View v) { return v == View::Ds ? View::Wide16x9 : v == View::Wide16x9 ? View::Wide21x9 : View::Ds; }
 inline const char* view_label(View v) {
