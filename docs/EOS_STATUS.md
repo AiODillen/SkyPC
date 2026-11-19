@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-11-19 (afternoon): repo on Gitea, history cleaned, package.py for the workspace dev container
+
+- **Done:**
+  - The port has a remote now: `git@git.aio.rest:dillen/skypc-port.git` (public, remote name `gitea`), all 8 branches pushed.
+    Before: HEAD was detached with 163 commits on no branch; `main` was fast-forwarded to it.
+  - History rewritten on every branch (git-filter-repo, same mailmap as `../tools/publish_sync.sh`): all commits are
+    `ndillenberger <dillen@aio.rest>`, `hover.png` (game title art) is gone from all history. `publish` now has the same
+    hashes as the `~/dev/personal/SkyPC-public` export. Raw pre-rewrite bundle: `~/skypc-backup/port-raw-20261119.bundle`.
+    `user.email` is set in this repo's config. `tools/check_no_game_data.py`: 388 files clean.
+  - `tools/package.py`: `SKYPC_ENGINE=podman|docker` (default docker) and `linux --prepare-only` (only builds the
+    `skypc-linux-build` image). The SkyPC workspace dev container (`../dev`, `../container/dev.Containerfile`) is built FROM
+    that image, so dev builds use the release LLVM 22.
+- **Broken / open:** nothing in the port; the dev container is being verified (workspace `MIGRATION.md` §4).
+- **Next:** port work continues as in the section below; build/run through `../dev port build|test|smoke` / `../dev game`
+  once the container checks pass (workspace `DEVENV.md`).
+
 ## 2026-11-19 (night): DS comparison window (original DS game next to the single screen, in lockstep)
 
 - **Asked (user):** a debug view: one window the DS version, the other our single-screen version (chosen: a second game process

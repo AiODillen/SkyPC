@@ -413,6 +413,8 @@ or JIT is used. `docs/ARCHITECTURE.md` contains inherited FFCC plans: prefer cur
 | `docs/ARCHITECTURE.md` | Inherited FFCC architecture/plans; use current source and this guide for EoS behavior. |
 
 ## Build and run
+Repo: `git@git.aio.rest:dillen/skypc-port.git` (remote `gitea`, public; commit as `dillen@aio.rest`, set in the repo config).
+Container path (preferred from 2026-11-19): `../dev port build|test|smoke`, `../dev game` (workspace `DEVENV.md`); the host commands below still work.
 ```sh
 cd port
 R="../Pokemon Mystery Dungeon - Explorers of Sky (Europe) (En,Fr,De,Es,It).nds"
@@ -613,7 +615,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
   (2026-10-27: start-screen title/colours + FFCC-only settings rows removed from the UI only; underlying code, window title, binary names, art still open)
 - [ ] US + JP (ROM hashes, ELFs per region, per-region hooks)
-- [ ] Packaging: AppImage built + smoke OK 2026-10-27 (`tools/package.py linux`, Docker), Windows exe, macOS dmg (see docs/PACKAGING.md); CI check for no game data
+- [ ] Packaging: AppImage built + smoke OK 2026-10-27 (`tools/package.py linux`, Docker; `SKYPC_ENGINE=podman` and `--prepare-only` since 2026-11-19), Windows exe, macOS dmg (see docs/PACKAGING.md); CI check for no game data
 - [ ] Mod support: SkyTemple ROMs; native hook API
 
 ## Working agreements

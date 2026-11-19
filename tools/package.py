@@ -280,6 +280,7 @@ def package_windows(args):
 
 
 IMAGE = "skypc-linux-build"
+ENGINE = os.environ.get("SKYPC_ENGINE", "docker")  # or podman (the SkyPC workspace ./dev passes its choice)
 DESKTOP = """[Desktop Entry]
 Type=Application
 Name=Pokemon Mystery Dungeon: Explorers of Sky (PC port)
@@ -312,7 +313,7 @@ def ico_png(ico: Path) -> bytes:
 
 def docker_prepare():
     name, digest, _inner = LLVM_ARCHIVES["linux"]
-    run(["docker", "build", "-t", IMAGE, "-f", ROOT / "tools" / "docker" / "linux.Dockerfile",
+    run([ENGINE, "build", "-t", IMAGE, "-f", ROOT / "tools" / "docker" / "linux.Dockerfile",
          "--build-arg", f"LLVM_URL={LLVM_RELEASE}{name}", "--build-arg", f"LLVM_SHA256={digest}", ROOT / "tools" / "docker"])
 
 
@@ -321,9 +322,11 @@ def package_linux(args):
     version = args.version or version_from_git()
     if not os.environ.get("FFCC_IN_DOCKER"):
         docker_prepare()
+        if args.prepare_only:
+            return
         if args.smoke:
             return smoke_linux(args, version)
-        run(["docker", "run", "--rm", "-v", f"{ROOT}:/src", "-v", f"{IMAGE}-cache:/build", IMAGE, "python3", "/src/tools/package.py", "linux",
+        run([ENGINE, "run", "--rm", "-v", f"{ROOT}:/src", "-v", f"{IMAGE}-cache:/build", IMAGE, "python3", "/src/tools/package.py", "linux",
              "--version", version] + (["--no-build"] if args.no_build else []))
         return
 
@@ -422,7 +425,7 @@ def smoke_linux(args, version):
         "--first-run --unpaced --input-script /tmp/smoke.txt; "
         "cp /tmp/smoke.png /src/dist/smoke-linux.png; echo SMOKE OK"
     )
-    run(["docker", "run", "--rm", "-v", f"{ROOT}:/src", "-v", f"{rom}:/rom/game.nds:ro", IMAGE, "bash", "-c", script])
+    run([ENGINE, "run", "--rm", "-v", f"{ROOT}:/src", "-v", f"{rom}:/rom/game.nds:ro", IMAGE, "bash", "-c", script])
     print(f"\nboot screenshot: {ROOT / 'dist' / 'smoke-linux.png'}")
 
 
@@ -432,6 +435,7 @@ def main():
     ap.add_argument("--version", help=f"default: the git tag, or {DEFAULT_VERSION}")
     ap.add_argument("--llvm-dir", help=f"an installed LLVM {LLVM_VERSION} to take the compiler from (default: download it)")
     ap.add_argument("--no-build", action="store_true", help="package the last build in build/pkg-<target>")
+    ap.add_argument("--prepare-only", action="store_true", help="linux: only build the build image (the SkyPC dev image starts from it)")
     ap.add_argument("--smoke", metavar="ROM", help="linux: instead of packaging, set up and boot the last AppImage from this ROM in a container")
     args = ap.parse_args()
     if args.target == "windows":
