@@ -3497,11 +3497,13 @@ int main(int argc, char** argv) {
         }
         status = setup::check(data_dir);
         if (setup_only) {
-            // No window: setup from the command line (testing).
+            // No window: setup from the command line (testing, and RecompLauncher's "prepare" step).
             setup::Request request{data_dir, setup_rom, toolchain_dir};
             setup::Callbacks callbacks;
+            // "progress <0..1> <step>" on standard output, one line each: what RecompLauncher's "prepare" step reads.
             callbacks.progress = [](float f, const std::string& step) {
-                std::fprintf(stderr, "[%3d%%] %s\n", int(f * 100), step.c_str());
+                std::printf("progress %.2f %s\n", f, step.c_str());
+                std::fflush(stdout);
             };
             const setup::Result result = setup::run(request, callbacks);
             if (!result.ok) std::fprintf(stderr, "setup failed: %s\n", result.error.c_str());
@@ -3647,13 +3649,20 @@ int main(int argc, char** argv) {
     host.status = status;
     host.patch_exe_icon = patch_exe_icon;
     host.ui_shot_dir = ui_shot_dir;
-    // The start screen is shown on every launch (Dusklight's prelaunch), unless the settings skip it and a game is ready
-    // to run, or a ROM was given on the command line.
-    host.show_prelaunch = force_prelaunch || (!explicit_rom && !(host.settings.skip_prelaunch && status.state == setup::State::Ready));
-    // A newer release on GitHub (Settings -> Interface turns this off); test runs never look.
+    // Started by RecompLauncher (docs/PUBLISHING.md): it has set the game up already (its "prepare" step), shows its own
+    // start page, installs updates itself and has Big Picture mode for a controller and a TV.
+    const char* launcher_env = std::getenv("RECOMPLAUNCHER");
+    const char* launcher_mode = std::getenv("RECOMPLAUNCHER_MODE");
+    const bool from_launcher = launcher_env && std::string_view(launcher_env) == "1";
+    const bool big_picture = from_launcher && launcher_mode && std::string_view(launcher_mode) == "bigpicture";
+    // The start screen is shown on every launch (Dusklight's prelaunch), unless the settings skip it (or RecompLauncher
+    // started us) and a game is ready to run, or a ROM was given on the command line.
+    const bool skip_start = host.settings.skip_prelaunch || from_launcher;
+    host.show_prelaunch = force_prelaunch || (!explicit_rom && !(skip_start && status.state == setup::State::Ready));
+    // A newer release on GitHub (Settings -> Interface turns this off); test runs never look, nor does a launcher's copy.
     if (!update_check_as.empty()) update::start(update_check_as);
-    else if (!testing && host.settings.check_updates) update::start(report::version());
-    game.fullscreen = host.settings.fullscreen;
+    else if (!testing && !from_launcher && host.settings.check_updates) update::start(report::version());
+    game.fullscreen = host.settings.fullscreen || big_picture;
     host.settings.fullscreen = false;  // the window starts windowed; set_fullscreen below records the state
     if (!host.open_window()) return 1;
 

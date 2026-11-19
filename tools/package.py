@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds a release package: the program and the compiler it needs, and nothing of the game.
 
-  python tools/package.py windows [--version 0.3.1-alpha] [--llvm-dir DIR] [--no-build]
+  python tools/package.py windows [--version 0.4.0-alpha] [--llvm-dir DIR] [--no-build]
   python tools/package.py linux   (run inside tools/docker/linux.Dockerfile's image: see docs/PACKAGING.md)
 
 The package holds the program, a small piece of LLVM (clang and the linker, with clang's own headers: the player's PC
@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_no_game_data as guard  # noqa: E402
 
-DEFAULT_VERSION = "0.3.1-alpha"
+REPOSITORY = "https://github.com/AiODillen/SkyPC"
 LLVM_VERSION = "22.1.8"
 LLVM_MAJOR = LLVM_VERSION.split(".")[0]
 LLVM_RELEASE = f"https://github.com/llvm/llvm-project/releases/download/llvmorg-{LLVM_VERSION}/"
@@ -74,12 +74,28 @@ README_TXT = """Pokemon Mystery Dungeon: Explorers of Sky, PC port ({version}, a
      c838a5adf1ed32d2da8454976e5b1a1aa189c139
    It is checked and built into a game for your PC (about a minute, once). Nothing else has to be installed.
 
-This package contains no game data. It is an early alpha: report problems from the in-game menu (Report an issue).
+This package contains no game data. It is an early alpha: problems and bug dumps (F1, Bug dump) go to
+{repo}/issues
 {unsigned}
 Your saves and settings are kept in {data}.
 Put a file named portable.txt next to the program to keep them in a "data" folder beside it instead.
 
-The licences of what the package contains are in the licenses folder and NOTICE.md.
+The licences of what the package contains are in the licenses folder and NOTICE.md; SOURCE.txt says where the
+source code of this exact build is.
+"""
+
+SOURCE_TXT = """SkyPC {version}
+
+SkyPC is free software under the GNU General Public License, version 3 or later (LICENSE). The source code of this
+build is at:
+
+  {repo}/tree/{commit}
+
+with melonDS at commit {melonds} (the third_party/melonDS submodule):
+
+  https://github.com/melonDS-emu/melonDS/tree/{melonds}
+
+The other components and their licences are listed in NOTICE.md and the licenses folder.
 """
 
 
@@ -96,15 +112,49 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def cmake_version() -> str:
+    """The version in CMakeLists.txt's project() call, as an alpha ("0.4.0-alpha")."""
+    import re
+    m = re.search(r"project\(SkyPC VERSION (\d+\.\d+\.\d+)", (ROOT / "CMakeLists.txt").read_text())
+    if not m:
+        sys.exit("no project(SkyPC VERSION x.y.z) in CMakeLists.txt")
+    return m.group(1) + "-alpha"
+
+
 def version_from_git() -> str:
+    """The tag on HEAD if there is one, else CMakeLists.txt's version. A tag that disagrees with CMakeLists.txt stops the
+    package: the program reports CMakeLists.txt's version to the update check and in problem reports."""
     try:
         out = subprocess.run(["git", "describe", "--tags", "--exact-match"], cwd=ROOT, capture_output=True, text=True)
         tag = out.stdout.strip()
         if out.returncode == 0 and tag:
-            return tag[1:] if tag.startswith("v") else tag
+            tag = tag[1:] if tag.startswith("v") else tag
+            if tag.split("-")[0] != cmake_version().split("-")[0]:
+                sys.exit(f"tag {tag} does not match CMakeLists.txt's version {cmake_version()}")
+            return tag
     except OSError:
         pass
-    return DEFAULT_VERSION
+    return cmake_version()
+
+
+def git_commit(path: Path = ROOT) -> str:
+    out = subprocess.run(["git", "-c", "safe.directory=*", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True)
+    if out.returncode != 0 or not out.stdout.strip():
+        sys.exit(f"cannot read the git commit of {path}")
+    dirty = subprocess.run(["git", "-c", "safe.directory=*", "status", "--porcelain", "--untracked-files=no"], cwd=path,
+                           capture_output=True, text=True).stdout.strip()
+    if dirty and path == ROOT:
+        print("warning: the working tree has uncommitted changes; SOURCE.txt names HEAD", flush=True)
+    return out.stdout.strip()
+
+
+def write_source_and_launcher_files(stage: Path, version: str):
+    """SOURCE.txt (where the source of this build is: the GPL's offer) and recomplauncher.json (RecompLauncher's setup and
+    settings, docs/PUBLISHING.md) at the top of the package."""
+    (stage / "SOURCE.txt").write_text(SOURCE_TXT.format(
+        version=version, repo=REPOSITORY, commit=git_commit(), melonds=git_commit(ROOT / "third_party" / "melonDS")),
+        encoding="utf-8")
+    shutil.copy2(ROOT / "tools" / "recomplauncher.json", stage / "recomplauncher.json")
 
 
 def llvm_source(target: str, llvm_dir: str | None) -> Path:
@@ -258,7 +308,7 @@ def package_windows(args):
     if not exe.exists():
         sys.exit(f"{exe} was not built")
 
-    stage = ROOT / "dist" / f"SkyPC-{version}-windows-x64"
+    stage = ROOT / "dist" / f"SkyPC-{version}-Windows-x64"
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
     shutil.copy2(exe, stage / "skypc.exe")
@@ -268,13 +318,14 @@ def package_windows(args):
     check_no_build_paths(stage)
     copy_llvm(llvm, "windows", stage)
     copy_licenses(build_dir, stage)
+    write_source_and_launcher_files(stage, version)
     (stage / "README.txt").write_text(README_TXT.format(
-        version=version,
+        version=version, repo=REPOSITORY,
         start="Extract this folder somewhere you can write to (not Program Files) and run skypc.exe.",
         unsigned="\nThe program is not signed: Windows SmartScreen or your antivirus may warn about it the first time\n(choose More info, then Run anyway).\n",
         data="%APPDATA%\\SkyPC\\ExplorersOfSky"), encoding="utf-8")
     scan(stage)
-    out = ROOT / "dist" / f"SkyPC-{version}-windows-x64.zip"
+    out = ROOT / "dist" / f"SkyPC-{version}-Windows-x64.zip"
     zip_dir(stage, out)
     print(f"\n{out} ({out.stat().st_size / 1e6:.1f} MB)")
 
@@ -283,7 +334,7 @@ IMAGE = "skypc-linux-build"
 ENGINE = os.environ.get("SKYPC_ENGINE", "docker")  # or podman (the SkyPC workspace ./dev passes its choice)
 DESKTOP = """[Desktop Entry]
 Type=Application
-Name=Pokemon Mystery Dungeon: Explorers of Sky (PC port)
+Name=SkyPC
 Comment=Pokemon Mystery Dungeon: Explorers of Sky, built from your own copy of the game
 Exec=skypc
 Icon=skypc
@@ -343,7 +394,7 @@ def package_linux(args):
     llvm = Path("/opt/llvm")
     check_llvm(llvm, "linux")
 
-    name = f"SkyPC-{version}-x86_64"
+    name = f"SkyPC-{version}-Linux-x64"
     appdir = Path("/build") / "AppDir"
     shutil.rmtree(appdir, ignore_errors=True)
     bin_dir = appdir / "usr" / "bin"
@@ -390,6 +441,7 @@ def package_linux(args):
     docs = appdir / "usr" / "share" / "doc" / "skypc"
     docs.mkdir(parents=True)
     copy_licenses(build_dir, docs)
+    write_source_and_launcher_files(docs, version)
     shutil.copy2(llvm / "LICENSE.TXT", docs / "licenses" / "LLVM-Apache-2.0-with-LLVM-exception.txt")
     (appdir / "skypc.desktop").write_text(DESKTOP, encoding="utf-8")
     (appdir / "skypc.png").write_bytes(ico_png(ROOT / "game" / "res" / "skypc.ico"))
@@ -403,7 +455,15 @@ def package_linux(args):
         out.unlink()
     run(["/opt/appimagetool", "--appimage-extract-and-run", "--no-appstream", "--runtime-file", "/opt/runtime-x86_64", appdir, out],
         env=dict(os.environ, ARCH="x86_64"))
+    give_back(out)
     print(f"\n{out} ({out.stat().st_size / 1e6:.1f} MB)")
+
+
+def give_back(path: Path):
+    """In the container (root): hands a file in the bind-mounted repo, and dist/, to the repo's owner."""
+    st = os.stat(ROOT)
+    for p in (path, path.parent):
+        os.chown(p, st.st_uid, st.st_gid)
 
 
 def smoke_linux(args, version):
@@ -411,7 +471,7 @@ def smoke_linux(args, version):
     if not args.smoke or not Path(args.smoke).is_file():
         sys.exit("--smoke needs the path of your ROM (it is mounted read-only, never copied into an image)")
     rom = Path(args.smoke).resolve()
-    appimage = ROOT / "dist" / f"SkyPC-{version}-x86_64.AppImage"
+    appimage = ROOT / "dist" / f"SkyPC-{version}-Linux-x64.AppImage"
     if not appimage.exists():
         sys.exit(f"{appimage} does not exist: run `package.py linux` first")
     script = (
@@ -423,7 +483,7 @@ def smoke_linux(args, version):
         "printf '900 shot smoke.png\\n910 quit\\n' > /tmp/smoke.txt; "
         "xvfb-run -a -s '-screen 0 1280x720x24' /tmp/skypc.AppImage --appimage-extract-and-run --data-dir /tmp/data "
         "--first-run --unpaced --input-script /tmp/smoke.txt; "
-        "cp /tmp/smoke.png /src/dist/smoke-linux.png; echo SMOKE OK"
+        "cp /tmp/smoke.png /src/dist/smoke-linux.png; chown --reference=/src /src/dist/smoke-linux.png; echo SMOKE OK"
     )
     run([ENGINE, "run", "--rm", "-v", f"{ROOT}:/src", "-v", f"{rom}:/rom/game.nds:ro", IMAGE, "bash", "-c", script])
     print(f"\nboot screenshot: {ROOT / 'dist' / 'smoke-linux.png'}")
@@ -432,7 +492,7 @@ def smoke_linux(args, version):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target", choices=["windows", "linux"])
-    ap.add_argument("--version", help=f"default: the git tag, or {DEFAULT_VERSION}")
+    ap.add_argument("--version", help="default: the git tag, or CMakeLists.txt's version")
     ap.add_argument("--llvm-dir", help=f"an installed LLVM {LLVM_VERSION} to take the compiler from (default: download it)")
     ap.add_argument("--no-build", action="store_true", help="package the last build in build/pkg-<target>")
     ap.add_argument("--prepare-only", action="store_true", help="linux: only build the build image (the SkyPC dev image starts from it)")

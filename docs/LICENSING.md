@@ -14,7 +14,6 @@ This is required, not a choice: FFCCEOT-Recomp and melonDS are both GPL-3.0.
 | Jersey 10 (+ derived Bold) | github.com/scfried/soft-type-jersey (via google/fonts); Bold made by `tools/make_bold_font.py` (no reserved font name) | OFL-1.1 | pixel font of the native game windows, HUD and menus | ship OFL text (covers both) |
 | Material Symbols | Google | Apache-2.0 | icons | ship notice |
 | UI code from Dusklight | TwilitRealm/dusklight | CC0 | adapted | none |
-| stb_image | nothings/stb | MIT/PD | Wii cutscenes (to be removed) | none |
 | LLVM clang/lld | llvm.org | Apache-2.0 + LLVM exception | bundled to compile on user's PC | ship notice |
 | pmdsky-debug (reference only) | UsernameFodder/pmdsky-debug | GPL-3.0 | we take only facts: addresses, names, struct layouts | GPL-compatible; credit |
 | pmd-sky (pret) | pret/pmd-sky | MIT-style repo; game code is Nintendo/Chunsoft IP | developer-only: build output used to extract addresses/names; never shipped | commit facts only |
@@ -24,9 +23,9 @@ This is required, not a choice: FFCCEOT-Recomp and melonDS are both GPL-3.0.
 
 ## Rules
 1. No ROM, no ROM-derived data, no generated C, no Nintendo/Spike Chunsoft/Square Enix art or fonts in repo or releases.
-2. FFCC-specific assets were removed from the fork (art, icon, `cfie`/`cfip` configs). Still to purge/rebrand:
-   Wii-disc code, DS Protect hooks, FFCC text strings, site/, release packaging names.
+2. FFCC-specific assets, the Wii-disc code, site/ and the FFCC names were removed from the fork. Internal file names
+   (`cfie.sav`, `cfie.nds`, `libcfie_game.so`, `cfie_hooks.cpp`) and `ffcc_*` identifiers are kept so existing data folders keep working.
 3. Any new dependency or copied snippet gets a row above before it is merged. Only GPL-3-compatible licenses.
 4. Release builds include `licenses/` with all texts and a link to the exact source commit.
 5. `tools/check_no_game_data.py` stays in CI.
-6. The name "Pokémon" is a trademark; use a neutral project name for the release (working name: SkyPC).
+6. The name "Pokémon" is a trademark; use a neutral project name for the release (SkyPC).

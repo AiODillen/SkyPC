@@ -1,0 +1,109 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "SkyPC",
+  "repo": "AiODillen/SkyPC",
+  "game": {
+    "kind": "iso",
+    "label": "Your Pokémon Mystery Dungeon: Explorers of Sky ROM (.nds), European release (C2SP). The USA and Japanese releases are not supported yet.",
+    "dumps": [
+      { "name": "Europe", "size": 134217728, "crc32": "5d2537e9" }
+    ]
+  },
+  "prepare": {
+    "program": ["skypc.exe", "skypc"],
+    "args": ["--setup-only", "--setup-rom", "{game}"],
+    "label": "Building the game from your ROM",
+    "timeout": 1200
+  },
+  "start": {
+    "program": ["skypc.exe", "skypc"]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        { "path": "{install}/data/settings.ini", "if": "{install}/portable.txt" },
+        { "path": "{config}/SkyPC/ExplorersOfSky/settings.ini", "if": "{config}/SkyPC/ExplorersOfSky" },
+        { "path": "{local}/SkyPC/ExplorersOfSky/settings.ini" }
+      ]
+    }
+  ],
+  "folders": {
+    "saves": [
+      { "path": "{install}/data/saves", "if": "{install}/portable.txt" },
+      { "path": "{config}/SkyPC/ExplorersOfSky/saves", "if": "{config}/SkyPC/ExplorersOfSky" },
+      { "path": "{local}/SkyPC/ExplorersOfSky/saves" }
+    ],
+    "logs": [
+      { "path": "{install}/data/logs", "if": "{install}/portable.txt" },
+      { "path": "{config}/SkyPC/ExplorersOfSky/logs", "if": "{config}/SkyPC/ExplorersOfSky" },
+      { "path": "{local}/SkyPC/ExplorersOfSky/logs" }
+    ]
+  },
+  "settings": [
+    {
+      "id": "view", "label": "View", "group": "Picture",
+      "help": "One screen at 16:9 or 21:9 shows more of the world at the sides; DS shows both screens side by side. F10 switches in the game.",
+      "choices": [
+        { "label": "Fit the window", "set": { "display.layout": "single", "display.aspect": "auto" } },
+        { "label": "16:9", "set": { "display.layout": "single", "display.aspect": "16:9" } },
+        { "label": "21:9", "set": { "display.layout": "single", "display.aspect": "21:9" } },
+        { "label": "DS (both screens)", "set": { "display.layout": "side", "display.aspect": "4:3" } }
+      ],
+      "defaults": { "display.layout": "single", "display.aspect": "auto" }
+    },
+    {
+      "id": "fullscreen", "label": "Fullscreen", "group": "Picture",
+      "help": "Start in fullscreen. F11 switches in the game.",
+      "choices": [
+        { "label": "Off", "set": { "display.fullscreen": "false" } },
+        { "label": "On", "set": { "display.fullscreen": "true" } }
+      ],
+      "defaults": { "display.fullscreen": "false" }
+    },
+    {
+      "id": "hud", "label": "Dungeon HUD", "group": "Interface",
+      "help": "The team, floor and minimap drawn by the port at the left edge, in place of the top screen's panels.",
+      "choices": [
+        { "label": "On", "set": { "display.team_overlay": "true" } },
+        { "label": "Off", "set": { "display.team_overlay": "false" } }
+      ],
+      "defaults": { "display.team_overlay": "true" }
+    },
+    {
+      "id": "native_ui", "label": "Native game menus", "group": "Interface",
+      "help": "Experimental: menus, dialogue, shops and lists redrawn by the port at full resolution.",
+      "choices": [
+        { "label": "Off", "set": { "interface.native_ui": "off" } },
+        { "label": "On (experimental)", "set": { "interface.native_ui": "supported" } }
+      ],
+      "defaults": { "interface.native_ui": "off" }
+    },
+    {
+      "id": "native_world", "label": "Native world", "group": "Interface",
+      "help": "Experimental: backgrounds and sprites drawn by the port instead of the DS's graphics chip.",
+      "choices": [
+        { "label": "Off", "set": { "graphics.native_world": "off" } },
+        { "label": "On (experimental)", "set": { "graphics.native_world": "supported" } }
+      ],
+      "defaults": { "graphics.native_world": "off" }
+    },
+    {
+      "id": "speedup", "label": "Speed-up", "group": "Game",
+      "help": "How fast the game runs while the speed-up (Tab) is on.",
+      "choices": [
+        { "label": "2x", "set": { "game.speedup": "2" } },
+        { "label": "3x", "set": { "game.speedup": "3" } },
+        { "label": "4x", "set": { "game.speedup": "4" } },
+        { "label": "8x", "set": { "game.speedup": "8" } },
+        { "label": "As fast as possible", "set": { "game.speedup": "0" } }
+      ],
+      "defaults": { "game.speedup": "4" }
+    }
+  ],
+  "actions": [
+    { "id": "saves", "label": "Saves", "help": "Your save, settings and logs.", "open": "saves" }
+  ]
+}

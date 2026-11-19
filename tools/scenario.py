@@ -59,7 +59,7 @@ def config():
     if not data_dir:
         appdata = os.environ.get("APPDATA")
         if appdata:
-            data_dir = str(Path(appdata) / "FFCCEOT-Recomp" / "EchoesOfTime")
+            data_dir = str(Path(appdata) / "SkyPC" / "ExplorersOfSky")
         else:
             data_dir = str(Path.home() / ".local/share/SkyPC/ExplorersOfSky")
     return {"exe": exe, "rom": rom, "data_dir": data_dir}

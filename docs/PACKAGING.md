@@ -6,7 +6,7 @@ Decisions marked *decided* came out of a Q&A with the project owner; the rest ar
 ## 0. Making a package
 
 ```
-python tools/package.py windows [--version 0.3.1-alpha] [--llvm-dir "C:/Program Files/LLVM"] [--no-build]
+python tools/package.py windows [--version 0.4.0-alpha] [--llvm-dir "C:/Program Files/LLVM"] [--no-build]
 ```
 
 It configures a clean `build/pkg-windows` (`-DFFCC_PACKAGE=ON`: source paths are mapped away and the PDB path is just
@@ -14,10 +14,12 @@ its name, so the binary holds nothing of the build machine; the C/C++ runtime is
 nothing), builds the program, runs the tests, takes **clang, lld-link and clang's own headers** from LLVM 22.1.8 (an install
 given with `--llvm-dir`, or the official archive downloaded once into `build/pkgcache` and checked against a pinned
 SHA-256), adds the licences (`NOTICE.md`, `licenses/`), scans the result for game data (ROM or save files, a built game
-module, generated code) and writes `dist/FFCCEOT-Recomp-<version>-windows-x64.zip`. Releases are published by hand, as drafts.
+module, generated code) and writes `dist/SkyPC-<version>-Windows-x64.zip`. Releases are published by hand, as drafts.
+The version is the git tag on HEAD (`v0.4.0-alpha`; it must match `project(SkyPC VERSION ...)` in `CMakeLists.txt`) or,
+without a tag, CMakeLists.txt's version with `-alpha`.
 
 ```
-python tools/package.py linux [--version 0.3.1-alpha]
+python tools/package.py linux [--version 0.4.0-alpha]
 python tools/package.py linux --smoke "<path of your ROM>"
 ```
 
@@ -32,10 +34,18 @@ changed. `--smoke` runs the AppImage in a container with no compiler on its PATH
 `dist/smoke-linux.png`. The AppImage is about 210 MB (the LLVM libraries are most of it). When it runs from the read-only
 AppImage mount, `portable.txt` is looked for next to the `.AppImage` file.
 
-`.github/workflows/release.yml` runs the same two commands when a `v*` tag is pushed (a Windows job, a Linux job) and
-attaches both packages plus `SHA256SUMS.txt` to a **draft** pre-release: nothing becomes public until the owner publishes
-it. It is idle while Actions are off (quota back on 2026-11-01); until then run the commands by hand and upload the files
-to a draft release.
+**Releases are made by hand only** (owner's decision, 2026-11-05: there is no release workflow). The steps:
+
+1. Bump `project(SkyPC VERSION x.y.z)` in `CMakeLists.txt`, commit, tag `vx.y.z-alpha`.
+2. `python tools/package.py linux` (and `windows` on a Windows PC), then `python tools/package.py linux --smoke <ROM>`
+   and look at `dist/smoke-linux.png`.
+3. `cd dist && sha256sum SkyPC-*.AppImage SkyPC-*.zip > SHA256SUMS.txt`.
+4. Push the tag, create a GitHub **pre-release** for it and upload the packages and `SHA256SUMS.txt`.
+
+Every package holds `recomplauncher.json` (from `tools/`, RecompLauncher's setup and settings: [PUBLISHING.md](PUBLISHING.md))
+and `SOURCE.txt` (the source commit and the melonDS commit: the GPL's source offer). Names follow RecompLauncher's
+rule, one file per system with the system and processor in it: `SkyPC-<version>-Windows-x64.zip`,
+`SkyPC-<version>-Linux-x64.AppImage`. A pre-release is shown as a beta there; normal players get the newest full release.
 
 Not done on Linux yet: the crash dialog (the log and system information in problem reports do work) and local wireless
 between instances (Windows only).
@@ -72,7 +82,7 @@ game code and can never be published ([LEGAL.md](LEGAL.md)). The release flow ha
 | Regeneration | *Decided:* automatic, with a progress screen, when a new release changes the generated game. The old build is kept until the new one succeeds. |
 | Updates | *Decided:* check GitHub Releases on launch (option, **on by default**), show a banner with the release notes and a download button. No self-replacing of binaries. |
 | Data folder | *Decided:* per-user data folder as now, plus `portable.txt` beside the exe for portable mode. |
-| Release builds | *Decided:* write the tag-triggered workflow now, run the same steps by a local script until Actions quota returns (2026-11-01). Nothing is published without the owner's say. |
+| Release builds | *Decided (2026-11-05):* by hand only with `tools/package.py`, no release workflow. Earlier: write the tag-triggered workflow now, run the same steps by a local script until Actions quota returns (2026-11-01). Nothing is published without the owner's say. |
 | Licence | *Decided:* plan for a public repo under a GPL-compatible licence (melonDS is GPL); the owner decides when it goes public. |
 
 ## 3. Shape of the solution
@@ -206,10 +216,9 @@ named official site; and an automated tag-driven release, which most of these pr
 | Linux x64 | AppImage (*decided*, no Flatpak) | Steam Deck runs the AppImage or the zip with "Add to Steam". |
 | macOS | later | Needs signing and notarisation. |
 
-The workflow (`.github/workflows/release.yml`, on `v*` tags) builds the runtime, recompiler, host and compiler bundle on
-each platform, checks that the packages contain no game data (the same `tools/check_no_game_data.py` guard plus a scan
-of the package listing), uploads the archives and publishes a draft release. A local script (`tools/package.py`) runs
-the same steps so a release can be made while Actions are off. The workflow never receives a ROM.
+`tools/package.py` builds the runtime, recompiler, host and compiler bundle for one platform, checks that the package
+contains no game data (a scan of the package listing against the guard's rules) and writes the archive. It never
+receives a ROM (only `--smoke` mounts one, read-only, to boot the finished package).
 
 ## 7. Linux and Steam Deck work this implies
 

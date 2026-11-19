@@ -63,6 +63,10 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] All later chapters (2026-11-19 rows, second batch): world maps with talk over them stay on top; the Dialga scene
       (chapter 19) plays on the bottom and switches to the top only for the Dialga picture; pictures the team looks at (stone
       tablet, glowing lake, wall carving, seal door) show the team below: is the picture missed there?
+- [ ] Publishing (PUBLISHING.md §3 C): create the empty GitHub repo AiODillen/SkyPC, `git push -u origin main` from
+      `~/dev/personal/SkyPC-public`, tag `v0.4.0-alpha`, upload `dist/SkyPC-0.4.0-alpha-Linux-x64.AppImage` + `SHA256SUMS.txt`
+      as a pre-release; watch the first CI run (build.yml, guard.yml).
+- [ ] The release AppImage on your desktop: choose the ROM, it builds, Play; RecompLauncher Big Picture starts it fullscreen.
 - [ ] Story scene with several speakers: native portraits/expressions, text boxes open/close/advance without a glitch frame.
 - [ ] Intro: storm and sunset beach stay 4:3; aura text box styled; questionnaire edges clean; name entry field visible.
 - [ ] Sound: listening test (music/effects normal, no crackle); audio keeps running when the window is in the background.

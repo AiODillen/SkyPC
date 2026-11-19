@@ -1,0 +1,10 @@
+# Pictures, fonts and sounds allowed in the repo (tools/check_no_game_data.py). One path per line, then where it comes from.
+# Never a screenshot of the game or anything taken from a ROM: see docs/LEGAL.md.
+game/res/skypc.ico                                    own work (tools/gen_app_icon.py)
+game/ui/res/prelaunch-bg.png                          own work (tools/gen_start_art.py)
+game/ui/res/fonts/AlegreyaSans-Bold.ttf               OFL-1.1 (docs/LICENSING.md)
+game/ui/res/fonts/AlegreyaSans-Regular.ttf            OFL-1.1 (docs/LICENSING.md)
+game/ui/res/fonts/Cinzel.ttf                          OFL-1.1 (docs/LICENSING.md)
+game/ui/res/fonts/Jersey10-Regular.ttf                OFL-1.1 (docs/LICENSING.md)
+game/ui/res/fonts/Jersey10-Bold.ttf                   OFL-1.1, derived by tools/make_bold_font.py
+game/ui/res/fonts/MaterialSymbolsRounded-Regular.ttf  Apache-2.0 (docs/LICENSING.md)

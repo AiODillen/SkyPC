@@ -8,8 +8,14 @@
   ],
   "project": "SkyPC",
   "status": "in-progress",
-  "targets": ["Linux"],
-  "toolchain": "Ndsrecomp",
-  "approach": "Static recompilation of the ARM9 code to C, built on the player's PC from their own copy; melonDS core for the DS hardware, OpenGL renderer",
-  "notes": "Early alpha. Widescreen 2D, single-screen layouts, gamepad play. Europe version only so far. Nothing of the game is included."
+  "targets": ["Linux", "Steam Deck"],
+  "toolchain": "ntr-recomp (FFCCEOT-Recomp)",
+  "approach": "Static recompilation of the ARM9 code to C, built on the player's PC from their own copy; melonDS core for the DS hardware; menus, dungeon HUD and world drawn natively by the port",
+  "maintainers": [{ "name": "AiODillen", "link": "https://github.com/AiODillen" }],
+  "links": [
+    { "label": "Releases", "url": "https://github.com/AiODillen/SkyPC/releases" }
+  ],
+  "help": ["Playtesting past the first dungeons", "Windows builds and testing", "USA and Japanese versions"],
+  "tags": ["single-screen", "widescreen", "controller", "ai-assisted"],
+  "notes": "Early alpha. One-screen play with widescreen that shows more of the world, a dungeon HUD drawn by the port, native menus in progress, gamepad play. Europe version only so far. Nothing of the game is included. Made with heavy use of AI coding assistants."
 }

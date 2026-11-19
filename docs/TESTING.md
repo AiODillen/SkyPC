@@ -89,7 +89,7 @@ python tools/scenario.py record water-lag --save path/to/cfie.sav
 - Starts the game from a *copy* of that save (default: your real one) with your current settings, and records every frame.
 - Play to the problem. **Press F12 where it shows** (as often as you like; a toast confirms). Marks tell the analysis
   which part of a long recording to look at. Then quit the game normally.
-- A development build needs the ROM: `--rom "path/to/Echoes of Time.nds"` (or `rom` in `scenarios/config.json`).
+- A development build needs the ROM: `--rom "path/to/Explorers of Sky.nds"` (or `rom` in `scenarios/config.json`).
   Otherwise `--data-dir` is the folder the setup wizard built the game in (default: the usual one).
 - What the recording does *not* contain is what changes between machines: it holds the input, not the picture.
 

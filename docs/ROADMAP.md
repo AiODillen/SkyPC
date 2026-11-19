@@ -1,5 +1,9 @@
 # Roadmap
 
+> **Inherited from FFCCEOT-Recomp** (the project SkyPC is forked from). The milestones below are FFCC's; the M-items
+> about the recompiler, runtime, setup and packaging apply to SkyPC as well. SkyPC's own roadmap is in
+> [HANDOFF.md](HANDOFF.md) (roadmap checklist), [USER_CHECKS.md](USER_CHECKS.md) (native work left) and [GOALS.md](GOALS.md).
+
 Milestones are ordered by dependency. Each ends with a demonstrable result. Design details are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## M0: Research and planning ✅

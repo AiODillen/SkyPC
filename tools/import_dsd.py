@@ -22,7 +22,7 @@ SYM_RE = re.compile(r"^(?P<name>\S+) kind:function\((?P<props>[^)]*(?:\([^)]*\)[
 AUTO_NAME_RE = re.compile(r"^func_(?:ov\d+_)?[0-9a-f]{8}$")
 
 HEADER = """\
-# Function list for Final Fantasy Crystal Chronicles: Echoes of Time ({code}).
+# Function list for Pokemon Mystery Dungeon: Explorers of Sky ({code}).
 # Facts only: start address, size, instruction set (a = ARM, t = Thumb) and an optional name.
 # Imported with tools/import_dsd.py from a local ds-decomp analysis; names may be edited by hand.
 # Flags after the name column: !dsprot = DS Protect encrypted function (always replaced by a hook).

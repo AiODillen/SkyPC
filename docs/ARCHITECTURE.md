@@ -1,5 +1,10 @@
 # Architecture
 
+> **Inherited from FFCCEOT-Recomp.** This document was written for the project SkyPC is forked from (Final Fantasy Crystal
+> Chronicles: Echoes of Time). The recompiler, runtime, fibers, IRQ model, setup and UI shell sections still describe
+> SkyPC; game-specific parts (FFCC's hooks, Wii cutscenes, `cfie` configs) do not. For Explorers of Sky, the current code
+> and [HANDOFF.md](HANDOFF.md) win.
+
 > Status: **mostly built** (see [ROADMAP.md](ROADMAP.md) for what is left). Some sections still read as the original design; decisions marked *(open)* are not settled.
 > Research behind these choices is in [RESEARCH.md](RESEARCH.md).
 

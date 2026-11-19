@@ -10,9 +10,9 @@
 
 namespace report {
 
-// The project's repository (releases, issue reports). Empty until SkyPC has one: the update check, the project page button
-// and the issue links then do nothing.
-constexpr const char* kRepositoryUrl = "";
+// The project's repository (releases, issue reports): the update check, the project page button and the issue links use it.
+// Empty turns them off.
+constexpr const char* kRepositoryUrl = "https://github.com/AiODillen/SkyPC";
 
 struct File {
     std::string name;  // in the zip
