@@ -22,7 +22,7 @@
   - `../dev package` (Docker): AppImage `dist/SkyPC-0.3.1-alpha-x86_64.AppImage` 226 MB; `--smoke` = SMOKE OK
     (`dist/smoke-linux.png`: start screen, "ROM ready"). Podman runs the game window on Wayland as well.
 - **Broken / open:**
-  - Sound from the container (PulseAudio socket) is a user check (agent runs are muted).
+  - (done: user confirmed sound + window from `./dev game` under Podman, 2026-11-19)
   - `main` still lacks 4 publish-only commits (`git log main..publish`: package.py hands Docker output back to the owner,
     RecompLauncher support, rebrand for publishing, copyright guard for pictures/fonts). Without them `dist/` is root-owned
     under rootful Docker and the version is `0.3.1-alpha` (no tag on main); the start screen shows "0.4.0-alpha (8b57e24)".
