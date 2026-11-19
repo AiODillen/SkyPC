@@ -8,7 +8,7 @@ with the native work. Tick/remove items when the user confirms them.
 ## Verify (the user does these in the real game)
 
 - **Dev container (2026-11-19):** from the workspace, `SKYPC_PORT_BUILD=build-ctr ./dev game`: window appears, **sound plays**
-  (PulseAudio/PipeWire socket), controller works (if one is attached; `/dev/input` is not passed through yet).
+  (PulseAudio/PipeWire socket), controller works (`/dev/input` + `/run/udev` are passed through).
 Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supported, Native world = Supported; window
 2560x720 or fullscreen 32:9/21:9 (F10 cycles DS / 16:9 / 21:9).
 
