@@ -23,6 +23,9 @@ OpenGL renderers work. Software avoids GPU readback and keeps shots at DS resolu
 The survey only reads `Runtime::peek*`, completed images and the existing passive
 window/text model; it never calls guest functions or changes guest memory/registers.
 
+Later chapters (no save needed past the town): `tools/eos_story_survey.sh ROUTINE OUT` starts a story routine (e.g.
+`EVENT_M12_01`; names in HANDOFF "Scene jump") from `scenarios/eos-town`, presses A and writes the same outputs.
+
 ## Content and CSV rule
 
 Uniform RGB output, including any solid colour or a full fade, is **blank** even if

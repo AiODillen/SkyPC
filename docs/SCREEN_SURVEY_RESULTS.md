@@ -105,6 +105,28 @@ Validation: `python3 tests/test_screen_survey.py` (3/3); `SDL_VIDEO_DRIVER=offsc
 - **80** `eu:mode=2:ov=b04001c00:main=ground:level=197:map=198:script=request/6/197/M02A0101:bg=198:bg=-1` — B 44527–45001: top sunset/clouds, with footprint-stone insert during M01A0104; bottom guild-front actors and Dialogue/Portrait. [shot](</tmp/survey/final/beach/shots/frame_044527.png>).
 - **81** `eu:mode=2:ov=b00001c00:main=ground:level=211:map=211:script=request/3/211:bg=211:bg=-1` — G 4321–9001: top ground Controls chart; bottom Crew Room, hero and partner. [shot](</tmp/survey/results/guild/shots/frame_004321.png>).
 
+## Later chapters — 2026-11-19
+
+Runs: `tools/eos_story_survey.sh EVENT_Mxx_.. /tmp/story/EVENT_Mxx_..` for the first routine of each chapter (EVENT_M04_01,
+EVENT_M05_01_02, EVENT_M06_01, ..., EVENT_M26_01_08; 23 runs, 45001 frames each) from `scenarios/eos-town` (SCENARIO_MAIN 4.3):
+the routine replaces Continue's EVENT_DIVIDE and its scene chain plays until the story waits for the player (walking; the
+chapter number in EOS_SCENE_TRACE moves on, e.g. 5.1 .. 27.0). M07/M08/M11 fell back to the Crew Room (need earlier flags).
+Review: one frame from the middle of each run (`/tmp/story/sheets/sheet00..06.png`, index `/tmp/story/sheets/index.txt`).
+Decisions (rows in `game/src/scene_layouts.txt`, block "Later chapters"):
+
+- Walking: station types 4 and 5 (`request/4/*`, `request/5/*/UMxx`) carry the Controls chart on top like type 3: bottom, hide.
+  Type 9 (UM24, Hidden Land summit talk): Hidden Land picture on top, team below: bottom.
+- Top shown (the picture is the subject, talk boxes over it): M04A0106 (sentry duty, the grate from below), M05A0202, M20A0311,
+  M24A0207 (world map), M13A0101 (Grovyle's wanted poster), M24A0104 (close-up; bottom only cave wall).
+- Bottom shown (sky / atmosphere on top): M02D0112, M04A0103, M21A0101, M26A0601 (guild front), M20A0101 (beach), M20A0302/0305/
+  0309 (sunset cliff), M25A0402/0405, M26A0101/0102/0503 (Temporal Tower). Beach (map 12) and Krabby cutaways (333/334) were
+  already covered.
+- Not decided (user): M17A0101, M17A0102, M19A0101 (dark sky over falling rocks: one tall picture), M26A0606 (map 412 bubbles).
+- Checked in the real layout (16:9, native on, `--no-swap-screens`): M04A0103 bottom with talk, M04A0106 grate picture (4:3) with
+  Loudred's talk over it, M05A0202 world map with Chatot's talk over it (`/tmp/story/v_EVENT_M04_01`, `v_EVENT_M05_01_02`).
+- Not covered: scenes after a routine's first walking pause (the player walks to the next trigger); later routines of each
+  chapter can be started the same way (names: HANDOFF "Scene jump").
+
 ## Handoff / repository state
 
 - Commit blocked: `git add` cannot create `/home/niklas/dev/personal/SkyPC/port/.git/worktrees/port-wt-survey/index.lock` (`Read-only file system`); no index/ref was changed. Changes are left in `wt/survey`, with a patch at `/tmp/survey/results/screen-survey.patch`. No protected handoff/status/goals documents were edited.

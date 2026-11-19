@@ -52,6 +52,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] 2026-11-07 night 8 fixes: after A the talk box text slides up out of the box (no other text flashes); guild front, guild
       hall and the bed scene (and after it) wide again; beach after the Krabby close-ups: Piplup walks in from past the right
       edge, bubbles come in past the right edge and leave past the left edge (21:9 / 32:9).
+- [ ] Later chapters (2026-11-19 rows): sentry duty (the grate seen from below, Loudred's talk over it), Chatot's world map
+      briefings, Grovyle's wanted poster: the picture with the talk over it; guild front at sunset and the Temporal Tower scenes
+      show the action screen. (A save past chapter 4, or `--acting-at-frame 3900 common/EVENT_M05_01_02` on a ground save.)
 - [ ] Story scene with several speakers: native portraits/expressions, text boxes open/close/advance without a glitch frame.
 - [ ] Intro: storm and sunset beach stay 4:3; aura text box styled; questionnaire edges clean; name entry field visible.
 - [ ] Sound: listening test (music/effects normal, no crackle); audio keeps running when the window is in the background.
@@ -110,7 +113,8 @@ both screens carry content, keyed by the game's scene id, with both screens' pic
 docs/SCREEN_SURVEY.md, 81 keys in docs/SCREEN_SURVEY_RESULTS.md); [x] (b) the table format + loader
 (`game/src/scene_layouts.txt`, 2026-11-07); [x] (c) the hidden screen's native windows drawn over the shown one (talk boxes at its
 bottom/top, others at their DS place); (d) [x] opening rows (2026-11-07); later chapters from dumps/saves (run the survey on each, add rows).
-Not decided yet (user): the opening montage/logos (both screens one tall picture), the storm-movie tail, the moonlit bubble
+Not decided yet (user): the opening montage/logos (both screens one tall picture), the dark sky over falling rocks
+(M17A0101, M17A0102, M19A0101: one tall picture), the storm-movie tail, the moonlit bubble
 pictures (map 412) and the guild cutaway (map 337) keep the automatic choice; footprint-stone / Relic Fragment inserts on the top
 screen during beach scripts M01A0104/M01A0702 are not seen while the bottom is shown (no sub-scene id inside one script yet).
 

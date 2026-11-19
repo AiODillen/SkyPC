@@ -6,6 +6,7 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
 ## Scene jump (testing) — 2026-11-19
 
+- Survey a chapter step: `tools/eos_story_survey.sh EVENT_M12_01 /tmp/story/EVENT_M12_01` (then `tools/screen_survey.py`).
 - **Story routines:** `--acting-at-frame F common/EVENT_M05_01_02` (any name of the ov11 common-routine table EU 0x0231D208,
   {u16 id, u16 type, char* name}, 701 entries: EVENT_M00_01 .. EVENT_M26_01_08, EVENT_S*/N* special episodes,
   GOTO_SCENARIO_DUNGEON, EVENT_DIVIDE_NEXT_DAY_FUNC, ...) replaces Continue's EVENT_DIVIDE (common/60) request with that
@@ -547,7 +548,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Wide (16:9+, dynamic from window) 2D picture for ground maps/story scenes (intro, title, dungeons stay 4:3)
 - [x] 2026-10-29 Beach Cave ending at 16:9: narration/fades cover the sides, title card (picture strip) stays 4:3
 - [ ] Wide picture: 2026-10-27 Crew Room tested at 16:9/21:9/32:9 (edge gaps fixed 2026-10-27: width capped at 96 px and at what the map has room for); Treasure Town (mirrored map edges 2026-10-30, see EOS_STATUS; needs a save past Drenched Bluff: `tests/eos_drenched_bluff_clear.txt` now clears the dungeon, the ending is not scripted yet; save to `scenarios/eos-town/start/game.sav`), map-edge fill
-- [x] Dungeon wide view 2026-10-29: floor ring buffer, darkness, sprites/visibility widened (see EOS_STATUS); [x] tile grid overlay (2026-10-29), [x] HUD/map in a left column (2026-10-29), [x] weather (fog/sandstorm 3D tiles to both edges, `eos_weather_columns`, 2026-11-09; tileset weather unseen)
+- [x] Dungeon wide view 2026-10-29: floor ring buffer, darkness, sprites/visibility widened (see EOS_STATUS); [x] tile grid overlay (2026-10-29), [x] HUD/map in a left column (2026-10-29), [x] weather (fog/sandstorm 3D tiles to both edges, `eos_weather_columns`, 2026-11-09; tileset weather uses the same draw loop, 2026-11-19)
 - [x] Dungeon team overlay: native RmlUi panel from guest memory (portrait from kaomado.kao, nickname/Lv/HP/XP bars in the game's window style; no DS screen); 2026-10-29 top-left, floor box, game HUD line hidden (`eos_dungeon_hud`); [x] map leader icon + crop fix (2026-10-29); [ ] ground-mode custom layouts
 - [x] 2026-10-29 user bug dump: questionnaire side-band flicker fixed by tracking ground BG identity per engine; verified old-report reload and foreground interpolation
 - [x] 2026-11-03 questionnaire/partner-screen edge band (wrapping map, negative chunk) fixed; aura talk box (screen 1) native
@@ -580,7 +581,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] W3 rollout: [x] weather/darkness/effect census gates (2026-11-07), [x] all native rendering on by default (2026-11-07; vanilla only in F1 > Debug), [ ] transition gate's 325 common-centre ground frames (parked), scene-specific viewport rollout
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [x] Scene layouts (2026-11-07): per-scene table picks the shown screen, hidden screen's native windows over it; opening, guild
-  registration, walking/talking, dungeons (`game/src/scene_layouts.txt`, survey `EOS_SCREEN_SURVEY`); later chapters: add rows
+  registration, walking/talking, dungeons (`game/src/scene_layouts.txt`, survey `EOS_SCREEN_SURVEY`); [x] first routine of chapters
+  M04-M26 (2026-11-19, `tools/eos_story_survey.sh`); [ ] the later routines of each chapter, special episodes
 - [x] Custom menu layouts: [x] menus in columns over the whole window (2026-11-07, `menu_layout.{hpp,cpp}`, user choice: menus | list | boxes, dimmed picture), [x] dungeon HUD/minimap placement: drag to place (2026-11-07, Arrange dungeon HUD)
 - [x] Clearer / larger text (2026-11-07): Settings > Interface > Game text Pixel/Smooth (`interface.game_font`), Talk box size 100-150% (`interface.talk_size`)
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)

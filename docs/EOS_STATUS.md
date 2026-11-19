@@ -1,24 +1,31 @@
 # Explorers of Sky port status
 
-## 2026-11-19: scene jump for later chapters (testing); native work blocked on story progress
+## 2026-11-19: later chapters surveyed (story routines started from the town save); scene layout rows M04-M26
 
-- **Asked (user):** continue the native work (agent runs muted, in the background).
-- **State found:** every open native item needs later-story content: later-chapter scene layout rows (`EOS_SCREEN_SURVEY`),
-  tileset weather floors, day care / job boards (postponed by the user). Newest test save: `scenarios/eos-town` = SCENARIO_MAIN
-  4.3, Crew Room after Drenched Bluff. The user's save `c2sp.sav` has no adventure (top menu shows only New Game).
-- **Done:** `--acting-at-frame F LEVEL/SCENE` (main.cpp `queue_acting`): at the next free-walking frame after F, queues a story
-  scene like the ExecuteActing opcode (request type 6 in GROUND_STATE_PTRS + next level EU 0x023259CA); the game's dispatcher
-  loads the scene's map and actors. Level ids from the script_level table EU 0x020A5BD8 (not pmdsky-debug's LEVEL_LIST, which is
-  the name strings there).
-- **Evidence:** town save + `--acting-at-frame 3900 V05P01A/M05A0102`: injected at frame 4580, map 211 -> 360, Treeshroud Forest
-  picture with Chatot's "Time has come to a standstill in Treeshroud Forest..." (`/tmp/act11/frame_004850.png`).
-- **Broken / open:** a jumped scene keeps the walking state's top screen (Controls chart) and the old story variables, so it does
-  not show what the top screen would carry in real play (not usable to decide scene layout rows); M05A0102 stalls on black after
-  its narration (no further request). Tried and failed: queuing during Continue (overridden by common/60, or no map load when
-  replacing its Enter request); poking SCENARIO_MAIN then using the bed (nothing starts); GROUND_ENTER/MAP in RAM or in the save
-  (vars at save offset 0x38, checksum over 0xB65C bytes; Continue keeps the Crew Room).
-- **Next:** later-story saves are the real unblocker: either the user plays on (any save past chapter 4) or input scripts that
-  play the story with the cheat keys (End finishes dungeons). Then `EOS_SCREEN_SURVEY` on each chapter and scene layout rows.
+- **Asked (user):** continue the native work (agent runs muted, in the background); then (user choice) script the story to reach
+  later chapters instead of waiting for a save.
+- **State found:** every open native item needed later-story content. Newest test save `scenarios/eos-town` = SCENARIO_MAIN 4.3
+  (Crew Room after Drenched Bluff); the user's `c2sp.sav` has no adventure (top menu: New Game only).
+- **Done:**
+  - `--acting-at-frame F common/NAME` (main.cpp `queue_acting`): the story routine NAME (ov11 common-routine table EU 0x0231D208,
+    701 names: EVENT_M04_01 .. EVENT_M26_01_08, S*/N* special episodes, ...) replaces Continue's EVENT_DIVIDE (common/60) request,
+    so the game plays that chapter step's own scene chain (maps, actors, top screen, story variables). `LEVEL/SCENE[/N]` queues
+    one scene (ExecuteActing) during free walking (only its first lines show, then black).
+  - `tools/eos_story_survey.sh ROUTINE OUT`: one routine with the screen survey, A presses and dungeon cheats.
+  - Survey of the first routine of every chapter M04..M26 (23 runs x 45001 frames): 51 two-screen scene keys reviewed; 22 rows in
+    `game/src/scene_layouts.txt` ("Later chapters"): walking types 4/5 bottom+hide, type 9 bottom; top for the sentry-duty grate,
+    world maps, wanted poster, a close-up; bottom for guild front / cliff / Temporal Tower scenes (docs/SCREEN_SURVEY_RESULTS.md).
+  - Tileset weather (open since 2026-11-09): not a separate draw path. RenderWeather3D draws every layer type with the same 3 x 3
+    loop (`eos_weather_columns` hooks it); type 9 only changes the scroll update (sine wobble, NA 0x02338BBC). Covered.
+- **Evidence:** traces `/tmp/story/EVENT_*/run.log` (chapter 5.1 .. 27.0 reached), sheets `/tmp/story/sheets/sheet00..06.png`;
+  real layout 16:9 native on: M04A0103 bottom with talk, M04A0106 grate (4:3) with Loudred's talk over it, M05A0202 world map with
+  Chatot's talk (`/tmp/story/verify.png`, `verify2.png`). ctest 29/29 offscreen (without background_audio/ui_smoke).
+- **Broken / open:** a routine's chain stops at the first walking pause (the player must walk to the next trigger), so later
+  scenes of each chapter are not surveyed yet (start the next routine by name). M07/M08/M11 fell back to the Crew Room (need earlier
+  story flags). Undecided (user): M17A0101/M17A0102/M19A0101 (one tall picture over both screens), M26A0606 (map 412).
+  Single-scene jumps stay black after the first lines (the walking fade is never lifted; MASTER_BRIGHT 0x8010).
+- **Next:** survey the remaining routines of each chapter (`tools/eos_story_survey.sh EVENT_M05_03 /tmp/story/EVENT_M05_03`, ...,
+  list in HANDOFF "Scene jump"), review the sheets, add rows; then special episodes (EVENT_S*). Day care / job boards stay postponed.
 
 ## 2026-11-09: 3D weather (fog, sandstorm) across the whole wide dungeon picture
 
