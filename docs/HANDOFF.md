@@ -4,6 +4,16 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `..
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
+## Scene jump (testing) — 2026-11-19
+
+- `--acting-at-frame F LEVEL/SCENE` (e.g. `V05P01A/M05A0102`; scene files: `../pmd-sky/files/SCRIPT/<LEVEL>/m05a0102.ssb`) starts
+  a story scene at the next free-walking frame after F (any ground save, e.g. `scenarios/eos-town`): request type 6 as the
+  ExecuteActing opcode queues it; the dispatcher loads the scene's level/map. Level table EU 0x020A5BD8 (pmdsky-debug's
+  LEVEL_LIST 0x020A4CEC is the name strings). Limits: story variables and the top screen stay as they were (Controls chart);
+  M05A0102 stalls on black after its narration. Queued outside free walking (Continue's common/60) it is overridden; poking
+  GROUND_ENTER/MAP (RAM or save, save vars at 0x38) does not move Continue (it uses other copies).
+- The user's own save (`~/.local/share/SkyPC/ExplorersOfSky/saves/c2sp.sav`) has no adventure (top menu: New Game only).
+
 ## Dungeon weather — 2026-11-09
 
 - RenderWeather3D tiles 3 x 3 of 128 px from a scroll of -128..0: only 384 px wide. `eos_weather_columns` (point hook after each

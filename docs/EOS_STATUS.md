@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-11-19: scene jump for later chapters (testing); native work blocked on story progress
+
+- **Asked (user):** continue the native work (agent runs muted, in the background).
+- **State found:** every open native item needs later-story content: later-chapter scene layout rows (`EOS_SCREEN_SURVEY`),
+  tileset weather floors, day care / job boards (postponed by the user). Newest test save: `scenarios/eos-town` = SCENARIO_MAIN
+  4.3, Crew Room after Drenched Bluff. The user's save `c2sp.sav` has no adventure (top menu shows only New Game).
+- **Done:** `--acting-at-frame F LEVEL/SCENE` (main.cpp `queue_acting`): at the next free-walking frame after F, queues a story
+  scene like the ExecuteActing opcode (request type 6 in GROUND_STATE_PTRS + next level EU 0x023259CA); the game's dispatcher
+  loads the scene's map and actors. Level ids from the script_level table EU 0x020A5BD8 (not pmdsky-debug's LEVEL_LIST, which is
+  the name strings there).
+- **Evidence:** town save + `--acting-at-frame 3900 V05P01A/M05A0102`: injected at frame 4580, map 211 -> 360, Treeshroud Forest
+  picture with Chatot's "Time has come to a standstill in Treeshroud Forest..." (`/tmp/act11/frame_004850.png`).
+- **Broken / open:** a jumped scene keeps the walking state's top screen (Controls chart) and the old story variables, so it does
+  not show what the top screen would carry in real play (not usable to decide scene layout rows); M05A0102 stalls on black after
+  its narration (no further request). Tried and failed: queuing during Continue (overridden by common/60, or no map load when
+  replacing its Enter request); poking SCENARIO_MAIN then using the bed (nothing starts); GROUND_ENTER/MAP in RAM or in the save
+  (vars at save offset 0x38, checksum over 0xB65C bytes; Continue keeps the Crew Room).
+- **Next:** later-story saves are the real unblocker: either the user plays on (any save past chapter 4) or input scripts that
+  play the story with the cheat keys (End finishes dungeons). Then `EOS_SCREEN_SURVEY` on each chapter and scene layout rows.
+
 ## 2026-11-09: 3D weather (fog, sandstorm) across the whole wide dungeon picture
 
 - **Asked (user):** continue the native work; is all of it done? Not yet: this session took the dungeon weather gap (roadmap

@@ -1023,6 +1023,8 @@ public:
         }
         if (report_at_frame && frames_ == report_at_frame) begin_report();  // (--report-at-frame)
         for (auto [it, end] = poke_at.equal_range(frames_); it != end; ++it) runtime_->poke8(it->second.first, it->second.second);
+        for (auto [it, end] = acting_at.equal_range(frames_); it != end; ++it) acting_pending_.push_back(it->second);
+        if (!acting_pending_.empty() && queue_acting(acting_pending_.front())) acting_pending_.erase(acting_pending_.begin());
         for (auto [it, end] = set_at.equal_range(frames_); it != end; ++it) {
             const size_t eq = it->second.find('=');
             if (eq != std::string::npos && set_setting(settings, it->second.substr(0, eq), it->second.substr(eq + 1)))
@@ -2639,8 +2641,57 @@ public:
     std::thread exe_icon_thread_;
     bool patch_exe_icon = false;          // write it into skypc.exe (not in tests: --data-dir, nor with --no-exe-icon)
     setup::Status status;
+    // --acting-at-frame: start a story scene ("acting") the way the script opcode ExecuteActing does (GroundSupervision
+    // ExecuteActing, EU ov11 0x022F7CF4 = NA ov11_022F7354): request type 6 in the ground state (GROUND_STATE_PTRS EU
+    // 0x02325834: +0x10C type, +0x112 level, +0x114 the scene's 8-character name, +0x11C/+0x11D the opcode's last two
+    // arguments, 0 as in the game's own cutscene-save resume) and, as the opcode does, the next level (NA ov11_02324E80
+    // + 0xA = EU 0x023259CA). Waits (false) for free walking (accepted request +0xF4 = 3, Enter; nothing pending): queued
+    // during Continue's common routine the scene is overridden by it. The dispatcher (EU 0x022F800C) loads the scene's
+    // level (map and actors) itself. Testing only: story variables and the top screen stay as they were (the walking
+    // Controls chart), and a scene that waits on a top-screen fade or on actors of the real story stalls on black.
+    bool queue_acting(const std::string& spec) {
+        constexpr uint32_t kGroundStatePtrs = 0x02325834, kLevelList = 0x020A5BD8, kLevels = 0x2470 / 12;  // (script_level table; 0x020A4CEC holds its names)
+        if (!ground_) return false;
+        const uint32_t gs = runtime_->peek32(kGroundStatePtrs);
+        if (gs < 0x02000000 || gs >= 0x02400000) return false;
+        if (runtime_->peek32(gs + 0x10C) || runtime_->peek32(gs + 0xF0) || runtime_->peek32(gs + 0xF4) != 3) return false;
+        const size_t slash = spec.find('/');
+        std::string level = spec.substr(0, slash), scene = slash == std::string::npos ? "" : spec.substr(slash + 1);
+        for (auto* t : {&level, &scene})
+            for (char& ch : *t) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+        int id = -1;
+        for (uint32_t i = 0; i < kLevels && id < 0; ++i) {
+            const uint32_t name = runtime_->peek32(kLevelList + i * 12 + 8);
+            if (name < 0x02000000 || name >= 0x02400000) break;
+            std::string n;
+            for (uint32_t k = 0; name && k < 16; ++k) {
+                const char ch = char(runtime_->peek8(name + k));
+                if (!ch) break;
+                n += ch;
+            }
+            if (n == level) id = int(i);
+        }
+        if (id < 0 || scene.empty() || scene.size() > 8) {
+            std::fprintf(stderr, "--acting-at-frame: unknown level or bad scene: %s\n", spec.c_str());
+            return true;
+        }
+        constexpr uint32_t kNextLevel = 0x023259CA;
+        runtime_->poke8(kNextLevel, uint32_t(id) & 0xFF);
+        runtime_->poke8(kNextLevel + 1, uint32_t(id) >> 8);
+        runtime_->poke8(gs + 0x112, uint32_t(id) & 0xFF);
+        runtime_->poke8(gs + 0x113, uint32_t(id) >> 8);
+        for (uint32_t k = 0; k < 8; ++k) runtime_->poke8(gs + 0x114 + k, k < scene.size() ? uint8_t(scene[k]) : 0);
+        runtime_->poke8(gs + 0x11C, 0);
+        runtime_->poke8(gs + 0x11D, 0);
+        runtime_->poke8(gs + 0x10C, 6);
+        std::fprintf(stderr, "acting: frame %llu level %s (%d) scene %s\n", (unsigned long long)frames_, level.c_str(), id,
+                     scene.c_str());
+        return true;
+    }
     std::multimap<uint64_t, std::pair<uint32_t, uint32_t>> poke_at;  // debugging: --poke-at-frame: guest byte writes
     std::multimap<uint64_t, std::string> set_at;           // debugging: --set-at-frame: "key=value" settings
+    std::multimap<uint64_t, std::string> acting_at;        // debugging: --acting-at-frame: "LEVEL/SCENE" story scenes to start
+    std::vector<std::string> acting_pending_;              // (waiting for ground mode to take a request)
     std::multimap<uint64_t, std::pair<int, int>> resize_at;  // debugging: --resize-at-frame: window sizes
     bool title_seen_ = false;  // the title menu has been up: the intro movie is over
     bool ground_ = false;  // overlay 11 (ground mode) is loaded
@@ -2922,6 +2973,7 @@ int main(int argc, char** argv) {
     uint64_t exit_after_frames = 0, crash_at_frame = 0, abort_at_frame = 0, report_at_frame = 0;
     std::multimap<uint64_t, std::string> set_at;
     std::multimap<uint64_t, std::pair<uint32_t, uint32_t>> poke_at;
+    std::multimap<uint64_t, std::string> acting_at;
     std::multimap<uint64_t, std::pair<int, int>> resize_at;
     bool log_touch = false;
     bool audio_stats = false;
@@ -3101,6 +3153,9 @@ int main(int argc, char** argv) {
         else if (a == "--set-at-frame" && i + 2 < argc) {
             const uint64_t f = std::strtoull(argv[++i], nullptr, 10);
             set_at.emplace(f, argv[++i]);
+        } else if (a == "--acting-at-frame" && i + 2 < argc) {  // <frame> <LEVEL/SCENE>: start a story scene (testing)
+            const uint64_t f = std::strtoull(argv[++i], nullptr, 10);
+            acting_at.emplace(f, argv[++i]);
         } else if (a == "--poke-at-frame" && i + 3 < argc) {  // <frame> <hex addr> <value>: write one guest byte
             const uint64_t f = std::strtoull(argv[++i], nullptr, 10);
             const uint32_t addr = uint32_t(std::strtoul(argv[++i], nullptr, 16));
@@ -3230,6 +3285,7 @@ int main(int argc, char** argv) {
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
+        acting_at.clear();
         behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
@@ -3415,6 +3471,7 @@ int main(int argc, char** argv) {
     host.perf = options.perf;
     host.set_at = set_at;
     host.poke_at = poke_at;
+    host.acting_at = acting_at;
     host.resize_at = resize_at;
     host.log_touch = log_touch;
     host.audio_stats = audio_stats;
