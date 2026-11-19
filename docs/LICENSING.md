@@ -19,6 +19,7 @@ This is required, not a choice: FFCCEOT-Recomp and melonDS are both GPL-3.0.
 | pmdsky-debug (reference only) | UsernameFodder/pmdsky-debug | GPL-3.0 | we take only facts: addresses, names, struct layouts | GPL-compatible; credit |
 | pmd-sky (pret) | pret/pmd-sky | MIT-style repo; game code is Nintendo/Chunsoft IP | developer-only: build output used to extract addresses/names; never shipped | commit facts only |
 | NumPy, Pillow (developer tools only) | numpy.org, python-pillow.org (via `uv run --with`) | BSD-3-Clause / MIT-CMU (HPND) | `tools/picture_sheets.py` and the image tools in `tools/` (edge_band_scan, gen_start_art, ...); never shipped | none |
+| skytemple-files (developer tool only) | github.com/SkyTemple/skytemple-files (pip, in a throwaway venv) | GPL-3.0 | `tools/eos_decompile_scripts.py` decompiles the user's ROM scripts to ExplorerScript for research; never shipped, output never committed | none (GPL-3 compatible) |
 | libntr, pokeplatinum, ssrecomp | reference clones in `ref/` | MIT / GPL-3 | read only, **no code copied** | none; if code is ever copied, add it here first |
 
 ## Rules

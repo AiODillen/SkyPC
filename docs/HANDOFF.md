@@ -6,6 +6,9 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
 ## Scene jump (testing) — 2026-11-19
 
+- Script source: `tools/eos_decompile_scripts.py ROM /tmp/exps/out` (skytemple-files in `/tmp/stvenv`, user allowed 2026-11-19)
+  -> `COMMON/unionall.exps` (story router EVENT_DIVIDE, routines EVENT_M*), level scripts per folder. 492 of the 518 main-story
+  scenes are played by unionall routines (`supervision_ExecuteActing`); the rest look unused (m01a01xx, m22a030x).
 - Survey a chapter step: `tools/eos_story_survey.sh EVENT_M12_01 /tmp/story/EVENT_M12_01` (then `tools/screen_survey.py`).
 - **Story routines:** `--acting-at-frame F common/EVENT_M05_01_02` (any name of the ov11 common-routine table EU 0x0231D208,
   {u16 id, u16 type, char* name}, 701 entries: EVENT_M00_01 .. EVENT_M26_01_08, EVENT_S*/N* special episodes,
