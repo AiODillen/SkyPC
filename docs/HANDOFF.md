@@ -252,7 +252,7 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
   env `EOS_UI_VANISH_TRACE=1`; `run.log` must say `memory/clock MATCH`. Original look: `--set-at-frame 7900 interface.native_ui=off`.
 - **Blocker:** Link Shop, Day Care, Dojo and job board lists are story-locked in that dump; ask the user for a later-story bug dump.
 - **Next (EOS_STATUS top):** native portrait ring; off-mode hash gate vs `df49752`; then the later-story places.
-- **Checks:** `SDL_VIDEO_DRIVER=offscreen ctest --test-dir build` (21/21; `background_audio` flaky only under `-j`); `tools/eos_smoke.sh` lacks
+- **Checks:** `SDL_VIDEO_DRIVER=offscreen ctest --test-dir build` (31/31 on 2026-11-19; `background_audio` flaky only under `-j`); `tools/eos_smoke.sh` lacks
   the exec bit: run it with `bash`. Moves-panel UI tests: `EOS_SAVE=scenarios/eos-drenched-bluff/start/game.sav bash tools/eos_smoke.sh
   tests/eos_ui_dungeon_inventory.txt 6600 OUT 6600 --mix-real-input --ui-script tests/eos_native_ui_moves_{arrows,close}_ui.txt --ui-shots OUT/ui`.
 

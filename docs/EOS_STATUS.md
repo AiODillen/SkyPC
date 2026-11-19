@@ -12,7 +12,14 @@
   - `tools/package.py`: `SKYPC_ENGINE=podman|docker` (default docker) and `linux --prepare-only` (only builds the
     `skypc-linux-build` image). The SkyPC workspace dev container (`../dev`, `../container/dev.Containerfile`) is built FROM
     that image, so dev builds use the release LLVM 22.
-- **Broken / open:** nothing in the port; the dev container is being verified (workspace `MIGRATION.md` §4).
+  - `main` did not build with the release compiler (LLVM 22): the two clang fixes lived only on `publish`. Cherry-picked
+    onto main: `1799ccc` (narrowing in `team_overlay.cpp` / `native_ui_bridge.cpp`, no C++20 module scan) and `f7e2f63`
+    (`-fno-vectorize` for clang >= 22). Host dev builds use gcc (`/usr/bin/c++`), which only warns, so nobody saw it.
+  - In the dev container (`SKYPC_PORT_BUILD=build-ctr ../dev port build|test|smoke`, Docker, LLVM 22.1.8): full build
+    944/944; `ctest` **31/31** passed (offscreen); smoke 3000 frames OK, `work/smoke/frame_003000.png` = opening cutscene
+    (Grovyle/Dusknoir/Sableye) correct; Mesa radeonsi on the real GPU via `/dev/dri`. `../dev game` opens a real window
+    with `SDL_VIDEO_DRIVER=wayland` and `x11` (300 frames each, exit 0).
+- **Broken / open:** sound from the container (PulseAudio socket) is a user check (agent runs are muted).
 - **Next:** port work continues as in the section below; build/run through `../dev port build|test|smoke` / `../dev game`
   once the container checks pass (workspace `DEVENV.md`).
 
