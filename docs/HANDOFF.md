@@ -6,12 +6,15 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
 ## Scene jump (testing) — 2026-11-19
 
-- `--acting-at-frame F LEVEL/SCENE` (e.g. `V05P01A/M05A0102`; scene files: `../pmd-sky/files/SCRIPT/<LEVEL>/m05a0102.ssb`) starts
-  a story scene at the next free-walking frame after F (any ground save, e.g. `scenarios/eos-town`): request type 6 as the
-  ExecuteActing opcode queues it; the dispatcher loads the scene's level/map. Level table EU 0x020A5BD8 (pmdsky-debug's
-  LEVEL_LIST 0x020A4CEC is the name strings). Limits: story variables and the top screen stay as they were (Controls chart);
-  M05A0102 stalls on black after its narration. Queued outside free walking (Continue's common/60) it is overridden; poking
-  GROUND_ENTER/MAP (RAM or save, save vars at 0x38) does not move Continue (it uses other copies).
+- **Story routines:** `--acting-at-frame F common/EVENT_M05_01_02` (any name of the ov11 common-routine table EU 0x0231D208,
+  {u16 id, u16 type, char* name}, 701 entries: EVENT_M00_01 .. EVENT_M26_01_08, EVENT_S*/N* special episodes,
+  GOTO_SCENARIO_DUNGEON, EVENT_DIVIDE_NEXT_DAY_FUNC, ...) replaces Continue's EVENT_DIVIDE (common/60) request with that
+  routine: the story's own scene chain runs (maps, actors, top screen, story variables), from any ground save
+  (`scenarios/eos-town`). Started from free walking instead, the scenes run with MASTER_BRIGHT 0x8010 (black).
+- **Single scenes:** `--acting-at-frame F LEVEL/SCENE[/N]` (`V05P01A/M05A0102`; files `../pmd-sky/files/SCRIPT/<LEVEL>/`) queues
+  one scene (ExecuteActing, type 6) at the next free-walking frame; only the first lines show, then black (same fade cause).
+- Level table EU 0x020A5BD8 (pmdsky-debug LEVEL_LIST 0x020A4CEC is its name strings). Save script vars at save offset 0x38
+  (checksum over 0xB65C bytes per copy); Continue does not read GROUND_ENTER/MAP from there.
 - The user's own save (`~/.local/share/SkyPC/ExplorersOfSky/saves/c2sp.sav`) has no adventure (top menu: New Game only).
 
 ## Dungeon weather — 2026-11-09

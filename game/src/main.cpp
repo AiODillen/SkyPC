@@ -2654,9 +2654,39 @@ public:
         if (!ground_) return false;
         const uint32_t gs = runtime_->peek32(kGroundStatePtrs);
         if (gs < 0x02000000 || gs >= 0x02400000) return false;
+        if (spec.rfind("common/", 0) == 0) {  // common/NAME or common/ID: ExecuteCommon (type 2, +0x110 the routine id)
+            // Replaces Continue's EVENT_DIVIDE (60), which picks the story routine in real play: started from free walking
+            // a story routine runs its scenes on a black screen (MASTER_BRIGHT stays 0x8010).
+            if (runtime_->peek32(gs + 0x10C) != 2 || runtime_->peek16(gs + 0x110) != 60) return false;
+            constexpr uint32_t kRoutines = 0x0231D208, kCount = 701;  // EU ov11 common routine table: {u16 id, u16 type, char* name}
+            const std::string want = spec.substr(7);
+            int id = std::isdigit(static_cast<unsigned char>(want.empty() ? 'x' : want[0])) ? std::atoi(want.c_str()) : -1;
+            for (uint32_t i = 0; i < kCount && id < 0; ++i) {
+                const uint32_t name = runtime_->peek32(kRoutines + i * 8 + 4);
+                if (name < 0x02000000 || name >= 0x02400000) break;
+                std::string n;
+                for (uint32_t k = 0; k < 40; ++k) {
+                    const char ch = char(runtime_->peek8(name + k));
+                    if (!ch) break;
+                    n += ch;
+                }
+                if (n == want) id = int(runtime_->peek16(kRoutines + i * 8));
+            }
+            if (id < 0) {
+                std::fprintf(stderr, "--acting-at-frame: unknown common routine: %s\n", spec.c_str());
+                return true;
+            }
+            runtime_->poke8(gs + 0x110, uint32_t(id) & 0xFF);
+            runtime_->poke8(gs + 0x111, uint32_t(id) >> 8);
+            runtime_->poke8(gs + 0x11D, 0);
+            runtime_->poke8(gs + 0x10C, 2);
+            std::fprintf(stderr, "acting: frame %llu common routine %s (%d)\n", (unsigned long long)frames_, want.c_str(), id);
+            return true;
+        }
         if (runtime_->peek32(gs + 0x10C) || runtime_->peek32(gs + 0xF0) || runtime_->peek32(gs + 0xF4) != 3) return false;
-        const size_t slash = spec.find('/');
-        std::string level = spec.substr(0, slash), scene = slash == std::string::npos ? "" : spec.substr(slash + 1);
+        const size_t slash = spec.find('/'), arg_at = spec.find('/', slash == std::string::npos ? slash : slash + 1);
+        std::string level = spec.substr(0, slash), scene = slash == std::string::npos ? "" : spec.substr(slash + 1, arg_at - slash - 1);
+        const int arg = arg_at == std::string::npos ? 0 : std::atoi(spec.c_str() + arg_at + 1);  // (LEVEL/SCENE/N: the opcode's third argument)
         for (auto* t : {&level, &scene})
             for (char& ch : *t) ch = char(std::toupper(static_cast<unsigned char>(ch)));
         int id = -1;
@@ -2681,7 +2711,7 @@ public:
         runtime_->poke8(gs + 0x112, uint32_t(id) & 0xFF);
         runtime_->poke8(gs + 0x113, uint32_t(id) >> 8);
         for (uint32_t k = 0; k < 8; ++k) runtime_->poke8(gs + 0x114 + k, k < scene.size() ? uint8_t(scene[k]) : 0);
-        runtime_->poke8(gs + 0x11C, 0);
+        runtime_->poke8(gs + 0x11C, uint32_t(arg) & 0xFF);
         runtime_->poke8(gs + 0x11D, 0);
         runtime_->poke8(gs + 0x10C, 6);
         std::fprintf(stderr, "acting: frame %llu level %s (%d) scene %s\n", (unsigned long long)frames_, level.c_str(), id,
