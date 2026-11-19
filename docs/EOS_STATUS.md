@@ -19,7 +19,14 @@
     944/944; `ctest` **31/31** passed (offscreen); smoke 3000 frames OK, `work/smoke/frame_003000.png` = opening cutscene
     (Grovyle/Dusknoir/Sableye) correct; Mesa radeonsi on the real GPU via `/dev/dri`. `../dev game` opens a real window
     with `SDL_VIDEO_DRIVER=wayland` and `x11` (300 frames each, exit 0).
-- **Broken / open:** sound from the container (PulseAudio socket) is a user check (agent runs are muted).
+  - `../dev package` (Docker): AppImage `dist/SkyPC-0.3.1-alpha-x86_64.AppImage` 226 MB; `--smoke` = SMOKE OK
+    (`dist/smoke-linux.png`: start screen, "ROM ready"). Podman runs the game window on Wayland as well.
+- **Broken / open:**
+  - Sound from the container (PulseAudio socket) is a user check (agent runs are muted).
+  - `main` still lacks 4 publish-only commits (`git log main..publish`: package.py hands Docker output back to the owner,
+    RecompLauncher support, rebrand for publishing, copyright guard for pictures/fonts). Without them `dist/` is root-owned
+    under rootful Docker and the version is `0.3.1-alpha` (no tag on main); the start screen shows "0.4.0-alpha (8b57e24)".
+    Merge `publish` into `main` (or the other way) once it is decided which line is canonical.
 - **Next:** port work continues as in the section below; build/run through `../dev port build|test|smoke` / `../dev game`
   once the container checks pass (workspace `DEVENV.md`).
 
