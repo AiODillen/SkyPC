@@ -359,6 +359,9 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
     }
     if (forced_main_ >= 0 && s.layout == Layout::Single) {  // a scene layout names the screen (no inset: its windows come over)
         first = forced_main_;
+        // show=top gives way while the top is blank and the bottom is not: a scene's map or picture is on top only for a
+        // while, its actors are below (EVENT_M19_10: Dialga on top for ~170 of 15000 frames).
+        if (first == 0 && blank_[0] && !blank_[1]) first = 1;
         second = 1 - first;
         show_second = false;
     }
@@ -431,7 +434,8 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
 }
 
 bool Presenter::track(const ntr::Frame* frame) {
-    if (!frame || !context_ || !layout_settings_.auto_main || layout_settings_.layout != Layout::Single) return false;
+    if (!frame || !context_ || layout_settings_.layout != Layout::Single) return false;
+    if (!layout_settings_.auto_main && forced_main_ != 0) return false;  // (show=top needs it too)
     if (++track_tick_ % 6) return false;
     constexpr int kW = 128, kH = 96;
     if (!probe_fbo_) {

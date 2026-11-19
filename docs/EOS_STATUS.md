@@ -1,5 +1,27 @@
 # Explorers of Sky port status
 
+## 2026-11-19 (later): every main-story routine surveyed; 25 more scene rows; show=top gives way to a blank top
+
+- **Done:**
+  - The remaining 154 story routines (EVENT_M03_* .. EVENT_M26_*, all that play scenes; list `/tmp/story/list2.txt`) ran with
+    `tools/eos_story_survey.sh` (6 in parallel, muted, offscreen, ~70 min, all exit 0): 34 new two-screen scene keys. The decompiled
+    scripts (`tools/eos_decompile_scripts.py`) tag each with its top-screen use (`back2_SetMode` 3 world map, 4 picture, 5 close-up).
+  - 25 rows in `game/src/scene_layouts.txt` (block "All later routines"). Rule: show=top only when the bottom has no actors (world
+    map / picture / close-up over talk on black or a bare wall); a picture the team looks at while standing below stays bottom.
+  - `Presenter::layout` (video.cpp): a forced **top** screen gives way to the bottom while the top is blank and the bottom is not
+    (the black probe now also runs for show=top). Found on EVENT_M19_10: M19B1001 lasts ~15000 frames, Dialga is on top for ~170;
+    the old forced top hid the whole scene (actors and talk below, top black).
+- **Evidence:** sheets `/tmp/story/sheets2/sheet00..04.png` + strips `strip_*.png`, index `/tmp/story/sheets2/index.txt`; real
+  layout 16:9 native on (`/tmp/story/verify/`): M08A1002 world map with Piplup's talk, M09A0606 waterfall pool below, M19B1001 the
+  cave scene below then the Dialga picture on top (`m19v.png`, trace "layout: top screen is in use"). ctest 29/29 offscreen
+  (without background_audio/ui_smoke).
+- **Broken / open:** undecided (user): M10A1209/M10A1211 (crystal spire, one tall picture), QUIZ01 (sentry-duty footprint quiz:
+  footprint on top, choices below: needs both screens), plus M17A0101/M17A0102/M19A0101, M26A0606 from before. Only mid-fade frames
+  seen: M20A0307, M24A0201 (automatic). show=bottom has no such fallback on purpose (a blank bottom during fades would flash the
+  Controls chart on top).
+- **Next:** special episodes (common routines EVENT_S*/N*, same tool); then the user's verify list. Day care / job boards stay
+  postponed.
+
 ## 2026-11-19: later chapters surveyed (story routines started from the town save); scene layout rows M04-M26
 
 - **Asked (user):** continue the native work (agent runs muted, in the background); then (user choice) script the story to reach

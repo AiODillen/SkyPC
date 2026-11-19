@@ -9,7 +9,8 @@
 #   script=NAME                the scene's main script (whole request "request/6/11/M01A0103", its last part "M01A0103", or
 #                              a prefix ending in * "request/3/*")
 # Layout fields:
-#   show=top|bottom|auto       the DS screen shown (auto: the automatic choice)
+#   show=top|bottom|auto       the DS screen shown (auto: the automatic choice); top shows the bottom while the top is
+#                              blank and the bottom is not (a scene's map or picture is often on top for a while only)
 #   other=overlay|hide|talk    the hidden screen's native windows: drawn over the shown screen (talk boxes at its
 #                              bottom or top, others at their own place), not at all, or only its talk box (with the
 #                              portrait). Default: overlay.
@@ -68,7 +69,37 @@ script=M25A0405 show=bottom
 script=M26A0101 show=bottom                     # red vortex on top
 script=M26A0102 show=bottom                     # the tower's gear door on top
 script=M26A0503 show=bottom                     # the tower in the sky on top
-# Not decided (user): M17A0101/M17A0102/M19A0101 (dark sky over falling rocks, one tall picture), M26A0606 (map 412).
+# All later routines (survey 2026-11-19, 154 routines EVENT_M03_* .. EVENT_M26_*). The rule used above: show=top only when the
+# bottom has no actors (world map, picture or close-up over talk on black or a bare wall); a picture the team looks at
+# while they stand below stays bottom.
+script=M03A0502 show=top                        # the guild's job-bulletin board picture on top; talk on black below
+script=M05A0604 show=top                        # world map; talk below
+script=M08A0502 show=top                        # world map
+script=M08A0602 show=top                        # world map
+script=M08A1002 show=top                        # world map: "Our present location is here."
+script=M10A1213 show=top                        # world map
+script=M13A0302 show=top                        # world map with the route arrow
+script=M13A0701 show=top                        # world map
+script=M14A0804 show=top                        # world map: "The clouds lifted over Quicksand Cave ..."
+script=M15B1001 show=top                        # world map: "The clouds parted over Crystal Cave ..."
+script=M19B1001 show=top                        # Dialga picture on top; talk on black below
+script=M19B1007 show=top
+script=M23A0704 show=top                        # close-up on top (bottom: only the cave wall)
+script=M05A0602 show=bottom                     # sky on top
+script=M09A0601 show=bottom                     # the stone tablet picture on top; the team at the stone below
+script=M09A0606 show=bottom                     # waterfall pool: sky on top
+script=M09A0701 show=bottom
+script=M10A0301 show=bottom
+script=M10A0902 show=bottom
+script=M12A1201 show=bottom                     # beach: sea picture on top
+script=M14A0601 show=bottom                     # the glowing lake picture on top; the team below
+script=M18B1401 show=bottom                     # dark sky on top; cave below
+script=M22A0701 show=bottom other=hide          # Crossroads walking: the Controls chart on top
+script=M23A1003 show=bottom                     # the wall carving picture on top; the team below
+script=M25A1101 show=bottom                     # the seal door picture on top; the team at the door below
+# Not decided (user): M17A0101/M17A0102/M19A0101 (dark sky over falling rocks, one tall picture), M10A1209/M10A1211
+# (crystal spire, one tall picture), M26A0606 (map 412), QUIZ01 (sentry-duty footprint quiz: footprint on top, choices
+# below; needs both screens). Not seen clearly (only mid-fade frames): M20A0307, M24A0201.
 
 # Dungeons: the top screen is a help text box (the native HUD shows the team and the map).
 ovl=29 show=bottom other=hide                   # every dungeon floor [71-77, Drenched Bluff]

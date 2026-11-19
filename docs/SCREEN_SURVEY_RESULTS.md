@@ -127,6 +127,20 @@ Decisions (rows in `game/src/scene_layouts.txt`, block "Later chapters"):
 - Not covered: scenes after a routine's first walking pause (the player walks to the next trigger); later routines of each
   chapter can be started the same way (names: HANDOFF "Scene jump").
 
+## All later main-story routines — 2026-11-19
+
+154 more routines (every EVENT_M03_* .. EVENT_M26_* that plays scenes, 45001 frames each) from `scenarios/eos-town`: 34 new
+two-screen scene keys (`/tmp/story/sheets2`, tagged with the scripts' back2 modes). Rows (block "All later routines"):
+
+- Top (bottom has no actors): M03A0502 (job-bulletin board picture), M05A0604, M08A0502, M08A0602, M08A1002, M10A1213, M13A0302,
+  M13A0701, M14A0804, M15B1001 (world map), M19B1001/M19B1007 (Dialga picture), M23A0704 (close-up over the cave wall).
+- Bottom: M05A0602, M09A0606, M09A0701, M10A0301, M10A0902, M12A1201, M18B1401 (sky / sea on top); M09A0601 (stone tablet),
+  M14A0601 (glowing lake), M23A1003 (wall carving), M25A1101 (seal door): the picture the team looks at, team below;
+  M22A0701 (walking at the Crossroads, Controls chart on top: hide).
+- Not decided (user): M10A1209/M10A1211 (crystal spire, one tall picture), QUIZ01 (footprint quiz needs both screens). Mid-fade
+  only: M20A0307, M24A0201.
+- M19B1001 runs ~15000 frames with Dialga on top for ~170: show=top now gives way to the bottom while the top is blank.
+
 ## Handoff / repository state
 
 - Commit blocked: `git add` cannot create `/home/niklas/dev/personal/SkyPC/port/.git/worktrees/port-wt-survey/index.lock` (`Read-only file system`); no index/ref was changed. Changes are left in `wt/survey`, with a patch at `/tmp/survey/results/screen-survey.patch`. No protected handoff/status/goals documents were edited.

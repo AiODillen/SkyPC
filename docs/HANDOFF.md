@@ -17,6 +17,9 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
   (`scenarios/eos-town`). Started from free walking instead, the scenes run with MASTER_BRIGHT 0x8010 (black).
 - **Single scenes:** `--acting-at-frame F LEVEL/SCENE[/N]` (`V05P01A/M05A0102`; files `../pmd-sky/files/SCRIPT/<LEVEL>/`) queues
   one scene (ExecuteActing, type 6) at the next free-walking frame; only the first lines show, then black (same fade cause).
+- Trap: a scene row's show= covers the whole script, which can run for minutes while its map/picture is on top for seconds;
+  show=top therefore gives way to a non-blank bottom while the top is blank (video.cpp `Presenter::layout`). Check a show=top
+  candidate's whole run (`/tmp/story/<routine>/frames`, every 600 frames), not only the two-screen frames.
 - Level table EU 0x020A5BD8 (pmdsky-debug LEVEL_LIST 0x020A4CEC is its name strings). Save script vars at save offset 0x38
   (checksum over 0xB65C bytes per copy); Continue does not read GROUND_ENTER/MAP from there.
 - The user's own save (`~/.local/share/SkyPC/ExplorersOfSky/saves/c2sp.sav`) has no adventure (top menu: New Game only).
@@ -585,7 +588,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [x] Scene layouts (2026-11-07): per-scene table picks the shown screen, hidden screen's native windows over it; opening, guild
   registration, walking/talking, dungeons (`game/src/scene_layouts.txt`, survey `EOS_SCREEN_SURVEY`); [x] first routine of chapters
-  M04-M26 (2026-11-19, `tools/eos_story_survey.sh`); [ ] the later routines of each chapter, special episodes
+  M04-M26 (2026-11-19, `tools/eos_story_survey.sh`); [x] all later main-story routines (2026-11-19, 25 rows); [ ] special episodes
 - [x] Custom menu layouts: [x] menus in columns over the whole window (2026-11-07, `menu_layout.{hpp,cpp}`, user choice: menus | list | boxes, dimmed picture), [x] dungeon HUD/minimap placement: drag to place (2026-11-07, Arrange dungeon HUD)
 - [x] Clearer / larger text (2026-11-07): Settings > Interface > Game text Pixel/Smooth (`interface.game_font`), Talk box size 100-150% (`interface.talk_size`)
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)

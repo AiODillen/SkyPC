@@ -114,7 +114,8 @@ public:
     }
 
     // Single layout: a scene layout (scene_layout.hpp) fixes the shown screen: 0 = top, 1 = bottom, -1 = automatic. No
-    // picture-in-picture then (the other screen's windows are drawn natively over this one). Relays out.
+    // picture-in-picture then (the other screen's windows are drawn natively over this one). Top gives way to a bottom
+    // screen in use while the top is blank. Relays out.
     void set_forced_main(int physical) {
         if (physical == forced_main_) return;
         forced_main_ = physical;
