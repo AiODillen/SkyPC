@@ -17,7 +17,7 @@ Packaging mechanics themselves are in [PACKAGING.md](PACKAGING.md); licence rule
     --setup-rom {game}` exists but prints `[ 40%] text` on stderr: change the format.
   - Env it sets: `RECOMPLAUNCHER=1`, `RECOMPLAUNCHER_MODE=bigpicture|desktop` (start fullscreen + skip our start screen in
     bigpicture), `RECOMPLAUNCHER_PAD=xbox|playstation` (button glyphs).
-- **The launcher is Windows-only today** ("Linux is next"): a Windows zip is what makes the listing useful.
+- **The launcher supports Windows and Linux** (owner, 2026-11-24; this file once said Windows-only): ship both, the Windows zip and the Linux AppImage.
 - Updates unpack over the install folder: never ship `settings.ini` in the zip (we don't); `portable.txt` must win.
 
 ## 2. DS ports surveyed
@@ -87,8 +87,10 @@ public, **releases by hand only** (no release workflow).
 3. [x] Rebrand: README, LEGAL, NOTICE, mutex names, scenario data dir, `kRepositoryUrl`, `.recomp.json`; ARCHITECTURE
    and ROADMAP marked as inherited; unused stb_image removed. Kept on purpose: `cfie.sav`/`cfie.nds`/`libcfie_game.so`,
    `cfie_hooks.cpp` and `ffcc_*` identifiers (renaming would orphan existing saves and data folders).
-4. [ ] **Windows build**: never built since the fork. RecompLauncher is Windows-only today, so the listing is of little
-   use before it. Needs a Windows PC: `cmake --preset release`, then `python tools/package.py windows`.
+4. [x] **Windows build** (2026-11-24/25): cross-built on Linux in the dev container, no Windows PC needed:
+   `./dev x python tools/package.py windows --accept-ms-license` (clang-cl + lld-link + Microsoft CRT/SDK from `xwin`, see
+   PACKAGING.md). Verified under Proton: setup (65 units built with the bundled clang), boot, start screen. Not yet run on a
+   real Windows PC (`USER_CHECKS.md`). A manual CI job `package-windows` (build.yml) exists as a second way; it has never run.
    CI (`build.yml`, `guard.yml`) has never run on this fork: watch the first push.
 
 ### B. Adopted for the first release

@@ -9,6 +9,11 @@ Decisions marked *decided* came out of a Q&A with the project owner; the rest ar
 python tools/package.py windows [--version 0.4.0-alpha] [--llvm-dir "C:/Program Files/LLVM"] [--no-build]
 ```
 
+On Linux (the dev container) the same command cross-builds: `--accept-ms-license` is required because `xwin` downloads
+Microsoft's C runtime and Windows SDK (kept in `build/pkgcache/xwin-sdk`, never in the package or the image). The repo is
+bind-mounted at `/tmp/skypc` in a private mount namespace so no builder path reaches the PDB; unit tests are skipped
+(they would run Windows programs). `cmake/windows-cross.cmake` is the toolchain file.
+
 It configures a clean `build/pkg-windows` (`-DFFCC_PACKAGE=ON`: source paths are mapped away and the PDB path is just
 its name, so the binary holds nothing of the build machine; the C/C++ runtime is linked statically, so the player installs
 nothing), builds the program, runs the tests, takes **clang, lld-link and clang's own headers** from LLVM 22.1.8 (an install
@@ -37,7 +42,7 @@ AppImage mount, `portable.txt` is looked for next to the `.AppImage` file.
 **Releases are made by hand only** (owner's decision, 2026-11-05: there is no release workflow). The steps:
 
 1. Bump `project(SkyPC VERSION x.y.z)` in `CMakeLists.txt`, commit, tag `vx.y.z-alpha`.
-2. `python tools/package.py linux` (and `windows` on a Windows PC), then `python tools/package.py linux --smoke <ROM>`
+2. `python tools/package.py linux` and `windows` (on Windows, or on Linux in the dev container: `./dev x python tools/package.py windows --accept-ms-license`), then `python tools/package.py linux --smoke <ROM>`
    and look at `dist/smoke-linux.png`.
 3. `cd dist && sha256sum SkyPC-*.AppImage SkyPC-*.zip > SHA256SUMS.txt`.
 4. Push the tag, create a GitHub **pre-release** for it and upload the packages and `SHA256SUMS.txt`.
