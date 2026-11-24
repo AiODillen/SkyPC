@@ -435,7 +435,7 @@ def package_linux(args):
             return
         if args.smoke:
             return smoke_linux(args, version)
-        run([ENGINE, "run", "--rm", "-v", f"{ROOT}:/src", "-v", f"{IMAGE}-cache:/build", IMAGE, "python3", "/src/tools/package.py", "linux",
+        run([ENGINE, "run", "--rm", "--security-opt", "label=disable", "-v", f"{ROOT}:/src", "-v", f"{IMAGE}-cache:/build", IMAGE, "python3", "/src/tools/package.py", "linux",
              "--version", version] + (["--no-build"] if args.no_build else []))
         return
 
@@ -543,7 +543,7 @@ def smoke_linux(args, version):
         "--first-run --unpaced --input-script /tmp/smoke.txt; "
         "cp /tmp/smoke.png /src/dist/smoke-linux.png; chown --reference=/src /src/dist/smoke-linux.png; echo SMOKE OK"
     )
-    run([ENGINE, "run", "--rm", "-v", f"{ROOT}:/src", "-v", f"{rom}:/rom/game.nds:ro", IMAGE, "bash", "-c", script])
+    run([ENGINE, "run", "--rm", "--security-opt", "label=disable", "-v", f"{ROOT}:/src", "-v", f"{rom}:/rom/game.nds:ro", IMAGE, "bash", "-c", script])
     print(f"\nboot screenshot: {ROOT / 'dist' / 'smoke-linux.png'}")
 
 
