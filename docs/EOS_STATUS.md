@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-11-24 (later): Windows package cross-built on Linux in the dev container
+
+- **Done:**
+  - `cmake/windows-cross.cmake` (clang-cl + lld-link + Microsoft CRT/SDK from `xwin`) and `tools/package.py windows` now
+    work on Linux: `./dev x python tools/package.py windows --accept-ms-license`. xwin (pinned 0.10.0, SHA-256) unpacks
+    the CRT/SDK into `build/pkgcache/xwin-sdk` (gitignored; the flag records acceptance of Microsoft's licence terms).
+    The repo is bind-mounted at `/tmp/skypc` in a private mount namespace (`unshare -rm`) so no builder path lands in the PDB.
+  - Evidence: configure + full build of `skypc.exe` (763 steps) succeeded; `file` = PE32+ x86-64 GUI, `llvm-readobj`
+    Machine AMD64, subsystem WINDOWS_GUI; the exe holds no builder path. Unit tests are skipped in a cross build
+    (they run Windows programs).
+  - `container/dev.Containerfile` (workspace): `gh` 2.105.0 pinned by SHA-256 (image not rebuilt yet; `uv` was already there).
+- **Broken / open:**
+  - The full `package.py windows` run (LLVM Windows archive download, bundling, game-data scan, zip) had not finished when
+    this was written: not verified end to end. A symlink as neutral path does NOT hide paths (compiler/linker use the
+    physical cwd); only the bind mount does. `skypc.exe` has never been run on Windows (no Wine here).
+  - `check_no_build_paths` result for the final stage dir is not yet seen. CI `package-windows` job is still unrun.
+- **Next:** (1) read `dist/` output of the run (`dist/SkyPC-0.4.0-alpha-Windows-x64.zip`) and fix what `scan`/`check_no_build_paths`
+  report; (2) run the exe on a real Windows PC (`USER_CHECKS.md` Verify); (3) rebuild the dev image for `gh`, then
+  `../tools/publish_sync.sh` in the container; (4) PUBLISHING.md: launcher supports Linux, Windows can be built here.
+
 ## 2026-11-24: publishing check, Windows package job in CI
 
 - **Done:**

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds a release package: the program and the compiler it needs, and nothing of the game.
 
-  python tools/package.py windows [--version 0.4.0-alpha] [--llvm-dir DIR] [--no-build]
+  python tools/package.py windows [--version 0.4.0-alpha] [--llvm-dir DIR] [--no-build] [--accept-ms-license (on Linux)]
   python tools/package.py linux   (run inside tools/docker/linux.Dockerfile's image: see docs/PACKAGING.md)
 
 The package holds the program, a small piece of LLVM (clang and the linker, with clang's own headers: the player's PC
@@ -42,6 +42,16 @@ LLVM_ARCHIVES = {  # platform -> (file, sha256, name of the folder inside)
               "df0e1ecf16caf3489a272a5eea4eec9b0d82878f6477fa309504f918a0006384",
               "LLVM-22.1.8-Linux-X64"),
 }
+
+# Cross-building the Windows package on Linux (the dev container): Microsoft's CRT and SDK headers/libraries come from
+# `xwin`, which downloads them from Microsoft under Microsoft's licence terms (the user accepts them with
+# --accept-ms-license). They are only a build input kept in build/pkgcache; nothing of them is in the package except what the
+# linker statically takes from the CRT.
+XWIN_VERSION = "0.10.0"
+XWIN_ARCHIVE = f"xwin-{XWIN_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+XWIN_SHA256 = "d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88"
+XWIN_URL = f"https://github.com/Jake-Shadle/xwin/releases/download/{XWIN_VERSION}/{XWIN_ARCHIVE}"
+NEUTRAL_MOUNT = "/tmp/skypc"  # (the repo is bind-mounted here for the cross build: paths in the PDB say nothing about the builder)
 
 # What of LLVM goes into the package (paths inside an LLVM install).
 LLVM_FILES = {
@@ -226,6 +236,49 @@ def build(target: str, root: Path, build_dir: Path, llvm: Path | None = None):
     run(["ctest", "--test-dir", build_dir, "--output-on-failure"], cwd=root)
 
 
+def xwin_sdk() -> Path:
+    """Microsoft's CRT and SDK for cross-compiling, unpacked once by xwin into build/pkgcache/xwin-sdk."""
+    cache = ROOT / "build" / "pkgcache"
+    sdk = cache / "xwin-sdk"
+    if (sdk / "crt" / "lib").is_dir() and (sdk / "sdk" / "lib").is_dir():
+        return sdk
+    cache.mkdir(parents=True, exist_ok=True)
+    archive = cache / XWIN_ARCHIVE
+    if not archive.exists() or sha256(archive) != XWIN_SHA256:
+        print(f"downloading {XWIN_URL}", flush=True)
+        urllib.request.urlretrieve(XWIN_URL, archive)
+        if sha256(archive) != XWIN_SHA256:
+            archive.unlink()
+            sys.exit(f"{XWIN_ARCHIVE}: the download does not match the pinned SHA-256")
+    binary = cache / "xwin-bin" / "xwin"
+    if not binary.exists():
+        (cache / "xwin-bin").mkdir(exist_ok=True)
+        with tarfile.open(archive, "r:gz") as tar:
+            for member in tar:
+                if member.name.endswith("/xwin") and member.isfile():
+                    member.name = "xwin"
+                    tar.extract(member, cache / "xwin-bin")
+        binary.chmod(0o755)
+    run([binary, "--accept-license", "--arch", "x86_64", "--cache-dir", cache / "xwin-dl", "splat", "--output", sdk,
+         "--preserve-ms-arch-notation"])
+    return sdk
+
+
+def cross_build_windows(build_dir: Path):
+    """Builds skypc.exe on Linux with clang-cl + lld-link and xwin's Windows SDK. The repo is bind-mounted at a neutral path
+    inside a private mount namespace, so the object and debug file paths hold no folder of the builder (Windows: subst).
+    The unit tests are skipped: they run the Windows programs that were just built."""
+    sdk = xwin_sdk()
+    rel_build = build_dir.relative_to(ROOT).as_posix()
+    rel_sdk = sdk.relative_to(ROOT).as_posix()
+    n = NEUTRAL_MOUNT
+    script = (f"set -e; mkdir -p {n}; mount --bind '{ROOT}' {n}; cd {n}; "
+              f"cmake -S . -B {rel_build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/windows-cross.cmake -DXWIN_DIR={n}/{rel_sdk} "
+              f"-DCMAKE_BUILD_TYPE=RelWithDebInfo -DFFCC_PACKAGE=ON -DFFCC_ROM= -DFFCC_BUILD_TESTS=OFF; "
+              f"cmake --build {rel_build}")
+    run(["unshare", "--map-root-user", "--mount", "bash", "-c", script])
+
+
 def copy_llvm(llvm: Path, target: str, stage: Path):
     tc = stage / "toolchain"
     for rel in LLVM_FILES[target]:
@@ -294,9 +347,14 @@ def zip_dir(stage: Path, out: Path):
 def package_windows(args):
     version = args.version or version_from_git()
     build_dir = ROOT / "build" / "pkg-windows"
+    cross = platform.system() != "Windows"  # (built on Linux: clang-cl + xwin, nothing of the result can be run here)
     llvm = llvm_source("windows", args.llvm_dir)
-    check_llvm(llvm, "windows")
-    if not args.no_build:
+    if not cross:
+        check_llvm(llvm, "windows")
+    if not args.no_build and cross:
+        shutil.rmtree(build_dir, ignore_errors=True)
+        cross_build_windows(build_dir)
+    elif not args.no_build:
         shutil.rmtree(build_dir, ignore_errors=True)  # (a clean configure: nothing cached from another folder or compiler path)
         with neutral_root("windows") as root:
             try:
@@ -497,10 +555,13 @@ def main():
     ap.add_argument("--no-build", action="store_true", help="package the last build in build/pkg-<target>")
     ap.add_argument("--prepare-only", action="store_true", help="linux: only build the build image (the SkyPC dev image starts from it)")
     ap.add_argument("--smoke", metavar="ROM", help="linux: instead of packaging, set up and boot the last AppImage from this ROM in a container")
+    ap.add_argument("--accept-ms-license", action="store_true", help="windows on Linux: accept the Microsoft licence for the CRT/SDK xwin downloads")
     args = ap.parse_args()
     if args.target == "windows":
-        if platform.system() != "Windows":
-            sys.exit("the Windows package is built on Windows")
+        if platform.system() != "Windows" and not args.accept_ms_license:
+            sys.exit("building the Windows package on Linux downloads Microsoft's C runtime and Windows SDK (xwin) under\n"
+                     "Microsoft's licence terms (https://go.microsoft.com/fwlink/?LinkId=2086102). Read them and run again\n"
+                     "with --accept-ms-license to accept.")
         package_windows(args)
     else:
         package_linux(args)

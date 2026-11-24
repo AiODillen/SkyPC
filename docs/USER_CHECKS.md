@@ -7,6 +7,8 @@ with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
 
+- [ ] Windows: run the cross-built `SkyPC-<ver>-Windows-x64.zip` (`tools/package.py windows`, built on Linux, never run on Windows): starts, sets up from the EU ROM, reaches the title screen.
+
 - **Dev container (2026-11-19): done** - user confirmed `./dev game` (Podman) shows the window and plays sound.
 Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supported, Native world = Supported; window
 2560x720 or fullscreen 32:9/21:9 (F10 cycles DS / 16:9 / 21:9).
