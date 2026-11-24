@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-11-25 (later): release candidate v0.4.0-alpha built, public export checked, waiting for GitHub login
+
+- **Done:**
+  - Both packages built from `76b8543` (tag `v0.4.0-alpha`, local only, not pushed): `dist/SkyPC-0.4.0-alpha-Linux-x64.AppImage`
+    (226 MB, `./dev package` + `--smoke` = SMOKE OK, `dist/smoke-linux.png` = start screen with the first-run preset dialog) and
+    `dist/SkyPC-0.4.0-alpha-Windows-x64.zip` (93 MB, cross-built; setup/boot verified under Proton on the previous commit).
+    `dist/SHA256SUMS.txt` written. Windows zip `SOURCE.txt` names `76b8543`.
+  - `tools/package.py`: podman/docker `run` now uses `--security-opt label=disable` (Fedora/SELinux denied `/src`).
+  - Dev image rebuilt: `gh` 2.105.0 and `uv` present. `../tools/publish_sync.sh` ran in the container into
+    `../work/SkyPC-public` (same hash 76b8543): 274 commits, all `dillen@aio.rest`, no `hover.png` in history, guard clean
+    (390 files), no secrets; only `git@git.aio.rest` (private Gitea host) appears in docs.
+  - PUBLISHING.md / PACKAGING.md corrected (Linux supported by the launcher; Windows cross-build).
+- **Broken / open:**
+  - Not done (needs the owner): `gh auth login` in the container (not logged in), creating the public repo
+    `AiODillen/SkyPC`, pushing, the pre-release with the two files + SHA256SUMS.txt, the recomplauncher.com "Submit a Game"
+    form. No real Windows PC run; Windows gameplay beyond the start screen untested.
+- **Next:** (1) `./dev shell` then `gh auth login`; (2) `gh repo create AiODillen/SkyPC --public` (no README), push
+  `work/SkyPC-public` main + tag; (3) `gh release create v0.4.0-alpha --prerelease` with the dist files; (4) submit the repo on
+  recomplauncher.com (send `tools/recomplauncher.json`); (5) decide whether to drop `git.aio.rest` mentions from docs first.
+
 ## 2026-11-25: cross-built Windows package verified under Proton (umu-run on the host)
 
 - **Done:**
