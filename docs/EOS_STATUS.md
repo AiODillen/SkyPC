@@ -1,5 +1,28 @@
 # Explorers of Sky port status
 
+## 2026-11-25: cross-built Windows package verified under Proton (umu-run on the host)
+
+- **Done:**
+  - `./dev x python tools/package.py windows --accept-ms-license` finished: `dist/SkyPC-0.4.0-alpha-Windows-x64.zip`
+    (93 MB); `scan` (no game data) and `check_no_build_paths` passed.
+  - Run on the host with `umu-run` + Proton-CachyOS (prefix `~/skypc-wintest/prefix`, `portable.txt` in the package):
+    1. `skypc.exe --setup-only --setup-rom <EU.nds>`: progress lines to 1.00, exit 0, bundled `clang.exe` built all 65
+       game units and linked `cfie_game.dll` (so the shipped toolchain works).
+    2. `skypc.exe --shots <dir> 300 900 300 --exit-after-frames 901` (no ROM argument: the program finds the built game in
+       `data/game/`): exit 0, OpenGL 4.6 Mesa on the RX 7900 XTX, 4x upscale, `frame_000900.png` = the SkyPC start screen
+       ("ROM ready", PLAY/SETTINGS/QUIT, Version 0.4.0-alpha).
+  - Console output of the GUI exe under Proton: run it through `cmd /c run.bat` with `> out.txt 2>&1`.
+- **Broken / open:**
+  - Not tried: real input/gameplay beyond the start screen, sound, a real Windows machine. Under Proton "flip model
+    unavailable: no WGL_NV_DX_interop" (falls back to OpenGL swap; expected, real Windows may differ).
+  - Passing the ROM as a positional argument without a prior setup fails: "cannot load the game module cfie_game.dll
+    (error 126)" (module is looked up next to the exe; setup puts it in `data/game/build-*`). Use `--setup-only` first.
+  - GitHub repo/tag/release/submission and CI `package-windows` are still untouched.
+- **Next:** (1) press PLAY through the opening on Windows or Proton (`USER_CHECKS.md` Verify, Windows item);
+  (2) rebuild the dev image (`gh`), run `../tools/publish_sync.sh` in the container; (3) create the GitHub repo, tag
+  `v0.4.0-alpha`, attach the zip + AppImage + `SHA256SUMS.txt`, submit on recomplauncher.com; (4) fix PUBLISHING.md
+  (launcher supports Linux; Windows is built in the dev container).
+
 ## 2026-11-24 (later): Windows package cross-built on Linux in the dev container
 
 - **Done:**
