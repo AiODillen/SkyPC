@@ -3,6 +3,7 @@ name: build
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   linux:
@@ -43,3 +44,25 @@ jobs:
         run: cmake --build --preset release
       - name: Unit tests
         run: ctest --preset release
+
+  # Manual only (Actions tab > build > Run workflow): builds the release zip on a Windows runner and keeps it as a
+  # workflow artifact. Releases themselves stay by hand: download the zip, add it to the pre-release with SHA256SUMS.txt.
+  package-windows:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0   # the version comes from the git tag
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Package
+        run: python tools/package.py windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SkyPC-Windows-x64
+          path: dist/SkyPC-*-Windows-x64.zip
+          if-no-files-found: error

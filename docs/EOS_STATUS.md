@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-11-24: publishing check, Windows package job in CI
+
+- **Done:**
+  - New workspace machine set up (`../dev bootstrap`; EU dump in `../roms/`, SHA1 c838a5ad; `../dev rom eu` prints OK).
+    Two bugs in `../dev` fixed (silent exit without a ROM; `bootstrap` called `./dev` after `cd`).
+  - Publishing review against `docs/PUBLISHING.md`: manifest, package script, names, licence docs are in place.
+    RecompLauncher also supports Linux now (PUBLISHING.md still says Windows-only: not yet corrected).
+  - `.github/workflows/build.yml`: new manual job `package-windows` (workflow_dispatch only, windows-2022) runs
+    `python tools/package.py windows` and uploads `dist/SkyPC-*-Windows-x64.zip` as an artifact. Not a release workflow:
+    releases stay by hand. YAML parses; the job has **not run**.
+- **Broken / open:**
+  - Windows build never built since the fork (package.py exits on non-Windows); expect fixes on first CI run
+    (LLVM download, `subst` neutral drive, MSVC-only code).
+  - Public GitHub repo, tag `v0.4.0-alpha`, release upload and the "Submit a Game" form are not done. `uv` (needed by
+    `../tools/publish_sync.sh`) and `gh` are not installed on this machine; `~/dev/personal/SkyPC-public` does not exist.
+  - Not run this session: Linux `../dev package --smoke <ROM>`, `../dev port build|test`.
+- **Next:** (1) `../dev package --smoke roms/<EU>.nds` and look at `dist/smoke-linux.png`; (2) install `uv`, dry-run
+  `../tools/publish_sync.sh` into a temp dir; (3) create the GitHub repo, push, run `package-windows` from the Actions
+  tab and fix what fails; (4) check recomplauncher.com "Submit a Game" requirements, correct PUBLISHING.md.
+
 ## 2026-11-19 (afternoon): repo on Gitea, history cleaned, package.py for the workspace dev container
 
 - **Done:**
