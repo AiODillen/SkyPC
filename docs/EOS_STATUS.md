@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-11-25 (late night): opening movie still jumped with display-rate interpolation (user's settings)
+
+- **Done:** reproduced only with `graphics.display_rate = true` (default in settings.ini; `--no-settings` turns it off, which is why
+  the earlier check passed). Every 24 frames one emulated frame (1107, 1131, 1155, ...) was shown ~11 px displaced: with no 3D
+  polygons `Streams::render_between` re-rendered the whole frame (`GlBetween`) from the current 2D state instead of presenting the
+  emulated frame. Fix in `runtime/src/gx_stream.cpp`: no polygons in the last and the current scene -> return 0 (present the frame as is).
+  Evidence: shifts between consecutive frames 1100-1112 and 1000-1400 (`--display-hz 144 --shots`) are all steady, no 13/-21 spikes;
+  `./dev port test` 30/30. Test with the user's settings: put a copy of settings.ini into the container home
+  (`~/.local/share/skypc-dev/home/.local/share/SkyPC/ExplorersOfSky/`) and do NOT pass `--no-settings`.
+- **Broken / open:** other purely-2D scenes were not scanned for the same re-render artefact (only the movie); the Lapras/treasure
+  pictures are the ones checked. The cause of the re-render showing a different 2D state (scroll latching in `GlBetween::render`) is not understood.
+- **Next:** user re-check; if other 2D scenes jump, look at `GlBetween::render` (runtime) for 2D state taken at render time.
+
 ## 2026-11-25 (night): opening movie jumped up/down (automatic screen choice flipped)
 
 - **Done:** the movie before the title menu (scripts T02A0201-0205, T02A0301-0303) is one tall picture over both DS screens; with no

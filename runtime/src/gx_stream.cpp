@@ -238,6 +238,9 @@ void Streams::interpolate_scene(const Scene& prev, const Scene& scene) {
 uint32_t Streams::render_between(double x, const std::function<uint32_t()>& render) {
     // The render list is the latest scene until the next flush (the game builds the next one in the other bank).
     if (!have_prev_ || !prev_flushed_ || restore_pending_) return 0;
+    // No 3D on screen (the opening movie's pictures are all 2D): nothing to blend, and re-rendering the frame would only
+    // show the 2D layers as they are now instead of as the emulated frame drew them (a one-frame jump every 24 frames).
+    if (prev_.num_polygons == 0 && g_.RenderNumPolygons == 0) return 0;
     const bool identical = g_.RenderFrameIdentical;
     const double since = double(vblanks_ - prev_.vblank) + std::clamp(x, 0.0, 1.0);
     const int gap = have_older_ ? int(prev_.vblank - older_.vblank) : 0;
