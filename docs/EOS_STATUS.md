@@ -1,5 +1,17 @@
 # Explorers of Sky port status
 
+## 2026-11-25 (night): opening movie jumped up/down (automatic screen choice flipped)
+
+- **Done:** the movie before the title menu (scripts T02A0201-0205, T02A0301-0303) is one tall picture over both DS screens; with no
+  scene row the automatic choice switched the shown screen mid-pan (e.g. frames 1073-1078 showed the top/sky, 1079 on the bottom/sea),
+  which looked like the picture jumping. Added rows `script=T02A02xx/T02A03xx show=bottom other=hide` to `game/src/scene_layouts.txt`.
+  Evidence: frames 1000-1400 at 1-frame steps, no consecutive-frame jump (mean luma diff <= 8), Lapras pan is a steady 4 px/frame;
+  `./dev port test` 30/30.
+- **Broken / open:** the pan is shown on the bottom screen only (the sky part on the top screen is not shown; a true tall
+  composite of both screens is the open design decision). Frames 2020-2174, 2542-2554, 2694-2706, 2860, 2994, 3054 still have large
+  frame differences: not checked, probably the montage's own cuts/flashes. Not checked at 21:9/32:9 or in the user's own settings.
+- **Next:** user re-check of the movie (USER_CHECKS Verify); if it still jumps, send layout + F1 bug dump.
+
 ## 2026-11-25 (evening): v0.4.0-alpha published on GitHub
 
 - **Done:** public repo https://github.com/AiODillen/SkyPC (main = export of port `main` at 63caabd, history rewritten to

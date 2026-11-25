@@ -17,6 +17,17 @@
 # `EOS_SCENE_TRACE=1` prints the current scene's fields whenever they change.
 # Survey of these scenes (pictures of both screens): docs/SCREEN_SURVEY_RESULTS.md (numbers in brackets).
 
+# Opening movie (before the title menu): one tall picture over both DS screens. The automatic choice flipped between
+# the screens during the pan (the movie seemed to jump up/down); the bottom screen carries the montage, so keep it.
+script=T02A0201 show=bottom other=hide         # sky/sea montage [02]
+script=T02A0202 show=bottom other=hide         # Lapras at sea [03]
+script=T02A0203 show=bottom other=hide         # treasure items [04]
+script=T02A0204 show=bottom other=hide         # crystal/legendary art [05]
+script=T02A0205 show=bottom other=hide         # meadow / partner [06]
+script=T02A0301 show=bottom other=hide         # beach montage (game logo on top) [07]
+script=T02A0302 show=bottom other=hide         # guild montage [08]
+script=T02A0303 show=bottom other=hide         # dungeon montage [09]
+
 # Top menu: the Controls chart / sky passcode on top; New Game / Continue below.
 ovl=1 show=bottom other=hide                    # top menu [12]
 

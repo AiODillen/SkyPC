@@ -70,6 +70,7 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
       as a pre-release; watch the first CI run (build.yml, guard.yml).
 - [ ] The release AppImage on your desktop: choose the ROM, it builds, Play; RecompLauncher Big Picture starts it fullscreen.
 - [ ] Story scene with several speakers: native portraits/expressions, text boxes open/close/advance without a glitch frame.
+- [ ] 2026-11-25: opening movie before the title menu (map, Lapras pan, treasures) no longer jumps up/down or left/right.
 - [ ] Intro: storm and sunset beach stay 4:3; aura text box styled; questionnaire edges clean; name entry field visible.
 - [ ] Sound: listening test (music/effects normal, no crackle); audio keeps running when the window is in the background.
 - [ ] Input on real hardware: gamepad (stick as stylus + trigger), mouse as touch, keyboard rebinding.
