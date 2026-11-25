@@ -712,14 +712,14 @@ DebugWindow::DebugWindow() {
         const eos::story::Table& table = story_table();
         const std::vector<int>& chapters = story_chapters();
         std::vector<Rml::String> chapter_labels;
-        for (int c : chapters) chapter_labels.push_back("Chapter " + std::to_string(c) + "  (" + std::to_string(table.of_chapter(c).size()) + ")");
+        for (int c : chapters) chapter_labels.push_back(eos::story::Table::chapter_label(c) + "  (" + std::to_string(table.of_chapter(c).size()) + ")");
         const auto entries = [&table, &chapters] { return story_chapter_index < int(chapters.size()) ? table.of_chapter(chapters[story_chapter_index]) : std::vector<const eos::story::Point*>{}; };
 
         leftPane.add_section("Chapter select");
         choice_row(leftPane, rightPane, "Chapter", chapter_labels, [] { return story_chapter_index; },
             [](int i) { story_chapter_index = i; story_entry_index = 0; }, [] { return false; },
-            "Main-story chapters (EVENT_M00 = chapter 1, EVENT_M10 = chapter 11 ...); the number in brackets is how many "
-            "entries it has.")
+            "Main-story chapters (EVENT_M00 = chapter 1, EVENT_M10 = chapter 11 ...), special episodes, other stories and the title "
+            "scenes; the number in brackets is how many entries it has.")
             .root()->SetId("debug-story-chapter");
         // The entry list depends on the chapter: its buttons are built when the list is opened.
         auto& entry_button = leftPane.add_select_button({
@@ -741,7 +741,8 @@ DebugWindow::DebugWindow() {
                     });
             pane.add_rml("<br/>Start: the chapter's first scenes through the game's story router (as Continue does). Back from "
                          "dungeon: the scenes after clearing that dungeon. The other entries are single scene routines of the "
-                         "chapter (EVENT_Mxx_*), started directly.");
+                         "chapter (EVENT_Mxx_*), started directly. Entries like M05A0102 (LEVEL) are single cutscenes played by themselves: when "
+                         "one ends the game returns to where you were.");
         });
         mark(entry_button, "Scene").root()->SetId("debug-story-scene");
         leftPane.register_control(

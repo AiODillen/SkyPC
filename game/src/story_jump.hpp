@@ -8,12 +8,14 @@
 
 namespace eos::story {
 
-enum class Kind { Start, Back, Routine };
+enum class Kind { Start, Back, Routine, Scene };
 
 struct Point {
     Kind kind = Kind::Start;  // Start: chapter.step through EVENT_DIVIDE; Back: return from `dungeon` (-1 = default branch);
-                              // Routine: the game's routine `routine` requested directly
+                              // Routine: the game's routine `routine` requested directly; Scene: one scene script `routine` of
+                              // level `level` played by itself
     int chapter = 0, step = 0, dungeon = -1;
+    std::string level;
     std::string routine;  // the routine EVENT_DIVIDE then plays (Start/Back, information) or that is requested (Routine)
 };
 
@@ -27,7 +29,8 @@ public:
     // step-0 start row, then to the first row of the chapter).
     const Point* find(const std::string& spec) const;
     static std::string label(const Point&);  // "Start (EVENT_M08_01_02)", "Back from dungeon 11 (...)", "EVENT_M08_03"
-    static std::string spec(const Point&);   // "9", "9.2", "r9", "r9:11", "x:EVENT_M08_03": find() resolves it to the same row
+    static std::string chapter_label(int chapter);  // "Chapter 11", "Special episodes", ...
+    static std::string spec(const Point&);   // "9", "9.2", "r9", "r9:11", "x:EVENT_M08_03", "s:V05P01A/M05A0102": find() resolves it to the same row
     std::vector<int> chapters() const;       // the chapters that have rows, ascending
     std::vector<const Point*> of_chapter(int chapter) const;  // its rows, in table order
 

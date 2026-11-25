@@ -1,5 +1,24 @@
 # Explorers of Sky port status
 
+## 2026-11-25 (night 3): every cutscene on demand; single scenes return to the map
+
+- **Cause of the "black after the first lines" of single scenes:** the scene's last opcode is `screen_FadeOut`; the scene was started
+  without a story routine around it, so nothing continued after it (accepted request `gs+0xF4` stays 6, `gs+0xEC` 1 -> 0 when the
+  script ends) and no Enter lifted the fade. The scene itself played fine (Chatot's talk box waits for A).
+- **Done:** `end_scene()` (main.cpp): when a scene we started has run (`gs+0xEC`) and ended, the map vars (GROUND_MAP/ENTER/PLACE) are put
+  back and an Enter request (type 3, level = that map) is issued: the Crew Room came back with a fade-in (`work/story/sc4_sheet.png`,
+  log `scene over: frame 2496 back to map 211`).
+- Story table now has **1249 scene rows** (`scene CH - LEVEL NAME`, from `tools/eos_story_points.py`: all m/n/s/t/c/quiz scripts of the
+  ROM's level folders): Debug > Story > Chapter N lists its cutscenes after the routines (M05* = chapter 6 ...), plus pseudo chapters
+  "Special episodes" (S*), "Other stories" (N*), "Title and common scenes" (T*/C*/QUIZ*). Spec `s:LEVEL/SCENE`
+  (`--story-point s:V05P01A/M05A0102`); works from free walking (waits for it; with `--auto-continue` right after Continue).
+- **Evidence:** headless eos-town run: `acting: frame 1321 level V05P01A (360) scene M05A0102`, `scene over: frame 2496 back to map 211`;
+  ctest story_jump passes.
+- **Broken / open:** not every scene is expected to work stand-alone: scenes that need actors/flags of their story step (or a dungeon
+  entry) may stall or show wrong actors; list those as found. `gs+0xEC` as "script running" was inferred from one scene (M05A0102);
+  scenes that start other scenes (ExecuteActingSub chains) not checked. The UI scene list itself was not clicked in a run.
+- **Next:** go through a chapter's scenes from a save spot at that chapter, note the ones that stall (USER_CHECKS), make spots for later chapters.
+
 ## 2026-11-25 (night 2): Debug > Save spots, --auto-continue
 
 - **Why saves, not bug dumps (user asked):** a save loads in ~20 s through Continue, survives rebuilds and is the game's own format; a bug

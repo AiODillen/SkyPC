@@ -6,6 +6,8 @@ EVENT_DIVIDE_FIRST/SECOND/AFTER choose the routine from SCENARIO_MAIN = scn[chap
 means "back from a dungeon" and then $DUNGEON_ENTER chooses. Rows (only identifiers and numbers, no game text):
   start  CHAPTER STEP -  ROUTINE     SCENARIO_MAIN = chapter.step, flag 3 clear: the chapter's own routine runs
   return CHAPTER -    DUNGEON ROUTINE flag 3 set and DUNGEON_ENTER = dungeon (-1 = the default branch)
+  scene   CHAPTER -   LEVEL   SCENE   one scene script (SCRIPT/LEVEL/scene.ssb) played by itself (chapter 100 = special episodes S*,
+                                      101 = other stories N*, 102 = title and common T*/C*/QUIZ*)
   routine CHAPTER -   -       NAME    any story routine EVENT_Mxx_* (chapter = xx + 1): requested directly, SCENARIO_MAIN = chapter.0
 """
 import re
@@ -79,7 +81,29 @@ def main():
         if m:
             chapter = int(m.group(2)) + 1
             out.append((chapter, 2, f"routine {chapter} - - {m.group(1)}"))
-    out.sort(key=lambda t: (t[0], t[1]))
+    import os
+    base = sys.argv[1]
+    for level in sorted(os.listdir(base)):
+        folder = os.path.join(base, level)
+        if level == "COMMON" or not os.path.isdir(folder):
+            continue
+        for f in sorted(os.listdir(folder)):
+            name = f[:-5] if f.endswith(".exps") else None
+            if not name:
+                continue
+            m = re.match(r"^m(\d\d)[a-z]\d{4}$", name)
+            if m:
+                chapter = int(m.group(1)) + 1
+            elif re.match(r"^s\d\d[a-z]\d{4}$", name):
+                chapter = 100
+            elif re.match(r"^n\d\d[a-z]\d{4}$", name):
+                chapter = 101
+            elif re.match(r"^([tc]\d\d[a-z]\d{4}|quiz\d\d)$", name):
+                chapter = 102
+            else:
+                continue
+            out.append((chapter, 3, f"scene {chapter} - {level} {name.upper()}"))
+    out.sort(key=lambda t: (t[0], t[1], t[2].split()[-1] if t[1] == 3 else ""))
     print("# Story jump table (tools/eos_story_points.py): kind chapter step dungeon routine. Identifiers only.")
     for _, _, line in out:
         print(line)

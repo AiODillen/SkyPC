@@ -1049,6 +1049,7 @@ public:
         for (auto [it, end] = poke_at.equal_range(frames_); it != end; ++it) runtime_->poke8(it->second.first, it->second.second);
         for (auto [it, end] = acting_at.equal_range(frames_); it != end; ++it) acting_pending_.push_back(it->second);
         if (!acting_pending_.empty() && queue_acting(acting_pending_.front())) acting_pending_.erase(acting_pending_.begin());
+        end_scene();
         for (auto [it, end] = set_at.equal_range(frames_); it != end; ++it) {
             const size_t eq = it->second.find('=');
             if (eq != std::string::npos && set_setting(settings, it->second.substr(0, eq), it->second.substr(eq + 1)))
@@ -2887,6 +2888,10 @@ public:
             std::fprintf(stderr, "--acting-at-frame: unknown level or bad scene: %s\n", spec.c_str());
             return true;
         }
+        // A scene ends with a fade to black and normally the next scene or Enter lifts it: remember where the player was so that
+        // end_scene() can send the game back there (Enter request) once the scene is over.
+        scene_return_ = {int16_t(runtime_->peek16(0x022AB9EC + 0x34)), int16_t(runtime_->peek16(0x022AB9EC + 0x30)),
+                         int16_t(runtime_->peek16(0x022AB9EC + 0x36)), true, false, frames_};
         constexpr uint32_t kNextLevel = 0x023259CA;
         runtime_->poke8(kNextLevel, uint32_t(id) & 0xFF);
         runtime_->poke8(kNextLevel + 1, uint32_t(id) >> 8);
@@ -2919,6 +2924,7 @@ public:
             std::fprintf(stderr, "story jump: no such story point: %s\n", spec.c_str());
             return true;
         }
+        if (p->kind == eos::story::Kind::Scene) return queue_acting(p->level + "/" + p->routine);  // (waits for free walking; returns itself to the map after)
         int routine = -1;  // Routine rows: the common routine requested directly (not EVENT_DIVIDE)
         if (p->kind == eos::story::Kind::Routine && (routine = common_routine_id(p->routine)) < 0) {
             std::fprintf(stderr, "story jump: the game has no routine %s\n", p->routine.c_str());
@@ -2942,6 +2948,34 @@ public:
         std::fprintf(stderr, "story jump: frame %llu %s (%s)\n", (unsigned long long)frames_,
                      eos::story::Table::label(*p).c_str(), continuing ? "at Continue" : "from free walking");
         return true;
+    }
+    // After a single scene (--acting-at-frame LEVEL/SCENE, Debug > Story > scene): back to the map the player was on.
+    struct SceneReturn {
+        int16_t map = 0, enter = 0, place = 0;
+        bool armed = false, seen_running = false;
+        uint64_t since = 0;
+    } scene_return_;
+    void end_scene() {
+        if (!scene_return_.armed || !ground_ || frames_ < scene_return_.since + 20) return;
+        const uint32_t gs = runtime_->peek32(0x02325834);
+        if (std::getenv("EOS_SCENE_TRACE") && frames_ % 100 == 0 && gs >= 0x02000000 && gs < 0x02400000)
+            std::fprintf(stderr, "scene state f=%llu 10C=%u F0=%u F4=%u 110=%u 112=%u bright=%04x\n", (unsigned long long)frames_,
+                         runtime_->peek32(gs + 0x10C), runtime_->peek32(gs + 0xF0), runtime_->peek32(gs + 0xF4), runtime_->peek16(gs + 0x110),
+                         runtime_->peek16(gs + 0x112), runtime_->peek16(0x0400006C));
+        if (gs < 0x02000000 || gs >= 0x02400000) return;
+        // gs+0xEC is 1 while the scene's script runs (found by diffing the state during and after a scene) and the accepted
+        // request (+0xF4) stays 6 after it ended: nothing then continues the story, so the player would be left on black.
+        if (runtime_->peek32(gs + 0xEC)) { scene_return_.seen_running = true; return; }
+        if (!scene_return_.seen_running || runtime_->peek32(gs + 0x10C) || runtime_->peek32(gs + 0xF4) != 6) return;
+        constexpr uint32_t v = 0x022AB9EC;
+        runtime_->poke8(v + 0x34, uint32_t(scene_return_.map) & 0xFF), runtime_->poke8(v + 0x35, uint32_t(scene_return_.map) >> 8 & 0xFF);
+        runtime_->poke8(v + 0x30, uint32_t(scene_return_.enter) & 0xFF), runtime_->poke8(v + 0x31, uint32_t(scene_return_.enter) >> 8 & 0xFF);
+        runtime_->poke8(v + 0x36, uint32_t(scene_return_.place) & 0xFF), runtime_->poke8(v + 0x37, uint32_t(scene_return_.place) >> 8 & 0xFF);
+        runtime_->poke8(gs + 0x110, 0xFF), runtime_->poke8(gs + 0x111, 0xFF);  // Enter(-1)
+        runtime_->poke8(gs + 0x112, uint32_t(scene_return_.map) & 0xFF), runtime_->poke8(gs + 0x113, uint32_t(scene_return_.map) >> 8 & 0xFF);
+        runtime_->poke8(gs + 0x10C, 3);
+        scene_return_.armed = false;
+        std::fprintf(stderr, "scene over: frame %llu back to map %d\n", (unsigned long long)frames_, int(scene_return_.map));
     }
     eos::story::Table story_table_;
     bool auto_continue_ = false;  // --auto-continue (Debug > Save spots): A every 40 frames until ground mode
