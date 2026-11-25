@@ -1,5 +1,23 @@
 # Explorers of Sky port status
 
+## 2026-11-25 (night): full chapter select + Debug window cleaned up
+
+- **Done:**
+  - F1 > Debug is now three tabs (was five): **Story** (first), **Rendering**, **Native parts** (the old Game windows + HUD + World tabs
+    merged, with sections: Game windows / Scenes and menus / Dungeon HUD / World). Rendering has sections too (Compare with the
+    original / Native rendering master switches / All parts at once). Help texts point to "Native parts". No test referenced the
+    old tabs. Redundancy check: no setting is bound twice in the settings window; Debug "View" is a preset over Video's Aspect
+    ratio + layout (kept, documented); the Interface sizes depend on the Debug "Native dungeon HUD" switch (not a duplicate).
+  - **Chapter select** (Story tab): chapter (1..27) -> scene list -> "Go to this point". Per chapter: Start (through EVENT_DIVIDE),
+    Back from dungeon X, and every scene routine EVENT_Mxx_* (201 routines, requested directly with SCENARIO_MAIN = chapter.0).
+    Table `game/src/story_points.txt` (260 rows, from `tools/eos_story_points.py`); specs `11`, `r9:11`, `x:EVENT_M10_03`.
+    The panel shows the current chapter/map (`story_state`).
+  - Evidence: ctest 30/30; UI shots `work/story/ui/shots/{story,chapters,scenes}.png` (chapter list, per-chapter scene list).
+- **Broken / open:** routine rows are new and untried in the game (they skip EVENT_DIVIDE's setup, so some may need earlier state);
+  chapter 1 has routines only (no Start row). Chapters 28+ (after-story) are not in the table (EVENT_DIVIDE_AFTER cases not parsed).
+  Rendering/Native parts tab screenshots were not looked at.
+- **Next:** try a few routine rows and Back rows from `scenarios/eos-town` (`--story-point x:EVENT_M10_03`); add chapters 28+.
+
 ## 2026-11-25 (late): story jump verified in the game (user)
 
 - **Done:** test saves copied from the Ventoy stick (root folders `eos-*`) into `port/scenarios/` (git-ignored). `./dev game --save-file

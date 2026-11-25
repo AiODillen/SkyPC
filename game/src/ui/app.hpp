@@ -24,6 +24,7 @@ struct App {
     std::function<void(const std::filesystem::path&)> load_bug_dump;  // Load dump: start this program again at a report's state.sky
     std::function<void()> ds_compare;          // Debug: open or close the DS comparison window (at the next frame)
     std::function<bool()> ds_compare_open;     // ... whether it is open
+    std::function<std::string()> story_state;  // Debug > Story: where the story is now ("chapter 4.3, map 12")
     std::function<void(const std::string&)> story_jump;  // Debug > Story: go to a story point (story_jump.hpp spec) at the next free frame
     std::function<void()> quit;
 

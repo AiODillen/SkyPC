@@ -1525,6 +1525,12 @@ private:
         a.load_bug_dump = [this](const std::filesystem::path& state) { load_bug_dump(state); };
         a.ds_compare = [this] { compare_requested_ = true; };
         a.ds_compare_open = [this] { return compare_ != nullptr; };
+        a.story_state = [this] {
+            if (!runtime_) return std::string("no game");
+            constexpr uint32_t v = 0x022AB9EC;
+            return "chapter " + std::to_string(runtime_->peek8(v + 0xBC)) + "." + std::to_string(runtime_->peek8(v + 0xBD)) +
+                   ", map " + std::to_string(int16_t(runtime_->peek16(v + 0x34)));
+        };
         a.story_jump = [this](const std::string& spec) { acting_pending_.push_back("story:" + spec); };
         a.quit = [this] { quit_requested_ = true; };
         a.data_dir = data_dir;
@@ -2768,30 +2774,36 @@ public:
     // during Continue's common routine the scene is overridden by it. The dispatcher (EU 0x022F800C) loads the scene's
     // level (map and actors) itself. Testing only: story variables and the top screen stay as they were (the walking
     // Controls chart), and a scene that waits on a top-screen fade or on actors of the real story stalls on black.
+    // The id of a story routine of the game's common-routine table (EU ov11 0x0231D208, {u16 id, u16 type, char* name}) by name
+    // or decimal number; -1 when unknown.
+    int common_routine_id(const std::string& want) {
+        constexpr uint32_t kRoutines = 0x0231D208, kCount = 701;
+        int id = std::isdigit(static_cast<unsigned char>(want.empty() ? 'x' : want[0])) ? std::atoi(want.c_str()) : -1;
+        for (uint32_t i = 0; i < kCount && id < 0; ++i) {
+            const uint32_t name = runtime_->peek32(kRoutines + i * 8 + 4);
+            if (name < 0x02000000 || name >= 0x02400000) break;
+            std::string n;
+            for (uint32_t k = 0; k < 40; ++k) {
+                const char ch = char(runtime_->peek8(name + k));
+                if (!ch) break;
+                n += ch;
+            }
+            if (n == want) id = int(runtime_->peek16(kRoutines + i * 8));
+        }
+        return id;
+    }
     bool queue_acting(const std::string& spec) {
         constexpr uint32_t kGroundStatePtrs = 0x02325834, kLevelList = 0x020A5BD8, kLevels = 0x2470 / 12;  // (script_level table; 0x020A4CEC holds its names)
         if (!ground_) return false;
         const uint32_t gs = runtime_->peek32(kGroundStatePtrs);
         if (gs < 0x02000000 || gs >= 0x02400000) return false;
-        if (spec.rfind("story:", 0) == 0) return queue_story(spec.substr(6), gs);
+        if (spec.rfind("story:", 0) == 0) return queue_story(spec.substr(6), gs);  // (before the id lookup below)
         if (spec.rfind("common/", 0) == 0) {  // common/NAME or common/ID: ExecuteCommon (type 2, +0x110 the routine id)
             // Replaces Continue's EVENT_DIVIDE (60), which picks the story routine in real play: started from free walking
             // a story routine runs its scenes on a black screen (MASTER_BRIGHT stays 0x8010).
             if (runtime_->peek32(gs + 0x10C) != 2 || runtime_->peek16(gs + 0x110) != 60) return false;
-            constexpr uint32_t kRoutines = 0x0231D208, kCount = 701;  // EU ov11 common routine table: {u16 id, u16 type, char* name}
             const std::string want = spec.substr(7);
-            int id = std::isdigit(static_cast<unsigned char>(want.empty() ? 'x' : want[0])) ? std::atoi(want.c_str()) : -1;
-            for (uint32_t i = 0; i < kCount && id < 0; ++i) {
-                const uint32_t name = runtime_->peek32(kRoutines + i * 8 + 4);
-                if (name < 0x02000000 || name >= 0x02400000) break;
-                std::string n;
-                for (uint32_t k = 0; k < 40; ++k) {
-                    const char ch = char(runtime_->peek8(name + k));
-                    if (!ch) break;
-                    n += ch;
-                }
-                if (n == want) id = int(runtime_->peek16(kRoutines + i * 8));
-            }
+            const int id = common_routine_id(want);
             if (id < 0) {
                 std::fprintf(stderr, "--acting-at-frame: unknown common routine: %s\n", spec.c_str());
                 return true;
@@ -2857,17 +2869,23 @@ public:
             std::fprintf(stderr, "story jump: no such story point: %s\n", spec.c_str());
             return true;
         }
+        int routine = -1;  // Routine rows: the common routine requested directly (not EVENT_DIVIDE)
+        if (p->kind == eos::story::Kind::Routine && (routine = common_routine_id(p->routine)) < 0) {
+            std::fprintf(stderr, "story jump: the game has no routine %s\n", p->routine.c_str());
+            return true;
+        }
         constexpr uint32_t v = 0x022AB9EC;  // EU SCRIPT_VARS_VALUES
         runtime_->poke8(v + 0xBA, 0), runtime_->poke8(v + 0xBB, 0);
         runtime_->poke8(v + 0xBC, uint32_t(p->chapter)), runtime_->poke8(v + 0xBD, uint32_t(p->step));
         uint32_t flags = runtime_->peek8(v + 0x11C) & ~0xC8u;  // bits 3, 6, 7
-        if (p->back_from_dungeon) {
+        if (p->kind == eos::story::Kind::Back) {
             flags |= 8;
             if (p->dungeon >= 0) runtime_->poke8(v + 0x62, uint32_t(p->dungeon)), runtime_->poke8(v + 0x63, 0);
         }
         runtime_->poke8(v + 0x11C, flags);
-        if (walking) {
-            runtime_->poke8(gs + 0x110, 60), runtime_->poke8(gs + 0x111, 0);
+        if (walking || routine >= 0) {
+            const uint32_t id = routine >= 0 ? uint32_t(routine) : 60;  // 60 = EVENT_DIVIDE
+            runtime_->poke8(gs + 0x110, id & 0xFF), runtime_->poke8(gs + 0x111, id >> 8);
             runtime_->poke8(gs + 0x11D, 0);
             runtime_->poke8(gs + 0x10C, 2);
         }

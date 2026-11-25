@@ -1,5 +1,6 @@
 #include "story_jump.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <sstream>
@@ -20,7 +21,9 @@ void Table::parse(const std::string& text, std::vector<std::string>* errors) {
         if (std::sscanf(line.c_str(), "%15s %d %d %15s %95s", kind, &a, &b, dash_or_dungeon, routine) == 5 && std::string(kind) == "start") {
             p.chapter = a, p.step = b, p.routine = routine;
         } else if (std::sscanf(line.c_str(), "%15s %d %15s %d %95s", kind, &a, dash_or_dungeon, &b, routine) == 5 && std::string(kind) == "return") {
-            p.back_from_dungeon = true, p.chapter = a, p.dungeon = b, p.routine = routine;
+            p.kind = Kind::Back, p.chapter = a, p.dungeon = b, p.routine = routine;
+        } else if (std::sscanf(line.c_str(), "%15s %d %15s %15s %95s", kind, &a, dash_or_dungeon, dash_or_dungeon, routine) == 5 && std::string(kind) == "routine") {
+            p.kind = Kind::Routine, p.chapter = a, p.routine = routine;
         } else {
             if (errors) errors->push_back("line " + std::to_string(n) + ": " + line);
             continue;
@@ -30,21 +33,38 @@ void Table::parse(const std::string& text, std::vector<std::string>* errors) {
 }
 
 std::string Table::spec(const Point& p) {
-    if (p.back_from_dungeon) return "r" + std::to_string(p.chapter) + (p.dungeon >= 0 ? ":" + std::to_string(p.dungeon) : "");
+    if (p.kind == Kind::Routine) return "x:" + p.routine;
+    if (p.kind == Kind::Back) return "r" + std::to_string(p.chapter) + (p.dungeon >= 0 ? ":" + std::to_string(p.dungeon) : "");
     return std::to_string(p.chapter) + (p.step ? "." + std::to_string(p.step) : "");
 }
 
 std::string Table::label(const Point& p) {
-    std::string s = "Chapter " + std::to_string(p.chapter);
-    if (p.back_from_dungeon) s += p.dungeon >= 0 ? " back from dungeon " + std::to_string(p.dungeon) : " back from its dungeon";
-    else s += p.step ? " step " + std::to_string(p.step) : " start";
+    if (p.kind == Kind::Routine) return p.routine;
+    std::string s = p.kind == Kind::Back ? (p.dungeon >= 0 ? "Back from dungeon " + std::to_string(p.dungeon) : std::string("Back from its dungeon"))
+                                         : (p.step ? "Step " + std::to_string(p.step) : std::string("Start"));
     return s + " (" + p.routine + ")";
+}
+
+std::vector<int> Table::chapters() const {
+    std::vector<int> out;
+    for (const Point& p : points_)
+        if (std::find(out.begin(), out.end(), p.chapter) == out.end()) out.push_back(p.chapter);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+std::vector<const Point*> Table::of_chapter(int chapter) const {
+    std::vector<const Point*> out;
+    for (const Point& p : points_)
+        if (p.chapter == chapter) out.push_back(&p);
+    return out;
 }
 
 const Point* Table::find(const std::string& text) const {
     for (const Point& p : points_)
         if (text == label(p) || text == spec(p)) return &p;
     if (text.empty()) return nullptr;
+    if (text.size() > 2 && text[1] == ':' && text[0] == 'x') return nullptr;  // (an unknown routine)
     const bool back = text[0] == 'r';
     char* end = nullptr;
     const char* s = text.c_str() + (back ? 1 : 0);
@@ -55,7 +75,7 @@ const Point* Table::find(const std::string& text) const {
     if (!back && *end == '.') step = int(std::strtol(end + 1, nullptr, 10));
     const Point *first = nullptr, *zero = nullptr, *dflt = nullptr;
     for (const Point& p : points_) {
-        if (p.chapter != chapter || p.back_from_dungeon != back) continue;
+        if (p.chapter != chapter || p.kind == Kind::Routine || (p.kind == Kind::Back) != back) continue;
         if (!first) first = &p;
         if (back ? p.dungeon == dungeon : p.step == step) return &p;
         if (!back && p.step == 0) zero = &p;

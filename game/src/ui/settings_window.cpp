@@ -684,10 +684,76 @@ DebugWindow::DebugWindow() {
         commit();
     };
 
+    add_tab("Story", [this](Rml::Element* content) {
+        // Chapter select (story_jump.hpp): the game's own story is sent to a chapter's start, to where it returns from a story
+        // dungeon, or to any one of its scene routines. The game must be walking freely (town, guild) or at Continue.
+        // Only the story variables change; team, items and unlocked places stay as they are.
+        auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
+        auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
+        static const eos::story::Table table = [] {
+            eos::story::Table t;
+            t.parse(kStoryPoints);
+            return t;
+        }();
+        static const std::vector<int> chapters = table.chapters();
+        static int chapter_index = 0, entry_index = 0;
+        std::vector<Rml::String> chapter_labels;
+        for (int c : chapters) chapter_labels.push_back("Chapter " + std::to_string(c) + "  (" + std::to_string(table.of_chapter(c).size()) + ")");
+        const auto entries = [] { return chapter_index < int(chapters.size()) ? table.of_chapter(chapters[chapter_index]) : std::vector<const eos::story::Point*>{}; };
+
+        leftPane.add_section("Chapter select");
+        choice_row(leftPane, rightPane, "Chapter", chapter_labels, [] { return chapter_index; },
+            [](int i) { chapter_index = i; entry_index = 0; }, [] { return false; },
+            "Main-story chapters (EVENT_M00 = chapter 1, EVENT_M10 = chapter 11 ...); the number in brackets is how many "
+            "entries it has.")
+            .root()->SetId("debug-story-chapter");
+        // The entry list depends on the chapter: its buttons are built when the list is opened.
+        auto& entry_button = leftPane.add_select_button({
+            .key = "Scene",
+            .getValue = [entries] {
+                const auto list = entries();
+                return entry_index < int(list.size()) ? eos::story::Table::label(*list[entry_index]) : Rml::String{};
+            },
+            .isModified = [] { return false; },
+        });
+        leftPane.register_control(entry_button, rightPane, [entries](Pane& pane) {
+            const auto list = entries();
+            for (int i = 0; i < int(list.size()); ++i)
+                pane.add_button({.text = eos::story::Table::label(*list[i]), .isSelected = [i] { return entry_index == i; }})
+                    .on_pressed([i] {
+                        play_sound(kSoundItemChange);
+                        entry_index = i;
+                        commit();
+                    });
+            pane.add_rml("<br/>Start: the chapter's first scenes through the game's story router (as Continue does). Back from "
+                         "dungeon: the scenes after clearing that dungeon. The other entries are single scene routines of the "
+                         "chapter (EVENT_Mxx_*), started directly.");
+        });
+        mark(entry_button, "Scene").root()->SetId("debug-story-scene");
+        leftPane.register_control(
+            leftPane.add_button(ControlledButton::Props{
+                .text = "Go to this point",
+                .isDisabled = [] { return !app().story_jump || !app().game_running || !app().game_running(); },
+            }).on_pressed([entries] {
+                play_sound(kSoundItemChange);
+                const auto list = entries();
+                if (entry_index >= 0 && entry_index < int(list.size())) app().story_jump(eos::story::Table::spec(*list[entry_index]));
+            }),
+            rightPane, [](Pane& pane) {
+                pane.add_rml("Applies as soon as the game is walking freely (no menu, scene or dungeon floor), so close this "
+                             "window first: the jump happens when you leave it. Command line: <code>--story-point 11</code>, "
+                             "<code>--story-point r9:11</code> (back from dungeon 11), <code>--story-point x:EVENT_M10_03</code> "
+                             "(one routine).");
+                if (app().story_state) pane.add_rml("<br/><br/>Now: " + escape(app().story_state()));
+            })
+            .root()->SetId("debug-story-jump");
+    });
+
     add_tab("Rendering", [this, set_all](Rml::Element* content) {
         auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
         auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
 
+        leftPane.add_section("Compare with the original");
         bool_row(leftPane, rightPane, "Show original rendering", SETTING(show_original),
             "Everything is drawn by the game itself, whatever is chosen below and in Settings: the quickest comparison. "
             "The \"Show original rendering\" key (default F4) switches it during play.")
@@ -717,26 +783,28 @@ DebugWindow::DebugWindow() {
                              "drift apart in places. The DS window never saves.");
             })
             .root()->SetId("debug-ds-compare");
+        leftPane.add_section("Native rendering (master switches)");
         enum_row(leftPane, rightPane, "Native game windows", SETTING(native_ui), {0, 1, 2},
             {"Off (original)", "Shadow (beside original)", "Supported (replaces original)"},
             "Debugging. Supported (the default) draws the game's windows natively; Off draws the original windows, Shadow a "
-            "diagnostic menu beside them. The window classes are in the next tab.")
+            "diagnostic menu beside them. The window classes are in the Native parts tab.")
             .root()->SetId("debug-native-ui");
         enum_row(leftPane, rightPane, "Native world", SETTING(native_world), {0, 1, 2},
             {"Off (original)", "Shadow comparison", "Supported layers"},
             "Debugging. Supported (the default) draws floors, backgrounds and sprites natively (wider than the DS can); Off "
-            "draws the original layers, Shadow compares without changing the picture. Floors and sprites are in the World tab.")
+            "draws the original layers, Shadow compares without changing the picture. Floors and sprites are in the Native parts tab.")
             .root()->SetId("debug-native-world");
         bool_row(leftPane, rightPane, "Native dungeon HUD", SETTING(team_overlay),
             "Debugging. On (the default): team cards, floor and minimap in the left column; their sizes are in Settings > "
-            "Interface. Off: the game's original HUD and map. Cards and map are in the HUD tab.")
+            "Interface. Off: the game's original HUD and map. Cards and map are in the Native parts tab.")
             .root()->SetId("debug-native-hud");
+        leftPane.add_section("All parts at once");
         leftPane.register_control(
             leftPane.add_button(ControlledButton::Props{.text = "All native parts on"}).on_pressed([set_all] {
                 play_sound(kSoundItemChange);
                 set_all(true);
             }),
-            rightPane, [](Pane& pane) { pane.add_rml("Turns every part in the other tabs on (the default)."); })
+            rightPane, [](Pane& pane) { pane.add_rml("Turns every part in the Native parts tab on (the default)."); })
             .root()->SetId("debug-all-on");
         leftPane.register_control(
             leftPane.add_button(ControlledButton::Props{.text = "All native parts off"}).on_pressed([set_all] {
@@ -744,14 +812,15 @@ DebugWindow::DebugWindow() {
                 set_all(false);
             }),
             rightPane, [](Pane& pane) {
-                pane.add_rml("Turns every part in the other tabs off: then turn on just the one to look at.");
+                pane.add_rml("Turns every part in the Native parts tab off: then turn on just the one to look at.");
             })
             .root()->SetId("debug-all-off");
     });
 
-    add_tab("Game windows", [this, ui_off](Rml::Element* content) {
+    add_tab("Native parts", [this, ui_off, hud_off, world_off](Rml::Element* content) {
         auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
         auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
+        leftPane.add_section("Game windows");
         struct Row {
             const char* key;
             bool NativeParts::*part;
@@ -776,6 +845,7 @@ DebugWindow::DebugWindow() {
                 Rml::String(r.help) + "<br/><br/>Off: the game draws it. Applies while Native game windows is Supported.", ui_off)
                 .root()->SetId(r.id);
         }
+        leftPane.add_section("Scenes and menus");
         bool_row(leftPane, rightPane, "Scene layouts", SETTING(native_parts.scene_layouts),
             "Single layout: in scenes that use both DS screens, a hand-made table picks the screen shown and draws the other "
             "screen's talk boxes and windows over it (built-in table, or scene_layouts.txt next to settings.ini).<br/><br/>"
@@ -785,57 +855,14 @@ DebugWindow::DebugWindow() {
             "While a menu is open, its windows are spread over the whole window in columns (menus, the list, the boxes "
             "with descriptions and info) over a dimmed picture.<br/><br/>Off: the windows stay at the game's own places.",
             ui_off).root()->SetId("debug-menu-columns");
-    });
-
-    add_tab("HUD", [this, hud_off](Rml::Element* content) {
-        auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
-        auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
+        leftPane.add_section("Dungeon HUD");
         bool_row(leftPane, rightPane, "Team cards and floor", SETTING(native_parts.hud_cards),
             "The team cards and floor number in the left column. Off: the game's own line at the top (floor, level, HP).",
             hud_off).root()->SetId("debug-hud-cards");
         bool_row(leftPane, rightPane, "Minimap", SETTING(native_parts.hud_map),
             "The dungeon map in the bottom left. Off: the game's own map over the picture (the cells it has drawn come back "
             "at once).", hud_off).root()->SetId("debug-hud-map");
-    });
-
-    add_tab("Story", [this](Rml::Element* content) {
-        // Story jump (story_jump.hpp): the game's own story router is sent to the chosen point; the game must be in a town or
-        // a dungeon's ground part (free walking) or at Continue. Everything but the story variables stays as it is.
-        auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
-        auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
-        static const eos::story::Table table = [] {
-            eos::story::Table t;
-            t.parse(kStoryPoints);
-            return t;
-        }();
-        static int chosen = 0;
-        std::vector<Rml::String> labels;
-        for (const auto& p : table.points()) labels.push_back(eos::story::Table::label(p));
-        choice_row(leftPane, rightPane, "Story point", labels, [] { return chosen; }, [](int i) { chosen = i; },
-            [] { return false; },
-            "Chapter starts and returns from a story dungeon, as the game's own story router (EVENT_DIVIDE) offers them. The "
-            "chapter's first scenes then play with the team, items and unlocked places you have now.")
-            .root()->SetId("debug-story-point");
-        leftPane.register_control(
-            leftPane.add_button(ControlledButton::Props{
-                .text = "Jump to the story point",
-                .isDisabled = [] { return !app().story_jump || !app().game_running || !app().game_running(); },
-            }).on_pressed([] {
-                play_sound(kSoundItemChange);
-                if (chosen >= 0 && chosen < int(table.points().size()))
-                    app().story_jump(eos::story::Table::spec(table.points()[chosen]));
-            }),
-            rightPane, [](Pane& pane) {
-                pane.add_rml("Applies as soon as the game is walking freely (not in a menu, scene or dungeon floor), so close "
-                             "this window first; the jump happens when you leave it. Command line: <code>--story-point 9</code>, "
-                             "<code>--story-point r9:11</code> (back from dungeon 11).");
-            })
-            .root()->SetId("debug-story-jump");
-    });
-
-    add_tab("World", [this, world_off](Rml::Element* content) {
-        auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
-        auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
+        leftPane.add_section("World");
         bool_row(leftPane, rightPane, "Floors and backgrounds", SETTING(native_parts.floors),
             "Dungeon floors and tile grids, supported ground backgrounds. Off: the DS background layers. Applies while "
             "Native world is Supported (OpenGL).", world_off).root()->SetId("debug-world-floors");

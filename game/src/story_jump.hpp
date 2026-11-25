@@ -8,23 +8,28 @@
 
 namespace eos::story {
 
+enum class Kind { Start, Back, Routine };
+
 struct Point {
-    bool back_from_dungeon = false;  // false: start of the chapter step; true: return from `dungeon` (-1 = default branch)
+    Kind kind = Kind::Start;  // Start: chapter.step through EVENT_DIVIDE; Back: return from `dungeon` (-1 = default branch);
+                              // Routine: the game's routine `routine` requested directly
     int chapter = 0, step = 0, dungeon = -1;
-    std::string routine;  // the game's routine that EVENT_DIVIDE then plays (information only)
+    std::string routine;  // the routine EVENT_DIVIDE then plays (Start/Back, information) or that is requested (Routine)
 };
 
 class Table {
 public:
-    // Lines "start CHAPTER STEP - ROUTINE" / "return CHAPTER - DUNGEON ROUTINE"; '#' comments. Bad lines go to errors.
+    // Lines "start CHAPTER STEP - ROUTINE" / "return CHAPTER - DUNGEON ROUTINE" / "routine CHAPTER - - NAME"; '#' comments. Bad lines go to errors.
     void parse(const std::string& text, std::vector<std::string>* errors = nullptr);
     const std::vector<Point>& points() const { return points_; }
     // Spec forms: "8" and "8.2" (chapter [.step], start), "r9" / "r9:11" (return from a dungeon, default / dungeon 11),
-    // or the exact label(). Returns nullptr when nothing matches (a chapter with no row of that step falls back to its
+    // "x:EVENT_M10_03" (a routine), or the exact label(). Returns nullptr when nothing matches (a chapter with no row of that step falls back to its
     // step-0 start row, then to the first row of the chapter).
     const Point* find(const std::string& spec) const;
-    static std::string label(const Point&);  // "Chapter 9 start (EVENT_M08_01_02)", "Chapter 9 back from dungeon 11 (...)"
-    static std::string spec(const Point&);   // "9", "9.2", "r9", "r9:11": find() resolves it to the same row
+    static std::string label(const Point&);  // "Start (EVENT_M08_01_02)", "Back from dungeon 11 (...)", "EVENT_M08_03"
+    static std::string spec(const Point&);   // "9", "9.2", "r9", "r9:11", "x:EVENT_M08_03": find() resolves it to the same row
+    std::vector<int> chapters() const;       // the chapters that have rows, ascending
+    std::vector<const Point*> of_chapter(int chapter) const;  // its rows, in table order
 
 private:
     std::vector<Point> points_;

@@ -6,6 +6,7 @@ EVENT_DIVIDE_FIRST/SECOND/AFTER choose the routine from SCENARIO_MAIN = scn[chap
 means "back from a dungeon" and then $DUNGEON_ENTER chooses. Rows (only identifiers and numbers, no game text):
   start  CHAPTER STEP -  ROUTINE     SCENARIO_MAIN = chapter.step, flag 3 clear: the chapter's own routine runs
   return CHAPTER -    DUNGEON ROUTINE flag 3 set and DUNGEON_ENTER = dungeon (-1 = the default branch)
+  routine CHAPTER -   -       NAME    any story routine EVENT_Mxx_* (chapter = xx + 1): requested directly, SCENARIO_MAIN = chapter.0
 """
 import re
 import sys
@@ -73,6 +74,11 @@ def main():
                     fseen.add(k)
                     out.append((chapter, 0, f"start {chapter} {k} - {r.group(1)}"))
                     step = None
+    for l in text:
+        m = re.match(r"^coro (EVENT_M(\d\d)_\w+) \{", l)
+        if m:
+            chapter = int(m.group(2)) + 1
+            out.append((chapter, 2, f"routine {chapter} - - {m.group(1)}"))
     out.sort(key=lambda t: (t[0], t[1]))
     print("# Story jump table (tools/eos_story_points.py): kind chapter step dungeon routine. Identifiers only.")
     for _, _, line in out:
