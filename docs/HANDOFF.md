@@ -23,6 +23,7 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
   input_script's `analog` uses to_chars/from_chars now (ctest input_script also runs under de_DE).
 
 ## Story jump (testing) - 2026-11-25
+- `fit` rows in scene_layouts.txt also fix the camera (clamped inside the map); `./dev x` cannot read dumps under ~/.local/share: copy them to work/ first.
 
 - F1 > Debug > Story, `--story-point SPEC` (`9`, `9.2`, `r9`, `r9:11`) or `--acting-at-frame F story:SPEC`: sets SCENARIO_MAIN / BIT_FLAG[3] /
   DUNGEON_ENTER and lets the game's EVENT_DIVIDE run (at Continue, or requested from free walking). Table `game/src/story_points.txt`
