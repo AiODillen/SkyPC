@@ -34,6 +34,7 @@ bool Row::matches(const Key& k) const {
 
 bool Table::parse(const std::string& text, std::vector<std::string>* errors) {
     rows_.clear();
+    fit_rows_.clear();
     std::istringstream in(text);
     std::string line;
     bool ok = true;
@@ -50,8 +51,9 @@ bool Table::parse(const std::string& text, std::vector<std::string>* errors) {
         Row r;
         r.line = n;
         r.note = note;
-        bool any = false, show = false;
+        bool any = false, show = false, is_fit = false;
         while (words >> w && why.empty()) {
+            if (!any && w == "fit") { is_fit = true, show = true, any = true; continue; }
             any = true;
             const auto eq = w.find('=');
             if (eq == std::string::npos) { why = "expected name=value: " + w; break; }
@@ -92,7 +94,7 @@ bool Table::parse(const std::string& text, std::vector<std::string>* errors) {
             if (errors) errors->push_back("line " + std::to_string(n) + ": " + why);
             continue;
         }
-        rows_.push_back(std::move(r));
+        (is_fit ? fit_rows_ : rows_).push_back(std::move(r));
     }
     return ok;
 }
@@ -101,6 +103,12 @@ const Row* Table::find(const Key& k) const {
     for (const Row& r : rows_)
         if (r.matches(k)) return &r;
     return nullptr;
+}
+
+bool Table::fits(const Key& k) const {
+    for (const Row& r : fit_rows_)
+        if (r.matches(k)) return true;
+    return false;
 }
 
 std::string describe(const Key& k) {

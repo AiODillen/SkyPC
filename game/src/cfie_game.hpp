@@ -37,6 +37,7 @@ extern bool exit_clamp;   // at a ground map side with a screen transition the c
 // that far (eos_visible_on_screen, eos_display_rect). Off before a dump's "nativewide" key.
 extern bool native_wide;
 extern int map_extra_limit;
+extern int scene_room_extra;  // half of the shown ground map's camera range, in pixels (at most kMaxNativeExtra): the width that fills the map exactly (scene_layouts.txt "fit")
 extern bool after_restore;  // past the bug-dump checkpoint (always true outside a replay)
 extern bool mirror_edges;  // the picture shows the map mirrored past its edges (false while replaying an older bug dump)
 // With mirror_edges: past the map's left/right edge its outer wall repeats (edge_column) instead of the map mirrored (false while

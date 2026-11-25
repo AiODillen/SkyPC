@@ -34,6 +34,7 @@ int reach_extra = 0;
 bool early_reach = true;
 bool exit_clamp = true;
 int map_extra_limit = kMaxWideExtra;
+int scene_room_extra = kMaxNativeExtra;
 bool native_wide = false;
 bool mirror_edges = true;
 bool repeat_edges = true;
@@ -267,6 +268,7 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
         // (the scene's map, for the camera clamp at screen transitions: eos_ground_camera_clamp)
         if (mode == 1 && !picture && map_engine(c, mr) == 0) {
             const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
+            if (max_x >= 0 && max_x <= 4096) cfie::scene_room_extra = std::clamp(max_x / 2 / 8 * 8, 0, cfie::kMaxNativeExtra);
             if (max_x >= 0 && max_x <= 4096) scene_max_x = max_x, scene_map = int16_t(ntr_rd16(c, kScriptVars + 0x34));
         }
         if (extra > 0 && mode == 1 && !picture) cfie::camera_hook_calls++;

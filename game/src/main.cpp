@@ -580,6 +580,7 @@ public:
                          row ? ("line " + std::to_string(row->line) + " " + row->note).c_str() : "automatic");
         scene_key_ = k;
         scene_row_ = row;
+        scene_fit_ = !off && scene_table_.fits(k);
         presenter_.set_forced_main(!row || row->show == eos::scene::Show::Auto ? -1 : row->show == eos::scene::Show::Top ? 0 : 1);
     }
 
@@ -2036,7 +2037,9 @@ private:
         // (a ground map: as wide as the 64-column tilemap holds; with native floors any width, drawn from the map's chunks)
         if (!ground_) return std::min(extra, native ? cfie::kMaxNativeExtra : cfie::kMaxDungeonExtra);
         if (pictures && shown_still_picture()) return 0;  // (a strip of separate pictures: the sides would show the next one)
-        return std::min({extra, native ? cfie::kMaxNativeExtra : cfie::kMaxWideExtra, cfie::map_extra_limit});
+        extra = std::min({extra, native ? cfie::kMaxNativeExtra : cfie::kMaxWideExtra, cfie::map_extra_limit});
+        if (scene_fit_) extra = std::min(extra, cfie::scene_room_extra);  // (scene_layouts.txt "fit": the view is the map's own width)
+        return extra;
     }
     // A still picture on the screen shown (cfie::still_picture of its engine; the single layout's main screen, else the main/first one).
     bool shown_still_picture() const {
@@ -2699,6 +2702,7 @@ private:
     eos::scene::Table scene_table_;
     bool scene_table_loaded_ = false;
     eos::scene::Key scene_key_;
+    bool scene_fit_ = false;  // a "fit" row matches the scene (scene_layouts.txt)
     const eos::scene::Row* scene_row_ = nullptr;  // (points into scene_table_, loaded once)         // screen-1 talk boxes claimed (and so drawn) this frame
     bool minimap_native_ = false;    // the game's map layer holds blanks (the port draws the map)
     uint32_t claims_ = 0;            // claim_config() last frame

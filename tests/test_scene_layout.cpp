@@ -67,5 +67,19 @@ int main() {
     check(builtin.parse(builtin_table(), &errors) && errors.empty() && builtin.size() > 0, "built-in table parses");
     for (const auto& e : errors) std::fprintf(stderr, "built-in: %s\n", e.c_str());
     std::printf("%d failures\n", failures);
+    {  // "fit" rows: a separate list, independent of the first-match rows
+        Table f;
+        std::vector<std::string> e;
+        f.parse("map=7 show=top\nfit map=201   # ladder room\nfit chapter=3 map=9\n", &e);
+        Key k;
+        k.map = 201;
+        Key k2;
+        k2.map = 9, k2.chapter = 2;
+        Key k3;
+        k3.map = 7;
+        check(e.empty() && f.size() == 1, "fit rows parse and are not first-match rows");
+        check(f.fits(k) && !f.fits(k2) && !f.fits(k3), "fit matches by its fields");
+        check(f.find(k3) != nullptr && f.find(k) == nullptr, "a fit row never picks the shown screen");
+    }
     return failures ? 1 : 0;
 }

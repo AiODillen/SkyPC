@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-11-25 (night 6): guild ladder room in widescreen (user bug dump bug-20261125-115335-12229)
+
+- **Bug:** map 201 (guild ladder room) at 21:9 showed black bars either side of the room (and navy void). Cause: the room is a 408 px
+  wide map (camera range 152); with native world on the view reach is the aspect's 100 px per side (456 px), so 24 px per side were
+  past the map's edge = black (the 2026-11-07 "black past the map's end" rule).
+- **Done:** `fit` rows in `scene_layouts.txt` (`fit map=201`): a scene whose view is cut to the map's own width (`cfie::scene_room_extra` =
+  max_x/2/8*8, set in `eos_ground_camera`; `wanted_extra` takes the minimum; `Table::fits`). The window's bars are then the blurred
+  picture and the camera hardly moves (reach 72 instead of 100). Evidence: replay of the user's dump (with the jump added to its
+  inputs.txt: memory/clock MATCH at frame 12233 before the fix) at `--aspect 21:9`: `work/story/bd4/frame_012220.png`: room filling the
+  width, no black bars; ctest scene_layout covers the parser.
+- **Open:** other small ground rooms with the same black bars are not listed: add `fit map=N` rows as found (a bug dump per room, or
+  EOS_SCENE_TRACE for the map number). The replay of a dump after a fix is a MISMATCH by design (width changes guest code).
+
 ## 2026-11-25 (night 5): story jumps are recorded in bug dumps and replays
 
 - **Why (user):** a bug dump made after a story jump/scene start replayed a different game (the jump was not part of the recorded input),

@@ -44,11 +44,15 @@ public:
     bool parse(const std::string& text, std::vector<std::string>* errors = nullptr);
     // The first row that matches, or nullptr.
     const Row* find(const Key& k) const;
+    // Rows written "fit map=201 ...  # note" (same match fields, no show/other): a scene whose view is kept to the map's own width
+    // (no black past the map's edges: the window's bars are filled with the blurred picture and the camera hardly moves). Any
+    // matching row counts, independent of the first-match row above.
+    bool fits(const Key& k) const;
     size_t size() const { return rows_.size(); }
     const std::vector<Row>& rows() const { return rows_; }
 
 private:
-    std::vector<Row> rows_;
+    std::vector<Row> rows_, fit_rows_;
 };
 
 // The compiled-in table text (game/src/scene_layouts.txt).
