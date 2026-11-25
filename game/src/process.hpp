@@ -24,4 +24,9 @@ std::filesystem::path self_exe();
 // Starts `exe` with `args` as an independent process (it keeps running after this one exits); false if it could not start.
 bool spawn(const std::filesystem::path& exe, const std::vector<std::string>& args);
 
+// Like spawn, for "start this program again in my place" (load a dump, a save spot): the caller quits right after. When the
+// environment names a relaunch file (SKYPC_RELAUNCH_FILE, set by `./dev game`, whose container ends with this process and would
+// kill an independent child) the arguments are written there, NUL-separated, and the wrapper starts the program again.
+bool respawn(const std::filesystem::path& exe, const std::vector<std::string>& args);
+
 }  // namespace proc

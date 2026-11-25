@@ -1558,7 +1558,7 @@ private:
             std::vector<std::string> args{rom_path.string(), "--save-file", copy.string(), "--auto-continue"};
             if (!story_spec.empty()) args.insert(args.end(), {"--story-point", story_spec});
             if (data_dir_given) args.insert(args.end(), {"--data-dir", data_dir.string()});
-            if (!proc::spawn(exe, args)) { show_error("Load save spot failed", "Could not start " + exe.string() + "."); return; }
+            if (!proc::respawn(exe, args)) { show_error("Load save spot failed", "Could not start " + exe.string() + "."); return; }
             quit_requested_ = true;
         };
         a.save_current_as_spot = [this]() -> std::string {
@@ -1685,7 +1685,7 @@ private:
             setenv("EOS_REPLAY_NEW", "1", 1);
 #endif
         }
-        if (!proc::spawn(exe, args)) { show_error("Load dump failed", "Could not start " + exe.string() + "."); return; }
+        if (!proc::respawn(exe, args)) { show_error("Load dump failed", "Could not start " + exe.string() + "."); return; }
         quit_requested_ = true;
     }
     // Native fibers cannot be restored from a melonDS RAM snapshot. A checkpoint keeps the boot save,

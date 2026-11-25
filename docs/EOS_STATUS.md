@@ -1,5 +1,16 @@
 # Explorers of Sky port status
 
+## 2026-11-25 (night 4): "Load this save" closed the window (dev container killed the new process)
+
+- **Cause:** Debug > Save spots (and Load dump) start the program again with `proc::spawn` and quit. In the dev container the container
+  ends when its main process (the game) exits, which killed the freshly started child (its empty `logs/skypc.log` was the trace).
+- **Done:** `proc::respawn`: with `SKYPC_RELAUNCH_FILE` set it writes the new arguments (NUL-separated) there instead of spawning;
+  `./dev game` runs the game in a loop that restarts it from that file. Normal installs (no variable) still spawn.
+- **Evidence:** headless: a UI-script click on "Load this save" -> run 2 started with `--save-file .../spot_run/game.sav --auto-continue`
+  (`work/story/load_run2.log`, 2500 frames, exit 0). Wrapper loop also tested with a stub. The user must restart the game once
+  (the running one has the old code).
+- **Open:** DS comparison window (second window next to the first) still uses `spawn`, which is fine in the container while the leader runs.
+
 ## 2026-11-25 (night 3): every cutscene on demand; single scenes return to the map
 
 - **Cause of the "black after the first lines" of single scenes:** the scene's last opcode is `screen_FadeOut`; the scene was started

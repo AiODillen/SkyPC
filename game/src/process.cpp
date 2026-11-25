@@ -1,4 +1,6 @@
 #include "process.hpp"
+#include <fstream>
+#include <cstdlib>
 
 #include <chrono>
 #include <thread>
@@ -236,4 +238,15 @@ bool spawn(const std::filesystem::path& exe, const std::vector<std::string>& arg
 
 #endif
 
+}  // namespace proc
+
+namespace proc {
+bool respawn(const std::filesystem::path& exe, const std::vector<std::string>& args) {
+    if (const char* file = std::getenv("SKYPC_RELAUNCH_FILE"); file && *file) {
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        for (const std::string& a : args) out << a << '\0';
+        return bool(out);
+    }
+    return spawn(exe, args);
+}
 }  // namespace proc
