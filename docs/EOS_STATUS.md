@@ -1,5 +1,17 @@
 # Explorers of Sky port status
 
+## 2026-11-25 (evening): v0.4.0-alpha published on GitHub
+
+- **Done:** public repo https://github.com/AiODillen/SkyPC (main = export of port `main` at 63caabd, history rewritten to
+  `dillen@aio.rest`) and pre-release `v0.4.0-alpha` (tag on 76b8543) with `SkyPC-0.4.0-alpha-Linux-x64.AppImage`,
+  `SkyPC-0.4.0-alpha-Windows-x64.zip`, `SHA256SUMS.txt`. `gh` is logged in as AiODillen inside the dev container
+  (token in the container home, scopes repo + workflow). Workspace repo committed (89debf3).
+- **Broken / open:** recomplauncher.com "Submit a Game" form not filled (owner; submit the repo, attach
+  `tools/recomplauncher.json`). GitHub CI (`build.yml`, `guard.yml`) has now run for the first time on push: read the
+  results in the Actions tab and fix failures. Windows still unchecked on a real PC.
+- **Next:** (1) submit on recomplauncher.com; (2) check the Actions runs, then try `package-windows` (workflow_dispatch);
+  (3) later pushes: `../dev x tools/publish_sync.sh <port> main <work/SkyPC-public>` then push from there.
+
 ## 2026-11-25 (later): release candidate v0.4.0-alpha built, public export checked, waiting for GitHub login
 
 - **Done:**
