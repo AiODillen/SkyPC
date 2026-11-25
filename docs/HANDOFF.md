@@ -26,7 +26,7 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
 - F1 > Debug > Story, `--story-point SPEC` (`9`, `9.2`, `r9`, `r9:11`) or `--acting-at-frame F story:SPEC`: sets SCENARIO_MAIN / BIT_FLAG[3] /
   DUNGEON_ENTER and lets the game's EVENT_DIVIDE run (at Continue, or requested from free walking). Table `game/src/story_points.txt`
-  from `tools/eos_story_points.py`. Built and unit-tested only; in-game check pending (EOS_STATUS 2026-11-25 story jump).
+  from `tools/eos_story_points.py`. Verified at Continue for chapter 11 (user); other paths untested. Test saves: `port/scenarios/eos-*` (git-ignored, copied from the Ventoy stick); use a copy and an absolute `--save-file`.
 
 ## Scene jump (testing) — 2026-11-19
 

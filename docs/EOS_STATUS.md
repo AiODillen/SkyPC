@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-11-25 (late): story jump verified in the game (user)
+
+- **Done:** test saves copied from the Ventoy stick (root folders `eos-*`) into `port/scenarios/` (git-ignored). `./dev game --save-file
+  <ABSOLUTE path to a copy of scenarios/eos-town/start/game.sav> --story-point 11`, Continue: log `story jump: frame 1392 Chapter 11
+  start (EVENT_M10_01) (at Continue)`; the user confirmed they were in chapter 11 playing normally.
+- **Broken / open:** only the at-Continue path and chapter 11 are verified. The from-free-walking path (F1 > Debug > Story), the
+  return-from-dungeon rows and other chapters are untested (black fade / missing state still possible). `./dev game` runs in
+  `port/`: pass absolute save paths. Work files in `work/story/` (new-game bot scripts) are not needed any more.
+- **Next:** try F1 > Debug > Story from the town and a few other chapters/`r` rows; note which fall back to the Crew Room.
+
 ## 2026-11-25 (story jump): go to any story point on demand (built, unit-tested; NOT yet run in the game)
 
 - **Asked (user):** continue scripting the story; be able to go to any story point on demand for debugging.
