@@ -119,6 +119,7 @@ bool load(const std::filesystem::path& path, Script& script, std::string& error)
         else if (cmd == "skipfloors") s.skip = true;
         else if (cmd == "levelup") ok = (s.levels = std::atoi(arg.c_str())) > 0;
         else if (cmd == "go") s.go = true;
+        else if (cmd == "acting") s.acting = arg, ok = !arg.empty();
         else ok = false;
         if (cmd == "press" || cmd == "touch" || cmd == "stick" || cmd == "analog" || cmd == "rstick" || cmd == "go") {
             std::uint64_t n = 0;

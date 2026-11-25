@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-11-25 (night 5): story jumps are recorded in bug dumps and replays
+
+- **Why (user):** a bug dump made after a story jump/scene start replayed a different game (the jump was not part of the recorded input),
+  so the dump showed another map than the bug. 
+- **Done:** new input-script command `acting SPEC` (input_script.hpp). Every jump/routine/scene applied by `queue_acting` is recorded
+  (`recorder` + `checkpoint_recorder_`, so recordings and dumps) as `<frame> acting <spec>` at the frame loop frame it was applied; a script
+  or dump replay queues it at the same place of the frame loop. Evidence: a headless session with `--story-point 11` wrote
+  `1318 acting story:11` into the dump's inputs.txt; replaying that inputs.txt as an input script reproduces `story jump: frame 1318 Start
+  (EVENT_M10_01) (at Continue)`.
+- **Broken / open:** loading a dump made in a headless `--no-settings --renderer software` run hangs before "bug state:" (idle process,
+  also seen for the 62000-frame dump earlier, before this change); dumps from the real GUI replay fine. Not investigated (parked).
+  Dumps made before this change do not contain the jump (replay with `--acting-at-frame F story:SPEC` plus `--ignore-bug-state-version`).
+
 ## 2026-11-25 (night 4): "Load this save" closed the window (dev container killed the new process)
 
 - **Cause:** Debug > Save spots (and Load dump) start the program again with `proc::spawn` and quit. In the dev container the container

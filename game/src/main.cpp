@@ -1048,7 +1048,17 @@ public:
         if (report_at_frame && frames_ == report_at_frame) begin_report();  // (--report-at-frame)
         for (auto [it, end] = poke_at.equal_range(frames_); it != end; ++it) runtime_->poke8(it->second.first, it->second.second);
         for (auto [it, end] = acting_at.equal_range(frames_); it != end; ++it) acting_pending_.push_back(it->second);
-        if (!acting_pending_.empty() && queue_acting(acting_pending_.front())) acting_pending_.erase(acting_pending_.begin());
+        if (acting_script_pos_ > script.size()) acting_script_pos_ = 0;  // (the script was replaced)
+        while (acting_script_pos_ < script.size() && script[acting_script_pos_].frame < frames_) ++acting_script_pos_;
+        for (size_t i = acting_script_pos_; i < script.size() && script[i].frame == frames_; ++i)  // ("acting" steps of a replayed script or dump)
+            if (!script[i].acting.empty()) acting_pending_.push_back(script[i].acting);
+        if (!acting_pending_.empty() && queue_acting(acting_pending_.front())) {
+            // Recorded at the frame it was applied (frames_, not +1: acting_at_replay() starts it at the same place of the
+            // frame loop), so a bug dump or recording replays the jump and does not diverge from what the player saw.
+            recorder.command(frames_, "acting " + acting_pending_.front());
+            checkpoint_recorder_.command(frames_, "acting " + acting_pending_.front());
+            acting_pending_.erase(acting_pending_.begin());
+        }
         end_scene();
         for (auto [it, end] = set_at.equal_range(frames_); it != end; ++it) {
             const size_t eq = it->second.find('=');
@@ -2788,6 +2798,7 @@ public:
     std::pair<uint16_t,uint16_t> presentation_brightness_{};
     std::map<uint64_t, std::pair<int, int>> resizes;  // testing: resize the window at these frames (--resize-at-frame)
     std::vector<ScriptStep> script;  // testing: scripted input, in frame order
+    size_t acting_script_pos_ = 0;   // first script step not before the current frame (for "acting" steps)
     std::string dump_movie_dir;      // debugging: --dump-movie-frames
     PerfLog perf_log;  // testing: --perf-log
     HashLog hash_log;  // testing: --frame-hash

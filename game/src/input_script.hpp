@@ -15,6 +15,9 @@
 //   stairs                 cheat: in a dungeon, at the leader's next turn it is warped onto the stairs (stairs prompt)
 //   levelup N              cheat: in a dungeon, at the leader's next turn every team member gains N levels (Golden Seed)
 //   skipfloors             cheat: in a dungeon, at the leader's next turn go to the last floor (on it: finish the dungeon)
+//   acting SPEC            testing/debugging: start a story point at the frame loop of this frame, exactly as --acting-at-frame
+//                          does (SPEC: story:11, story:s:V05P01A/M05A0102, common/EVENT_M05_01, LEVEL/SCENE). Recorded by
+//                          the recorder and in bug dumps so a replay repeats the jump
 //   quit                   exit
 // Blank lines and lines starting with # are ignored, except these comments, which carry what a recording needs:
 //   # require key=value ...   the emulation settings it was made with (a replay with others would drift)
@@ -51,6 +54,7 @@ struct Step {
     bool stairs = false;  // cheat: the leader onto the stairs (cfie::request_stairs)
     int levels = 0;       // cheat: the team gains this many levels (cfie::request_levels)
     bool skip = false;    // cheat: to the last floor / finish the dungeon (cfie::request_skip)
+    std::string acting;   // acting SPEC: a story point started at the frame loop of this frame (main.cpp queue_acting)
 };
 
 struct Mark {
