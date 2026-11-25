@@ -23,7 +23,15 @@
 - **Replay result:** frame 60900 of the opening replay is inside Beach Cave B1F (dungeon), not ground mode, so its 62000 checkpoint
   cannot take a jump (needs free walking). A ground checkpoint needs the Beach Cave clear (`tests/eos_beach_cave_smoke.txt`, 45001 frames
   from a Beach Cave save) after it, then `--report-at-frame` in the Crew Room/town.
-- **Next:** (1) get a ground-mode checkpoint as above, then from it (`--load-bug-state work/story/<report>/state.sky`) run
+- **New-game bot (2026-11-25, evening):** `work/story/new_to_ground2.txt` (opening script to frame 59960, then A/B alternating +
+  `skipfloors` every 1800 frames; no `levelup`: it opens a "forget a move" menu the presses cannot close) played New Game -> quiz ->
+  Beach Cave (cleared by frame 63144) -> beach scenes -> Drenched Bluff B1F, then stuck from ~65600 to 99600 at the Koffing/Zubat
+  boss fight (`skipfloors` is refused in boss fights, A/B presses do not win it). ~55 min per run (software renderer). The story jump
+  never fired (no free walking reached). Reloading the 62000 bug checkpoint with `--load-bug-state` hung (0.7% CPU for an hour).
+  The user's test saves (`scenarios/`) are not on this machine nor on the Ventoy stick (only an October pmd-sky/ref copy): they are on the old PC.
+- **Next:** (0) copy `scenarios/` (eos-town = chapter 4.3 Crew Room) from the old PC into `port/scenarios/`, then
+  `EOS_SAVE=scenarios/eos-town/start/game.sav` + `--story-point 11`; or script the Drenched Bluff fight (attack the boss with A while facing it, then
+  `tests/eos_drenched_bluff_clear.txt` for the floors); then (1) get a ground-mode checkpoint as above, then from it (`--load-bug-state work/story/<report>/state.sky`) run
   `--story-point 8` and look at the frames (`--shots`); fix the black fade if it shows; (2) try every row, note which need extra
   state; (3) optionally a checkpoint-library script (replay + `--report-at-frame` per chapter) for exact states.
 
