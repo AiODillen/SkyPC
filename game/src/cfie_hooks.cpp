@@ -34,6 +34,7 @@ int reach_extra = 0;
 bool early_reach = true;
 bool exit_clamp = true;
 int map_extra_limit = kMaxWideExtra;
+bool scene_fit = false;
 int scene_room_extra = kMaxNativeExtra;
 bool native_wide = false;
 bool mirror_edges = true;
@@ -270,6 +271,11 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
             const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
             if (max_x >= 0 && max_x <= 4096) cfie::scene_room_extra = std::clamp(max_x / 2 / 8 * 8, 0, cfie::kMaxNativeExtra);
             if (max_x >= 0 && max_x <= 4096) scene_max_x = max_x, scene_map = int16_t(ntr_rd16(c, kScriptVars + 0x34));
+            // "fit" scenes: the camera never lets the view reach past the map (no black either side, whatever the player does)
+            if (cfie::scene_fit && extra > 0 && max_x >= 0 && max_x <= 4096) {
+                x = max_x < 2 * extra ? max_x / 2 : std::clamp(x, extra, max_x - extra);
+                ntr_wr32(c, pos, uint32_t(x));
+            }
         }
         if (extra > 0 && mode == 1 && !picture) cfie::camera_hook_calls++;
         else extra = 0;

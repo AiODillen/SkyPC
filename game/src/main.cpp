@@ -590,6 +590,7 @@ public:
         scene_key_ = k;
         scene_row_ = row;
         scene_fit_ = !off && scene_table_.fits(k);
+        cfie::scene_fit = scene_fit_;
         presenter_.set_forced_main(!row || row->show == eos::scene::Show::Auto ? -1 : row->show == eos::scene::Show::Top ? 0 : 1);
     }
 

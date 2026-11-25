@@ -2,6 +2,20 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-25 night 7: ladder room, camera fixed for "fit" scenes
+
+**Done**
+- Bug dump bug-20261125-151857-15841 (user: "still black bars on the left"): the picture was 72 px wider per side but the camera still followed the
+  player to x=0, so the left 72 px were past the map (black). `fit` scenes now clamp the camera to [extra, max_x-extra] in `eos_ground_camera`
+  (`cfie::scene_fit`, set from main.cpp with `scene_fit_`), so the view never leaves the map.
+- Bug-dump mismatch dialog has "Continue anyway" (Close quit the game). Committed earlier (09e7c91).
+- Trap: `./dev x` cannot read `~/.local/share/SkyPC/...` dumps ("invalid bug checkpoint" is the file not opening); copy the dump under work/ first.
+
+**Open**: replay of the new dump at 21:9 (work/story/bd5dump, shots in work/story/bd5) was still running when this was written; not yet looked at.
+The user also suggested filling past-map areas with the void's blue instead of black (not done; the camera clamp makes it moot for fit rooms).
+
+**Next**: look at work/story/bd5/*.png; if bars remain, fill instead of clamp.
+
 ## 2026-11-25 (night 6): guild ladder room in widescreen (user bug dump bug-20261125-115335-12229)
 
 - **Bug:** map 201 (guild ladder room) at 21:9 showed black bars either side of the room (and navy void). Cause: the room is a 408 px
