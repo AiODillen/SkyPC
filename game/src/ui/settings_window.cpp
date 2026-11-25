@@ -7,6 +7,25 @@ namespace {
 const char kStoryPoints[] =
 #include "story_points.inc"
     ;
+// The Debug > Story selection (chapter, scene), shared with Debug > Save spots ("load and go to it").
+const eos::story::Table& story_table() {
+    static const eos::story::Table table = [] {
+        eos::story::Table t;
+        t.parse(kStoryPoints);
+        return t;
+    }();
+    return table;
+}
+const std::vector<int>& story_chapters() {
+    static const std::vector<int> chapters = story_table().chapters();
+    return chapters;
+}
+int story_chapter_index = 0, story_entry_index = 0;
+std::string story_selected_spec() {
+    if (story_chapter_index < 0 || story_chapter_index >= int(story_chapters().size())) return {};
+    const auto list = story_table().of_chapter(story_chapters()[story_chapter_index]);
+    return story_entry_index >= 0 && story_entry_index < int(list.size()) ? eos::story::Table::spec(*list[story_entry_index]) : std::string();
+}
 }  // namespace
 
 #include "app.hpp"
@@ -690,20 +709,15 @@ DebugWindow::DebugWindow() {
         // Only the story variables change; team, items and unlocked places stay as they are.
         auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
         auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
-        static const eos::story::Table table = [] {
-            eos::story::Table t;
-            t.parse(kStoryPoints);
-            return t;
-        }();
-        static const std::vector<int> chapters = table.chapters();
-        static int chapter_index = 0, entry_index = 0;
+        const eos::story::Table& table = story_table();
+        const std::vector<int>& chapters = story_chapters();
         std::vector<Rml::String> chapter_labels;
         for (int c : chapters) chapter_labels.push_back("Chapter " + std::to_string(c) + "  (" + std::to_string(table.of_chapter(c).size()) + ")");
-        const auto entries = [] { return chapter_index < int(chapters.size()) ? table.of_chapter(chapters[chapter_index]) : std::vector<const eos::story::Point*>{}; };
+        const auto entries = [&table, &chapters] { return story_chapter_index < int(chapters.size()) ? table.of_chapter(chapters[story_chapter_index]) : std::vector<const eos::story::Point*>{}; };
 
         leftPane.add_section("Chapter select");
-        choice_row(leftPane, rightPane, "Chapter", chapter_labels, [] { return chapter_index; },
-            [](int i) { chapter_index = i; entry_index = 0; }, [] { return false; },
+        choice_row(leftPane, rightPane, "Chapter", chapter_labels, [] { return story_chapter_index; },
+            [](int i) { story_chapter_index = i; story_entry_index = 0; }, [] { return false; },
             "Main-story chapters (EVENT_M00 = chapter 1, EVENT_M10 = chapter 11 ...); the number in brackets is how many "
             "entries it has.")
             .root()->SetId("debug-story-chapter");
@@ -712,17 +726,17 @@ DebugWindow::DebugWindow() {
             .key = "Scene",
             .getValue = [entries] {
                 const auto list = entries();
-                return entry_index < int(list.size()) ? eos::story::Table::label(*list[entry_index]) : Rml::String{};
+                return story_entry_index < int(list.size()) ? eos::story::Table::label(*list[story_entry_index]) : Rml::String{};
             },
             .isModified = [] { return false; },
         });
         leftPane.register_control(entry_button, rightPane, [entries](Pane& pane) {
             const auto list = entries();
             for (int i = 0; i < int(list.size()); ++i)
-                pane.add_button({.text = eos::story::Table::label(*list[i]), .isSelected = [i] { return entry_index == i; }})
+                pane.add_button({.text = eos::story::Table::label(*list[i]), .isSelected = [i] { return story_entry_index == i; }})
                     .on_pressed([i] {
                         play_sound(kSoundItemChange);
-                        entry_index = i;
+                        story_entry_index = i;
                         commit();
                     });
             pane.add_rml("<br/>Start: the chapter's first scenes through the game's story router (as Continue does). Back from "
@@ -734,10 +748,10 @@ DebugWindow::DebugWindow() {
             leftPane.add_button(ControlledButton::Props{
                 .text = "Go to this point",
                 .isDisabled = [] { return !app().story_jump || !app().game_running || !app().game_running(); },
-            }).on_pressed([entries] {
+            }).on_pressed([] {
                 play_sound(kSoundItemChange);
-                const auto list = entries();
-                if (entry_index >= 0 && entry_index < int(list.size())) app().story_jump(eos::story::Table::spec(*list[entry_index]));
+                const std::string spec = story_selected_spec();
+                if (!spec.empty()) app().story_jump(spec);
             }),
             rightPane, [](Pane& pane) {
                 pane.add_rml("Applies as soon as the game is walking freely (no menu, scene or dungeon floor), so close this "
@@ -747,6 +761,74 @@ DebugWindow::DebugWindow() {
                 if (app().story_state) pane.add_rml("<br/><br/>Now: " + escape(app().story_state()));
             })
             .root()->SetId("debug-story-jump");
+    });
+
+    add_tab("Save spots", [this](Rml::Element* content) {
+        // Saves to test from. Loading starts this program again on a COPY of the spot (the spot is never written), presses
+        // Continue by itself and, if asked, goes to the story point chosen in the Story tab. Spots: any .sav in the data
+        // folder's save_spots/ (the button below adds the running game's save) and scenarios/*/start/game.sav next to the program.
+        auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
+        auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
+        static int spot_index = 0;
+        const auto spots = [] { return app().save_spots ? app().save_spots() : std::vector<SaveSpot>{}; };
+        leftPane.add_section("Test from a save");
+        auto& spot_button = leftPane.add_select_button({
+            .key = "Save spot",
+            .getValue = [spots] {
+                const auto list = spots();
+                return spot_index < int(list.size()) ? Rml::String(list[spot_index].label) : Rml::String("(none)");
+            },
+            .isModified = [] { return false; },
+        });
+        leftPane.register_control(spot_button, rightPane, [spots](Pane& pane) {
+            const auto list = spots();
+            for (int i = 0; i < int(list.size()); ++i)
+                pane.add_button({.text = list[i].label, .isSelected = [i] { return spot_index == i; }}).on_pressed([i] {
+                    play_sound(kSoundItemChange);
+                    spot_index = i;
+                    commit();
+                });
+            if (list.empty()) pane.add_rml("No save spots yet. Use \"Save the running game as a spot\" below, or copy .sav files into the save_spots folder of the data directory.");
+        });
+        mark(spot_button, "Save spot").root()->SetId("debug-spot");
+        const auto can_load = [spots] { return app().load_save_spot && spot_index < int(spots().size()); };
+        leftPane.register_control(
+            leftPane.add_button(ControlledButton::Props{.text = "Load this save", .isDisabled = [can_load] { return !can_load(); }})
+                .on_pressed([spots] {
+                    play_sound(kSoundItemChange);
+                    const auto list = spots();
+                    if (spot_index < int(list.size())) app().load_save_spot(list[spot_index], "");
+                }),
+            rightPane, [](Pane& pane) {
+                pane.add_rml("Restarts the program on a copy of the chosen save and presses Continue. The game is where the save was made.");
+            })
+            .root()->SetId("debug-spot-load");
+        leftPane.register_control(
+            leftPane.add_button(ControlledButton::Props{.text = "Load it and go to the Story tab's point", .isDisabled = [can_load] { return !can_load(); }})
+                .on_pressed([spots] {
+                    play_sound(kSoundItemChange);
+                    const auto list = spots();
+                    if (spot_index < int(list.size())) app().load_save_spot(list[spot_index], story_selected_spec());
+                }),
+            rightPane, [](Pane& pane) {
+                pane.add_rml("Loads the save, then goes to the chapter and scene chosen in the Story tab (" +
+                             escape(story_selected_spec().empty() ? std::string("none") : story_selected_spec()) + ").");
+            })
+            .root()->SetId("debug-spot-load-story");
+        leftPane.add_section("Make a spot");
+        leftPane.register_control(
+            leftPane.add_button(ControlledButton::Props{
+                .text = "Save the running game as a spot",
+                .isDisabled = [] { return !app().save_current_as_spot || !app().game_running || !app().game_running(); },
+            }).on_pressed([] {
+                play_sound(kSoundItemChange);
+                app().save_current_as_spot();
+            }),
+            rightPane, [](Pane& pane) {
+                pane.add_rml("Copies the running game's current save file (what the game has saved so far: save in the game first) "
+                             "into the save_spots folder, named after the chapter, the map and the time.");
+            })
+            .root()->SetId("debug-spot-make");
     });
 
     add_tab("Rendering", [this, set_all](Rml::Element* content) {

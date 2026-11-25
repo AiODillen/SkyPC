@@ -5,12 +5,18 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "../input.hpp"
 #include "../settings.hpp"
 #include "../setup.hpp"
 
 namespace ui {
+
+struct SaveSpot {
+    std::string label;  // shown in the Debug > Save spots list
+    std::filesystem::path path;
+};
 
 struct App {
     Settings* settings = nullptr;  // edited in place; the program applies the changes when settings_changed is called
@@ -26,6 +32,12 @@ struct App {
     std::function<bool()> ds_compare_open;     // ... whether it is open
     std::function<std::string()> story_state;  // Debug > Story: where the story is now ("chapter 4.3, map 12")
     std::function<void(const std::string&)> story_jump;  // Debug > Story: go to a story point (story_jump.hpp spec) at the next free frame
+    // Debug > Save spots: saves to test from (data dir "save_spots/", and "scenarios/*/start/game.sav" when it exists).
+    std::function<std::vector<SaveSpot>()> save_spots;
+    // Start this program again on a copy of the spot (the spot itself is never written) and press Continue by itself; with a
+    // story_jump spec (may be empty) the game then goes to that story point.
+    std::function<void(const SaveSpot&, const std::string&)> load_save_spot;
+    std::function<std::string()> save_current_as_spot;  // copy the running game's save into save_spots/; returns its label ("" = failed)
     std::function<void()> quit;
 
     // Setup (the start screen builds the game from the player's ROM).

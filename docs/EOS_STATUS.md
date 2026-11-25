@@ -1,5 +1,23 @@
 # Explorers of Sky port status
 
+## 2026-11-25 (night 2): Debug > Save spots, --auto-continue
+
+- **Why saves, not bug dumps (user asked):** a save loads in ~20 s through Continue, survives rebuilds and is the game's own format; a bug
+  dump replays the whole session from frame 1 (25+ min, hung today) and is refused after any rebuild without `--ignore-bug-state-version`.
+  Limit: saves only exist at save points (town/guild), not mid-dungeon (use dumps for that).
+- **Done:** Debug window tab **Save spots**: list (data dir `save_spots/**/*.sav` + `scenarios/*/start/game.sav` next to the program),
+  "Load this save", "Load it and go to the Story tab's point" (chapter/scene chosen there), "Save the running game as a spot"
+  (copy of the current save named `chN.S-mapM-<time>`). Loading starts the program again on a COPY (`<data>/spot_run/game.sav`, the spot is
+  never written) with `--auto-continue` (new flag: A every 40 frames from frame 1000 until ground mode) and `--story-point SPEC`.
+- **Evidence:** `--save-file <copy of eos-town> --auto-continue --story-point 11` headless: ground mode at frame 1284, `story jump: frame 1318
+  Start (EVENT_M10_01) (at Continue)`; UI shot `work/story/ui2/shots/spotlist.png` lists the six scenario saves.
+- **Broken / open:** the Load buttons themselves (process restart from the UI) were not clicked in a run, only their command line;
+  "all cutscenes on demand" is NOT done: single scenes (`LEVEL/SCENE`, 518) are only on the command line (`--acting-at-frame F LEVEL/SCENE`) and
+  stay black after the first lines (fade never lifted); the Story tab only has chapter routines (201). Spots for later chapters do not
+  exist yet (make them from the running game once there).
+- **Next:** (1) fix the black fade for scenes started from free walking, (2) a LEVEL/SCENE browser in Debug > Story (list from the ROM's
+  SCRIPT folders), (3) make spots for later chapters by jumping and saving.
+
 ## 2026-11-25 (night): full chapter select + Debug window cleaned up
 
 - **Done:**

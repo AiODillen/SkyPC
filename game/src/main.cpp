@@ -1525,6 +1525,52 @@ private:
         a.load_bug_dump = [this](const std::filesystem::path& state) { load_bug_dump(state); };
         a.ds_compare = [this] { compare_requested_ = true; };
         a.ds_compare_open = [this] { return compare_ != nullptr; };
+        a.save_spots = [] {
+            std::vector<ui::SaveSpot> out;
+            std::error_code ec;
+            for (const auto& root : {report::data_dir() / "save_spots", std::filesystem::path("scenarios")}) {
+                for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+                    const auto& p = it->path();
+                    if (!it->is_regular_file(ec) || p.extension() != ".sav" || p.string().find("/results/") != std::string::npos) continue;
+                    auto label = std::filesystem::relative(p, root, ec).replace_extension().generic_string();
+                    for (const char* tail : {"/start/game", "/game"})
+                        if (label.size() > std::strlen(tail) && label.compare(label.size() - std::strlen(tail), std::string::npos, tail) == 0)
+                            label.resize(label.size() - std::strlen(tail));
+                    out.push_back({root.filename().string() + ": " + label, p});
+                }
+            }
+            std::sort(out.begin(), out.end(), [](const auto& x, const auto& y) { return x.label < y.label; });
+            return out;
+        };
+        a.load_save_spot = [this](const ui::SaveSpot& spot, const std::string& story_spec) {
+            const auto exe = proc::self_exe();
+            if (exe.empty() || rom_path.empty()) { show_error("Load save spot failed", "The program or ROM path is unknown."); return; }
+            std::error_code ec;
+            const auto run = report::data_dir() / "spot_run";
+            std::filesystem::create_directories(run, ec);
+            const auto copy = run / "game.sav";
+            std::filesystem::copy_file(spot.path, copy, std::filesystem::copy_options::overwrite_existing, ec);
+            std::filesystem::remove(run / "game.wfc", ec);
+            const auto wfc = std::filesystem::path(spot.path).replace_extension(".wfc");
+            if (std::filesystem::exists(wfc, ec)) std::filesystem::copy_file(wfc, run / "game.wfc", std::filesystem::copy_options::overwrite_existing, ec);
+            if (ec) { show_error("Load save spot failed", "Could not copy " + spot.path.string() + ": " + ec.message()); return; }
+            std::vector<std::string> args{rom_path.string(), "--save-file", copy.string(), "--auto-continue"};
+            if (!story_spec.empty()) args.insert(args.end(), {"--story-point", story_spec});
+            if (data_dir_given) args.insert(args.end(), {"--data-dir", data_dir.string()});
+            if (!proc::spawn(exe, args)) { show_error("Load save spot failed", "Could not start " + exe.string() + "."); return; }
+            quit_requested_ = true;
+        };
+        a.save_current_as_spot = [this]() -> std::string {
+            if (!runtime_ || save_path_.empty() || !std::filesystem::exists(save_path_)) return {};
+            constexpr uint32_t v = 0x022AB9EC;
+            const std::string name = "ch" + std::to_string(runtime_->peek8(v + 0xBC)) + "." + std::to_string(runtime_->peek8(v + 0xBD)) +
+                                     "-map" + std::to_string(int16_t(runtime_->peek16(v + 0x34))) + "-" + report::timestamp();
+            std::error_code ec;
+            const auto dir = report::data_dir() / "save_spots";
+            std::filesystem::create_directories(dir, ec);
+            std::filesystem::copy_file(save_path_, dir / (name + ".sav"), ec);
+            return ec ? std::string() : name;
+        };
         a.story_state = [this] {
             if (!runtime_) return std::string("no game");
             constexpr uint32_t v = 0x022AB9EC;
@@ -2274,6 +2320,10 @@ private:
         b &= ~(1u << 31);
         if (exclusive) presses_ = 0;
         script_input(b, touching, sx, sy);
+        if (auto_continue_) {
+            if (ground_) auto_continue_ = false;
+            else if (frames_ >= 1000 && frames_ % 40 < 3) b |= ntr::KeyA;
+        }
         touch_action(b, touching, sx, sy);
         if (!exclusive && ui::game_ui::pointer_captured()) touching = false;
         const auto native_action = ui::game_ui::take_action();
@@ -2894,6 +2944,7 @@ public:
         return true;
     }
     eos::story::Table story_table_;
+    bool auto_continue_ = false;  // --auto-continue (Debug > Save spots): A every 40 frames until ground mode
     std::multimap<uint64_t, std::pair<uint32_t, uint32_t>> poke_at;  // debugging: --poke-at-frame: guest byte writes
     std::multimap<uint64_t, std::string> set_at;           // debugging: --set-at-frame: "key=value" settings
     std::multimap<uint64_t, std::string> acting_at;        // debugging: --acting-at-frame: "LEVEL/SCENE" story scenes to start
@@ -3183,6 +3234,7 @@ int main(int argc, char** argv) {
     std::multimap<uint64_t, std::string> set_at;
     std::multimap<uint64_t, std::pair<uint32_t, uint32_t>> poke_at;
     std::multimap<uint64_t, std::string> acting_at;
+    bool auto_continue = false;  // --auto-continue
     std::multimap<uint64_t, std::pair<int, int>> resize_at;
     bool log_touch = false;
     bool audio_stats = false;
@@ -3370,6 +3422,8 @@ int main(int argc, char** argv) {
         else if (a == "--set-at-frame" && i + 2 < argc) {
             const uint64_t f = std::strtoull(argv[++i], nullptr, 10);
             set_at.emplace(f, argv[++i]);
+        } else if (a == "--auto-continue") {  // press A by itself from the first menus until the game is in ground mode (Continue)
+            auto_continue = true;
         } else if (a == "--story-point" && has_value) {  // <spec>: jump to a story point (story_jump.hpp) as soon as the game allows
             acting_at.emplace(1, std::string("story:") + argv[++i]);
         } else if (a == "--acting-at-frame" && i + 2 < argc) {  // <frame> <LEVEL/SCENE>: start a story scene (testing)
@@ -3706,6 +3760,7 @@ int main(int argc, char** argv) {
     host.set_at = set_at;
     host.poke_at = poke_at;
     host.acting_at = acting_at;
+    host.auto_continue_ = auto_continue;
     host.resize_at = resize_at;
     host.log_touch = log_touch;
     host.audio_stats = audio_stats;
