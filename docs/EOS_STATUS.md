@@ -2,6 +2,17 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-25 night 8: fit scenes move the game's camera too
+
+**Done**
+- User: off-screen black fixed, but walking left of the carpet in the ladder room moved wrongly. Cause: the first fit clamp moved only the map's
+  copy of the camera (`eos_ground_camera`), while actors read the game's camera 0 (+0x48); background and Piplup drifted apart. `eos_ground_camera_clamp`
+  now clamps the game's camera too for `cfie::scene_fit` (as an exit on both sides). Built in build/ and build-ctr/.
+
+**Open**: verification replay (hold Left after the dump's checkpoint, work/story/bd6) was running when this was written; user check pending.
+
+**Next**: if movement is still off, compare actor screen positions with EOS_CAMPOS_TRACE=1.
+
 ## 2026-11-25 night 7: ladder room, camera fixed for "fit" scenes
 
 **Done**

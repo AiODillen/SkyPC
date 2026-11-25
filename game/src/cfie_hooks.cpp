@@ -205,7 +205,7 @@ extern "C" void eos_ground_camera_clamp(NtrCpu* c, const uint32_t*) {
     if (!cfie::exit_clamp || reach <= 0 || scene_max_x < 0 || int16_t(ntr_rd16(c, kScriptVars + 0x34)) != scene_map) return;
     constexpr uint32_t kCamera = 0x02389D38;
     const int32_t x = int32_t(ntr_rd32(c, kCamera + 0x48)), max_x = scene_max_x;
-    const int sides = map_exits(c, max_x + 256);
+    const int sides = cfie::scene_fit ? 3 : map_exits(c, max_x + 256);  // ("fit" scenes: held inside the map on both sides, the actors move with the map)
     int32_t nx = x;
     if (sides == 3 && max_x < 2 * reach) nx = max_x / 2;
     else {
