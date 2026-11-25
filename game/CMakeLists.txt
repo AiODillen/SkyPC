@@ -109,7 +109,11 @@ target_sources(skypc PRIVATE src/native_world_model.cpp src/native_world_rendere
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/scene_layouts.txt)
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/src/scene_layouts.txt SKYPC_SCENE_LAYOUTS)
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/scene_layouts.inc CONTENT "R\"SCENE(@SKYPC_SCENE_LAYOUTS@)SCENE\"\n" @ONLY)
-target_sources(skypc PRIVATE src/scene_layout.cpp src/menu_layout.cpp src/ds_compare.cpp)
+# The story jump table (src/story_points.txt, from tools/eos_story_points.py), compiled in the same way.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/story_points.txt)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/src/story_points.txt SKYPC_STORY_POINTS)
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/story_points.inc CONTENT "R\"STORY(@SKYPC_STORY_POINTS@)STORY\"\n" @ONLY)
+target_sources(skypc PRIVATE src/scene_layout.cpp src/menu_layout.cpp src/ds_compare.cpp src/story_jump.cpp)
 target_include_directories(skypc PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
 if(FFCC_ROM)
   add_dependencies(skypc cfie_game)  # (built together, next to the executable)

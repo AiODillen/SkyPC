@@ -2,6 +2,12 @@
 // settings. A row's value is shown on the left, its choices or its help on the right; a row that does not apply right
 // now is disabled, not hidden.
 #include "settings_window.hpp"
+#include "story_jump.hpp"
+namespace {
+const char kStoryPoints[] =
+#include "story_points.inc"
+    ;
+}  // namespace
 
 #include "app.hpp"
 #include "bool_button.hpp"
@@ -790,6 +796,41 @@ DebugWindow::DebugWindow() {
         bool_row(leftPane, rightPane, "Minimap", SETTING(native_parts.hud_map),
             "The dungeon map in the bottom left. Off: the game's own map over the picture (the cells it has drawn come back "
             "at once).", hud_off).root()->SetId("debug-hud-map");
+    });
+
+    add_tab("Story", [this](Rml::Element* content) {
+        // Story jump (story_jump.hpp): the game's own story router is sent to the chosen point; the game must be in a town or
+        // a dungeon's ground part (free walking) or at Continue. Everything but the story variables stays as it is.
+        auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
+        auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
+        static const eos::story::Table table = [] {
+            eos::story::Table t;
+            t.parse(kStoryPoints);
+            return t;
+        }();
+        static int chosen = 0;
+        std::vector<Rml::String> labels;
+        for (const auto& p : table.points()) labels.push_back(eos::story::Table::label(p));
+        choice_row(leftPane, rightPane, "Story point", labels, [] { return chosen; }, [](int i) { chosen = i; },
+            [] { return false; },
+            "Chapter starts and returns from a story dungeon, as the game's own story router (EVENT_DIVIDE) offers them. The "
+            "chapter's first scenes then play with the team, items and unlocked places you have now.")
+            .root()->SetId("debug-story-point");
+        leftPane.register_control(
+            leftPane.add_button(ControlledButton::Props{
+                .text = "Jump to the story point",
+                .isDisabled = [] { return !app().story_jump || !app().game_running || !app().game_running(); },
+            }).on_pressed([] {
+                play_sound(kSoundItemChange);
+                if (chosen >= 0 && chosen < int(table.points().size()))
+                    app().story_jump(eos::story::Table::spec(table.points()[chosen]));
+            }),
+            rightPane, [](Pane& pane) {
+                pane.add_rml("Applies as soon as the game is walking freely (not in a menu, scene or dungeon floor), so close "
+                             "this window first; the jump happens when you leave it. Command line: <code>--story-point 9</code>, "
+                             "<code>--story-point r9:11</code> (back from dungeon 11).");
+            })
+            .root()->SetId("debug-story-jump");
     });
 
     add_tab("World", [this, world_off](Rml::Element* content) {

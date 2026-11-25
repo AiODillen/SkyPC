@@ -22,6 +22,12 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
   follower): `%f`/`%g` text then uses a decimal comma. Never put floats through printf/scanf text that another run parses;
   input_script's `analog` uses to_chars/from_chars now (ctest input_script also runs under de_DE).
 
+## Story jump (testing) - 2026-11-25
+
+- F1 > Debug > Story, `--story-point SPEC` (`9`, `9.2`, `r9`, `r9:11`) or `--acting-at-frame F story:SPEC`: sets SCENARIO_MAIN / BIT_FLAG[3] /
+  DUNGEON_ENTER and lets the game's EVENT_DIVIDE run (at Continue, or requested from free walking). Table `game/src/story_points.txt`
+  from `tools/eos_story_points.py`. Built and unit-tested only; in-game check pending (EOS_STATUS 2026-11-25 story jump).
+
 ## Scene jump (testing) — 2026-11-19
 
 - Script source: `tools/eos_decompile_scripts.py ROM /tmp/exps/out` (skytemple-files in `/tmp/stvenv`, user allowed 2026-11-19)

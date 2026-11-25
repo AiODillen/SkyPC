@@ -1,5 +1,29 @@
 # Explorers of Sky port status
 
+## 2026-11-25 (story jump): go to any story point on demand (built, unit-tested; NOT yet run in the game)
+
+- **Asked (user):** continue scripting the story; be able to go to any story point on demand for debugging.
+- **Done:**
+  - Found how the game routes: Continue starts EVENT_DIVIDE, which reads SCENARIO_MAIN = chapter.step (script vars +0xBC/+0xBD),
+    SCENARIO_MAIN_BIT_FLAG[3] (back from a dungeon, byte +0x11C bit 3) and DUNGEON_ENTER (+0x62).
+    `tools/eos_story_points.py EXPS_DIR > game/src/story_points.txt` derives 59 rows (27 chapter starts, return-from-dungeon rows)
+    from the decompiled `COMMON/unionall.exps` (identifiers only). Decompile here: `./dev x` with `uv pip install skytemple-files`
+    in `work/stv`, then `tools/eos_decompile_scripts.py ROM work/exps` (work/ is git-ignored; /tmp is not kept between `./dev x` runs).
+  - `game/src/story_jump.{hpp,cpp}` (table, spec parser, labels), ctest `story_jump` passes (30/30 target; ran story_jump+scene_layout).
+  - main.cpp `queue_story`: sets those variables and, from free walking, requests EVENT_DIVIDE (ExecuteCommon 60); at Continue's own
+    EVENT_DIVIDE request only the variables are set. Entry points: `--story-point SPEC`, `--acting-at-frame F story:SPEC`,
+    F1 > Debug > **Story** (choose a point, "Jump"). Specs: `9`, `9.2`, `r9` (back from its dungeon), `r9:11`.
+  - Port builds (`./dev port build`).
+- **Broken / open:**
+  - Not run in the game: this machine had no ground-mode save, so a fresh replay (`tests/eos_opening_smoke.txt`, software renderer,
+    ~62k frames, slow) was still running with `--report-at-frame 62000` into `work/story/` when I stopped. Unknown yet: whether a jump
+    from free walking shows black (known from the older `common/NAME` jumps: MASTER_BRIGHT 0x8010), whether bit 3 is LSB-first,
+    and whether later chapters need more state (team, items, unlocked dungeons; M07/M08/M11 fell back to the Crew Room before).
+  - Steps inside a chapter (walking triggers) are not in the table; use `--acting-at-frame F common/NAME` or `LEVEL/SCENE` for those.
+- **Next:** (1) finish the replay, then from its checkpoint (`--load-bug-state work/story/<report>/state.sky`) run
+  `--story-point 8` and look at the frames (`--shots`); fix the black fade if it shows; (2) try every row, note which need extra
+  state; (3) optionally a checkpoint-library script (replay + `--report-at-frame` per chapter) for exact states.
+
 ## 2026-11-25 (late night): opening movie still jumped with display-rate interpolation (user's settings)
 
 - **Done:** reproduced only with `graphics.display_rate = true` (default in settings.ini; `--no-settings` turns it off, which is why

@@ -43,6 +43,13 @@
 #include "native_ui_bridge.hpp"
 #include "native_world_bridge.hpp"
 #include "scene_layout.hpp"
+#include "story_jump.hpp"
+
+namespace {
+const char kStoryPoints[] =
+#include "story_points.inc"
+    ;
+}  // namespace
 #include "menu_layout.hpp"
 #include "ui/game_ui.hpp"
 #include "settings.hpp"
@@ -1518,6 +1525,7 @@ private:
         a.load_bug_dump = [this](const std::filesystem::path& state) { load_bug_dump(state); };
         a.ds_compare = [this] { compare_requested_ = true; };
         a.ds_compare_open = [this] { return compare_ != nullptr; };
+        a.story_jump = [this](const std::string& spec) { acting_pending_.push_back("story:" + spec); };
         a.quit = [this] { quit_requested_ = true; };
         a.data_dir = data_dir;
         a.toolchain_dir = toolchain_dir;
@@ -2765,6 +2773,7 @@ public:
         if (!ground_) return false;
         const uint32_t gs = runtime_->peek32(kGroundStatePtrs);
         if (gs < 0x02000000 || gs >= 0x02400000) return false;
+        if (spec.rfind("story:", 0) == 0) return queue_story(spec.substr(6), gs);
         if (spec.rfind("common/", 0) == 0) {  // common/NAME or common/ID: ExecuteCommon (type 2, +0x110 the routine id)
             // Replaces Continue's EVENT_DIVIDE (60), which picks the story routine in real play: started from free walking
             // a story routine runs its scenes on a black screen (MASTER_BRIGHT stays 0x8010).
@@ -2829,6 +2838,44 @@ public:
                      scene.c_str());
         return true;
     }
+    // Story jump (F1 > Debug > Story, --story-point SPEC, --acting-at-frame F story:SPEC; story_jump.hpp). Sets the script
+    // variables EVENT_DIVIDE (the story router Continue starts) reads - SCENARIO_SELECT 0, SCENARIO_MAIN chapter.step,
+    // SCENARIO_MAIN_BIT_FLAG[3] (back from a dungeon) and DUNGEON_ENTER, the resume flags [6]/[7] cleared - and, from free
+    // walking, requests EVENT_DIVIDE itself (ExecuteCommon 60). In Continue's own EVENT_DIVIDE request only the variables are
+    // needed. Waits (false) for either. Story state beyond those variables (team, items, unlocked places) stays as it was.
+    bool queue_story(const std::string& spec, uint32_t gs) {
+        if (story_table_.points().empty()) {
+            std::vector<std::string> errors;
+            story_table_.parse(kStoryPoints, &errors);
+            for (const auto& e : errors) std::fprintf(stderr, "story points: %s\n", e.c_str());
+        }
+        const bool continuing = runtime_->peek32(gs + 0x10C) == 2 && runtime_->peek16(gs + 0x110) == 60;
+        const bool walking = !runtime_->peek32(gs + 0x10C) && !runtime_->peek32(gs + 0xF0) && runtime_->peek32(gs + 0xF4) == 3;
+        if (!continuing && !walking) return false;
+        const eos::story::Point* p = story_table_.find(spec);
+        if (!p) {
+            std::fprintf(stderr, "story jump: no such story point: %s\n", spec.c_str());
+            return true;
+        }
+        constexpr uint32_t v = 0x022AB9EC;  // EU SCRIPT_VARS_VALUES
+        runtime_->poke8(v + 0xBA, 0), runtime_->poke8(v + 0xBB, 0);
+        runtime_->poke8(v + 0xBC, uint32_t(p->chapter)), runtime_->poke8(v + 0xBD, uint32_t(p->step));
+        uint32_t flags = runtime_->peek8(v + 0x11C) & ~0xC8u;  // bits 3, 6, 7
+        if (p->back_from_dungeon) {
+            flags |= 8;
+            if (p->dungeon >= 0) runtime_->poke8(v + 0x62, uint32_t(p->dungeon)), runtime_->poke8(v + 0x63, 0);
+        }
+        runtime_->poke8(v + 0x11C, flags);
+        if (walking) {
+            runtime_->poke8(gs + 0x110, 60), runtime_->poke8(gs + 0x111, 0);
+            runtime_->poke8(gs + 0x11D, 0);
+            runtime_->poke8(gs + 0x10C, 2);
+        }
+        std::fprintf(stderr, "story jump: frame %llu %s (%s)\n", (unsigned long long)frames_,
+                     eos::story::Table::label(*p).c_str(), continuing ? "at Continue" : "from free walking");
+        return true;
+    }
+    eos::story::Table story_table_;
     std::multimap<uint64_t, std::pair<uint32_t, uint32_t>> poke_at;  // debugging: --poke-at-frame: guest byte writes
     std::multimap<uint64_t, std::string> set_at;           // debugging: --set-at-frame: "key=value" settings
     std::multimap<uint64_t, std::string> acting_at;        // debugging: --acting-at-frame: "LEVEL/SCENE" story scenes to start
@@ -3305,6 +3352,8 @@ int main(int argc, char** argv) {
         else if (a == "--set-at-frame" && i + 2 < argc) {
             const uint64_t f = std::strtoull(argv[++i], nullptr, 10);
             set_at.emplace(f, argv[++i]);
+        } else if (a == "--story-point" && has_value) {  // <spec>: jump to a story point (story_jump.hpp) as soon as the game allows
+            acting_at.emplace(1, std::string("story:") + argv[++i]);
         } else if (a == "--acting-at-frame" && i + 2 < argc) {  // <frame> <LEVEL/SCENE>: start a story scene (testing)
             const uint64_t f = std::strtoull(argv[++i], nullptr, 10);
             acting_at.emplace(f, argv[++i]);
