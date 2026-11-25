@@ -20,7 +20,10 @@
     from free walking shows black (known from the older `common/NAME` jumps: MASTER_BRIGHT 0x8010), whether bit 3 is LSB-first,
     and whether later chapters need more state (team, items, unlocked dungeons; M07/M08/M11 fell back to the Crew Room before).
   - Steps inside a chapter (walking triggers) are not in the table; use `--acting-at-frame F common/NAME` or `LEVEL/SCENE` for those.
-- **Next:** (1) finish the replay, then from its checkpoint (`--load-bug-state work/story/<report>/state.sky`) run
+- **Replay result:** frame 60900 of the opening replay is inside Beach Cave B1F (dungeon), not ground mode, so its 62000 checkpoint
+  cannot take a jump (needs free walking). A ground checkpoint needs the Beach Cave clear (`tests/eos_beach_cave_smoke.txt`, 45001 frames
+  from a Beach Cave save) after it, then `--report-at-frame` in the Crew Room/town.
+- **Next:** (1) get a ground-mode checkpoint as above, then from it (`--load-bug-state work/story/<report>/state.sky`) run
   `--story-point 8` and look at the frames (`--shots`); fix the black fade if it shows; (2) try every row, note which need extra
   state; (3) optionally a checkpoint-library script (replay + `--report-at-frame` per chapter) for exact states.
 
