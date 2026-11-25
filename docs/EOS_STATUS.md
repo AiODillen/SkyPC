@@ -1,5 +1,7 @@
 # Explorers of Sky port status
 
+- 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
+
 ## 2026-11-25 (night 6): guild ladder room in widescreen (user bug dump bug-20261125-115335-12229)
 
 - **Bug:** map 201 (guild ladder room) at 21:9 showed black bars either side of the room (and navy void). Cause: the room is a 408 px

@@ -309,16 +309,25 @@ public:
             if (verify_state_only) return false;
             // (the DS window goes on at once: the width the other window gave the game makes its memory differ)
             bool waiting = !std::getenv("EOS_RESTORE_AUTORESUME") && !follow_input;  // (testing: no dialog)
+            bool continue_anyway = false;  // "Continue anyway" on a differing replay (a fix changed the game's behaviour since the dump)
             ui::close_all_documents();
             if (follow_input) std::fprintf(stderr, "ds view: caught up at frame %llu, following\n", (unsigned long long)frames_);
             if (!matches && (std::getenv("EOS_RESTORE_CONTINUE") || follow_input)) waiting = false;
             else if (waiting || !matches) ui::push_document(std::make_unique<ui::Modal>(ui::Modal::Props{
                 .title = matches ? "Bug checkpoint loaded" : "Checkpoint replay differed",
                 .bodyText = matches ? "The captured frame is ready. Resume when you are ready to investigate."
-                                    : "Emulated memory or clock differs from the report. This replay did not reproduce the saved state.",
-                .actions = {ui::ModalAction{.label = matches ? "Resume" : "Close", .onPressed = [&](ui::Modal& m) {
-                    waiting = false; m.pop();
-                }}},
+                                    : "Emulated memory or clock differs from the report. This replay did not reproduce the saved state exactly "
+                                      "(expected when this build changed the game since the dump, e.g. a viewport fix). You can still look around from here.",
+                .actions = matches ? std::vector<ui::ModalAction>{ui::ModalAction{.label = "Resume", .onPressed = [&](ui::Modal& m) {
+                                         waiting = false; m.pop();
+                                     }}}
+                                   : std::vector<ui::ModalAction>{
+                                         ui::ModalAction{.label = "Continue anyway", .onPressed = [&](ui::Modal& m) {
+                                             continue_anyway = true; waiting = false; m.pop();
+                                         }},
+                                         ui::ModalAction{.label = "Close", .onPressed = [&](ui::Modal& m) {
+                                             waiting = false; m.pop();
+                                         }}},
                 .onDismiss = [&](ui::Modal& m) { waiting = false; m.pop(); },
             }));
             while (waiting && !quit_requested_) {
@@ -327,7 +336,7 @@ public:
                 script_shot_.clear();
                 SDL_Delay(8);
             }
-            if (!matches && !std::getenv("EOS_RESTORE_CONTINUE") && !follow_input) return false;  // (testing: go on from a differing replay)
+            if (!matches && !continue_anyway && !std::getenv("EOS_RESTORE_CONTINUE") && !follow_input) return false;  // (testing: go on from a differing replay)
             native_ui_router_.cancel(); ui::game_ui::clear_actions();
             eos::native_ui::lifecycle_reset();
             input_hold_ = true;
