@@ -432,6 +432,11 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "A wider picture shows more of the world to the sides. Menus, dialogs and the title stay 4:3. Needs the "
             "OpenGL renderer.",
             notOpenGL);
+        bool_row(leftPane, rightPane, "Keep the view inside maps", SETTING(fit_maps),
+            "Town and story maps: the camera stops at the map's ends, and a map narrower than the wide picture is shown at "
+            "its own width with the blurred bars beside it, so no black shows past the map. Off: the view follows the "
+            "player past the ends (black there).",
+            notOpenGL);
 
         leftPane.add_section("Graphics");
         enum_row(

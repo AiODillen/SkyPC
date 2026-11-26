@@ -149,3 +149,4 @@ screen during beach scripts M01A0104/M01A0702 are not seen while the bottom is s
 - Verify (2026-11-26): Settings > Graphics > Sprite smoothing (Sharp / Pixel-art) with Native world = Supported at 4x+: do Pokémon keep their look (outlines, flat colours), any shimmer while moving, any halo at edges?
 - Bug (2026-11-26, parked): ctest native_presentation_report fails ("native checkpoint picture differs at the captured output size"), also on the sources before sprite smoothing.
 - Verify (2026-11-26): guild front (map 198) at 21:9, walk to the left end: no black bar.
+- Verify (2026-11-26): Settings > Display > "Keep the view inside maps" (on): walk to both ends of town, the guild front, beach, crossroads at 21:9; no black past a map, the camera stops at the ends; narrow rooms show at their own width with blurred bars.

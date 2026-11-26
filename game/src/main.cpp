@@ -591,7 +591,8 @@ public:
                          row ? ("line " + std::to_string(row->line) + " " + row->note).c_str() : "automatic");
         scene_key_ = k;
         scene_row_ = row;
-        scene_fit_ = !off && scene_table_.fits(k);
+        // (every ground map with display.fit_maps, user 2026-11-26; otherwise only the scene table's "fit" rows)
+        scene_fit_ = !off && ((settings.fit_maps && (k.overlays >> 11 & 1)) || scene_table_.fits(k));
         cfie::scene_fit = scene_fit_;
         presenter_.set_forced_main(!row || row->show == eos::scene::Show::Auto ? -1 : row->show == eos::scene::Show::Top ? 0 : 1);
     }

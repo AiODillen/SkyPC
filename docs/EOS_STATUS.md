@@ -2,11 +2,30 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (3): "fit" for every ground map (setting display.fit_maps, default on); guild front still black in the replay
+
+**Done**
+- User (2026-11-26): no black past map ends anywhere. New setting `display.fit_maps` (Settings > Display > "Keep the view inside maps", default on):
+  `scene_fit_` is true for every ground scene (overlay 11 loaded), not only scene_layouts.txt `fit` rows (main.cpp, scene key update). The rows stay for
+  the setting's off state. Builds; ctest 31/31 pass (all but the parked native_presentation_report).
+- Replay of the dump's inputs (`work/story/bd6b`, see HANDOFF "A dump from an older build") reproduces the bug picture exactly (shots2/frame_028100.png).
+
+**Broken / open**
+- **The `fit map=198` row did NOT remove the guild front's black bar** in that replay (shots2/frame_028100.png, same 69 DS px of black at the left as
+  the user's screenshot). Not yet known why: either the fit is not applied there (map key, picture/engine checks in `eos_ground_camera`:
+  `scene_room_extra`/`scene_max_x` are only set for a non-picture map on engine 0) or the black is not past the map's end. A traced replay was
+  running when this was written: `work/story/bd6b/run3.log` (EOS_SCENE_TRACE, EOS_CAMPOS_TRACE `CAMCLAMP`, EOS_LOG_MAP), shots in `shots3/`.
+- fit_maps is untested in game; the user tests tomorrow.
+
+**Next**
+1. Read `work/story/bd6b/run3.log`: is the SCENE line map 198, is there a CAMCLAMP with sides=3, what are max/reach; look at shots3.
+2. If the camera is clamped but black remains: the left 69 px are inside the map's camera range but not drawn (check the map's chunk width vs max_x).
+
 ## 2026-11-26 (2): guild front black bar at 21:9 (bug dump bug-20261126-002641-28125)
 
 **Done**
 - User: "black bar on the left side of the scene" walking left on the guild front (map 198) at 21:9. Same cause as the ladder room: no screen
-  transition on that side, so the 2026-11-07 rule showed black past the map. Added `fit map=198` (scene_layouts.txt): the camera stays inside the map.
+  transition on that side, so the 2026-11-07 rule showed black past the map. Added `fit map=198` (scene_layouts.txt). **Did not fix it, see (3).**
 - Replay: inputs.txt + initial.sav + the dump's last settings as `--data-dir` (`work/story/bd6b`, shots `shots2/`), since `--load-bug-state` from an
   older build stops at the checkpoint (the `--exit-after-frames` run hit the timeout).
 

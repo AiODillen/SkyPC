@@ -112,6 +112,7 @@ const Field kFields[] = {
     Field{"display.window_height", [](const Settings& s) { return std::to_string(s.window_height); },
           [](Settings& s, const std::string& v) { return parse_int(v, 300, 16384, s.window_height); }},
     ENUM_FIELD("display.aspect", aspect, kAspects),
+    BOOL_FIELD("display.fit_maps", fit_maps),
     BOOL_FIELD("display.team_overlay", team_overlay),
     Field{"display.team_size", [](const Settings& s) { return std::to_string(s.team_size); },
           [](Settings& s, const std::string& v) { return parse_int(v, 50, 200, s.team_size); }},

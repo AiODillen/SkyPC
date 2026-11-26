@@ -73,6 +73,7 @@ struct Settings {
     int window_width = 1280;   // window coordinates (SDL scales these on high-DPI displays)
     int window_height = 720;
     Aspect aspect = Aspect::Auto;  // a wider picture (OpenGL renderer)
+    bool fit_maps = true;  // ground: the camera stays inside every map and a narrow map cuts the wide view to its width (no black past its ends)
     bool team_overlay = true;  // dungeons: the team list is drawn by the port over the single screen (see team_overlay.hpp)
     int team_size = 100;       // native cards and floor text, percent (50-200); constrained by the left column
     int minimap_size = 100;    // native minimap, percent (50-200); constrained by the left column

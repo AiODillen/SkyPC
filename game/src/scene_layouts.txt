@@ -115,7 +115,8 @@ script=M25A1101 show=bottom                     # the seal door picture on top; 
 # Dungeons: the top screen is a help text box (the native HUD shows the team and the map).
 ovl=29 show=bottom other=hide                   # every dungeon floor [71-77, Drenched Bluff]
 
-# Rows "fit ..." (same match fields): the view is cut to the map's own width, so the camera is fixed and the window's bars are filled
+# Rows "fit ..." (same match fields; with display.fit_maps on, the default since 2026-11-26, every ground map fits anyway and these rows
+# only matter with it off): the view is cut to the map's own width, so the camera is fixed and the window's bars are filled
 # with the blurred picture, not black past the map's end.
 fit map=201                             # guild ladder room (a 408 px wide map: 456 px of 21:9 showed black bars either side)
 fit map=198                             # guild front (bug dump 2026-11-26: walking left at 21:9 showed black past the map's left end)
