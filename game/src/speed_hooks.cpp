@@ -585,3 +585,161 @@ extern "C" void eos_starter_text(NtrCpu* c) {
 }
 // PersonalityTestMainManager (EU 0x0238C48C -> 0x0238C490): the "shares a type with the hero" skip removed.
 extern "C" int eos_same_type_partner(NtrCpu*) { return cfie::same_type_partner ? 1 : 0; }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Custom text: GetStringFromFile(buffer, string id) (EU 0x02025A54) is where every string of text_e.str is read. Ids from
+// kCustomFirst up are ours (text_e.str has 18483), and a feature may stand in its own text for a game string while it runs.
+// The text is English in every language, like the push allies log line.
+namespace {
+constexpr uint32_t kCustomFirst = 0xFF00;
+constexpr uint32_t kStrAppraiseAll = kCustomFirst + 0;  // the menu entry
+const char* custom_text(uint32_t id);
+}  // namespace
+
+extern "C" int eos_custom_string(NtrCpu* c) {
+    const char* s = custom_text(c->r[1] & 0xFFFF);
+    if (!s) return 0;
+    const uint32_t buf = c->r[0];
+    uint32_t i = 0;
+    for (; s[i] && i < 1023; ++i) ntr_wr8(c, buf + i, static_cast<uint8_t>(s[i]));
+    ntr_wr8(c, buf + i, 0);
+    return 1;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Appraise all (setting game.appraise_all; the idea of AppraiseAll, anonymous, SkyTemple). Xatu's appraisal menu (overlay
+// 25) gets an "Appraise all" entry. It asks once for the price of every box in the bag, then opens them one after the other
+// with the game's own appraisal step (state 17: payment, opening, the item into the bag): the first box with the whole
+// reveal, the others with one line each. Off = the game's own code.
+namespace cfie {
+bool appraise_all = false;
+}
+
+namespace {
+constexpr uint32_t kAppraisalState = 0x0238C120;  // ov25's state pointer: +0 state, +4 next state, +0xC box id,
+                                                  // +0xE its contents, +0x28 the message arguments (+0x4C = gold_left:0)
+constexpr uint32_t kBagPtr = 0x020AFF70;          // the item bag: [ptr] +0x384 = 50 items of 6 bytes (flags, -, contents, id)
+constexpr uint32_t kGetItemCategory = 0x0200E8D8;
+constexpr uint32_t kCreateSimpleMenuFromStringIds = 0x0202B3E0;
+constexpr int kBoxCost = 150;
+constexpr uint32_t kStrConfirm = 0x3DC, kStrBegin = 0x3E1, kStrRevealed = 0x3E3;
+
+bool aa_pending = false, aa_active = false;
+int aa_total = 0, aa_opened = 0;
+
+// The bag slot of the first unopened box (categories 12-14), or 0.
+uint32_t find_box(NtrCpu* c) {
+    const uint32_t bag = ntr_rd32(c, kBagPtr);
+    if (!bag) return 0;
+    const uint32_t items = ntr_rd32(c, bag + 0x384);
+    for (int i = 0; i < 50; ++i) {
+        const uint32_t it = items + i * 6;
+        if (!(ntr_rd8(c, it) & 1)) continue;
+        const uint32_t cat = gcall(c, kGetItemCategory, static_cast<uint32_t>(static_cast<int16_t>(ntr_rd16(c, it + 4))));
+        if (cat >= 12 && cat <= 14) return it;
+    }
+    return 0;
+}
+int count_boxes(NtrCpu* c) {
+    const uint32_t bag = ntr_rd32(c, kBagPtr);
+    if (!bag) return 0;
+    const uint32_t items = ntr_rd32(c, bag + 0x384);
+    int n = 0;
+    for (int i = 0; i < 50; ++i) {
+        const uint32_t it = items + i * 6;
+        if (!(ntr_rd8(c, it) & 1)) continue;
+        const uint32_t cat = gcall(c, kGetItemCategory, static_cast<uint32_t>(static_cast<int16_t>(ntr_rd16(c, it + 4))));
+        n += cat >= 12 && cat <= 14;
+    }
+    return n;
+}
+void aa_select(NtrCpu* c, uint32_t st, uint32_t box) {
+    ntr_wr16(c, st + 0xC, ntr_rd16(c, box + 4));
+    ntr_wr16(c, st + 0xE, ntr_rd16(c, box + 2));
+}
+
+const char* custom_text(uint32_t id) {
+    if (id == kStrAppraiseAll) return "Appraise all";
+    if (!aa_active) return nullptr;
+    if (id == kStrConfirm) return " All your boxes? And you\nwill pay [CS:G][gold_left:0][CR][M:S0]?";
+    if (id == kStrRevealed && aa_opened == 1 && aa_total > 1)
+        return " And so...[K]they are revealed...[C]\n Within the first box...[K]\nwas this [me_play:1][string0]!";
+    if (id == kStrBegin && aa_opened >= 2) return " And within the next box...[K]\nwas this [me_play:1][string0]!";
+    return nullptr;
+}
+}  // namespace
+
+// ov25_0238A694 (the step that opens each screen): `bl CreateSimpleMenuFromStringIds` for the main menu (0x0238B354 ->
+// 0x0238B358). The game copies the entries, so ours are built on the guest stack: Get appraisal, Appraise all, Info, Cancel.
+extern "C" int eos_appraise_menu(NtrCpu* c) {
+    if (!cfie::appraise_all) return 0;
+    const uint32_t items[][2] = {{0x3D3, 7}, {kStrAppraiseAll, 8}, {0x3D5, 6}, {0x3D6, 1}, {0, 1}};
+    const uint32_t saved_sp = c->r[13];
+    c->r[13] -= 0x40;
+    const uint32_t table = c->r[13] + 8;
+    for (int i = 0; i < 5; ++i) ntr_wr32(c, table + i * 8, items[i][0]), ntr_wr32(c, table + i * 8 + 4, items[i][1]);
+    ntr_wr32(c, c->r[13], 5);
+    c->r[3] = table;
+    ntr_call(c, kCreateSimpleMenuFromStringIds);
+    c->r[13] = saved_sp;
+    return 1;
+}
+
+// ov25_0238A140, the main menu's result (0x0238AFD4 `bne` past "Get appraisal" = 7): 8 = Appraise all takes the same checks
+// (no items, no boxes) and is marked for the step below.
+extern "C" int eos_appraise_choice(NtrCpu* c) {
+    if (!cfie::appraise_all || c->r[0] != 8) return 0;
+    aa_pending = true;
+    return 1;
+}
+
+// Before `bl ov25_0238A694` with 10 (the bag list to pick a box; 0x0238B010): Appraise all asks for every box's price at once
+// (step 16, the game's confirmation, with our text and the total in gold_left:0).
+extern "C" void eos_appraise_start(NtrCpu* c) {
+    if (!aa_pending) return;
+    aa_pending = false;
+    const uint32_t st = ntr_rd32(c, kAppraisalState), box = find_box(c);
+    if (!st || !box) return;
+    aa_active = true;
+    aa_total = count_boxes(c);
+    aa_opened = 0;
+    aa_select(c, st, box);
+    ntr_wr32(c, st + 0x4C, static_cast<uint32_t>(kBoxCost * aa_total));
+    c->r[0] = 16;
+}
+
+// "Yes" to the price: `cmp r0, #150` after GetMoneyCarried (0x0238AF04): the whole price must be there.
+extern "C" void eos_appraise_money(NtrCpu* c) {
+    if (aa_active && static_cast<int32_t>(c->r[0]) < kBoxCost * aa_total) c->r[0] = 0;
+}
+
+// ov25_0238A694 entry (0x0238B1D4, r0 = the step): any step outside the appraisal's own ends Appraise all.
+extern "C" void eos_appraise_step(NtrCpu* c) {
+    if (!aa_active) return;
+    const uint32_t s = c->r[0];
+    if (s == 16 || s == 17 || s == 19 || s == 20 || s == 29) return;
+    aa_active = false;
+    if (const uint32_t st = ntr_rd32(c, kAppraisalState)) ntr_wr32(c, st + 0x4C, kBoxCost);
+}
+
+// Step 17 (the appraisal, 0x0238BAA4): the next box in the bag.
+extern "C" void eos_appraise_box(NtrCpu* c) {
+    if (!aa_active) return;
+    const uint32_t st = ntr_rd32(c, kAppraisalState), box = find_box(c);
+    if (st && box) aa_select(c, st, box);
+    ++aa_opened;
+}
+
+// Step 17, before its message (0x0238BBE8; the step after is 19, "Kwah... HAH!"): from the second box on, one line each and
+// on to the next box (17) or the menu (1).
+extern "C" void eos_appraise_next(NtrCpu* c) {
+    if (!aa_active || aa_opened < 2) return;
+    const uint32_t st = ntr_rd32(c, kAppraisalState);
+    if (st) ntr_wr32(c, st + 4, aa_opened < aa_total && find_box(c) ? 17 : 1);
+}
+
+// ov25_0238A140 step 20 (the first reveal), after `str r2, [r1, #4]` with 1 (0x0238B14C): on to the next box.
+extern "C" void eos_appraise_loop(NtrCpu* c) {
+    if (!aa_active || aa_opened >= aa_total || !find_box(c)) return;
+    if (const uint32_t st = ntr_rd32(c, kAppraisalState)) ntr_wr32(c, st + 4, 17);
+}

@@ -595,6 +595,9 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         bool_row(leftPane, rightPane, "Fast Chimecho Assembly", SETTING(fast_chimecho),
             "Adding, removing or making a team member leader at Chimecho Assembly goes straight back to the list, "
             "without the extra talk and sound.");
+        bool_row(leftPane, rightPane, "Appraise all boxes", SETTING(appraise_all),
+            "Xatu's appraisal menu gets an \"Appraise all\" entry: every box in your bag is opened in one go, for 150 Poke each. "
+            "Its lines are in English.");
         leftPane.add_section("Gameplay options");
         bool_row(leftPane, rightPane, "Complete team control", SETTING(team_control),
             "In a dungeon, Start on the leader's turn switches to manual mode: you play every team member's turn yourself. "

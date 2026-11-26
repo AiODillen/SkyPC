@@ -6,6 +6,7 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-26 Settings > Game > Appraise all boxes, at Xatu with several boxes: with too little money for all of them ("You are short on money"), and with a box held by a team member.
 - 2026-11-26 Settings > Game > Starter (new game, answer girl): the female form; a gender-only starter (e.g. Skitty as a boy). Partner may share your type: pick a same-type partner and play the first dungeon.
 - 2026-11-26 Settings > Game > Partners set off hidden traps / Pitfalls drop you a floor (an upward dungeon, e.g. a mountain) / No one-room Monster Houses: each when it comes up in play.
 - 2026-11-26 Settings > Game > Push allies: walk into a partner (pushed, "pushed" message), B + direction (swap as before), in a corridor with 3-4 members (chain push), with the way blocked (nothing happens, still your turn).
@@ -85,6 +86,7 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Saves: save in bed, quit, restart, continue (and an original-game save loads).
 
 ## Bugs (collected, parked until the native work is done)
+- 2026-11-26 Native menus with 4 rows (Xatu's menu with Appraise all) draw smaller text than 3-row menus of the same window (game_ui.cpp row sizing).
 
 ### Found by the user
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)

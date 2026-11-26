@@ -2,6 +2,27 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (13): Appraise all and custom text
+
+**Done**
+- Custom text: `main 02025a54 instead eos_custom_string` (GetStringFromFile, through which every text_e.str string is read). Ids
+  from 0xFF00 are ours (text_e.str has 18483); a feature may also stand in its own text for a game string while it runs
+  (`custom_text()` in speed_hooks.cpp). English in every language.
+- `game.appraise_all` (Settings > Game > Fewer pauses > Appraise all boxes): Xatu's menu gets "Appraise all" (result 8). One
+  confirmation with the total ("All your boxes? And you will pay 450?"), then the game's own appraisal step 17 for each box: the
+  first with the full reveal, the others with one line each, then "What more do you wish?". 8 hooks in overlay 25 (hooks.txt
+  "Appraise all"). Test (temporary trigger, removed): the town save with 3 Gorgeous Boxes put in the bag, LoadXatuAppraisalOverlay
+  called and the script's menu-result flag cleared each frame: steps 16, 29, 17, 19, 20, 17, 17, 1; Stick (10), Oran Berry, Plain
+  Seed; money 5363 -> 4913 (`work/qol/aa7`). "No": "You won't, eh...?", the next single appraisal has the game's text and 150
+  (`aa8`). Off: the game's 3-entry menu (`aa9`). ctest 32/32.
+- Tier 1: only "skip cutscenes already seen" is left.
+
+**Open**: not enough money for all boxes and a box held by a team member were not tried (USER_CHECKS). The native menu shows the
+  4-entry menu with smaller text than the game's 3-entry one (the native UI's row sizing, not this change).
+
+**Next**: tier 1 "skip cutscenes already seen" (Cutsceneless Hack lists the scenes); tier 3: auto-explore, move stats display,
+  timer/FPS on the HUD, soft reset.
+
 ## 2026-11-26 (12): starter options (tier 2 done)
 
 **Done**

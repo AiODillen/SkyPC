@@ -1436,6 +1436,15 @@ extern "C" void eos_starter_r3(NtrCpu*);
 extern "C" void eos_starter_r4(NtrCpu*);
 extern "C" int eos_same_type_partner(NtrCpu*);
 extern "C" void eos_starter_text(NtrCpu*);
+extern "C" int eos_custom_string(NtrCpu*);
+extern "C" int eos_appraise_menu(NtrCpu*);
+extern "C" int eos_appraise_choice(NtrCpu*);
+extern "C" void eos_appraise_start(NtrCpu*);
+extern "C" void eos_appraise_money(NtrCpu*);
+extern "C" void eos_appraise_loop(NtrCpu*);
+extern "C" void eos_appraise_step(NtrCpu*);
+extern "C" void eos_appraise_box(NtrCpu*);
+extern "C" void eos_appraise_next(NtrCpu*);
 extern "C" void eos_tc_team_menu(NtrCpu*);
 extern "C" void eos_tc_rest_menu(NtrCpu*);
 extern "C" int eos_tc_partners(NtrCpu*);
@@ -1499,6 +1508,15 @@ void* find_hook(const char* name) {
         {"eos_starter_r4", reinterpret_cast<void*>(&eos_starter_r4)},
         {"eos_same_type_partner", reinterpret_cast<void*>(&eos_same_type_partner)},
         {"eos_starter_text", reinterpret_cast<void*>(&eos_starter_text)},
+        {"eos_custom_string", reinterpret_cast<void*>(&eos_custom_string)},
+        {"eos_appraise_menu", reinterpret_cast<void*>(&eos_appraise_menu)},
+        {"eos_appraise_choice", reinterpret_cast<void*>(&eos_appraise_choice)},
+        {"eos_appraise_start", reinterpret_cast<void*>(&eos_appraise_start)},
+        {"eos_appraise_money", reinterpret_cast<void*>(&eos_appraise_money)},
+        {"eos_appraise_loop", reinterpret_cast<void*>(&eos_appraise_loop)},
+        {"eos_appraise_step", reinterpret_cast<void*>(&eos_appraise_step)},
+        {"eos_appraise_box", reinterpret_cast<void*>(&eos_appraise_box)},
+        {"eos_appraise_next", reinterpret_cast<void*>(&eos_appraise_next)},
         {"eos_tc_team_menu", reinterpret_cast<void*>(&eos_tc_team_menu)},
         {"eos_tc_rest_menu", reinterpret_cast<void*>(&eos_tc_rest_menu)},
         {"eos_tc_partners", reinterpret_cast<void*>(&eos_tc_partners)},

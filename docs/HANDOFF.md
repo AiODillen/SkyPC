@@ -42,6 +42,11 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
   STARTERS_HERO_IDS (0x0238CBF8, index personality*2 + gender at quiz state 0x0238D9E0 +0x5F) and the reveal string id (0x0238B900:
   the string of a personality with that starter); `game.same_type_partner` skips the type filter's `bne` at 0x0238C48C. Test with
   `work/qol/run9.sh NAME tests/eos_opening_smoke.txt 19520 500 game.starter=4` (reveal at ~18900, partner list at 19500).
+- Custom text and Appraise all (speed_hooks.cpp, hooks.txt "Custom text"/"Appraise all"): `eos_custom_string` (instead of
+  GetStringFromFile 0x02025A54) returns `custom_text(id)`: our ids from 0xFF00, or a stand-in for a game string while a feature
+  runs. Menus built with CreateSimpleMenuFromStringIds copy their entries, so extra entries can sit on the guest stack
+  (`eos_appraise_menu`). Recipe to open a shop menu without walking there: call its Load...Overlay (ov11, e.g. LoadXatuAppraisalOverlay
+  0x0230D754) from a ground hook and write 0 to 0x023257DC (the script's "menu result taken" flag) every frame after.
 - `--no-skip-logos` also keeps the intro (`skip_intro`): ctest background_audio measures the intro's music while unfocused and
   drives the window with `--ui-script` (no input script = live play, so the intro skip would press Start).
 - Tier 2 bug fixes are not needed on EU: FixEvolutionGlitch is NA-only (EU ov16_0238CC64 already copies with StrncpySimple, 10);
@@ -616,7 +621,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Game window frames are drawn ~8 px outside the WINDOW_LIST rectangle; the battle log is window x 16, y 136, 28 x 5 tiles.
 
 ## Roadmap (tick as you go; details in GOALS.md)
-- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4, Complete Team Control, Exp. Share, push allies, partner traps, pitfall tweak, no one-room Monster Houses, starter / same-type partner (tier 2 done); [ ] AppraiseAll (needs a new menu + strings: do it with the native UI)
+- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4, Complete Team Control, Exp. Share, push allies, partner traps, pitfall tweak, no one-room Monster Houses, starter / same-type partner (tier 2 done); AppraiseAll (`game.appraise_all`; custom text ids 0xFF00+ via `eos_custom_string`); [ ] skip cutscenes already seen
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
 - [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ
 - [x] Boots, intro + title screen render (frames 0-3000)
