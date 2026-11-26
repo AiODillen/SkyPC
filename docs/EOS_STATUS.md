@@ -2,6 +2,12 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (4): session end; QoL tiers 1-3 complete
+
+**Done**: user dropped the soft reset key too (2026-11-27): GOALS tier 3 is complete (auto-explore, move stats, item/IQ details).
+**Open**: user checks for the QoL features (USER_CHECKS.md); the intermittent ctest native_presentation_report (Bugs).
+**Next**: none queued; ask the user. Summary of every QoL feature and its caveats: docs/QOL_FEATURES.md.
+
 ## 2026-11-27 (3): IQ skill details; timer/FPS dropped
 
 **Done**

@@ -135,10 +135,7 @@ The same panel shows **IQ skills**: in a team member's IQ skill list, the highli
 - Caveat: whether the skill is switched on is not shown (the list's check mark shows it). Tested in town only.
 
 ### Dropped
-- In-game timer / FPS on the HUD (user, 2026-11-27).
-
-### Still open in tier 3
-- Soft reset (back to the title) key.
+- In-game timer / FPS on the HUD and a soft reset key (user, 2026-11-27). Tier 3 is complete.
 - In-game timer / FPS on the native HUD.
 - Soft reset (back to the title) key.
 
