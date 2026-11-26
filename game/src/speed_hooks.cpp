@@ -4,9 +4,13 @@
 // our own, as hooks (hooks.txt "Speed"). EU addresses from the pmd-sky build. At 1x every hook leaves the game as it is, so
 // replays of dumps made before these settings stay exact.
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
+#include <algorithm>
 #include <atomic>
+#include <vector>
 
 #include "cfie_game.hpp"
 #include "native_ui_model.hpp"
@@ -58,7 +62,8 @@ int repeat(NtrCpu* c, uint32_t fn, bool& busy, Stop stop) {
 }  // namespace
 
 // AdvanceFrame (ov29 EU 0x022EA990), before: a dungeon frame.
-extern "C" void eos_speed_dungeon_frame(NtrCpu* c) { last_dungeon_frame = ntr_rd32(c, kFramesSinceLaunch); }
+extern "C" void eos_speed_dungeon_frame(NtrCpu* c) { last_dungeon_frame = ntr_rd32(c, kFramesSinceLaunch);
+}
 
 // Walking: "bl GetSpeedOption; cmp r0,#0; movne r1,#2; moveq r1,#1" then the store of r1 (the pixels per frame multiplier;
 // a tile is 24 px, every product up to 8 divides it). Point hooks before that store.
@@ -770,5 +775,135 @@ extern "C" int eos_ground_repeat(NtrCpu* c) {
     const int n = cfie::scene_repeat.load(std::memory_order_relaxed);
     if (ground_repeats < n && ntr_rd32(c, c->r[5] + 0x1C) == 0 && !input_window(c)) { ++ground_repeats; return 1; }
     ground_repeats = 0;
+    return 0;
+}
+
+// ---- Auto-explore (bindable action auto_explore, key E; script step `explore 1|0`). Called from eos_leader_cheats, in
+// SetLeaderAction's wait for the player: on each frame of the leader's turn it picks one step and the frontend presses that
+// D-pad direction on the next frame (cfie::explore_dir), so the game's own walk runs (partner swaps, item pick-up), on the shortest path (the tiles' own walkable-direction
+// bits, tile +8, mobility 0) to the nearest item or tile not yet visited (tile +2 bit 1), and once there is none, to the stairs.
+// It stops (cfie::explore_note) when an enemy is in sight (CanSeeTarget), HP is at a quarter or less, at the stairs, or when
+// nothing is left. Visible traps, the stairs (before the end) and non-team monsters are walked around. Items the leader stood on
+// are not gone back to on that floor.
+namespace cfie {
+std::atomic<bool> auto_explore{false};
+std::atomic<int> explore_note{0};
+std::atomic<int> explore_dir{-1};
+}
+namespace {
+constexpr uint32_t kGetLeaderEntity = 0x022E9F30, kCanSeeTarget = 0x022E308C, kCanMoveInDirection = 0x023018A4;
+constexpr int kMapW = 56, kMapH = 32;
+constexpr int kStepX[8] = {0, 1, 1, 1, 0, -1, -1, -1}, kStepY[8] = {1, 1, 0, -1, -1, -1, 0, 1};  // (enum direction_id)
+uint32_t explore_floor = 0;
+std::vector<int> explore_left_items;  // tiles (y * kMapW + x) of items the leader stood on, this floor
+
+int explore_stop(int note) {
+    if (std::getenv("EOS_EXPLORE_TRACE")) std::fprintf(stderr, "EXPLORE stop %d\n", note);
+    cfie::auto_explore = false;
+    cfie::explore_note = note;
+    return 0;
+}
+
+struct ExploreTile { uint16_t terrain = 0, vis = 0; uint8_t walk = 0; uint32_t monster = 0, object = 0; };
+
+// The first step (direction) of the shortest path from `from` to the nearest tile `want` accepts; -1 if none.
+template <class Want>
+int explore_path(const std::vector<ExploreTile>& t, int from, bool team_blocks, NtrCpu* c, Want want, int* goal = nullptr) {
+    std::vector<int> prev(kMapW * kMapH, -1), dir(kMapW * kMapH, -1);
+    std::vector<int> queue{from};
+    prev[from] = from;
+    for (size_t q = 0; q < queue.size(); ++q) {
+        const int at = queue[q];
+        if (at != from && want(at)) {
+            if (goal) *goal = at;
+            int k = at;
+            while (prev[k] != from) k = prev[k];
+            return dir[k];
+        }
+        const int x = at % kMapW, y = at / kMapW;
+        for (int d : {0, 2, 4, 6, 1, 3, 5, 7}) {  // (straight steps first: no zigzag between equally short paths)
+            if (!(t[at].walk >> d & 1)) continue;
+            const int nx = x + kStepX[d], ny = y + kStepY[d];
+            if (nx < 0 || ny < 0 || nx >= kMapW || ny >= kMapH) continue;
+            const int n = ny * kMapW + nx;
+            if (prev[n] >= 0) continue;
+            const ExploreTile& nt = t[n];
+            if (nt.monster && (team_blocks || ntr_rd8(c, ntr_rd32(c, nt.monster + 0xB4) + 6))) continue;  // (+6: not on the team)
+            if (nt.object && ntr_rd32(c, nt.object) == 2 && ntr_rd8(c, nt.object + 0x20) && !want(n)) continue;  // (a visible trap)
+            if ((nt.terrain >> 9 & 1) && !want(n)) continue;  // (the stairs: only as the goal)
+            prev[n] = at, dir[n] = d;
+            queue.push_back(n);
+        }
+    }
+    return -1;
+}
+}  // namespace
+
+int eos_auto_explore(NtrCpu* c) {
+    if (!cfie::auto_explore.load(std::memory_order_relaxed)) return 0;
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    if (!d) return explore_stop(0);
+    const uint32_t floor = ntr_rd8(c, d + 0x748) << 8 | ntr_rd8(c, d + 0x749);
+    if (floor != explore_floor) explore_floor = floor, explore_left_items.clear();
+    const uint32_t leader = gcall(c, kGetLeaderEntity, 0);
+    if (!leader) return explore_stop(0);
+    const uint32_t info = ntr_rd32(c, leader + 0xB4);
+    const int hp = int16_t(ntr_rd16(c, info + 0x10)), max_hp = int16_t(ntr_rd16(c, info + 0x12)) + int16_t(ntr_rd16(c, info + 0x16));
+    if (hp * 4 <= max_hp) return explore_stop(2);
+    for (uint32_t i = 4; i < 20 && !std::getenv("EOS_EXPLORE_IGNORE_ENEMIES"); ++i) {  // (slots 4-19: not the team; env: testing)
+        const uint32_t e = ntr_rd32(c, d + 0x12B78 + 4 * i);
+        if (!e || ntr_rd32(c, e) != 1) continue;
+        const uint32_t m = ntr_rd32(c, e + 0xB4);
+        if (ntr_rd8(c, m + 8) || ntr_rd8(c, m + 9)) continue;  // (an allied NPC or a shopkeeper)
+        if (gcall(c, kCanSeeTarget, leader, e) & 0xFF) return explore_stop(1);
+    }
+    std::vector<ExploreTile> t(kMapW * kMapH);
+    for (int y = 0; y < kMapH; ++y)
+        for (int x = 0; x < kMapW; ++x) {
+            const uint32_t p = ntr_rd32(c, d + uint32_t(y) * 0xE0 + uint32_t(x) * 4 + 0xD2E4);  // (GetTile's table)
+            ExploreTile& e = t[y * kMapW + x];
+            e.terrain = ntr_rd16(c, p), e.vis = ntr_rd16(c, p + 2), e.walk = ntr_rd8(c, p + 8);
+            e.monster = ntr_rd32(c, p + 0xC), e.object = ntr_rd32(c, p + 0x10);
+        }
+    const uint32_t pos = ntr_rd32(c, leader + 4);
+    const int lx = int16_t(pos & 0xFFFF), ly = int16_t(pos >> 16);
+    if (lx < 0 || ly < 0 || lx >= kMapW || ly >= kMapH) return explore_stop(0);
+    const int here = ly * kMapW + lx;
+    if (t[here].object && ntr_rd32(c, t[here].object) == 3 &&
+        std::find(explore_left_items.begin(), explore_left_items.end(), here) == explore_left_items.end())
+        explore_left_items.push_back(here);
+    auto item = [&](int k) {
+        return t[k].object && ntr_rd32(c, t[k].object) == 3 && (t[k].vis & 2) && !(t[k].terrain >> 5 & 1) &&
+               std::find(explore_left_items.begin(), explore_left_items.end(), k) == explore_left_items.end();
+    };
+    auto unexplored = [&](int k) { return !(t[k].vis & 2) || item(k); };
+    auto stairs = [&](int k) { return (t[k].terrain >> 9 & 1) != 0; };
+    // A first step onto a team member is fine (the D-pad swaps places); otherwise the game must allow it.
+    auto can_step = [&](int d) {
+        const ExploreTile& n = t[(ly + kStepY[d]) * kMapW + lx + kStepX[d]];
+        if (n.monster && !ntr_rd8(c, ntr_rd32(c, n.monster + 0xB4) + 6)) return true;
+        return (gcall(c, kCanMoveInDirection, leader, uint32_t(d)) & 0xFF) != 0;
+    };
+    int goal = -1, dir = -1;
+    for (int pass = 0; pass < 2 && dir < 0; ++pass) {
+        dir = explore_path(t, here, pass == 1, c, unexplored, &goal);
+        if (dir >= 0 && !can_step(dir)) dir = -1;
+    }
+    bool to_stairs = false;
+    if (dir < 0) {
+        if (stairs(here)) return explore_stop(3);
+        for (int pass = 0; pass < 2 && dir < 0; ++pass) {
+            dir = explore_path(t, here, pass == 1, c, stairs, &goal);
+            if (dir >= 0 && !can_step(dir)) dir = -1;
+        }
+        if (dir < 0) return explore_stop(4);
+        to_stairs = true;
+    }
+    if (std::getenv("EOS_EXPLORE_TRACE"))
+        std::fprintf(stderr, "EXPLORE f=%u at (%d,%d) goal (%d,%d)%s dir %d\n", ntr_rd32(c, kFramesSinceLaunch), lx, ly, goal % kMapW,
+                     goal / kMapW, to_stairs ? " stairs" : item(goal) ? " item" : "", dir);
+    cfie::explore_dir = dir;  // (the frontend presses it next frame)
+    const int nx = lx + kStepX[dir], ny = ly + kStepY[dir];
+    if (to_stairs && ny * kMapW + nx == goal) explore_stop(3);  // (the step onto the stairs: the game's stairs prompt follows)
     return 0;
 }

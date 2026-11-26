@@ -1157,10 +1157,12 @@ static void debug_warp(NtrCpu* c) {
 //   skip:   before the last floor, the floor number becomes the one before it and the floor ends (dungeon::end_floor_flag, as the
 //           stairs do), so the game loads the last floor; on the last floor the floor ends, which finishes the dungeon.
 //           Not during a boss fight (IsCurrentFixedRoomBossFight): story flags hang on beating it.
+int eos_auto_explore(NtrCpu* c);  // (speed_hooks.cpp)
 extern "C" int eos_leader_cheats(NtrCpu* c) {
     constexpr uint32_t kDungeonPtr = 0x02354138, kGetLeader = 0x022E9F30, kTryWarp = 0x02321770, kGetStairsPos = 0x02336F90,
                        kStairsMenu = 0x0234F504, kLevelUpItemEffect = 0x02303488, kGetNbFloors = 0x0204F8B4,
                        kBossFight = 0x022E11C0;
+    eos_auto_explore(c);  // (Auto-explore: picks the D-pad step the frontend presses next frame)
     const bool stairs = cfie::request_stairs.exchange(false, std::memory_order_relaxed);
     const int levels = cfie::request_levels.exchange(0, std::memory_order_relaxed);
     const bool skip = cfie::request_skip.exchange(false, std::memory_order_relaxed);

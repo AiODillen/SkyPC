@@ -2,6 +2,25 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (15): Auto-explore (tier 3)
+
+**Done**
+- Action `auto_explore` (key E, Controls; script step `explore 1|0`, recorded): in a dungeon the leader explores on its own. At each
+  frame of the leader's turn `eos_auto_explore` (speed_hooks.cpp, called from eos_leader_cheats at 0x022F3318) picks a step on the
+  shortest path (tile +8 walkable-direction bits) to the nearest item or unvisited tile (tile +2 bit 1), then the stairs; the
+  frontend presses that D-pad direction next frame (`cfie::explore_dir`), so the game's own walk runs (partner swaps, pick-up).
+  Stops with a toast: enemy in sight (CanSeeTarget), HP <= 1/4, at the stairs, nothing reachable; any button but B stops it.
+- Test (`work/qol/exrun.sh`, Drenched Bluff save, dungeon speed 4, no tips): stops when an enemy comes into sight (`ex4`); with
+  `EOS_EXPLORE_IGNORE_ENEMIES=1` (testing) it explored B1F, picked up the Poke, swapped past Piplup in a corridor and ended on the
+  stairs with the stairs prompt ("At the stairs", `ex10`, frame 12500). Record + replay: state hashes equal over 12600 frames.
+- ctest: 31/32; native_presentation_report fails with SDL_VIDEO_DRIVER=offscreen on the previous commit too (12 pixels, max 3
+  levels, in the native team panel; passes on the desktop driver): listed under Bugs.
+
+**Open**: mobility 0 paths only (a Water-type leader does not plan over water). Unvisited tiles count even if never visible on
+  the map. Hunger is not checked.
+
+**Next**: tier 3: move stats in the moves menu (ChangeMoveStatsDisplay), timer/FPS on the HUD, soft reset.
+
 ## 2026-11-26 (14): Skip cutscenes already seen (tier 1 done)
 
 **Done**

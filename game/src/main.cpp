@@ -1969,6 +1969,7 @@ private:
             else if (step.rfind("levelup ", 0) == 0) cfie::request_levels = std::atoi(step.c_str() + 8);
             else if (step == "skipfloors") cfie::request_skip = true;
             else if (step.rfind("sceneskip ", 0) == 0) cfie::scene_repeat = std::atoi(step.c_str() + 10);
+            else if (step.rfind("explore ", 0) == 0) cfie::auto_explore = step[8] == '1';
             else if (step.rfind("move ", 0) == 0) cfie::request_move = std::atoi(step.c_str() + 5);
         }
         cfie::stick = {in.ax, in.ay};
@@ -2093,6 +2094,17 @@ private:
             recorder.command(frames_ + 1, step);
             checkpoint_recorder_.command(frames_ + 1, step);
             if (compare_) compare_steps_.push_back(step);
+            return;
+        }
+        case input::Action::AutoExplore: {  // (recorded as script steps, so a replay repeats them)
+            if ((restore_frame || !script.empty()) && !mix_real_input) return;
+            if (!runtime_->overlay_loaded(29)) {
+                ui::push_toast({"info", "Auto-explore", "Only in a dungeon.", std::chrono::seconds(2)});
+                return;
+            }
+            set_explore(!cfie::auto_explore);
+            if (cfie::auto_explore)
+                ui::push_toast({"info", "Auto-explore", "The leader explores the floor. Any button but B stops it.", std::chrono::seconds(2)});
             return;
         }
         case input::Action::WarpStairs:
@@ -2433,6 +2445,11 @@ private:
                                                  "Dungeon finished.", "The stairs could not be reached."};
             if (note > 0 && note < int(std::size(kNotes))) ui::push_toast({"info", "Cheat", kNotes[note], std::chrono::seconds(3)});
         }
+        if (const int note = cfie::explore_note.exchange(0, std::memory_order_relaxed)) {  // (why Auto-explore stopped)
+            static const char* const kNotes[] = {"", "An enemy is in sight.", "HP is low.", "At the stairs.",
+                                                 "Nothing more to explore."};
+            if (note > 0 && note < int(std::size(kNotes))) ui::push_toast({"info", "Auto-explore stopped", kNotes[note], std::chrono::seconds(3)});
+        }
         if (const int tc = cfie::team_control_note.exchange(0, std::memory_order_relaxed))
             ui::push_toast({"info", tc == 2 ? "Team control: manual" : "Team control: automatic",
                             tc == 2 ? "You play every team member's turn. Start on the leader's turn switches back."
@@ -2506,6 +2523,19 @@ private:
         // Settings > Game > Skip the intro: the opening movie (level T02A, scenes 01-04; the title is T02A05) ends on Start, so
         // Start is pressed every second while it plays. Live play only: a recording already has these presses.
         const uint32_t player = b;  // (Start here: watch a seen scene instead of skipping it)
+        // Auto-explore: any DS button of the player's but B (which only moves messages on) stops it (a replay has the recorded
+        // `explore 0`).
+        if (cfie::auto_explore && (player & ~uint32_t(ntr::KeyB)) && (!exclusive || mix_real_input)) {
+            set_explore(false);
+            ui::push_toast({"info", "Auto-explore stopped", "", std::chrono::seconds(2)});
+        }
+        // Auto-explore's step: that D-pad direction for one frame. (A replay gets the same step on the same frame, and its
+        // recording holds the same press: pressing it again changes nothing.)
+        if (const int dir = cfie::explore_dir.exchange(-1, std::memory_order_relaxed); dir >= 0 && dir < 8) {
+            static const uint32_t kPad[8] = {ntr::KeyDown, ntr::KeyDown | ntr::KeyRight, ntr::KeyRight, ntr::KeyUp | ntr::KeyRight,
+                                             ntr::KeyUp, ntr::KeyUp | ntr::KeyLeft, ntr::KeyLeft, ntr::KeyDown | ntr::KeyLeft};
+            b |= kPad[dir];
+        }
         if (settings.skip_intro && script.empty() && !restore_frame && is_intro_script(scene_key_.script) && frames_ % 60 < 2)
             b |= ntr::KeyStart;
         scene_skip(b, player);
@@ -2617,6 +2647,7 @@ private:
             if (s.stairs && s.frame == f) cfie::request_stairs = true;
             if (s.levels && s.frame == f) cfie::request_levels = s.levels;
             if (s.scene_skip >= 0 && s.frame == f) cfie::scene_repeat = s.scene_skip;
+            if (s.explore >= 0 && s.frame == f) cfie::auto_explore = s.explore != 0;
             if (s.skip && s.frame == f) cfie::request_skip = true;
             if (s.move && s.frame == f) cfie::request_move = s.move;
             if (s.go) {
@@ -2634,6 +2665,15 @@ private:
                 sy = float(s.touch_y);
             }
         }
+    }
+
+    // Auto-explore on/off, recorded as a script step (a replay repeats it; the stops in the game are the same then).
+    void set_explore(bool on) {
+        cfie::auto_explore = on;
+        const std::string step = on ? "explore 1" : "explore 0";
+        recorder.command(frames_ + 1, step);
+        checkpoint_recorder_.command(frames_ + 1, step);
+        if (compare_) compare_steps_.push_back(step);
     }
 
     // Testing (script `go`): the D-pad button that takes the dungeon leader a step toward the stairs: the larger gap first, the other

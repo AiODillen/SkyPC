@@ -39,6 +39,12 @@ extern bool appraise_all;
 // Skip cutscenes already seen (main.cpp scene_skip, recorded as the script step `sceneskip N`): while a seen acting scene runs,
 // ground mode runs its per-frame logic up to this many extra times per frame (speed_hooks.cpp eos_ground_repeat); 0 = off.
 extern std::atomic<int> scene_repeat;
+// Auto-explore (action auto_explore, script step `explore 1|0`): while set, the leader walks one step a turn toward the nearest
+// item / unexplored tile / the stairs (speed_hooks.cpp eos_auto_explore, from eos_leader_cheats). explore_note: why it stopped
+// (1 enemy in sight, 2 HP low, 3 at the stairs, 4 nothing left to reach), for a toast.
+extern std::atomic<bool> auto_explore;
+extern std::atomic<int> explore_note;
+extern std::atomic<int> explore_dir;  // the step (enum direction_id) the frontend presses on the D-pad next frame; -1 none
 extern std::atomic<int> team_control_note;
 
 // Analog movement (see cfie_pack_input): when this console sends its stick in its input records. Every console of

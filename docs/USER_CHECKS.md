@@ -6,6 +6,8 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-26 Auto-explore (E in a dungeon): stops when an enemy comes into view, at low HP, at the stairs; any button but B stops
+  it; a Kecleon shop, a Monster House, water-walking leaders.
 - 2026-11-26 Settings > Game > Skip cutscenes already seen: watch a story scene to its end, load the save from before it (or replay it)
   and see it skipped; Start during the skip plays it as usual; a scene with a question or the name entry stops for you.
 - 2026-11-26 Settings > Game > Appraise all boxes, at Xatu with several boxes: with too little money for all of them ("You are short on money"), and with a box held by a team member.
@@ -88,6 +90,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Saves: save in bed, quit, restart, continue (and an original-game save loads).
 
 ## Bugs (collected, parked until the native work is done)
+- 2026-11-26 ctest native_presentation_report fails under SDL_VIDEO_DRIVER=offscreen (`./dev port test`): the replayed checkpoint
+  picture differs in 12 pixels (max 3 levels) of the native team panel's bars; the run takes 100 s instead of 8; passes with the
+  desktop video driver. Also on commit af3a512 (before auto-explore).
 - 2026-11-26 Native menus with 4 rows (Xatu's menu with Appraise all) draw smaller text than 3-row menus of the same window (game_ui.cpp row sizing).
 
 ### Found by the user

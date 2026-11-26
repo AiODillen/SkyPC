@@ -15,6 +15,7 @@ enum class Action {
     // App actions (pressed once, not held)
     OtherScreen, SwapScreens, Fullscreen, OpenMenu, ShowControls, ShowOriginal, CycleView, SpeedUp, DungeonSpeed,
     UseMove1, UseMove2, UseMove3, UseMove4,  // in a dungeon: the leader uses that move
+    AutoExplore,  // in a dungeon: the leader explores the floor on its own (cfie::auto_explore)
     WarpStairs, LevelUp, SkipFloors,  // cheats: in a dungeon, onto the stairs / team +5 levels / last floor or finish
     Count
 };
