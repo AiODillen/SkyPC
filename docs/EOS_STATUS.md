@@ -2,6 +2,24 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (14): Skip cutscenes already seen (tier 1 done)
+
+**Done**
+- `game.skip_seen_scenes` (Settings > Game, under Skip the intro; off): story scenes (acting requests, type 6) seen to their end are
+  listed in `seen_scenes.txt` in the data folder (all saves). A seen one runs unpaced and silent, A pressed on dialogue, and the
+  ground logic 16 times a frame (`eos_ground_repeat`, hooks.txt "Skip cutscenes already seen"); any input window (menu, name entry)
+  stops it until it closes; Start watches the scene. Recorded as `sceneskip N` steps.
+- Test (`work/qol/scrun.sh`, town save, `--acting-at-frame 1 common/EVENT_M05_01_02`, A every 40 frames): scenes M05A0101-0203
+  took 6033 frames watched, 1304 skipped (about 10 s at ~8 ms/frame here); it stopped at Chatot's "Understood / Please explain
+  again" menu (`work/qol/sk6pair.png`, frame 1600) and ended in free walking as the watched run did. Recording replayed with the
+  same state hash on all 2200 frames (`rA`/`rB`). ctest 32/32.
+- Tier 1 is complete.
+
+**Open**: only scenes seen with this build are known (no list from earlier play). Dungeon cutscenes (boss talk) are not acting
+  scenes and are not skipped. Start-to-watch not tried live (USER_CHECKS).
+
+**Next**: tier 3: auto-explore, move stats in the moves menu, timer/FPS on the HUD, soft reset.
+
 ## 2026-11-26 (13): Appraise all and custom text
 
 **Done**

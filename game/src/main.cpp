@@ -635,6 +635,87 @@ public:
         presenter_.set_forced_main(!row || row->show == eos::scene::Show::Auto ? -1 : row->show == eos::scene::Show::Top ? 0 : 1);
     }
 
+    // Settings > Game > Skip cutscenes already seen. A story scene is an acting scene (script request type 6,
+    // "request/6/LEVEL/SCENE"); it runs until a request of another type than 9 (LoadStation). One that ran to that point is
+    // recorded by name in seen_scenes.txt (data folder, all
+    // saves; EOS_SEEN_SCENES=FILE for tests, which also allows it under an input script). While a recorded scene runs the game
+    // runs unpaced and silent, ground mode runs its per-frame logic kSceneRepeat extra times a frame (eos_ground_repeat), and A is
+    // pressed on every other frame while a dialogue box is shown. A window that takes input (menus, name entry, any window not
+    // known to be display-only) stops that until it closes, so the player still chooses. Start watches the scene instead. The A
+    // presses are ordinary input and the repeat count a recorded step (`sceneskip N`), so a replay repeats both exactly.
+    void scene_skip(uint32_t& b, uint32_t player) {
+        const char* env = std::getenv("EOS_SEEN_SCENES");
+        const bool live = !restore_frame && (script.empty() || env);  // (a replay repeats the recorded `sceneskip` steps and presses)
+        const std::filesystem::path path = env ? std::filesystem::path(env) : report::data_dir() / "seen_scenes.txt";
+        if (!seen_loaded_) {
+            seen_loaded_ = true;
+            std::ifstream f(path);
+            for (std::string line; std::getline(f, line);) if (!line.empty()) seen_scenes_.insert(line);
+        }
+        const std::string& s = scene_key_.script;
+        // (a scene's first lines are supervision_LoadStation: the request then reads type 9 while the scene still runs)
+        const std::string name = s.rfind("request/6/", 0) == 0 ? s.substr(s.rfind('/') + 1)
+                                 : s.rfind("request/9/", 0) == 0 ? scene_now_ : std::string();
+        if (name != scene_now_) {
+            if (!scene_now_.empty() && live && seen_scenes_.insert(scene_now_).second) {
+                std::error_code ec;
+                std::filesystem::create_directories(path.parent_path(), ec);
+                std::ofstream(path, std::ios::app) << scene_now_ << '\n';
+            }
+            scene_now_ = name;
+            scene_watch_ = false;
+            if (s.rfind("request/4/", 0) == 0 || s.rfind("request/5/", 0) == 0 || s == "none") scene_told_ = false;  // (once a chain)
+        }
+        bool fast = cfie::scene_repeat > 0, dialogue = false;
+        if (live) {
+            bool skip = settings.skip_seen_scenes && !name.empty() && !scene_watch_ && seen_scenes_.count(name);
+            if (skip && (player & ntr::KeyStart) && script.empty()) {
+                scene_watch_ = true, skip = false;
+                ui::push_toast({"info", "Watching the scene", "It plays as usual.", std::chrono::seconds(2)});
+            }
+            bool menu = false;
+            for (int i = 0; skip && i < 20; i++) {
+                const uint32_t w = eos::native_ui::window_list + i * eos::native_ui::window_stride;
+                if (!runtime_->peek8(w + 0xB6)) continue;
+                const uint32_t fn = runtime_->peek32(w);
+                switch (eos::native_ui::window_kind(fn)) {
+                case eos::native_ui::Kind::Dialogue: dialogue |= runtime_->peek32(runtime_->peek32(w + 12) + 4) == 2; break;
+                case eos::native_ui::Kind::Portrait: case eos::native_ui::Kind::Text: case eos::native_ui::Kind::Passive:
+                case eos::native_ui::Kind::Alert: break;
+                default:
+                    if (fn == 0x022FF944) break;  // (the ov11 team-info box: display only; the same rule as eos_ground_repeat)
+                    if (!menu && std::getenv("EOS_SCENE_TRACE") && scene_skip_)
+                        std::fprintf(stderr, "SKIP f=%llu %s: window %d fn %08X waits for the player\n", (unsigned long long)frames_,
+                                     name.c_str(), i, fn);
+                    menu = true;
+                }
+            }
+            fast = skip && !menu;
+            const int repeat = fast ? kSceneRepeat : 0;
+            if (repeat != cfie::scene_repeat) {
+                cfie::scene_repeat = repeat;
+                const std::string step = "sceneskip " + std::to_string(repeat);
+                recorder.command(frames_ + 1, step);
+                checkpoint_recorder_.command(frames_ + 1, step);
+                if (compare_) compare_steps_.push_back(step);
+            }
+        }
+        if (fast != scene_skip_) {
+            scene_skip_ = fast;
+            if (std::getenv("EOS_SCENE_TRACE"))
+                std::fprintf(stderr, "SKIP f=%llu %s %s\n", (unsigned long long)frames_, name.c_str(), fast ? "on" : "off");
+            if (audio_) SDL_ClearAudioStream(audio_);
+            next_frame_ = std::chrono::steady_clock::now();  // (pace() starts again from now)
+            emu_time_ = 0;
+            if (fast && !scene_told_ && live) {
+                scene_told_ = true;
+                ui::push_toast({"info", "Skipping a scene you have seen", "Start: watch it (Settings > Game).", std::chrono::seconds(3)});
+            }
+        }
+        if (live && fast && dialogue && frames_ % 2 == 0) b |= ntr::KeyA;
+    }
+    static constexpr int kSceneRepeat = 15;  // extra ground logic passes per frame while skipping (16 in all; 8 took 20% more frames)
+
     // Native panel placement. Shadow: beside the original two-row menu. Supported: where it was (the original is suppressed).
     // The original's rectangle on the window (the picture maps DS x -extra..256+extra, y 0..192, as in
     // under_window); the native copy is drawn beside it, to the right of it or else to its left.
@@ -1196,7 +1277,7 @@ public:
                 return true;
             }
         }
-        if (fast_forward_ && !shot_path) {
+        if ((fast_forward_ || scene_skip_) && !shot_path) {
             // Speed-up: frames come faster than the display shows them; present at most 60 a second (on the frame timer, no vsync).
             const double now = seconds();
             if (now - ff_presented_ >= 1.0 / 60.0) {
@@ -1344,7 +1425,7 @@ public:
                 audio_sum_ = 0, audio_n_ = 0, audio_peak_ = 0;
             }
         }
-        if (!audio_ || skipping_ || restore_frame) return;
+        if (!audio_ || skipping_ || scene_skip_ || restore_frame) return;
         if (fast_forward_ && settings.speedup == 0) return;  // (speed-up as fast as possible: no sound)
         // Keep latency bounded: drop audio if the queue grows past ~100 ms.
         if (SDL_GetAudioStreamQueued(audio_) > 48000 * 4 / 10) return;
@@ -1887,6 +1968,7 @@ private:
             if (step == "stairs") cfie::request_stairs = true;
             else if (step.rfind("levelup ", 0) == 0) cfie::request_levels = std::atoi(step.c_str() + 8);
             else if (step == "skipfloors") cfie::request_skip = true;
+            else if (step.rfind("sceneskip ", 0) == 0) cfie::scene_repeat = std::atoi(step.c_str() + 10);
             else if (step.rfind("move ", 0) == 0) cfie::request_move = std::atoi(step.c_str() + 5);
         }
         cfie::stick = {in.ax, in.ay};
@@ -2423,8 +2505,10 @@ private:
         }
         // Settings > Game > Skip the intro: the opening movie (level T02A, scenes 01-04; the title is T02A05) ends on Start, so
         // Start is pressed every second while it plays. Live play only: a recording already has these presses.
+        const uint32_t player = b;  // (Start here: watch a seen scene instead of skipping it)
         if (settings.skip_intro && script.empty() && !restore_frame && is_intro_script(scene_key_.script) && frames_ % 60 < 2)
             b |= ntr::KeyStart;
+        scene_skip(b, player);
         touch_action(b, touching, sx, sy);
         if (!exclusive && ui::game_ui::pointer_captured()) touching = false;
         const auto native_action = ui::game_ui::take_action();
@@ -2532,6 +2616,7 @@ private:
             if (s.warp && s.frame == f) cfie::request_warp = true;
             if (s.stairs && s.frame == f) cfie::request_stairs = true;
             if (s.levels && s.frame == f) cfie::request_levels = s.levels;
+            if (s.scene_skip >= 0 && s.frame == f) cfie::scene_repeat = s.scene_skip;
             if (s.skip && s.frame == f) cfie::request_skip = true;
             if (s.move && s.frame == f) cfie::request_move = s.move;
             if (s.go) {
@@ -2720,7 +2805,7 @@ private:
 
     void pace() {
         using clock = std::chrono::steady_clock;
-        if (fast_forward_ && settings.speedup == 0) return;  // (speed-up, as fast as possible)
+        if (scene_skip_ || (fast_forward_ && settings.speedup == 0)) return;  // (speed-up as fast as possible, a seen scene)
         const double period = fast_forward_ ? kFrameSeconds / settings.speedup : kFrameSeconds;
         next_frame_ += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(period));
         auto now = clock::now();
@@ -2781,6 +2866,10 @@ private:
 
     bool background_ = false, main_focused_ = true, second_focused_ = false;
     bool skipping_ = false;
+    std::set<std::string> seen_scenes_;  // scene_skip(): acting scenes seen to their end (seen_scenes.txt)
+    bool seen_loaded_ = false, scene_watch_ = false, scene_told_ = false;
+    std::string scene_now_;     // the acting scene running now ("" if none)
+    bool scene_skip_ = false;   // a seen scene runs unpaced and silent now (Settings > Game > Skip cutscenes already seen)
     bool fast_forward_ = false;  // the "Speed-up" key: settings.speedup times as fast (not a setting: the game's state is the same)
     double ff_presented_ = 0;    // when speed-up last presented a frame
     bool input_active_ = false;

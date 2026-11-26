@@ -9,6 +9,7 @@
 #include <atomic>
 
 #include "cfie_game.hpp"
+#include "native_ui_model.hpp"
 #include "ntr/recomp.h"
 
 namespace cfie {
@@ -742,4 +743,32 @@ extern "C" void eos_appraise_next(NtrCpu* c) {
 extern "C" void eos_appraise_loop(NtrCpu* c) {
     if (!aa_active || aa_opened >= aa_total || !find_box(c)) return;
     if (const uint32_t st = ntr_rd32(c, kAppraisalState)) ntr_wr32(c, st + 4, 17);
+}
+
+// Skip cutscenes already seen: GroundMainLoop's frame loop (EU 0x022E9764: sync with the frame task, transitions, then the logic
+// block 0x022E98D4-0x022E98F0: scripts, actors, camera, menus, windows) runs the logic block again before the frame ends while
+// cfie::scene_repeat allows it. Never while a map change is pending (r5 = the loop's state, +0x1C jump kind) or a window that
+// takes input is open (the same rule as main.cpp scene_skip), so a choice is never made by a repeated press.
+namespace cfie { std::atomic<int> scene_repeat{0}; }
+namespace {
+int ground_repeats = 0;
+bool input_window(NtrCpu* c) {
+    for (int i = 0; i < 20; i++) {
+        const uint32_t w = eos::native_ui::window_list + i * eos::native_ui::window_stride;
+        if (!ntr_rd8(c, w + 0xB6)) continue;
+        const uint32_t fn = ntr_rd32(c, w);
+        switch (eos::native_ui::window_kind(fn)) {
+        case eos::native_ui::Kind::Dialogue: case eos::native_ui::Kind::Portrait: case eos::native_ui::Kind::Text:
+        case eos::native_ui::Kind::Passive: case eos::native_ui::Kind::Alert: break;
+        default: if (fn != 0x022FF944) return true;  // (0x022FF944: the ov11 team-info box, display only)
+        }
+    }
+    return false;
+}
+}
+extern "C" int eos_ground_repeat(NtrCpu* c) {
+    const int n = cfie::scene_repeat.load(std::memory_order_relaxed);
+    if (ground_repeats < n && ntr_rd32(c, c->r[5] + 0x1C) == 0 && !input_window(c)) { ++ground_repeats; return 1; }
+    ground_repeats = 0;
+    return 0;
 }

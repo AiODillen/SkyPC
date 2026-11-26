@@ -18,6 +18,7 @@ uint32_t advanced_rows_on_page(uint32_t visible, uint32_t page, uint32_t pages, 
 constexpr uint32_t kMaxRows = 8; // single-page SimpleMenus up to this many rows are supported by the pilot adapter
 enum class Kind { Unknown, SimpleMenu, ParentMenu, AdvancedMenu, Inventory, Dialogue, Portrait, Text, Passive, Alert, ScrollBox };
 const char* kind_name(Kind kind);
+Kind window_kind(uint32_t fn); // a window's kind from its update function (header +0); overlay windows (Inventory) need their overlay
 // Length of a text code at the start of t that a rich menu label (drawn from its glyph journal) may carry: "[CR]", "[CS:x]" (colour),
 // "[CLUM_SET:n]" (column stop, the dungeon team list's heart column), "[M:xx]" (icon); 0 = a code the port does not draw.
 size_t rich_label_code(std::string_view t);

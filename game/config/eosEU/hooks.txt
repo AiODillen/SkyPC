@@ -256,3 +256,7 @@ ov025 0238b14c point eos_appraise_loop          #   step 20: after `str r2, [r1,
 ov025 0238b1d4 point eos_appraise_step          # ov25_0238A694 entry (r0 = step): other steps end Appraise all
 ov025 0238baa4 point eos_appraise_box           #   step 17 (the appraisal): the next box in the bag
 ov025 0238bbe8 point eos_appraise_next          #   step 17 before its message: later boxes one line each
+
+# Skip cutscenes already seen (speed_hooks.cpp; main.cpp scene_skip): GroundMainLoop's `b` back to the frame start; nonzero runs
+# the per-frame logic block (0x022E98D4) again in the same frame.
+ov011 022e98f4 jump eos_ground_repeat 022e98d4

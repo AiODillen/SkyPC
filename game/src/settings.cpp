@@ -196,6 +196,7 @@ const Field kFields[] = {
     BOOL_FIELD("game.fast_loading", fast_loading),
     BOOL_FIELD("game.fast_saving", fast_saving),
     BOOL_FIELD("game.skip_intro", skip_intro),
+    BOOL_FIELD("game.skip_seen_scenes", skip_seen_scenes),
     BOOL_FIELD("game.no_tips", no_tips),
     BOOL_FIELD("game.weather_no_stop", weather_no_stop),
     BOOL_FIELD("game.short_camera_pauses", short_camera_pauses),

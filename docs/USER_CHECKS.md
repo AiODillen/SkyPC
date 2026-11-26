@@ -6,6 +6,8 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-26 Settings > Game > Skip cutscenes already seen: watch a story scene to its end, load the save from before it (or replay it)
+  and see it skipped; Start during the skip plays it as usual; a scene with a question or the name entry stops for you.
 - 2026-11-26 Settings > Game > Appraise all boxes, at Xatu with several boxes: with too little money for all of them ("You are short on money"), and with a box held by a team member.
 - 2026-11-26 Settings > Game > Starter (new game, answer girl): the female form; a gender-only starter (e.g. Skitty as a boy). Partner may share your type: pick a same-type partner and play the first dungeon.
 - 2026-11-26 Settings > Game > Partners set off hidden traps / Pitfalls drop you a floor (an upward dungeon, e.g. a mountain) / No one-room Monster Houses: each when it comes up in play.

@@ -610,3 +610,6 @@ Panel panel(int w, int h, int rows) {
     return {std::max(0,w-width-8), 8, width, std::min(std::max(64,h-16), 104 + rows*28)};
 }
 }
+namespace eos::native_ui {
+Kind window_kind(uint32_t fn) { return classify(fn); }
+}

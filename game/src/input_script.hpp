@@ -15,6 +15,7 @@
 //   stairs                 cheat: in a dungeon, at the leader's next turn it is warped onto the stairs (stairs prompt)
 //   move N                 in a dungeon, the leader uses its move N (1-4) at its next turn (the move keys)
 //   levelup N              cheat: in a dungeon, at the leader's next turn every team member gains N levels (Golden Seed)
+//   sceneskip N            recorded by Skip cutscenes already seen: ground logic runs N extra times a frame (0 = off)
 //   skipfloors             cheat: in a dungeon, at the leader's next turn go to the last floor (on it: finish the dungeon)
 //   acting SPEC            testing/debugging: start a story point at the frame loop of this frame, exactly as --acting-at-frame
 //                          does (SPEC: story:11, story:s:V05P01A/M05A0102, common/EVENT_M05_01, LEVEL/SCENE). Recorded by
@@ -55,6 +56,7 @@ struct Step {
     bool stairs = false;  // cheat: the leader onto the stairs (cfie::request_stairs)
     int levels = 0;       // cheat: the team gains this many levels (cfie::request_levels)
     bool skip = false;    // cheat: to the last floor / finish the dungeon (cfie::request_skip)
+    int scene_skip = -1;  // Skip cutscenes already seen: extra ground logic passes per frame from here on (cfie::scene_repeat)
     int move = 0;         // move key: the leader uses move slot 1-4 (cfie::request_move)
     std::string acting;   // acting SPEC: a story point started at the frame loop of this frame (main.cpp queue_acting)
 };

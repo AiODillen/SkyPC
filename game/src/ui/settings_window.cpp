@@ -565,6 +565,9 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "Goes straight to the title screen when the game starts. Takes effect the next time the game starts.");
         bool_row(leftPane, rightPane, "Skip the intro", SETTING(skip_intro),
             "Skips the opening movie before the title screen (Start is pressed for you while it plays).");
+        bool_row(leftPane, rightPane, "Skip cutscenes already seen", SETTING(skip_seen_scenes),
+            "A story scene you have watched to the end before (in any save) runs as fast as possible without sound, its "
+            "dialogue advanced for you. It slows down for any menu or question, so you still choose. Start: watch it.");
         choice_row(
             leftPane, rightPane, "CPU speed", {"DS (67 MHz)", "2x", "4x"},
             [] { return cfg().cpu_speed >= 4 ? 2 : cfg().cpu_speed >= 2 ? 1 : 0; },
