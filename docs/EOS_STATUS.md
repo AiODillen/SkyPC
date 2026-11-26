@@ -2,6 +2,20 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (2): guild front black bar at 21:9 (bug dump bug-20261126-002641-28125)
+
+**Done**
+- User: "black bar on the left side of the scene" walking left on the guild front (map 198) at 21:9. Same cause as the ladder room: no screen
+  transition on that side, so the 2026-11-07 rule showed black past the map. Added `fit map=198` (scene_layouts.txt): the camera stays inside the map.
+- Replay: inputs.txt + initial.sav + the dump's last settings as `--data-dir` (`work/story/bd6b`, shots `shots2/`), since `--load-bug-state` from an
+  older build stops at the checkpoint (the `--exit-after-frames` run hit the timeout).
+
+**Open**
+- `native_presentation_report` ctest fails before this change too (checked with HEAD~1 sources: "native checkpoint picture differs"); parked in USER_CHECKS.
+- Two dumps now ask for no black past map ends: if more rooms show it, consider making "fit" the default for every ground map instead of per-map rows.
+
+**Next**: user retest of the guild front at 21:9; collect other rooms with black bars (`EOS_SCENE_TRACE=1` prints the map).
+
 ## 2026-11-26: sprite smoothing (native sprites, upscaled without losing the pixel-art look)
 
 **Done**

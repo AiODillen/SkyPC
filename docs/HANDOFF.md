@@ -24,6 +24,9 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
 ## Story jump (testing) - 2026-11-25
 - `fit` rows in scene_layouts.txt also fix the camera (clamped inside the map); `./dev x` cannot read dumps under ~/.local/share: copy them to work/ first.
+- A dump from an older build: `--load-bug-state ... --ignore-bug-state-version` pauses at the checkpoint (never reaches `--exit-after-frames`).
+  To look at frames, replay `inputs.txt` with `--input-script`, `--save-file <copy of initial.sav> --read-only-save` and a `--data-dir` holding
+  the dump's last `settings-N.ini` as settings.ini, plus `--shots`. `work/` is git-ignored (screenshots/saves never go in git).
 
 - F1 > Debug > Story, `--story-point SPEC` (`9`, `9.2`, `r9`, `r9:11`) or `--acting-at-frame F story:SPEC`: sets SCENARIO_MAIN / BIT_FLAG[3] /
   DUNGEON_ENTER and lets the game's EVENT_DIVIDE run (at Continue, or requested from free walking). Table `game/src/story_points.txt`

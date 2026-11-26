@@ -118,3 +118,4 @@ ovl=29 show=bottom other=hide                   # every dungeon floor [71-77, Dr
 # Rows "fit ..." (same match fields): the view is cut to the map's own width, so the camera is fixed and the window's bars are filled
 # with the blurred picture, not black past the map's end.
 fit map=201                             # guild ladder room (a 408 px wide map: 456 px of 21:9 showed black bars either side)
+fit map=198                             # guild front (bug dump 2026-11-26: walking left at 21:9 showed black past the map's left end)
