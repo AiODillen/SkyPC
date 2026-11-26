@@ -2,6 +2,17 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (4): guild front black bar fixed by fit_maps (verified in the replay)
+
+**Done**
+- Traced replay (`work/story/bd6b/run3.log`): the dump's scene is **map 195** (guild front in chapter 4.3; 480 px wide, camera max 224), not 198,
+  so the `fit map=198` row never matched. With `display.fit_maps` (every ground map fits) the clamp acts: `CAMCLAMP x=31 -> 100 max=224 sides=3
+  reach=100`; `work/story/bd6b/shots3/frame_028100.png` shows the whole guild front, no black, actors in place (user's bug: 69 DS px black at the left).
+
+**Open**: only this map checked; user test of other maps tomorrow (USER_CHECKS). native_presentation_report still parked.
+
+**Next**: user retest; if a map looks wrong with fit, a `nofit` row type or turning the setting off are the ways out.
+
 ## 2026-11-26 (3): "fit" for every ground map (setting display.fit_maps, default on); guild front still black in the replay
 
 **Done**
