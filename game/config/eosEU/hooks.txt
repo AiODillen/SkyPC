@@ -218,3 +218,10 @@ ov029 02302dd8 point eos_tc_guest_moves         # ov29_02302388: before `cmp r0,
 ov029 0231b530 point eos_tc_orb                 # ov29_0231A9F8: after `ldrb r0, [r5, #7]`
 ov031 02388154 point eos_tc_team_menu           # TeamMenu: before `bl SetMonsterActionFields`
 ov031 023894cc point eos_tc_rest_menu           # RestMenu: after `ldr r0, [r1, #8]`
+
+# Exp. Share (setting game.exp_share; speed_hooks.cpp, after the AddExperienceShare patch). 0 = the game's own code.
+ov029 0230b238 point eos_exp_share              # ApplyDamage: after the team's AddExpSpecial loop (r5 = experience)
+ov029 02303228 jump eos_exp_share_check 0230322c   # level check runs with no pending experience (team members)
+ov029 0230329c jump eos_exp_share_quiet 023032d8   #   without the "gained 0 Exp." message
+ov029 02303ae4 point eos_exp_share_max          # LevelUp: before `strb r5, [r7, #0xa]`; level 100 caps the experience
+main 0205a908 point eos_exp_share_summary       # summary: before `str r0, [sp, #0x90]` (exp to next level, never negative)

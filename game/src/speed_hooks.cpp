@@ -327,3 +327,71 @@ extern "C" void eos_tc_rest_menu(NtrCpu* c) {
     const uint32_t first = first_member(c);
     if (first && ntr_rd8(c, ntr_rd32(c, first + 0xB4) + 7) != 1) c->r[0] = 0;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Exp. Share (setting game.exp_share, percent; after the AddExperienceShare patch by Anonymous, SkyTemple, GPL-3). When the
+// team gains experience for a defeated enemy, every other recruited Pokemon below level 100 gets that percent of it too
+// (not in special episodes, level-1 or no-experience dungeons). Members level up from the stored experience the next time the
+// dungeon checks their levels. 0 = the game's own code.
+namespace cfie {
+int exp_share = 0;
+}
+
+namespace {
+constexpr uint32_t kTeamMemberTablePtr = 0x020B138C;  // TEAM_MEMBER_TABLE_PTR (EU): the assembly, 0x44 bytes a member
+constexpr int kTeamMembers = 0x22B;
+constexpr uint32_t kGetExecuteSpecialEpisodeType = 0x0204CC70;  // -1 = the main story
+constexpr uint32_t kIsLevelResetDungeon = 0x02051650;
+constexpr uint32_t kIsExpEnabledInDungeon = 0x02051A54;
+constexpr uint32_t kExpMax = 9999999;
+
+uint32_t guest_call(NtrCpu* c, uint32_t fn, uint32_t a0) {
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    c->r[0] = a0;
+    ntr_call(c, fn);
+    const uint32_t ret = c->r[0];
+    std::memcpy(c->r, saved, sizeof saved);
+    return ret;
+}
+}  // namespace
+
+// ov29 ApplyDamage (EU 0x0230B238), after the team got its experience (r5 = the amount).
+extern "C" void eos_exp_share(NtrCpu* c) {
+    const int pct = cfie::exp_share;
+    if (pct <= 0) return;
+    if (static_cast<int32_t>(guest_call(c, kGetExecuteSpecialEpisodeType, 0)) != -1) return;
+    const uint32_t dungeon = ntr_rd32(c, kDungeonPtr);
+    if (!dungeon) return;
+    const uint32_t id = ntr_rd8(c, dungeon + 0x748);
+    if (guest_call(c, kIsLevelResetDungeon, id) || !guest_call(c, kIsExpEnabledInDungeon, id)) return;
+    const uint32_t share = static_cast<uint32_t>(static_cast<uint64_t>(c->r[5]) * pct / 100);
+    if (!share) return;
+    const uint32_t table = ntr_rd32(c, kTeamMemberTablePtr);
+    for (int i = 0; i < kTeamMembers; ++i) {
+        if (i >= 2 && i <= 4) continue;  // the special episodes' members
+        const uint32_t m = table + i * 0x44;
+        if (!(ntr_rd16(c, m) & 1) || ntr_rd8(c, m + 1) >= 100) continue;
+        const uint32_t exp = ntr_rd32(c, m + 0x10);
+        ntr_wr32(c, m + 0x10, exp + share > kExpMax || exp + share < exp ? kExpMax : exp + share);
+    }
+}
+
+// ov29 (EU 0x02303228 `beq` past the level check when no experience is pending): with Exp. Share a team member's level is
+// checked anyway, so shared experience levels it up. r9 = monster info, fp = pending experience.
+extern "C" int eos_exp_share_check(NtrCpu* c) {
+    return cfie::exp_share > 0 && c->r[11] == 0 && ntr_rd8(c, c->r[9] + 6) == 0 ? 1 : 0;
+}
+// ... and the "gained 0 Exp. Points" message is skipped (EU 0x0230329C -> 0x023032D8, the LevelUp call).
+extern "C" int eos_exp_share_quiet(NtrCpu* c) { return cfie::exp_share > 0 && c->r[11] == 0 ? 1 : 0; }
+
+// LevelUp (EU 0x02303AE4, `strb r5, [r7, #0xa]`): reaching level 100 sets the experience to level 100's (r0), so the summary
+// does not keep surplus shared experience.
+extern "C" void eos_exp_share_max(NtrCpu* c) {
+    if (cfie::exp_share > 0 && c->r[5] == 100) c->r[8] = c->r[0];
+}
+
+// Summary (arm9 EU 0x0205A908): "Exp. to next level" shows 0 instead of a negative number while experience waits to level.
+extern "C" void eos_exp_share_summary(NtrCpu* c) {
+    if (static_cast<int32_t>(c->r[0]) < 0) c->r[0] = 0;
+}

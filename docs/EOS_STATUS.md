@@ -2,6 +2,21 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (9): Exp. Share (tier 2)
+
+**Done**
+- `game.exp_share` (Settings > Game > Gameplay options, Off/25/50/100 %, emulation setting): AddExperienceShare as 5 hooks (HANDOFF
+  "Exp. Share"). Drenched Bluff test with a temporary injection (not committed; no enemy is near either quicksave): one defeat's share of
+  50 exp -> assembly slots 0/1 128/133 -> 178/183 at 100 %, unchanged at 0; the leader given 500 stored exp then EnemyEvolution: level
+  5 -> 6, "grew to Level 6!" without a "gained 0 Exp." line (`work/qol/x100/frame_009200.png`); at 0 it stays level 5.
+- ctest: 32/32 pass.
+
+**Open**: no real enemy defeat watched (the hook site is the patch's, 0x0230B238 after the team's AddExpSpecial loop). Stored exp
+  levels a member only when EnemyEvolution runs (after a defeat, dungeon+0xF set), as in the patch. The patch's ov19 Spinda drink part
+  is not ported. MoveGrowth skipped: SkyTemple marks it unfinished, it needs new graphics and breaks saves.
+
+**Next**: PushAllies (needs the push dialogue string: native menu or a new text), ChooseStarter, AppraiseAll; tier 3 auto-explore.
+
 ## 2026-11-26 (8): Complete Team Control (tier 2)
 
 **Done**

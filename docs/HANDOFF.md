@@ -24,6 +24,11 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
   mode (host state, toast via `cfie::team_control_note`). The partners' turn start (RunFractionalTurn 0x022EC728) has two jump hooks
   one instruction apart, because the patch continues either at the round start (0x022EC6C0) or at the enemies' turns (0x022ECA44).
   Test: `work/qol/tc.txt` (Start at 9000, then D-pad) on Drenched Bluff: toast, HUD alternates 33/35 HP, partner no longer follows.
+- Exp. Share (`game.exp_share` = 0/25/50/100 percent, off by default; speed_hooks.cpp `eos_exp_share*`, hooks.txt "Exp. Share"): the
+  AddExperienceShare patch as 5 hooks. After the team's AddExpSpecial loop (ApplyDamage 0x0230B238, r5 = exp) every valid assembly member
+  (TEAM_MEMBER_TABLE_PTR 0x020B138C, 0x44 each, skip slots 2-4) below level 100 gets the share; the level check (0x02303228) then also runs
+  with 0 pending exp for team members, so stored exp levels them up on their next dungeon. Not ported: the patch's ov19 Spinda drink change
+  (a level drink adds the missing levels too). `--set-at-frame` keys need the `game.` prefix (`game.exp_share=100`).
 - `--no-skip-logos` also keeps the intro (`skip_intro`): ctest background_audio measures the intro's music while unfocused and
   drives the window with `--ui-script` (no input script = live play, so the intro skip would press Start).
 - Tier 2 bug fixes are not needed on EU: FixEvolutionGlitch is NA-only (EU ov16_0238CC64 already copies with StrncpySimple, 10);
@@ -598,7 +603,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Game window frames are drawn ~8 px outside the WINDOW_LIST rectangle; the battle log is window x 16, y 136, 28 x 5 tiles.
 
 ## Roadmap (tick as you go; details in GOALS.md)
-- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4 and Complete Team Control (tier 2); [ ] AppraiseAll (needs a new menu + strings: do it with the native UI)
+- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4, Complete Team Control and Exp. Share (tier 2); [ ] AppraiseAll (needs a new menu + strings: do it with the native UI)
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
 - [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ
 - [x] Boots, intro + title screen render (frames 0-3000)

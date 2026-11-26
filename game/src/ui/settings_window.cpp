@@ -601,6 +601,10 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "Start again on the leader's turn switches back. Partners that swap places with you lose a turn, items given to "
             "another member cost that member a turn, and camera pauses are short. Sending members home, changing the leader and "
             "tactics are off in manual mode.");
+        enum_row(leftPane, rightPane, "Exp. Share", SETTING(exp_share), {0, 25, 50, 100}, {"Off", "25%", "50%", "100%"},
+            "When your team gains experience in a dungeon, every other recruited Pokemon gets this share of it too (not in "
+            "special episodes or dungeons that reset levels or give no experience). They level up the next time they join a "
+            "dungeon; until then their summary shows 0 Exp. to the next level.");
     });
 
     add_tab("Interface", [this](Rml::Element* content) {

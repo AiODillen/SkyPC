@@ -127,8 +127,9 @@ struct Settings {
     bool no_tips = false;      // DisableTips: no tutorial tip boxes in dungeons
     bool weather_no_stop = false;  // NoWeatherStop: weather damage messages do not stop a running player
     bool short_camera_pauses = false;  // ReduceJumpcutPauseTime: 12 frames instead of 60 before the camera moves to another Pokemon
-    bool fast_chimecho = false;
-    bool team_control = false;  // CompleteTeamControl: Start on the leader's turn switches to playing every team member's turn  // FastChimecho: the Assembly's add/remove/leader actions go straight back to the list
+    bool fast_chimecho = false;  // FastChimecho: the Assembly's add/remove/leader actions go straight back to the list
+    bool team_control = false;  // CompleteTeamControl: Start on the leader's turn switches to playing every team member's turn
+    int exp_share = 0;          // AddExperienceShare: percent of the team's experience other recruits get (0, 25, 50, 100)
     int text_speed = 1;        // characters shown per step 1-4 times the game's, 5 = whole pages at once
     // Controls
     input::Bindings controls = input::Bindings::defaults();
