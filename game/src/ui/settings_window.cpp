@@ -505,6 +505,14 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "Sharp keeps each texel crisp and blends only at the edges between them. Differs from the original console. "
             "OpenGL renderer only.",
             notOpenGL);
+        enum_row(
+            leftPane, rightPane, "Sprite smoothing", SETTING(sprite_smoothing), {0, 1, 2},
+            {"Off (blocky pixels)", "Sharp", "Pixel-art (rounded corners)"},
+            "Characters and objects drawn by the native world path are upscaled with nearest sampling, so at high "
+            "resolution their pixels show as blocks. Sharp keeps each pixel crisp and blends only at the edges. "
+            "Pixel-art also rounds stair-step corners (EPX) without adding colours. Needs Native world = Supported and the "
+            "OpenGL renderer. Differs from the original console.",
+            notOpenGL);
         if (kComputeRenderer)
             bool_row(leftPane, rightPane, "High-precision vertices", SETTING(hires_coordinates),
                 "Keeps vertex positions at full precision instead of snapping them to the DS's pixel grid. Compute "

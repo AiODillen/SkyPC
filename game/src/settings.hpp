@@ -97,6 +97,7 @@ struct Settings {
     bool better_polygons = false;
     bool hires_coordinates = true;
     ntr::TextureSmoothing texture_smoothing = ntr::TextureSmoothing::Off;  // blend the game's textures (OpenGL renderer)
+    int sprite_smoothing = 0;  // native sprites (supported native world): 0 off, 1 sharp, 2 pixel-art (see native_sprites_pass.hpp)
     bool stable_textures = false;  // cut quads with warping texture coordinates into a grid (see ntr::VideoSettings)
     bool interpolate = true;    // 3D at 60 fps (frame interpolation)
     bool display_rate = false;  // with interpolate: 3D at the display's refresh rate (OpenGL/compute renderers)

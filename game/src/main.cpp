@@ -42,6 +42,7 @@
 #include "screen_survey.hpp"
 #include "native_ui_bridge.hpp"
 #include "native_world_bridge.hpp"
+#include "native_sprites_pass.hpp"
 #include "scene_layout.hpp"
 #include "story_jump.hpp"
 
@@ -232,6 +233,7 @@ public:
         v.hires_coordinates = settings.hires_coordinates;
         v.stable_textures = settings.stable_textures;
         v.texture_smoothing = settings.texture_smoothing;
+        eos::sprites::smoothing = settings.sprite_smoothing;
         v.interpolate = settings.interpolate;
         v.wide_extra = wanted_extra();
         v.wide_2d = true;  // Explorers of Sky is 2D: both screens, backgrounds included, are wide
@@ -3127,6 +3129,14 @@ bool parse_texture_smoothing(const std::string& s, ntr::TextureSmoothing& t) {
     return true;
 }
 
+bool parse_sprite_smoothing(const std::string& s, int& t) {
+    if (s == "off") t = 0;
+    else if (s == "sharp") t = 1;
+    else if (s == "pixel-art") t = 2;
+    else return false;
+    return true;
+}
+
 bool parse_filter(const std::string& s, video::Filter& f) {
     if (s == "nearest") f = video::Filter::Nearest;
     else if (s == "linear") f = video::Filter::Linear;
@@ -3204,6 +3214,7 @@ int main(int argc, char** argv) {
                      "  --filter nearest|linear|sharp        scaling to the window (default linear)\n"
                      "  --better-polygons                    opengl: better quad splitting\n"
                      "  --stable-textures                    keep warping ground textures on the surface (differs from the DS)\n"
+                     "  --sprite-smoothing off|sharp|pixel-art  smooth native sprites at high resolution (needs native world = supported)\n"
                      "  --texture-smoothing off|smooth|sharp filter the game's textures (OpenGL renderer; differs from the DS)\n"
                      "  --no-interpolate                     3D at the game's 30 fps (default: interpolated to 60)\n"
                      "  --display-rate                       3D interpolated to the display's refresh rate (vsync)\n"
@@ -3524,6 +3535,8 @@ int main(int argc, char** argv) {
         else if (a == "--stable-textures")
             settings.stable_textures = true;
         else if (a == "--texture-smoothing" && has_value && parse_texture_smoothing(argv[i + 1], settings.texture_smoothing))
+            ++i;
+        else if (a == "--sprite-smoothing" && has_value && parse_sprite_smoothing(argv[i + 1], settings.sprite_smoothing))
             ++i;
         else if (a == "--no-hires-coordinates")
             settings.hires_coordinates = false;

@@ -2,6 +2,21 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26: sprite smoothing (native sprites, upscaled without losing the pixel-art look)
+
+**Done**
+- New setting `graphics.sprite_smoothing` = off | sharp | pixel-art (`--sprite-smoothing`, Settings > Graphics > "Sprite smoothing", default off). Global
+  `eos::sprites::smoothing` (native_sprites_pass.hpp) set in main.cpp next to texture_smoothing; the fragment shader in native_sprites_pass.cpp does it.
+  Sharp = sharp-bilinear on the texel grid (alpha-weighted, cut-out stays hard). Pixel-art = EPX corner rounding on a half-texel grid, then the same
+  sharp blend; only neighbour colours are copied, so palette and outlines are kept.
+- Evidence: beach-cave replay frame 11550, scale 4, 16:9, native_world=supported: `work/spr/off.png` vs `work/spr/pixel-art.png`, crop `work/spr/cmp.png`
+  (corners rounded, outlines crisp). `./dev port build` OK. Run needs `SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy` and `EOS_ROM=../roms/...`.
+
+**Open**: only sprites on the native path (`native_world=supported`, OpenGL) are affected; portraits, menu icons and fallback sprites are not. Sharp mode and
+affine/double-size sprites not looked at; no unit test for the new setting key. User check: look at pixel-art in the dungeon and in town at 4x+.
+
+**Next**: user feedback on pixel-art vs sharp; then portraits (drawn elsewhere) if wanted.
+
 ## 2026-11-25 night 8: fit scenes move the game's camera too
 
 **Done**

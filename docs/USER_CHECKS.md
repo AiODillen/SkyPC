@@ -145,3 +145,5 @@ screen during beach scripts M01A0104/M01A0702 are not seen while the bottom is s
 4. [x] Dungeon HUD drag to place (2026-11-07): Settings > Interface > Arrange dungeon HUD (user check above).
 3. W3 rollout: natural weather and dark-floor fixtures, window masks / display capture / split effects, coverage gate, then
    native UI on by default and native world per scene.
+
+- Verify (2026-11-26): Settings > Graphics > Sprite smoothing (Sharp / Pixel-art) with Native world = Supported at 4x+: do Pokémon keep their look (outlines, flat colours), any shimmer while moving, any halo at edges?

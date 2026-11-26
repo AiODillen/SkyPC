@@ -2,7 +2,9 @@
 #include "native_sprites.hpp"
 #include "ntr/sprite_layer.hpp"
 #include <set>
+#include <atomic>
 namespace eos::sprites {
+extern std::atomic<int> smoothing;  // 0 off (nearest), 1 sharp, 2 pixel-art (EPX corners + sharp blend)
 struct NativeSprite {
     uint64_t group=0;
     unsigned fragment=0;

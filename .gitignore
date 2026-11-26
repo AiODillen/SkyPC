@@ -70,3 +70,6 @@ dist/
 build_pkg.log
 smoke_linux.log
 /.codegraph/
+
+# local scratch: replays, screenshots, copied bug dumps (game art / saves: never commit)
+work/

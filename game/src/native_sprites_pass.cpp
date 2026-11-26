@@ -9,6 +9,7 @@
 #include <set>
 
 namespace eos::sprites {
+std::atomic<int> smoothing{0};
 namespace {
 constexpr int widths[16]={8,16,8,8,16,32,8,8,32,32,16,8,64,64,32,8};
 constexpr int heights[16]={8,8,16,8,16,8,32,8,32,16,32,8,64,32,64,8};
@@ -53,16 +54,48 @@ void main(){
 })";
 const char* fs=R"(#version 330 core
 uniform sampler2D atlas;
+uniform int smoothing;
 in vec2 coord;
 flat in vec4 geom,rot,flags;
 flat in float bgprio;
 layout(location=0) out vec4 colour;
 layout(location=1) out vec4 metadata;
+vec4 tex(ivec2 q){
+    if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,ivec2(geom.zw))))return vec4(0);
+    return texelFetch(atlas,ivec2(geom.xy)+q,0);
+}
+bool same(vec4 a,vec4 b){return (a.a==0.0&&b.a==0.0)||a==b;}
+// EPX: one source texel is cut into four half texels; a corner is rounded when the two neighbours towards it agree
+// and differ from the two opposite ones. Colours are only ever copied from neighbours, so the palette is kept.
+vec4 epx(ivec2 cell){
+    ivec2 s=ivec2(floor(vec2(cell)*0.5)),d=(cell-2*s)*2-1;
+    vec4 P=tex(s);
+    if(P.a==0.0)return P;
+    vec4 N=tex(s+ivec2(0,d.y)),E=tex(s+ivec2(d.x,0)),S=tex(s-ivec2(0,d.y)),W=tex(s-ivec2(d.x,0));
+    if(same(N,E)&&!same(E,S)&&!same(N,W))return N;
+    return P;
+}
+vec4 grid(ivec2 c){return smoothing==2?epx(c):tex(c);}
 void main(){
     vec2 p=coord;
-    if(flags.z>0){p=vec2(dot(p,rot.xy),dot(p,rot.zw))/256.0+geom.zw*0.5;if(any(lessThan(p,vec2(0)))||any(greaterThanEqual(p,geom.zw)))discard;}
+    if(flags.z>0)p=vec2(dot(p,rot.xy),dot(p,rot.zw))/256.0+geom.zw*0.5;
     else{if(flags.x!=0)p.x=geom.z-p.x;if(flags.y!=0)p.y=geom.w-p.y;}
-    colour=texelFetch(atlas,ivec2(geom.xy)+ivec2(p),0);if(colour.a==0)discard;
+    vec2 fw=fwidth(p);
+    if(flags.z>0&&(any(lessThan(p,vec2(0)))||any(greaterThanEqual(p,geom.zw))))discard;
+    if(smoothing==0){
+        colour=texelFetch(atlas,ivec2(geom.xy)+ivec2(p),0);if(colour.a==0)discard;
+    }else{
+        // sharp bilinear on the (half-texel for EPX) grid: flat inside a cell, one screen pixel of blend at the edges
+        float k=smoothing==2?2.0:1.0;
+        float w=clamp(max(fw.x,fw.y)*k,1.0/256.0,1.0);
+        vec2 q=p*k-0.5,b=floor(q),f=clamp((fract(q)-0.5)/w+0.5,0.0,1.0);
+        ivec2 c=ivec2(b);
+        vec4 t00=grid(c),t10=grid(c+ivec2(1,0)),t01=grid(c+ivec2(0,1)),t11=grid(c+ivec2(1,1));
+        float a00=t00.a*(1.0-f.x)*(1.0-f.y),a10=t10.a*f.x*(1.0-f.y),a01=t01.a*(1.0-f.x)*f.y,a11=t11.a*f.x*f.y;
+        float a=a00+a10+a01+a11;
+        if(a<0.5)discard;
+        colour=vec4((t00.rgb*a00+t10.rgb*a10+t01.rgb*a01+t11.rgb*a11)/a,1.0);
+    }
     metadata=vec4(flags.w==1?1.0/255.0:0,0,0,bgprio/255.0);
 })";
 unsigned shader(GLenum kind,const char* text){
@@ -218,7 +251,7 @@ bool Pass::prepare(const NativeScene& scene) {
             vertices.insert(vertices.end(),data,data+18);
         }
     }
-    glUseProgram(program_);glUniform1i(glGetUniformLocation(program_,"atlas"),0);glUniform1f(glGetUniformLocation(program_,"extra"),float(scene.extra));
+    glUseProgram(program_);glUniform1i(glGetUniformLocation(program_,"atlas"),0);glUniform1i(glGetUniformLocation(program_,"smoothing"),std::clamp(smoothing.load(),0,2));glUniform1f(glGetUniformLocation(program_,"extra"),float(scene.extra));
     glBindVertexArray(vao_);glBindBuffer(GL_ARRAY_BUFFER,buffer_);glBufferData(GL_ARRAY_BUFFER,vertices.size()*sizeof(float),vertices.data(),GL_STREAM_DRAW);
     const int sizes[6]={2,2,4,4,4,2},offsets[6]={0,2,4,8,12,16};
     for(unsigned i=0;i<6;++i){glEnableVertexAttribArray(i);glVertexAttribPointer(i,sizes[i],GL_FLOAT,GL_FALSE,18*sizeof(float),reinterpret_cast<void*>(uintptr_t(offsets[i]*sizeof(float))));}
