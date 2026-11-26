@@ -395,3 +395,113 @@ extern "C" void eos_exp_share_max(NtrCpu* c) {
 extern "C" void eos_exp_share_summary(NtrCpu* c) {
     if (static_cast<int32_t>(c->r[0]) < 0) c->r[0] = 0;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Push allies (setting game.push_allies; after the PushAllies patch by Anonymous, SkyTemple, GPL-3). Walking into an ally pushes it
+// one tile on (straight, then the two diagonals ahead, then the two sides), pushing up to 3 more allies in a chain; B + direction
+// swaps places as before. Nothing can move: the turn is not used. The log line is the patch's English text.
+namespace cfie {
+bool push_allies = false;
+}
+
+namespace {
+constexpr uint32_t kHeldButtons = 0x0237D294;             // the dungeon's held-button bits (2 = B)
+constexpr uint32_t kDirections = 0x02352328;              // DIRECTIONS_XY: s16 x, y per direction
+constexpr uint32_t kSetMonsterActionFields = 0x022EBDB8;
+constexpr uint32_t kSubstitutePlaceholder = 0x022E3418;   // SubstitutePlaceholderStringTags(slot, entity, 0)
+constexpr uint32_t kLogMessageWithPopup = 0x0234C0BC;     // (entity, text)
+constexpr uint32_t kCannotStandOnTile = 0x02300384;       // CannotStandOnTileNoMonsterCheck(entity, &pos)
+constexpr uint32_t kCanMoveDiagonal = 0x02301A88;         // ov29_0230105C(entity, direction): corners allow the step
+constexpr uint32_t kIsChargingTwoTurnMove = 0x02325084;
+constexpr uint32_t kGetTile = 0x02336CCC;
+constexpr uint32_t kIsExperienceLocked = 0x022FC4EC;
+constexpr uint32_t kCanAct = 0x022F3F98;                  // status check the patch uses (sleep, freeze, ... -> 0)
+constexpr uint8_t kPushOrder[8][4] = {{7, 1, 6, 2}, {0, 2, 7, 3}, {1, 3, 0, 4}, {2, 4, 1, 5},
+                                      {3, 5, 2, 6}, {4, 6, 3, 7}, {5, 7, 4, 0}, {6, 0, 5, 1}};
+
+uint32_t gcall(NtrCpu* c, uint32_t fn, uint32_t a0, uint32_t a1 = 0, uint32_t a2 = 0, uint32_t a3 = 0) {
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    c->r[0] = a0, c->r[1] = a1, c->r[2] = a2, c->r[3] = a3;
+    ntr_call(c, fn);
+    const uint32_t ret = c->r[0];
+    std::memcpy(c->r, saved, sizeof saved);
+    return ret;
+}
+
+bool pushable(NtrCpu* c, uint32_t info) {
+    const bool ally = ntr_rd8(c, info + 6) == 0;
+    const uint8_t kind = ntr_rd8(c, info + 9);
+    if (!ally && kind != 1 && kind != 2 && !gcall(c, kIsExperienceLocked, info) && ntr_rd8(c, info + 0xBC) != 7) return false;
+    if (!gcall(c, kCanAct, info) || ntr_rd8(c, info + 0xD0) == 2) return false;
+    const uint8_t tactic = ntr_rd8(c, info + 0xBD);
+    return tactic == 0 || tactic == 2 || tactic == 4;
+}
+
+// Gives `e` a move action one tile in `dir` (the patch's MoveDirection).
+void set_move(NtrCpu* c, uint32_t e, int dir) {
+    const uint32_t info = ntr_rd32(c, e + 0xB4);
+    gcall(c, kSetMonsterActionFields, info + 0x4A, 2);
+    ntr_wr8(c, info + 0x4E, 0);
+    ntr_wr8(c, info + 0x4C, dir);
+    ntr_wr16(c, info, ntr_rd16(c, info) | 0x8000);
+    ntr_wr16(c, info + 0x17E, ntr_rd16(c, e + 4));
+    ntr_wr16(c, info + 0x180, ntr_rd16(c, e + 6));
+}
+
+bool try_push(NtrCpu* c, uint32_t e, int dir, uint32_t* chain, int depth) {
+    for (int i = 0; i < depth; ++i)
+        if (chain[i] == e) return false;
+    if (depth >= 4) return false;
+    chain[depth] = e;
+    for (int k = 0; k < 5; ++k) {
+        const int d = k == 0 ? dir : kPushOrder[dir & 7][k - 1];
+        const int16_t x = static_cast<int16_t>(ntr_rd16(c, e + 4) + ntr_rd16(c, kDirections + d * 4));
+        const int16_t y = static_cast<int16_t>(ntr_rd16(c, e + 6) + ntr_rd16(c, kDirections + d * 4 + 2));
+        const uint32_t other = ntr_rd32(c, gcall(c, kGetTile, static_cast<uint32_t>(x), static_cast<uint32_t>(y)) + 0xC);
+        c->r[13] -= 8;  // the position on the guest stack for CannotStandOnTileNoMonsterCheck
+        ntr_wr16(c, c->r[13], x), ntr_wr16(c, c->r[13] + 2, y);
+        const bool blocked = gcall(c, kCannotStandOnTile, e, c->r[13]) != 0;
+        c->r[13] += 8;
+        if (blocked || !gcall(c, kCanMoveDiagonal, e, d)) continue;
+        if (other && (!pushable(c, ntr_rd32(c, other + 0xB4)) || gcall(c, kIsChargingTwoTurnMove, other, 0) ||
+                      !try_push(c, other, d, chain, depth + 1)))
+            continue;
+        set_move(c, e, d);
+        return true;
+    }
+    return false;
+}
+}  // namespace
+
+// SetLeaderAction (EU 0x022F3034): the leader walks into an ally that may swap (r6 = leader, [sp+0x14] = ally, fp = leader info).
+// Continues at 0x022F30FC with r0 = 1 (pushed, the turn is taken) or 0 (still the player's turn).
+extern "C" int eos_push_ally(NtrCpu* c) {
+    if (!cfie::push_allies || (ntr_rd16(c, kHeldButtons) & 2)) return 0;
+    const uint32_t leader = c->r[6], ally = ntr_rd32(c, c->r[13] + 0x14), info = c->r[11];
+    uint32_t chain[4] = {};
+    if (!try_push(c, ally, ntr_rd8(c, info + 0x4C) & 7, chain, 0)) {
+        c->r[0] = 0;
+        return 1;
+    }
+    gcall(c, kSetMonsterActionFields, info + 0x4A, 2);
+    gcall(c, kSubstitutePlaceholder, 0, leader, 0);
+    gcall(c, kSubstitutePlaceholder, 1, ally, 0);
+    static const char kText[] = "[string:0] pushed [string:1]!";
+    c->r[13] -= (sizeof kText + 3) & ~3u;
+    for (uint32_t i = 0; i < sizeof kText; ++i) ntr_wr8(c, c->r[13] + i, static_cast<uint8_t>(kText[i]));
+    gcall(c, kLogMessageWithPopup, leader, c->r[13]);
+    c->r[13] += (sizeof kText + 3) & ~3u;
+    ntr_wr8(c, info + 0x4E, 1);
+    ntr_wr16(c, info, ntr_rd16(c, info) | 0x8000);
+    ntr_wr8(c, ntr_rd32(c, kDungeonPtr) + 0x10, 1);
+    c->r[0] = 1;
+    return 1;
+}
+
+// SetLeaderAction (EU 0x022F3078 -> 0x022F3090): with pushing on, the B + direction swap keeps the leader's flag as a plain swap.
+extern "C" int eos_push_swap(NtrCpu* c) {
+    if (!cfie::push_allies) return 0;
+    c->r[0] = 1, c->r[1] = 2;
+    return 1;
+}

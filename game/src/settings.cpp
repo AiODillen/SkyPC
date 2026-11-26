@@ -201,6 +201,7 @@ const Field kFields[] = {
     BOOL_FIELD("game.short_camera_pauses", short_camera_pauses),
     BOOL_FIELD("game.fast_chimecho", fast_chimecho),
     BOOL_FIELD("game.team_control", team_control),
+    BOOL_FIELD("game.push_allies", push_allies),
     Field{"game.exp_share", [](const Settings& s) { return std::to_string(s.exp_share); },
           [](Settings& s, const std::string& v) { return parse_int(v, 0, 100, s.exp_share); }},
     Field{"game.dungeon_speed", [](const Settings& s) { return std::to_string(s.dungeon_speed); },

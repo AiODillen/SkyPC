@@ -1424,6 +1424,8 @@ extern "C" int eos_exp_share_check(NtrCpu*);
 extern "C" int eos_exp_share_quiet(NtrCpu*);
 extern "C" void eos_exp_share_max(NtrCpu*);
 extern "C" void eos_exp_share_summary(NtrCpu*);
+extern "C" int eos_push_ally(NtrCpu*);
+extern "C" int eos_push_swap(NtrCpu*);
 extern "C" void eos_tc_team_menu(NtrCpu*);
 extern "C" void eos_tc_rest_menu(NtrCpu*);
 extern "C" int eos_tc_partners(NtrCpu*);
@@ -1475,6 +1477,8 @@ void* find_hook(const char* name) {
         {"eos_exp_share_quiet", reinterpret_cast<void*>(&eos_exp_share_quiet)},
         {"eos_exp_share_max", reinterpret_cast<void*>(&eos_exp_share_max)},
         {"eos_exp_share_summary", reinterpret_cast<void*>(&eos_exp_share_summary)},
+        {"eos_push_ally", reinterpret_cast<void*>(&eos_push_ally)},
+        {"eos_push_swap", reinterpret_cast<void*>(&eos_push_swap)},
         {"eos_tc_team_menu", reinterpret_cast<void*>(&eos_tc_team_menu)},
         {"eos_tc_rest_menu", reinterpret_cast<void*>(&eos_tc_rest_menu)},
         {"eos_tc_partners", reinterpret_cast<void*>(&eos_tc_partners)},

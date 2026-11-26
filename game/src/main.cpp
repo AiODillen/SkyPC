@@ -112,6 +112,7 @@ std::map<std::string, std::string> emulation_settings(const Settings& s) {
             {"fast_chimecho", s.fast_chimecho ? "1" : "0"},
             {"team_control", s.team_control ? "1" : "0"},
             {"exp_share", std::to_string(s.exp_share)},
+            {"push_allies", s.push_allies ? "1" : "0"},
             {"analog_movement", analog[std::clamp(int(s.controls.analog_movement), 0, 2)]},
             {"aspect", std::to_string(int(s.aspect))}};
 }
@@ -125,6 +126,7 @@ void apply_qol(const Settings& s) {
     cfie::fast_chimecho = s.fast_chimecho;
     cfie::team_control = s.team_control;
     cfie::exp_share = s.exp_share;
+    cfie::push_allies = s.push_allies;
 }
 
 bool is_intro_script(const std::string& s) {

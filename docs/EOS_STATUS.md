@@ -2,6 +2,20 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (10): Push allies (tier 2)
+
+**Done**
+- `game.push_allies` (Settings > Game > Gameplay options, off by default, emulation setting): PushAllies as 2 jump hooks (HANDOFF
+  "Push allies"). Drenched Bluff + `work/qol/push.txt` (Left at 9100 and 9400, into the partner): off, leader and partner swap; on, the
+  partner is pushed one tile left, the leader steps after it and the log shows "aaaaaaaaa pushed Piplup!" both times
+  (`work/qol/pcmp009300.png`, `pmsg.png`).
+- ctest: all pass except the parked native_presentation_report (flaky: it passed in (9)).
+
+**Open**: B + direction swap, chains of 3+ allies, diagonal/side pushes in corridors, a blocked push (turn kept) not tested (USER_CHECKS).
+  The log text is English in every language (the patch replaces ROM string 299; we log our own text via LogMessageWithPopup).
+
+**Next**: ChooseStarter / AppraiseAll (new menus + text: native UI); remaining tier 2 traps/softlock options; tier 3 auto-explore.
+
 ## 2026-11-26 (9): Exp. Share (tier 2)
 
 **Done**

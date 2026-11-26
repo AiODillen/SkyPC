@@ -225,3 +225,7 @@ ov029 02303228 jump eos_exp_share_check 0230322c   # level check runs with no pe
 ov029 0230329c jump eos_exp_share_quiet 023032d8   #   without the "gained 0 Exp." message
 ov029 02303ae4 point eos_exp_share_max          # LevelUp: before `strb r5, [r7, #0xa]`; level 100 caps the experience
 main 0205a908 point eos_exp_share_summary       # summary: before `str r0, [sp, #0x90]` (exp to next level, never negative)
+
+# Push allies (setting game.push_allies; speed_hooks.cpp, after the PushAllies patch). Off = the game's own code.
+ov029 022f3034 jump eos_push_ally 022f30fc      # SetLeaderAction: walking into a swappable ally pushes it (B held: swap)
+ov029 022f3078 jump eos_push_swap 022f3090      #   the swap's B check replaced by r0 = 1 (the patch's HookPush2)

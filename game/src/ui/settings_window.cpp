@@ -605,6 +605,9 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "When your team gains experience in a dungeon, every other recruited Pokemon gets this share of it too (not in "
             "special episodes or dungeons that reset levels or give no experience). They level up the next time they join a "
             "dungeon; until then their summary shows 0 Exp. to the next level.");
+        bool_row(leftPane, rightPane, "Push allies", SETTING(push_allies),
+            "Walking into a team member pushes it one tile on (or to the side), so it no longer blocks corridors. Hold B "
+            "while walking into it to swap places as before. The message log line is in English.");
     });
 
     add_tab("Interface", [this](Rml::Element* content) {

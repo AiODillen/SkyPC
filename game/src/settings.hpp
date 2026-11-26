@@ -130,6 +130,7 @@ struct Settings {
     bool fast_chimecho = false;  // FastChimecho: the Assembly's add/remove/leader actions go straight back to the list
     bool team_control = false;  // CompleteTeamControl: Start on the leader's turn switches to playing every team member's turn
     int exp_share = 0;          // AddExperienceShare: percent of the team's experience other recruits get (0, 25, 50, 100)
+    bool push_allies = false;   // PushAllies: walking into an ally pushes it, B + direction swaps
     int text_speed = 1;        // characters shown per step 1-4 times the game's, 5 = whole pages at once
     // Controls
     input::Bindings controls = input::Bindings::defaults();
