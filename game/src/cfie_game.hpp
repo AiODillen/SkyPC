@@ -100,6 +100,8 @@ extern std::atomic<bool> track_stairs;
 extern std::atomic<bool> request_stairs;
 extern std::atomic<int> request_levels;
 extern std::atomic<bool> request_skip;
+// Move keys (actions use_move_1..4, script step `move N`): the leader uses move slot N-1 at its next turn (speed_hooks.cpp).
+extern std::atomic<int> request_move;
 // What a cheat could not do or did, for a toast (the frontend resets it): 1 boss fight (no skip), 2 to the last floor,
 // 3 dungeon finished, 4 the warp onto the stairs failed.
 extern std::atomic<int> cheat_note;

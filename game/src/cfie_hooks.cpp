@@ -1412,6 +1412,7 @@ extern "C" void eos_ui_draw_oam_grouped(NtrCpu* c) { eos::native_ui::draw_oam_gr
 extern "C" void eos_ui_draw_oam_completed(NtrCpu* c,const uint32_t* e) { eos::native_ui::draw_oam_completed(c,e); eos::sprites::fragment_end(c,e); }
 
 // Speed hooks (speed_hooks.cpp).
+extern "C" int eos_move_key(NtrCpu*);
 extern "C" void eos_qol_weather_begin(NtrCpu*);
 extern "C" void eos_qol_weather_end(NtrCpu*);
 extern "C" void eos_qol_chimecho_r3(NtrCpu*);
@@ -1444,6 +1445,7 @@ void* find_hook(const char* name) {
         const char* name;
         void* fn;
     } kHooks[] = {
+        {"eos_move_key", reinterpret_cast<void*>(&eos_move_key)},
         {"eos_qol_weather_begin", reinterpret_cast<void*>(&eos_qol_weather_begin)},
         {"eos_qol_weather_end", reinterpret_cast<void*>(&eos_qol_weather_end)},
         {"eos_qol_chimecho_r3", reinterpret_cast<void*>(&eos_qol_chimecho_r3)},

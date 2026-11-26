@@ -1869,6 +1869,7 @@ private:
             if (step == "stairs") cfie::request_stairs = true;
             else if (step.rfind("levelup ", 0) == 0) cfie::request_levels = std::atoi(step.c_str() + 8);
             else if (step == "skipfloors") cfie::request_skip = true;
+            else if (step.rfind("move ", 0) == 0) cfie::request_move = std::atoi(step.c_str() + 5);
         }
         cfie::stick = {in.ax, in.ay};
         cfie::analog_movement = cfie::AnalogMovement(in.analog);
@@ -1978,6 +1979,20 @@ private:
             ui::push_toast({"info", "Dungeon speed " + std::to_string(settings.dungeon_speed) + "x",
                             "Walking, messages and animations in dungeons (Settings > Game > Dungeon speed).",
                             std::chrono::seconds(2)});
+            return;
+        }
+        case input::Action::UseMove1:
+        case input::Action::UseMove2:
+        case input::Action::UseMove3:
+        case input::Action::UseMove4: {  // (recorded as script steps, so a replay repeats them)
+            if ((restore_frame || !script.empty()) && !mix_real_input) return;
+            if (!runtime_->overlay_loaded(29)) return;
+            const int n = int(a) - int(input::Action::UseMove1) + 1;
+            const std::string step = "move " + std::to_string(n);
+            cfie::request_move = n;
+            recorder.command(frames_ + 1, step);
+            checkpoint_recorder_.command(frames_ + 1, step);
+            if (compare_) compare_steps_.push_back(step);
             return;
         }
         case input::Action::WarpStairs:
@@ -2495,6 +2510,7 @@ private:
             if (s.stairs && s.frame == f) cfie::request_stairs = true;
             if (s.levels && s.frame == f) cfie::request_levels = s.levels;
             if (s.skip && s.frame == f) cfie::request_skip = true;
+            if (s.move && s.frame == f) cfie::request_move = s.move;
             if (s.go) {
                 const bool active = f >= s.frame && f < s.frame + s.frames;
                 cfie::track_stairs = active;

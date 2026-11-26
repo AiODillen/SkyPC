@@ -19,6 +19,7 @@ const ActionInfo kActions[kActionCount] = {
     {"show_controls", "Show controls overlay"}, {"show_original", "Show original rendering"},
     {"cycle_view", "View: DS / 16:9 / 21:9"}, {"speed_up", "Speed-up (on/off)"},
     {"dungeon_speed", "Dungeon speed (1x-4x)"},
+    {"use_move_1", "Use move 1"}, {"use_move_2", "Use move 2"}, {"use_move_3", "Use move 3"}, {"use_move_4", "Use move 4"},
     {"warp_stairs", "Cheat: onto the stairs"}, {"level_up", "Cheat: team +5 levels"},
     {"skip_floors", "Cheat: last floor / finish dungeon"},
 };
@@ -87,7 +88,11 @@ Bindings Bindings::defaults() {
     bind(Action::WarpStairs, SDL_SCANCODE_PAGEDOWN, {});  // (cheats, in a dungeon: see cfie::request_stairs / request_levels)
     bind(Action::LevelUp, SDL_SCANCODE_PAGEUP, {});
     bind(Action::SkipFloors, SDL_SCANCODE_END, {});
-    bind(Action::DungeonSpeed, SDL_SCANCODE_D, {});     // (Settings::dungeon_speed 1x -> 2x -> 3x -> 4x)
+    bind(Action::DungeonSpeed, SDL_SCANCODE_D, {});
+    bind(Action::UseMove1, SDL_SCANCODE_1, {});         // (cfie::request_move)
+    bind(Action::UseMove2, SDL_SCANCODE_2, {});
+    bind(Action::UseMove3, SDL_SCANCODE_3, {});
+    bind(Action::UseMove4, SDL_SCANCODE_4, {});     // (Settings::dungeon_speed 1x -> 2x -> 3x -> 4x)
     bind(Action::SpeedUp, SDL_SCANCODE_TAB, {});         // (the game runs faster while on: Settings::speedup)       // (DS screens side by side -> 16:9 -> 21:9 single screen, see view_mode)
     return b;
 }

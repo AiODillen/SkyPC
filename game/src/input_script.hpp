@@ -13,6 +13,7 @@
 //   go [frames]            testing: in a dungeon, steer the leader toward the stairs (D-pad, from the game's own positions)
 //   warp                   testing: in a dungeon, warp the leader to within 2 tiles of the stairs (the game's own TryWarp)
 //   stairs                 cheat: in a dungeon, at the leader's next turn it is warped onto the stairs (stairs prompt)
+//   move N                 in a dungeon, the leader uses its move N (1-4) at its next turn (the move keys)
 //   levelup N              cheat: in a dungeon, at the leader's next turn every team member gains N levels (Golden Seed)
 //   skipfloors             cheat: in a dungeon, at the leader's next turn go to the last floor (on it: finish the dungeon)
 //   acting SPEC            testing/debugging: start a story point at the frame loop of this frame, exactly as --acting-at-frame
@@ -54,6 +55,7 @@ struct Step {
     bool stairs = false;  // cheat: the leader onto the stairs (cfie::request_stairs)
     int levels = 0;       // cheat: the team gains this many levels (cfie::request_levels)
     bool skip = false;    // cheat: to the last floor / finish the dungeon (cfie::request_skip)
+    int move = 0;         // move key: the leader uses move slot 1-4 (cfie::request_move)
     std::string acting;   // acting SPEC: a story point started at the frame loop of this frame (main.cpp queue_acting)
 };
 

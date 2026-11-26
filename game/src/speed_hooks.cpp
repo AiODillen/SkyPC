@@ -6,10 +6,13 @@
 #include <cstdint>
 #include <cstring>
 
+#include <atomic>
+
 #include "cfie_game.hpp"
 #include "ntr/recomp.h"
 
 namespace cfie {
+std::atomic<int> request_move{0};
 int dungeon_speed = 1;
 int text_speed = 1;
 bool no_tips = false, weather_no_stop = false, short_camera_pauses = false, fast_chimecho = false;
@@ -148,3 +151,15 @@ extern "C" void eos_qol_chimecho_r1(NtrCpu* c) { if (cfie::fast_chimecho) c->r[1
 extern "C" void eos_qol_chimecho_r0(NtrCpu* c) { if (cfie::fast_chimecho) c->r[0] = 0xC; }
 extern "C" void eos_qol_chimecho_r1eq(NtrCpu* c) { if (cfie::fast_chimecho && c->z) c->r[1] = 0xC; }  // (after `moveq r1, #0`)
 extern "C" int eos_qol_chimecho_skip(NtrCpu*) { return cfie::fast_chimecho ? 1 : 0; }
+
+// ---- Move keys (actions use_move_1..4; the idea of MoveShortcuts, Frostbyte). SetLeaderAction's per-frame button checks (EU 0x022F2694,
+// before `ldr r0, =buttons`; r6 = the leader, r9 = its monster data): with a move key pending, continue at the game's own "use the set
+// move" path (0x022F24D4, after L+A found the set move in r4), which checks PP and linked moves, prints the game's messages and sets
+// the action. An empty slot is ignored.
+extern "C" int eos_move_key(NtrCpu* c) {
+    const int n = cfie::request_move.exchange(0, std::memory_order_relaxed);
+    if (n < 1 || n > 4) return 0;
+    if ((ntr_rd8(c, c->r[9] + 0x124 + 8 * uint32_t(n - 1)) & 1) == 0) return 0;  // (move::flags0 bit 0: the slot holds a move)
+    c->r[4] = uint32_t(n - 1);
+    return 1;
+}

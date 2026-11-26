@@ -2,6 +2,18 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (7): move keys 1-4 (tier 2); tier 2 bug fixes not needed on EU
+
+**Done**
+- Actions `use_move_1..4` (keys 1-4), script step `move N`, hook `eos_move_key` (HANDOFF "Move keys"). Drenched Bluff quicksave +
+  `work/qol/move.txt` (`move 1` at 9000): "used Tackle!" at frame 9030; same run without the step: no move (`work/qol/move.png`).
+- FixEvolutionGlitch / FixMemorySoftlock / AntiSoftlock checked: not needed on the EU ROM (HANDOFF).
+
+**Open**: the tips comparison of (6) was still running (o1 at frame ~33000, no difference yet). Move keys: no-PP / sealed / linked
+moves only follow the game's own path, not tested.
+
+**Next**: tips result; then CompleteTeamControl (cipnit_asm_mods/completeteamcontrol.asm, 363 lines) or ChooseStarter.
+
 ## 2026-11-26 (6): QoL tier 1: fewer-pauses toggles and intro skip
 
 **Done**

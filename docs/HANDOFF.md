@@ -16,6 +16,11 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
   `_resources/patches/asm_patches` (Frostbyte's are a submodule: github.com/Frostbyte0x70/EoS-asm-patches `src/`).
 - Skip the intro (`game.skip_intro`, default on): the opening movie is a ground script, level T02A scenes 01-04 (title = T02A05); Start
   is OR'd into the input every 60 frames while `scene_key_.script` is one of them (`is_intro_script`, main.cpp), live play only.
+- Move keys (actions `use_move_1..4`, keys 1-4; script step `move N`, recorded like the cheats): `eos_move_key`, a `jump` from
+  SetLeaderAction's per-frame button checks (EU 0x022F2694) to the L+A "use the set move" path 0x022F24D4 with r4 = slot (r9 = the
+  leader's monster data; +0x124 + 8n bit 0 = slot used). Test: `work/qol/move.txt` on Drenched Bluff ("used Tackle!" at 9030).
+- Tier 2 bug fixes are not needed on EU: FixEvolutionGlitch is NA-only (EU ov16_0238CC64 already copies with StrncpySimple, 10);
+  FixMemorySoftlock / AntiSoftlock only matter for hacked ROMs (big sprites, broken scripts).
   Trap: `cfie::events.title_bgm_started` is never set, so the logo skip always runs to kMaxLogoSkipFrames (900) or the first input.
 
 ## DS comparison window (debugging) — 2026-11-19
@@ -586,7 +591,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Game window frames are drawn ~8 px outside the WINDOW_LIST rectangle; the battle log is window x 16, y 136, 28 x 5 tiles.
 
 ## Roadmap (tick as you go; details in GOALS.md)
-- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); [ ] AppraiseAll (needs a new menu + strings: do it with the native UI)
+- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4 (tier 2); [ ] AppraiseAll (needs a new menu + strings: do it with the native UI)
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
 - [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ
 - [x] Boots, intro + title screen render (frames 0-3000)
