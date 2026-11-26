@@ -115,8 +115,15 @@ messages on, e.g. "grew to Level 6!").
   - Messages that wait for a button (level-ups, tips) pause it until you press B or A.
   - Not yet tried in a Kecleon shop, a Monster House or with a water-walking leader (user check).
 
+### Exact move power and accuracy — Settings > Game > Exact move power and accuracy (off)
+A move's Info page ("Detailed Information") shows the exact number after the game's stars: "Hit Ratio: ★★★★★★★★ 95%",
+"Power: ★★★★ 6". Done without changing the game's font (the SkyTemple ChangeMoveStatsDisplay patch draws bars with a modified
+markfont.dat instead).
+- Caveats: power is the move's base power, without Ginseng boosts. "Sure shot" and "No Damage" lines get no number. Type was already
+  shown by the game. Only checked in a dungeon's Moves > Info in English; town move lists and other languages are a user check.
+
 ### Still open in tier 3
-- Move power/accuracy/type in the moves menu; item/IQ details in the right info column.
+- Item/IQ details in the right info column.
 - In-game timer / FPS on the native HUD.
 - Soft reset (back to the title) key.
 

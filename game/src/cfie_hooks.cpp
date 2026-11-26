@@ -1445,6 +1445,8 @@ extern "C" void eos_appraise_start(NtrCpu*);
 extern "C" void eos_appraise_money(NtrCpu*);
 extern "C" void eos_appraise_loop(NtrCpu*);
 extern "C" int eos_ground_repeat(NtrCpu*);
+extern "C" void eos_move_stat_accuracy(NtrCpu*, const uint32_t*);
+extern "C" void eos_move_stat_power(NtrCpu*, const uint32_t*);
 extern "C" void eos_appraise_step(NtrCpu*);
 extern "C" void eos_appraise_box(NtrCpu*);
 extern "C" void eos_appraise_next(NtrCpu*);
@@ -1518,6 +1520,8 @@ void* find_hook(const char* name) {
         {"eos_appraise_money", reinterpret_cast<void*>(&eos_appraise_money)},
         {"eos_appraise_loop", reinterpret_cast<void*>(&eos_appraise_loop)},
         {"eos_ground_repeat", reinterpret_cast<void*>(&eos_ground_repeat)},
+        {"eos_move_stat_accuracy", reinterpret_cast<void*>(&eos_move_stat_accuracy)},
+        {"eos_move_stat_power", reinterpret_cast<void*>(&eos_move_stat_power)},
         {"eos_appraise_step", reinterpret_cast<void*>(&eos_appraise_step)},
         {"eos_appraise_box", reinterpret_cast<void*>(&eos_appraise_box)},
         {"eos_appraise_next", reinterpret_cast<void*>(&eos_appraise_next)},

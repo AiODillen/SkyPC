@@ -208,6 +208,7 @@ const Field kFields[] = {
     BOOL_FIELD("game.no_one_room_mh", no_one_room_mh),
     BOOL_FIELD("game.same_type_partner", same_type_partner),
     BOOL_FIELD("game.appraise_all", appraise_all),
+    BOOL_FIELD("game.move_stats", move_stats),
     Field{"game.starter", [](const Settings& s) { return std::to_string(s.starter); },
           [](Settings& s, const std::string& v) { return parse_int(v, 0, 599, s.starter); }},
     Field{"game.exp_share", [](const Settings& s) { return std::to_string(s.exp_share); },

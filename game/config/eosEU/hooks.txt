@@ -260,3 +260,7 @@ ov025 0238bbe8 point eos_appraise_next          #   step 17 before its message: 
 # Skip cutscenes already seen (speed_hooks.cpp; main.cpp scene_skip): GroundMainLoop's `b` back to the frame start; nonzero runs
 # the per-frame logic block (0x022E98D4) again in the same frame.
 ov011 022e98f4 jump eos_ground_repeat 022e98d4
+
+# Move stats (speed_hooks.cpp, game.move_stats): the exact accuracy / power after the stars of a move's description.
+main 020245c0 after eos_move_stat_accuracy   # SetStringAccuracy(buffer, description string id)
+main 02024688 after eos_move_stat_power      # SetStringPower

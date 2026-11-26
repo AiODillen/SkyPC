@@ -119,6 +119,7 @@ std::map<std::string, std::string> emulation_settings(const Settings& s) {
             {"starter", std::to_string(s.starter)},
             {"same_type_partner", s.same_type_partner ? "1" : "0"},
             {"appraise_all", s.appraise_all ? "1" : "0"},
+            {"move_stats", s.move_stats ? "1" : "0"},
             {"analog_movement", analog[std::clamp(int(s.controls.analog_movement), 0, 2)]},
             {"aspect", std::to_string(int(s.aspect))}};
 }
@@ -139,6 +140,7 @@ void apply_qol(const Settings& s) {
     cfie::starter = s.starter;
     cfie::same_type_partner = s.same_type_partner;
     cfie::appraise_all = s.appraise_all;
+    cfie::move_stats = s.move_stats;
 }
 
 bool is_intro_script(const std::string& s) {

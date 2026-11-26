@@ -59,7 +59,10 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
   (setting the walk action directly skipped partner swaps; monster +0x4E = 1 is the "walk, pick up" flag, 0 a B run). Tiles:
   `[dungeon + y*0xE0 + x*4 + 0xD2E4]` (GetTile's table), +2 bit 1 visited, +8 walkable directions per mobility, +0xC monster,
   +0x10 object (type 2 trap, +0x20 visible; 3 item). `EOS_EXPLORE_TRACE=1` logs steps, `EOS_EXPLORE_IGNORE_ENEMIES=1` (testing).
-- `--no-skip-logos` also keeps the intro (`skip_intro`): ctest background_audio measures the intro's music while unfocused and
+- Move stats (`game.move_stats`): `after` hooks eos_move_stat_accuracy / eos_move_stat_power on SetStringAccuracy 0x020245C0 /
+  SetStringPower 0x02024688 append the number to the star string (only when it starts with "[", i.e. stars). Recipe to reach a move's
+  Info in Drenched Bluff: `work/qol/ms3.txt` (X, A, A, Down x4, A, Down).
+: ctest background_audio measures the intro's music while unfocused and
   drives the window with `--ui-script` (no input script = live play, so the intro skip would press Start).
 - Tier 2 bug fixes are not needed on EU: FixEvolutionGlitch is NA-only (EU ov16_0238CC64 already copies with StrncpySimple, 10);
   FixMemorySoftlock / AntiSoftlock only matter for hacked ROMs (big sprites, broken scripts).
@@ -633,7 +636,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Game window frames are drawn ~8 px outside the WINDOW_LIST rectangle; the battle log is window x 16, y 136, 28 x 5 tiles.
 
 ## Roadmap (tick as you go; details in GOALS.md)
-- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4, Complete Team Control, Exp. Share, push allies, partner traps, pitfall tweak, no one-room Monster Houses, starter / same-type partner (tier 2 done); AppraiseAll (`game.appraise_all`; custom text ids 0xFF00+ via `eos_custom_string`); skip cutscenes already seen (`game.skip_seen_scenes`, tier 1 done); tier 3: [x] auto-explore (action `auto_explore`, key E) [ ] move stats display [ ] timer/FPS [ ] soft reset
+- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4, Complete Team Control, Exp. Share, push allies, partner traps, pitfall tweak, no one-room Monster Houses, starter / same-type partner (tier 2 done); AppraiseAll (`game.appraise_all`; custom text ids 0xFF00+ via `eos_custom_string`); skip cutscenes already seen (`game.skip_seen_scenes`, tier 1 done); tier 3: [x] auto-explore (action `auto_explore`, key E) [x] move stats display (`game.move_stats`) [ ] timer/FPS [ ] soft reset
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
 - [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ
 - [x] Boots, intro + title screen render (frames 0-3000)

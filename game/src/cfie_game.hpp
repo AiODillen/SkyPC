@@ -36,6 +36,7 @@ extern int starter;
 extern bool same_type_partner;
 // Appraise all: Xatu's menu opens every box in the bag at once (speed_hooks.cpp).
 extern bool appraise_all;
+extern bool move_stats;  // the exact accuracy / power after a move description's stars (speed_hooks.cpp)
 // Skip cutscenes already seen (main.cpp scene_skip, recorded as the script step `sceneskip N`): while a seen acting scene runs,
 // ground mode runs its per-frame logic up to this many extra times per frame (speed_hooks.cpp eos_ground_repeat); 0 = off.
 extern std::atomic<int> scene_repeat;

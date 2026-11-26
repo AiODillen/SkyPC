@@ -2,6 +2,20 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27: exact move power and accuracy (tier 3)
+
+**Done**
+- `game.move_stats` (Settings > Game > Fewer pauses > "Exact move power and accuracy", off, emulation setting): `after` hooks on
+  SetStringAccuracy 0x020245C0 / SetStringPower 0x02024688 (buffer, description id 0x27A4 + move) append " N%" / " N"
+  (GetMoveActualAccuracy / GetMoveBasePowerFromId) after the game's stars; "Sure shot" / "No Damage" are left as they are. Simpler than
+  ChangeMoveStatsDisplay (bars in a modified markfont.dat): no font change.
+- Drenched Bluff, X > Moves > Info > Down (`work/qol/ms3.txt`): Tackle "Hit Ratio: 8 stars 95%", "Power: 4 stars 6"; off: stars only
+  (`work/qol/ms3pair.png`); Leer "100%", "No Damage" unchanged (`ms4.png`). ctest 32/32 (native_presentation_report passed: intermittent).
+
+**Open**: power is the move's base power (no Ginseng boosts). Item / IQ details in the right info column (GOALS same line) not done.
+
+**Next**: timer/FPS on the HUD, soft reset; item/IQ details.
+
 ## 2026-11-26 (16): QoL summary written
 
 **Done**: `docs/QOL_FEATURES.md` sums up every QoL feature (tiers 1-3), where it is in the settings, and its caveats/untested cases.

@@ -907,3 +907,25 @@ int eos_auto_explore(NtrCpu* c) {
     if (to_stairs && ny * kMapW + nx == goal) explore_stop(3);  // (the step onto the stairs: the game's stairs prompt follows)
     return 0;
 }
+
+// ---- Move stats (game.move_stats, Settings > Game): the exact number after the game's stars in a move's description (ChangeMoveStatsDisplay
+// does bars in a modified font instead). SetStringAccuracy (EU 0x020245C0) / SetStringPower (0x02024688) take (buffer, string id of the
+// move's description = 0x27A4 + move id) and fill the buffer with star glyphs, or with "Sure shot" / "No damage" (then nothing is added),
+// or return the empty string for other ids. `after` hooks: r0 = the returned buffer, entry r0/r1 = buffer and id.
+namespace cfie { bool move_stats = false; }
+namespace {
+constexpr uint32_t kMoveDescFirst = 0x27A4, kMoveDescEnd = 0x29C3, kGetMoveActualAccuracy = 0x02013C38, kGetMoveBasePower = 0x02013C90;
+void append_stat(NtrCpu* c, const uint32_t* entry, uint32_t fn, bool percent) {
+    if (!cfie::move_stats || c->r[0] != entry[0] || entry[1] < kMoveDescFirst || entry[1] >= kMoveDescEnd) return;
+    const uint32_t buf = entry[0];
+    uint32_t n = 0;
+    while (n < 512 && ntr_rd8(c, buf + n)) ++n;
+    if (n >= 512 || ntr_rd8(c, buf) != '[') return;  // (only after star glyphs, "[M:..]"; not after the Sure shot / No damage text)
+    char text[16];
+    const int v = int(gcall(c, fn, (entry[1] - kMoveDescFirst) & 0xFFFF));
+    std::snprintf(text, sizeof text, percent ? " %d%%" : " %d", v);
+    for (size_t i = 0; i <= std::strlen(text); ++i) ntr_wr8(c, buf + n + uint32_t(i), uint8_t(text[i]));
+}
+}  // namespace
+extern "C" void eos_move_stat_accuracy(NtrCpu* c, const uint32_t* entry) { append_stat(c, entry, kGetMoveActualAccuracy, true); }
+extern "C" void eos_move_stat_power(NtrCpu* c, const uint32_t* entry) { append_stat(c, entry, kGetMoveBasePower, false); }

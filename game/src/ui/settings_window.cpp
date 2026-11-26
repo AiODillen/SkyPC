@@ -601,6 +601,8 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         bool_row(leftPane, rightPane, "Appraise all boxes", SETTING(appraise_all),
             "Xatu's appraisal menu gets an \"Appraise all\" entry: every box in your bag is opened in one go, for 150 Poke each. "
             "Its lines are in English.");
+        bool_row(leftPane, rightPane, "Exact move power and accuracy", SETTING(move_stats),
+            "A move's description shows the exact power and accuracy after the stars (for example 88%).");
         leftPane.add_section("Gameplay options");
         bool_row(leftPane, rightPane, "Complete team control", SETTING(team_control),
             "In a dungeon, Start on the leader's turn switches to manual mode: you play every team member's turn yourself. "
