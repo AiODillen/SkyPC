@@ -2,6 +2,11 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (16): QoL summary written
+
+**Done**: `docs/QOL_FEATURES.md` sums up every QoL feature (tiers 1-3), where it is in the settings, and its caveats/untested cases.
+**Open / Next**: as (15): move stats display, timer/FPS on the HUD, soft reset.
+
 ## 2026-11-26 (15): Auto-explore (tier 3)
 
 **Done**
