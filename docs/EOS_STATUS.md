@@ -2,6 +2,20 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (8): Complete Team Control (tier 2)
+
+**Done**
+- `game.team_control` (Settings > Game > Gameplay options, off by default, emulation setting): Cipnit's CompleteTeamControl as hooks
+  (HANDOFF "Complete Team Control"). All 13 hook functions are in the generated code (17 sites). Drenched Bluff + `work/qol/tc.txt`: with
+  the setting the toast "Team control: manual" shows after Start, the HUD switches between the leader (33 HP) and the partner (35 HP) and
+  the partner stays where it was moved instead of following (`work/qol/tc.png`, `tc1z.png`); without it the partner follows as before.
+- `--no-skip-logos` keeps the intro too (the intro skip broke ctest background_audio, which runs live with `--ui-script`). ctest: all
+  pass except the parked native_presentation_report.
+
+**Open**: only one turn exchange watched; fainting, items, orbs, more than 2 members, quicksave block untested (USER_CHECKS).
+
+**Next**: ChooseStarter (anonymous_asm_mods/choose_starter, 411 lines + strings) or AppraiseAll as native menus; tier 3 auto-explore.
+
 ## 2026-11-26 (7): move keys 1-4 (tier 2); tier 2 bug fixes not needed on EU
 
 **Done**

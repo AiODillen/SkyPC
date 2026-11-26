@@ -595,6 +595,12 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         bool_row(leftPane, rightPane, "Fast Chimecho Assembly", SETTING(fast_chimecho),
             "Adding, removing or making a team member leader at Chimecho Assembly goes straight back to the list, "
             "without the extra talk and sound.");
+        leftPane.add_section("Gameplay options");
+        bool_row(leftPane, rightPane, "Complete team control", SETTING(team_control),
+            "In a dungeon, Start on the leader's turn switches to manual mode: you play every team member's turn yourself. "
+            "Start again on the leader's turn switches back. Partners that swap places with you lose a turn, items given to "
+            "another member cost that member a turn, and camera pauses are short. Sending members home, changing the leader and "
+            "tactics are off in manual mode.");
     });
 
     add_tab("Interface", [this](Rml::Element* content) {

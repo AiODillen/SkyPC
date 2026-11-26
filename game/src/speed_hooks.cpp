@@ -16,6 +16,7 @@ std::atomic<int> request_move{0};
 int dungeon_speed = 1;
 int text_speed = 1;
 bool no_tips = false, weather_no_stop = false, short_camera_pauses = false, fast_chimecho = false;
+extern bool team_control;
 }  // namespace cfie
 
 namespace {
@@ -88,7 +89,7 @@ extern "C" void eos_speed_fade_r1(NtrCpu* c) {
 // (ReduceJumpcutPauseTime, Cipnit: `cmp r0, #12`): the count goes 5 times as fast.
 extern "C" void eos_speed_camera_pause(NtrCpu* c) {
     if (cfie::dungeon_speed > 1) c->r[0] *= uint32_t(cfie::dungeon_speed);
-    if (cfie::short_camera_pauses) c->r[0] *= 5;
+    if (cfie::short_camera_pauses || cfie::team_control) c->r[0] *= 5;  // (team control has the same change)
 }
 
 // Thrown items and projectiles move a fixed step per loop round and wait a frame (`bl AdvanceFrame`) each round: only every
@@ -162,4 +163,167 @@ extern "C" int eos_move_key(NtrCpu* c) {
     if ((ntr_rd8(c, c->r[9] + 0x124 + 8 * uint32_t(n - 1)) & 1) == 0) return 0;  // (move::flags0 bit 0: the slot holds a move)
     c->r[4] = uint32_t(n - 1);
     return 1;
+}
+
+// ---- Complete Team Control (setting game.team_control; after Cipnit's CompleteTeamControl v1.2.4, GPL-3.0 via SkyTemple). With the
+// setting on, Start on the leader's turn switches manual mode: every team member's turn is played by the player, the controlled member
+// being made "the leader" for its turn. Host state (manual, lockout timer, current leader), like the patch's overlay-36 bytes.
+namespace {
+constexpr uint32_t kDungeonPtr = 0x02354138, kLeaderPtr = 0x0235415C, kTurnTable = 0x02352E90;
+constexpr uint32_t kTurnIndex = 0x02300978, kExecuteMovementBuffer = 0x02305A0C, kMovementCheck = 0x0230273C;
+bool tc_manual = false;
+uint8_t tc_timer = 0;
+uint32_t tc_current = 0;
+
+uint32_t first_member(NtrCpu* c) {
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    return d ? ntr_rd32(c, d + 0x12B28) : 0;
+}
+// The leader flag (monster +7) moves from `old_e` to `new_e`, and the leader pointer follows.
+void change_leader(NtrCpu* c, uint32_t new_e, uint32_t old_e) {
+    ntr_wr8(c, ntr_rd32(c, old_e + 0xB4) + 7, 0);
+    ntr_wr8(c, ntr_rd32(c, new_e + 0xB4) + 7, 1);
+    ntr_wr32(c, kLeaderPtr, new_e);
+}
+bool tc_on() { return cfie::team_control; }
+bool tc_manual_on() { return cfie::team_control && tc_manual; }
+}  // namespace
+
+namespace cfie {
+bool team_control = false;
+std::atomic<int> team_control_note{0};  // 1 = set to automatic, 2 = set to manual (main.cpp shows a toast)
+}  // namespace cfie
+
+// SetLeaderAction, after `ldrh r0, [r0, #2]` (buttons pressed this frame, EU 0x022F2898): Start on the first member's own turn switches
+// the mode (once per 32 frames) and is used up.
+extern "C" void eos_tc_mode_switch(NtrCpu* c) {
+    if (!tc_on()) { tc_manual = false; return; }
+    if (tc_timer > 0) --tc_timer;
+    if (!(c->r[0] & 8)) return;
+    const uint32_t first = first_member(c);
+    if (!first || !ntr_rd32(c, first) || ntr_rd8(c, ntr_rd32(c, first + 0xB4) + 0x4A) != 0 || tc_timer > 0) return;
+    tc_timer = 0x20;
+    tc_manual = !tc_manual;
+    cfie::team_control_note = tc_manual ? 2 : 1;
+    c->r[0] = 0;
+}
+
+// RunLeaderTurn, after `ldrsh r0, [r0, r1]` (whether the leader acts this fraction, EU 0x022ECD04): a member that swapped places
+// (monster flags bit 0x4000) loses this turn, as partners do in the game.
+extern "C" void eos_tc_wait_check(NtrCpu* c) {
+    if (!tc_on() || c->r[0] == 0) return;
+    const uint32_t info = ntr_rd32(c, c->r[4] + 0xB4);
+    const uint16_t f = ntr_rd16(c, info);
+    if (f & 0x4000) {
+        c->r[0] = 0;
+        ntr_wr16(c, info, uint16_t(f & ~0x4000));
+    }
+}
+
+// RunLeaderTurn around `bl ExecuteMonsterAction` (EU 0x022ECE38 / after it 0x022ECE3C): the first member is the leader while the
+// action runs (a fainting member then ends the game only if it is the real leader), then control goes back.
+extern "C" void eos_tc_action_begin(NtrCpu* c) {
+    if (!tc_on()) return;
+    tc_current = ntr_rd32(c, kLeaderPtr);
+    if (!tc_manual) return;
+    const uint32_t first = first_member(c);
+    if (first && tc_current) change_leader(c, first, tc_current);
+}
+extern "C" void eos_tc_action_end(NtrCpu* c) {
+    if (!tc_manual_on()) return;
+    const uint32_t now = ntr_rd32(c, kLeaderPtr);
+    if (now && tc_current) change_leader(c, tc_current, now);
+}
+
+// RunFractionalTurn, `mov r5, #0` where the partners' turns start (EU 0x022EC728, `jump` to the round start 0x022EC6C0) and the
+// instruction after it (0x022EC72C, `jump` to the enemies' turns 0x022ECA44). In manual mode the next team member that may act this
+// fraction becomes the leader and the round runs again for it; after the last one the first member leads again and the partners'
+// own (AI) turns are skipped.
+namespace { bool tc_skip_partners = false; }
+extern "C" int eos_tc_partners(NtrCpu* c) {
+    tc_skip_partners = false;
+    if (!tc_manual_on()) return 0;
+    const uint32_t old_leader = ntr_rd32(c, kLeaderPtr);
+    if (!old_leader) return 0;
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    ntr_wr32(c, d + 0x1D8, 0xFFFFFFFFu);  // (touch-screen movement off: the patch's guard against a stray walk)
+    const uint32_t first = ntr_rd32(c, d + 0x12B28);
+    change_leader(c, first, old_leader);
+    c->r[0] = 0;
+    c->r[12] = kMovementCheck;
+    ntr_call(c, kExecuteMovementBuffer);  // (moves made while the first member was not the leader, with it as the leader)
+    const uint32_t now = ntr_rd32(c, kLeaderPtr);
+    if (!now) {  // (the team is gone)
+        std::memcpy(c->r, saved, sizeof saved);
+        return 0;
+    }
+    change_leader(c, old_leader, now);
+    uint32_t e = old_leader;
+    const int32_t fraction = int16_t(ntr_rd16(c, d + 0x780));
+    for (int i = 1;; ++i) {
+        e += 0xB8;
+        if (i >= 0x10 || (ntr_rd32(c, e) == 1 && ntr_rd8(c, ntr_rd32(c, e + 0xB4) + 6) != 0)) break;  // (past the team)
+        if (ntr_rd32(c, e) != 1) continue;
+        c->r[0] = e;
+        ntr_call(c, kTurnIndex);
+        const int32_t idx = int32_t(c->r[0]);
+        if (int16_t(ntr_rd16(c, kTurnTable + uint32_t(idx * 0x32 + fraction * 2))) == 0) continue;
+        change_leader(c, e, old_leader);
+        std::memcpy(c->r, saved, sizeof saved);
+        c->r[1] = saved[2];  // (as the patch: its registers restored, then `mov r1, r2`)
+        c->r[8] = 0;
+        c->r[12] = kMovementCheck;
+        return 1;
+    }
+    change_leader(c, first, old_leader);
+    std::memcpy(c->r, saved, sizeof saved);
+    c->r[3] = 0;
+    tc_skip_partners = true;
+    return 0;
+}
+extern "C" int eos_tc_partners_skip(NtrCpu*) {
+    const bool s = tc_skip_partners;
+    tc_skip_partners = false;
+    return s ? 1 : 0;
+}
+
+// Instructions the patch removes while it is on (jump over them): the leader's swap-wait bit (0x022ECE70 `orrne r0, #0x4000`), the
+// round counter reset on a speed boost (0x022ECFA0), partners turning to look at the leader (0x022F1B2C, 0x02305A98 -> 0x02305B8C).
+extern "C" int eos_tc_skip(NtrCpu*) { return tc_on() ? 1 : 0; }
+
+// RunFractionalTurn's `bl DecrementWindCounter` (0x022EC700): in manual mode only on the first member's turn (else on to 0x022EC710).
+extern "C" int eos_tc_wind(NtrCpu* c) {
+    if (!tc_manual_on()) return 0;
+    const uint32_t first = first_member(c);
+    return first && ntr_rd8(c, ntr_rd32(c, first + 0xB4) + 7) != 1 ? 1 : 0;
+}
+
+// HandleHeldItemSwaps / its take-item twin, after `ldrb r0, [rX, #7]` (is the receiver the leader): a member that gives itself an item
+// keeps its turn, any other receiver loses one (the patch's fair equip penalty).
+extern "C" void eos_tc_equip(NtrCpu* c) {
+    if (tc_on()) c->r[0] = tc_current == c->r[4] ? 1 : 0;
+}
+
+// Temporary members' moves can be looked at (needed while one is controlled): before `cmp r0, #0` after IsExperienceLocked (0x02302DD8).
+extern "C" void eos_tc_guest_moves(NtrCpu* c) {
+    if (tc_on()) c->r[0] = 0;
+}
+
+// Orbs: allies keep the player's direction in manual mode (after `ldrb r0, [r5, #7]`, 0x0231B530).
+extern "C" void eos_tc_orb(NtrCpu* c) {
+    if (tc_manual_on()) c->r[0] |= 1;
+}
+
+// Team menu (ov31 TeamMenu, before `bl SetMonsterActionFields`, 0x02388154): no farewell / change leader / tactics in manual mode.
+extern "C" void eos_tc_team_menu(NtrCpu* c) {
+    if (tc_manual_on() && (c->r[1] == 0x34 || c->r[1] == 0x3B || c->r[1] == 0x1A)) c->r[1] = 0;
+}
+
+// Rest menu (ov31 RestMenu, after `ldr r0, [r1, #8]`, 0x023894CC): no quicksave while another member than the first is controlled.
+extern "C" void eos_tc_rest_menu(NtrCpu* c) {
+    if (c->r[0] != 1 || !tc_manual_on()) return;
+    const uint32_t first = first_member(c);
+    if (first && ntr_rd8(c, ntr_rd32(c, first + 0xB4) + 7) != 1) c->r[0] = 0;
 }

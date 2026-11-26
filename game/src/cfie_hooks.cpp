@@ -1412,6 +1412,19 @@ extern "C" void eos_ui_draw_oam_grouped(NtrCpu* c) { eos::native_ui::draw_oam_gr
 extern "C" void eos_ui_draw_oam_completed(NtrCpu* c,const uint32_t* e) { eos::native_ui::draw_oam_completed(c,e); eos::sprites::fragment_end(c,e); }
 
 // Speed hooks (speed_hooks.cpp).
+extern "C" void eos_tc_mode_switch(NtrCpu*);
+extern "C" void eos_tc_wait_check(NtrCpu*);
+extern "C" void eos_tc_action_begin(NtrCpu*);
+extern "C" void eos_tc_action_end(NtrCpu*);
+extern "C" void eos_tc_equip(NtrCpu*);
+extern "C" void eos_tc_guest_moves(NtrCpu*);
+extern "C" void eos_tc_orb(NtrCpu*);
+extern "C" void eos_tc_team_menu(NtrCpu*);
+extern "C" void eos_tc_rest_menu(NtrCpu*);
+extern "C" int eos_tc_partners(NtrCpu*);
+extern "C" int eos_tc_partners_skip(NtrCpu*);
+extern "C" int eos_tc_skip(NtrCpu*);
+extern "C" int eos_tc_wind(NtrCpu*);
 extern "C" int eos_move_key(NtrCpu*);
 extern "C" void eos_qol_weather_begin(NtrCpu*);
 extern "C" void eos_qol_weather_end(NtrCpu*);
@@ -1445,6 +1458,19 @@ void* find_hook(const char* name) {
         const char* name;
         void* fn;
     } kHooks[] = {
+        {"eos_tc_mode_switch", reinterpret_cast<void*>(&eos_tc_mode_switch)},
+        {"eos_tc_wait_check", reinterpret_cast<void*>(&eos_tc_wait_check)},
+        {"eos_tc_action_begin", reinterpret_cast<void*>(&eos_tc_action_begin)},
+        {"eos_tc_action_end", reinterpret_cast<void*>(&eos_tc_action_end)},
+        {"eos_tc_equip", reinterpret_cast<void*>(&eos_tc_equip)},
+        {"eos_tc_guest_moves", reinterpret_cast<void*>(&eos_tc_guest_moves)},
+        {"eos_tc_orb", reinterpret_cast<void*>(&eos_tc_orb)},
+        {"eos_tc_team_menu", reinterpret_cast<void*>(&eos_tc_team_menu)},
+        {"eos_tc_rest_menu", reinterpret_cast<void*>(&eos_tc_rest_menu)},
+        {"eos_tc_partners", reinterpret_cast<void*>(&eos_tc_partners)},
+        {"eos_tc_partners_skip", reinterpret_cast<void*>(&eos_tc_partners_skip)},
+        {"eos_tc_skip", reinterpret_cast<void*>(&eos_tc_skip)},
+        {"eos_tc_wind", reinterpret_cast<void*>(&eos_tc_wind)},
         {"eos_move_key", reinterpret_cast<void*>(&eos_move_key)},
         {"eos_qol_weather_begin", reinterpret_cast<void*>(&eos_qol_weather_begin)},
         {"eos_qol_weather_end", reinterpret_cast<void*>(&eos_qol_weather_end)},

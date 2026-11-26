@@ -19,6 +19,13 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 - Move keys (actions `use_move_1..4`, keys 1-4; script step `move N`, recorded like the cheats): `eos_move_key`, a `jump` from
   SetLeaderAction's per-frame button checks (EU 0x022F2694) to the L+A "use the set move" path 0x022F24D4 with r4 = slot (r9 = the
   leader's monster data; +0x124 + 8n bit 0 = slot used). Test: `work/qol/move.txt` on Drenched Bluff ("used Tackle!" at 9030).
+- Complete Team Control (`game.team_control`, off by default; speed_hooks.cpp `eos_tc_*`, hooks.txt "Complete Team Control"): Cipnit's
+  patch as 17 hooks (EU addresses from its `cipnit_asm_mods/common/offsetsEU.asm`). Start on the first member's turn switches manual
+  mode (host state, toast via `cfie::team_control_note`). The partners' turn start (RunFractionalTurn 0x022EC728) has two jump hooks
+  one instruction apart, because the patch continues either at the round start (0x022EC6C0) or at the enemies' turns (0x022ECA44).
+  Test: `work/qol/tc.txt` (Start at 9000, then D-pad) on Drenched Bluff: toast, HUD alternates 33/35 HP, partner no longer follows.
+- `--no-skip-logos` also keeps the intro (`skip_intro`): ctest background_audio measures the intro's music while unfocused and
+  drives the window with `--ui-script` (no input script = live play, so the intro skip would press Start).
 - Tier 2 bug fixes are not needed on EU: FixEvolutionGlitch is NA-only (EU ov16_0238CC64 already copies with StrncpySimple, 10);
   FixMemorySoftlock / AntiSoftlock only matter for hacked ROMs (big sprites, broken scripts).
   Trap: `cfie::events.title_bgm_started` is never set, so the logo skip always runs to kMaxLogoSkipFrames (900) or the first input.
@@ -591,7 +598,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Game window frames are drawn ~8 px outside the WINDOW_LIST rectangle; the battle log is window x 16, y 136, 28 x 5 tiles.
 
 ## Roadmap (tick as you go; details in GOALS.md)
-- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4 (tier 2); [ ] AppraiseAll (needs a new menu + strings: do it with the native UI)
+- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4 and Complete Team Control (tier 2); [ ] AppraiseAll (needs a new menu + strings: do it with the native UI)
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
 - [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ
 - [x] Boots, intro + title screen render (frames 0-3000)

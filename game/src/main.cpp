@@ -110,6 +110,7 @@ std::map<std::string, std::string> emulation_settings(const Settings& s) {
             {"weather_no_stop", s.weather_no_stop ? "1" : "0"},
             {"short_camera_pauses", s.short_camera_pauses ? "1" : "0"},
             {"fast_chimecho", s.fast_chimecho ? "1" : "0"},
+            {"team_control", s.team_control ? "1" : "0"},
             {"analog_movement", analog[std::clamp(int(s.controls.analog_movement), 0, 2)]},
             {"aspect", std::to_string(int(s.aspect))}};
 }
@@ -121,6 +122,7 @@ void apply_qol(const Settings& s) {
     cfie::weather_no_stop = s.weather_no_stop;
     cfie::short_camera_pauses = s.short_camera_pauses;
     cfie::fast_chimecho = s.fast_chimecho;
+    cfie::team_control = s.team_control;
 }
 
 bool is_intro_script(const std::string& s) {
@@ -2333,6 +2335,11 @@ private:
                                                  "Dungeon finished.", "The stairs could not be reached."};
             if (note > 0 && note < int(std::size(kNotes))) ui::push_toast({"info", "Cheat", kNotes[note], std::chrono::seconds(3)});
         }
+        if (const int tc = cfie::team_control_note.exchange(0, std::memory_order_relaxed))
+            ui::push_toast({"info", tc == 2 ? "Team control: manual" : "Team control: automatic",
+                            tc == 2 ? "You play every team member's turn. Start on the leader's turn switches back."
+                                    : "Your partners act on their own again.",
+                            std::chrono::seconds(3)});
 
         // Mouse on the bottom screen (wherever the layout puts it, picture-in-picture included) = stylus.
         float mx, my, sx = 0, sy = 0;
@@ -3281,7 +3288,7 @@ int main(int argc, char** argv) {
                      "  --hud-edges                          wider than 4:3: the HUD at the edges of the picture\n"
                      "  --hud-scale 50..200                  the HUD's size in percent (opengl)\n"
                      "other:\n"
-                     "  --no-skip-logos --trace-calls --trace-threads --trace-files --net-log --perf --fps-probe --gx-probe --gx-check\n"
+                     "  --no-skip-logos (also keeps the intro) --trace-calls --trace-threads --trace-files --net-log --perf --fps-probe --gx-probe --gx-check\n"
                      "  --profile-functions <file> --dump-at-frame <n> --dump-ram-at-frame <n> <file> --gx-dump-at-frame <n> --exit-after-frames <n>\n"
                      "  --screenshot-at-frame <n> <file.png>\n"
                      "  --resize-at-frame <n> <w>x<h>         resize the window then (testing a resize while playing)\n"
@@ -3404,7 +3411,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-flip-model")
             allow_flip_model = false;
         else if (a == "--no-skip-logos")
-            settings.skip_logos = false;
+            settings.skip_logos = false, settings.skip_intro = false;  // (the whole boot as on the DS: logos and the intro movie)
         else if (a == "--perf")
             options.perf = true;
         else if (a == "--fps-probe")

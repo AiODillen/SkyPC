@@ -22,6 +22,10 @@ extern int dungeon_speed;
 extern int text_speed;
 // Settings > Game toggles (speed_hooks.cpp; the SkyTemple patches of the same names): off = the game's own behaviour.
 extern bool no_tips, weather_no_stop, short_camera_pauses, fast_chimecho;
+// Complete Team Control (setting game.team_control; Start on the leader's turn switches manual mode). team_control_note: 1 = now
+// automatic, 2 = now manual (a toast).
+extern bool team_control;
+extern std::atomic<int> team_control_note;
 
 // Analog movement (see cfie_pack_input): when this console sends its stick in its input records. Every console of
 // this build moves a character by the stick its records carry, whatever its own setting, so all stay in step.

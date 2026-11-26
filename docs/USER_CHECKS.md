@@ -6,6 +6,7 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-26 Settings > Game > Complete team control: Start on the leader's turn -> manual; play a few floors with 2-4 members: fights, a member fainting (the leader vs a partner), giving items, orbs, swapping places, stairs, quicksave (blocked while a partner is controlled), Start again -> automatic.
 - 2026-11-26 Move keys: in a dungeon, 1-4 use the leader's moves (F1 > Controls to rebind); check a move without PP, a sealed move and linked moves.
 - 2026-11-26 Settings > Game > Fewer pauses (all off by default): Weather does not stop running (run through hail/sandstorm), Fast Chimecho Assembly (add/remove/leader), Short camera pauses (far-off pals). No replay fixture reaches these places, so they are untested in game (No dungeon tips: verified in the opening replay).
 - 2026-11-26 Settings > Game > Dungeon speed (or key D in a dungeon): 2x-4x walking, battle log, fights, thrown items; anything that looks wrong (a stuck animation, a message too short to read). Text speed 2x-4x/Instant in talks and the battle log.

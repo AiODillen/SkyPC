@@ -199,3 +199,22 @@ ov017 0238c3ac point eos_qol_chimecho_r1eq      # after `moveq r1, #0`
 
 # Move keys (1-4 by default; speed_hooks.cpp): SetLeaderAction's button checks continue at the "use the set move" path with r4 = slot.
 ov029 022f2694 jump eos_move_key 022f24d4
+
+# Complete Team Control (setting game.team_control; speed_hooks.cpp, after Cipnit's patch). Off = the game's own code.
+ov029 022f2898 point eos_tc_mode_switch         # SetLeaderAction: after `ldrh r0, [r0, #2]` (pressed buttons): Start switches the mode
+ov029 022ecd04 point eos_tc_wait_check          # RunLeaderTurn: after `ldrsh r0, [r0, r1]` (acts this fraction?)
+ov029 022ece38 point eos_tc_action_begin        # RunLeaderTurn: before `bl ExecuteMonsterAction`
+ov029 022ece3c point eos_tc_action_end          #   after it
+ov029 022ec728 jump eos_tc_partners 022ec6c0    # RunFractionalTurn: partners' turns start -> the round again for the next member
+ov029 022ec72c jump eos_tc_partners_skip 022eca44  #   or on to the enemies' turns
+ov029 022ec700 jump eos_tc_wind 022ec710        # RunFractionalTurn: `bl DecrementWindCounter` only on the first member's turn
+ov029 022ece70 jump eos_tc_skip 022ece74        # RunLeaderTurn: `orrne r0, r0, #0x4000` removed (the leader's swap-wait bit)
+ov029 022ecfa0 jump eos_tc_skip 022ecfa4        # RunLeaderTurn: `strhne r1, [r0, #0x80]` removed (round counter reset)
+ov029 022f1b2c jump eos_tc_skip 022f1b30        # SetLeaderAction: `bl ov29_023055B0` removed (partners face the leader)
+ov029 02305a98 jump eos_tc_skip 02305b8c        # DisplayActions: partner direction setter skipped
+ov029 022f524c point eos_tc_equip               # HandleHeldItemSwaps: after `ldrb r0, [r9, #7]`
+ov029 022f535c point eos_tc_equip               # ov29_022F48D8: after `ldrb r0, [r5, #7]`
+ov029 02302dd8 point eos_tc_guest_moves         # ov29_02302388: before `cmp r0, #0` (IsExperienceLocked)
+ov029 0231b530 point eos_tc_orb                 # ov29_0231A9F8: after `ldrb r0, [r5, #7]`
+ov031 02388154 point eos_tc_team_menu           # TeamMenu: before `bl SetMonsterActionFields`
+ov031 023894cc point eos_tc_rest_menu           # RestMenu: after `ldr r0, [r1, #8]`
