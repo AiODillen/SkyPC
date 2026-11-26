@@ -615,6 +615,14 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "In dungeons that go up (towers, mountains), a pitfall sends you back to the floor below instead of on to the next one.");
         bool_row(leftPane, rightPane, "No one-room Monster Houses", SETTING(no_one_room_mh),
             "Floors that are one big room are no longer filled with a Monster House.");
+        enum_row(leftPane, rightPane, "Starter", SETTING(starter),
+            {0, 1, 4, 7, 25, 37, 133, 152, 155, 158, 258, 280, 283, 286, 328, 422, 425, 428, 438, 489},
+            {"From the quiz", "Bulbasaur", "Charmander", "Squirtle", "Pikachu", "Vulpix", "Eevee", "Chikorita", "Cyndaquil",
+             "Totodile", "Phanpy", "Treecko", "Torchic", "Mudkip", "Skitty", "Turtwig", "Chimchar", "Piplup", "Shinx", "Riolu"},
+            "The Pokemon you become in a new game, instead of the one the personality quiz picks. Any of the starters, "
+            "whichever you answer boy or girl. Set it before the quiz.");
+        bool_row(leftPane, rightPane, "Partner may share your type", SETTING(same_type_partner),
+            "The partner list in the personality quiz also offers Pokemon of your own type.");
     });
 
     add_tab("Interface", [this](Rml::Element* content) {

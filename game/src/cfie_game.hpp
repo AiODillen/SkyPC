@@ -31,6 +31,9 @@ extern int exp_share;
 extern bool push_allies;
 // Trap and floor options (speed_hooks.cpp).
 extern bool partner_traps, pitfall_tweak, no_one_room_mh;
+// Starter options: the hero species instead of the quiz result (0 = quiz), partners of the hero's type allowed.
+extern int starter;
+extern bool same_type_partner;
 extern std::atomic<int> team_control_note;
 
 // Analog movement (see cfie_pack_input): when this console sends its stick in its input records. Every console of

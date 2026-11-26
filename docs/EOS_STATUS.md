@@ -2,6 +2,21 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (12): starter options (tier 2 done)
+
+**Done**
+- `game.starter` (Settings > Game > Gameplay options > Starter: "From the quiz" or one of the 19 starters; the female form, +600, if
+  the player answers girl) and `game.same_type_partner`: 5 hooks in overlay 13 (HANDOFF "Starter options"). Opening replay
+  (`work/qol/run9.sh`, fresh save): with Charmander the reveal says "Will be a Charmander!" with its portrait
+  (`work/qol/scmp8.png`), the partner list drops Fire types and offers Shinx (`scmp3.png`), and the hero on the beach is Charmander
+  (`scmp7.png`); with same_type_partner the Shinx hero's list offers Shinx (`stp.png`).
+- Tier 2 is complete (MoveGrowth skipped, AntiSoftlock not needed).
+
+**Open**: same_type_partner also allows the hero's own species, as Frostbyte's patch does. ChooseStarter's in-quiz menu is replaced by
+  the setting (set before the quiz).
+
+**Next**: AppraiseAll (tier 1's last item; menu + text); tier 3: auto-explore, move stats display, timer/FPS on the HUD, soft reset.
+
 ## 2026-11-26 (11): trap and floor options (tier 2)
 
 **Done**

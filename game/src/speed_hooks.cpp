@@ -543,3 +543,45 @@ extern "C" void eos_pitfall_reset(NtrCpu*) { pitfall_fell = false; }
 
 // GenerateOneRoomMonsterHouseFloor (EU 0x0233D418 -> 0x0233D41C): `bl GenerateMonsterHouse` skipped.
 extern "C" int eos_no_one_room_mh(NtrCpu*) { return cfie::no_one_room_mh ? 1 : 0; }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Starter options (personality test, overlay 13; all off = the game's own code):
+// - game.starter: the hero's species instead of the quiz result (the idea of ChooseStarter, anonymous, SkyTemple; ours is a
+//   setting, not a menu in the quiz). The species' female form (+600) when the player answered "girl".
+// - game.same_type_partner: the partner list also offers Pokemon of the hero's type (SameTypePartner, Frostbyte).
+namespace cfie {
+int starter = 0;
+bool same_type_partner = false;
+}
+
+namespace {
+constexpr uint32_t kQuizState = 0x0238D9E0;  // the personality test's state pointer; +0x5F = gender (0 boy, 1 girl)
+void override_starter(NtrCpu* c, int reg) {
+    if (cfie::starter <= 0) return;
+    const uint32_t state = ntr_rd32(c, kQuizState);
+    c->r[reg] = static_cast<uint32_t>(cfie::starter + (state && ntr_rd8(c, state + 0x5F) == 1 ? 600 : 0));
+}
+}  // namespace
+
+// PersonalityTestMainManager: after each `ldrsh rN, [STARTERS_HERO_IDS + ...]` (portrait, the hero, the partner filter).
+extern "C" void eos_starter_r1(NtrCpu* c) { override_starter(c, 1); }
+extern "C" void eos_starter_r3(NtrCpu* c) { override_starter(c, 3); }
+extern "C" void eos_starter_r4(NtrCpu* c) { override_starter(c, 4); }
+// PersonalityTestMainManager (EU 0x0238B900): after `ldrh r2, [r2, r3]`, the "...will be a <hero>!" string of the quiz result: the
+// string of a personality whose starter is the chosen species instead (the other gender's if only that one has it).
+extern "C" void eos_starter_text(NtrCpu* c) {
+    if (cfie::starter <= 0) return;
+    constexpr uint32_t kHeroIds = 0x0238CBF8, kStringTablePtr = 0x0238C06C;  // STARTERS_HERO_IDS; the literal holding the string ids
+    const uint32_t state = ntr_rd32(c, kQuizState);
+    const int girl = state && ntr_rd8(c, state + 0x5F) == 1 ? 1 : 0;
+    int found = -1;
+    for (int pass = 0; pass < 2 && found < 0; ++pass)
+        for (int k = 0; k < 32 && found < 0; ++k) {
+            const int id = static_cast<int16_t>(ntr_rd16(c, kHeroIds + k * 2));
+            if ((pass == 0 ? (k & 1) == girl : true) && (id == cfie::starter || id == cfie::starter + 600)) found = k;
+        }
+    if (found < 0) return;
+    c->r[2] = ntr_rd16(c, ntr_rd32(c, kStringTablePtr) + ((found / 2) * 3 + 1 + (found & 1)) * 2);
+}
+// PersonalityTestMainManager (EU 0x0238C48C -> 0x0238C490): the "shares a type with the hero" skip removed.
+extern "C" int eos_same_type_partner(NtrCpu*) { return cfie::same_type_partner ? 1 : 0; }

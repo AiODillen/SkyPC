@@ -116,6 +116,8 @@ std::map<std::string, std::string> emulation_settings(const Settings& s) {
             {"partner_traps", s.partner_traps ? "1" : "0"},
             {"pitfall_tweak", s.pitfall_tweak ? "1" : "0"},
             {"no_one_room_mh", s.no_one_room_mh ? "1" : "0"},
+            {"starter", std::to_string(s.starter)},
+            {"same_type_partner", s.same_type_partner ? "1" : "0"},
             {"analog_movement", analog[std::clamp(int(s.controls.analog_movement), 0, 2)]},
             {"aspect", std::to_string(int(s.aspect))}};
 }
@@ -133,6 +135,8 @@ void apply_qol(const Settings& s) {
     cfie::partner_traps = s.partner_traps;
     cfie::pitfall_tweak = s.pitfall_tweak;
     cfie::no_one_room_mh = s.no_one_room_mh;
+    cfie::starter = s.starter;
+    cfie::same_type_partner = s.same_type_partner;
 }
 
 bool is_intro_script(const std::string& s) {

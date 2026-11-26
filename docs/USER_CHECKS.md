@@ -6,6 +6,7 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-26 Settings > Game > Starter (new game, answer girl): the female form; a gender-only starter (e.g. Skitty as a boy). Partner may share your type: pick a same-type partner and play the first dungeon.
 - 2026-11-26 Settings > Game > Partners set off hidden traps / Pitfalls drop you a floor (an upward dungeon, e.g. a mountain) / No one-room Monster Houses: each when it comes up in play.
 - 2026-11-26 Settings > Game > Push allies: walk into a partner (pushed, "pushed" message), B + direction (swap as before), in a corridor with 3-4 members (chain push), with the way blocked (nothing happens, still your turn).
 - 2026-11-26 Settings > Game > Exp. Share 100%: with a recruit waiting at the Assembly, beat a few enemies; the recruit's summary shows more Exp. (0 to the next level once enough); take it into a dungeon: it levels up at the start, without a "gained 0 Exp." message.

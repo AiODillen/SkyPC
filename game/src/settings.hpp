@@ -134,6 +134,8 @@ struct Settings {
     bool partner_traps = false;   // PartnersTriggerHiddenTraps
     bool pitfall_tweak = false;   // PitfallTrapTweak: going up, a pitfall drops you a floor
     bool no_one_room_mh = false;  // DisarmOneRoomMonsterHouses
+    int starter = 0;              // the hero's species (male form id) instead of the personality quiz result; 0 = the quiz
+    bool same_type_partner = false;  // SameTypePartner
     int text_speed = 1;        // characters shown per step 1-4 times the game's, 5 = whole pages at once
     // Controls
     input::Bindings controls = input::Bindings::defaults();

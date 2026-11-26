@@ -236,3 +236,10 @@ ov029 022ef2bc point eos_pitfall_floor          # ApplyPitfallTrapEffect: after 
 ov029 0233645c instead eos_pitfall_ui           # DisplayUi: skipped while falling
 ov029 022e0570 point eos_pitfall_reset          # RunDungeon: before `mov r0, #2` after the fade to black
 ov029 0233d418 jump eos_no_one_room_mh 0233d41c # GenerateOneRoomMonsterHouseFloor: no GenerateMonsterHouse (game.no_one_room_mh)
+
+# Starter options (speed_hooks.cpp; personality test). Off = the game's own code.
+ov013 0238b880 point eos_starter_r1             # PersonalityTestMainManager: after `ldrsh r1, [r1, r2]` (portrait; game.starter)
+ov013 0238bed8 point eos_starter_r3             #   after `ldrsh r3, [r1, r0]` (the hero)
+ov013 0238c3e0 point eos_starter_r4             #   after `ldrsh r4, [r2, r0]` (the partner list's type filter)
+ov013 0238b900 point eos_starter_text           #   after `ldrh r2, [r2, r3]` (the "will be a ...!" string id)
+ov013 0238c48c jump eos_same_type_partner 0238c490  # `bne` past partners sharing the hero's type (game.same_type_partner)

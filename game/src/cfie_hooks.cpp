@@ -1431,6 +1431,11 @@ extern "C" void eos_pitfall_floor(NtrCpu*);
 extern "C" int eos_pitfall_ui(NtrCpu*);
 extern "C" void eos_pitfall_reset(NtrCpu*);
 extern "C" int eos_no_one_room_mh(NtrCpu*);
+extern "C" void eos_starter_r1(NtrCpu*);
+extern "C" void eos_starter_r3(NtrCpu*);
+extern "C" void eos_starter_r4(NtrCpu*);
+extern "C" int eos_same_type_partner(NtrCpu*);
+extern "C" void eos_starter_text(NtrCpu*);
 extern "C" void eos_tc_team_menu(NtrCpu*);
 extern "C" void eos_tc_rest_menu(NtrCpu*);
 extern "C" int eos_tc_partners(NtrCpu*);
@@ -1489,6 +1494,11 @@ void* find_hook(const char* name) {
         {"eos_pitfall_ui", reinterpret_cast<void*>(&eos_pitfall_ui)},
         {"eos_pitfall_reset", reinterpret_cast<void*>(&eos_pitfall_reset)},
         {"eos_no_one_room_mh", reinterpret_cast<void*>(&eos_no_one_room_mh)},
+        {"eos_starter_r1", reinterpret_cast<void*>(&eos_starter_r1)},
+        {"eos_starter_r3", reinterpret_cast<void*>(&eos_starter_r3)},
+        {"eos_starter_r4", reinterpret_cast<void*>(&eos_starter_r4)},
+        {"eos_same_type_partner", reinterpret_cast<void*>(&eos_same_type_partner)},
+        {"eos_starter_text", reinterpret_cast<void*>(&eos_starter_text)},
         {"eos_tc_team_menu", reinterpret_cast<void*>(&eos_tc_team_menu)},
         {"eos_tc_rest_menu", reinterpret_cast<void*>(&eos_tc_rest_menu)},
         {"eos_tc_partners", reinterpret_cast<void*>(&eos_tc_partners)},
