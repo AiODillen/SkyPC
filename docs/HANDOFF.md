@@ -62,7 +62,8 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 - Item details (`interface.item_info`, item_info.hpp/.cpp): the highlighted item = the last short description read through
   GetStringFromFile (string 12107 + id; names 6776 + id, long descriptions 10707 + id, 1-based); main.cpp `item_details` places the
   panel (`#native-info`, game_ui `set_item_info`, placement.pad = font px). Bag: `[[0x020AFF70] + 0x384]` points to the 50 items (6
-  bytes: flags bit 0, holder, u16 count, u16 id). Move data table `[0x020AFFB0]` (26 bytes a move: type +2, PP +8).
+  bytes: flags bit 0, holder, u16 count, u16 id). Move data table `[0x020AFFB0]` (26 bytes a move: type +2, PP +8). IQ skills: the
+  advanced menu's selected row (lines[row_line + selected]) matched to IQ names 9959 + id; description 10028 + id.
 - Move stats (`game.move_stats`): `after` hooks eos_move_stat_accuracy / eos_move_stat_power on SetStringAccuracy 0x020245C0 /
   SetStringPower 0x02024688 append the number to the star string (only when it starts with "[", i.e. stars). Recipe to reach a move's
   Info in Drenched Bluff: `work/qol/ms3.txt` (X, A, A, Down x4, A, Down).
@@ -640,7 +641,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Game window frames are drawn ~8 px outside the WINDOW_LIST rectangle; the battle log is window x 16, y 136, 28 x 5 tiles.
 
 ## Roadmap (tick as you go; details in GOALS.md)
-- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4, Complete Team Control, Exp. Share, push allies, partner traps, pitfall tweak, no one-room Monster Houses, starter / same-type partner (tier 2 done); AppraiseAll (`game.appraise_all`; custom text ids 0xFF00+ via `eos_custom_string`); skip cutscenes already seen (`game.skip_seen_scenes`, tier 1 done); tier 3: [x] auto-explore (action `auto_explore`, key E) [x] move stats display (`game.move_stats`) [ ] timer/FPS [ ] soft reset
+- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4, Complete Team Control, Exp. Share, push allies, partner traps, pitfall tweak, no one-room Monster Houses, starter / same-type partner (tier 2 done); AppraiseAll (`game.appraise_all`; custom text ids 0xFF00+ via `eos_custom_string`); skip cutscenes already seen (`game.skip_seen_scenes`, tier 1 done); tier 3: [x] auto-explore (action `auto_explore`, key E) [x] move stats display (`game.move_stats`) [-] timer/FPS (dropped, user 2026-11-27); [x] item / IQ details (`interface.item_info`) [ ] soft reset
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
 - [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ
 - [x] Boots, intro + title screen render (frames 0-3000)

@@ -2,6 +2,7 @@
 
 #include "ntr/rom.hpp"
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 
@@ -144,6 +145,29 @@ std::string html(const std::string& raw_in) {
         escaped(out, (unsigned char)c);
     }
     if (span) out += "</span>";
+    return out;
+}
+
+int iq_skill(const std::string& label, const Strings& text) {
+    for (uint32_t id = 1; id < kIqCount; ++id) {
+        const std::string name = plain(text.raw(kIqNameBase + id));
+        if (name.size() < 3) continue;
+        // (the row is the name after the guest's check-mark icon, read as "?" or a space)
+        if (label.size() >= name.size() && label.compare(label.size() - name.size(), name.size(), name) == 0) {
+            const size_t at = label.size() - name.size();
+            if (at == 0 || !std::isalnum((unsigned char)label[at - 1])) return int(id);
+        }
+    }
+    return -1;
+}
+
+std::string iq_html(int skill, const Strings& text) {
+    std::string out = "<div class=\"info-name\">";
+    for (unsigned char c : plain(text.raw(kIqNameBase + uint32_t(skill)))) {
+        if (c == '<') out += "&lt;"; else if (c == '&') out += "&amp;"; else out += char(c);
+    }
+    out += "</div><div class=\"info-line\">IQ skill</div><div class=\"rule\"/><div class=\"info-text\">" +
+           html(text.raw(kIqDescBase + uint32_t(skill))) + "</div>";
     return out;
 }
 

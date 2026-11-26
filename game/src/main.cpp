@@ -723,24 +723,33 @@ public:
     // row is the item whose short description the game read last, a panel with its details sits beside the list: to the right, else to
     // the left, where it covers no other native window and stays inside the window. Its font follows the list's (7.4 DS px rows).
     void item_details(NativeUiMode mode, const ui::game_ui::Placement& l, const eos::native_ui::Window* lst, const ui::game_ui::Placement& cop,
-                      const eos::native_ui::Window* cow, std::initializer_list<const ui::game_ui::Placement*> others,
+                      const eos::native_ui::Window* cow, const ui::game_ui::Placement& adp, const eos::native_ui::Window* adw,
+                      std::initializer_list<const ui::game_ui::Placement*> others,
                       const std::vector<ui::game_ui::Placement>& boxes) {
         ui::game_ui::Placement ip;
         std::string html;
-        const eos::native_ui::Window* w = lst && l.valid ? lst : cow && cop.valid ? cow : nullptr;
-        const ui::game_ui::Placement& a = w == lst ? l : cop;
+        const eos::native_ui::Window* w = lst && l.valid ? lst : cow && cop.valid ? cow : adw && adp.valid ? adw : nullptr;
+        const ui::game_ui::Placement& a = w == lst ? l : w == cow ? cop : adp;
         if (settings.item_info && mode == NativeUiMode::Supported && !settings.show_original && w && w->width > 0 && item_text.loaded()) {
-            const auto info = eos::item_info::latest();
-            std::string name = info.item > 0 ? eos::item_info::plain(item_text.raw(eos::item_info::kNameBase + uint32_t(info.item))) : "";
-            while (!name.empty() && name.back() == ' ') name.pop_back();
-            while (!name.empty() && name.front() == ' ') name.erase(name.begin());
             const auto lines = eos::native_ui::Snapshot::dialogue_lines(*w);
-            const size_t row = 1 + size_t(w->selected);
-            if (!name.empty() && row < lines.size() && lines[row].find(name) != std::string::npos) {
+            // Items: the item whose short description the game read last, if the selected row shows its name. IQ skills (the advanced
+            // menu, which shows no description): the skill whose name the selected row shows.
+            const size_t row = w == adw ? size_t(w->row_line) + w->selected : 1 + size_t(w->selected);
+            const std::string label = row < lines.size() ? lines[row] : std::string();
+            if (w == adw) {
+                if (const int iq = eos::item_info::iq_skill(label, item_text); iq > 0) html = eos::item_info::iq_html(iq, item_text);
+            } else {
+                const auto info = eos::item_info::latest();
+                std::string name = info.item > 0 ? eos::item_info::plain(item_text.raw(eos::item_info::kNameBase + uint32_t(info.item))) : "";
+                while (!name.empty() && name.back() == ' ') name.pop_back();
+                while (!name.empty() && name.front() == ' ') name.erase(name.begin());
+                if (!name.empty() && label.find(name) != std::string::npos) html = eos::item_info::panel_html(info, item_text);
+            }
+            if (!html.empty()) {
                 const float font = std::max(12.0f, 7.4f * a.w / float(w->width)), W = float(presenter_.layout_width()),
                             H = float(presenter_.layout_height()), gap = 14.0f;
                 ip.w = std::max(a.w, font * 22.0f);
-                ip.h = std::min(H - 8.0f, std::max(a.h, font * 1.35f * 15.0f));
+                ip.h = std::min(H - 8.0f, a.h);
                 ip.y = std::clamp(a.y, 4.0f, std::max(4.0f, H - 4.0f - ip.h));
                 ip.pad = font;  // (the panel's font size, px)
                 const auto clear = [&](float x) {
@@ -761,9 +770,18 @@ public:
                         if (ip.h >= font * 1.35f * 6.0f && clear(ip.x)) ip.valid = true;
                         else ip = keep;
                     }
-                if (!ip.valid && clear(a.x + a.w + gap)) ip.x = a.x + a.w + gap, ip.valid = true;
-                else if (!ip.valid && clear(a.x - gap - ip.w)) ip.x = a.x - gap - ip.w, ip.valid = true;
-                if (ip.valid) html = eos::item_info::panel_html(info, item_text);
+                // Beside the list: as wide as the list, narrower where the window ends (down to about 14 letters a line).
+                const float want = ip.w, least = font * 14.0f;
+                if (!ip.valid) {
+                    const float x = a.x + a.w + gap;
+                    ip.w = std::min(want, W - 4.0f - x);
+                    if (ip.w >= least && clear(x)) ip.x = x, ip.valid = true;
+                }
+                if (!ip.valid) {
+                    ip.w = std::min(want, a.x - gap - 4.0f);
+                    if (ip.w >= least && clear(a.x - gap - ip.w)) ip.x = a.x - gap - ip.w, ip.valid = true;
+                }
+                if (!ip.valid) html.clear();
             }
         }
         // The row moves a frame before the game reads the new item's description: the last panel stays meanwhile (no blink), up to
@@ -985,7 +1003,7 @@ public:
         }
         menu_columns_ = backdrop;
         ui::game_ui::set_backdrop(backdrop);
-        item_details(ui_mode, l, lst, cop, cow, {&p, &d, &mvp, &alp, &rmp, &adp}, t);
+        item_details(ui_mode, l, lst, cop, cow, adp, adw, {&p, &d, &mvp, &alp, &rmp, &adp}, t);
         ui::game_ui::set_smooth_font(settings.game_font == GameFont::Smooth);
         ui::game_ui::set_moves_placement(mvp);
         ui::game_ui::set_collection_placement(cop);

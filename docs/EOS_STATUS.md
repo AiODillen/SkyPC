@@ -2,6 +2,21 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (3): IQ skill details; timer/FPS dropped
+
+**Done**
+- The details panel also shows IQ skills: in the IQ skill list (advanced menu 0x0202C058, which shows no description) the selected
+  row's label is matched against the IQ names (string 9959 + id, ids 1-68, `item_info::iq_skill`); the panel shows the name, "IQ skill"
+  and the description (10028 + id). The panel now narrows to the room beside a list (down to ~14 letters a line) instead of needing
+  the list's width.
+- Town save, Team > leader > Check IQ (`work/qol/iq3.txt`): "Course Checker" with its description right of the list
+  (`work/qol/iq4/frame_001770.png`); the bag panel unchanged (`ii8`). ctest 31/32 (the known native_presentation_report pixels).
+- User (2026-11-27): no in-game timer / FPS display; removed from GOALS.
+
+**Open**: IQ in the dungeon menu and other languages not tested; whether a skill is on (the check mark) is not shown in the panel.
+
+**Next**: tier 3 left: soft reset key (if still wanted).
+
 ## 2026-11-27 (2): item details panel (tier 3)
 
 **Done**

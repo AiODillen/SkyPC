@@ -131,8 +131,14 @@ type/category, power, accuracy and PP. Display only; it changes nothing in the g
   Tested in the town bag only (incl. a TM and an exclusive item); the dungeon bag, shops and storage are a user check. IQ skills not
   done yet.
 
+The same panel shows **IQ skills**: in a team member's IQ skill list, the highlighted skill's name and full description.
+- Caveat: whether the skill is switched on is not shown (the list's check mark shows it). Tested in town only.
+
+### Dropped
+- In-game timer / FPS on the HUD (user, 2026-11-27).
+
 ### Still open in tier 3
-- IQ skill details in the same panel.
+- Soft reset (back to the title) key.
 - In-game timer / FPS on the native HUD.
 - Soft reset (back to the title) key.
 
