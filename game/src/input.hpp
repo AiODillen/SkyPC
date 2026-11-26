@@ -13,7 +13,7 @@ enum class Action {
     // DS buttons
     A, B, X, Y, L, R, Start, Select, Up, Down, Left, Right,
     // App actions (pressed once, not held)
-    OtherScreen, SwapScreens, Fullscreen, OpenMenu, ShowControls, ShowOriginal, CycleView, SpeedUp,
+    OtherScreen, SwapScreens, Fullscreen, OpenMenu, ShowControls, ShowOriginal, CycleView, SpeedUp, DungeonSpeed,
     WarpStairs, LevelUp, SkipFloors,  // cheats: in a dungeon, onto the stairs / team +5 levels / last floor or finish
     Count
 };

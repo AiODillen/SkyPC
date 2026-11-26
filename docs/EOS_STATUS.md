@@ -2,6 +2,21 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (5): QoL tier 1 started: dungeon speed and text speed
+
+**Done**
+- GOALS.md lists the QoL features found in other EoS hacks (user, 2026-11-26): tier 1 port QoL, tier 2 gameplay options, tier 3 PC-only.
+- `game.dungeon_speed` 1-4 (Settings > Game, key D cycles it with a toast) and `game.text_speed` 1-4/instant, `game/src/speed_hooks.cpp`
+  (HANDOFF "Dungeon / text speed"). Evidence (Drenched Bluff quicksave + `work/qol/walk.txt`): walking the same corridor takes 74 frames at
+  1x, 20 at 4x, ending on the same tile (`work/qol/w1`, `w4`, frame 9100); state hashes equal to 1x until the dungeon starts. New game
+  opening at frame 3900: 1x shows "Wel", instant "Welcome!" (`work/qol/cmp3z.png`). ctest 31/32 (only the parked native_presentation_report).
+
+**Open**: battle log scrolling, fights, thrown items, floor cards and fades at 2-4x not yet looked at in a replay (user check added).
+One offscreen run died with "amdgpu: The CS has been rejected (-125)" (GPU reset, passed on rerun; not from this change).
+
+**Next**: rest of tier 1: tips off (DisableTips), weather no stop (NoWeatherStop), shorter jump cuts (ReduceJumpcutPauseTime), fast Chimecho,
+quick Spinda text, intro skip, AppraiseAll. Read the SkyTemple patch sources (skytemple-files `patch/handler` + its asm) for the sites.
+
 ## 2026-11-26 (4): guild front black bar fixed by fit_maps (verified in the replay)
 
 **Done**

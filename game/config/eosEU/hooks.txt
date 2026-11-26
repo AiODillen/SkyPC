@@ -155,3 +155,22 @@ main 0200a510 after eos_sprite_palette_completed
 
 # W2 logical palette policy becomes eligible only after a later actual GPU palette commit.
 main 0201b0a0 after eos_sprite_palette_published
+
+# Speed (Settings > Game > Dungeon speed / Text speed; speed_hooks.cpp): at 1x every hook leaves the game as it is.
+ov029 022ea990 before eos_speed_dungeon_frame     # AdvanceFrame: the frame a dungeon last ran in
+ov029 0230578c point eos_speed_walk               # ov29_02304D20: before `str r1, [r2]` (walk multiplier from GetSpeedOption)
+ov029 02305818 point eos_speed_walk               # ov29_02304D20: before `str r1, [r5]`
+ov029 02305a40 point eos_speed_walk               # DisplayActions: before `str r1, [r0]`
+ov029 0234c67c point eos_speed_alert_pause        # WaitUntilAlertBoxPauseIsOver: before `cmp r0, #180`
+ov029 02349020 point eos_speed_floor_card         # HandleFloorCard: before `sub r5, r5, #1`
+ov029 0234d548 point eos_speed_fade_r0            # HandleFadesDungeon: after `ldr r0, [r4, #0x94]` (four fade directions)
+ov029 0234d570 point eos_speed_fade_r1
+ov029 0234d59c point eos_speed_fade_r0
+ov029 0234d5c4 point eos_speed_fade_r0
+ov029 022fa32c point eos_speed_camera_pause       # TryPointCameraToMonster: before `cmp r0, #60`
+ov029 0232413c jump eos_speed_projectile 02324140   # projectile flight: skip `bl AdvanceFrame` on all but every n-th round
+ov029 02348a28 jump eos_speed_projectile 02348a2c   # HandleCurvedProjectileThrow: the same
+main 02030568 instead eos_speed_alert_box         # UpdateAlertBox: n updates a frame while printing/scrolling
+main 0201c4f4 instead eos_speed_animation         # SwitchAnimationControlToNextFrame: n steps a frame in a dungeon
+main 0202102c point eos_speed_text                # AnalyzeText: before `str r0, [r4, #0x80]` (characters per step)
+main 02021b08 point eos_speed_text                # AnalyzeText (text tag): the same

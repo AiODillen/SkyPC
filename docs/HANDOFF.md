@@ -4,6 +4,14 @@ Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `do
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 
+## Dungeon / text speed (QoL tier 1) - 2026-11-26
+- `game.dungeon_speed` 1-4 (Settings > Game, bindable action `dungeon_speed`, default key D) and `game.text_speed` 1-4/instant: hooks in
+  `game/src/speed_hooks.cpp` (hooks.txt "Speed"), sites from eos-eu-speedup. Walking multiplier, message pause, floor card, fades, camera
+  pause are point hooks on registers; projectiles skip `bl AdvanceFrame` (`jump`); UpdateAlertBox / SwitchAnimationControlToNextFrame are
+  `instead` hooks that call the function n times (`busy` guard). "In a dungeon" = AdvanceFrame (ov29) ran within 2 guest frames
+  (FRAMES_SINCE_LAUNCH EU 0x022A3E8C), so ground cutscenes keep their timing. Both are emulation settings (`# require`); at 1 every hook
+  is a no-op, so old dumps replay exactly. Test: `work/qol/run2.sh` (walk 1x = 74 frames, 4x = 20, same tile).
+
 ## DS comparison window (debugging) — 2026-11-19
 
 - F1 > Debug > Rendering > **DS comparison window** (or `--ds-compare` / `--ds-compare-at-frame N`): a second skypc process shows
@@ -572,6 +580,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Game window frames are drawn ~8 px outside the WINDOW_LIST rectangle; the battle log is window x 16, y 136, 28 x 5 tiles.
 
 ## Roadmap (tick as you go; details in GOALS.md)
+- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); [ ] fewer-pauses toggles, intro skip, AppraiseAll
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
 - [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ
 - [x] Boots, intro + title screen render (frames 0-3000)

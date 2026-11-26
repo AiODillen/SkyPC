@@ -104,6 +104,8 @@ std::map<std::string, std::string> emulation_settings(const Settings& s) {
             {"fast_loading", s.fast_loading ? "1" : "0"},
             {"fast_saving", s.fast_saving ? "1" : "0"},
             {"skip_logos", s.skip_logos ? "1" : "0"},
+            {"dungeon_speed", std::to_string(s.dungeon_speed)},
+            {"text_speed", std::to_string(s.text_speed)},
             {"analog_movement", analog[std::clamp(int(s.controls.analog_movement), 0, 2)]},
             {"aspect", std::to_string(int(s.aspect))}};
 }
@@ -1906,6 +1908,8 @@ private:
         if (audio_) SDL_SetAudioStreamGain(audio_, settings.volume / 100.0f);
         speed_audio();
         cfie::fast_saving = settings.fast_saving;
+        cfie::dungeon_speed = settings.dungeon_speed;
+        cfie::text_speed = settings.text_speed;
         title_dirty_ = true;
     }
 
@@ -1945,6 +1949,15 @@ private:
             const std::string amount = settings.speedup ? std::to_string(settings.speedup) + "x" : std::string("as fast as possible");
             ui::push_toast({"info", fast_forward_ ? "Speed-up on" : "Speed-up off",
                             fast_forward_ ? "The game runs " + amount + " (Settings > Game > Speed-up)." : "Back to the DS's speed.",
+                            std::chrono::seconds(2)});
+            return;
+        }
+        case input::Action::DungeonSpeed: {  // (a setting: recorded, so a replay repeats it)
+            if ((restore_frame || !script.empty()) && !mix_real_input) return;
+            settings.dungeon_speed = settings.dungeon_speed % 4 + 1;
+            apply_settings();
+            ui::push_toast({"info", "Dungeon speed " + std::to_string(settings.dungeon_speed) + "x",
+                            "Walking, messages and animations in dungeons (Settings > Game > Dungeon speed).",
                             std::chrono::seconds(2)});
             return;
         }
@@ -3900,6 +3913,8 @@ int main(int argc, char** argv) {
                 g.options.console_name = "SkyPC";  // (other players would see it)
                 g.options.language = firmware_language(host.settings.language);
                 cfie::fast_saving = host.settings.fast_saving;
+                cfie::dungeon_speed = host.settings.dungeon_speed;
+                cfie::text_speed = host.settings.text_speed;
 
                 host.levels.load(g.rom);
                 host.portraits.load(g.rom);

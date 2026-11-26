@@ -18,6 +18,7 @@ const ActionInfo kActions[kActionCount] = {
     {"fullscreen", "Fullscreen"},         {"open_menu", "Open menu"},
     {"show_controls", "Show controls overlay"}, {"show_original", "Show original rendering"},
     {"cycle_view", "View: DS / 16:9 / 21:9"}, {"speed_up", "Speed-up (on/off)"},
+    {"dungeon_speed", "Dungeon speed (1x-4x)"},
     {"warp_stairs", "Cheat: onto the stairs"}, {"level_up", "Cheat: team +5 levels"},
     {"skip_floors", "Cheat: last floor / finish dungeon"},
 };
@@ -86,6 +87,7 @@ Bindings Bindings::defaults() {
     bind(Action::WarpStairs, SDL_SCANCODE_PAGEDOWN, {});  // (cheats, in a dungeon: see cfie::request_stairs / request_levels)
     bind(Action::LevelUp, SDL_SCANCODE_PAGEUP, {});
     bind(Action::SkipFloors, SDL_SCANCODE_END, {});
+    bind(Action::DungeonSpeed, SDL_SCANCODE_D, {});     // (Settings::dungeon_speed 1x -> 2x -> 3x -> 4x)
     bind(Action::SpeedUp, SDL_SCANCODE_TAB, {});         // (the game runs faster while on: Settings::speedup)       // (DS screens side by side -> 16:9 -> 21:9 single screen, see view_mode)
     return b;
 }

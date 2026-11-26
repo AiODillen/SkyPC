@@ -1411,6 +1411,19 @@ extern "C" void eos_ui_draw_oam_group_begin(NtrCpu* c) { eos::native_ui::draw_oa
 extern "C" void eos_ui_draw_oam_grouped(NtrCpu* c) { eos::native_ui::draw_oam_grouped(c); eos::sprites::grouped(c); }
 extern "C" void eos_ui_draw_oam_completed(NtrCpu* c,const uint32_t* e) { eos::native_ui::draw_oam_completed(c,e); eos::sprites::fragment_end(c,e); }
 
+// Speed hooks (speed_hooks.cpp).
+extern "C" void eos_speed_dungeon_frame(NtrCpu*);
+extern "C" void eos_speed_walk(NtrCpu*);
+extern "C" void eos_speed_alert_pause(NtrCpu*);
+extern "C" void eos_speed_floor_card(NtrCpu*);
+extern "C" void eos_speed_fade_r0(NtrCpu*);
+extern "C" void eos_speed_fade_r1(NtrCpu*);
+extern "C" void eos_speed_camera_pause(NtrCpu*);
+extern "C" int eos_speed_projectile(NtrCpu*);
+extern "C" int eos_speed_alert_box(NtrCpu*);
+extern "C" int eos_speed_animation(NtrCpu*);
+extern "C" void eos_speed_text(NtrCpu*);
+
 // The frontend features below were written for another game and are inert until EoS versions exist.
 namespace cfie {
 void queue_sound(uint16_t) {}
@@ -1422,6 +1435,17 @@ void* find_hook(const char* name) {
         const char* name;
         void* fn;
     } kHooks[] = {
+        {"eos_speed_dungeon_frame", reinterpret_cast<void*>(&eos_speed_dungeon_frame)},
+        {"eos_speed_walk", reinterpret_cast<void*>(&eos_speed_walk)},
+        {"eos_speed_alert_pause", reinterpret_cast<void*>(&eos_speed_alert_pause)},
+        {"eos_speed_floor_card", reinterpret_cast<void*>(&eos_speed_floor_card)},
+        {"eos_speed_fade_r0", reinterpret_cast<void*>(&eos_speed_fade_r0)},
+        {"eos_speed_fade_r1", reinterpret_cast<void*>(&eos_speed_fade_r1)},
+        {"eos_speed_camera_pause", reinterpret_cast<void*>(&eos_speed_camera_pause)},
+        {"eos_speed_projectile", reinterpret_cast<void*>(&eos_speed_projectile)},
+        {"eos_speed_alert_box", reinterpret_cast<void*>(&eos_speed_alert_box)},
+        {"eos_speed_animation", reinterpret_cast<void*>(&eos_speed_animation)},
+        {"eos_speed_text", reinterpret_cast<void*>(&eos_speed_text)},
         {"eos_ui_draw_queue_begin", reinterpret_cast<void*>(&eos_ui_draw_queue_begin)},
         {"eos_ui_draw_queue_reset", reinterpret_cast<void*>(&eos_ui_draw_queue_reset)},
         {"eos_ui_draw_pair_copied", reinterpret_cast<void*>(&eos_ui_draw_pair_copied)},

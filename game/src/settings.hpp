@@ -122,6 +122,8 @@ struct Settings {
     bool fast_saving = true;   // save reads and writes at once instead of at the DS's pace
     int cpu_speed = 4;         // ARM9 clock: 1, 2 or 4 times the DS's
     int speedup = 4;           // the "Speed-up" key: 2, 3, 4 or 8 times the DS's frame rate, 0 = as fast as possible
+    int dungeon_speed = 1;     // dungeons: walking, pauses, animations, battle log 1-4 times as fast (speed_hooks.cpp)
+    int text_speed = 1;        // characters shown per step 1-4 times the game's, 5 = whole pages at once
     // Controls
     input::Bindings controls = input::Bindings::defaults();
 };

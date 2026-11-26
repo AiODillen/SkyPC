@@ -574,6 +574,12 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             {"2x", "3x", "4x", "8x", "As fast as possible"},
             "How fast the game runs while the \"Speed-up\" key (default Tab) has it on. The sound plays faster too; as fast "
             "as possible has none. The screen is updated at most 60 times a second.");
+        enum_row(leftPane, rightPane, "Dungeon speed", SETTING(dungeon_speed), {1, 2, 3, 4}, {"1x (DS)", "2x", "3x", "4x"},
+            "Dungeons run faster without speeding up the music: walking, the pause after each message, the battle log, "
+            "animations, floor title cards, fades and thrown items take 1/2, 1/3 or 1/4 of the time. The D key (Controls) "
+            "switches it while playing.");
+        enum_row(leftPane, rightPane, "Text speed", SETTING(text_speed), {1, 2, 3, 4, 5}, {"1x (DS)", "2x", "3x", "4x", "Instant"},
+            "How fast talk and message text appears, everywhere in the game. Instant shows each page at once.");
         bool_row(leftPane, rightPane, "Fast saving", SETTING(fast_saving),
             "The game writes its save a little at a time, a few seconds at the DS's pace. Fast saving writes it at "
             "once.");

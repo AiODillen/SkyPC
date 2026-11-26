@@ -195,6 +195,16 @@ const Field kFields[] = {
     BOOL_FIELD("game.skip_logos", skip_logos),
     BOOL_FIELD("game.fast_loading", fast_loading),
     BOOL_FIELD("game.fast_saving", fast_saving),
+    Field{"game.dungeon_speed", [](const Settings& s) { return std::to_string(s.dungeon_speed); },
+          [](Settings& s, const std::string& v) { return parse_int(v, 1, 4, s.dungeon_speed); }},
+    Field{"game.text_speed", [](const Settings& s) { return s.text_speed >= 5 ? std::string("instant") : std::to_string(s.text_speed); },
+          [](Settings& s, const std::string& v) {
+              if (v == "instant") {
+                  s.text_speed = 5;
+                  return true;
+              }
+              return parse_int(v, 1, 4, s.text_speed);
+          }},
     Field{"game.cpu_speed", [](const Settings& s) { return std::to_string(s.cpu_speed); },
           [](Settings& s, const std::string& v) {
               int n;

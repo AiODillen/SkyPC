@@ -14,6 +14,7 @@ This is required, not a choice: FFCCEOT-Recomp and melonDS are both GPL-3.0.
 | Jersey 10 (+ derived Bold) | github.com/scfried/soft-type-jersey (via google/fonts); Bold made by `tools/make_bold_font.py` (no reserved font name) | OFL-1.1 | pixel font of the native game windows, HUD and menus | ship OFL text (covers both) |
 | Material Symbols | Google | Apache-2.0 | icons | ship notice |
 | UI code from Dusklight | TwilitRealm/dusklight | CC0 | adapted | none |
+| eos-eu-speedup (idea + patch sites only, no code copied) | github.com/steph-lion/eos-eu-speedup | MIT (C/asm), GPL-3.0 (scripts) | which game functions to shorten for dungeon/text speed (`game/src/speed_hooks.cpp`, hooks.txt "Speed") | credit (kept in speed_hooks.cpp) |
 | LLVM clang/lld | llvm.org | Apache-2.0 + LLVM exception | bundled to compile on user's PC | ship notice |
 | pmdsky-debug (reference only) | UsernameFodder/pmdsky-debug | GPL-3.0 | we take only facts: addresses, names, struct layouts | GPL-compatible; credit |
 | pmd-sky (pret) | pret/pmd-sky | MIT-style repo; game code is Nintendo/Chunsoft IP | developer-only: build output used to extract addresses/names; never shipped | commit facts only |
