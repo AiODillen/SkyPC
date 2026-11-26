@@ -9,7 +9,10 @@
   `work/qol/move.txt` (`move 1` at 9000): "used Tackle!" at frame 9030; same run without the step: no move (`work/qol/move.png`).
 - FixEvolutionGlitch / FixMemorySoftlock / AntiSoftlock checked: not needed on the EU ROM (HANDOFF).
 
-**Open**: the tips comparison of (6) was still running (o1 at frame ~33000, no difference yet). Move keys: no-PP / sealed / linked
+**Done (6, tips)**: full opening with/without `game.no_tips`: identical until 52330 (Beach Cave B1F); at 52500 the tip box "Head for the
+  stairway!..." shows only without the setting (`work/qol/o0`, `o1`, `work/qol/tips2.png`).
+
+**Open**: Move keys: no-PP / sealed / linked
 moves only follow the game's own path, not tested.
 
 **Next**: tips result; then CompleteTeamControl (cipnit_asm_mods/completeteamcontrol.asm, 363 lines) or ChooseStarter.
