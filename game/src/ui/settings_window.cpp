@@ -563,6 +563,8 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "starts.");
         bool_row(leftPane, rightPane, "Skip the company logos", SETTING(skip_logos),
             "Goes straight to the title screen when the game starts. Takes effect the next time the game starts.");
+        bool_row(leftPane, rightPane, "Skip the intro", SETTING(skip_intro),
+            "Skips the opening movie before the title screen (Start is pressed for you while it plays).");
         choice_row(
             leftPane, rightPane, "CPU speed", {"DS (67 MHz)", "2x", "4x"},
             [] { return cfg().cpu_speed >= 4 ? 2 : cfg().cpu_speed >= 2 ? 1 : 0; },
@@ -583,6 +585,16 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         bool_row(leftPane, rightPane, "Fast saving", SETTING(fast_saving),
             "The game writes its save a little at a time, a few seconds at the DS's pace. Fast saving writes it at "
             "once.");
+        leftPane.add_section("Fewer pauses");
+        bool_row(leftPane, rightPane, "No dungeon tips", SETTING(no_tips),
+            "The tutorial tip boxes shown in dungeons early in the game and for some items the first time are not shown.");
+        bool_row(leftPane, rightPane, "Weather does not stop running", SETTING(weather_no_stop),
+            "Damage from hail or a sandstorm no longer stops you when you run through a dungeon.");
+        bool_row(leftPane, rightPane, "Short camera pauses", SETTING(short_camera_pauses),
+            "The pause before the camera moves to another Pokemon (far-off pals, a partner's turn) lasts 12 frames instead of 60.");
+        bool_row(leftPane, rightPane, "Fast Chimecho Assembly", SETTING(fast_chimecho),
+            "Adding, removing or making a team member leader at Chimecho Assembly goes straight back to the list, "
+            "without the extra talk and sound.");
     });
 
     add_tab("Interface", [this](Rml::Element* content) {

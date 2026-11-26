@@ -1412,6 +1412,15 @@ extern "C" void eos_ui_draw_oam_grouped(NtrCpu* c) { eos::native_ui::draw_oam_gr
 extern "C" void eos_ui_draw_oam_completed(NtrCpu* c,const uint32_t* e) { eos::native_ui::draw_oam_completed(c,e); eos::sprites::fragment_end(c,e); }
 
 // Speed hooks (speed_hooks.cpp).
+extern "C" void eos_qol_weather_begin(NtrCpu*);
+extern "C" void eos_qol_weather_end(NtrCpu*);
+extern "C" void eos_qol_chimecho_r3(NtrCpu*);
+extern "C" void eos_qol_chimecho_r1(NtrCpu*);
+extern "C" void eos_qol_chimecho_r0(NtrCpu*);
+extern "C" void eos_qol_chimecho_r1eq(NtrCpu*);
+extern "C" int eos_qol_dungeon_tip(NtrCpu*);
+extern "C" int eos_qol_weather_log(NtrCpu*);
+extern "C" int eos_qol_chimecho_skip(NtrCpu*);
 extern "C" void eos_speed_dungeon_frame(NtrCpu*);
 extern "C" void eos_speed_walk(NtrCpu*);
 extern "C" void eos_speed_alert_pause(NtrCpu*);
@@ -1435,6 +1444,15 @@ void* find_hook(const char* name) {
         const char* name;
         void* fn;
     } kHooks[] = {
+        {"eos_qol_weather_begin", reinterpret_cast<void*>(&eos_qol_weather_begin)},
+        {"eos_qol_weather_end", reinterpret_cast<void*>(&eos_qol_weather_end)},
+        {"eos_qol_chimecho_r3", reinterpret_cast<void*>(&eos_qol_chimecho_r3)},
+        {"eos_qol_chimecho_r1", reinterpret_cast<void*>(&eos_qol_chimecho_r1)},
+        {"eos_qol_chimecho_r0", reinterpret_cast<void*>(&eos_qol_chimecho_r0)},
+        {"eos_qol_chimecho_r1eq", reinterpret_cast<void*>(&eos_qol_chimecho_r1eq)},
+        {"eos_qol_dungeon_tip", reinterpret_cast<void*>(&eos_qol_dungeon_tip)},
+        {"eos_qol_weather_log", reinterpret_cast<void*>(&eos_qol_weather_log)},
+        {"eos_qol_chimecho_skip", reinterpret_cast<void*>(&eos_qol_chimecho_skip)},
         {"eos_speed_dungeon_frame", reinterpret_cast<void*>(&eos_speed_dungeon_frame)},
         {"eos_speed_walk", reinterpret_cast<void*>(&eos_speed_walk)},
         {"eos_speed_alert_pause", reinterpret_cast<void*>(&eos_speed_alert_pause)},

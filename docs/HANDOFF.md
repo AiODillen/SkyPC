@@ -11,6 +11,12 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
   `instead` hooks that call the function n times (`busy` guard). "In a dungeon" = AdvanceFrame (ov29) ran within 2 guest frames
   (FRAMES_SINCE_LAUNCH EU 0x022A3E8C), so ground cutscenes keep their timing. Both are emulation settings (`# require`); at 1 every hook
   is a no-op, so old dumps replay exactly. Test: `work/qol/run2.sh` (walk 1x = 74 frames, 4x = 20, same tile).
+- Fewer pauses (same file): SkyTemple patches as hooks; a replaced `mov rX,#n` = point hook on the next instruction setting rX, a nop
+  run = `jump` over it, a conditional one reads `c->z` (NtrCpu has the flags). Find a patch's sites in skytemple-files
+  `_resources/patches/asm_patches` (Frostbyte's are a submodule: github.com/Frostbyte0x70/EoS-asm-patches `src/`).
+- Skip the intro (`game.skip_intro`, default on): the opening movie is a ground script, level T02A scenes 01-04 (title = T02A05); Start
+  is OR'd into the input every 60 frames while `scene_key_.script` is one of them (`is_intro_script`, main.cpp), live play only.
+  Trap: `cfie::events.title_bgm_started` is never set, so the logo skip always runs to kMaxLogoSkipFrames (900) or the first input.
 
 ## DS comparison window (debugging) — 2026-11-19
 
@@ -580,7 +586,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Game window frames are drawn ~8 px outside the WINDOW_LIST rectangle; the battle log is window x 16, y 136, 28 x 5 tiles.
 
 ## Roadmap (tick as you go; details in GOALS.md)
-- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); [ ] fewer-pauses toggles, intro skip, AppraiseAll
+- [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); [ ] AppraiseAll (needs a new menu + strings: do it with the native UI)
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
 - [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ
 - [x] Boots, intro + title screen render (frames 0-3000)

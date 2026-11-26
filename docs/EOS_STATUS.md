@@ -2,6 +2,25 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (6): QoL tier 1: fewer-pauses toggles and intro skip
+
+**Done**
+- Settings > Game > Fewer pauses (off by default, emulation settings): `game.no_tips` (DisplayDungeonTip skipped), `game.weather_no_stop`
+  (weather damage does not call the stop-running function from LogMessage), `game.short_camera_pauses` (60 -> 12 frames),
+  `game.fast_chimecho` (ov17 Assembly states). Hooks in speed_hooks.cpp / hooks.txt "Fewer pauses", after the SkyTemple patches (LICENSING row).
+  Every hook is in the generated code (grep of build/recomp_generated: counts as in hooks.txt). Builds.
+- `game.skip_intro` (default on): Start pressed every 60 frames while the opening movie's script (T02A01-04) runs, live play only.
+  Empty input script: title at frame ~650 instead of ~2100, stays on "press to start" (`work/qol/i2`, `work/qol/intro2.png`).
+
+**Open**
+- No dungeon tips: the Beach Cave quicksave shows no tip either way (hashes equal over 9000 frames); full-opening comparison
+  (`work/qol/o0` vs `o1`, tests/eos_opening_smoke.txt, `--frame-hash`) was running when this was written.
+- Weather, Chimecho and camera pauses: no fixture reaches them (USER_CHECKS). AppraiseAll not done: it needs a new menu entry and
+  replaced strings; do it as a native menu.
+
+**Next**: read `paste work/qol/o0/hash.txt work/qol/o1/hash.txt` for the first differing frame (a tip skipped) and look at the shots there;
+then tier 2 options (GOALS.md Gameplay changes), starting with FixEvolutionGlitch/FixMemorySoftlock.
+
 ## 2026-11-26 (5): QoL tier 1 started: dungeon speed and text speed
 
 **Done**

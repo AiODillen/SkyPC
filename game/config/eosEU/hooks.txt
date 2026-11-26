@@ -174,3 +174,25 @@ main 02030568 instead eos_speed_alert_box         # UpdateAlertBox: n updates a 
 main 0201c4f4 instead eos_speed_animation         # SwitchAnimationControlToNextFrame: n steps a frame in a dungeon
 main 0202102c point eos_speed_text                # AnalyzeText: before `str r0, [r4, #0x80]` (characters per step)
 main 02021b08 point eos_speed_text                # AnalyzeText (text tag): the same
+
+# Fewer pauses (Settings > Game; speed_hooks.cpp, after the SkyTemple patches of the same names). Off = the game's own code.
+ov029 0234daf0 instead eos_qol_dungeon_tip      # DisplayDungeonTip (DisableTips)
+ov029 02310c54 point eos_qol_weather_begin      # ActivateEndOfTurnEffects: before `bl ApplyDamageAndEffectsWrapper` (weather damage)
+ov029 02310c58 point eos_qol_weather_end        #   after it
+ov029 02310cf0 point eos_qol_weather_begin      # (the other weather)
+ov029 02310cf4 point eos_qol_weather_end
+ov029 0234c2fc jump eos_qol_weather_log 0234c300  # LogMessage: `bl ov29_022F2FE4` (stops a running player) skipped once (NoWeatherStop)
+# FastChimecho (ov17, Chimecho Assembly)
+ov017 0238c020 point eos_qol_chimecho_r3        # make leader: after `mov r3, #3`
+ov017 0238c054 jump eos_qol_chimecho_skip 0238c05c
+ov017 0238c078 jump eos_qol_chimecho_skip 0238c088
+ov017 0238c0ac point eos_qol_chimecho_r1        # after `mov r1, #0`
+ov017 0238c0c8 point eos_qol_chimecho_r3        # add to the team
+ov017 0238c12c point eos_qol_chimecho_r1
+ov017 0238c148 point eos_qol_chimecho_r3        # remove from the team
+ov017 0238c168 jump eos_qol_chimecho_skip 0238c174
+ov017 0238c1cc jump eos_qol_chimecho_skip 0238c1d4
+ov017 0238c1f0 jump eos_qol_chimecho_skip 0238c200
+ov017 0238c208 point eos_qol_chimecho_r1
+ov017 0238c2b8 point eos_qol_chimecho_r0        # release: after `mov r0, #0`
+ov017 0238c3ac point eos_qol_chimecho_r1eq      # after `moveq r1, #0`

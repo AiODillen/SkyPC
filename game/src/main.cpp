@@ -106,8 +106,26 @@ std::map<std::string, std::string> emulation_settings(const Settings& s) {
             {"skip_logos", s.skip_logos ? "1" : "0"},
             {"dungeon_speed", std::to_string(s.dungeon_speed)},
             {"text_speed", std::to_string(s.text_speed)},
+            {"no_tips", s.no_tips ? "1" : "0"},
+            {"weather_no_stop", s.weather_no_stop ? "1" : "0"},
+            {"short_camera_pauses", s.short_camera_pauses ? "1" : "0"},
+            {"fast_chimecho", s.fast_chimecho ? "1" : "0"},
             {"analog_movement", analog[std::clamp(int(s.controls.analog_movement), 0, 2)]},
             {"aspect", std::to_string(int(s.aspect))}};
+}
+
+// The opening movie's scripts: ".../T02A01xx" to ".../T02A04xx" (the title screen is T02A05xx).
+// Settings > Game toggles that change the game (speed_hooks.cpp).
+void apply_qol(const Settings& s) {
+    cfie::no_tips = s.no_tips;
+    cfie::weather_no_stop = s.weather_no_stop;
+    cfie::short_camera_pauses = s.short_camera_pauses;
+    cfie::fast_chimecho = s.fast_chimecho;
+}
+
+bool is_intro_script(const std::string& s) {
+    const size_t i = s.rfind("/T02A0");
+    return i != std::string::npos && i + 6 < s.size() && s[i + 6] >= '1' && s[i + 6] <= '4';
 }
 
 namespace Part = eos::native_ui::part;  // (native game-window classes, F1 > Debug)
@@ -1910,6 +1928,7 @@ private:
         cfie::fast_saving = settings.fast_saving;
         cfie::dungeon_speed = settings.dungeon_speed;
         cfie::text_speed = settings.text_speed;
+        apply_qol(settings);
         title_dirty_ = true;
     }
 
@@ -2364,6 +2383,10 @@ private:
             if (ground_) auto_continue_ = false;
             else if (frames_ >= 1000 && frames_ % 40 < 3) b |= ntr::KeyA;
         }
+        // Settings > Game > Skip the intro: the opening movie (level T02A, scenes 01-04; the title is T02A05) ends on Start, so
+        // Start is pressed every second while it plays. Live play only: a recording already has these presses.
+        if (settings.skip_intro && script.empty() && !restore_frame && is_intro_script(scene_key_.script) && frames_ % 60 < 2)
+            b |= ntr::KeyStart;
         touch_action(b, touching, sx, sy);
         if (!exclusive && ui::game_ui::pointer_captured()) touching = false;
         const auto native_action = ui::game_ui::take_action();
@@ -3915,6 +3938,7 @@ int main(int argc, char** argv) {
                 cfie::fast_saving = host.settings.fast_saving;
                 cfie::dungeon_speed = host.settings.dungeon_speed;
                 cfie::text_speed = host.settings.text_speed;
+                apply_qol(host.settings);
 
                 host.levels.load(g.rom);
                 host.portraits.load(g.rom);

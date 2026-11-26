@@ -12,6 +12,7 @@
 namespace cfie {
 int dungeon_speed = 1;
 int text_speed = 1;
+bool no_tips = false, weather_no_stop = false, short_camera_pauses = false, fast_chimecho = false;
 }  // namespace cfie
 
 namespace {
@@ -80,9 +81,11 @@ extern "C" void eos_speed_fade_r1(NtrCpu* c) {
     if (cfie::dungeon_speed > 1) c->r[1] *= uint32_t(cfie::dungeon_speed);
 }
 
-// TryPointCameraToMonster: before `cmp r0, #60`, r0 = frames waited before the camera moves on.
+// TryPointCameraToMonster: before `cmp r0, #60`, r0 = frames waited before the camera moves on. Short camera pauses
+// (ReduceJumpcutPauseTime, Cipnit: `cmp r0, #12`): the count goes 5 times as fast.
 extern "C" void eos_speed_camera_pause(NtrCpu* c) {
     if (cfie::dungeon_speed > 1) c->r[0] *= uint32_t(cfie::dungeon_speed);
+    if (cfie::short_camera_pauses) c->r[0] *= 5;
 }
 
 // Thrown items and projectiles move a fixed step per loop round and wait a frame (`bl AdvanceFrame`) each round: only every
@@ -120,3 +123,28 @@ extern "C" void eos_speed_text(NtrCpu* c) {
     if (n <= 1 || c->r[0] >= kTextInstant) return;
     c->r[0] = n >= 5 ? kTextInstant : c->r[0] * uint32_t(n);
 }
+
+// ---- Fewer pauses (Settings > Game). Behaviour of the SkyTemple patches of the same names (GPL-3.0, docs/LICENSING.md), as hooks.
+
+// DisplayDungeonTip (ov29 EU 0x0234DAF0), instead: no tip (DisableTips, Frostbyte: `bx lr` at its start).
+extern "C" int eos_qol_dungeon_tip(NtrCpu*) { return cfie::no_tips ? 1 : 0; }
+
+// NoWeatherStop (Frostbyte): ActivateEndOfTurnEffects' two weather-damage calls (ApplyDamageAndEffectsWrapper) clear a flag for
+// their duration; LogMessage then skips its call that stops a running player (ov29_022F2FE4) once, and sets the flag again.
+namespace { bool weather_stop = true; }
+extern "C" void eos_qol_weather_begin(NtrCpu*) { if (cfie::weather_no_stop) weather_stop = false; }
+extern "C" void eos_qol_weather_end(NtrCpu*) { weather_stop = true; }
+extern "C" int eos_qol_weather_log(NtrCpu*) {
+    if (weather_stop) return 0;
+    weather_stop = true;
+    return 1;  // (skip `bl ov29_022F2FE4`)
+}
+
+// FastChimecho (Chimecho Assembly, ov17; patch by "Anonymous"): the add / remove / make-leader states skip their sound and talk and
+// go straight back to the list (state 0xC). Replaced instructions: `mov r3,#3` -> #0 (point hook after it), `mov r1,#0` -> #0xC,
+// nop runs (jump hooks over them).
+extern "C" void eos_qol_chimecho_r3(NtrCpu* c) { if (cfie::fast_chimecho) c->r[3] = 0; }
+extern "C" void eos_qol_chimecho_r1(NtrCpu* c) { if (cfie::fast_chimecho) c->r[1] = 0xC; }
+extern "C" void eos_qol_chimecho_r0(NtrCpu* c) { if (cfie::fast_chimecho) c->r[0] = 0xC; }
+extern "C" void eos_qol_chimecho_r1eq(NtrCpu* c) { if (cfie::fast_chimecho && c->z) c->r[1] = 0xC; }  // (after `moveq r1, #0`)
+extern "C" int eos_qol_chimecho_skip(NtrCpu*) { return cfie::fast_chimecho ? 1 : 0; }

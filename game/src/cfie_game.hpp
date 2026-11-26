@@ -20,6 +20,8 @@ extern bool fast_saving;
 // Settings > Game: dungeon speed 1-4 and text speed 1-4 (5 = instant); 1 = the game's own (speed_hooks.cpp).
 extern int dungeon_speed;
 extern int text_speed;
+// Settings > Game toggles (speed_hooks.cpp; the SkyTemple patches of the same names): off = the game's own behaviour.
+extern bool no_tips, weather_no_stop, short_camera_pauses, fast_chimecho;
 
 // Analog movement (see cfie_pack_input): when this console sends its stick in its input records. Every console of
 // this build moves a character by the stick its records carry, whatever its own setting, so all stay in step.

@@ -123,6 +123,11 @@ struct Settings {
     int cpu_speed = 4;         // ARM9 clock: 1, 2 or 4 times the DS's
     int speedup = 4;           // the "Speed-up" key: 2, 3, 4 or 8 times the DS's frame rate, 0 = as fast as possible
     int dungeon_speed = 1;     // dungeons: walking, pauses, animations, battle log 1-4 times as fast (speed_hooks.cpp)
+    bool skip_intro = true;    // the opening movie before the title: Start is pressed for the player (live play only)
+    bool no_tips = false;      // DisableTips: no tutorial tip boxes in dungeons
+    bool weather_no_stop = false;  // NoWeatherStop: weather damage messages do not stop a running player
+    bool short_camera_pauses = false;  // ReduceJumpcutPauseTime: 12 frames instead of 60 before the camera moves to another Pokemon
+    bool fast_chimecho = false;  // FastChimecho: the Assembly's add/remove/leader actions go straight back to the list
     int text_speed = 1;        // characters shown per step 1-4 times the game's, 5 = whole pages at once
     // Controls
     input::Bindings controls = input::Bindings::defaults();
