@@ -186,6 +186,7 @@ const Field kFields[] = {
               return true;
           }},
     ENUM_FIELD("interface.game_font", game_font, kGameFonts),
+    BOOL_FIELD("interface.item_info", item_info),
     Field{"interface.talk_size", [](const Settings& s) { return std::to_string(s.talk_size); },
           [](Settings& s, const std::string& v) { return parse_int(v, 100, 150, s.talk_size); }},
     BOOL_FIELD("interface.skip_prelaunch", skip_prelaunch),

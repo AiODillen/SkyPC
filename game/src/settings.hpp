@@ -110,6 +110,7 @@ struct Settings {
     // Interface
     int ui_scale = 0;           // the menus' size in percent (50-200), 0 = the display's
     GameFont game_font = GameFont::Pixel;  // letters of the native game windows and HUD (clearer text: Smooth)
+    bool item_info = true;      // a details panel beside the bag / shop list (item_info.hpp): description, prices, a TM's move
     int talk_size = 100;        // the native talk box's size in percent (100-150; its text is re-wrapped to it)
     bool skip_prelaunch = false;  // start straight into the game when it is set up
     bool check_updates = true;    // look for a newer release on GitHub at start (see update_check.hpp)

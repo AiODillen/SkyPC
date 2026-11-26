@@ -45,6 +45,7 @@
 #include "native_sprites_pass.hpp"
 #include "scene_layout.hpp"
 #include "story_jump.hpp"
+#include "item_info.hpp"
 
 namespace {
 const char kStoryPoints[] =
@@ -718,6 +719,64 @@ public:
     }
     static constexpr int kSceneRepeat = 15;  // extra ground logic passes per frame while skipping (16 in all; 8 took 20% more frames)
 
+    // Settings > Interface > Item details (item_info.hpp): while the bag list (or a shop/storage list) is drawn natively and its selected
+    // row is the item whose short description the game read last, a panel with its details sits beside the list: to the right, else to
+    // the left, where it covers no other native window and stays inside the window. Its font follows the list's (7.4 DS px rows).
+    void item_details(NativeUiMode mode, const ui::game_ui::Placement& l, const eos::native_ui::Window* lst, const ui::game_ui::Placement& cop,
+                      const eos::native_ui::Window* cow, std::initializer_list<const ui::game_ui::Placement*> others,
+                      const std::vector<ui::game_ui::Placement>& boxes) {
+        ui::game_ui::Placement ip;
+        std::string html;
+        const eos::native_ui::Window* w = lst && l.valid ? lst : cow && cop.valid ? cow : nullptr;
+        const ui::game_ui::Placement& a = w == lst ? l : cop;
+        if (settings.item_info && mode == NativeUiMode::Supported && !settings.show_original && w && w->width > 0 && item_text.loaded()) {
+            const auto info = eos::item_info::latest();
+            std::string name = info.item > 0 ? eos::item_info::plain(item_text.raw(eos::item_info::kNameBase + uint32_t(info.item))) : "";
+            while (!name.empty() && name.back() == ' ') name.pop_back();
+            while (!name.empty() && name.front() == ' ') name.erase(name.begin());
+            const auto lines = eos::native_ui::Snapshot::dialogue_lines(*w);
+            const size_t row = 1 + size_t(w->selected);
+            if (!name.empty() && row < lines.size() && lines[row].find(name) != std::string::npos) {
+                const float font = std::max(12.0f, 7.4f * a.w / float(w->width)), W = float(presenter_.layout_width()),
+                            H = float(presenter_.layout_height()), gap = 14.0f;
+                ip.w = std::max(a.w, font * 22.0f);
+                ip.h = std::min(H - 8.0f, std::max(a.h, font * 1.35f * 15.0f));
+                ip.y = std::clamp(a.y, 4.0f, std::max(4.0f, H - 4.0f - ip.h));
+                ip.pad = font;  // (the panel's font size, px)
+                const auto clear = [&](float x) {
+                    if (x < 4.0f || x + ip.w > W - 4.0f) return false;
+                    const auto hits = [&](const ui::game_ui::Placement& q) {
+                        return q.valid && x < q.x + q.w && q.x < x + ip.w && ip.y < q.y + q.h && q.y < ip.y + ip.h;
+                    };
+                    for (const auto* q : others) if (q != &a && hits(*q)) return false;
+                    for (const auto& q : boxes) if (hits(q)) return false;
+                    return true;
+                };
+                // The menu columns put the game's one-line description box right of the list: the panel goes under it, in that column.
+                for (const auto& q : boxes)
+                    if (!ip.valid && q.valid && q.x >= a.x + a.w && q.y < a.y + a.h) {
+                        const auto keep = ip;
+                        ip.x = q.x, ip.w = q.w, ip.y = q.y + q.h + gap;
+                        ip.h = std::min(H - 4.0f - ip.y, a.y + a.h - ip.y);  // (down to the list's bottom; taller for a long text)
+                        if (ip.h >= font * 1.35f * 6.0f && clear(ip.x)) ip.valid = true;
+                        else ip = keep;
+                    }
+                if (!ip.valid && clear(a.x + a.w + gap)) ip.x = a.x + a.w + gap, ip.valid = true;
+                else if (!ip.valid && clear(a.x - gap - ip.w)) ip.x = a.x - gap - ip.w, ip.valid = true;
+                if (ip.valid) html = eos::item_info::panel_html(info, item_text);
+            }
+        }
+        // The row moves a frame before the game reads the new item's description: the last panel stays meanwhile (no blink), up to
+        // 10 frames while a list is still shown.
+        if (ip.valid) item_last_ = ip, item_last_html_ = html, item_stale_ = 0;
+        else if (w && item_last_.valid && settings.item_info && ++item_stale_ <= 10) ip = item_last_, html = item_last_html_;
+        else item_last_.valid = false;
+        ui::game_ui::set_item_info(ip, html);
+    }
+    ui::game_ui::Placement item_last_;
+    std::string item_last_html_;
+    int item_stale_ = 0;
+
     // Native panel placement. Shadow: beside the original two-row menu. Supported: where it was (the original is suppressed).
     // The original's rectangle on the window (the picture maps DS x -extra..256+extra, y 0..192, as in
     // under_window); the native copy is drawn beside it, to the right of it or else to its left.
@@ -926,6 +985,7 @@ public:
         }
         menu_columns_ = backdrop;
         ui::game_ui::set_backdrop(backdrop);
+        item_details(ui_mode, l, lst, cop, cow, {&p, &d, &mvp, &alp, &rmp, &adp}, t);
         ui::game_ui::set_smooth_font(settings.game_font == GameFont::Smooth);
         ui::game_ui::set_moves_placement(mvp);
         ui::game_ui::set_collection_placement(cop);
@@ -3223,6 +3283,7 @@ public:
     eos::LevelTable levels;  // loaded from the ROM before the game starts
     eos::world::Shadow world_shadow_;
     eos::PortraitTable portraits;  // likewise (FONT/kaomado.kao)
+    eos::item_info::Strings item_text;  // the game's messages (MESSAGE/text_?.str) for the item details panel
     std::set<eos::PortraitKey> portraits_sent_;  // resolved portrait assets already sent to the UI
     ui::game_ui::PortraitView last_portrait_;     // the portrait shown last frame and its window (kept through a loading/closing frame)
     eos::native_ui::Key last_portrait_window_{};
@@ -4112,6 +4173,10 @@ int main(int argc, char** argv) {
 
                 host.levels.load(g.rom);
                 host.portraits.load(g.rom);
+                {
+                    const GameLanguage l = host.settings.language;
+                    host.item_text.load(g.rom, l == GameLanguage::French ? 'f' : l == GameLanguage::German ? 'g' : l == GameLanguage::Spanish ? 's' : 'e');
+                }
                 host.start_checkpoint(g.rom, g.options);
                 auto runtime = ntr::Runtime::create(std::move(g.rom), g.module.code(), host, std::move(g.options));
                 host.attach(runtime.get());

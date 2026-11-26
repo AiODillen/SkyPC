@@ -2,6 +2,25 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (2): item details panel (tier 3)
+
+**Done**
+- `interface.item_info` (Settings > Interface > Item details, on; display only): beside the native bag list, under the game's
+  one-line description box in the menu columns (else right/left of the list where nothing else is), a panel with the item's name,
+  category, buy/sell price, a TM's move (type/category, power, accuracy, PP) and the game's full description (colour codes kept, help
+  lines and later pages cut). The item: `record_item_info` in the GetStringFromFile hook sees the cursor read the short description
+  (string 12107 + item id) and records GetItemCategory / prices / GetItemMoveId + move data ([0x020AFFB0] + id*26). Name/description
+  strings from the ROM's MESSAGE/text_?.str (item_info.cpp). Shown only while the selected row contains that item's name; the last
+  panel stays up to 10 frames over a cursor move.
+- Town save bag, 16:9 (`work/qol/uirun.sh`, `bag2.txt`): Zinc Band, Big Apple, Silver Bow, Iron (`work/qol/ii2`, `ii4`); a TM put in
+  slot 0 by a temporary switch (removed): "Fighting/Physical · Power 55 · Accuracy 100% · PP 8" (`ii6`); exclusive item rarity/Item
+  for lines (`ii7`). ctest 31/32: native_presentation_report, the same 12 team-panel pixels as before (empty bag there, no panel).
+
+**Open**: labels (category, Buy/Sell, Power...) are English. The rarity star is a yellow `*` (no star in the font). Shop / storage
+  lists (collection menus), the dungeon bag and other languages not tested. IQ skill details not done. 4:3: no room, no panel.
+
+**Next**: IQ skill details the same way (if wanted), timer/FPS on the HUD, soft reset.
+
 ## 2026-11-27: exact move power and accuracy (tier 3)
 
 **Done**

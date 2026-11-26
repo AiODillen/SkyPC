@@ -43,6 +43,15 @@ body.smooth { font-family: Alegreya Sans; }
     pointer-events: none;
 }
 #native-moves, #native-coll, #native-rmenu, #native-adv, #native-alert, .native-txt { overflow: hidden; clip: always; }
+/* Item details beside the bag / shop list (item_info.hpp): font size set from the list's row height. */
+#native-info { display: none; position: absolute; box-sizing: border-box; padding: 0.6em 0.8em; overflow: hidden; clip: always;
+    background-color: #0d2a20f0; border: 2dp #e8f6d2; box-shadow: #03110b 0dp 0dp 0dp 2dp, #000000a0 6dp 6dp 0dp 2dp;
+    color: #ffffff; pointer-events: none; line-height: 1.35em; }
+#native-info .info-name { display: block; font-size: 1.15em; color: #0d2a20; padding: 0.1em 0.5em; margin-bottom: 0.4em;
+    decorator: linear-gradient(105deg, #e8f6d2 80%, #2f9e4a 80%, #2f9e4a 84%, #00000000 84%); }
+#native-info .info-line { display: block; color: #c4dccb; }
+#native-info .info-text { display: block; white-space: normal; }
+#native-info .rule { display: block; height: 2dp; margin: 0.4em 0em; background-color: #e8f6d266; }
 
 /* Menus (Simple/ParentMenu) and the bag list: rows with a slanted green bar on the selection. */
 #native-yn { font-size: 18px; }

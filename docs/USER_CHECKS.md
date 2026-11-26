@@ -6,6 +6,8 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-27 Item details panel: the dungeon bag, Kecleon's shop and the storage lists (does the panel follow the cursor there?), a
+  long description, French/German/Spanish, 21:9; it must not cover another window.
 - 2026-11-27 Settings > Game > Exact move power and accuracy: a sure-hit move (e.g. Swift) and a move list in town (Moves in the
   ground menu) show the numbers; other languages.
 - 2026-11-26 Auto-explore (E in a dungeon): stops when an enemy comes into view, at low HP, at the stairs; any button but B stops

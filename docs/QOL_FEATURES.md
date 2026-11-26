@@ -122,8 +122,17 @@ markfont.dat instead).
 - Caveats: power is the move's base power, without Ginseng boosts. "Sure shot" and "No Damage" lines get no number. Type was already
   shown by the game. Only checked in a dungeon's Moves > Info in English; town move lists and other languages are a user check.
 
+### Item details — Settings > Interface > Item details (on)
+In the wide views, a panel beside the bag list (under the game's one-line description box) follows the highlighted item: its name,
+category, buy and sell price, the game's full description (what Start would show, with its colours), and for a TM the move's
+type/category, power, accuracy and PP. Display only; it changes nothing in the game.
+- Caveats: needs the native game windows (Interface > native UI); at 4:3 there is no room, so no panel. Labels (category, Buy/Sell,
+  Power, Accuracy, PP) are English; names and descriptions follow the game's language. The rarity star shows as a yellow `*`.
+  Tested in the town bag only (incl. a TM and an exclusive item); the dungeon bag, shops and storage are a user check. IQ skills not
+  done yet.
+
 ### Still open in tier 3
-- Item/IQ details in the right info column.
+- IQ skill details in the same panel.
 - In-game timer / FPS on the native HUD.
 - Soft reset (back to the title) key.
 

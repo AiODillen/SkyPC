@@ -59,6 +59,10 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
   (setting the walk action directly skipped partner swaps; monster +0x4E = 1 is the "walk, pick up" flag, 0 a B run). Tiles:
   `[dungeon + y*0xE0 + x*4 + 0xD2E4]` (GetTile's table), +2 bit 1 visited, +8 walkable directions per mobility, +0xC monster,
   +0x10 object (type 2 trap, +0x20 visible; 3 item). `EOS_EXPLORE_TRACE=1` logs steps, `EOS_EXPLORE_IGNORE_ENEMIES=1` (testing).
+- Item details (`interface.item_info`, item_info.hpp/.cpp): the highlighted item = the last short description read through
+  GetStringFromFile (string 12107 + id; names 6776 + id, long descriptions 10707 + id, 1-based); main.cpp `item_details` places the
+  panel (`#native-info`, game_ui `set_item_info`, placement.pad = font px). Bag: `[[0x020AFF70] + 0x384]` points to the 50 items (6
+  bytes: flags bit 0, holder, u16 count, u16 id). Move data table `[0x020AFFB0]` (26 bytes a move: type +2, PP +8).
 - Move stats (`game.move_stats`): `after` hooks eos_move_stat_accuracy / eos_move_stat_power on SetStringAccuracy 0x020245C0 /
   SetStringPower 0x02024688 append the number to the star string (only when it starts with "[", i.e. stars). Recipe to reach a move's
   Info in Drenched Bluff: `work/qol/ms3.txt` (X, A, A, Down x4, A, Down).

@@ -18,12 +18,13 @@ bool panel_visible = false;
 bool diagnostic = false;
 std::optional<Action> queued;
 PortraitView portrait_view;
-Placement moves_placement, alert_placement, collection_placement, rich_menu_placement, advanced_placement;
+Placement moves_placement, alert_placement, collection_placement, rich_menu_placement, advanced_placement, info_placement;
+std::string info_source;
 bool captured = false;
 bool backdrop = false;
 bool smooth_font = false;
 Placement placement, dialogue_placement, list_placement; std::vector<Placement> text_placement;
-const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><link type="text/rcss" href="res/rml/native_ui.rcss"/></head><body><div id="native-backdrop"/><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
+const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><link type="text/rcss" href="res/rml/native_ui.rcss"/></head><body><div id="native-backdrop"/><div id="native-info"/><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
 @@DROWS@@
 </div>
 <div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/><div id="native-list-prev" class="native-list-arrow">&lt;</div><div id="native-list-next" class="native-list-arrow">&gt;</div></div>
@@ -245,6 +246,7 @@ void set_moves_placement(const Placement& p) { std::lock_guard lock(mutex); move
 void set_collection_placement(const Placement& p) { std::lock_guard lock(mutex); collection_placement = p; }
 void set_rich_menu_placement(const Placement& p) { std::lock_guard lock(mutex); rich_menu_placement = p; }
 void set_advanced_placement(const Placement& p) { std::lock_guard lock(mutex); advanced_placement = p; }
+void set_item_info(const Placement& p, const std::string& html) { std::lock_guard lock(mutex); info_placement = p; info_source = html; }
 void set_alert_placement(const Placement& p) { std::lock_guard lock(mutex); alert_placement = p; }
 void set_portrait(const PortraitView& v) { std::lock_guard lock(mutex); portrait_view = v; }
 void set_diagnostic(bool shown) { std::lock_guard lock(mutex); diagnostic = shown; }
@@ -273,6 +275,7 @@ bool pointer(const SDL_Event& e, float ratio) {
 Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     panel_ = mDocument->GetElementById("native-ui-panel");
     backdrop_ = mDocument->GetElementById("native-backdrop");
+    info_ = mDocument->GetElementById("native-info");
     summary_ = mDocument->GetElementById("native-ui-summary"); status_ = mDocument->GetElementById("native-ui-status");
     native_ = mDocument->GetElementById("native-yn");
     dialogue_ = mDocument->GetElementById("native-dlg");
@@ -324,6 +327,19 @@ void Diagnostic::update() {
     { std::lock_guard lock(mutex); shown_ = latest; }
     bool diag; { std::lock_guard lock(mutex); diag = diagnostic; }
     set_display(panel_,shown_ && diag && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
+    {   // Item details (item_info.hpp): beside the bag / shop list, placed and filled by main.cpp.
+        Placement ip; std::string html; { std::lock_guard lock(mutex); ip = info_placement; html = info_source; }
+        const bool on = shown_ && ip.valid && !html.empty() && !any_document_visible();
+        set_display(info_,on ? Rml::Style::Display::Block : Rml::Style::Display::None);
+        if (on) {
+            info_->SetProperty("left",std::to_string(int(ip.x))+"px"); info_->SetProperty("top",std::to_string(int(ip.y))+"px");
+            // (as tall as its text, at least ip.h, at most to the window's bottom)
+            info_->SetProperty("width",std::to_string(int(ip.w))+"px"); info_->SetProperty("min-height",std::to_string(int(ip.h))+"px");
+            info_->SetProperty("max-height",std::to_string(int(std::max(ip.h,float(host::context()->GetDimensions().y)-4.0f-ip.y)))+"px");
+            info_->SetProperty("font-size",std::to_string(std::max(12,int(ip.pad)))+"px");
+            if (html != info_html_) { info_html_ = html; info_->SetInnerRML(html); }
+        }
+    }
     if (!shown_) { set_display(backdrop_,Rml::Style::Display::None); std::lock_guard lock(mutex); panel_visible = false; displayed.reset(); return; }
     const auto* w = shown_->target();
     const auto dimensions = host::context()->GetDimensions();

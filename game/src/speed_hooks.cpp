@@ -14,6 +14,7 @@
 
 #include "cfie_game.hpp"
 #include "native_ui_model.hpp"
+#include "item_info.hpp"
 #include "ntr/recomp.h"
 
 namespace cfie {
@@ -602,7 +603,39 @@ constexpr uint32_t kStrAppraiseAll = kCustomFirst + 0;  // the menu entry
 const char* custom_text(uint32_t id);
 }  // namespace
 
+// Item details (item_info.hpp): the bag / shop cursor reads the highlighted item's short description; its numbers are recorded.
+namespace {
+void record_item_info(NtrCpu* c, uint32_t id) {
+    using namespace eos::item_info;
+    if (id <= kShortBase || id >= kShortBase + kItemCount) return;
+    constexpr uint32_t kGetItemCategory = 0x0200E8D8, kGetItemBuyPrice = 0x0200EA60, kGetItemSellPrice = 0x0200EA80,
+                       kGetItemMoveId = 0x0200EB28, kGetMoveCategory = 0x02015270, kGetMoveActualAccuracy = 0x02013C38,
+                       kGetMoveBasePower = 0x02013C90, kGetTypeStringId = 0x02050C88, kMoveDataPtr = 0x020AFFA8;
+    Info info;
+    info.item = int(id - kShortBase);
+    const uint32_t item = uint32_t(info.item);
+    info.category = int(gcall(c, kGetItemCategory, item) & 0xFF);
+    info.buy = int(gcall(c, kGetItemBuyPrice, item));
+    info.sell = int(gcall(c, kGetItemSellPrice, item));
+    if (info.category == 5) {  // TM / HM: the move it teaches (move data: [0x020AFFB0] + id*26, type +2, PP +8)
+        const uint32_t move = gcall(c, kGetItemMoveId, item) & 0xFFFF;
+        const uint32_t data = ntr_rd32(c, kMoveDataPtr + 8);
+        if (move && move < 0x22F && data) {
+            info.move = int(move);
+            info.move_type = ntr_rd8(c, data + move * 26 + 2);
+            info.pp = ntr_rd8(c, data + move * 26 + 8);
+            info.move_category = int(gcall(c, kGetMoveCategory, move) & 0xFF);
+            info.accuracy = int(gcall(c, kGetMoveActualAccuracy, move));
+            info.power = int(gcall(c, kGetMoveBasePower, move));
+            info.type_string = gcall(c, kGetTypeStringId, uint32_t(info.move_type)) & 0xFFFF;
+        }
+    }
+    publish(info);
+}
+}  // namespace
+
 extern "C" int eos_custom_string(NtrCpu* c) {
+    record_item_info(c, c->r[1] & 0xFFFF);
     const char* s = custom_text(c->r[1] & 0xFFFF);
     if (!s) return 0;
     const uint32_t buf = c->r[0];
