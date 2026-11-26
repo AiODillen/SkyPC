@@ -29,6 +29,8 @@ extern bool team_control;
 extern int exp_share;
 // Push allies: walking into an ally pushes it (B + direction swaps; speed_hooks.cpp).
 extern bool push_allies;
+// Trap and floor options (speed_hooks.cpp).
+extern bool partner_traps, pitfall_tweak, no_one_room_mh;
 extern std::atomic<int> team_control_note;
 
 // Analog movement (see cfie_pack_input): when this console sends its stick in its input records. Every console of

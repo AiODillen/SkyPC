@@ -608,6 +608,13 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         bool_row(leftPane, rightPane, "Push allies", SETTING(push_allies),
             "Walking into a team member pushes it one tile on (or to the side), so it no longer blocks corridors. Hold B "
             "while walking into it to swap places as before. The message log line is in English.");
+        bool_row(leftPane, rightPane, "Partners set off hidden traps", SETTING(partner_traps),
+            "Team members other than the leader set off traps nobody has found yet, as enemies do. A partner that falls "
+            "through a pitfall is gone for the rest of the dungeon.");
+        bool_row(leftPane, rightPane, "Pitfalls drop you a floor", SETTING(pitfall_tweak),
+            "In dungeons that go up (towers, mountains), a pitfall sends you back to the floor below instead of on to the next one.");
+        bool_row(leftPane, rightPane, "No one-room Monster Houses", SETTING(no_one_room_mh),
+            "Floors that are one big room are no longer filled with a Monster House.");
     });
 
     add_tab("Interface", [this](Rml::Element* content) {

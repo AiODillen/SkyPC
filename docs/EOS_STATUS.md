@@ -2,6 +2,20 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-26 (11): trap and floor options (tier 2)
+
+**Done**
+- `game.partner_traps` (PartnersTriggerHiddenTraps), `game.pitfall_tweak` (PitfallTrapTweak), `game.no_one_room_mh`
+  (DisarmOneRoomMonsterHouses): Settings > Game > Gameplay options, off by default, emulation settings; 5 hooks (HANDOFF "Trap and
+  floor options"). Drenched Bluff + `work/qol/push.txt` with all three on: all 9800 frame hashes equal the run without them
+  (`work/qol/t1`, `p0`), so normal play is untouched.
+
+**Open**: none of the three cases was reached in a test (no save has a hidden trap under a partner, an upward dungeon, or a one-room
+  floor): USER_CHECKS. AntiSoftlock stays out (only for hacked ROMs, see (7)). `pitfall_fell` is host state: a bug-dump checkpoint made
+  mid-fall would draw the UI for that one floor.
+
+**Next**: ChooseStarter / SameTypePartner (tier 2's last item; needs menus + text), then AppraiseAll; tier 3 auto-explore.
+
 ## 2026-11-26 (10): Push allies (tier 2)
 
 **Done**

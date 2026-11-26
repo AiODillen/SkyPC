@@ -505,3 +505,41 @@ extern "C" int eos_push_swap(NtrCpu* c) {
     c->r[0] = 1, c->r[1] = 2;
     return 1;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Trap and floor options (all off = the game's own code):
+// - game.partner_traps: partners set off hidden traps too (PartnersTriggerHiddenTraps, Cipnit). A partner that falls through a
+//   pitfall is gone for the rest of the dungeon, as in the patch.
+// - game.pitfall_tweak: in dungeons that go up, a pitfall drops you to the floor below instead of carrying you up, without the
+//   floor's UI flash (PitfallTrapTweak, Adex).
+// - game.no_one_room_mh: floors made as one big room are no longer Monster Houses (DisarmOneRoomMonsterHouses).
+namespace cfie {
+bool partner_traps = false, pitfall_tweak = false, no_one_room_mh = false;
+}
+
+namespace {
+constexpr uint32_t kDungeonGoesUp = 0x020515C0;
+bool pitfall_fell = false;  // from the pitfall until the next floor's fade (the patch's PITFALL_ACTIVE_FLAG)
+}  // namespace
+
+// CheckNonLeaderTile (EU 0x023061CC): after `ldrb r0, [r4, #0x20]` (the trap is revealed): 1 = partners set off hidden traps too.
+extern "C" void eos_partner_traps(NtrCpu* c) {
+    if (cfie::partner_traps) c->r[0] = 1;
+}
+
+// ApplyPitfallTrapEffect (EU 0x022EF2BC): after `strb r1, [r0, #6]` (r0 = dungeon, end the floor): going up, back one floor.
+extern "C" void eos_pitfall_floor(NtrCpu* c) {
+    if (!cfie::pitfall_tweak) return;
+    const uint32_t d = c->r[0];
+    if (!gcall(c, kDungeonGoesUp, ntr_rd8(c, d + 0x748))) return;
+    const int floor = ntr_rd8(c, d + 0x749);
+    ntr_wr8(c, d + 0x749, floor >= 2 ? floor - 2 : 0);
+    pitfall_fell = true;
+}
+// DisplayUi (EU 0x0233645C): not drawn while falling.
+extern "C" int eos_pitfall_ui(NtrCpu*) { return pitfall_fell ? 1 : 0; }
+// RunDungeon (EU 0x022E0570): the next floor fades in.
+extern "C" void eos_pitfall_reset(NtrCpu*) { pitfall_fell = false; }
+
+// GenerateOneRoomMonsterHouseFloor (EU 0x0233D418 -> 0x0233D41C): `bl GenerateMonsterHouse` skipped.
+extern "C" int eos_no_one_room_mh(NtrCpu*) { return cfie::no_one_room_mh ? 1 : 0; }
