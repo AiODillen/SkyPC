@@ -2,6 +2,18 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (13): v0.5.1-alpha published
+
+**Done**
+- Version 0.5.1 (`9f5ec2b`, tag `v0.5.1-alpha`): the HUD/battle-log fixes (eec5ca9), Save spots auto-Continue (f30ac56) and the
+  OpenGL 3.3 startup check (c5ac168). `dist/SkyPC-0.5.1-alpha-Linux-x64.AppImage` (226.7 MB, `./dev package --smoke` = SMOKE OK,
+  start screen "Version 0.5.1-alpha") and `dist/SkyPC-0.5.1-alpha-Windows-x64.zip` (93.5 MB, cross-built, SOURCE.txt -> 9f5ec2b;
+  not run on Windows/Proton). SHA256 in `dist/SHA256SUMS-0.5.1.txt`.
+- Public export: hashes unchanged, only dillen@aio.rest, copyright guard clean (401 files); pushed main c5ac168..9f5ec2b + tag.
+  Pre-release https://github.com/AiODillen/SkyPC/releases/tag/v0.5.1-alpha, notes `../work/release-notes-0.5.1.md`.
+
+**Open**: Windows zip not run. **Next**: watch the GitHub `build` run for this push.
+
 ## 2026-11-27 (12): Debug > Save spots in a dungeon: no more endless attacks
 
 **Done**
