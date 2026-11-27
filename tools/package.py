@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds a release package: the program and the compiler it needs, and nothing of the game.
 
-  python tools/package.py windows [--version 0.5.0-alpha] [--llvm-dir DIR] [--no-build] [--accept-ms-license (on Linux)]
+  python tools/package.py windows [--version 0.5.1-alpha] [--llvm-dir DIR] [--no-build] [--accept-ms-license (on Linux)]
   python tools/package.py linux   (run inside tools/docker/linux.Dockerfile's image: see docs/PACKAGING.md)
 
 The package holds the program, a small piece of LLVM (clang and the linker, with clang's own headers: the player's PC
@@ -123,7 +123,7 @@ def sha256(path: Path) -> str:
 
 
 def cmake_version() -> str:
-    """The version in CMakeLists.txt's project() call, as an alpha ("0.5.0-alpha")."""
+    """The version in CMakeLists.txt's project() call, as an alpha ("0.5.1-alpha")."""
     import re
     m = re.search(r"project\(SkyPC VERSION (\d+\.\d+\.\d+)", (ROOT / "CMakeLists.txt").read_text())
     if not m:
