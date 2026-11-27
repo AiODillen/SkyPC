@@ -75,7 +75,7 @@ void check(int w, int h, Aspect aspect) {
             CHECK_AT(inner_h > 0 && std::abs(inner_w / inner_h - map_aspect) < 0.02f, w, h, a, n);
             if (card_scale == 1 && map_scale == 1 && std::min(w, h) >= 540 && picture.h >= 540)
                 CHECK_AT(l.font >= 9.0f, w, h, a, n);
-            CHECK_AT(l.font <= picture.h * 0.0211f * card_scale, w, h, a, n);
+            CHECK_AT(l.font <= picture.h * 0.0271f * card_scale, w, h, a, n);
             // Where the game's windows (from 8 DS pixels in, with their frames) have room beside the overlays, they keep it.
             const float s = picture.h / 192.0f, core_left = picture.x + picture.w / 2 - 128 * s;
             if (core_left + 7 * s >= w * 0.12f)

@@ -330,7 +330,7 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 ## H1 handover — 2026-11-02 (parallel to the other agent's N3 work)
 
 - W0 has now passed its floor/scroll comparison gate; the next world milestone is W1 (handover above).
-- F1 > Settings > Interface: **Native dungeon HUD**, **Team cards and text size**, **Minimap size**; independent persisted
+- F1 > Settings > Interface: **Native dungeon HUD**, **Dungeon HUD size** (team cards and text; was "Team cards and text size"), **Minimap size**; independent persisted
   `display.team_size` / `display.minimap_size` (50–200). Details, blink-counter evidence and test commands: [NATIVE_UI_HUD.md](NATIVE_UI_HUD.md).
 - Fit remains inside the left 20%, with a clear middle. Requests can be limited by the column. `place_native_ui` now reserves its
   host-pixel placements for HUD overlap; add future N3 placements there too. The existing whole-panel hiding policy remains.
@@ -566,6 +566,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
+- One hook per kind per address: two `instead` hooks on one function silently ran only one (DisplayUi lost the HUD hook to the
+  pitfall tweak). program.cpp now refuses it; merge into one C function (eos_dungeon_hud calls eos_pitfall_ui).
+- Battle log icons scroll in below the box: icon clip checks must ignore vertical overflow there, else the log turns original/empty.
 - Collection menu (0x0202CAFC): state is at contents+0x1AC (3 = waiting, 4 = picked, 7 = submenu open over it, still shown; 6 = closing);
   input ctx +0xC4 is the row count of the *current* page (1 on page 2/2 of 9 items), not rows per page. Glyph 0x7F = blank digit-width padding (right-aligned prices).
 - UI-script selectors: `#` starts a comment in `--ui-script` files; use `[id=...]`. `--load-bug-state` forces `--mix-real-input` off only up to the checkpoint.

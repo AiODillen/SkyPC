@@ -235,7 +235,7 @@ ov029 022f3078 jump eos_push_swap 022f3090      #   the swap's B check replaced 
 # Trap and floor options (speed_hooks.cpp; off = the game's own code).
 ov029 023061cc point eos_partner_traps          # CheckNonLeaderTile: after `ldrb r0, [r4, #0x20]` (game.partner_traps)
 ov029 022ef2bc point eos_pitfall_floor          # ApplyPitfallTrapEffect: after `strb r1, [r0, #6]` (game.pitfall_tweak)
-ov029 0233645c instead eos_pitfall_ui           # DisplayUi: skipped while falling
+# (DisplayUi is skipped while falling: eos_pitfall_ui, called from eos_dungeon_hud; one `instead` per address)
 ov029 022e0570 point eos_pitfall_reset          # RunDungeon: before `mov r0, #2` after the fade to black
 ov029 0233d418 jump eos_no_one_room_mh 0233d41c # GenerateOneRoomMonsterHouseFloor: no GenerateMonsterHouse (game.no_one_room_mh)
 

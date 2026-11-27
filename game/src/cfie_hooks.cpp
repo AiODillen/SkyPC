@@ -1285,7 +1285,9 @@ extern "C" void eos_dungeon_task_yield(NtrCpu* c) {
 // and an HP bar, as 3D elements) and, when the leader's HP is low or the belly is empty, makes the window frames blink red/orange.
 // With the port's own team panel (cfie::native_dungeon_hud) this version keeps the blinking and, instead of drawing, hands the
 // floor to the frontend (cfie::hud_floor and friends); the level and HP are on the panel's cards. Otherwise the game's runs.
+extern "C" int eos_pitfall_ui(NtrCpu*);
 extern "C" int eos_dungeon_hud(NtrCpu* c) {
+    if (eos_pitfall_ui(c)) return 1;  // (game.pitfall_tweak: no HUD while falling; speed_hooks.cpp)
     if (!cfie::native_dungeon_hud.load(std::memory_order_relaxed)) return 0;
     constexpr uint32_t kHudState = 0x0237D68C, kFramesPassed = 0x0237D450, kHasLowHealth = 0x022FC01C, kCeilFixed = 0x0205139C,
                        kSetWindowsColor = 0x02027D5C, kDefaultWindowsColor = 0x0234DB60, kGoesUp = 0x020515C0,

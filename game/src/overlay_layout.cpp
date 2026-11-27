@@ -26,8 +26,10 @@ Layout layout(const Input& in) {
     const float available = std::max(l.column - margin, 0.0f);
     // (a placed panel keeps the column's sizes; only its cap is wider, so a larger request can grow past the column)
     const float placed_room = std::max(std::max(l.column, 0.30f * screen.w) - margin, 0.0f);
-    const float base_font = std::min(0.021f * picture.h, available / 11.5f);
-    const float base_width = std::min(available, 15.0f * 0.021f * picture.h);
+    // (the text at 100%: 2.7% of the picture's height; 2.1% was too small to read at 1280x720, user dump 20261127-122731)
+    constexpr float kFont = 0.027f;
+    const float base_font = std::min(kFont * picture.h, available / 11.5f);
+    const float base_width = std::min(available, 15.0f * kFont * picture.h);
     l.area = {screen.x + margin, top, std::max(screen.w - 2 * margin, 0.0f), std::max(room, 0.0f)};
     const auto at = [&](const float f[2], float w, float h, float& x, float& y) {
         x = l.area.x + std::clamp(f[0], 0.0f, 1.0f) * std::max(l.area.w - w, 0.0f);
@@ -35,7 +37,7 @@ Layout layout(const Input& in) {
     };
     float k = 1.0f;
     for (int attempt = 0;; attempt++, k *= 0.9f) {
-        float font = 0.021f * picture.h * card_scale * k;
+        float font = kFont * picture.h * card_scale * k;
         const float card_cap = cards_placed ? std::min(placed_room, available * card_scale * k) : available;
         const float width = std::max(std::min(card_cap, 15.0f * font), 0.0f);
         font = std::min(font, width / 11.5f);

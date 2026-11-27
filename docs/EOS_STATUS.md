@@ -2,6 +2,25 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (11): bug dump 20261127-122731 (dungeon HUD, empty log box)
+
+**Done** (replay: `work/bd2/run.sh OUT FIRST LAST STEP` = the dump's inputs/save/settings; dump copy in `work/bd2/dump`)
+- Game's own "B1F Lv HP" line drawn over the native HUD, and no floor tab: hooks.txt had two `instead` hooks on DisplayUi
+  (0x0233645C: eos_dungeon_hud and the pitfall tweak's eos_pitfall_ui, fc73da9); only the second ran. eos_dungeon_hud now calls
+  eos_pitfall_ui first; the recompiler refuses a second hook of the same kind at one address ("a second 'instead' hook at ...").
+  `work/bd2/s4/frame_004400.png`: no game line, "B1F" tab above the map.
+- Empty vanilla-style box after Kabuto is defeated (frame 7724): the coin icon of "The 20 [coin] fell on the ground." scrolls into
+  the battle log from below the box; icon_completed treated it as clipped (bad_icon) and the log (0x02030568) went original with
+  its text already blanked. Vertical overflow no longer counts as clipped for the battle log. `work/bd2/s3/frame_007744.png`:
+  native log with the coin line (EOS_UI_CLAIM_TRACE shows no orig switch).
+- HUD bigger: text 2.7% of the picture height at 100% (was 2.1%); HP numbers at the card's full text size (were 0.8em). The size
+  setting is now named "Dungeon HUD size" (Settings > Interface, 50-200%, still `display.team_size`). At 16:9 the left column
+  (<= 20% width) still limits the cards. ctest overlay_layout updated (font factor); full ctest otherwise passed.
+
+**Open**: in the dungeon menu the map hides but the "B1F" tab stays alone at the bottom left (intended: floor stays visible).
+
+**Next**: user checks in USER_CHECKS (HUD size, battle log with icons).
+
 ## 2026-11-27 (10): GitHub CI `build` failures found and fixed
 
 **Done** (both failed since before v0.4.0; the release packages were never affected)

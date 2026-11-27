@@ -256,7 +256,7 @@ toast icon {
 }
 
 .card-hp {
-    font-size: 0.8em;
+    font-size: 1em;
     margin-left: 0.4em;
     white-space: nowrap;
 }

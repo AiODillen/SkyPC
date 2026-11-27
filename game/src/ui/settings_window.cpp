@@ -639,8 +639,8 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
         auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
 
-        number_row(leftPane, rightPane, "Team cards and text size", SETTING(team_size),
-            "Requested size of the dungeon team cards and floor text. In the automatic place, sizes shrink to fit the left "
+        number_row(leftPane, rightPane, "Dungeon HUD size", SETTING(team_size),
+            "Size of the dungeon HUD: the team cards (name, level, HP numbers and bars) and the floor above the map. In the automatic place, sizes shrink to fit the left "
             "20% of the window and keep the middle clear; cards placed with Arrange dungeon HUD may grow to 30% of the width.",
             50, 200, 25, "%", [] { return !cfg().team_overlay; }).root()->SetId("native-team-size");
         number_row(leftPane, rightPane, "Minimap size", SETTING(minimap_size),

@@ -161,7 +161,15 @@ Config load_config(const Program& program, const std::filesystem::path& dir) {
             repl.empty() || (kind == "jump" && target.empty()))
             throw std::runtime_error("hooks.txt:" + std::to_string(lineno) +
                                      ": expected '<module> <addr> replace|before|instead|after|point <c_function>' or '... jump <c_function> <target>'");
-        cfg.hooks.push_back({m->id, uint32_t(std::stoul(addr, nullptr, 16)), repl, kind == "before", kind == "instead", kind == "after", kind == "point",
+        // Two hooks of one kind at one address: only one would run (an `instead` silently replaced another's behaviour).
+        const uint32_t at = uint32_t(std::stoul(addr, nullptr, 16));
+        for (const auto& o : cfg.hooks)
+            if (o.module == m->id && o.addr == at && o.before == (kind == "before") && o.instead == (kind == "instead") &&
+                o.after == (kind == "after") && o.point == (kind == "point") && o.jump == (kind == "jump") &&
+                (kind == "replace") == !(o.before || o.instead || o.after || o.point || o.jump))
+                throw std::runtime_error("hooks.txt:" + std::to_string(lineno) + ": a second '" + kind + "' hook at " + addr +
+                                         " (" + o.replacement + " is already there): merge them into one function");
+        cfg.hooks.push_back({m->id, at, repl, kind == "before", kind == "instead", kind == "after", kind == "point",
                              kind == "jump", target.empty() ? 0u : uint32_t(std::stoul(target, nullptr, 16))});
     }
     return cfg;

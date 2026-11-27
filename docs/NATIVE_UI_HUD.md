@@ -1,6 +1,6 @@
 # H1: adjustable dungeon HUD and map
 
-F1 → Settings → Interface now has **Native dungeon HUD**, **Team cards and text size** and **Minimap size**.
+F1 → Settings → Interface now has **Native dungeon HUD**, **Dungeon HUD size** (team cards and text; was "Team cards and text size") and **Minimap size**.
 The two sizes persist as `display.team_size` / `display.minimap_size` (50–200, default 100); the HUD switch
 is the existing `display.team_overlay`. These are separate from the inherited renderer `display.hud_size`.
 Typed values and sliders use the normal settings save/reset path. Turning the HUD off disables its size controls.
