@@ -2,6 +2,16 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (8): README credits for the QoL patch sources
+
+**Done**: README "Credits" now names eos-eu-speedup (steph-lion) and the SkyTemple / EoS-asm-patches authors (Frostbyte0x70,
+Cipnit, Adex, anonymous_asm_mods) with the patches each one's behaviour came from, matching docs/LICENSING.md. RecompLauncher
+description and credits text drafted for the submission (in chat, not in the repo). Docs only, no build change.
+
+**Open**: nothing new.
+
+**Next**: RecompLauncher submission (PUBLISHING.md §3C).
+
 ## 2026-11-27 (7): map change at 21:9: no Controls chart while loading, hero visible on arrival
 
 **Done** (user report on the same dump; replay `work/bd1/walk.txt` = the dump's inputs + `21330 press B+Left 400`, run with

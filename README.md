@@ -180,6 +180,15 @@ anything of the game. Run the build and `ctest` before you open a pull request.
   function names, addresses and data layouts (facts only). SkyPC is not part of pret; do not send anything from here
   there, since pret does not accept AI-written work.
 - [Dusklight](https://github.com/TwilitRealm/dusklight) (CC0): the start screen and settings UI, via FFCCEOT-Recomp.
+- [eos-eu-speedup](https://github.com/steph-lion/eos-eu-speedup) by steph-lion: which game timers to shorten for the
+  dungeon and text speed settings (idea and patch sites, no code copied).
+- [SkyTemple](https://github.com/SkyTemple/skytemple-files) and the
+  [EoS community patch](https://github.com/Frostbyte0x70/EoS-asm-patches) authors (GPL-3.0); their behaviour is re-done as
+  hooks in the port's optional settings:
+  - Frostbyte0x70: DisableTips, NoWeatherStop, MoveShortcuts, SameTypePartner
+  - Cipnit: ReduceJumpcutPauseTime, CompleteTeamControl, PartnersTriggerHiddenTraps
+  - Adex: PitfallTrapTweak
+  - SkyTemple anonymous_asm_mods: FastChimecho, AddExperienceShare, PushAllies, DisarmOneRoomMonsterHouses, ChooseStarter
 - [SDL3](https://libsdl.org) (zlib), [RmlUi](https://github.com/mikke89/RmlUi) (MIT), [FreeType](https://freetype.org)
   (FTL), [LLVM clang and lld](https://llvm.org) (Apache-2.0 with LLVM exceptions).
 - Fonts: [Jersey 10](https://github.com/scfried/soft-type-jersey), [Cinzel](https://github.com/NDISCOVER/Cinzel) and
