@@ -527,11 +527,45 @@ void Diagnostic::update() {
                     t += "</div>";
                 }
             }
+            // The word still printing wraps as a whole from its first letter (user, 2026-11-27: it started at the row's end and jumped
+            // to the next row once it no longer fit): its printed part and the unprinted rest (Window::word_rest, invisible) go in one
+            // inline-block, which RmlUi moves to the next line whole. Without a rest the text flows as before, so it wraps the same.
+            else {
+            if (dlg->wait == 0 && !dlg->typing_word.empty() && !rows.empty()) {
+                auto& items = rows.rbegin()->second;
+                const auto hidden = [](const std::string& rest) { return "<span style='visibility:hidden'>"+escape(rest)+"</span>"; };
+                if (!items.empty() && items.back().text && !items.back().blank) {
+                    RowItem& last = items.back();
+                    const size_t cut = last.plain.find_last_of(' ');
+                    const std::string head = cut == std::string::npos ? std::string() : last.plain.substr(0, cut + 1);
+                    const std::string word = cut == std::string::npos ? last.plain : last.plain.substr(cut + 1);
+                    const std::string& full = dlg->typing_word;
+                    // (the printed part must be the start of the guest's word, else the text and the buffer disagree: no change)
+                    if (full.size() > word.size() && full.compare(0, word.size(), word) == 0) {
+                        const std::string open = last.rml.substr(0, last.rml.find('>') + 1);
+                        // (a head of only spaces would be a whitespace-only span, which RmlUi drops ("aura" + "h" of "has"):
+                        // it goes to the end of the item before, as rows are joined)
+                        std::string lead = head;
+                        if (!lead.empty() && lead.find_first_not_of(' ') == std::string::npos && items.size() >= 2
+                            && items[items.size()-2].rml.size() >= 7 && items[items.size()-2].rml.compare(items[items.size()-2].rml.size()-7, 7, "</span>") == 0) {
+                            items[items.size()-2].rml.insert(items[items.size()-2].rml.size()-7, lead);
+                            lead.clear();
+                        } else if (!lead.empty() && lead.find_first_not_of(' ') == std::string::npos) {
+                            std::string nbsp; for (size_t i = 0; i < lead.size(); ++i) nbsp += "\u00a0";  // (after an icon: kept as U+00A0)
+                            lead = nbsp;
+                        }
+                        last.rml = (lead.empty() ? std::string() : open + escape(lead) + "</span>")
+                            + "<span style='display:inline-block;white-space:nowrap'>" + (word.empty() ? std::string() : open + escape(word) + "</span>")
+                            + hidden(full.substr(word.size())) + "</span>";
+                    }
+                }
+            }
             // Rows are joined with a space inside the previous text span (RmlUi drops whitespace-only text between elements).
-            else for (const auto& [y, items] : rows) {
+            for (const auto& [y, items] : rows) {
                 if (items.empty()) continue;
                 if (!first) { if (t.size() >= 7 && t.compare(t.size()-7,7,"</span>") == 0) t.insert(t.size()-7," "); else t += "<span> </span>"; }
                 first = false; for (const auto& it : items) t += it.rml;
+            }
             }
             // A key wait inside the text: the guest's arrow after the last glyph, here inline after the text.
             if (dlg->wait == 1 && !table && !centred) t += "<span class='dlg-more' style='width:"+std::to_string(int(ds*5))+"px;height:"+std::to_string(int(ds*9))

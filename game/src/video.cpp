@@ -352,6 +352,69 @@ void Presenter::shutdown() {
 }
 
 void Presenter::layout(int w, int h, const LayoutSettings& s) {
+    ScreenView shown[2] = {views_[0], views_[1]};
+    const int shown_count = view_count_;
+    const bool was_stacked = stacked_now_, same_size = w == layout_w_ && h == layout_h_;
+    compute_layout(w, h, s);
+    to_[0] = views_[0], to_[1] = views_[1], to_count_ = view_count_;
+    if (!same_size || s.layout != Layout::Single || !shown_count) {
+        glide_on_ = false;  // (a resize or another layout: no glide)
+    } else if (was_stacked != stacked_now_) {
+        from_[0] = shown[0], from_[1] = shown[1], from_count_ = shown_count;  // (from where it is now, also in mid-glide)
+        glide_t_ = 0;
+        glide_on_ = true;
+    }
+    if (glide_on_) apply_glide();
+}
+
+void Presenter::step_glide(float seconds) {
+    if (!glide_on_) return;
+    constexpr float kGlideSeconds = 0.8f;
+    glide_t_ += seconds / kGlideSeconds;
+    if (glide_t_ >= 1) {
+        glide_on_ = false;
+        views_[0] = to_[0], views_[1] = to_[1], view_count_ = to_count_;
+        return;
+    }
+    apply_glide();
+}
+
+// The views between from_ and to_ at glide_t_ (eased). A screen shown at one end only is placed at the other end next to its
+// partner, at the partner's height (the top one above, the bottom one below), just off the window: the two DS screens move as one
+// tall picture, the camera pulling back to show both or moving in to one.
+void Presenter::apply_glide() {
+    const float t = glide_t_, e = t < 0.5f ? 4 * t * t * t : 1 - std::pow(-2 * t + 2, 3.0f) / 2;  // (cubic ease in and out)
+    const auto find = [](const ScreenView* v, int n, int screen) -> const ScreenView* {
+        for (int i = 0; i < n; i++) if (v[i].screen == screen && !v[i].framed) return &v[i];
+        return nullptr;
+    };
+    const auto beside = [](const Rect& partner, int screen, float aspect) {
+        const float hh = partner.h, ww = hh * aspect;
+        return Rect{partner.x + (partner.w - ww) / 2, screen == 0 ? partner.y - hh : partner.y + partner.h, ww, hh};
+    };
+    ScreenView out[2];
+    int n = 0;
+    // (the main screen of whichever end has one screen first, so that main_screen() stays the one being shown)
+    const ScreenView* order = to_count_ <= from_count_ ? to_ : from_;
+    const int first = order[0].screen;
+    for (int screen : {first, 1 - first}) {
+        const ScreenView* a = find(from_, from_count_, screen);
+        const ScreenView* b = find(to_, to_count_, screen);
+        if (!a && !b) continue;
+        const ScreenView* pa = find(from_, from_count_, 1 - screen);
+        const ScreenView* pb = find(to_, to_count_, 1 - screen);
+        Rect ra, rb;
+        if (a) ra = a->rect;
+        if (b) rb = b->rect;
+        if (!a) { if (!pa) continue; ra = beside(pa->rect, screen, rb.w / rb.h); }
+        if (!b) { if (!pb) continue; rb = beside(pb->rect, screen, ra.w / ra.h); }
+        const auto mix = [e](float x, float y) { return x + (y - x) * e; };
+        out[n++] = {screen, {mix(ra.x, rb.x), mix(ra.y, rb.y), mix(ra.w, rb.w), mix(ra.h, rb.h)}, 1.0f, false};
+    }
+    views_[0] = out[0], views_[1] = out[1], view_count_ = n;
+}
+
+void Presenter::compute_layout(int w, int h, const LayoutSettings& s) {
     width_ = w;
     height_ = h;
     layout_w_ = w;
@@ -366,8 +429,26 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
         if (blank_[first] && !blank_[second] && !chart_other) std::swap(first, second);  // the preferred screen is blank: show the other
         if (blank_[second] || blank_[first]) show_second = false;        // a blank screen is not worth an inset
     }
-    if (forced_main_ >= 0 && s.layout == Layout::Single) {  // a scene layout names the screen (no inset: its windows come over)
-        first = forced_main_;
+    stacked_now_ = false;
+    if (both_ && s.layout == Layout::Single) {
+        // show=both: stacked while both screens are in use (both blank too: a fade keeps the layout); else the one in use.
+        const bool off[2] = {blank_[0] || (chart_screens_ & 1), blank_[1] || (chart_screens_ & 2) != 0};
+        if (off[0] == off[1]) {
+            const float a0 = float(kScreenW + 2 * wide_extra_) / kScreenH, a1 = float(kScreenW + (wide_both_ ? 2 * wide_extra_ : 0)) / kScreenH;
+            const float sh = std::min(float(h) / 2, w / std::max(a0, a1)), y = (h - sh * 2) / 2;
+            views_[0] = {1, {(w - sh * a1) / 2, y + sh, sh * a1, sh}, 1.0f, false};  // (the bottom is the main view)
+            views_[1] = {0, {(w - sh * a0) / 2, y, sh * a0, sh}, 1.0f, false};
+            view_count_ = 2;
+            stacked_now_ = true;
+            return;
+        }
+        first = off[0] ? 1 : 0;
+        show_second = false;
+    }
+    int forced = forced_main_;
+    if (both_ && s.layout == Layout::Single) forced = first;
+    if (forced >= 0 && s.layout == Layout::Single) {  // a scene layout names the screen (no inset: its windows come over)
+        first = forced;
         // show=top gives way while the top is blank and the bottom is not: a scene's map or picture is on top only for a
         // while, its actors are below (EVENT_M19_10: Dialga on top for ~170 of 15000 frames).
         if (first == 0 && blank_[0] && !blank_[1] && !(chart_screens_ & 2)) first = 1;
@@ -444,7 +525,7 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
 
 bool Presenter::track(const ntr::Frame* frame) {
     if (!frame || !context_ || layout_settings_.layout != Layout::Single) return false;
-    if (!layout_settings_.auto_main && forced_main_ != 0) return false;  // (show=top needs it too)
+    if (!layout_settings_.auto_main && forced_main_ != 0 && !both_) return false;  // (show=top and show=both need it too)
     if (++track_tick_ % 6) return false;
     constexpr int kW = 128, kH = 96;
     if (!probe_fbo_) {

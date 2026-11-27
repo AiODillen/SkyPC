@@ -122,6 +122,17 @@ public:
         if (layout_w_) layout(layout_w_, layout_h_, layout_settings_);
     }
     int forced_main() const { return forced_main_; }
+    // Single layout: a scene layout's show=both. Both screens are stacked as on the DS (top above bottom) while both are in use;
+    // while one is blank (or the top shows a Controls chart) only the other is shown. Changes between one and two screens glide
+    // (step_glide) instead of jumping: like a camera pulling back to show the picture above, and moving in again. Relays out.
+    void set_scene_both(bool on) {
+        if (on == both_) return;
+        both_ = on;
+        if (layout_w_) layout(layout_w_, layout_h_, layout_settings_);
+    }
+    bool scene_stacked() const { return stacked_now_; }
+    // Advances a running glide by `seconds` (called once per emulated frame).
+    void step_glide(float seconds);
     // Physical screens (bit 0 = top) that show one of the game's Controls charts: never worth switching to when the other screen
     // goes blank (a map load shows black on the action screen; GOALS: the charts are never shown). Relays out on a change.
     int chart_screens() const { return chart_screens_; }
@@ -227,6 +238,8 @@ private:
                     Filter filter);
     void show_second(const ntr::Frame* frame, Filter filter, const char* screenshot);
     void draw_stylus();
+    void compute_layout(int w, int h, const LayoutSettings& s);
+    void apply_glide();
     void draw_items(const ntr::Frame* frame);
     void draw_picture(const Rect& r, float opacity, Filter filter, int width, int height, const ntr::Frame* frame);
 
@@ -271,6 +284,11 @@ private:
     int width_ = 0, height_ = 0;
     ScreenView views_[2];
     int view_count_ = 0;
+    // show=both (set_scene_both): stacked now; a glide from the views shown when it began (from_) to the layout's (to_).
+    bool both_ = false, stacked_now_ = false, glide_on_ = false;
+    float glide_t_ = 1;
+    ScreenView from_[2], to_[2];
+    int from_count_ = 0, to_count_ = 0;
     SDL_Window* window2_ = nullptr;  // the second window (Windows layout)
     std::unique_ptr<FlipPresenter> flip2_;
     int width2_ = 0, height2_ = 0;

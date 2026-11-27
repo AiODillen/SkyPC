@@ -75,7 +75,8 @@ bool Table::parse(const std::string& text, std::vector<std::string>* errors) {
                 if (value == "top") r.show = Show::Top;
                 else if (value == "bottom") r.show = Show::Bottom;
                 else if (value == "auto") r.show = Show::Auto;
-                else why = "show must be top, bottom or auto: " + w;
+                else if (value == "both") r.show = Show::Both;
+                else why = "show must be top, bottom, both or auto: " + w;
             } else if (name == "other") {
                 if (value == "overlay") r.other = Other::Overlay;
                 else if (value == "hide") r.other = Other::Hide;

@@ -9,8 +9,10 @@
 #   script=NAME                the scene's main script (whole request "request/6/11/M01A0103", its last part "M01A0103", or
 #                              a prefix ending in * "request/3/*")
 # Layout fields:
-#   show=top|bottom|auto       the DS screen shown (auto: the automatic choice); top shows the bottom while the top is
-#                              blank and the bottom is not (a scene's map or picture is often on top for a while only)
+#   show=top|bottom|both|auto  the DS screen shown (auto: the automatic choice); top shows the bottom while the top is
+#                              blank and the bottom is not (a scene's map or picture is often on top for a while only);
+#                              both: the two stacked as on the DS (scenic pictures), gliding to the one in use while the
+#                              other is blank and back
 #   other=overlay|hide|talk    the hidden screen's native windows: drawn over the shown screen (talk boxes at its
 #                              bottom or top, others at their own place), not at all, or only its talk box (with the
 #                              portrait). Default: overlay.
@@ -39,11 +41,11 @@ chapter=1.0 show=bottom other=talk                  # questions, partner list, n
 
 # Chapter 1 (scripts M01A01xx-M01A02xx), after the storm.
 script=M01A0103 map=328 show=top                # waking up: sea picture on top, "Where... where am I?" on black below [60]
-script=M01A0103 show=bottom                     # beach wake-up: Piplup and the hero below, sea picture on top [61]
-script=M01A0104 show=bottom                     # guild front at sunset (top: clouds, footprint-stone insert) [62]
+script=M01A0103 show=both                       # beach wake-up: Piplup and the hero below, sea picture on top [61]
+script=M01A0104 show=both                       # guild front at sunset (top: clouds, footprint-stone insert) [62]
 map=333 show=bottom                             # Krabby cutaway 1 [64]
 map=334 show=bottom                             # Krabby cutaway 2 [65]
-map=12 show=bottom                              # beach at sunset (top: sea): Krabby bubbles, Koffing/Zubat, after Beach Cave [63,66,68,70,78]
+map=12 show=both                                # beach at sunset (top: sea): Krabby bubbles, Koffing/Zubat, after Beach Cave [63,66,68,70,78]
 script=M02A0101 map=198 show=bottom             # guild front again (chapter 2 start) [80]
 
 # Chapter 2: guild registration (survey of a Beach Cave save played on to the guild hall).
@@ -71,7 +73,7 @@ script=M02D0112 show=bottom                     # guild front at sunset: sky on 
 script=M04A0103 show=bottom                     # guild front: the grate close-up on top, Piplup and the talk below
 script=M21A0101 show=bottom                     # guild front at sunset
 script=M26A0601 show=bottom                     # guild front at sunset
-script=M20A0101 show=bottom                     # beach: sea picture on top
+script=M20A0101 show=both                       # beach: sea picture on top
 script=M20A0302 show=bottom                     # sunset cliff (Grovyle): sky on top
 script=M20A0305 show=bottom
 script=M20A0309 show=bottom
@@ -102,7 +104,7 @@ script=M09A0606 show=bottom                     # waterfall pool: sky on top
 script=M09A0701 show=bottom
 script=M10A0301 show=bottom
 script=M10A0902 show=bottom
-script=M12A1201 show=bottom                     # beach: sea picture on top
+script=M12A1201 show=both                       # beach: sea picture on top
 script=M14A0601 show=bottom                     # the glowing lake picture on top; the team below
 script=M18B1401 show=bottom                     # dark sky on top; cave below
 script=M22A0701 show=bottom other=hide          # Crossroads walking: the Controls chart on top

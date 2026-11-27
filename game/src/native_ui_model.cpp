@@ -540,9 +540,30 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             const auto box = m.get(w+9,1); v.frameless = box == 0xFA || box == 0xFB;
             const auto start = m.get(ptr+0x94), cursor = m.get(ptr+0x98);
             if (v.state == 2 && start == ptr+0x128 && cursor >= start && cursor <= start+1024) v.reveal_offset = int(cursor-start);
-            // Text engine phase (display state +0x5C = contents +0x6C) while shown: 8 = a key wait inside the text (the guest's blinking
-            // right arrow after the last glyph), 0xB / 0xC = the wait at the end of the text / page (its down arrow under the box).
-            if (v.state == 2) { const auto phase = m.get(ptr+0x6C); v.wait = phase == 8 ? 1 : phase == 0xB || phase == 0xC ? 2 : 0; }
+            if (v.reveal_offset >= 0) {
+                const uint32_t end = start + 1024;
+                const auto at = [&](uint32_t a) { return a < end ? uint8_t(m.get(a,1)) : uint8_t(0); };
+                const auto stop = [](uint8_t b) { return b == 0 || b == ' ' || b < 0x20 || (b >= 0x80 && b < 0xA0); };
+                uint32_t from = cursor;  // the word's start: back over letters and whole tags
+                while (from > start) {
+                    const uint8_t b = at(from - 1);
+                    if (b == ']') { uint32_t o = from - 1; while (o > start && at(o) != '[' && from - o < 32) --o; if (at(o) != '[') break; from = o; continue; }
+                    if (stop(b)) break;
+                    --from;
+                }
+                for (uint32_t a = from; a < end; ++a) {
+                    const uint8_t b = at(a);
+                    if (b == '[') {  // a tag ([CS:x], [CR], ...): skipped; a tag that is not closed ends the word
+                        uint32_t e = a + 1; while (e < end && e < a + 32 && at(e) != ']' && at(e) != 0) ++e;
+                        if (at(e) != ']') break;
+                        a = e; continue;
+                    }
+                    if (stop(b)) break;
+                    if (b < 0x80) v.typing_word += char(b);
+                    else { v.typing_word += char(0xC0 | (b >> 6)); v.typing_word += char(0x80 | (b & 0x3F)); }  // Latin-1
+                }
+                if (std::getenv("EOS_UI_WORD_TRACE")) std::fprintf(stderr, "WORD at=%d '%s'\n", v.reveal_offset, v.typing_word.c_str());
+            }
         } else if (v.kind == Kind::Portrait) {
             v.state = m.get(ptr+4);
             // Loading (state 2): the params being loaded are the pending set (+0x18, flags +0x24..; the shown set +0x8 is still the

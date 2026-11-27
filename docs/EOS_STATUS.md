@@ -2,6 +2,21 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (14): talk box: a word that will not fit starts on the next row
+
+**Done** (user: a word typed at the end of a row, then jumped to the next row once too long)
+- The model reads the whole word at the dialogue's print cursor from the game's text (contents +0x128, cursor +0x98; raw text with
+  [tags], Latin-1): `Window::typing_word` (native_ui_model.cpp). game_ui.cpp puts the printed part of that word plus its unprinted
+  rest (visibility:hidden) in one inline-block, which RmlUi moves to the next row whole; without a word being typed the text flows
+  as before. A space alone in its colour run goes to the previous run (RmlUi drops whitespace-only spans). `EOS_UI_WORD_TRACE=1`
+  logs the word per snapshot.
+- Evidence: opening replay (tests/eos_opening_smoke.txt, frames 13240-13600 every 3, `work/ww/sheet4.png`): "Lift your finger from
+  the Touch Sc" shows "Sc" on row 2 from its first letter. ctest 32/32.
+
+**Open**: centred text (signs, [CN]) and tables keep the game's rows (unchanged). Not checked in other languages.
+
+**Next**: user check (USER_CHECKS).
+
 ## 2026-11-27 (13): v0.5.1-alpha published
 
 **Done**

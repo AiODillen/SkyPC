@@ -23,7 +23,8 @@ struct Key {
 };
 constexpr uint32_t kScriptVars = 0x022AB9EC;  // EU
 
-enum class Show { Auto, Top, Bottom };       // the physical DS screen shown
+// the physical DS screen shown; Both: the two stacked as on the DS (scenic pictures), gliding back to one screen while the other is blank
+enum class Show { Auto, Top, Bottom, Both };
 // The hidden screen's windows: drawn natively over the shown screen, not at all, or only its talk box (with the portrait)
 enum class Other { Overlay, Hide, Talk };
 

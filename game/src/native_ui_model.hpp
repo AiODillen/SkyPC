@@ -69,6 +69,9 @@ struct Window {
     int32_t cancel_result = 0, chosen_result = 0; // chosen_result: the selected row's stored value (valid when has_result && !cancelled)
     // Reveal/portrait metadata alone does not establish visibility; CPU journals and VRAM commits are separate below.
     int reveal_offset = -1;
+    // Dialogue, while printing: the whole word at the guest's print cursor (its text between spaces / line breaks, tags skipped; UTF-8;
+    // the next word when the cursor is just past a space), so the native layout can wrap the whole word before its first letter shows.
+    std::string typing_word;
     bool frameless = false; // header +0x9 box type 0xFA/0xFB: no frame or backdrop (narration on a black screen)
     uint8_t wait = 0; // dialogue waiting for a key: 1 inside the text ([K]: an arrow after the text), 2 at the end of a page / the text
     uint16_t portrait = 0;

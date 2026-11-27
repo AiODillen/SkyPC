@@ -638,7 +638,10 @@ public:
         // (every ground map with display.fit_maps, user 2026-11-26; otherwise only the scene table's "fit" rows)
         scene_fit_ = !off && ((settings.fit_maps && (k.overlays >> 11 & 1)) || scene_table_.fits(k));
         cfie::scene_fit = scene_fit_;
-        presenter_.set_forced_main(!row || row->show == eos::scene::Show::Auto ? -1 : row->show == eos::scene::Show::Top ? 0 : 1);
+        presenter_.set_scene_both(row && row->show == eos::scene::Show::Both);
+        presenter_.set_forced_main(!row || row->show == eos::scene::Show::Auto || row->show == eos::scene::Show::Both ? -1
+                                   : row->show == eos::scene::Show::Top ? 0 : 1);
+        presenter_.step_glide(1.0f / 60);  // (once per emulated frame: the glide looks the same in replays and screenshots)
     }
 
     // Settings > Game > Skip cutscenes already seen. A story scene is an acting scene (script request type 6,
