@@ -6,6 +6,7 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-27 Release v0.5.0-alpha: the Windows zip on a real Windows PC (setup from the ROM, play a bit); the AppImage on your desktop.
 - 2026-11-27 Map changes while walking (single layout, any aspect): no Controls chart while the next map loads; at 21:9 walk west
   out of Treasure Town to Sharpedo Bluff: hero and partner both visible on arrival. A cutscene entrance (chapter 1 beach,
   Koffing/Zubat walking in from past the edge) still looks right.

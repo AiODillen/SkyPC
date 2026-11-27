@@ -2,6 +2,25 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (9): v0.5.0-alpha published
+
+**Done**
+- Version 0.5.0 (`e2f9c9b`, tag `v0.5.0-alpha`). Packages from that commit: `dist/SkyPC-0.5.0-alpha-Linux-x64.AppImage` (226.7 MB,
+  ctest in the release build passed, `./dev package --smoke` = SMOKE OK, start screen shows "Version 0.5.0-alpha") and
+  `dist/SkyPC-0.5.0-alpha-Windows-x64.zip` (93.5 MB, cross-built, SOURCE.txt -> e2f9c9b; not run on Windows/Proton this time).
+- Public export (`../tools/publish_sync.sh` in the container, into `../work/SkyPC-public`): hashes unchanged (e2f9c9b), only
+  dillen@aio.rest, copyright guard clean (401 files). Pushed main 10ff541..e2f9c9b and the tag from the container (`gh` login).
+- Pre-release https://github.com/AiODillen/SkyPC/releases/tag/v0.5.0-alpha with both packages + SHA256SUMS.txt; notes in
+  `../work/release-notes-0.5.0.md`. Workspace repo pushed to skypc-workspace (ef47c63). pmd-sky had nothing new.
+- Host git has no GitHub login: push from the container (`./dev x git push ...`).
+
+**Open**: GitHub `build` workflow failed again (run 46000745236; not a release blocker, the packages are built locally): Windows
+links tests/test_layout and test_overlay_layout with video.cpp but not flip_present.cpp (undefined video::FlipPresenter::*);
+Linux "Recompiler differential tests (vs Unicorn ARM946)" crashes (exit 139). Copyright guard passed.
+Windows zip not run. recomplauncher.com submission still the owner's.
+
+**Next**: check/fix the CI `build` workflow; run the Windows zip under Proton or on a PC.
+
 ## 2026-11-27 (8): README credits for the QoL patch sources
 
 **Done**: README "Credits" now names eos-eu-speedup (steph-lion) and the SkyTemple / EoS-asm-patches authors (Frostbyte0x70,
