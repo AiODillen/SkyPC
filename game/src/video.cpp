@@ -804,7 +804,7 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
 }
 
 // show=both: where the top screen's view meets the bottom one's, a soft seam instead of a hard cut. Over a band on each side of the
-// seam the other screen's edge rows are drawn mirrored, fading from half opacity at the seam to nothing at the band's end: at the seam
+// seam the other screen's edge rows are drawn unflipped (a crossfade), fading from half opacity at the seam to nothing at the band's end: at the seam
 // both edges mix evenly, and the cut blurs out over the band (4% of a screen's height each side). Presentation only.
 void Presenter::draw_seam(const ScreenView* views, int count, int width, int height, const ntr::Frame* frame) {
     const ScreenView *top = nullptr, *bottom = nullptr;
@@ -843,8 +843,9 @@ void Presenter::draw_seam(const ScreenView* views, int count, int width, int hei
         glUniform4f(u_fade_, y0, y1, a0, a1);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     };
-    strip(*bottom, seam - band, seam, band / b.h, 0.0f, 0.0f, 0.5f);  // (the bottom screen's top rows, mirrored up over the top one)
-    strip(*top, seam, seam + band, 1.0f, 1.0f - band / t.h, 0.5f, 0.0f);  // (the top screen's bottom rows, mirrored down)
+    // A plain crossfade: each screen's edge rows overlap the other one unflipped, fading out away from the seam.
+    strip(*bottom, seam - band, seam, 0.0f, band / b.h, 0.0f, 0.5f);  // (the bottom screen's top rows, laid over the top one)
+    strip(*top, seam, seam + band, 1.0f - band / t.h, 1.0f, 0.5f, 0.0f);  // (the top screen's bottom rows, over the bottom one)
     glUniform2f(u_fade_on_, 0.0f, 0.0f);
     glUniform2f(u_uv_y_, 0.0f, 1.0f);
     glDisable(GL_BLEND);

@@ -722,7 +722,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] W3 rollout: [x] weather/darkness/effect census gates (2026-11-07), [x] all native rendering on by default (2026-11-07; vanilla only in F1 > Debug), [ ] transition gate's 325 common-centre ground frames (parked), scene-specific viewport rollout
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [x] Scene layouts (2026-11-07): per-scene table picks the shown screen, hidden screen's native windows over it; opening, guild
-  registration, walking/talking, dungeons (`game/src/scene_layouts.txt`, survey `EOS_SCREEN_SURVEY`); [x] `show=both` stacked
+  registration, walking/talking, dungeons (`game/src/scene_layouts.txt`, survey `EOS_SCREEN_SURVEY`); [x] menu styles setting (Classic/Soft/Cards/Double rim/Glass, 2026-11-28); [x] `show=both` stacked
   scenic scenes with a glide (2026-11-27: beach rows, guild front at sunset; more rows to pick); [x] first routine of chapters
   M04-M26 (2026-11-19, `tools/eos_story_survey.sh`); [x] all later main-story routines (2026-11-19, 25 rows); [ ] special episodes
 - [x] Custom menu layouts: [x] menus in columns over the whole window (2026-11-07, `menu_layout.{hpp,cpp}`, user choice: menus | list | boxes, dimmed picture), [x] dungeon HUD/minimap placement: drag to place (2026-11-07, Arrange dungeon HUD)

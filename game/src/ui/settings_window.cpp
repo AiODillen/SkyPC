@@ -667,6 +667,13 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "The letters of the game's windows (talk boxes, menus, lists) and the dungeon team cards. Pixel: a pixel font "
             "in the manner of the game. Smooth: a plain, smooth font that reads more easily on large screens.")
             .root()->SetId("game-font");
+        enum_row(leftPane, rightPane, "Menu style", SETTING(menu_style),
+            {int(MenuStyle::Classic), int(MenuStyle::Soft), int(MenuStyle::Cards), int(MenuStyle::Rim), int(MenuStyle::Glass)},
+            {"Classic", "Soft", "Cards", "Double rim", "Glass"},
+            "The look of the game's menus, answer boxes and talk box. Classic: square panels with a slanted green bar. "
+            "Soft: rounded panels and a green pill. Cards: each choice is a slanted card like the talk box. Double rim: "
+            "rounded DS-style windows with a mint and a green rim and an arrow cursor. Glass: frosted, see-through panels.")
+            .root()->SetId("menu-style");
         bool_row(leftPane, rightPane, "Item details", SETTING(item_info),
             "Beside the bag and shop lists, a panel shows the highlighted item's full description, its category and prices, "
             "and for a TM the move's type, power, accuracy and PP. Only in wide views where there is room, with the native "

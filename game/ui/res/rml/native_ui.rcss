@@ -1,6 +1,6 @@
 /* The port's own game windows (supported native UI, ui/game_ui.cpp): menus, dialogue, lists, text boxes, panels, portrait.
    Look: modern pixel art in the greens of Explorers of Sky. Deep forest-green panels with a one-pixel mint rim, a dark outline and a
-   hard (unblurred) drop shadow, square corners, faint scanlines, the Jersey 10 pixel font and slanted leaf-green selection bars. The
+   hard (unblurred) drop shadow, square corners, flat fills (no scanlines: they read as stray lines), the Jersey 10 pixel font and slanted leaf-green selection bars. The
    dialogue is a bottom-anchored talk box in the manner of Persona 5: tilted layers, a green under-plate, a name tag and the speaker's
    portrait as a cut-in.
    Positions and sizes are set by the code; the game's own text colours are kept (they are part of the text). */
@@ -36,7 +36,6 @@ body.smooth { font-family: Alegreya Sans; }
     position: absolute;
     box-sizing: border-box;
     background-color: #0d2a20f0;
-    decorator: repeating-linear-gradient(180deg, #ffffff00 0dp, #ffffff00 3dp, #ffffff09 3dp, #ffffff09 4dp);
     border: 2dp #e8f6d2;
     box-shadow: #03110b 0dp 0dp 0dp 2dp, #000000a0 6dp 6dp 0dp 2dp;
     color: #ffffff;
@@ -117,7 +116,6 @@ body.smooth { font-family: Alegreya Sans; }
     left: 0px; right: 0px; top: 0px; bottom: 0px;
     box-sizing: border-box;
     background-color: #0a221af7;
-    decorator: repeating-linear-gradient(180deg, #ffffff00 0dp, #ffffff00 3dp, #ffffff0a 3dp, #ffffff0a 4dp);
     border: 3dp #e8f6d2;
     box-shadow: #03110b 0dp 0dp 0dp 2dp;
     transform: rotate(0.5deg) skewX(-12deg);
@@ -183,3 +181,62 @@ body.smooth { font-family: Alegreya Sans; }
     background-color: #9be36a;
     box-shadow: #2f9e4a 1dp 0dp 0dp 0dp;
 }
+
+/* ===== Menu styles (Settings > Interface > Menu style; body class from game_ui.cpp). The rules above are Classic. ===== */
+#native-yn-cur { display: none; position: absolute; width: 1.2em; text-align: center; font-family: Material Symbols Rounded;
+    font-weight: normal; color: #e8f6d2; pointer-events: none; }
+/* Soft: rounded panels, a soft blurred shadow, a green pill for the selection. */
+body.ms-soft #native-list, body.ms-soft #native-moves, body.ms-soft #native-coll, body.ms-soft #native-rmenu, body.ms-soft #native-adv, body.ms-soft #native-alert, body.ms-soft .native-txt, body.ms-soft #native-yn, body.ms-soft #native-info { border: 1dp #e8f6d24d; border-radius: 10dp;
+    decorator: linear-gradient(180deg, #17402ff0, #0d2a20f0); box-shadow: #00140c80 0dp 5dp 16dp 0dp; }
+body.ms-soft .native-yn-row.sel, body.ms-soft .native-list-row.sel { padding-left: 26px; border-radius: 8dp; decorator: linear-gradient(180deg, #3fb85f, #2f9e4a); }
+body.ms-soft #native-moves .selrow, body.ms-soft #native-coll .selrow, body.ms-soft #native-rmenu .selrow, body.ms-soft #native-adv .selrow { border-radius: 6dp; decorator: linear-gradient(180deg, #3fb85f80, #2f9e4a60); }
+body.ms-soft #native-dlg .dlg-plate { display: none; }
+body.ms-soft #native-dlg .dlg-box { transform: none; border: 1dp #e8f6d24d; border-radius: 14dp;
+    decorator: linear-gradient(180deg, #123528f2, #0a221af2); box-shadow: #00140c80 0dp 6dp 20dp 0dp; }
+body.ms-soft #native-dlg-name { transform: none; border: 0dp; border-radius: 99dp; background-color: #2f9e4a; box-shadow: #00140c66 0dp 3dp 8dp 0dp; }
+/* Cards: the answer box has no panel; each choice is its own card, slanted like the talk box and stepped along its slant.
+   The selected card turns green and steps out to the left. (Other panels keep the Classic look, which matches the talk box.) */
+body.ms-cards #native-yn { background-color: transparent; border: 0dp; box-shadow: none; }
+body.ms-cards .native-yn-row { box-sizing: border-box; padding-left: 22px; margin-bottom: 4dp; background-color: #0a221af2;
+    border: 2dp #e8f6d2; box-shadow: #03110b 0dp 0dp 0dp 2dp, #00000080 4dp 4dp 0dp 2dp; }
+body.ms-cards .native-yn-row span { display: block; transform: skewX(12deg); }
+body.ms-cards .native-yn-row.sel { padding-left: 22px; decorator: none; background-color: #2f9e4a; box-shadow: #03110b 0dp 0dp 0dp 2dp, #e8f6d2 5dp 4dp 0dp 2dp; }
+body.ms-cards .native-yn-row:hover { background-color: #1c4a37f2; }
+body.ms-cards .native-yn-row.sel:hover { background-color: #2f9e4a; }
+body.ms-cards .native-yn-row:nth-child(1) { transform: translateX(0dp) skewX(-12deg); }
+body.ms-cards .native-yn-row.sel:nth-child(1) { transform: translateX(-12dp) skewX(-12deg); }
+body.ms-cards .native-yn-row:nth-child(2) { transform: translateX(-7dp) skewX(-12deg); }
+body.ms-cards .native-yn-row.sel:nth-child(2) { transform: translateX(-19dp) skewX(-12deg); }
+body.ms-cards .native-yn-row:nth-child(3) { transform: translateX(-14dp) skewX(-12deg); }
+body.ms-cards .native-yn-row.sel:nth-child(3) { transform: translateX(-26dp) skewX(-12deg); }
+body.ms-cards .native-yn-row:nth-child(4) { transform: translateX(-21dp) skewX(-12deg); }
+body.ms-cards .native-yn-row.sel:nth-child(4) { transform: translateX(-33dp) skewX(-12deg); }
+body.ms-cards .native-yn-row:nth-child(5) { transform: translateX(-28dp) skewX(-12deg); }
+body.ms-cards .native-yn-row.sel:nth-child(5) { transform: translateX(-40dp) skewX(-12deg); }
+body.ms-cards .native-yn-row:nth-child(6) { transform: translateX(-35dp) skewX(-12deg); }
+body.ms-cards .native-yn-row.sel:nth-child(6) { transform: translateX(-47dp) skewX(-12deg); }
+body.ms-cards .native-yn-row:nth-child(7) { transform: translateX(-42dp) skewX(-12deg); }
+body.ms-cards .native-yn-row.sel:nth-child(7) { transform: translateX(-54dp) skewX(-12deg); }
+body.ms-cards .native-yn-row:nth-child(8) { transform: translateX(-49dp) skewX(-12deg); }
+body.ms-cards .native-yn-row.sel:nth-child(8) { transform: translateX(-61dp) skewX(-12deg); }
+/* Double rim: DS-style windows with a mint and a green rim, lightly rounded corners, a hard shadow, a band that fades out at both
+   ends and a bobbing arrow cursor (#native-yn-cur, placed by game_ui.cpp). */
+body.ms-rim #native-list, body.ms-rim #native-moves, body.ms-rim #native-coll, body.ms-rim #native-rmenu, body.ms-rim #native-adv, body.ms-rim #native-alert, body.ms-rim .native-txt, body.ms-rim #native-yn, body.ms-rim #native-info { border: 3dp #e8f6d2; border-radius: 9dp;
+    box-shadow: #2f9e4a 0dp 0dp 0dp 4dp, #03110b 0dp 0dp 0dp 6dp, #00000080 6dp 6dp 0dp 6dp; }
+body.ms-rim .native-yn-row, body.ms-rim .native-yn-row.sel { padding-left: 1.4em; }
+body.ms-rim .native-yn-row.sel, body.ms-rim .native-list-row.sel { decorator: linear-gradient(90deg, #2f9e4a00 0%, #2f9e4a 12%, #2f9e4a 88%, #2f9e4a00 100%); }
+body.ms-rim #native-moves .selrow, body.ms-rim #native-coll .selrow, body.ms-rim #native-rmenu .selrow, body.ms-rim #native-adv .selrow { decorator: linear-gradient(90deg, #2f9e4a00 0%, #2f9e4a99 10%, #2f9e4a99 90%, #2f9e4a00 100%); }
+body.ms-rim #native-yn-cur.on { display: block; }
+body.ms-rim #native-dlg .dlg-plate { display: none; }
+body.ms-rim #native-dlg .dlg-box { transform: none; border: 3dp #e8f6d2; border-radius: 11dp;
+    box-shadow: #2f9e4a 0dp 0dp 0dp 4dp, #03110b 0dp 0dp 0dp 6dp, #00000080 6dp 6dp 0dp 6dp; }
+body.ms-rim #native-dlg-name { transform: none; border-radius: 6dp; box-shadow: #2f9e4a 0dp 0dp 0dp 3dp, #03110b 0dp 0dp 0dp 5dp; }
+/* Glass: frosted, see-through panels with a hairline rim, large corners and a soft green selection. */
+body.ms-glass #native-list, body.ms-glass #native-moves, body.ms-glass #native-coll, body.ms-glass #native-rmenu, body.ms-glass #native-adv, body.ms-glass #native-alert, body.ms-glass .native-txt, body.ms-glass #native-yn, body.ms-glass #native-info { background-color: #0d2a2099; backdrop-filter: blur(8dp); border: 1dp #e8f6d259; border-radius: 16dp;
+    box-shadow: #00140c59 0dp 10dp 30dp 0dp; }
+body.ms-glass .native-yn-row.sel, body.ms-glass .native-list-row.sel { border-radius: 10dp; decorator: linear-gradient(90deg, #2f9e4ae6, #2f9e4a59); }
+body.ms-glass #native-moves .selrow, body.ms-glass #native-coll .selrow, body.ms-glass #native-rmenu .selrow, body.ms-glass #native-adv .selrow { border-radius: 8dp; decorator: linear-gradient(90deg, #2f9e4ab0, #2f9e4a40); }
+body.ms-glass #native-dlg .dlg-plate { display: none; }
+body.ms-glass #native-dlg .dlg-box { transform: none; background-color: #0a221aad; backdrop-filter: blur(8dp); border: 1dp #e8f6d259;
+    border-radius: 20dp; box-shadow: #00140c59 0dp 10dp 30dp 0dp; }
+body.ms-glass #native-dlg-name { transform: none; border: 0dp; border-radius: 10dp; background-color: #2f9e4acc; box-shadow: none; }

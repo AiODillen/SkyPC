@@ -70,6 +70,7 @@ const char* const kAspects[] = {"4:3", "16:9", "16:10", "21:9", "32:9", "auto"};
 const char* const kNativeUiModes[] = {"off", "shadow", "supported"};
 const char* const kNativeWorldModes[] = {"off", "shadow", "supported"};
 const char* const kGameFonts[] = {"pixel", "smooth"};
+const char* const kMenuStyles[] = {"classic", "soft", "cards", "rim", "glass"};
 const char* const kPacings[] = {"vsync", "variable"};
 const char* const kAligns[] = {"top", "middle", "bottom"};
 const char* const kRenderers[] = {"software", "opengl", "compute"};
@@ -186,6 +187,7 @@ const Field kFields[] = {
               return true;
           }},
     ENUM_FIELD("interface.game_font", game_font, kGameFonts),
+    ENUM_FIELD("interface.menu_style", menu_style, kMenuStyles),
     BOOL_FIELD("interface.item_info", item_info),
     Field{"interface.talk_size", [](const Settings& s) { return std::to_string(s.talk_size); },
           [](Settings& s, const std::string& v) { return parse_int(v, 100, 150, s.talk_size); }},

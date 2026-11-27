@@ -23,6 +23,7 @@ std::string info_source;
 bool captured = false;
 bool backdrop = false;
 bool smooth_font = false;
+int menu_style = 3;  // MenuStyle::Rim
 Placement placement, dialogue_placement, list_placement; std::vector<Placement> text_placement;
 const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><link type="text/rcss" href="res/rml/native_ui.rcss"/></head><body><div id="native-backdrop"/><div id="native-info"/><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
 @@DROWS@@
@@ -34,7 +35,7 @@ const std::string source = [] { std::string s = R"(<rml><head><link type="text/r
 <div id="native-adv"></div><div id="native-adv-prev" class="native-moves-arrow">&lt;</div><div id="native-adv-next" class="native-moves-arrow">&gt;</div><div id="native-adv-close" class="native-moves-arrow"/>
 <div id="native-rmenu"></div><div id="native-rmenu-prev" class="native-moves-arrow">&lt;</div><div id="native-rmenu-next" class="native-moves-arrow">&gt;</div><div id="native-rmenu-close" class="native-moves-arrow"/>
 <div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/><div id="native-txt4" class="native-txt"/><div id="native-txt5" class="native-txt"/>
-<div id="native-yn">@@NROWS@@</div>
+<div id="native-yn">@@NROWS@@<div id="native-yn-cur">&#xe037;</div></div>
 </body></rml>)"; 
   std::string d, n; for (uint32_t i = 0; i < kMaxRows; ++i) { d += "<div id=\"native-ui-row-"+std::to_string(i)+"\" class=\"native-ui-row\"/>"; n += "<div id=\"native-yn-"+std::to_string(i)+"\" class=\"native-yn-row\"/>"; }
   s.replace(s.find("@@DROWS@@"),9,d); s.replace(s.find("@@NROWS@@"),9,n); return s; }();
@@ -240,6 +241,7 @@ void queue(const std::shared_ptr<const Snapshot>& s, int r) {
 }
 }
 void set_placement(const Placement& p,const Placement& d,const Placement& l,const std::vector<Placement>& t) { std::lock_guard lock(mutex); text_placement = t; placement = p; dialogue_placement = d; list_placement = l; }
+void set_menu_style(int style) { std::lock_guard lock(mutex); menu_style = style; }
 void set_smooth_font(bool smooth) { std::lock_guard lock(mutex); smooth_font = smooth; }
 void set_backdrop(bool shown) { std::lock_guard lock(mutex); backdrop = shown; }
 void set_moves_placement(const Placement& p) { std::lock_guard lock(mutex); moves_placement = p; }
@@ -278,6 +280,7 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     info_ = mDocument->GetElementById("native-info");
     summary_ = mDocument->GetElementById("native-ui-summary"); status_ = mDocument->GetElementById("native-ui-status");
     native_ = mDocument->GetElementById("native-yn");
+    native_cursor_ = mDocument->GetElementById("native-yn-cur");
     dialogue_ = mDocument->GetElementById("native-dlg");
     dialogue_text_ = mDocument->GetElementById("native-dlg-text"); dialogue_name_ = mDocument->GetElementById("native-dlg-name"); dialogue_next_ = mDocument->GetElementById("native-dlg-next"); portrait_ = mDocument->GetElementById("native-portrait");
     alert_ = mDocument->GetElementById("native-alert");
@@ -350,30 +353,52 @@ void Diagnostic::update() {
     std::ostringstream text; text << "N1 observer | frame " << shown_->frame << "\n";
     for (const auto& v : shown_->windows) text << int(v.key.screen) << ':' << int(v.key.slot) << ' ' << kind_name(v.kind) << " g" << v.key.generation << "  ";
     set_text_content(summary_,text.str());
-    Placement pl; bool dim, smooth; { std::lock_guard lock(mutex); pl = placement; dim = backdrop; smooth = smooth_font; }
+    Placement pl, talk; bool dim, smooth; int style;
+    { std::lock_guard lock(mutex); pl = placement; talk = dialogue_placement; dim = backdrop; smooth = smooth_font; style = menu_style; }
     if (auto* body = mDocument; body->IsClassSet("smooth") != smooth) body->SetClass("smooth", smooth);
+    static const char* const kStyleClass[] = {"ms-classic", "ms-soft", "ms-cards", "ms-rim", "ms-glass"};
+    for (int i = 0; i < 5; ++i) if (mDocument->IsClassSet(kStyleClass[i]) != (i == style)) mDocument->SetClass(kStyleClass[i], i == style);
     set_display(backdrop_,dim && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
     const auto* nm = shown_->menu();
     const bool yn = nm && pl.valid && !nm->rows.empty() && !any_document_visible();
     set_display(native_,yn ? Rml::Style::Display::Block : Rml::Style::Display::None);
     if (yn) {
         // Mirrors the DS window: same size, same row order; drawn from the snapshot only (labels, selection, enabled state).
-        native_->SetProperty("left",std::to_string(int(pl.x))+"px"); native_->SetProperty("top",std::to_string(int(pl.y))+"px");
-        native_->SetProperty("width",std::to_string(int(pl.w))+"px"); native_->SetProperty("height",std::to_string(int(pl.h))+"px");
-        native_->SetProperty("padding",std::to_string(int(pl.pad))+"px");
-        const int rowh = int((pl.h-2*pl.pad-4)/int(nm->rows.size()));
+        int rowh = int((pl.h-2*pl.pad-4)/int(nm->rows.size()));
         // Text size from the width scale (the box as if grown evenly), at most what the row height holds: a menu that could not grow in
         // height (4 rows under a money box) keeps the text size of the same menu with 3 rows.
         const float k = nm->width > 0 ? (pl.w-2*pl.pad) / float(nm->width) : 0.0f;
         const float even = k > 0 ? (nm->height*k-4) / float(nm->rows.size()) : float(rowh);
-        native_->SetProperty("font-size",std::to_string(std::max(12,int(std::min(even*0.5f,rowh*0.72f))))+"px");
+        const int font = std::max(12,int(std::min(even*0.5f,rowh*0.72f)));
+        // Every style but Classic: rows about 1.8x the text instead of the game's tall rows, the box shrunk to them. A box above
+        // the talk box keeps its bottom edge (it stays anchored to the talk box), any other keeps its top.
+        float top = pl.y, h = pl.h;
+        if (style != 0) {
+            rowh = std::min(rowh, int(font*1.8f));
+            h = float(rowh*int(nm->rows.size())) + 2*pl.pad + 4;
+            if (shown_->dialogue() && talk.valid && pl.y + pl.h <= talk.y + talk.h*0.5f) top = pl.y + pl.h - h - (style == 1 ? 0 : 10);  // (clear of the talk box's rims and shadow; Soft has none)
+        }
+        native_->SetProperty("left",std::to_string(int(pl.x))+"px"); native_->SetProperty("top",std::to_string(int(top))+"px");
+        native_->SetProperty("width",std::to_string(int(pl.w))+"px"); native_->SetProperty("height",std::to_string(int(h))+"px");
+        native_->SetProperty("padding",std::to_string(int(pl.pad))+"px");
+        native_->SetProperty("font-size",std::to_string(font)+"px");
+        // The Double rim style's arrow cursor at the selected row, bobbing in two steps on the game's frame counter.
+        const bool cur = nm->cursor && nm->selected < nm->rows.size();
+        native_cursor_->SetClass("on", cur);
+        if (cur) {
+            native_cursor_->SetProperty("top",std::to_string(int(pl.pad) + int(nm->selected)*rowh)+"px");
+            native_cursor_->SetProperty("height",std::to_string(rowh)+"px"); native_cursor_->SetProperty("line-height",std::to_string(rowh)+"px");
+            native_cursor_->SetProperty("left",std::to_string(int(pl.pad) + (shown_->frame/24%2 ? font/8 : 0))+"px");
+        }
         for (uint32_t i = 0; i < kMaxRows; ++i) {
             set_display(native_rows_[i],i < nm->rows.size() ? Rml::Style::Display::Block : Rml::Style::Display::None);
             if (i >= nm->rows.size()) continue;
             native_rows_[i]->SetProperty("height",std::to_string(rowh)+"px"); native_rows_[i]->SetProperty("line-height",std::to_string(rowh)+"px");
             native_rows_[i]->SetClass("sel",nm->cursor && nm->selected == uint32_t(i));
             native_rows_[i]->SetClass("disabled",!nm->rows[i].enabled);
-            set_text_content(native_rows_[i],nm->rows[i].label);
+            // (in a span: the Cards style slants the row and turns its text back upright)
+            if (native_rows_[i]->GetNumChildren() != 1 || native_rows_[i]->GetFirstChild()->GetTagName() != "span") native_rows_[i]->SetInnerRML("<span/>");
+            set_text_content(native_rows_[i]->GetFirstChild(),nm->rows[i].label);
         }
     }
     const auto* lst = shown_->list();

@@ -1025,6 +1025,7 @@ public:
         ui::game_ui::set_backdrop(backdrop);
         item_details(ui_mode, l, lst, cop, cow, adp, adw, {&p, &d, &mvp, &alp, &rmp, &adp}, t);
         ui::game_ui::set_smooth_font(settings.game_font == GameFont::Smooth);
+        ui::game_ui::set_menu_style(int(settings.menu_style));
         ui::game_ui::set_moves_placement(mvp);
         ui::game_ui::set_collection_placement(cop);
         ui::game_ui::set_rich_menu_placement(rmp);

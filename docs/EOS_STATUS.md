@@ -2,6 +2,23 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-28 (16): menu styles setting (Double rim default), no scanlines, plain crossfade at the show=both seam
+
+**Done**
+- Stray horizontal lines in talk box and panels: they were the "faint scanlines" decorator (repeating-linear-gradient every 4 dp) in
+  `native_ui.rcss`; removed. Fill is one colour now (`work/both/flat/frame_007270.png`).
+- Settings > Interface > Menu style (`interface.menu_style` = classic|soft|cards|rim|glass, default **rim**, user's pick from the design
+  page). `game_ui.cpp` sets body class `ms-<name>`; the rules sit at the end of `native_ui.rcss` (Classic = the old base rules).
+  Non-classic: answer/menu rows capped at 1.8x the text, box shrunk to them; a box above a shown talk box keeps its bottom edge
+  (10 px clear of the rims). Rim: arrow cursor `#native-yn-cur` (Material Symbols U+E037), bobs on Snapshot::frame/24. Cards: rows
+  slanted and stepped via :nth-child, text in a `<span>` turned upright. Glass uses backdrop-filter blur.
+  Evidence: `work/both/styles_sheet.png` (5 styles x 3 questionnaire frames), `work/both/rim_zoom2.png`. ctest 32/32.
+- show=both seam: `draw_seam` now crossfades unflipped edge rows (user: no mirroring); `work/both/fade/frame_030600.png`.
+
+**Open**: styles only checked on the questionnaire; bag list, moves, shop, name entry and dungeon menus not looked at in each style.
+
+**Next**: user picks/feedback per style; shots of the dungeon menu and bag list in Rim (`tests/eos_beach_cave_smoke.txt`).
+
 ## 2026-11-27 (15): centred talk-box text from the game's [CN] tags, exact from the first letter
 
 **Done**

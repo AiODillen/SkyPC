@@ -19,7 +19,9 @@ inline constexpr bool kComputeRenderer = false;
 // Native game-UI presentation. Off: original DS graphics/input only. Shadow: native panels are drawn next to the original
 // (comparison, diagnostics). Supported: native replaces the original for verified window classes.
 enum class NativeUiMode { Off, Shadow, Supported };
-enum class GameFont { Pixel, Smooth };  // the native game windows' and HUD's letters: pixel font (Jersey 10) or smooth (Alegreya Sans)
+enum class GameFont { Pixel, Smooth };
+// The look of the native menus, answer boxes and talk box (body class ms-<name>, native_ui.rcss). Rim is the default.
+enum class MenuStyle { Classic, Soft, Cards, Rim, Glass };  // the native game windows' and HUD's letters: pixel font (Jersey 10) or smooth (Alegreya Sans)
 enum class NativeWorldMode { Off, Shadow, Supported };
 // Debugging (F1 > Debug): each native replacement can be switched back to the original on its own, live. All on (the default)
 // leaves the decision to the settings above them (native_ui, native_world, team_overlay); a part that is off draws the original.
@@ -110,6 +112,7 @@ struct Settings {
     // Interface
     int ui_scale = 0;           // the menus' size in percent (50-200), 0 = the display's
     GameFont game_font = GameFont::Pixel;  // letters of the native game windows and HUD (clearer text: Smooth)
+    MenuStyle menu_style = MenuStyle::Rim;  // look of the native menus and talk box
     bool item_info = true;      // a details panel beside the bag / shop list (item_info.hpp): description, prices, a TM's move
     int talk_size = 100;        // the native talk box's size in percent (100-150; its text is re-wrapped to it)
     bool skip_prelaunch = false;  // start straight into the game when it is set up

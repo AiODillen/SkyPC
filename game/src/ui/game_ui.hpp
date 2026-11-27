@@ -19,6 +19,7 @@ void set_collection_placement(const Placement& placement); // the collection men
 void set_rich_menu_placement(const Placement& placement); // a menu with coloured names (Snapshot::rich_menu), in the game's layout
 void set_advanced_placement(const Placement& placement);
 void set_item_info(const Placement& placement, const std::string& html); // the item details panel (item_info.hpp); invalid = hidden; pad = font px // the advanced menu (Snapshot::advanced), in the game's layout
+void set_menu_style(int style); // Settings > Interface > Menu style (MenuStyle; body class ms-classic/-soft/-cards/-rim/-glass)
 void set_smooth_font(bool smooth); // Settings > Interface > Game text = Smooth (body class `smooth`)
 void set_backdrop(bool shown); // the dimmed picture behind menus in columns (main.cpp, menu_layout.hpp)
 void set_placement(const Placement& placement,const Placement& dialogue = {}, const Placement& list = {}, const std::vector<Placement>& text = {});
@@ -37,7 +38,7 @@ protected:
     bool handle_nav_command(Rml::Event&, NavCommand) override { return false; }
 private:
     std::shared_ptr<const Snapshot> shown_;
-    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *dialogue_text_ = nullptr, *dialogue_name_ = nullptr, *dialogue_next_ = nullptr, *portrait_ = nullptr, *alert_ = nullptr, *textbox_[kTextBoxes]{}, *native_ = nullptr, *native_rows_[kMaxRows]{}, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
+    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *dialogue_text_ = nullptr, *dialogue_name_ = nullptr, *dialogue_next_ = nullptr, *portrait_ = nullptr, *alert_ = nullptr, *textbox_[kTextBoxes]{}, *native_ = nullptr, *native_rows_[kMaxRows]{}, *native_cursor_ = nullptr, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
     Rml::Element* rows_[kMaxRows]{};
     Rml::Element* backdrop_ = nullptr;
     Rml::Element* info_ = nullptr;
