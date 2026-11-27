@@ -2,6 +2,19 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (12): Debug > Save spots in a dungeon: no more endless attacks
+
+**Done**
+- A save made in a dungeon (Beach Cave, Drenched Bluff) loaded through Debug > Save spots attacked every 40 frames for good:
+  `--auto-continue` presses A every 40 frames until ground mode, and a dungeon quicksave resumes into a dungeon, never ground.
+  It now also stops once overlay 29 (dungeon) is loaded (main.cpp). Recording of the Drenched Bluff save with --auto-continue:
+  A presses end at 1201 (dungeon at 1206); screenshots 1500/2000/2500 idle (`work/ac/s3`).
+- Not a bug: the dungeon menu then opens by itself at frame 3146 (both saves, no input). The game's own idle timer: SetLeaderAction
+  (EU 0x022F2764: [sp+0x6C] >= limit) opens the menu with the status window; found with a temporary point hook on InitDungeonMenu
+  (ov31 0x02383420) logging lr (OpenMenu call at 0x022F3448).
+
+**Open / Next**: nothing new.
+
 ## 2026-11-27 (11): bug dump 20261127-122731 (dungeon HUD, empty log box)
 
 **Done** (replay: `work/bd2/run.sh OUT FIRST LAST STEP` = the dump's inputs/save/settings; dump copy in `work/bd2/dump`)

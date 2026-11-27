@@ -2612,7 +2612,8 @@ private:
         if (exclusive) presses_ = 0;
         script_input(b, touching, sx, sy);
         if (auto_continue_) {
-            if (ground_) auto_continue_ = false;
+            // (in play: a town, or a dungeon for a save made in one - its A would attack every 40 frames, user 2026-11-27)
+            if (ground_ || presenter_.dungeon()) auto_continue_ = false;
             else if (frames_ >= 1000 && frames_ % 40 < 3) b |= ntr::KeyA;
         }
         // Settings > Game > Skip the intro: the opening movie (level T02A, scenes 01-04; the title is T02A05) ends on Start, so
@@ -3305,7 +3306,7 @@ public:
         std::fprintf(stderr, "scene over: frame %llu back to map %d\n", (unsigned long long)frames_, int(scene_return_.map));
     }
     eos::story::Table story_table_;
-    bool auto_continue_ = false;  // --auto-continue (Debug > Save spots): A every 40 frames until ground mode
+    bool auto_continue_ = false;  // --auto-continue (Debug > Save spots): A every 40 frames until ground or dungeon mode
     std::multimap<uint64_t, std::pair<uint32_t, uint32_t>> poke_at;  // debugging: --poke-at-frame: guest byte writes
     std::multimap<uint64_t, std::string> set_at;           // debugging: --set-at-frame: "key=value" settings
     std::multimap<uint64_t, std::string> acting_at;        // debugging: --acting-at-frame: "LEVEL/SCENE" story scenes to start

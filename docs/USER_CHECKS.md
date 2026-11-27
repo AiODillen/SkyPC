@@ -6,6 +6,7 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-27 Debug > Save spots: Beach Cave / Drenched Bluff load and the leader stands still (no attacks).
 - 2026-11-27 Dungeon HUD (bug dump 20261127-122731): no "B1F Lv HP" line at the top; floor tab above the map; cards larger with
   readable HP numbers; Settings > Interface > Dungeon HUD size 50-200%. Defeating an enemy that drops money: the log stays native.
 - 2026-11-27 Release v0.5.0-alpha: the Windows zip on a real Windows PC (setup from the ROM, play a bit); the AppImage on your desktop.
