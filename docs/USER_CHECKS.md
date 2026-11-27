@@ -6,6 +6,8 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-27 Settings > Game > Gameplay options > L + A/B/X/Y use moves, on a gamepad in a dungeon: each button its move, a move
+  without PP / sealed / linked, an empty slot; L + R still throws. Xatu's menu with Appraise all: text as large as without it.
 - 2026-11-27 IQ skill details: the IQ list in a dungeon (Team > member > IQ), a member with many skills (pages).
 - 2026-11-27 Item details panel: the dungeon bag, Kecleon's shop and the storage lists (does the panel follow the cursor there?), a
   long description, French/German/Spanish, 21:9; it must not cover another window.
@@ -98,7 +100,6 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - 2026-11-26 ctest native_presentation_report fails under SDL_VIDEO_DRIVER=offscreen (`./dev port test`): the replayed checkpoint
   picture differs in 12 pixels (max 3 levels) of the native team panel's bars; the run takes 100 s instead of 8; passes with the
   desktop video driver. Also on commit af3a512 (before auto-explore). Intermittent: passed in the 2026-11-27 full run.
-- 2026-11-26 Native menus with 4 rows (Xatu's menu with Appraise all) draw smaller text than 3-row menus of the same window (game_ui.cpp row sizing).
 
 ### Found by the user
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)

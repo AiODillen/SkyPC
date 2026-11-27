@@ -616,6 +616,8 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         bool_row(leftPane, rightPane, "Push allies", SETTING(push_allies),
             "Walking into a team member pushes it one tile on (or to the side), so it no longer blocks corridors. Hold B "
             "while walking into it to swap places as before. The message log line is in English.");
+        bool_row(leftPane, rightPane, "L + A/B/X/Y use moves", SETTING(move_combo),
+            "In a dungeon, hold L and press A, B, X or Y to use the leader's move 1, 2, 3 or 4 (as the keys 1-4 do). This replaces the game's own L + A (use the set move) and L + B (message log); L + R still throws.");
         bool_row(leftPane, rightPane, "Partners set off hidden traps", SETTING(partner_traps),
             "Team members other than the leader set off traps nobody has found yet, as enemies do. A partner that falls "
             "through a pitfall is gone for the rest of the dungeon.");

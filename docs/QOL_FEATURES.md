@@ -69,6 +69,12 @@ entry) so you still choose, and **Start** lets you watch the scene instead. Test
 In a dungeon, the leader uses that move slot directly, through the game's own "use set move" path. Verified: "used Tackle!".
 - Caveat: moves with no PP, sealed or linked moves follow the game's own handling and were not tested.
 
+### L + A/B/X/Y use moves (Settings > Game > Gameplay options, 2026-11-27)
+For gamepads: hold L and press A, B, X or Y for move 1-4 (the same path as the keys 1-4). While L is held in a dungeon, A/B/X/Y do
+nothing else, so the game's L + A (use the set move) and L + B (message log) are gone with it on; L + R (throw) stays. Holding the
+button uses the move once. Verified: L+A Tackle (once over 80 frames held), L+B Leer (no log), L+X Quick Attack (no menu).
+- Caveat: an empty slot does nothing; no on-screen hint of which button is which move.
+
 ### Complete Team Control (Cipnit's patch)
 Start on the leader's turn switches manual mode: you play every team member's turn; partners stay where you moved them.
 - Caveats: only one turn exchange was watched. Fainting, items, orbs, more than 2 members and the quicksave block are untested.

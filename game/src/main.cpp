@@ -114,6 +114,7 @@ std::map<std::string, std::string> emulation_settings(const Settings& s) {
             {"team_control", s.team_control ? "1" : "0"},
             {"exp_share", std::to_string(s.exp_share)},
             {"push_allies", s.push_allies ? "1" : "0"},
+            {"move_combo", s.move_combo ? "1" : "0"},
             {"partner_traps", s.partner_traps ? "1" : "0"},
             {"pitfall_tweak", s.pitfall_tweak ? "1" : "0"},
             {"no_one_room_mh", s.no_one_room_mh ? "1" : "0"},
@@ -135,6 +136,7 @@ void apply_qol(const Settings& s) {
     cfie::team_control = s.team_control;
     cfie::exp_share = s.exp_share;
     cfie::push_allies = s.push_allies;
+    cfie::move_combo = s.move_combo;
     cfie::partner_traps = s.partner_traps;
     cfie::pitfall_tweak = s.pitfall_tweak;
     cfie::no_one_room_mh = s.no_one_room_mh;
@@ -825,15 +827,19 @@ public:
                 // The growth stops (down to 1.0 = the original rectangle) before the menu would cover another window of its screen.
                 // (Checked where it ends up: a menu near the top is pushed down by the clamp below, onto the box under it.)
                 float kGrow = 1.6f;
-                const auto overlaps = [&](float g) {
-                    const float gx = std::max(w->x - (g-1)*w->width, -extra), gy = std::max(w->y - (g-1)*w->height, 0.0f), gw = w->width*g, gh = w->height*g;
+                // (A menu whose height cannot grow, e.g. a 4-row menu under a money box, still grows sideways: its text size follows
+                // the width (game_ui), so it reads like the same menu with fewer rows.)
+                const auto overlaps = [&](float g, float gv) {
+                    const float gx = std::max(w->x - (g-1)*w->width, -extra), gy = std::max(w->y - (gv-1)*w->height, 0.0f), gw = w->width*g, gh = w->height*gv;
                     for (const auto& o : native_ui_snapshot_->windows)
                         if (&o != w && o.key.screen == w->key.screen && o.width > 0 && o.height > 0
                             && gx < o.x+o.width && o.x < gx+gw && gy < o.y+o.height && o.y < gy+gh) return true;
                     return false;
                 };
-                while (kGrow > 1.0f && overlaps(kGrow)) kGrow = std::max(1.0f, kGrow - 0.1f);
-                p.pad = 0; p.x -= (kGrow - 1) * p.w; p.y -= (kGrow - 1) * p.h; p.w *= kGrow; p.h *= kGrow;
+                while (kGrow > 1.0f && overlaps(kGrow, kGrow)) kGrow = std::max(1.0f, kGrow - 0.1f);
+                float kWide = 1.6f;
+                while (kWide > kGrow && overlaps(kWide, kGrow)) kWide = std::max(kGrow, kWide - 0.1f);
+                p.pad = 0; p.x -= (kWide - 1) * p.w; p.y -= (kGrow - 1) * p.h; p.w *= kWide; p.h *= kGrow;
                 p.x = std::max(p.x, view.x); p.y = std::max(p.y, view.y);  // stay on the menu's own screen
             } else {
                 p.x += p.w + 12.0f;

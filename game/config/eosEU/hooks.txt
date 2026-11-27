@@ -199,6 +199,8 @@ ov017 0238c3ac point eos_qol_chimecho_r1eq      # after `moveq r1, #0`
 
 # Move keys (1-4 by default; speed_hooks.cpp): SetLeaderAction's button checks continue at the "use the set move" path with r4 = slot.
 ov029 022f2694 jump eos_move_key 022f24d4
+# L + A/B/X/Y (setting game.move_combo): top of SetLeaderAction's per-frame loop; A/B/X/Y hidden while L is held, a press asks for move 1-4.
+ov029 022f1ac0 point eos_move_combo
 
 # Complete Team Control (setting game.team_control; speed_hooks.cpp, after Cipnit's patch). Off = the game's own code.
 ov029 022f2898 point eos_tc_mode_switch         # SetLeaderAction: after `ldrh r0, [r0, #2]` (pressed buttons): Start switches the mode

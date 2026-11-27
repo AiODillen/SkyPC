@@ -362,7 +362,11 @@ void Diagnostic::update() {
         native_->SetProperty("width",std::to_string(int(pl.w))+"px"); native_->SetProperty("height",std::to_string(int(pl.h))+"px");
         native_->SetProperty("padding",std::to_string(int(pl.pad))+"px");
         const int rowh = int((pl.h-2*pl.pad-4)/int(nm->rows.size()));
-        native_->SetProperty("font-size",std::to_string(std::max(12,int(rowh*0.5f)))+"px");
+        // Text size from the width scale (the box as if grown evenly), at most what the row height holds: a menu that could not grow in
+        // height (4 rows under a money box) keeps the text size of the same menu with 3 rows.
+        const float k = nm->width > 0 ? (pl.w-2*pl.pad) / float(nm->width) : 0.0f;
+        const float even = k > 0 ? (nm->height*k-4) / float(nm->rows.size()) : float(rowh);
+        native_->SetProperty("font-size",std::to_string(std::max(12,int(std::min(even*0.5f,rowh*0.72f))))+"px");
         for (uint32_t i = 0; i < kMaxRows; ++i) {
             set_display(native_rows_[i],i < nm->rows.size() ? Rml::Style::Display::Block : Rml::Style::Display::None);
             if (i >= nm->rows.size()) continue;

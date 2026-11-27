@@ -29,6 +29,8 @@ extern bool team_control;
 extern int exp_share;
 // Push allies: walking into an ally pushes it (B + direction swaps; speed_hooks.cpp).
 extern bool push_allies;
+// L + A/B/X/Y in a dungeon: the leader uses move 1-4 (speed_hooks.cpp eos_move_combo).
+extern bool move_combo;
 // Trap and floor options (speed_hooks.cpp).
 extern bool partner_traps, pitfall_tweak, no_one_room_mh;
 // Starter options: the hero species instead of the quiz result (0 = quiz), partners of the hero's type allowed.

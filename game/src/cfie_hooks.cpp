@@ -1457,6 +1457,7 @@ extern "C" int eos_tc_partners_skip(NtrCpu*);
 extern "C" int eos_tc_skip(NtrCpu*);
 extern "C" int eos_tc_wind(NtrCpu*);
 extern "C" int eos_move_key(NtrCpu*);
+extern "C" void eos_move_combo(NtrCpu*);
 extern "C" void eos_qol_weather_begin(NtrCpu*);
 extern "C" void eos_qol_weather_end(NtrCpu*);
 extern "C" void eos_qol_chimecho_r3(NtrCpu*);
@@ -1532,6 +1533,7 @@ void* find_hook(const char* name) {
         {"eos_tc_skip", reinterpret_cast<void*>(&eos_tc_skip)},
         {"eos_tc_wind", reinterpret_cast<void*>(&eos_tc_wind)},
         {"eos_move_key", reinterpret_cast<void*>(&eos_move_key)},
+        {"eos_move_combo", reinterpret_cast<void*>(&eos_move_combo)},
         {"eos_qol_weather_begin", reinterpret_cast<void*>(&eos_qol_weather_begin)},
         {"eos_qol_weather_end", reinterpret_cast<void*>(&eos_qol_weather_end)},
         {"eos_qol_chimecho_r3", reinterpret_cast<void*>(&eos_qol_chimecho_r3)},

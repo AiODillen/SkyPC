@@ -164,6 +164,27 @@ extern "C" int eos_qol_chimecho_skip(NtrCpu*) { return cfie::fast_chimecho ? 1 :
 // before `ldr r0, =buttons`; r6 = the leader, r9 = its monster data): with a move key pending, continue at the game's own "use the set
 // move" path (0x022F24D4, after L+A found the set move in r4), which checks PP and linked moves, prints the game's messages and sets
 // the action. An empty slot is ignored.
+// L + A/B/X/Y (setting game.move_combo; the idea of the move-shortcut ROM hacks): a point hook at the top of SetLeaderAction's
+// per-frame loop (EU 0x022F1AC0, before the frame's button checks). While L is held, A/B/X/Y are taken out of DUNGEON_BUTTON_INPUT
+// (held, pressed, released) so the game's own L+A / L+B / X / Y do not run; a new press asks for move 1-4, which eos_move_key below
+// uses on the same frame. A press = pressed and not held on the previous leader frame (pressed alone repeats: the game derives it
+// from the held bits cleared here).
+namespace cfie { bool move_combo = false; }
+namespace { uint16_t combo_prev_held = 0; }
+extern "C" void eos_move_combo(NtrCpu* c) {
+    constexpr uint32_t kInput = 0x0237D294;  // DUNGEON_BUTTON_INPUT: +0 held, +2 pressed, +4, +6/+8 released
+    constexpr uint16_t kL = 0x200, kFace[4] = {0x001, 0x002, 0x400, 0x800};  // A, B, X, Y
+    if (!cfie::move_combo) return;
+    const uint16_t held = ntr_rd16(c, kInput), pressed = ntr_rd16(c, kInput + 2);
+    const uint16_t prev = combo_prev_held;
+    combo_prev_held = held;
+    if (!(held & kL)) return;
+    for (int i = 0; i < 4; ++i)
+        if ((pressed & kFace[i]) && !(prev & kFace[i])) { cfie::request_move = i + 1; break; }
+    constexpr uint16_t kMask = uint16_t(~(0x001 | 0x002 | 0x400 | 0x800));
+    for (uint32_t off = 0; off <= 8; off += 2) ntr_wr16(c, kInput + off, ntr_rd16(c, kInput + off) & kMask);
+}
+
 extern "C" int eos_move_key(NtrCpu* c) {
     const int n = cfie::request_move.exchange(0, std::memory_order_relaxed);
     if (n < 1 || n > 4) return 0;

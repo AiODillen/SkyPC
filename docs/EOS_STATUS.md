@@ -2,6 +2,21 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (5): 4-row menu text fixed; L + A/B/X/Y move shortcuts
+
+**Done**
+- Bug "native menus with 4 rows draw smaller text": the 4-row Xatu menu could not grow (1.6x) without covering the Money box, so it
+  stayed 1.0x and the text (half the row height) shrank. Now the width grows on its own (main.cpp `kWide`) and the font follows the
+  width scale, capped by the row height (game_ui.cpp). Xatu menu with/without Appraise all: same text size (`work/qol/m4b`, `m3b`).
+- `game.move_combo` (Settings > Game > Gameplay options > "L + A/B/X/Y use moves", off): hook `eos_move_combo` (HANDOFF). Drenched
+  Bluff: L+B "used Leer!" and no message log (off: the log opens; `work/qol/cb1`, `cb0`); L held + A held 80 frames: Tackle once;
+  L+X: Quick Attack, no menu (`work/qol/cb2/sheet.png`). Closes the GOALS "quick-cast with L + button" item.
+- ctest 31/32: native_presentation_report (the known intermittent one) failed in the full run, passed alone (7.7 s).
+
+**Open**: no on-screen hint which button is which move; empty slot / no PP / sealed moves not tried with the combo.
+
+**Next**: none queued; ask the user.
+
 ## 2026-11-27 (4): session end; QoL tiers 1-3 complete
 
 **Done**: user dropped the soft reset key too (2026-11-27): GOALS tier 3 is complete (auto-explore, move stats, item/IQ details).

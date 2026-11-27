@@ -19,6 +19,12 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 - Move keys (actions `use_move_1..4`, keys 1-4; script step `move N`, recorded like the cheats): `eos_move_key`, a `jump` from
   SetLeaderAction's per-frame button checks (EU 0x022F2694) to the L+A "use the set move" path 0x022F24D4 with r4 = slot (r9 = the
   leader's monster data; +0x124 + 8n bit 0 = slot used). Test: `work/qol/move.txt` on Drenched Bluff ("used Tackle!" at 9030).
+- L + A/B/X/Y moves (`game.move_combo`, off): point hook `eos_move_combo` at the top of SetLeaderAction's per-frame loop (EU
+  0x022F1AC0, after AdvanceFrame's `b`): with L held, A/B/X/Y are cleared from DUNGEON_BUTTON_INPUT (0x0237D294: +0 held, +2 pressed,
+  +4, +6/+8 released) and a new press (pressed and not held on the last leader frame) sets `cfie::request_move`, used by eos_move_key
+  the same frame. Guest-side, so replays need no extra step. Test: `work/qol/comborun.sh cb2 ../work/qol/combo2.txt 9330 --set-at-frame 1 game.move_combo=true`.
+- Native menu text size (game_ui.cpp): from the width scale (`pl.w / nm->width`), capped by the row height; a menu that cannot grow
+  in height (overlap) still grows sideways (main.cpp kWide), so 3- and 4-row menus of one window read the same.
 - Complete Team Control (`game.team_control`, off by default; speed_hooks.cpp `eos_tc_*`, hooks.txt "Complete Team Control"): Cipnit's
   patch as 17 hooks (EU addresses from its `cipnit_asm_mods/common/offsetsEU.asm`). Start on the first member's turn switches manual
   mode (host state, toast via `cfie::team_control_note`). The partners' turn start (RunFractionalTurn 0x022EC728) has two jump hooks
