@@ -18,6 +18,10 @@ struct BgLayerView {
     bool enabled = false, complete = false, stable = false;
     int rows = 0, segments = 0;
     std::array<int32_t, 384> scroll{}; // x, y for each output row (y includes the output row)
+    // The engine's BG VRAM as the compositor last uploaded it (borrowed, valid during the request; null: not known yet). Live guest
+    // VRAM can be ahead of it: a section is composited before the writes since the last scanline are uploaded.
+    const uint8_t* vram = nullptr;
+    uint32_t vram_size = 0;
 };
 // Called on the rendering thread for the current segment, before composition. No guest calls allowed.
 // The borrowed result must survive this composition; returning {} keeps the original source.

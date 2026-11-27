@@ -1,5 +1,6 @@
 #include "native_world_model.hpp"
 #include <algorithm>
+#include <cstring>
 
 namespace eos::world {
 std::shared_ptr<const Snapshot> Model::capture(const Read& read, const Palette& ext, const ntr::BgLayerView& v,
@@ -25,6 +26,15 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, const Palette& 
     s->scroll_x = scroll_x; s->scroll_y = scroll_y;
     const auto vram = [&](uint32_t offset, uint8_t* out, size_t n) {
         // Engine A BG address space wraps at 512 KiB, including global character/screen bases.
+        if (v.vram && v.vram_size && !(v.vram_size & (v.vram_size - 1))) {  // (the compositor's copy: see BgLayerView::vram)
+            while (n) {
+                const auto at = offset & (v.vram_size - 1);
+                const auto take = std::min(n, size_t(v.vram_size - at));
+                std::memcpy(out, v.vram + at, take);
+                offset += uint32_t(take); out += take; n -= take;
+            }
+            return true;
+        }
         while (n) {
             const auto take = std::min(n, size_t(0x80000 - (offset & 0x7FFFF)));
             if (!read((v.engine ? 0x06200000 : 0x06000000) + (offset & 0x7FFFF), out, take)) return false;

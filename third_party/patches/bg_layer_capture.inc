@@ -24,6 +24,8 @@
                 v.scroll[2*y+1] = ScanlineConfig.uScanline[y].BGOffset[layer][1];
             }
             v.rows = yend; v.complete = yend == 192; ++v.segments;
+            v.vram = skypc_bg_vram_valid[GPU2D.Num] ? skypc_bg_vram[GPU2D.Num].data() : nullptr;
+            v.vram_size = v.vram ? uint32_t(skypc_bg_vram[GPU2D.Num].size()) : 0;
         }
     }
 

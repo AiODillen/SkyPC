@@ -19,6 +19,10 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 - Move keys (actions `use_move_1..4`, keys 1-4; script step `move N`, recorded like the cheats): `eos_move_key`, a `jump` from
   SetLeaderAction's per-frame button checks (EU 0x022F2694) to the L+A "use the set move" path 0x022F24D4 with r4 = slot (r9 = the
   leader's monster data; +0x124 + 8n bit 0 = slot used). Test: `work/qol/move.txt` on Drenched Bluff ("used Tackle!" at 9030).
+- Trap (2026-11-27): a native BG provider must not read live guest VRAM: RenderScreen composites a section before the writes since
+  the last scanline are uploaded. Read `BgLayerView::vram` (the compositor's copy, `SkyPcShadowBgVram`). Symptom was a one-frame
+  chunk jump of ground maps while walking (dump bug-20261127-091735-21320; replay recipe `work/bd1/run.sh`: copy the dump's last
+  settings-N.ini fresh each run, a run saves changed settings into its --data-dir).
 - L + A/B/X/Y moves (`game.move_combo`, off): point hook `eos_move_combo` at the top of SetLeaderAction's per-frame loop (EU
   0x022F1AC0, after AdvanceFrame's `b`): with L held, A/B/X/Y are cleared from DUNGEON_BUTTON_INPUT (0x0237D294: +0 held, +2 pressed,
   +4, +6/+8 released) and a new press (pressed and not held on the last leader frame) sets `cfie::request_move`, used by eos_move_key

@@ -6,6 +6,8 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-27 Bug dump fix: Treasure Town at 21:9, run left and right (B + direction) and walk: no more frames where the ground jumps
+  sideways under the Pokémon. Also a dungeon and other towns.
 - 2026-11-27 Settings > Game > Gameplay options > L + A/B/X/Y use moves, on a gamepad in a dungeon: each button its move, a move
   without PP / sealed / linked, an empty slot; L + R still throws. Xatu's menu with Appraise all: text as large as without it.
 - 2026-11-27 IQ skill details: the IQ list in a dungeon (Team > member > IQ), a member with many skills (pages).

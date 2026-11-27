@@ -149,6 +149,11 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "#include \"GPU2D_OpenGL.h\""
   "#include \"GPU2D_OpenGL.h\"\n#include \"ntr/bg_layer.hpp\"")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "using Platform::LogLevel;"
   "using Platform::LogLevel;\n${skypc_bg_probe_src}")
+# (SkyPC: the BG VRAM copy native providers read; bg_layer_probe.inc SkyPcShadowBgVram)
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "            int end = i * 32;\n\n            glTexSubImage2D(GL_TEXTURE_2D, 0,\n                            0, start,\n                            1024, end - start,\n                            GL_RED_INTEGER, GL_UNSIGNED_BYTE,\n                            &vram[start * 1024]);\n"
+  "            int end = i * 32;\n\n            glTexSubImage2D(GL_TEXTURE_2D, 0,\n                            0, start,\n                            1024, end - start,\n                            GL_RED_INTEGER, GL_UNSIGNED_BYTE,\n                            &vram[start * 1024]);\n            SkyPcShadowBgVram(GPU2D.Num, vram, vrammask, u32(start) * 1024, u32(end - start) * 1024);\n")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "void GLRenderer2D::Reset()\n{\n"
+  "void GLRenderer2D::Reset()\n{\n    skypc_bg_vram_valid[GPU2D.Num] = false;\n")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "void GLRenderer2D::RenderScreen(int ystart, int yend)\n{"
   "void GLRenderer2D::RenderScreen(int ystart, int yend)\n{\n${skypc_bg_capture_src}")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "glBindTexture(GL_TEXTURE_2D, BGLayerTex[i]);"

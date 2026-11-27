@@ -2,6 +2,24 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (6): bug dump "screen glitches walking left" fixed
+
+**Done**
+- Dump `bug-20261127-091735-21320` (Treasure Town, 21:9, native world, running left): every 6th frame the native floor was a chunk
+  (24 DS px) off for one frame, sprites in place. Cause: melonDS's GL 2D renderer composites a section (RenderScreen) before it
+  uploads the VRAM written since the last scanline, but the native provider read live VRAM: when the game rewrote the ground tilemap
+  for the next chunk, the new map was drawn with the section's old scroll. Fix: `SkyPcShadowBgVram` (bg_layer_probe.inc, patched
+  into the BG upload loop) keeps each engine's BG VRAM as uploaded; `BgLayerView::vram` hands it to the provider and
+  `native_world::Model::capture` reads it instead of guest VRAM.
+- Replay of the dump's inputs (`work/bd1/run.sh`, settings-15.ini): before, 16 jump frames in 19550-19600 (`work/bd1/seq.png`,
+  frame 19563); after, none (`work/bd1/jump.py work/bd1/s6`: 0), smooth scroll (`work/bd1/strip6.png`). Native floors off had
+  no jumps (confirms the provider). ctest 31/32 (native_presentation_report flaky; passes alone, twice).
+
+**Open**: the parked "native world vs off differ on 325 frames of the Beach Cave replay" (USER_CHECKS, agents) may be this same
+cause; not re-measured.
+
+**Next**: re-run `tests/eos_native_transitions_smoke.py` to see if those 325 frames are gone.
+
 ## 2026-11-27 (5): 4-row menu text fixed; L + A/B/X/Y move shortcuts
 
 **Done**

@@ -23,3 +23,14 @@ extern "C" void SkyPcSetBgProvider(const void* gpu, const ntr::BgLayerProvider* 
     if (provider) { skypc_provider_gpu = gpu; skypc_provider = *provider; }
     else if (skypc_provider_gpu == gpu) { skypc_provider = {}; skypc_provider_gpu = nullptr; }
 }
+
+// SkyPC: each engine's BG VRAM as uploaded to VRAMTex_BG, the compositor's source (UpdateAndRender composites the section before
+// it uploads the writes made since the last scanline). A native provider reads this, not live VRAM: else a tilemap the game has
+// just rewritten (a ground map's next chunk) is drawn with the section's old scroll, a chunk off for one frame.
+static thread_local std::vector<u8> skypc_bg_vram[2];
+static thread_local bool skypc_bg_vram_valid[2] = {false, false};
+static void SkyPcShadowBgVram(int engine, const u8* vram, u32 mask, u32 start, u32 len) {
+    auto& s = skypc_bg_vram[engine];
+    if (!skypc_bg_vram_valid[engine] || s.size() != size_t(mask) + 1) { s.assign(vram, vram + size_t(mask) + 1); skypc_bg_vram_valid[engine] = true; return; }
+    if (start < s.size()) memcpy(s.data() + start, vram + start, std::min<size_t>(len, s.size() - start));
+}
