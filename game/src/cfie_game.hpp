@@ -118,6 +118,10 @@ extern MapEdges map_edges;
 // Per graphics engine (0 = A, 1 = B): the ground_bg showing a still picture there (eos_ground_camera), 0 if none. While the
 // screen shown shows one, the picture stays 4:3 (a sky or picture on the hidden screen does not).
 extern uint32_t still_picture[2];
+// Per graphics engine: the real art the ground map in view has past the DS screen on each side (pixels, the smaller side; 0 for a
+// still picture, kMaxNativeExtra for a wrapping map), the least over its layers drawn this frame; -1 = none drawn since the frontend
+// last read it (main.cpp resets it each frame). The width of scene_layouts.txt show=both scenes (both screens as wide as both have art).
+extern int engine_room[2];
 // Testing (input script `warp`): asks the game to warp the dungeon leader next to the stairs. Consumed by eos_debug_warp.
 extern std::atomic<bool> request_warp;
 // Testing (input script `go`): while set, the hook publishes where the dungeon leader and the stairs are (tiles), for the D-pad to steer by.

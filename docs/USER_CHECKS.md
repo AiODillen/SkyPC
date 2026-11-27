@@ -10,6 +10,8 @@ with the native work. Tick/remove items when the user confirms them.
   jump while it prints or when it finishes.
 - 2026-11-27 Two-screen scenic scenes (`show=both`): chapter 1 beach wake-up, beach at sunset after Beach Cave, guild front at
   sunset: sea/sky picture stacked above the beach, the change from one screen glides (no jump); pick more scenes for both.
+- 2026-11-27 show=both at 16:9 and 21:9: the pair is as wide as the art allows (no repeated or black sides), the seam between the
+  screens is soft. Questionnaire: the answer box stays at the talk box's right edge for every question (also the long 4-answer one).
 - 2026-11-27 Talk boxes: a word that does not fit the row starts on the next row from its first letter (no jump); coloured names
   and words after them keep their spaces; French/German text with accents.
 - 2026-11-27 Debug > Save spots: Beach Cave / Drenched Bluff load and the leader stands still (no attacks).
@@ -112,6 +114,8 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Saves: save in bed, quit, restart, continue (and an original-game save loads).
 
 ## Bugs (collected, parked until the native work is done)
+- 2026-11-27 Chapter card ("Chapter 2" after Beach Cave): the previous screen's "The Pokemon Company / CHUNSOFT / PRESENTS" shows
+  in teal under the title (also with Show original). Is it on a real DS? Text itself is sharp; Graphics > Scaling filter Sharp is crisper.
 - [fixed 2026-11-27] ctest native_presentation_report under offscreen: RmlUi box-shadow texture noise; compared with a tolerance now (EOS_STATUS (8)).
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
 - 2026-11-07 (agent): all user bugs below fixed except (b) of the Krabby bubbles; details EOS_STATUS "2026-11-07 (night 6)"

@@ -51,6 +51,7 @@ bool screen_pictures = true;
 bool story_pictures = true;
 bool after_restore = true;
 uint32_t still_picture[2] = {};
+int engine_room[2] = {-1, -1};
 std::atomic<bool> request_warp{false};
 std::atomic<bool> track_stairs{false};
 std::atomic<bool> request_stairs{false};
@@ -280,6 +281,15 @@ extern "C" void eos_ground_camera(NtrCpu* c) {
         }
         if (extra > 0 && mode == 1 && !picture) cfie::camera_hook_calls++;
         else extra = 0;
+    }
+    if (mode == 1 && engine >= 0) {  // (the art past the screen's sides at this camera: cfie::engine_room)
+        const int32_t max_x = int32_t(ntr_rd32(c, mr + 0x10));
+        const bool wraps = (ntr_rd32(c, mr + 4) >> 16 & 0xFF) != 0;
+        int room = picture ? 0 : wraps ? cfie::kMaxNativeExtra : max_x < 0 || max_x > 4096 ? -1
+                 : std::clamp(std::min(x, max_x - x), int32_t(0), int32_t(cfie::kMaxNativeExtra)) / 8 * 8;
+        if (room >= 0) cfie::engine_room[engine] = cfie::engine_room[engine] < 0 ? room : std::min(cfie::engine_room[engine], room);
+        if (std::getenv("EOS_ROOM_TRACE")) std::fprintf(stderr, "ROOM engine %d bg %d x %d max %d wrap %d picture %d -> %d\n", engine,
+                                                         int(int16_t(ntr_rd32(c, ground_bg + 0x1BC) >> 16)), int(x), int(max_x), int(wraps), int(picture), room);
     }
     auto tiles = [](int32_t v) { return (v + ((v >> 2) >> 29 & 7)) >> 3; };  // the game's signed divide by 8
     ntr_wr32(c, mr + 0x34, uint32_t(x));

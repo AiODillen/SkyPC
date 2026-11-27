@@ -20,6 +20,33 @@
 
 **Next**: user check (USER_CHECKS).
 
+## 2026-11-27 (15): show=both seam, width from the art, questionnaire answers anchored; chapter card checked
+
+**Done** (user feedback on show=both, the chapter card and the questionnaire)
+- Seam: where the stacked screens meet, `Presenter::draw_seam` draws each screen's edge rows mirrored over the other, fading from
+  half opacity at the seam to nothing over 4% of a screen's height (shader uniforms uFade/uFadeOn). `work/both/seam.png`: the rock
+  bases fade into the sea instead of a cut.
+- Width: stacked scenes ask for a picture as wide as a half-window slot (or twice the chosen aspect), no wider than the real art both
+  screens' ground maps have past their sides: `cfie::engine_room[engine]` (eos_ground_camera: min(camera x, max_x - x), 0 for still
+  pictures, full for wrapping maps; `EOS_ROOM_TRACE=1`), read each frame in main.cpp (`engine_room_`, kept 30 frames). Both screens
+  are shown at the narrower width (`ScreenView::crop` cuts the top's sides if only it is wide). The glide widens its start when the
+  width changes so the pixels keep their size (`from_extra_`). Beach at sunset: top bg 332 has 128 px each side, the beach 216 ->
+  extra 128 (was 40 at 16:9, 96 at 21:9): `work/both/w169/frame_030600.png` (16:9, 1200 of 1600 px wide), `work/both/w219/` (21:9
+  setting, 1637x1090: full height); glide `work/both/sheet169.png`.
+- Questionnaire / Yes-No: a menu the game lines up with its talk box's right edge (within 8 DS px) keeps that edge on the native talk
+  box, grows left, and is narrowed at the picture's edge instead of moving right (main.cpp after the talk box placement). Before: the
+  long answer list was pushed right off the line (`work/both/quiz_cmp.png`), after: `work/both/quiz_after.png`.
+- Chapter card ("Chapter 2 / The New Guild Recruits", frame 44060 of the Beach Cave smoke): text sharp at the user's size with the
+  default Linear filter and with Sharp (`work/both/filters.png`, small difference). What hurts readability is the previous screen's
+  "The Pokemon Company / CHUNSOFT / PRESENTS" left visible in teal under the title, also with debug.show_original (not the native
+  renderer): listed as a bug in USER_CHECKS.
+- ctest 32/32.
+
+**Open**: the chapter card's leftover credits text (cause unknown: a BG layer/text canvas not cleared; check on melonDS with the
+original ROM to see whether the DS shows it too).
+
+**Next**: user checks; the leftover text (compare `--set-at-frame 1 debug.show_original=true` frame 44060 with a stock melonDS run).
+
 ## 2026-11-27 (14): talk box: a word that will not fit starts on the next row
 
 **Done** (user: a word typed at the end of a row, then jumped to the next row once too long)

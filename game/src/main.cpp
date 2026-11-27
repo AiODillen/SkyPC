@@ -906,6 +906,16 @@ public:
         // game's (Talk box size), so the menu at the game's place could reach into it.
         if (p.valid && d.valid && !dlg->frameless && d.y > p.y && p.y + p.h > d.y - 4)
             p.y = std::max(menu_rect->y, d.y - 4 - p.h);
+        // A menu the game lines up with its talk box's right edge (the questionnaire's answers, Yes/No over a question) keeps that edge
+        // on the native talk box (user, 2026-11-27: the answers moved about with their length): it grows to the left, and where the
+        // picture ends it is narrower instead of moving right.
+        if (p.valid && d.valid && !dlg->frameless && w && w->key.screen == dlg->key.screen && d.y > p.y
+            && std::abs(int(w->x + w->width) - int(dlg->x + dlg->width)) <= 8) {
+            const float right = d.x + d.w, left = std::max(menu_rect->x, 0.0f);
+            p.x = std::max(left, right - p.w);
+            p.w = right - p.x;
+            p.y = std::max(menu_rect->y, d.y - 4 - p.h);
+        }
         ui::game_ui::Placement l;
         const auto* lst = native_ui_snapshot_ && ui_part(Part::Bag) ? native_ui_snapshot_->list() : nullptr;
         const auto* lst_rect = lst ? rect_for(lst->key.screen) : nullptr;
@@ -1116,6 +1126,11 @@ public:
             checkpoint_widths_.emplace_back(uint64_t(frames_), auto_extra);
         if (const auto r = resizes.find(frames_); r != resizes.end())  // (testing)
             main_thread::run([&] { SDL_SetWindowSize(window_, r->second.first, r->second.second); });
+        for (int e = 0; e < 2; e++) {  // (show=both width: the art each engine's ground map has past the screen; kept briefly when not drawn)
+            if (cfie::engine_room[e] >= 0) engine_room_[e] = cfie::engine_room[e], room_age_[e] = 0;
+            else if (++room_age_[e] > 30) engine_room_[e] = -1;
+            cfie::engine_room[e] = -1;
+        }
         cfie::wide_extra = runtime_->video().wide_extra;
         cfie::view_extra = wanted_extra(true);
         cfie::reach_extra = ground_ ? wanted_extra(true, false) : 0;
@@ -2307,6 +2322,19 @@ private:
         // (a ground map: as wide as the 64-column tilemap holds; with native floors any width, drawn from the map's chunks)
         if (!ground_) return std::min(extra, native ? cfie::kMaxNativeExtra : cfie::kMaxDungeonExtra);
         if (pictures && shown_still_picture()) return 0;  // (a strip of separate pictures: the sides would show the next one)
+        if (presenter_.scene_stacked()) {
+            // show=both, stacked: each screen gets half the window's height, so its picture can be as wide as a slot of half the
+            // window (or of the chosen shape), no wider than the art both screens' maps have past their sides (the narrower one).
+            int slot = 0;
+            if (fixed) slot = 128 + 2 * aspect_extra(settings.aspect);  // (two of the shape's screens stacked: twice its width over height)
+            else {
+                int pw = 0, ph = 0;
+                SDL_GetWindowSizeInPixels(window_, &pw, &ph);
+                slot = window_extra(pw, ph / 2);
+            }
+            const int room = std::min(std::max(engine_room_[0], 0), std::max(engine_room_[1], 0));
+            return std::min({slot, room, native ? cfie::kMaxNativeExtra : cfie::kMaxWideExtra});
+        }
         extra = std::min({extra, native ? cfie::kMaxNativeExtra : cfie::kMaxWideExtra, cfie::map_extra_limit});
         if (scene_fit_) extra = std::min(extra, cfie::scene_room_extra);  // (scene_layouts.txt "fit": the view is the map's own width)
         return extra;
@@ -3104,6 +3132,7 @@ public:
     std::vector<CheckpointSettings> restore_settings;
     size_t restore_event_ = 0, restore_width_event_ = 0;
     int restore_extra_ = -1;
+    int engine_room_[2] = {-1, -1}, room_age_[2] = {0, 0};  // cfie::engine_room as last drawn (show=both width)
     std::vector<std::pair<uint64_t, int>> restore_widths;
     Settings settings;
     std::filesystem::path settings_path;

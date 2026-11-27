@@ -42,6 +42,8 @@ uniform vec2 uOutSize;  // the screen's size on the window, in pixels
 uniform float uOpacity;
 uniform vec4 uEdges;  // the ground map's left/right edge (DS pixels), w: on (see Presenter::set_map_edges)
 uniform vec2 uSpan;   // the DS x at the texture's left edge, and the DS pixels across it
+uniform vec4 uFade;   // show=both seam: window y (from the top) where the opacity is uFade.z, where it is uFade.w; linear between
+uniform vec2 uFadeOn; // the target's height in pixels, on (> 0.5)
 uniform int uSoft;    // the blurred bar fill: 1 = shrinking the picture (each pixel the average of its whole footprint), 2 = stretching
                       // the small copy into the bars (a tent filter over 1.6 of its texels, not the blocks of plain bilinear)
 in vec3 fTex;
@@ -74,7 +76,9 @@ void main() {
         vec2 range = 0.5 - 0.5 / scale;
         uv = (floor(texel) + (d - clamp(d, -range, range)) * scale + 0.5) / size;
     }
-    oColor = vec4(texture(uTex, vec3(uv, fTex.z)).rgb, uOpacity);
+    float a = uOpacity;
+    if (uFadeOn.y > 0.5) a *= mix(uFade.z, uFade.w, clamp((uFadeOn.x - gl_FragCoord.y - uFade.x) / (uFade.y - uFade.x), 0.0, 1.0));
+    oColor = vec4(texture(uTex, vec3(uv, fTex.z)).rgb, a);
 }
 )";
 
@@ -253,6 +257,8 @@ bool Presenter::init(SDL_Window* window, bool allow_flip_model) {
     u_uv_y_ = glGetUniformLocation(prog, "uUvY");
     u_edges_ = glGetUniformLocation(prog, "uEdges");
     u_span_ = glGetUniformLocation(prog, "uSpan");
+    u_fade_ = glGetUniformLocation(prog, "uFade");
+    u_fade_on_ = glGetUniformLocation(prog, "uFadeOn");
     u_soft_ = glGetUniformLocation(prog, "uSoft");
 
     const float quad[] = {0, 0, 1, 0, 0, 1, 1, 1};  // triangle strip
@@ -361,6 +367,7 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
         glide_on_ = false;  // (a resize or another layout: no glide)
     } else if (was_stacked != stacked_now_) {
         from_[0] = shown[0], from_[1] = shown[1], from_count_ = shown_count;  // (from where it is now, also in mid-glide)
+        from_extra_ = wide_extra_;
         glide_t_ = 0;
         glide_on_ = true;
     }
@@ -404,12 +411,20 @@ void Presenter::apply_glide() {
         const ScreenView* pa = find(from_, from_count_, 1 - screen);
         const ScreenView* pb = find(to_, to_count_, 1 - screen);
         Rect ra, rb;
-        if (a) ra = a->rect;
-        if (b) rb = b->rect;
-        if (!a) { if (!pa) continue; ra = beside(pa->rect, screen, rb.w / rb.h); }
-        if (!b) { if (!pb) continue; rb = beside(pb->rect, screen, ra.w / ra.h); }
+        float ca = 0, cb = 0;
+        if (a) {
+            ra = a->rect, ca = a->crop;
+            // The picture's width changed since (show=both asks for another): widen the start so its pixels keep their size.
+            if (wide_view(screen) && from_extra_ != wide_extra_) {
+                const float k = float(kScreenW + 2 * wide_extra_) / float(kScreenW + 2 * from_extra_), nw = ra.w * k;
+                ra.x -= (nw - ra.w) / 2, ra.w = nw;
+            }
+        }
+        if (b) rb = b->rect, cb = b->crop;
+        if (!a) { if (!pa) continue; ra = beside(pa->rect, screen, rb.w / rb.h), ca = cb; }
+        if (!b) { if (!pb) continue; rb = beside(pb->rect, screen, ra.w / ra.h), cb = ca; }
         const auto mix = [e](float x, float y) { return x + (y - x) * e; };
-        out[n++] = {screen, {mix(ra.x, rb.x), mix(ra.y, rb.y), mix(ra.w, rb.w), mix(ra.h, rb.h)}, 1.0f, false};
+        out[n++] = {screen, {mix(ra.x, rb.x), mix(ra.y, rb.y), mix(ra.w, rb.w), mix(ra.h, rb.h)}, 1.0f, false, mix(ca, cb)};
     }
     views_[0] = out[0], views_[1] = out[1], view_count_ = n;
 }
@@ -434,10 +449,11 @@ void Presenter::compute_layout(int w, int h, const LayoutSettings& s) {
         // show=both: stacked while both screens are in use (both blank too: a fade keeps the layout); else the one in use.
         const bool off[2] = {blank_[0] || (chart_screens_ & 1), blank_[1] || (chart_screens_ & 2) != 0};
         if (off[0] == off[1]) {
+            // Both as wide as the narrower picture (the bottom one, when only the top is wide): the top's extra sides are left out.
             const float a0 = float(kScreenW + 2 * wide_extra_) / kScreenH, a1 = float(kScreenW + (wide_both_ ? 2 * wide_extra_ : 0)) / kScreenH;
-            const float sh = std::min(float(h) / 2, w / std::max(a0, a1)), y = (h - sh * 2) / 2;
-            views_[0] = {1, {(w - sh * a1) / 2, y + sh, sh * a1, sh}, 1.0f, false};  // (the bottom is the main view)
-            views_[1] = {0, {(w - sh * a0) / 2, y, sh * a0, sh}, 1.0f, false};
+            const float a = std::min(a0, a1), sh = std::min(float(h) / 2, w / a), y = (h - sh * 2) / 2;
+            views_[0] = {1, {(w - sh * a) / 2, y + sh, sh * a, sh}, 1.0f, false};  // (the bottom is the main view)
+            views_[1] = {0, {(w - sh * a) / 2, y, sh * a, sh}, 1.0f, false, (1 - a / a0) / 2};
             view_count_ = 2;
             stacked_now_ = true;
             return;
@@ -764,13 +780,15 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
             // The renderer's output is wider with widescreen: the bottom screen is its middle part.
             const bool wide = frame->wide_extra > 0 && !frame->top && !frame->wide_2d;
             const float inner = wide ? float(kScreenW) / (kScreenW + 2 * frame->wide_extra) : 1.0f;
-            const float u0 = v.screen == 1 ? (1 - inner) / 2 : 0.0f, u1 = v.screen == 1 ? 1 - u0 : 1.0f;
+            float u0 = v.screen == 1 ? (1 - inner) / 2 : 0.0f, u1 = v.screen == 1 ? 1 - u0 : 1.0f;
+            const float cut = (u1 - u0) * v.crop;
+            u0 += cut, u1 -= cut;
             glUniform2f(u_uv_x_, u0, u1);
             const Rect& pr = r;
             glUniform4f(u_dest_, pr.x / width * 2 - 1, 1 - pr.y / height * 2, (pr.x + pr.w) / width * 2 - 1,
                         1 - (pr.y + pr.h) / height * 2);
             glUniform1f(u_layer_, float(v.screen));
-            glUniform2f(u_out_size_, v.screen == 1 && inner < 1.0f ? pr.w / inner : pr.w, pr.h);
+            glUniform2f(u_out_size_, pr.w / (u1 - u0), pr.h);
             glUniform1f(u_opacity_, v.opacity);
             // (the map's edges: the screen showing the map, in a wide GL picture whose screens both fill the texture)
             glUniform4f(u_edges_, edges_[0], edges_[1], 0.0f, edges && v.screen == edges_screen_ ? 1.0f : 0.0f);
@@ -780,8 +798,56 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
             if (picture_on_ && picture_tex_ && v.screen == 0) draw_picture(r, v.opacity, filter, width, height, frame);
             glDisable(GL_BLEND);
         }
+        if (both_ && !in_fill_) draw_seam(views, count, width, height, frame);
         glUseProgram(0);
     }
+}
+
+// show=both: where the top screen's view meets the bottom one's, a soft seam instead of a hard cut. Over a band on each side of the
+// seam the other screen's edge rows are drawn mirrored, fading from half opacity at the seam to nothing at the band's end: at the seam
+// both edges mix evenly, and the cut blurs out over the band (4% of a screen's height each side). Presentation only.
+void Presenter::draw_seam(const ScreenView* views, int count, int width, int height, const ntr::Frame* frame) {
+    const ScreenView *top = nullptr, *bottom = nullptr;
+    for (int i = 0; i < count; i++) {
+        if (views[i].framed) continue;
+        (views[i].screen == 0 ? top : bottom) = &views[i];
+    }
+    if (!top || !bottom) return;
+    const Rect &t = top->rect, &b = bottom->rect;
+    const float seam = t.y + t.h;
+    if (std::abs(seam - b.y) > 1.5f || t.h < 8 || b.h < 8) return;  // (not touching)
+    const float x0 = std::max(t.x, b.x), x1 = std::min(t.x + t.w, b.x + b.w);
+    if (x1 - x0 < 8) return;
+    const float band = std::max(2.0f, std::round(std::min(t.h, b.h) * 0.04f));
+    const bool wide = frame->wide_extra > 0 && !frame->top && !frame->wide_2d;
+    const float inner = wide ? float(kScreenW) / (kScreenW + 2 * frame->wide_extra) : 1.0f;
+    // u of the screen's texture at window x for its view r (the bottom screen is the middle `inner` of a wide output)
+    const auto u_at = [&](const ScreenView& v, float x) {
+        float u0 = v.screen == 1 ? (1 - inner) / 2 : 0.0f, u1 = v.screen == 1 ? 1 - u0 : 1.0f;
+        const float cut = (u1 - u0) * v.crop;
+        u0 += cut, u1 -= cut;
+        return u0 + (u1 - u0) * (x - v.rect.x) / v.rect.w;
+    };
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, frame->top ? soft_tex_ : frame->gl_texture);  // (draw_picture may have bound its own)
+    glEnable(GL_BLEND);
+    glUniform4f(u_edges_, 0, 0, 0, 0);
+    glUniform1f(u_opacity_, 1.0f);
+    glUniform2f(u_fade_on_, float(height), 1.0f);
+    const auto strip = [&](const ScreenView& v, float y0, float y1, float v0, float v1, float a0, float a1) {
+        glUniform2f(u_uv_x_, u_at(v, x0), u_at(v, x1));
+        glUniform2f(u_uv_y_, v0, v1);
+        glUniform4f(u_dest_, x0 / width * 2 - 1, 1 - y0 / height * 2, x1 / width * 2 - 1, 1 - y1 / height * 2);
+        glUniform1f(u_layer_, float(v.screen));
+        glUniform2f(u_out_size_, v.rect.w, v.rect.h);
+        glUniform4f(u_fade_, y0, y1, a0, a1);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    };
+    strip(*bottom, seam - band, seam, band / b.h, 0.0f, 0.0f, 0.5f);  // (the bottom screen's top rows, mirrored up over the top one)
+    strip(*top, seam, seam + band, 1.0f, 1.0f - band / t.h, 0.5f, 0.0f);  // (the top screen's bottom rows, mirrored down)
+    glUniform2f(u_fade_on_, 0.0f, 0.0f);
+    glUniform2f(u_uv_y_, 0.0f, 1.0f);
+    glDisable(GL_BLEND);
 }
 
 // The set_picture picture over the part of the top screen (drawn into `r`) that it covers.

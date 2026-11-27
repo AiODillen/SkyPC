@@ -70,6 +70,7 @@ struct ScreenView {
     Rect rect;
     float opacity = 1;
     bool framed = false;  // drawn with a border (the picture-in-picture)
+    float crop = 0;       // the part of the screen's picture left out on each side (show=both: the top one as wide as the bottom one)
 };
 
 class FlipPresenter;
@@ -240,6 +241,7 @@ private:
     void draw_stylus();
     void compute_layout(int w, int h, const LayoutSettings& s);
     void apply_glide();
+    void draw_seam(const ScreenView* views, int count, int width, int height, const ntr::Frame* frame);
     void draw_items(const ntr::Frame* frame);
     void draw_picture(const Rect& r, float opacity, Filter filter, int width, int height, const ntr::Frame* frame);
 
@@ -277,7 +279,7 @@ private:
     int layout_w_ = 0, layout_h_ = 0;
     LayoutSettings layout_settings_;
     int u_uv_x_ = -1;
-    int u_dest_ = -1, u_layer_ = -1, u_sharp_ = -1, u_out_size_ = -1, u_tex_ = -1, u_opacity_ = -1, u_edges_ = -1, u_span_ = -1;
+    int u_dest_ = -1, u_layer_ = -1, u_sharp_ = -1, u_out_size_ = -1, u_tex_ = -1, u_opacity_ = -1, u_edges_ = -1, u_span_ = -1, u_fade_ = -1, u_fade_on_ = -1;
     bool edges_on_ = false;
     int edges_screen_ = 0, u_soft_ = -1;
     float edges_[2] = {};
@@ -289,6 +291,7 @@ private:
     float glide_t_ = 1;
     ScreenView from_[2], to_[2];
     int from_count_ = 0, to_count_ = 0;
+    int from_extra_ = 0;  // wide_extra_ when from_ was taken (a glide keeps the picture's scale when the width changes)
     SDL_Window* window2_ = nullptr;  // the second window (Windows layout)
     std::unique_ptr<FlipPresenter> flip2_;
     int width2_ = 0, height2_ = 0;
