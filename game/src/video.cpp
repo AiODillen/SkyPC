@@ -226,6 +226,14 @@ bool Presenter::init(SDL_Window* window, bool allow_flip_model) {
         std::fprintf(stderr, "cannot load the OpenGL functions\n");
         return false;
     }
+    // (Without a 3.3 driver, e.g. Windows' built-in OpenGL 1.1 on a PC or VM with no GPU driver, SDL can fall back to an old
+    // context: it "succeeds", but every GL 3 function is NULL and the first shader call jumps to address 0.)
+    if (!GLAD_GL_VERSION_3_3) {
+        const char* v = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+        SDL_SetError("OpenGL 3.3 is needed, this graphics driver offers %s", v ? v : "no version");
+        std::fprintf(stderr, "cannot create an OpenGL 3.3 context: %s\n", SDL_GetError());
+        return false;
+    }
     gl43_ = GLAD_GL_VERSION_4_3 != 0;
     SDL_GL_SetSwapInterval(0);  // the frontend paces frames to the DS refresh rate itself
     std::printf("OpenGL %s (%s)\n", reinterpret_cast<const char*>(glGetString(GL_VERSION)),

@@ -13,6 +13,10 @@
   defines NTR_GAME_MODULE, so runtime calls go through `ntr_host`, which tests/difftest/stub.c never filled: the first test that
   calls out (e.g. `ands lr, ...` then `bx lr` -> ntr_jump) called NULL. The stub now builds an NtrHostApi and calls ntr_game_load.
   All 14 categories x 500 = 7000 tests ok locally (unicorn 2.1.4). `DIFFTEST_TRACE=1` prints each test before it runs.
+- Next CI run (46003087733): Linux green, Windows built; its unit tests ran for the first time and ui_smoke crashed (access
+  violation, rip 0) on the GPU-less runner: SDL fell back to Windows' OpenGL 1.1 context, every GL 3 function NULL. Presenter::init
+  now requires GLAD_GL_VERSION_3_3 (fails with "cannot create an OpenGL 3.3 context: ...", which ui_smoke treats as skipped), and a
+  release build shows an error box ("needs OpenGL 3.3", not in --ui-script runs) instead of closing silently.
 
 ## 2026-11-27 (9): v0.5.0-alpha published
 

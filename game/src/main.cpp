@@ -4031,6 +4031,7 @@ int main(int argc, char** argv) {
         std::filesystem::path rom_path, module_path;
         std::filesystem::path startup_rom;
         int rc = 1;
+        std::string graphics_error;  // init_graphics failed (no OpenGL 3.3): shown to the player once the thread is done
     };
     SdlHost host;
     Game game{host, save_path, per_release_save, settings.fullscreen, options};
@@ -4219,6 +4220,8 @@ int main(int argc, char** argv) {
                 runtime.reset();  // writes the exit reports (interpreter coverage, function profile); frees the GL renderer
             }
             host.shutdown_graphics();
+        } else {
+            g.graphics_error = SDL_GetError();
         }
         host.finish();
         return 0;
@@ -4236,6 +4239,12 @@ int main(int argc, char** argv) {
     }
     host.pump_until_done();
     SDL_WaitThread(thread, nullptr);
+    // (A release build has no console: without this a PC with no OpenGL 3.3 driver closed the window without a word. Not in
+    // scripted runs (tests), where nothing would close the box.)
+    if (!game.graphics_error.empty() && !ui::script::active())
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SkyPC cannot start",
+            ("The graphics could not be started. SkyPC needs a graphics driver with OpenGL 3.3 or newer; install or update the "
+             "driver of your graphics card.\n\n" + game.graphics_error).c_str(), nullptr);
     if (ui::script::timed_out()) return 3;
     return game.rc;
 }
