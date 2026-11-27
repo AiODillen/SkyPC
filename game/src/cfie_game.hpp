@@ -105,6 +105,7 @@ extern bool wrap_floor;  // wrapping ground maps left of chunk 0 read the map's 
 extern bool screen_pictures;  // one-screen ground art on engine A stays 4:3 (behaviours.txt "screens")
 extern bool story_pictures;  // the ROM's single story pictures (up to 312 px) stay 4:3 (behaviours.txt "pictures")
 extern bool picture_sheets;  // the ROM's picture-sheet maps stay 4:3 (only bg 286 while replaying an older bug dump)
+extern bool free_walking;    // the player walks a ground map (script request 3/5): no cutscene entrances (main.cpp)
 extern bool wide_entrances;  // cutscene actors walk in from past the wide picture's edge (false while replaying an older bug dump)
 // Where the ground map in view ends, on the DS screen (pixels: its left and right edges, its top), from the map windows drawn
 // (draw_map_window; the widest map when two are). on: a map that ends (not a wrapping one). Presentation only (Presenter::set_map_edges).

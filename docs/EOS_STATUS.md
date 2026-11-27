@@ -2,6 +2,25 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (7): map change at 21:9: no Controls chart while loading, hero visible on arrival
+
+**Done** (user report on the same dump; replay `work/bd1/walk.txt` = the dump's inputs + `21330 press B+Left 400`, run with
+`INPUTS=../work/bd1/walk.txt work/bd1/run2.sh`: Treasure Town -> west town -> Sharpedo Bluff)
+- Controls chart during loading: single layout's auto main screen switched to the other DS screen once the shown one was black for
+  3 probes (~18 presented frames); during a live map load (more presents per emulated frame than an unpaced replay) that was the
+  walking Controls chart. Now main.cpp marks screens showing a Controls chart (window fn 0x02030204) and `Presenter::layout` never
+  switches to them (`set_chart_screens`; also for show=top's give-way). In the replay the chart mask is the top screen throughout,
+  including the loads. Not reproducible headless (the replay showed black), so: user check.
+- Hero missing after the map change until it moved: the cutscene entrance rule (cfie_hooks.cpp `wide_entrance`) parked the hero,
+  placed at the map's east edge (DS x ~285, inside the 21:9 side). It now applies only outside free walking (`cfie::free_walking` =
+  script request/3/ or request/5/, set in main.cpp). Shinx + Piplup both shown at 21780 (`work/bd1/w8/frame_021780.png`; before:
+  Piplup only, also with native sprites off). Cutscenes are request/6 (Koffing/Zubat M01A0208) and keep the entrances.
+- ctest 31/32 (native_presentation_report flaky, passes alone).
+
+**Open**: chart fix unverified live. NPCs placed at a map edge in free walking now show at once (they were hidden until the camera moved).
+
+**Next**: user check (USER_CHECKS).
+
 ## 2026-11-27 (6): bug dump "screen glitches walking left" fixed
 
 **Done**

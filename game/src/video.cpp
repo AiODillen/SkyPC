@@ -354,14 +354,15 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
     bool show_second = s.second_screen;
     if (dungeon_ && !s.dungeon_inset) show_second = false;
     if (s.auto_main && s.layout == Layout::Single) {
-        if (blank_[first] && !blank_[second]) std::swap(first, second);  // the preferred screen is blank: show the other
+        const bool chart_other = chart_screens_ & (1 << second);  // (the other shows a Controls chart: not worth it)
+        if (blank_[first] && !blank_[second] && !chart_other) std::swap(first, second);  // the preferred screen is blank: show the other
         if (blank_[second] || blank_[first]) show_second = false;        // a blank screen is not worth an inset
     }
     if (forced_main_ >= 0 && s.layout == Layout::Single) {  // a scene layout names the screen (no inset: its windows come over)
         first = forced_main_;
         // show=top gives way while the top is blank and the bottom is not: a scene's map or picture is on top only for a
         // while, its actors are below (EVENT_M19_10: Dialga on top for ~170 of 15000 frames).
-        if (first == 0 && blank_[0] && !blank_[1]) first = 1;
+        if (first == 0 && blank_[0] && !blank_[1] && !(chart_screens_ & 2)) first = 1;
         second = 1 - first;
         show_second = false;
     }

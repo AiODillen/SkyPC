@@ -44,6 +44,7 @@ bool wide_bubbles = true;
 bool wide_weather = true;
 MapEdges map_edges;
 bool wide_entrances = true;
+bool free_walking = false;
 bool wrap_floor = true;
 bool picture_sheets = true;
 bool screen_pictures = true;
@@ -624,6 +625,12 @@ void wide_entrance(NtrCpu* c, int e) {
     const int32_t box_x = int32_t(ntr_rd32(c, actor + kActorBox)), box_y = int32_t(ntr_rd32(c, actor + kActorBox + 4));
     const int32_t camera = (box_x + int32_t(ntr_rd32(c, actor + kActorBox + 8))) / 512 - x;
     if (e <= 0 || int16_t(ntr_rd16(c, actor + 2)) != s.kind) {
+        s.state = Entrance::none;
+        return;
+    }
+    // (free walking: the player's team arriving at a map's edge, or residents standing there, are not cutscene entrances; the hero
+    // stayed hidden in the wide side after a map change until it moved, user 2026-11-27)
+    if (cfie::free_walking && s.state != Entrance::entering) {
         s.state = Entrance::none;
         return;
     }

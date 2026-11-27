@@ -634,6 +634,7 @@ public:
                          row ? ("line " + std::to_string(row->line) + " " + row->note).c_str() : "automatic");
         scene_key_ = k;
         scene_row_ = row;
+        cfie::free_walking = k.script.rfind("request/3/", 0) == 0 || k.script.rfind("request/5/", 0) == 0;
         // (every ground map with display.fit_maps, user 2026-11-26; otherwise only the scene table's "fit" rows)
         scene_fit_ = !off && ((settings.fit_maps && (k.overlays >> 11 & 1)) || scene_table_.fits(k));
         cfie::scene_fit = scene_fit_;
@@ -1068,6 +1069,14 @@ public:
         auto native_snapshot = (native_ui_enabled_ || glyph_trace) ? eos::native_ui::capture(*runtime_,frames_,&frame.presentation) : nullptr;
         if (eos::screen_survey::enabled()) eos::screen_survey::frame(*runtime_,frame,frames_,native_snapshot.get(),settings.layout);
         native_ui_snapshot_ = native_ui_enabled_ ? native_snapshot : nullptr;
+        {   // Screens showing a Controls chart (window fn 0x02030204): the auto main screen does not switch to them.
+            int charts = 0;
+            if (native_snapshot && !settings.show_original)
+                for (const auto& w : native_snapshot->windows)
+                    if (w.fn == 0x02030204 && w.width > 0 && w.height > 0)
+                        charts |= 1 << (runtime_->engine_a_on_top() == (w.key.screen == 0) ? 0 : 1);
+            presenter_.set_chart_screens(charts);
+        }
         ui::game_ui::publish(native_ui_snapshot_);
         // (The model keeps capturing while "show original" is on, so switching back draws the windows already open.)
         ui::game_ui::set_diagnostic(native_ui_mode(settings) == NativeUiMode::Shadow);

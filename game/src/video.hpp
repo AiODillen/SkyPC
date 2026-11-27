@@ -122,6 +122,14 @@ public:
         if (layout_w_) layout(layout_w_, layout_h_, layout_settings_);
     }
     int forced_main() const { return forced_main_; }
+    // Physical screens (bit 0 = top) that show one of the game's Controls charts: never worth switching to when the other screen
+    // goes blank (a map load shows black on the action screen; GOALS: the charts are never shown). Relays out on a change.
+    int chart_screens() const { return chart_screens_; }
+    void set_chart_screens(int mask) {
+        if (mask == chart_screens_) return;
+        chart_screens_ = mask;
+        if (layout_w_) layout(layout_w_, layout_h_, layout_settings_);
+    }
     // The physical screen of the main view (0 = top), or -1 before the first layout.
     int main_screen() const { return view_count_ ? views_[0].screen : -1; }
 
@@ -243,6 +251,7 @@ private:
     unsigned centre_fbo_ = 0;  // EOS_WORLD_CENTRE_TRACE readback, separate from the automatic screen-choice probe
     bool blank_[2] = {false, false}, pending_blank_[2] = {false, false};
     int forced_main_ = -1;
+    int chart_screens_ = 0;
     int pending_count_[2] = {0, 0};
     unsigned track_tick_ = 0;
     bool dungeon_ = false;
