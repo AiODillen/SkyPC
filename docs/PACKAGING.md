@@ -6,7 +6,7 @@ Decisions marked *decided* came out of a Q&A with the project owner; the rest ar
 ## 0. Making a package
 
 ```
-python tools/package.py windows [--version 0.4.0-alpha] [--llvm-dir "C:/Program Files/LLVM"] [--no-build]
+python tools/package.py windows [--version 0.5.0-alpha] [--llvm-dir "C:/Program Files/LLVM"] [--no-build]
 ```
 
 On Linux (the dev container) the same command cross-builds: `--accept-ms-license` is required because `xwin` downloads
@@ -20,11 +20,11 @@ nothing), builds the program, runs the tests, takes **clang, lld-link and clang'
 given with `--llvm-dir`, or the official archive downloaded once into `build/pkgcache` and checked against a pinned
 SHA-256), adds the licences (`NOTICE.md`, `licenses/`), scans the result for game data (ROM or save files, a built game
 module, generated code) and writes `dist/SkyPC-<version>-Windows-x64.zip`. Releases are published by hand, as drafts.
-The version is the git tag on HEAD (`v0.4.0-alpha`; it must match `project(SkyPC VERSION ...)` in `CMakeLists.txt`) or,
+The version is the git tag on HEAD (`v0.5.0-alpha`; it must match `project(SkyPC VERSION ...)` in `CMakeLists.txt`) or,
 without a tag, CMakeLists.txt's version with `-alpha`.
 
 ```
-python tools/package.py linux [--version 0.4.0-alpha]
+python tools/package.py linux [--version 0.5.0-alpha]
 python tools/package.py linux --smoke "<path of your ROM>"
 ```
 
