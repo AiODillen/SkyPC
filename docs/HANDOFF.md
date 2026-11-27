@@ -19,6 +19,8 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 - Move keys (actions `use_move_1..4`, keys 1-4; script step `move N`, recorded like the cheats): `eos_move_key`, a `jump` from
   SetLeaderAction's per-frame button checks (EU 0x022F2694) to the L+A "use the set move" path 0x022F24D4 with r4 = slot (r9 = the
   leader's monster data; +0x124 + 8n bit 0 = slot used). Test: `work/qol/move.txt` on Drenched Bluff ("used Tackle!" at 9030).
+- Trap: RmlUi box-shadow textures differ by a few levels between runs under SDL_VIDEO_DRIVER=offscreen; picture checks use
+  `tests/image_diff A B MAX_PIXELS MAX_DELTA`, not exact hashes. `EOS_UI_LOG_ALL=1` prints RmlUi info messages.
 - Single layout auto main screen (video.cpp `Presenter::track/layout`) counts presented frames, so a live map load can switch to the
   other screen where an unpaced replay does not; screens with a Controls chart (fn 0x02030204) are excluded (`set_chart_screens`).
   Cutscene entrance parking (`wide_entrance`) is off while `cfie::free_walking` (script request/3|5).

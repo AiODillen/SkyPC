@@ -94,10 +94,15 @@ if(NATIVE_PRESENTATION)
     if(err MATCHES "MISMATCH")
         message(FATAL_ERROR "native checkpoint replay differed")
     endif()
-    file(SHA256 "${work}/extracted/screenshot.png" captured_picture)
-    file(SHA256 "${work}/replay.png" replayed_picture)
-    if(NOT captured_picture STREQUAL replayed_picture)
-        message(FATAL_ERROR "native checkpoint picture differs at the captured output size; inspect ${work}/replay.png")
+    # Not an exact hash: RmlUi's box-shadow textures (the team cards' shadow, seen through their 94% background) come out a few
+    # levels different from run to run under the offscreen video driver (the same replay twice differs; without box-shadow it
+    # does not). That noise is up to ~30 pixels, at most ~15 levels; a real difference (a window, a sprite, a shifted floor) is
+    # far more.
+    execute_process(COMMAND "${IMAGE_DIFF}" "${work}/extracted/screenshot.png" "${work}/replay.png" 64 32
+        RESULT_VARIABLE diff_result OUTPUT_VARIABLE diff_out ERROR_VARIABLE diff_err)
+    message(STATUS "${diff_out}${diff_err}")
+    if(NOT diff_result EQUAL 0)
+        message(FATAL_ERROR "native checkpoint picture differs at the captured output size (${diff_out}${diff_err}); inspect ${work}/replay.png")
     endif()
     file(READ "${work}/capture.log" capture_log)
     if(capture_log MATCHES "VANISH" OR NOT capture_log MATCHES "display's refresh rate"

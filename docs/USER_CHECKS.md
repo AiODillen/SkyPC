@@ -102,11 +102,7 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Saves: save in bed, quit, restart, continue (and an original-game save loads).
 
 ## Bugs (collected, parked until the native work is done)
-- 2026-11-26 ctest native_presentation_report fails under SDL_VIDEO_DRIVER=offscreen (`./dev port test`): the replayed checkpoint
-  picture differs in 12 pixels (max 3 levels) of the native team panel's bars; the run takes 100 s instead of 8; passes with the
-  desktop video driver. Also on commit af3a512 (before auto-explore). Intermittent: passed in the 2026-11-27 full run.
-
-### Found by the user
+- [fixed 2026-11-27] ctest native_presentation_report under offscreen: RmlUi box-shadow texture noise; compared with a tolerance now (EOS_STATUS (8)).
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
 - 2026-11-07 (agent): all user bugs below fixed except (b) of the Krabby bubbles; details EOS_STATUS "2026-11-07 (night 6)"
   and "(night 7)" (map edges). Re-check them (Verify list).
@@ -175,6 +171,5 @@ screen during beach scripts M01A0104/M01A0702 are not seen while the bottom is s
    native UI on by default and native world per scene.
 
 - Verify (2026-11-26): Settings > Graphics > Sprite smoothing (Sharp / Pixel-art) with Native world = Supported at 4x+: do Pokémon keep their look (outlines, flat colours), any shimmer while moving, any halo at edges?
-- Bug (2026-11-26, parked): ctest native_presentation_report fails ("native checkpoint picture differs at the captured output size"), also on the sources before sprite smoothing.
 - Verify (2026-11-26): guild front (map 198) at 21:9, walk to the left end: no black bar.
 - Verify (2026-11-26): Settings > Display > "Keep the view inside maps" (on): walk to both ends of town, the guild front, beach, crossroads at 21:9; no black past a map, the camera stops at the ends; narrow rooms show at their own width with blurred bars.

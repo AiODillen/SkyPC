@@ -79,7 +79,8 @@ class System final : public SystemInterface_SDL {
 public:
     using SystemInterface_SDL::SystemInterface_SDL;
     bool LogMessage(Rml::Log::Type type, const Rml::String& message) override {
-        if (type <= Rml::Log::LT_WARNING) std::fprintf(stderr, "ui: %s\n", message.c_str());
+        static const bool all = std::getenv("EOS_UI_LOG_ALL") != nullptr;  // (debugging: RmlUi info messages too)
+        if (type <= Rml::Log::LT_WARNING || all) std::fprintf(stderr, "ui: %s\n", message.c_str());
         return true;
     }
     void ActivateKeyboard(Rml::Vector2f caret_position, float line_height) override {

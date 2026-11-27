@@ -12,6 +12,23 @@ description and credits text drafted for the submission (in chat, not in the rep
 
 **Next**: RecompLauncher submission (PUBLISHING.md §3C).
 
+## 2026-11-27 (8): flaky ctest native_presentation_report explained and fixed
+
+**Done**
+- Not intermittent: it failed every time under `SDL_VIDEO_DRIVER=offscreen` (what `./dev port test` sets) and passed with the
+  desktop driver (my earlier "passes alone" reruns used the desktop driver). The captured and replayed checkpoint pictures differ in
+  12-28 pixels by 1-15 levels at the same spots of each team card (above the portrait, the XP bar's end).
+- Cause: RmlUi's box-shadow texture. The same replay run twice gives different pictures (3 runs, 2-3 hashes); with the cards'
+  `box-shadow` removed, 3 runs are identical. The texture holds the card's 94% background, so its noise shows faintly. Ruled out:
+  the SaveLayerAsTexture scissor (patched, still varies), MSAA (RMLUI_NUM_MSAA_SAMPLES=0, still varies), clipped texture region
+  (no RmlUi message; `EOS_UI_LOG_ALL=1` now shows RmlUi info messages). Exact GL cause not found.
+- Fix: the test compares with `tests/image_diff` (new, SDL3 PNG loader) allowing 64 pixels / 32 levels instead of an exact SHA.
+  Measured: 12 pixels, delta 2-3; a different picture gives 921600 pixels (fails). 3 runs pass; full ctest 32/32.
+
+**Open**: the box-shadow noise itself (invisible) remains; replacing box-shadow in overlay.rcss would make the picture exact.
+
+**Next**: nothing queued.
+
 ## 2026-11-27 (7): map change at 21:9: no Controls chart while loading, hero visible on arrival
 
 **Done** (user report on the same dump; replay `work/bd1/walk.txt` = the dump's inputs + `21330 press B+Left 400`, run with

@@ -116,8 +116,10 @@ if(TARGET skypc AND FFCC_ROM)
   set_tests_properties(bug_report PROPERTIES TIMEOUT 260)
   set(NATIVE_SAVE "${PROJECT_SOURCE_DIR}/scenarios/eos-beach-cave/start/game.sav")
   if(EXISTS "${NATIVE_SAVE}")
+    add_executable(image_diff image_diff.cpp)
+    target_link_libraries(image_diff PRIVATE SDL3::SDL3-static)
     add_test(NAME native_presentation_report COMMAND ${CMAKE_COMMAND} -DFFCC=$<TARGET_FILE:skypc> -DROM=${LEVEL_TEST_ROM}
-        -DNATIVE_PRESENTATION=ON -DNATIVE_SAVE=${NATIVE_SAVE}
+        -DNATIVE_PRESENTATION=ON -DNATIVE_SAVE=${NATIVE_SAVE} -DIMAGE_DIFF=$<TARGET_FILE:image_diff>
         -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/eos_native_presentation_report_ui.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/bug_report.cmake)
     set_tests_properties(native_presentation_report PROPERTIES TIMEOUT 1800 RUN_SERIAL TRUE)
   endif()
