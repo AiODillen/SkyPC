@@ -568,8 +568,10 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
-- Talk box text: the game's whole page is at dialogue contents +0x128 (raw, with [tags]), print cursor +0x98; the native layout
-  wraps the word being typed as an inline-block with its hidden rest (game_ui.cpp, `typing_word`).
+- Talk box text: the game's whole text is at dialogue contents +0x128 (raw, with [tags]: [C]/[P] page end, [CN] centred line,
+  [STS]..[STE] speaker, [CS:x]/[CR] colour, [K]/[W:n] waits, [M:x] icons), print cursor +0x98 (past [C] while the page waits).
+  The layout wraps the word being typed as an inline-block with its hidden rest (`typing_word`) and centres [CN] rows from their
+  full width (`text_lines`, matched to drawn rows). RmlUi: an element's face handle lags a font-size change by one frame.
 - The dungeon menu opening alone after ~32 s idle is the game's own idle timer (SetLeaderAction 0x022F2764), not injected input.
 - One hook per kind per address: two `instead` hooks on one function silently ran only one (DisplayUi lost the HUD hook to the
   pitfall tweak). program.cpp now refuses it; merge into one C function (eos_dungeon_hud calls eos_pitfall_ui).

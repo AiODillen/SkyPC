@@ -2,6 +2,24 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (15): centred talk-box text from the game's [CN] tags, exact from the first letter
+
+**Done**
+- The model splits the dialogue's text (contents +0x128) into pages ([C] / [P]) and lines (line breaks), tags removed, the speaker
+  block [STS]..[STE] left out: `Window::text_lines` (`centred` = the line has [CN]; `measurable` = no [M:] icon / two-byte symbol)
+  and `cursor_page`. game_ui.cpp matches each drawn row to a line of the cursor's page or the page before (shown while it waits:
+  the cursor is already past its [C]); the printed text must be the line's start. Matched: centring comes from [CN] (no margin
+  guess) and a measurable row starts at (area - full line width) / 2 from its first letter. The face is fetched at the size set
+  this frame (on a size change the element's face is still the old one: was a 6 px jump on the first frame). Unmatched or
+  unmeasurable rows keep the old margin heuristic and learnt ratio.
+- Evidence: opening narration (tests/eos_opening_smoke.txt, frames 4600-5400 every 4, `work/ww/c3`): rows' left edges fixed while
+  printing (461 / 467, then 473 / 456), finished rows centred on x 639.5 at 1280x720; `EOS_UI_CENTRE_TRACE` shows one start per
+  row (matched=1). `EOS_UI_PAGE_TRACE=1` prints the dialogue's text when it changes. ctest 32/32.
+
+**Open**: rows with icons ([M:] in the line) still use the estimate. Other languages unchecked.
+
+**Next**: user check (USER_CHECKS).
+
 ## 2026-11-27 (14): talk box: a word that will not fit starts on the next row
 
 **Done** (user: a word typed at the end of a row, then jumped to the next row once too long)

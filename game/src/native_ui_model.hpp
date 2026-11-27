@@ -72,6 +72,13 @@ struct Window {
     // Dialogue, while printing: the whole word at the guest's print cursor (its text between spaces / line breaks, tags skipped; UTF-8;
     // the next word when the cursor is just past a space), so the native layout can wrap the whole word before its first letter shows.
     std::string typing_word;
+    // Dialogue, while shown: the game's whole text as lines (split at line breaks; pages end at [C] / [P]), tags removed (UTF-8), and
+    // the page the print cursor is in (at a page's end wait the cursor is already past its [C]: the page before is the one shown).
+    // `centred`: the line starts with [CN]. `measurable`: plain text only (no icons or two-byte symbols), so its width in the host
+    // font is the width of the finished row. The speaker block [STS]..[STE] is left out (the port shows it in the name tag).
+    struct TextLine { int page = 0; bool centred = false, measurable = true; std::string plain; };
+    std::vector<TextLine> text_lines;
+    int cursor_page = -1;
     bool frameless = false; // header +0x9 box type 0xFA/0xFB: no frame or backdrop (narration on a black screen)
     uint8_t wait = 0; // dialogue waiting for a key: 1 inside the text ([K]: an arrow after the text), 2 at the end of a page / the text
     uint16_t portrait = 0;

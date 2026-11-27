@@ -463,6 +463,38 @@ void Diagnostic::update() {
                 const bool printing = std::next(it) == rows.end() && dlg->wait != 2;  // (wait 1: a key wait inside the text, more follows)
                 centred = centred && left >= 8 && (printing ? right >= left - 4 : std::abs(left - right) <= 4);
             }
+            // Better than the margins: the game's own text (Window::text_lines). Each drawn row is matched to a line of the shown page (the
+            // page at the print cursor, or the one before it while that page waits for its key): its printed text is the start of the line.
+            // Matched, a line's [CN] decides centring (exactly, from the first letter) and its finished width in the host font is known.
+            std::map<int, const Window::TextLine*> row_line;
+            if (!table && !rows.empty() && !dlg->text_lines.empty()) {
+                const auto trim = [](std::string t) {
+                    for (size_t i; (i = t.find("\u00a0")) != std::string::npos;) t.replace(i, 2, " ");
+                    const size_t a = t.find_first_not_of(' '); if (a == std::string::npos) return std::string();
+                    return t.substr(a, t.find_last_not_of(' ') - a + 1); };
+                for (const int page : {dlg->cursor_page, dlg->cursor_page - 1}) {
+                    std::vector<const Window::TextLine*> lines;
+                    for (const auto& l : dlg->text_lines) if (l.page == page) lines.push_back(&l);
+                    std::map<int, const Window::TextLine*> found;
+                    size_t j = 0; bool ok = !lines.empty();
+                    for (auto it = rows.begin(); ok && it != rows.end(); ++it) {
+                        std::string text; bool after_colon = it != rows.begin();
+                        for (const auto& item : it->second) {
+                            if (!after_colon) { if (item.icon == 0x3C) { after_colon = true; text.clear(); continue; } }
+                            if (item.text) text += item.plain;
+                        }
+                        text = trim(text);
+                        if (text.empty()) continue;
+                        while (j < lines.size() && trim(lines[j]->plain).compare(0, text.size(), text) != 0) ++j;
+                        if (j == lines.size()) ok = false; else found[it->first] = lines[j++];
+                    }
+                    if (ok && !found.empty()) { row_line = std::move(found); break; }
+                }
+                if (!row_line.empty()) {
+                    centred = true;
+                    for (const auto& [y, line] : row_line) centred = centred && line->centred;
+                }
+            }
             // The speaker ("Name" + the colon icon 0x3C at the start of the first row) goes to the name tag.
             std::string name;
             if (!table && !rows.empty() && !dlg->frameless) {
@@ -505,7 +537,18 @@ void Diagnostic::update() {
                     // A row seen printing keeps its start when finished (a few px off centre at most, never a jump); the ratio is learnt
                     // from it once. A row that appears whole is centred exactly.
                     auto found = centre_start_.find(key);
-                    if (!printing && found == centre_start_.end()) {
+                    const auto line = row_line.find(y);
+                    if (line != row_line.end() && line->second->measurable && fonts && face) {
+                        // (the finished row's width from the game's text: centred exactly from its first letter, never moves)
+                        // (in the font size set this frame: on the frame it changes the element's face is still the old size's)
+                        auto sized = face;
+                        if (fonts->GetFontMetrics(face).size != int(font)) {
+                            const auto& cv = dialogue_text_->GetComputedValues();
+                            if (const auto f = fonts->GetFontFaceHandle(cv.font_family(), cv.font_style(), cv.font_weight(), int(font))) sized = f;
+                        }
+                        const float width = float(fonts->GetStringWidth(sized, line->second->plain, shaping));
+                        start = int(std::lround((area - width) / 2));
+                    } else if (!printing && found == centre_start_.end()) {
                         start = int(std::lround((area - host) / 2));
                         if (centre_ratio_ <= 0 && guest > 40) centre_ratio_ = host / (guest * ds);
                     } else {
@@ -519,7 +562,7 @@ void Diagnostic::update() {
                         }
                         start = found->second.start;
                     }
-                    if (std::getenv("EOS_UI_CENTRE_TRACE")) std::fprintf(stderr,"CENTRE y=%d x=%d guest=%d full=%d host=%.1f ds=%.3f area=%.1f ratio=%.3f printing=%d start=%d\n",y,items.front().x,guest,full,host,ds,area,centre_ratio_,int(printing),start);
+                    if (std::getenv("EOS_UI_CENTRE_TRACE")) std::fprintf(stderr,"CENTRE y=%d x=%d guest=%d full=%d host=%.1f ds=%.3f area=%.1f ratio=%.3f printing=%d matched=%d page=%d start=%d\n",y,items.front().x,guest,full,host,ds,area,centre_ratio_,int(printing),int(line != row_line.end()),dlg->cursor_page,start);
                     t += "<div style='display:block;white-space:pre;padding-left:"+std::to_string(std::max(0,start))+"px'>";
                     for (const auto& item : items) t += item.rml;
                     if (dlg->wait == 1 && std::next(it) == rows.end())

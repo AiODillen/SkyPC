@@ -562,6 +562,43 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                     if (b < 0x80) v.typing_word += char(b);
                     else { v.typing_word += char(0xC0 | (b >> 6)); v.typing_word += char(0x80 | (b & 0x3F)); }  // Latin-1
                 }
+                {   // the text as pages of lines (Window::text_lines)
+                    Window::TextLine line; int page = 0; bool speaker = false;
+                    const auto finish = [&] { v.text_lines.push_back(line); line = {}; line.page = page; };
+                    for (uint32_t a = start; a < end; ++a) {
+                        if (v.cursor_page < 0 && a >= cursor) v.cursor_page = page;
+                        const uint8_t b = at(a);
+                        if (b == 0) break;
+                        if (b == '[') {
+                            uint32_t e = a + 1; std::string tag;
+                            while (e < end && e < a + 32 && at(e) != ']' && at(e) != 0) tag += char(at(e++));
+                            if (at(e) != ']') { line.measurable = false; continue; }
+                            a = e;
+                            const std::string name = tag.substr(0, tag.find(':'));
+                            if (name == "STS") speaker = true;
+                            else if (name == "STE") speaker = false;
+                            else if (name == "CN") line.centred = true;
+                            else if (name == "C" || name == "P") {
+                                finish(); ++page; line.page = page;
+                                if (at(a + 1) == '\n') ++a;  // (the line break after a page end belongs to it)
+                            }
+                            else if (name != "CS" && name != "CR" && name != "K" && name != "W" && name != "R" && !speaker) line.measurable = false;
+                            continue;
+                        }
+                        if (speaker) continue;
+                        if (b == '\n') { finish(); continue; }
+                        if (b < 0x20) continue;
+                        if (b < 0x80) line.plain += char(b);
+                        else if (b >= 0xA0 && b != 0xBD && b != 0xBE) { line.plain += char(0xC0 | (b >> 6)); line.plain += char(0x80 | (b & 0x3F)); }
+                        else { line.measurable = false; if (b >= 0x80 && b < 0xA0) ++a; }  // (0x81..: two-byte symbols; 0xBD/0xBE: ROM-font signs)
+                    }
+                    if (v.cursor_page < 0) v.cursor_page = page;
+                    if (!line.plain.empty() || line.centred) finish();
+                }
+                if (std::getenv("EOS_UI_PAGE_TRACE")) {  // testing: the dialogue's whole text when it changes
+                    static std::string last; std::string all;
+                    for (uint32_t a = start; a < end && at(a); ++a) { const uint8_t b = at(a); char t[6]; std::snprintf(t, sizeof t, b >= 32 && b < 127 ? "%c" : "<%02x>", int(b)); all += t; }
+                    if (all != last) { last = all; std::fprintf(stderr, "PAGE %s\n", all.c_str()); } }
                 if (std::getenv("EOS_UI_WORD_TRACE")) std::fprintf(stderr, "WORD at=%d '%s'\n", v.reveal_offset, v.typing_word.c_str());
             }
         } else if (v.kind == Kind::Portrait) {

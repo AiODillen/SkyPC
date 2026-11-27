@@ -6,6 +6,8 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-27 Centred text (opening narration, "a stately silver!", signs): each row starts where it ends up, centred, no sideways
+  jump while it prints or when it finishes.
 - 2026-11-27 Two-screen scenic scenes (`show=both`): chapter 1 beach wake-up, beach at sunset after Beach Cave, guild front at
   sunset: sea/sky picture stacked above the beach, the change from one screen glides (no jump); pick more scenes for both.
 - 2026-11-27 Talk boxes: a word that does not fit the row starts on the next row from its first letter (no jump); coloured names
