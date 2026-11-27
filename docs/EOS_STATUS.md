@@ -17,6 +17,26 @@
 
 **Next**: user check (USER_CHECKS).
 
+## 2026-11-27 (14): scene layouts show=both: scenic two-screen scenes stacked, with a glide
+
+**Done** (user: show the top screen above the main one like the DS in scenic scenes, without an abrupt change)
+- New `show=both` in `game/src/scene_layouts.txt`: while both screens are in use the single layout stacks them (top above,
+  bottom = main view, `Presenter::set_scene_both`); while one is blank or shows a Controls chart only the other is shown (both blank,
+  e.g. a fade: stays stacked). The change between one and two screens glides over 0.8 s (cubic ease): the absent screen starts or
+  ends just off the window next to its partner, so the two move as one tall picture (camera pulling back / moving in). Stepped once
+  per emulated frame (`step_glide` from update_scene_layout), so replays/screenshots are deterministic. Native windows stay on their
+  own screen (rect_of_screen). Rows set to both: beach wake-up M01A0103, guild front at sunset M01A0104, beach at sunset map=12,
+  M20A0101, M12A1201.
+- Evidence: Beach Cave smoke (`tests/eos_beach_cave_smoke.txt`, single layout 1600x900): map=12 row matched at 29833; frames
+  30600/36600 show the sunset sea stacked over the beach with the native talk box (`work/both/bc/`); glide frames `work/both/glide/` 29838-29958 (contact sheet `work/both/sheet.png`): beach full window, then pulls back while the sunset slides in from above, settled by ~29890.
+- The code landed in 021f89b (the parallel talk-box session committed the working tree together with its change); docs here.
+
+**Open**: at 16:9 the stacked pair is half the window height (blurred fill beside it). Wide extension in stacked mode not looked at
+(top/bottom widths may differ when only the top is wide). Only the rows above use both; others still show=bottom.
+
+**Next**: user check (USER_CHECKS); pick more scenic rows (`docs/SCREEN_SURVEY_RESULTS.md` "sky / sea on top"); maybe a setting
+to turn show=both off.
+
 ## 2026-11-27 (13): v0.5.1-alpha published
 
 **Done**

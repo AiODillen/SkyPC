@@ -194,7 +194,9 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 ## Scene layouts — 2026-11-07
 
 - Table `game/src/scene_layouts.txt` (compiled in; `scene_layouts.txt` next to settings.ini replaces it; `EOS_SCENE_LAYOUTS=FILE`
-  in tests): rows `chapter=M[.S] map=N enter=N ovl=N show=top|bottom|auto other=overlay|hide|talk # note`, first match wins.
+  in tests): rows `chapter=M[.S] map=N enter=N ovl=N show=top|bottom|both|auto other=overlay|hide|talk # note`, first match wins.
+  `show=both` (2026-11-27): both screens stacked as on the DS while both are in use (`Presenter::set_scene_both`); the change
+  between one and two screens glides (0.8 s, `step_glide` once per emulated frame from update_scene_layout, so replays match).
   Key from the script variables (SCRIPT_VARS_VALUES EU 0x022AB9EC: +0x34 GROUND_MAP, +0x30 GROUND_ENTER, +0xBC SCENARIO_MAIN).
   `EOS_SCENE_TRACE=1` prints each scene change and its row; `EOS_NO_SCENE_LAYOUTS=1` or F1 > Debug > Game windows > Scene layouts off.
 - Code: `scene_layout.{hpp,cpp}` (parser), `SdlHost::update_scene_layout` (main.cpp), `Presenter::set_forced_main` (no inset
@@ -717,7 +719,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] W3 rollout: [x] weather/darkness/effect census gates (2026-11-07), [x] all native rendering on by default (2026-11-07; vanilla only in F1 > Debug), [ ] transition gate's 325 common-centre ground frames (parked), scene-specific viewport rollout
 - [ ] Native presentation N2 remainder onward: visibility/palette/composition/ownership, menus/dialogue, HUD scaling, selective world passes (docs/NATIVE_PRESENTATION_PLAN.md)
 - [x] Scene layouts (2026-11-07): per-scene table picks the shown screen, hidden screen's native windows over it; opening, guild
-  registration, walking/talking, dungeons (`game/src/scene_layouts.txt`, survey `EOS_SCREEN_SURVEY`); [x] first routine of chapters
+  registration, walking/talking, dungeons (`game/src/scene_layouts.txt`, survey `EOS_SCREEN_SURVEY`); [x] `show=both` stacked
+  scenic scenes with a glide (2026-11-27: beach rows, guild front at sunset; more rows to pick); [x] first routine of chapters
   M04-M26 (2026-11-19, `tools/eos_story_survey.sh`); [x] all later main-story routines (2026-11-19, 25 rows); [ ] special episodes
 - [x] Custom menu layouts: [x] menus in columns over the whole window (2026-11-07, `menu_layout.{hpp,cpp}`, user choice: menus | list | boxes, dimmed picture), [x] dungeon HUD/minimap placement: drag to place (2026-11-07, Arrange dungeon HUD)
 - [x] Clearer / larger text (2026-11-07): Settings > Interface > Game text Pixel/Smooth (`interface.game_font`), Talk box size 100-150% (`interface.talk_size`)
