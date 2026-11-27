@@ -97,10 +97,25 @@ void ntr_undefined(NtrCpu* c, uint32_t pc, uint32_t opcode) { g_errors++; }
 void ntr_bad_jump(NtrCpu* c, uint32_t pc, uint32_t target) { g_errors++; }
 void ntr_unimplemented(NtrCpu* c, uint32_t addr) { g_errors++; }
 
+/* The generated code is a game module (its funcs.h defines NTR_GAME_MODULE): it reaches the runtime's services through the
+ * ntr_host table that ntr_game_load fills, never through the functions above directly. Without this, the first test that
+ * calls out (a write to lr, then `bx lr` -> ntr_jump) called a NULL pointer. */
+const NtrGameInfo* ntr_game_load(const NtrHostApi* api);
+static void* no_hook(const char* name) { (void)name; return NULL; }
+
 EXPORT void dt_set_code(const uint8_t* code, uint32_t base, uint32_t size) {
     g_code = code;
     g_code_base = base;
     g_code_size = size;
+    NtrHostApi api;
+    memset(&api, 0, sizeof api);
+    api.abi = NTR_ABI_VERSION;
+    api.size = sizeof api;
+#define DT_SERVICE(ret, name, args) api.name = ntr_##name;
+    NTR_RUNTIME_SERVICES(DT_SERVICE)
+#undef DT_SERVICE
+    api.find_hook = no_hook;
+    if (!ntr_game_load(&api)) g_errors++;
 }
 
 /* regs[16] in/out; flags[5] = n z c v q in/out. Returns 0 on success, -1 if the function is missing. */

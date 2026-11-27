@@ -369,6 +369,8 @@ def main() -> int:
             continue
         r = Regs(*regs, 0)
         f = Flags(*flags)
+        if os.environ.get("DIFFTEST_TRACE"):  # (debugging: the test about to run, in case the recompiled code crashes)
+            print(f"run {cat} {'T' if thumb else 'A'} {enc:08x} at {addr:08x} in={[hex(x) for x in regs]} f={flags}", flush=True)
         dll.dt_run(addr, r, f)
         wb = WBuf()
         nw = dll.dt_writes(wb, 64)

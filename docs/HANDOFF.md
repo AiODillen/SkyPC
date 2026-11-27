@@ -19,6 +19,9 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 - Move keys (actions `use_move_1..4`, keys 1-4; script step `move N`, recorded like the cheats): `eos_move_key`, a `jump` from
   SetLeaderAction's per-frame button checks (EU 0x022F2694) to the L+A "use the set move" path 0x022F24D4 with r4 = slot (r9 = the
   leader's monster data; +0x124 + 8n bit 0 = slot used). Test: `work/qol/move.txt` on Drenched Bluff ("used Tackle!" at 9030).
+- CI (`.github/workflows/build.yml`): reproduce the Windows test link locally with a cross-build of the tests (cmake -B build/wintest
+  -DCMAKE_TOOLCHAIN_FILE=cmake/windows-cross.cmake -DXWIN_DIR=$PWD/build/pkgcache/xwin-sdk -DFFCC_BUILD_TESTS=ON); difftest with
+  `pip install unicorn` in a venv. The difftest stub must act as the module host (ntr_game_load).
 - Trap: RmlUi box-shadow textures differ by a few levels between runs under SDL_VIDEO_DRIVER=offscreen; picture checks use
   `tests/image_diff A B MAX_PIXELS MAX_DELTA`, not exact hashes. `EOS_UI_LOG_ALL=1` prints RmlUi info messages.
 - Single layout auto main screen (video.cpp `Presenter::track/layout`) counts presented frames, so a live map load can switch to the

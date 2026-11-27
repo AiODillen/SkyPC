@@ -87,6 +87,13 @@ if(NOT MSVC)
   target_link_libraries(test_overlay_layout PRIVATE "$<LINK_GROUP:RESCAN,ntr_runtime,ntr_common,melonds_core,melonds_net>")
 endif()
 add_test(NAME overlay_layout COMMAND test_overlay_layout)
+# video.cpp presents through the Direct3D flip model on Windows (flip_present.cpp), as skypc does (game/CMakeLists.txt).
+if(WIN32)
+  foreach(t test_layout test_overlay_layout)
+    target_sources(${t} PRIVATE ${PROJECT_SOURCE_DIR}/game/src/flip_present.cpp)
+    target_link_libraries(${t} PRIVATE melonds_core d3d11 dxgi opengl32)
+  endforeach()
+endif()
 
 # The level-up experience tables of every species decode (needs the local ROM, like stack_context).
 add_executable(test_portrait_variants test_portrait_variants.cpp ${PROJECT_SOURCE_DIR}/game/src/portrait_table.cpp

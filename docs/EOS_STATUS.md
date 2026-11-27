@@ -2,6 +2,18 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-27 (10): GitHub CI `build` failures found and fixed
+
+**Done** (both failed since before v0.4.0; the release packages were never affected)
+- Windows job: tests/test_layout and test_overlay_layout compile game/src/video.cpp, which presents through the D3D flip model
+  on Windows, without flip_present.cpp and d3d11/dxgi/opengl32 (only skypc had them): undefined video::FlipPresenter::*. Now added
+  for both on WIN32 (tests/CMakeLists.txt). Checked with a local cross-build of the tests (`build/wintest`, FFCC_BUILD_TESTS=ON):
+  fails with CI's error before, links after.
+- Linux job, "Recompiler differential tests (vs Unicorn ARM946)": segfault in the recompiled test code. The generated funcs.h
+  defines NTR_GAME_MODULE, so runtime calls go through `ntr_host`, which tests/difftest/stub.c never filled: the first test that
+  calls out (e.g. `ands lr, ...` then `bx lr` -> ntr_jump) called NULL. The stub now builds an NtrHostApi and calls ntr_game_load.
+  All 14 categories x 500 = 7000 tests ok locally (unicorn 2.1.4). `DIFFTEST_TRACE=1` prints each test before it runs.
+
 ## 2026-11-27 (9): v0.5.0-alpha published
 
 **Done**
