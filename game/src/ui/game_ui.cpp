@@ -28,7 +28,7 @@ Placement placement, dialogue_placement, list_placement; std::vector<Placement> 
 const std::string source = [] { std::string s = R"(<rml><head><link type="text/rcss" href="res/rml/theme.rcss"/><link type="text/rcss" href="res/rml/native_ui.rcss"/></head><body><div id="native-backdrop"/><div id="native-info"/><div id="native-ui-panel"><div id="native-ui-summary"/><div id="native-ui-status"/>
 @@DROWS@@
 </div>
-<div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/><div id="native-list-prev" class="native-list-arrow">&lt;</div><div id="native-list-next" class="native-list-arrow">&gt;</div></div>
+<div id="native-list"><div id="native-list-title"/><div id="native-list-0" class="native-list-row"/><div id="native-list-1" class="native-list-row"/><div id="native-list-2" class="native-list-row"/><div id="native-list-3" class="native-list-row"/><div id="native-list-4" class="native-list-row"/><div id="native-list-5" class="native-list-row"/><div id="native-list-6" class="native-list-row"/><div id="native-list-7" class="native-list-row"/><div id="native-list-8" class="native-list-row"/><div id="native-list-9" class="native-list-row"/><div id="native-list-10" class="native-list-row"/><div id="native-list-11" class="native-list-row"/><div id="native-list-12" class="native-list-row"/><div id="native-list-13" class="native-list-row"/><div id="native-list-14" class="native-list-row"/><div id="native-list-15" class="native-list-row"/><div id="native-list-page"/><div id="native-list-prev" class="native-list-arrow">&lt;</div><div id="native-list-next" class="native-list-arrow">&gt;</div><div id="native-list-cur">&#xe037;</div></div>
 <div id="native-dlg"><div class="dlg-plate"/><div class="dlg-box"/><div id="native-dlg-text"/><div id="native-dlg-name"/><div id="native-dlg-next"/></div><div id="native-portrait"/><div id="native-moves"></div><div id="native-alert"></div><div id="native-moves-prev" class="native-moves-arrow">&lt;</div><div id="native-moves-next" class="native-moves-arrow">&gt;</div>
 <div id="native-coll"></div><div id="native-coll-prev" class="native-moves-arrow">&lt;</div><div id="native-coll-next" class="native-moves-arrow">&gt;</div>
 <div id="native-moves-close" class="native-moves-arrow"/><div id="native-coll-close" class="native-moves-arrow"/>
@@ -299,7 +299,7 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
         });
     }
     for (int i = 0; i < kTextBoxes; ++i) textbox_[i] = mDocument->GetElementById("native-txt"+std::to_string(i));
-    list_ = mDocument->GetElementById("native-list"); list_title_ = mDocument->GetElementById("native-list-title");
+    list_ = mDocument->GetElementById("native-list"); list_cursor_ = mDocument->GetElementById("native-list-cur"); list_title_ = mDocument->GetElementById("native-list-title");
     list_page_ = mDocument->GetElementById("native-list-page");
     list_prev_ = mDocument->GetElementById("native-list-prev"); list_next_ = mDocument->GetElementById("native-list-next");
     listen(list_prev_,Rml::EventId::Click,[this](Rml::Event& e) { if (!any_document_visible()) { std::lock_guard lock(mutex); queue_page(shown_,false); } e.StopPropagation(); });
@@ -399,6 +399,15 @@ void Diagnostic::update() {
             // (in a span: the Cards style slants the row and turns its text back upright)
             if (native_rows_[i]->GetNumChildren() != 1 || native_rows_[i]->GetFirstChild()->GetTagName() != "span") native_rows_[i]->SetInnerRML("<span/>");
             set_text_content(native_rows_[i]->GetFirstChild(),nm->rows[i].label);
+            // Cards: each row slanted and stepped along the slant inside the box (top row rightmost, all rows the same width);
+            // the selected card steps out to the left.
+            if (style == 2) {
+                const int step = std::max(4, font*3/10), n = int(nm->rows.size()), at = int(i);
+                const bool sel = nm->cursor && nm->selected == i;
+                native_rows_[i]->SetProperty("margin-left",std::to_string((n-1-at)*step)+"px");
+                native_rows_[i]->SetProperty("margin-right",std::to_string(at*step)+"px");
+                native_rows_[i]->SetProperty("transform",sel ? "translateX(-"+std::to_string(step*3/2)+"px) skewX(-12deg)" : std::string("skewX(-12deg)"));
+            } else for (const char* prop : {"margin-left","margin-right","transform"}) native_rows_[i]->RemoveProperty(prop);
         }
     }
     const auto* lst = shown_->list();
@@ -428,7 +437,15 @@ void Diagnostic::update() {
             set_display(e,lst->pages > 1 ? Rml::Style::Display::Block : Rml::Style::Display::None);
             e->SetProperty("height",std::to_string(rowh)+"px"); e->SetProperty("line-height",std::to_string(rowh)+"px");
         }
-        set_text_content(list_page_,"");  // the title line already carries "(page/pages)"
+        set_text_content(list_page_,"");
+        // The Double rim style's arrow cursor at the selected row (under the title row), bobbing like the menus' one.
+        const bool lcur = lst->selected < nrows;
+        list_cursor_->SetClass("on", lcur);
+        if (lcur) {
+            list_cursor_->SetProperty("top",std::to_string(rowh*int(1+lst->selected))+"px");
+            list_cursor_->SetProperty("height",std::to_string(rowh)+"px"); list_cursor_->SetProperty("line-height",std::to_string(rowh)+"px");
+            list_cursor_->SetProperty("left",std::to_string(2 + (shown_->frame/24%2 ? rowh/12 : 0))+"px");
+        }  // the title line already carries "(page/pages)"
     }
     const auto* dlg = shown_->dialogue();
     Placement dp; { std::lock_guard lock(mutex); dp = dialogue_placement; }
@@ -730,7 +747,9 @@ void Diagnostic::rich_panel(RichPanel& p, const Window* mv, const Placement& mp,
     if (mv->count == 0 && mv->input_cursor.shown) for (size_t k = mv->row_line; k < ys.size(); ++k)
         if (std::abs(ys[k] - (mv->input_cursor.y - mv->y)) <= 6) { selrow = ys[k]; break; }
     if (selrow >= 0)
-        html += "<div class=\"selrow\" style=\"top:"+std::to_string(int((selrow-2)*s))+"px;height:"+std::to_string(int(14*s))+"px\"/>";
+        // (with the Double rim style's arrow cursor inside: shown by native_ui.rcss only in that style)
+        html += "<div class=\"selrow\" style=\"top:"+std::to_string(int((selrow-2)*s))+"px;height:"+std::to_string(int(14*s))+"px\"><div class=\"selcur\" style=\"width:"
+              + std::to_string(int(10*s))+"px;line-height:"+std::to_string(int(14*s))+"px;font-size:"+std::to_string(int(11*s))+"px\">&#xe037;</div></div>";
     html += rich_html(*mv,shown_->palette,s,true);  // game colours, icons, separator rules, columns at the game's x
     const auto* tgt = shown_->target();
     // Rows the router can select (the input target's parsed rows, one per glyph line after the title): click areas from the row's line

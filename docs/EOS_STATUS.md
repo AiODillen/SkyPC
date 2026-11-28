@@ -2,6 +2,22 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-28 (17): menu styles on every native window
+
+**Done**
+- Soft / Cards / Double rim / Glass now cover all native windows, not only the answer box: bag and shop lists, item details, the
+  game-layout panels (moves, collection, rich and advanced menus, alerts, text boxes), name entry key highlight, list title and
+  item-name tags, the framed portrait (cut-in keeps its tilt). Rim's arrow cursor is also in lists (`#native-list-cur`) and in
+  the game-layout panels (`.selcur` inside `.selrow`). Cards: the step and slant are now set per row by game_ui.cpp so the
+  staircase stays inside the box (was running off the dungeon menu's left edge); other panels get the green under-plate.
+- Evidence: `work/both/allmenus.sh <style>` (inside the container from port/) renders guild ground menu + bag (eos_native_ui_bag_pages),
+  Beach Cave dungeon menu (eos_low_hp_menu) and partner name entry (opening smoke); `work/both/am_sheet.png` (5 styles),
+  `work/both/am_rim_pair.png`, `work/both/cards_fix.png`. ctest 32/32.
+
+**Open**: moves/collection/shop panels only seen through shared CSS (their fixtures need local dumps); team HUD cards unchanged.
+
+**Next**: user check in the real game; Kecleon shop and moves list with a dump (`tools/eos_dump_run.sh`).
+
 ## 2026-11-28 (16): menu styles setting (Double rim default), no scanlines, plain crossfade at the show=both seam
 
 **Done**
