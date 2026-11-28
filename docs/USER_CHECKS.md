@@ -6,6 +6,7 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-28 show=both seam (haze): guild front at sunset no longer shows the guild twice; the beach at sunset rocks fade only a little into the sea.
 - 2026-11-28 RecompLauncher (0.5.3 is out): update SkyPC, Play builds again, your save is there (copied into `recompdata`); the game's
   Saves tab shows the save, a backup appears after a session; signed in, turn on cloud saves and pick it up on a second PC.
 - 2026-11-28: Settings > Interface > Menu style: try all five on menus, answer boxes, bag and dungeon menus (default Double rim); talk box has no stripes; show=both seam is a plain fade.

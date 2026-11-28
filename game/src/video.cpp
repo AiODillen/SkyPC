@@ -55,6 +55,23 @@ void main() {
         float x = uSpan.x + uv.x * uSpan.y;
         if (x < uEdges.x || x >= uEdges.y) { oColor = vec4(0.0, 0.0, 0.0, uOpacity); return; }
     }
+    float fade = 1.0;
+    if (uFadeOn.y > 0.5) fade = mix(uFade.z, uFade.w, clamp((uFadeOn.x - gl_FragCoord.y - uFade.x) / (uFade.y - uFade.x), 0.0, 1.0));
+    if (uSoft == 3) {
+        // show=both seam: the colour of the rows at the screen's edge (uUvY picks the edge), blurred widely along the row, so
+        // only colour crosses the seam, never the picture's shapes.
+        vec2 size = vec2(textureSize(uTex, 0).xy);
+        vec3 sum = vec3(0.0);
+        float total = 0.0;
+        for (int i = -15; i <= 15; ++i) for (int j = -2; j <= 2; ++j) {
+            float w = exp(-float(i * i) / 72.0);  // (taps closer than a DS pixel: wider ones showed the art's columns as stripes)
+            vec2 p = vec2(uv.x + float(i) * 0.0025, clamp(uv.y + float(j) * 2.0 / size.y, 0.5 / size.y, 1.0 - 0.5 / size.y));
+            sum += texture(uTex, vec3(p, fTex.z)).rgb * w;
+            total += w;
+        }
+        oColor = vec4(sum / total, uOpacity * fade);
+        return;
+    }
     if (uSoft != 0) {
         vec2 size = vec2(textureSize(uTex, 0).xy);
         vec2 r = max(fwidth(uv) * size * 0.5, vec2(uSoft == 2 ? 1.6 : 0.5));
@@ -76,9 +93,7 @@ void main() {
         vec2 range = 0.5 - 0.5 / scale;
         uv = (floor(texel) + (d - clamp(d, -range, range)) * scale + 0.5) / size;
     }
-    float a = uOpacity;
-    if (uFadeOn.y > 0.5) a *= mix(uFade.z, uFade.w, clamp((uFadeOn.x - gl_FragCoord.y - uFade.x) / (uFade.y - uFade.x), 0.0, 1.0));
-    oColor = vec4(texture(uTex, vec3(uv, fTex.z)).rgb, a);
+    oColor = vec4(texture(uTex, vec3(uv, fTex.z)).rgb, uOpacity * fade);
 }
 )";
 
@@ -803,9 +818,12 @@ void Presenter::draw_views(unsigned target, int width, int height, const ScreenV
     }
 }
 
-// show=both: where the top screen's view meets the bottom one's, a soft seam instead of a hard cut. Over a band on each side of the
-// seam the other screen's edge rows are drawn unflipped (a crossfade), fading from half opacity at the seam to nothing at the band's end: at the seam
-// both edges mix evenly, and the cut blurs out over the band (4% of a screen's height each side). Presentation only.
+// show=both: where the top screen's view meets the bottom one's, a soft seam instead of a hard cut. Only colour crosses it, and only
+// downwards ("haze", the default): the top screen (sky, sea) melts into the blurred colour of its own edge rows over a band above the
+// seam, and that colour fades out over the bottom screen's first rows (10% of a screen's height), so what the bottom screen cuts off
+// (the guild's ears) fades into the sky. A crossfade of the rows themselves showed the other picture's shapes twice (user,
+// 2026-11-28), and the bottom edge's colour carried upwards smears that cut into the sky. EOS_SEAM=crossfade|mix (testing) draws
+// those two. Presentation only.
 void Presenter::draw_seam(const ScreenView* views, int count, int width, int height, const ntr::Frame* frame) {
     const ScreenView *top = nullptr, *bottom = nullptr;
     for (int i = 0; i < count; i++) {
@@ -818,7 +836,11 @@ void Presenter::draw_seam(const ScreenView* views, int count, int width, int hei
     if (std::abs(seam - b.y) > 1.5f || t.h < 8 || b.h < 8) return;  // (not touching)
     const float x0 = std::max(t.x, b.x), x1 = std::min(t.x + t.w, b.x + b.w);
     if (x1 - x0 < 8) return;
-    const float band = std::max(2.0f, std::round(std::min(t.h, b.h) * 0.04f));
+    static const std::string mode = [] {
+        const char* e = std::getenv("EOS_SEAM");
+        return std::string(e ? e : "haze");
+    }();
+    const float band = std::max(2.0f, std::round(std::min(t.h, b.h) * (mode == "crossfade" ? 0.04f : mode == "mix" ? 0.07f : 0.10f)));
     const bool wide = frame->wide_extra > 0 && !frame->top && !frame->wide_2d;
     const float inner = wide ? float(kScreenW) / (kScreenW + 2 * frame->wide_extra) : 1.0f;
     // u of the screen's texture at window x for its view r (the bottom screen is the middle `inner` of a wide output)
@@ -843,9 +865,24 @@ void Presenter::draw_seam(const ScreenView* views, int count, int width, int hei
         glUniform4f(u_fade_, y0, y1, a0, a1);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     };
-    // A plain crossfade: each screen's edge rows overlap the other one unflipped, fading out away from the seam.
-    strip(*bottom, seam - band, seam, 0.0f, band / b.h, 0.0f, 0.5f);  // (the bottom screen's top rows, laid over the top one)
-    strip(*top, seam, seam + band, 1.0f - band / t.h, 1.0f, 0.5f, 0.0f);  // (the top screen's bottom rows, over the bottom one)
+    if (mode == "crossfade") {  // (each screen's edge rows over the other one, fading out away from the seam)
+        strip(*bottom, seam - band, seam, 0.0f, band / b.h, 0.0f, 0.5f);
+        strip(*top, seam, seam + band, 1.0f - band / t.h, 1.0f, 0.5f, 0.0f);
+    } else {
+        // v0 == v1: every row of a strip is the screen's edge (the shader blurs the rows next to it along the row).
+        glUniform1i(u_soft_, 3);
+        const float half = band / 2;  // haze: the top's own melt takes the band's last half above the seam
+        if (mode == "mix") {  // (both edge colours, even at the seam)
+            strip(*top, seam - band, seam, 1.0f, 1.0f, 0.0f, 1.0f);
+            strip(*bottom, seam - band, seam, 0.0f, 0.0f, 0.0f, 0.5f);
+            strip(*bottom, seam, seam + band, 0.0f, 0.0f, 1.0f, 0.0f);
+            strip(*top, seam, seam + band, 1.0f, 1.0f, 0.5f, 0.0f);
+        } else {
+            strip(*top, seam - half, seam, 1.0f, 1.0f, 0.0f, 1.0f);  // the top screen into its own edge colour,
+            strip(*top, seam, seam + band, 1.0f, 1.0f, 1.0f, 0.0f);  // which fades out over the bottom screen
+        }
+        glUniform1i(u_soft_, 0);
+    }
     glUniform2f(u_fade_on_, 0.0f, 0.0f);
     glUniform2f(u_uv_y_, 0.0f, 1.0f);
     glDisable(GL_BLEND);

@@ -2,6 +2,28 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-28 (21): show=both seam "haze" (no more doubled shapes); cutscene survey redone for a layout page
+
+**Done**
+- User: at the guild front at sunset the stacked seam showed the guild twice. Cause: (16)'s crossfade laid each screen's edge rows
+  over the other one, so the bottom screen's cut-off guild ears appeared again above the seam. `Presenter::draw_seam` now draws
+  "haze" by default: the top screen melts into the blurred colour of its own edge rows over half a band above the seam, and that
+  colour fades out over the bottom screen's first rows (band 10% of a screen's height): only colour crosses, downwards, so what the
+  bottom screen cuts off fades into the sky. Shader mode `uSoft 3` (31 x 5 taps along the edge rows; 13 wider taps showed the art's
+  columns as stripes); the seam fade now also applies to blurred draws. `EOS_SEAM=crossfade|mix` (testing) draws the old crossfade
+  and a two-way colour mix, which smeared the guild's dark ears up into the sky.
+- Evidence: opening 28200 (guild front) and Beach Cave 30600 (beach at sunset), 1600x900 single layout, each mode:
+  `work/both/seam2/modes_guild.png`, `modes_beach.png`; before/after `work/both/seam2/cmp_028200.png`. ctest 32/32.
+- Survey of all two-screen scenes redone (the /tmp/survey of 2026-11-06 was gone): opening, Beach Cave clear, Crew Room and the
+  first routine of chapters M02-M26 (28 runs, `work/survey/run_one.sh`, frozen binary in `work/survey/bin`, shots every 60 frames),
+  `work/survey/build_page_data.py` -> scene groups with the most detailed frame of each and the scene_layouts.txt row that applies
+  (matched in Python: the survey runs with show_original, which turns the table off, so the trace always says "automatic").
+
+**Open**: haze carries the top screen's bottom rows down too (beach: rock colour a short way into the sea), mild. The user picks per
+scene on the layout page; their picks are in that page's db (`choices/<scene>`, `settings/seam`).
+
+**Next**: read the picks back and write them into `game/src/scene_layouts.txt`.
+
 ## 2026-11-28 (20): v0.5.3-alpha published (RecompLauncher cloud saves)
 
 **Done**
