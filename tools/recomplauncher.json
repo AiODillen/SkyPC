@@ -11,13 +11,13 @@
     ]
   },
   "prepare": {
-    "program": ["skypc.exe", "skypc"],
+    "program": ["skypc.exe", "AppRun", "skypc"],
     "args": ["--setup-only", "--setup-rom", "{game}"],
     "label": "Building the game from your ROM",
     "timeout": 1200
   },
   "start": {
-    "program": ["skypc.exe", "skypc"]
+    "program": ["skypc.exe", "AppRun", "skypc"]
   },
   "config": [
     {
