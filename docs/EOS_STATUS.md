@@ -23,7 +23,11 @@
 **Open**: the in-game key handling (H, Shift+F10 on a running game) only checked by the logic and tests, not by a key press
 in a running game (scripts cannot hold real keys).
 
-**Next**: v0.5.5; the owner tries H, Shift+F10 and a rebind in the game (USER_CHECKS).
+- v0.5.5-alpha published (`577bebb`): AppImage 226.8 MB (manifest at its root, SMOKE OK, "Version 0.5.5-alpha"), Windows
+  zip 93.7 MB (cross-built); SOURCE.txt -> 577bebb; SHA256 `dist/SHA256SUMS-0.5.5.txt`; guard clean (408). Pre-release
+  https://github.com/AiODillen/SkyPC/releases/tag/v0.5.5-alpha, notes `../work/release-notes-0.5.5.md`.
+
+**Next**: the owner tries H, Shift+F10 and a rebind in the game (USER_CHECKS).
 
 ## 2026-11-28 (22): the owner's cutscene layout picks in scene_layouts.txt; the layout page kept in tools/scene_page
 
