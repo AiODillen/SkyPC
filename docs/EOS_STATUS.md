@@ -2,6 +2,22 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-28 (20): v0.5.3-alpha published (RecompLauncher cloud saves)
+
+**Done**
+- Windows path of (19) checked under Proton (umu-run, GE-Proton, fresh prefix): old save in
+  `%APPDATA%\SkyPC\ExplorersOfSky`, `RECOMPLAUNCHER_DATA=Z:\...\recompdata`, `skypc.exe --setup-only` exit 0; cfie.sav sha256
+  identical in recompdata, wfc + settings copied, original kept, game built there.
+- Version 0.5.3 (`b1e1ea3`, tag `v0.5.3-alpha`). AppImage 226.8 MB (`/recomplauncher.json` at its root; SMOKE OK, start screen
+  "Version 0.5.3-alpha"), Windows zip 93.7 MB (cross-built). Both manifests validate (0 errors), SOURCE.txt -> b1e1ea3. SHA256 in
+  `dist/SHA256SUMS-0.5.3.txt`. Guard clean (401). Pre-release https://github.com/AiODillen/SkyPC/releases/tag/v0.5.3-alpha,
+  notes `../work/release-notes-0.5.3.md`.
+
+**Open**: recomplauncher.com catalog copy of the manifest is still the old one (owner: resubmit `tools/recomplauncher.json`).
+Launcher GUI not tried. Windows zip not run on real Windows.
+
+**Next**: the RecompLauncher item in USER_CHECKS.md (update, Play rebuilds, save present, Saves tab, cloud save on a 2nd PC).
+
 ## 2026-11-28 (19): RecompLauncher cloud saves ({data}), manifest made schema-valid and embedded in the AppImage
 
 **Done**
