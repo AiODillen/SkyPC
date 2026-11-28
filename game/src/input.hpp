@@ -13,7 +13,9 @@ enum class Action {
     // DS buttons
     A, B, X, Y, L, R, Start, Select, Up, Down, Left, Right,
     // App actions (pressed once, not held)
-    OtherScreen, SwapScreens, Fullscreen, OpenMenu, ShowControls, ShowOriginal, CycleView, SpeedUp, DungeonSpeed,
+    OtherScreen, SwapScreens, Fullscreen, OpenMenu, ShowControls, ShowOriginal, CycleView,
+    CycleLayout, SideScreenPosition, CycleRenderer, ResolutionDown, ResolutionUp, CycleFilter, CycleFrameRate,  // (were fixed keys)
+    ShowHotkeys, SpeedUp, DungeonSpeed,
     UseMove1, UseMove2, UseMove3, UseMove4,  // in a dungeon: the leader uses that move
     AutoExplore,  // in a dungeon: the leader explores the floor on its own (cfie::auto_explore)
     WarpStairs, LevelUp, SkipFloors,  // cheats: in a dungeon, onto the stairs / team +5 levels / last floor or finish
@@ -23,6 +25,8 @@ constexpr int kActionCount = int(Action::Count);
 constexpr int kFirstAppAction = int(Action::OtherScreen);
 
 const char* action_label(Action a);  // for the menu, e.g. "Show other screen"
+const char* action_group(Action a);  // its heading in the menu and on the Hotkeys page, e.g. "Window and view"
+const char* action_help(Action a);   // one sentence for the Hotkeys page: what it does
 
 // A gamepad input: a button, or an axis pushed one way (sticks) or pressed (triggers).
 struct PadInput {
@@ -37,6 +41,7 @@ struct PadInput {
 
 struct Bindings {
     SDL_Scancode key[kActionCount]{};  // SDL_SCANCODE_UNKNOWN = unbound
+    bool shift[kActionCount]{};        // app actions: the key with Shift held ("shift+F10"); a plain key does not fire with Shift
     PadInput pad[kActionCount]{};
     bool stick_moves = true;  // the left stick also works as the D-pad
     bool pad_stylus = true;   // the right stick moves a stylus cursor on the bottom screen, the right trigger touches
@@ -63,7 +68,13 @@ std::string pad_label(const PadInput& p, SDL_GamepadType type);
 // Binds `a` to a key (or a pad input), as the settings menu does. An input another action already has changes places
 // with it: that action gets what `a` had, so no input does two things. SDL_SCANCODE_UNKNOWN (or an empty PadInput)
 // unbinds `a`.
-void assign_key(Bindings& b, Action a, SDL_Scancode sc);
+void assign_key(Bindings& b, Action a, SDL_Scancode sc, bool shift = false);  // (`shift` only for app actions)
+
+// What to show for an action's key, Shift included ("Shift+F10"); "" when unbound.
+std::string binding_label(const Bindings& b, Action a);
+// Settings-file form of an action's key, Shift included ("shift+F10"), and back.
+std::string binding_to_string(const Bindings& b, Action a);
+bool binding_from_string(const std::string& s, Bindings& b, Action a);
 void assign_pad(Bindings& b, Action a, const PadInput& p);
 
 // Whether a pad input is held, with `deadzone` (0-1) for stick axes.

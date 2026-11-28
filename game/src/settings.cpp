@@ -248,15 +248,19 @@ const Field kFields[] = {
           [](Settings& s, const std::string& v) { return parse_int(v, 5, 90, s.controls.deadzone); }},
 };
 
-// Bindings: "controls.<action>.key = X" and "controls.<action>.pad = east" for every action (empty = unbound).
-bool set_binding(Settings& s, const std::string& key, const std::string& value) {
+// Bindings: "controls.<action>.key = X" (or "shift+F10") and "controls.<action>.pad = east" for every action (empty =
+// unbound). `key_seen` (optional) marks the actions whose key the file names.
+bool set_binding(Settings& s, const std::string& key, const std::string& value, bool* key_seen = nullptr) {
     constexpr char kPrefix[] = "controls.";
     if (key.rfind(kPrefix, 0) != 0) return false;
     const size_t dot = key.rfind('.');
     const std::string action = key.substr(sizeof(kPrefix) - 1, dot - (sizeof(kPrefix) - 1)), what = key.substr(dot + 1);
     for (int i = 0; i < input::kActionCount; i++) {
         if (action != input::action_id(input::Action(i))) continue;
-        if (what == "key") return input::key_from_string(value, s.controls.key[i]);
+        if (what == "key") {
+            if (key_seen) key_seen[i] = true;
+            return input::binding_from_string(value, s.controls, input::Action(i));
+        }
         if (what == "pad") return input::pad_from_string(value, s.controls.pad[i]);
     }
     return false;
@@ -273,6 +277,7 @@ bool load_settings(const std::filesystem::path& path, Settings& s) {
     std::ifstream f(path);
     if (!f) return false;
     std::string line;
+    bool key_seen[input::kActionCount] = {};
     while (std::getline(f, line)) {
         line = trim(line);
         if (line.empty() || line[0] == '#') continue;
@@ -286,7 +291,21 @@ bool load_settings(const std::filesystem::path& path, Settings& s) {
         }
         for (const Field& fd : kFields)
             if (key == fd.key) fd.set(s, value);
-        set_binding(s, key, value);
+        set_binding(s, key, value, key_seen);
+    }
+    // An action newer than the file (0.5.5's hotkeys: they were fixed keys before) keeps its default key only if the file
+    // gave that key to nothing else, so a key the player had chosen does not suddenly do two things.
+    bool any_seen = false;
+    for (bool b : key_seen) any_seen |= b;
+    for (int i = 0; any_seen && i < input::kActionCount; i++) {
+        if (key_seen[i] || s.controls.key[i] == SDL_SCANCODE_UNKNOWN) continue;
+        for (int j = 0; j < input::kActionCount; j++)
+            if (j != i && key_seen[j] && s.controls.key[j] == s.controls.key[i] &&
+                (s.controls.shift[j] == s.controls.shift[i] || j < input::kFirstAppAction)) {
+                s.controls.key[i] = SDL_SCANCODE_UNKNOWN;
+                s.controls.shift[i] = false;
+                break;
+            }
     }
     return true;
 }
@@ -306,7 +325,7 @@ bool save_settings(const std::filesystem::path& path, const Settings& s) {
     for (const Field& fd : kFields) f << fd.key << " = " << fd.get(s) << "\n";
     for (int i = 0; i < input::kActionCount; i++) {
         const char* id = input::action_id(input::Action(i));
-        f << "controls." << id << ".key = " << input::key_to_string(s.controls.key[i]) << "\n";
+        f << "controls." << id << ".key = " << input::binding_to_string(s.controls, input::Action(i)) << "\n";
         f << "controls." << id << ".pad = " << input::pad_to_string(s.controls.pad[i]) << "\n";
     }
     return bool(f);

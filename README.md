@@ -83,13 +83,32 @@ On the start screen, Settings → Game files → *Open data folder* opens it, an
 | Start / Select | Enter / Right Shift | Start / Back |
 | Touch screen | Mouse | (not needed) |
 
-Every button can be rebound on the Controls page of the settings.
+Every button and every hotkey can be rebound: F1 > Settings > Input > Configure Inputs (hold Shift with a key for a
+Shift hotkey). **H** in the game, or Settings > Input > Hotkeys, lists every hotkey with its current key.
 
-**Hotkeys:** **F1** settings menu over the game · **F2** swap the screens · **F3** show or hide the second screen ·
-**F4** the game's original rendering (no native parts) · **F5** renderer · **F6/F7** lower or raise the resolution ·
-**F8** scaling filter · **F10** view (DS / 16:9 / 21:9) · **Shift+F10** layout · **Shift+F4** side-screen position ·
-**F11** fullscreen · **Tab** speed-up · **`** (the key left of 1) controls overlay. The menu works with the mouse, the
-keyboard (arrows, Enter, Q/E for tabs) or a gamepad.
+| Hotkey | Default key | What it does |
+|---|---|---|
+| Open menu | F1 | Settings and more, over the game |
+| Show hotkeys | H | The list of hotkeys |
+| View | F10 | One screen at 16:9 or 21:9, or both DS screens side by side |
+| Layout | Shift+F10 | Single, main + side, stacked, side by side, or a second window |
+| Side screen position | Shift+F4 | Main + side layout: the side screen at the top, middle or bottom |
+| Swap screens | F2 | Which DS screen is the main one |
+| Show other screen | F3 | Single layout: the other screen as a small picture |
+| Fullscreen | F11 (or Alt+Enter) | |
+| Controls overlay | ` (the key left of 1) | Which keys press the DS's buttons |
+| Original rendering | F4 | The game's own pictures instead of the native ones |
+| Renderer | F5 | Software (exactly as the DS) or OpenGL |
+| Resolution down / up | F6 / F7 | OpenGL resolution; past 1x or 16x it matches the window |
+| Filter | F8 | Nearest, linear or sharp scaling |
+| 3D frame rate | F9 | 30 fps, smoothed to 60 fps, or to your display's rate |
+| Speed-up | Tab | The game runs faster while on (2x to 8x, Settings > Game) |
+| Dungeon speed | D | Walking, messages and animations in dungeons, 1x to 4x |
+| Use move 1-4 | 1-4 | In a dungeon: the leader uses that move |
+| Auto-explore | E | In a dungeon: the leader explores the floor on its own |
+| Cheats | Page Down / Page Up / End | In a dungeon: onto the stairs / team +5 levels / last floor |
+
+The menu works with the mouse, the keyboard (arrows, Enter, Q/E for tabs) or a gamepad.
 
 ## Problems?
 

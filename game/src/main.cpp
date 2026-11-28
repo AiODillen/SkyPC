@@ -1578,7 +1578,6 @@ private:
             switch (e.type) {
             case SDL_EVENT_KEY_DOWN:
                 if (!e.key.repeat) {
-                    hotkey(e.key.key);
                     for (int i = 0; i < input::kFirstAppAction; i++)
                         if (settings.controls.key[i] == e.key.scancode) presses_ |= kDsBits[i];
                 }
@@ -2240,6 +2239,29 @@ private:
             ui::push_toast({"info", title, "When the game waits for your next move.", std::chrono::seconds(2)});
             return;
         }
+        case input::Action::ShowHotkeys: ui::open_hotkeys(); return;
+        // (fixed keys until 0.5.5: Shift+F10, Shift+F4, F5-F9 by default)
+        case input::Action::CycleLayout: layout.layout = video::Layout((int(layout.layout) + 1) % 5); break;
+        case input::Action::SideScreenPosition:
+            if (layout.layout != video::Layout::MainSide) return;
+            layout.side_align = video::Align((int(layout.side_align) + 1) % 3);
+            break;
+        case input::Action::CycleRenderer:
+            settings.renderer = kComputeRenderer ? ntr::Renderer((int(settings.renderer) + 1) % 3)
+                                : settings.renderer == ntr::Renderer::Software ? ntr::Renderer::OpenGL : ntr::Renderer::Software;
+            break;
+        case input::Action::ResolutionDown:  // (stepping past 1x or 16x returns to matching the window)
+        case input::Action::ResolutionUp: {
+            const int scale = runtime_->video().scale;
+            if (a == input::Action::ResolutionDown) settings.scale = settings.scale == 0 ? std::max(1, scale - 1) : settings.scale - 1;
+            else settings.scale = settings.scale == 0 ? std::min(16, scale + 1) : (settings.scale + 1) % 17;
+            break;
+        }
+        case input::Action::CycleFilter: settings.filter = video::Filter((int(settings.filter) + 1) % 3); break;
+        case input::Action::CycleFrameRate:  // 3D at 30 fps, 60 fps, the display's refresh rate
+            settings.display_rate = settings.interpolate && !settings.display_rate;
+            settings.interpolate = !settings.interpolate || settings.display_rate;
+            break;
         case input::Action::SwapScreens: layout.swap = !layout.swap; break;
         case input::Action::OtherScreen:
             if (layout.layout != video::Layout::Single) return;
@@ -2253,40 +2275,6 @@ private:
         title_dirty_ = true;
     }
 
-    // Fixed hotkeys: Shift+F10 layout, Shift+F4 side screen position (main + side), F5 renderer, F6/F7 resolution down/up,
-    // F8 filter. Stepping the resolution past 1x or 16x returns to matching the window. (F10 and F4 alone are the bindable
-    // view and "show original" actions.)
-    void hotkey(SDL_Keycode key) {
-        video::LayoutSettings& layout = settings.layout;
-        const int scale = runtime_->video().scale;
-        const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
-        switch (key) {
-        case SDLK_F10:
-            if (!shift) return;
-            layout.layout = video::Layout((int(layout.layout) + 1) % 5);
-            break;
-        case SDLK_F4:
-            if (!shift || layout.layout != video::Layout::MainSide) return;
-            layout.side_align = video::Align((int(layout.side_align) + 1) % 3);
-            break;
-        case SDLK_F5:
-            settings.renderer = kComputeRenderer ? ntr::Renderer((int(settings.renderer) + 1) % 3)
-                                : settings.renderer == ntr::Renderer::Software ? ntr::Renderer::OpenGL : ntr::Renderer::Software;
-            break;
-        case SDLK_F6: settings.scale = settings.scale == 0 ? std::max(1, scale - 1) : settings.scale - 1; break;
-        case SDLK_F7: settings.scale = settings.scale == 0 ? std::min(16, scale + 1) : (settings.scale + 1) % 17; break;
-        case SDLK_F8: settings.filter = video::Filter((int(settings.filter) + 1) % 3); break;
-        case SDLK_F9:  // 3D at 30 fps, 60 fps, the display's refresh rate
-            settings.display_rate = settings.interpolate && !settings.display_rate;
-            settings.interpolate = !settings.interpolate || settings.display_rate;
-            break;
-        default: return;
-        }
-        settings_dirty_ = true;
-        update_layout();
-        sync_video();
-        title_dirty_ = true;
-    }
 
     // Asks the runtime for new renderer settings when the settings or the window size call for them.
     // The picture's extra width on each side: from the preset, or (Auto) from the window's shape, for a layout where the
@@ -2520,12 +2508,14 @@ private:
         const bool* k = SDL_GetKeyboardState(nullptr);
         const float dead = c.deadzone / 100.0f;
         bool down[input::kActionCount];
-        // (Shift + an app action's key is a fixed hotkey of its own, e.g. Shift+F10 layout: the action itself does not fire then.)
+        // (an app action bound with Shift fires only with Shift held, one without only without it: F10 and Shift+F10 are two
+        // actions; DS buttons are held either way)
         const bool shift = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT];
         for (int i = 0; i < input::kActionCount; i++) {
             const SDL_Scancode key = c.key[i];
             const bool shift_key = key == SDL_SCANCODE_LSHIFT || key == SDL_SCANCODE_RSHIFT;
-            const bool key_down = key != SDL_SCANCODE_UNKNOWN && k[key] && (i < input::kFirstAppAction || !shift || shift_key);
+            const bool key_down = key != SDL_SCANCODE_UNKNOWN && k[key] &&
+                                  (i < input::kFirstAppAction || shift_key || c.shift[i] == shift);
             down[i] = key_down || input::pad_held(gamepad_, c.pad[i], dead);
         }
         // A replay is the only input the game gets: the real keyboard, mouse and gamepad are ignored (--mix-real-input).

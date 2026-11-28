@@ -48,6 +48,9 @@ add_test(NAME settings COMMAND test_settings)
 if(TARGET skypc)
   add_test(NAME ui_smoke COMMAND ${CMAKE_COMMAND} -DFFCC=$<TARGET_FILE:skypc> -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/ui_smoke.txt
                   -P ${CMAKE_CURRENT_SOURCE_DIR}/ui_smoke.cmake)
+  # Settings > Input > Hotkeys: the hotkeys page opens without UI warnings.
+  add_test(NAME hotkeys_ui COMMAND ${CMAKE_COMMAND} -DFFCC=$<TARGET_FILE:skypc> -DNAME=hotkeys_ui
+                  -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/eos_hotkeys_ui.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/ui_smoke.cmake)
 endif()
 
 # The game's icon: the banner's picture and the .ico written into the exe (made-up banner, no game data).

@@ -10,16 +10,19 @@ namespace ui {
 
 class ControlsWindow : public Window {
 public:
-    ControlsWindow();
+    enum class Page {
+        Keyboard,
+        Gamepad,
+        Hotkeys,  // every hotkey with its key, its gamepad button and what it does (read-only; H by default)
+    };
+
+    explicit ControlsWindow(Page start = Page::Keyboard);
 
     void update() override;
     void hide(bool close) override;
 
 private:
-    enum class Page {
-        Keyboard,
-        Gamepad,
-    };
+    void render_hotkeys(Pane& pane);
 
     void build_tab(Rml::Element* content);
     void render_page(Pane& pane, Page page);
@@ -34,6 +37,7 @@ private:
     int mPendingAction = -1;  // the action whose key or button is being chosen
     bool mPendingPad = false;
     bool mArmed = false;      // nothing is held any more, so the next input is the choice
+    bool mShiftAlone = false; // Shift is down and nothing else yet: Shift+key, or Shift itself once it is let go
     Uint64 mPendingStartedAt = 0;
 };
 

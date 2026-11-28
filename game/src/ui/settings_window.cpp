@@ -536,7 +536,21 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             }),
             rightPane, [](Pane& pane) {
                 pane.clear();
-                pane.add_text("Open input binding configuration.");
+                pane.add_text("Change the keys and gamepad buttons for the DS buttons and every hotkey.");
+            });
+        auto& hotkeys = leftPane.add_group_button({.text = "Hotkeys"});
+        hotkeys.root()->SetId("open-hotkeys");
+        leftPane.register_control(
+            hotkeys.on_pressed([this] {
+                push(std::make_unique<ControlsWindow>(ControlsWindow::Page::Hotkeys));
+            }),
+            rightPane, [](Pane& pane) {
+                pane.clear();
+                const SDL_Scancode key = cfg().controls.key[int(::input::Action::ShowHotkeys)];
+                pane.add_text("Every hotkey with its key and what it does." +
+                              (key != SDL_SCANCODE_UNKNOWN ? " " + ::input::binding_label(cfg().controls, ::input::Action::ShowHotkeys) +
+                                                                 " opens it while you play."
+                                                           : std::string()));
             });
         bool_row(leftPane, rightPane, "Left stick moves too", [](auto& s) -> auto& { return s.controls.stick_moves; },
             "The left stick also moves the character and steers the menus, like the D-pad.");

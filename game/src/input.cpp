@@ -7,22 +7,55 @@ namespace input {
 namespace {
 
 struct ActionInfo {
-    const char* id;
-    const char* label;
+    const char* id;     // settings file
+    const char* label;  // menu
+    const char* group;  // heading on the Controls and Hotkeys pages
+    const char* help;   // the Hotkeys page
 };
+constexpr const char* kDs = "DS buttons";
+constexpr const char* kView = "Window and view";
+constexpr const char* kPicture = "Picture";
+constexpr const char* kSpeed = "Speed";
+constexpr const char* kDungeon = "In a dungeon";
+constexpr const char* kCheats = "Cheats";
 const ActionInfo kActions[kActionCount] = {
-    {"a", "A"},           {"b", "B"},         {"x", "X"},           {"y", "Y"},
-    {"l", "L"},           {"r", "R"},         {"start", "Start"},   {"select", "Select"},
-    {"up", "Up"},         {"down", "Down"},   {"left", "Left"},     {"right", "Right"},
-    {"other_screen", "Show other screen"},    {"swap_screens", "Swap screens"},
-    {"fullscreen", "Fullscreen"},         {"open_menu", "Open menu"},
-    {"show_controls", "Show controls overlay"}, {"show_original", "Show original rendering"},
-    {"cycle_view", "View: DS / 16:9 / 21:9"}, {"speed_up", "Speed-up (on/off)"},
-    {"dungeon_speed", "Dungeon speed (1x-4x)"},
-    {"use_move_1", "Use move 1"}, {"use_move_2", "Use move 2"}, {"use_move_3", "Use move 3"}, {"use_move_4", "Use move 4"},
-    {"auto_explore", "Auto-explore (dungeon)"},
-    {"warp_stairs", "Cheat: onto the stairs"}, {"level_up", "Cheat: team +5 levels"},
-    {"skip_floors", "Cheat: last floor / finish dungeon"},
+    {"a", "A", kDs, "The DS's A button."},
+    {"b", "B", kDs, "The DS's B button."},
+    {"x", "X", kDs, "The DS's X button."},
+    {"y", "Y", kDs, "The DS's Y button."},
+    {"l", "L", kDs, "The DS's L button."},
+    {"r", "R", kDs, "The DS's R button."},
+    {"start", "Start", kDs, "The DS's Start button."},
+    {"select", "Select", kDs, "The DS's Select button."},
+    {"up", "Up", kDs, "The D-pad."},
+    {"down", "Down", kDs, "The D-pad."},
+    {"left", "Left", kDs, "The D-pad."},
+    {"right", "Right", kDs, "The D-pad."},
+    {"other_screen", "Show other screen", kView, "Single layout: shows or hides the other DS screen as a small picture."},
+    {"swap_screens", "Swap screens", kView, "Swaps which DS screen is the main one."},
+    {"fullscreen", "Fullscreen", kView, "Fullscreen on or off (Alt+Enter does the same)."},
+    {"open_menu", "Open menu", kView, "Opens this menu."},
+    {"show_controls", "Show controls overlay", kView, "Shows which keys and buttons press the DS's buttons, while you play."},
+    {"show_original", "Show original rendering", kPicture, "Shows the game's own DS pictures instead of the port's native ones."},
+    {"cycle_view", "View: DS / 16:9 / 21:9", kView, "One screen at 16:9 or 21:9, or both DS screens side by side."},
+    {"cycle_layout", "Layout", kView, "Single, main + side, stacked, side by side, or a second window for the other screen."},
+    {"side_screen_position", "Side screen position", kView, "Main + side layout: the side screen at the top, middle or bottom."},
+    {"cycle_renderer", "Renderer", kPicture, "Software (exactly as the DS) or OpenGL (higher resolution)."},
+    {"resolution_down", "Resolution down", kPicture, "OpenGL: one step lower; past 1x it matches the window again."},
+    {"resolution_up", "Resolution up", kPicture, "OpenGL: one step higher; past 16x it matches the window again."},
+    {"cycle_filter", "Filter", kPicture, "Scaling to the window: nearest, linear or sharp."},
+    {"cycle_frame_rate", "3D frame rate", kPicture, "3D at the game's 30 fps, smoothed to 60 fps, or to the display's rate."},
+    {"show_hotkeys", "Show hotkeys", kView, "Opens this list of hotkeys."},
+    {"speed_up", "Speed-up (on/off)", kSpeed, "The game runs faster while it is on (Settings > Game > Speed-up)."},
+    {"dungeon_speed", "Dungeon speed (1x-4x)", kSpeed, "Walking, messages and animations in dungeons, 1x to 4x."},
+    {"use_move_1", "Use move 1", kDungeon, "The leader uses its first move."},
+    {"use_move_2", "Use move 2", kDungeon, "The leader uses its second move."},
+    {"use_move_3", "Use move 3", kDungeon, "The leader uses its third move."},
+    {"use_move_4", "Use move 4", kDungeon, "The leader uses its fourth move."},
+    {"auto_explore", "Auto-explore (dungeon)", kDungeon, "The leader explores the floor on its own until something needs you."},
+    {"warp_stairs", "Cheat: onto the stairs", kCheats, "The leader is put on the stairs."},
+    {"level_up", "Cheat: team +5 levels", kCheats, "Every team member gains 5 levels."},
+    {"skip_floors", "Cheat: last floor / finish dungeon", kCheats, "On to the last floor, or the dungeon is finished."},
 };
 
 // Settings-file names of the gamepad buttons, by position (SDL's own names call the bottom button "a").
@@ -59,6 +92,8 @@ Family family(SDL_GamepadType t) {
 
 const char* action_id(Action a) { return kActions[int(a)].id; }
 const char* action_label(Action a) { return kActions[int(a)].label; }
+const char* action_group(Action a) { return kActions[int(a)].group; }
+const char* action_help(Action a) { return kActions[int(a)].help; }
 
 Bindings Bindings::defaults() {
     Bindings b;
@@ -86,6 +121,17 @@ Bindings Bindings::defaults() {
     bind(Action::ShowControls, SDL_SCANCODE_GRAVE, {});  // (the key left of 1: ` or ^)
     bind(Action::ShowOriginal, SDL_SCANCODE_F4, {});     // (debugging: native rendering vs the game's own, see Settings::show_original)
     bind(Action::CycleView, SDL_SCANCODE_F10, {});
+    // (fixed keys until 0.5.5, kept as the defaults)
+    bind(Action::CycleLayout, SDL_SCANCODE_F10, {});
+    b.shift[int(Action::CycleLayout)] = true;
+    bind(Action::SideScreenPosition, SDL_SCANCODE_F4, {});
+    b.shift[int(Action::SideScreenPosition)] = true;
+    bind(Action::CycleRenderer, SDL_SCANCODE_F5, {});
+    bind(Action::ResolutionDown, SDL_SCANCODE_F6, {});
+    bind(Action::ResolutionUp, SDL_SCANCODE_F7, {});
+    bind(Action::CycleFilter, SDL_SCANCODE_F8, {});
+    bind(Action::CycleFrameRate, SDL_SCANCODE_F9, {});
+    bind(Action::ShowHotkeys, SDL_SCANCODE_H, {});  // (H for help; Shift+F1 would be F1 to the menu, see ui::handle_event)
     bind(Action::WarpStairs, SDL_SCANCODE_PAGEDOWN, {});  // (cheats, in a dungeon: see cfie::request_stairs / request_levels)
     bind(Action::LevelUp, SDL_SCANCODE_PAGEUP, {});
     bind(Action::SkipFloors, SDL_SCANCODE_END, {});
@@ -99,12 +145,38 @@ Bindings Bindings::defaults() {
     return b;
 }
 
-void assign_key(Bindings& b, Action a, SDL_Scancode sc) {
+void assign_key(Bindings& b, Action a, SDL_Scancode sc, bool shift) {
+    shift = shift && int(a) >= kFirstAppAction && sc != SDL_SCANCODE_UNKNOWN;
     const SDL_Scancode old = b.key[int(a)];
+    const bool old_shift = b.shift[int(a)];
     if (sc != SDL_SCANCODE_UNKNOWN)
         for (int i = 0; i < kActionCount; i++)
-            if (i != int(a) && b.key[i] == sc) b.key[i] = old;
+            // (a DS button is held with or without Shift, so it clashes with either form of its key)
+            if (i != int(a) && b.key[i] == sc && (b.shift[i] == shift || i < kFirstAppAction || int(a) < kFirstAppAction)) {
+                b.key[i] = old;
+                b.shift[i] = old_shift && i >= kFirstAppAction;
+            }
     b.key[int(a)] = sc;
+    b.shift[int(a)] = shift;
+}
+
+std::string binding_label(const Bindings& b, Action a) {
+    const std::string key = key_label(b.key[int(a)]);
+    return key.empty() || !b.shift[int(a)] ? key : "Shift+" + key;
+}
+
+std::string binding_to_string(const Bindings& b, Action a) {
+    const std::string key = key_to_string(b.key[int(a)]);
+    return key.empty() || !b.shift[int(a)] ? key : "shift+" + key;
+}
+
+bool binding_from_string(const std::string& s, Bindings& b, Action a) {
+    const bool shift = s.size() > 6 && (s.compare(0, 6, "shift+") == 0 || s.compare(0, 6, "Shift+") == 0);
+    SDL_Scancode sc;
+    if (!key_from_string(shift ? s.substr(6) : s, sc)) return false;
+    b.key[int(a)] = sc;
+    b.shift[int(a)] = shift && int(a) >= kFirstAppAction && sc != SDL_SCANCODE_UNKNOWN;
+    return true;
 }
 
 void assign_pad(Bindings& b, Action a, const PadInput& p) {

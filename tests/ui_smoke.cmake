@@ -1,6 +1,9 @@
 # Runs the program's UI on its own (no ROM, a scratch data folder) through tests/ui_smoke.txt. Needs a display and
 # OpenGL 3.3: without them the test is skipped.
-set(work "${CMAKE_CURRENT_BINARY_DIR}/ui_smoke")
+if(NOT NAME)
+  set(NAME ui_smoke)
+endif()
+set(work "${CMAKE_CURRENT_BINARY_DIR}/${NAME}")  # (-DNAME=: a folder of its own per test)
 file(REMOVE_RECURSE "${work}")
 file(MAKE_DIRECTORY "${work}")
 execute_process(

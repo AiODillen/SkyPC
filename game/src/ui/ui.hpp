@@ -117,6 +117,8 @@ void push_toast(Toast toast) noexcept;
 // Asks "Quit?" in a window of its own (the menu's Quit tab, the start screen's Quit and the window's close button).
 // Does nothing if it is already asking.
 void request_quit_confirm();
+// Opens the Hotkeys page (every hotkey, its key and button, and what it does); the "Show hotkeys" action, H by default.
+void open_hotkeys() noexcept;
 std::deque<Toast>& get_toasts() noexcept;
 void show_menu_notification() noexcept;
 bool consume_menu_notification_request() noexcept;

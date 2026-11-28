@@ -1,0 +1,19 @@
+# Hotkeys page smoke (no ROM): --prelaunch --first-run --data-dir DIR --ui-script tests/eos_hotkeys_ui.txt --ui-shots DIR/shots
+# Settings > Input > Hotkeys opens the controls window on the Hotkeys page (every hotkey, its key and what it does).
+timeout:30
+until:sel=menu-list
+sleep:1500
+key:Down
+sleep:300
+key:Return
+until:sel=window
+sleep:500
+key:3
+wait:20
+until:sel=[id=open-hotkeys]
+click:[id=open-hotkeys]
+wait:30
+shot:hotkeys
+key:Escape
+wait:10
+quit

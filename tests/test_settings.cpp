@@ -163,8 +163,8 @@ void test_assign_key_swaps() {
     CHECK(b.key[int(Action::X)] == SDL_SCANCODE_UNKNOWN);
     // Binding a key nobody has takes nothing from anyone.
     const auto before = b;
-    input::assign_key(b, Action::Y, SDL_SCANCODE_F7);
-    CHECK(b.key[int(Action::Y)] == SDL_SCANCODE_F7);
+    input::assign_key(b, Action::Y, SDL_SCANCODE_F12);
+    CHECK(b.key[int(Action::Y)] == SDL_SCANCODE_F12);
     for (int i = 0; i < input::kActionCount; i++)
         if (i != int(Action::Y)) CHECK(b.key[i] == before.key[i]);
 }
@@ -186,9 +186,56 @@ void test_assign_pad_swaps() {
     CHECK(b.pad[int(Action::Down)] == PadInput::axis(SDL_GAMEPAD_AXIS_RIGHTY, true));
 }
 
+// Hotkeys with Shift: F10 and Shift+F10 are two actions; the settings file keeps "shift+F10"; capture swaps only the same form.
+void test_shift_bindings() {
+    using input::Action;
+    auto b = input::Bindings::defaults();
+    CHECK(b.key[int(Action::CycleView)] == SDL_SCANCODE_F10 && !b.shift[int(Action::CycleView)]);
+    CHECK(b.key[int(Action::CycleLayout)] == SDL_SCANCODE_F10 && b.shift[int(Action::CycleLayout)]);
+    CHECK(input::binding_label(b, Action::CycleLayout) == "Shift+F10");
+    CHECK(input::binding_to_string(b, Action::CycleLayout) == "shift+F10");
+    // Shift+F10 for the renderer: the layout (Shift+F10) gets the renderer's old F5; the view (plain F10) keeps its key.
+    input::assign_key(b, Action::CycleRenderer, SDL_SCANCODE_F10, true);
+    CHECK(b.key[int(Action::CycleRenderer)] == SDL_SCANCODE_F10 && b.shift[int(Action::CycleRenderer)]);
+    CHECK(b.key[int(Action::CycleLayout)] == SDL_SCANCODE_F5 && !b.shift[int(Action::CycleLayout)]);
+    CHECK(b.key[int(Action::CycleView)] == SDL_SCANCODE_F10 && !b.shift[int(Action::CycleView)]);
+    // A DS button never takes Shift.
+    input::assign_key(b, Action::A, SDL_SCANCODE_K, true);
+    CHECK(b.key[int(Action::A)] == SDL_SCANCODE_K && !b.shift[int(Action::A)]);
+    Settings a;
+    a.controls = b;
+    const auto path = temp_ini();
+    CHECK(save_settings(path, a));
+    Settings c;
+    CHECK(load_settings(path, c));
+    CHECK(c.controls == b);
+    std::filesystem::remove(path);
+}
+
+// A settings file from before the hotkey actions: a new action keeps its default key unless the file gave it to another.
+void test_new_actions_from_old_file() {
+    using input::Action;
+    const auto path = temp_ini();
+    {
+        std::FILE* f = std::fopen(path.string().c_str(), "w");
+        std::fputs("controls.a.key = F5\ncontrols.open_menu.key = F1\n", f);  // (A on F5: the new renderer default)
+        std::fclose(f);
+    }
+    Settings s;
+    CHECK(load_settings(path, s));
+    CHECK(s.controls.key[int(Action::A)] == SDL_SCANCODE_F5);
+    CHECK(s.controls.key[int(Action::CycleRenderer)] == SDL_SCANCODE_UNKNOWN);  // (would have pressed A too)
+    CHECK(s.controls.key[int(Action::CycleFilter)] == SDL_SCANCODE_F8);         // (F8 is nobody's: default kept)
+    CHECK(s.controls.key[int(Action::CycleLayout)] == SDL_SCANCODE_F10 && s.controls.shift[int(Action::CycleLayout)]);
+    CHECK(s.controls.key[int(Action::ShowHotkeys)] == SDL_SCANCODE_H);
+    std::filesystem::remove(path);
+}
+
 }  // namespace
 
 int main() {
+    test_shift_bindings();
+    test_new_actions_from_old_file();
     test_eos_layout_defaults();
     test_round_trip();
     test_defaults_survive();

@@ -15,6 +15,8 @@
 #include <SDL3/SDL_timer.h>
 
 #include <cstdlib>
+#include <cstring>
+#include <vector>
 
 namespace ui {
 namespace {
@@ -61,12 +63,9 @@ Rml::String gamepad_name() {
     return name != nullptr ? Rml::String(name) : Rml::String("No gamepad detected");
 }
 
-Rml::String key_text(SDL_Scancode sc) {
-    std::string text = ::input::key_label(sc);
-    if (text == "Return") {
-        text = "Enter";
-    }
-    return text.empty() ? Rml::String("Not bound") : Rml::String(text);
+Rml::String binding_text(::input::Action action) {
+    const std::string text = ::input::binding_label(cfg().controls, action);
+    return text.empty() ? Rml::String("Not bound") : Rml::String(text == "Return" ? "Enter" : text);
 }
 
 Rml::String pad_text(const ::input::PadInput& pad) {
@@ -74,10 +73,30 @@ Rml::String pad_text(const ::input::PadInput& pad) {
     return text.empty() ? Rml::String("Not bound") : Rml::String(text);
 }
 
+// Actions from `first` on, each group together (in the order the groups first appear), so a heading shows once.
+std::vector<int> by_group(int first) {
+    std::vector<int> order;
+    std::vector<const char*> groups;
+    for (int i = first; i < ::input::kActionCount; ++i) {
+        const char* g = ::input::action_group(::input::Action(i));
+        bool known = false;
+        for (const char* k : groups) known |= std::strcmp(k, g) == 0;
+        if (!known) groups.push_back(g);
+    }
+    for (const char* g : groups)
+        for (int i = first; i < ::input::kActionCount; ++i)
+            if (std::strcmp(::input::action_group(::input::Action(i)), g) == 0) order.push_back(i);
+    return order;
+}
+
 }  // namespace
 
-ControlsWindow::ControlsWindow() {
+ControlsWindow::ControlsWindow(Page start) : mPage(start) {
     add_tab("Controls", [this](Rml::Element* content) { build_tab(content); });
+}
+
+void open_hotkeys() noexcept {
+    push_document(std::make_unique<ControlsWindow>(ControlsWindow::Page::Hotkeys));
 }
 
 void ControlsWindow::build_tab(Rml::Element* content) {
@@ -94,6 +113,11 @@ void ControlsWindow::build_tab(Rml::Element* content) {
         leftPane.add_group_button({.text = "Gamepad"}), rightPane, [this](Pane& pane) {
             mPage = Page::Gamepad;
             render_page(pane, Page::Gamepad);
+        });
+    leftPane.register_control(
+        leftPane.add_group_button({.text = "Hotkeys"}), rightPane, [this](Pane& pane) {
+            mPage = Page::Hotkeys;
+            render_page(pane, Page::Hotkeys);
         });
     leftPane.register_control(
         leftPane.add_select_button({
@@ -131,6 +155,7 @@ void ControlsWindow::build_tab(Rml::Element* content) {
                                     const auto defaults = ::input::Bindings::defaults();
                                     for (int i = 0; i < ::input::kActionCount; ++i) {
                                         cfg().controls.key[i] = defaults.key[i];
+                                        cfg().controls.shift[i] = defaults.shift[i];
                                         cfg().controls.pad[i] = defaults.pad[i];
                                     }
                                     commit();
@@ -151,10 +176,19 @@ void ControlsWindow::build_tab(Rml::Element* content) {
 
 void ControlsWindow::render_page(Pane& pane, Page page) {
     pane.clear();
+    if (page == Page::Hotkeys) {
+        render_hotkeys(pane);
+        return;
+    }
     const bool isPad = page == Page::Gamepad;
     const auto defaults = ::input::Bindings::defaults();
-    for (int i = 0; i < ::input::kActionCount; ++i) {
+    const char* group = nullptr;
+    for (const int i : by_group(0)) {
         const auto action = ::input::Action(i);
+        if (group == nullptr || std::strcmp(group, ::input::action_group(action)) != 0) {
+            group = ::input::action_group(action);
+            pane.add_section(group);
+        }
         pane.add_select_button({
                                    .key = ::input::action_label(action),
                                    .getValue =
@@ -163,12 +197,13 @@ void ControlsWindow::render_page(Pane& pane, Page page) {
                                                return pending_label();
                                            }
                                            return isPad ? pad_text(cfg().controls.pad[i]) :
-                                                          key_text(cfg().controls.key[i]);
+                                                          binding_text(::input::Action(i));
                                        },
                                    .isModified =
                                        [i, isPad, defaults] {
                                            return isPad ? !(cfg().controls.pad[i] == defaults.pad[i]) :
-                                                          cfg().controls.key[i] != defaults.key[i];
+                                                          cfg().controls.key[i] != defaults.key[i] ||
+                                                              cfg().controls.shift[i] != defaults.shift[i];
                                        },
                                })
             .on_pressed([this, i, isPad] {
@@ -177,7 +212,31 @@ void ControlsWindow::render_page(Pane& pane, Page page) {
             });
     }
     pane.add_rml(isPad ? "<br/>Press a row, then the button or stick direction wanted. Delete clears it; Esc cancels."
-                       : "<br/>Press a row, then the key wanted. Delete clears it; Esc cancels.");
+                       : "<br/>Press a row, then the key wanted; hold Shift with it for a hotkey like Shift+F10. Delete "
+                         "clears it; Esc cancels.");
+}
+
+// Every hotkey: what it does, its key and its gamepad button, by group (DS buttons are on the Keyboard and Gamepad pages).
+void ControlsWindow::render_hotkeys(Pane& pane) {
+    const SDL_GamepadType type = gamepad_type();
+    const bool pad = first_gamepad() != nullptr;
+    const char* group = nullptr;
+    for (const int i : by_group(::input::kFirstAppAction)) {
+        const auto action = ::input::Action(i);
+        if (group == nullptr || std::strcmp(group, ::input::action_group(action)) != 0) {
+            group = ::input::action_group(action);
+            pane.add_section(group);
+        }
+        std::string keys = binding_text(action);
+        const std::string button = ::input::pad_label(cfg().controls.pad[i], type);
+        if (pad && !button.empty()) keys += " / " + button;
+        pane.add_rml("<p><b>" + escape(::input::action_label(action)) + "</b>: " + escape(keys) + "<br/>" +
+                     escape(::input::action_help(action)) + "</p>");
+    }
+    pane.add_section("Fixed keys");
+    pane.add_rml("<p><b>Fullscreen</b>: Alt+Enter</p><p><b>Close a menu, cancel a binding</b>: Esc</p>"
+                 "<p><b>Mark a frame</b>: F12, while input is recorded (--record-input)</p>");
+    pane.add_rml("<br/>Change a key on the Keyboard page, a gamepad button on the Gamepad page.");
 }
 
 Rml::String ControlsWindow::pending_label() const {
@@ -201,6 +260,7 @@ void ControlsWindow::cancel_capture() {
     }
     mPendingAction = -1;
     mArmed = false;
+    mShiftAlone = false;
     set_event_capture({});
 }
 
@@ -258,8 +318,12 @@ bool ControlsWindow::capture_event(const SDL_Event& event) {
             } else {
                 ::input::assign_key(cfg().controls, action, SDL_SCANCODE_UNKNOWN);
             }
+        } else if (!mPendingPad && (event.key.scancode == SDL_SCANCODE_LSHIFT || event.key.scancode == SDL_SCANCODE_RSHIFT)) {
+            mShiftAlone = true;  // (Shift+key, or Shift itself when it is let go first)
+            return true;
         } else if (!mPendingPad) {
-            ::input::assign_key(cfg().controls, action, event.key.scancode);
+            mShiftAlone = false;
+            ::input::assign_key(cfg().controls, action, event.key.scancode, (event.key.mod & SDL_KMOD_SHIFT) != 0);
         } else {
             return true;  // a key while a gamepad button is wanted
         }
@@ -287,6 +351,14 @@ bool ControlsWindow::capture_event(const SDL_Event& event) {
         }
         return true;
     case SDL_EVENT_KEY_UP:
+        if (mShiftAlone && (event.key.scancode == SDL_SCANCODE_LSHIFT || event.key.scancode == SDL_SCANCODE_RSHIFT)) {
+            mShiftAlone = false;
+            ::input::assign_key(cfg().controls, action, event.key.scancode);
+            play_sound(kSoundBindingChanged);
+            commit();
+            cancel_capture();
+        }
+        return true;
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
     case SDL_EVENT_TEXT_INPUT:
         return true;

@@ -2,6 +2,29 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-28 (23): every hotkey bindable (Shift combos too) and a Hotkeys page
+
+**Done** (user: a help page for all hotkeys; bind keys like the layout change in the settings)
+- The fixed hotkeys in `main.cpp`'s `hotkey()` (Shift+F10 layout, Shift+F4 side screen position, F5 renderer, F6/F7
+  resolution, F8 filter, F9 3D frame rate) are now app actions (input.hpp: CycleLayout ... CycleFrameRate) handled in
+  `app_action`, with those keys as defaults; `hotkey()` is gone. New action ShowHotkeys (H) opens the Hotkeys page.
+- Bindings take Shift: `Bindings::shift[]` (app actions only); F10 and Shift+F10 are two actions (a plain key does not fire
+  with Shift held, a Shift key only with it). settings.ini keeps `controls.cycle_layout.key = shift+F10`. The capture in
+  Configure Inputs records Shift held with a key; Shift alone (Select's right Shift) still binds when let go first.
+  `assign_key` swaps only with the same form. A settings file without the new actions: each keeps its default unless the
+  file gave that key to another action (then unbound), so a key the player chose does not do two things.
+- Every action has a group and a sentence (input.cpp `kActions`): Configure Inputs shows the bindings under group headings;
+  the controls window has a third page, Hotkeys (also Settings > Input > Hotkeys, `ui::open_hotkeys`): each hotkey's key,
+  gamepad button (with a pad) and what it does, plus the fixed keys (Alt+Enter, Esc, F12 while recording). README: a hotkey
+  table.
+- Evidence: ctest 33/33 (new: settings `test_shift_bindings`, `test_new_actions_from_old_file`; `hotkeys_ui` = tests/
+  eos_hotkeys_ui.txt through ui_smoke.cmake, now with -DNAME); `work/hotkeys/shots/hotkeys.png` (page, grouped headings).
+
+**Open**: the in-game key handling (H, Shift+F10 on a running game) only checked by the logic and tests, not by a key press
+in a running game (scripts cannot hold real keys).
+
+**Next**: v0.5.5; the owner tries H, Shift+F10 and a rebind in the game (USER_CHECKS).
+
 ## 2026-11-28 (22): the owner's cutscene layout picks in scene_layouts.txt; the layout page kept in tools/scene_page
 
 **Done**
