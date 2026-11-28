@@ -47,7 +47,8 @@ AppImage mount, `portable.txt` is looked for next to the `.AppImage` file.
 3. `cd dist && sha256sum SkyPC-*.AppImage SkyPC-*.zip > SHA256SUMS.txt`.
 4. Push the tag, create a GitHub **pre-release** for it and upload the packages and `SHA256SUMS.txt`.
 
-Every package holds `recomplauncher.json` (from `tools/`, RecompLauncher's setup and settings: [PUBLISHING.md](PUBLISHING.md))
+Every package holds `recomplauncher.json` (from `tools/`, RecompLauncher's setup and settings: [PUBLISHING.md](PUBLISHING.md);
+in the AppImage also at the AppDir root, the one place the launcher reads it from there)
 and `SOURCE.txt` (the source commit and the melonDS commit: the GPL's source offer). Names follow RecompLauncher's
 rule, one file per system with the system and processor in it: `SkyPC-<version>-Windows-x64.zip`,
 `SkyPC-<version>-Linux-x64.AppImage`. A pre-release is shown as a beta there; normal players get the newest full release.

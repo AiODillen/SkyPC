@@ -2,6 +2,28 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-28 (19): RecompLauncher cloud saves ({data}), manifest made schema-valid and embedded in the AppImage
+
+**Done**
+- `RECOMPLAUNCHER_DATA` is SkyPC's data folder when set (after `--data-dir`, before `portable.txt`; main.cpp data-folder
+  block). First use copies `saves/` and `settings.ini` in from the portable or per-user folder (`adopt_earlier_data`,
+  copy not move; the game is not copied: the launcher re-runs `prepare` after every update).
+- `tools/recomplauncher.json`: top-level `saves: ["{data}/saves"]` (what backups and cloud saves copy: one path, same on
+  every OS, so a Windows save restores on a Deck); `config`/`folders` -> `{data}`; `prepare.done` = `{data}/game/manifest.ini`;
+  `game` -> `inputs` (`check.ids C2SP`, same dumps) with `{input:game}`; removed `prepare.timeout`. Validates against the
+  launcher's schema with 0 errors (was 4, incl. the old `timeout`, which makes the launcher skip the whole file).
+- `tools/package.py`: the AppImage now also has `/recomplauncher.json` at its root (only place the launcher reads there;
+  0.5.2 and older Linux builds fell back to the catalog copy).
+- Evidence: `./dev port build` ok, `./dev port test` 32/32. `dist/SkyPC-0.5.3-test-Linux-x64.AppImage` (not a release)
+  unpacked as the launcher does, bare ubuntu:22.04 + Mesa, `RECOMPLAUNCHER=1 RECOMPLAUNCHER_DATA={install}/recompdata`:
+  upgrade case (old save + settings in ~/.local/share) prepare exit 0 "saves copied from ...", cfie.sav sha256 identical,
+  wfc + settings copied, old folder untouched, start 1500 frames exit 0 (title screen); new player: nothing written to $HOME.
+
+**Open**: not tried in the launcher app itself (GUI). The catalog copy on recomplauncher.com is still the old manifest
+(players of 0.5.2 and older Linux builds use it): send the new file there too. Changes reach players only with a release.
+
+**Next**: release 0.5.3 (PACKAGING.md §0), then the USER_CHECKS RecompLauncher item; resubmit the manifest on recomplauncher.com.
+
 ## 2026-11-28 (18): RecompLauncher Linux fix, v0.5.2-alpha published
 
 **Done**

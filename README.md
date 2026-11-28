@@ -67,6 +67,7 @@ name and version; turn it off in Settings → Interface). It never downloads any
 |---|---|
 | Settings, saves, logs, bug dumps | Linux: `~/.local/share/SkyPC/ExplorersOfSky`; Windows: `%APPDATA%\SkyPC\ExplorersOfSky` |
 | The same, portable | put a file named `portable.txt` next to the program (next to the `.AppImage`): a `data` folder beside it is used |
+| The same, from RecompLauncher | `recompdata` in the game's folder in your Recomp Library (the launcher backs up and cloud-syncs `saves`); the first start there copies in the saves and settings from the folders above |
 | The game's save | `saves/cfie.sav` in that folder (the cartridge's own save) |
 | The log | `logs/skypc.log` |
 

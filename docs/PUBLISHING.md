@@ -18,6 +18,20 @@ Packaging mechanics themselves are in [PACKAGING.md](PACKAGING.md); licence rule
   - Env it sets: `RECOMPLAUNCHER=1`, `RECOMPLAUNCHER_MODE=bigpicture|desktop` (start fullscreen + skip our start screen in
     bigpicture), `RECOMPLAUNCHER_PAD=xbox|playstation` (button glyphs).
 - **The launcher supports Windows and Linux** (owner, 2026-11-24; this file once said Windows-only): ship both, the Windows zip and the Linux AppImage.
+- **Corrections (2026-11-28, from the launcher's docs/DEVELOPERS.md and its schema, recomplauncher.com/schema/recomplauncher.json):**
+  - Where the manifest is read, first found wins: `/recomplauncher.json` at the **AppImage root** (ours was only in
+    `usr/share/doc/skypc` until 0.5.3), the top of a release zip, the catalog copy, a Gitea/Forgejo repo (never GitHub).
+  - A manifest that does not fit the schema is **skipped whole**: ours had `prepare.timeout` (no such key) from 904d091
+    to 0.5.2. Check with `work/validate_rl.py work/recomplauncher-schema.json port/tools/recomplauncher.json`
+    (`./dev x uv run -q --no-project --with jsonschema python ...`).
+  - Top-level `game` is deprecated: the ROM is `inputs[{id:"game"}]` (`check.ids: ["C2SP"]`, `dumps`), passed as
+    `{input:game}` (`{game}` is not a placeholder). Places (`config[].file`, `folders.*`) are arrays of `{path, if}`.
+  - `RECOMPLAUNCHER_DATA` = `{data}` = `{install}/recompdata`, made before every step. SkyPC uses it as its data folder
+    (after `--data-dir`, before `portable.txt`); top-level `saves: ["{data}/saves"]` is what backups and **cloud saves**
+    copy (entries match by position, so one OS-independent path). `prepare.done` = `{data}/game/manifest.ini`. Every new
+    release runs `prepare` again with the player's ROM.
+  - On Linux the launcher always runs the unpacked AppImage from a plain folder (`APPIMAGE` unset): `start`/`prepare`
+    name `AppRun`.
 - Updates unpack over the install folder: never ship `settings.ini` in the zip (we don't); `portable.txt` must win.
 
 ## 2. DS ports surveyed

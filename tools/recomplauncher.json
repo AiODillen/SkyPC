@@ -3,18 +3,22 @@
   "format": 1,
   "name": "SkyPC",
   "repo": "AiODillen/SkyPC",
-  "game": {
-    "kind": "iso",
-    "label": "Your Pokémon Mystery Dungeon: Explorers of Sky ROM (.nds), European release (C2SP). The USA and Japanese releases are not supported yet.",
-    "dumps": [
-      { "name": "Europe", "size": 134217728, "crc32": "5d2537e9" }
-    ]
-  },
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Pokémon Mystery Dungeon: Explorers of Sky ROM (.nds), European release (C2SP). The USA and Japanese releases are not supported yet.",
+      "formats": [{ "type": "file", "extensions": ["nds"] }],
+      "check": { "ids": ["C2SP"] },
+      "dumps": [
+        { "name": "Europe", "size": 134217728, "crc32": "5d2537e9" }
+      ]
+    }
+  ],
   "prepare": {
     "program": ["skypc.exe", "AppRun", "skypc"],
-    "args": ["--setup-only", "--setup-rom", "{game}"],
+    "args": ["--setup-only", "--setup-rom", "{input:game}"],
     "label": "Building the game from your ROM",
-    "timeout": 1200
+    "done": ["{data}/game/manifest.ini"]
   },
   "start": {
     "program": ["skypc.exe", "AppRun", "skypc"]
@@ -23,24 +27,13 @@
     {
       "id": "main",
       "format": "ini",
-      "file": [
-        { "path": "{install}/data/settings.ini", "if": "{install}/portable.txt" },
-        { "path": "{config}/SkyPC/ExplorersOfSky/settings.ini", "if": "{config}/SkyPC/ExplorersOfSky" },
-        { "path": "{local}/SkyPC/ExplorersOfSky/settings.ini" }
-      ]
+      "file": [{ "path": "{data}/settings.ini" }]
     }
   ],
+  "saves": ["{data}/saves"],
   "folders": {
-    "saves": [
-      { "path": "{install}/data/saves", "if": "{install}/portable.txt" },
-      { "path": "{config}/SkyPC/ExplorersOfSky/saves", "if": "{config}/SkyPC/ExplorersOfSky" },
-      { "path": "{local}/SkyPC/ExplorersOfSky/saves" }
-    ],
-    "logs": [
-      { "path": "{install}/data/logs", "if": "{install}/portable.txt" },
-      { "path": "{config}/SkyPC/ExplorersOfSky/logs", "if": "{config}/SkyPC/ExplorersOfSky" },
-      { "path": "{local}/SkyPC/ExplorersOfSky/logs" }
-    ]
+    "saves": [{ "path": "{data}/saves" }],
+    "logs": [{ "path": "{data}/logs" }]
   },
   "settings": [
     {

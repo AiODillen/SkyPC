@@ -500,6 +500,9 @@ def package_linux(args):
     docs.mkdir(parents=True)
     copy_licenses(build_dir, docs)
     write_source_and_launcher_files(docs, version)
+    # RecompLauncher reads /recomplauncher.json from the AppImage's root (not usr/share/doc): without it there, it falls
+    # back to the copy in its catalog.
+    shutil.copy2(docs / "recomplauncher.json", appdir / "recomplauncher.json")
     shutil.copy2(llvm / "LICENSE.TXT", docs / "licenses" / "LLVM-Apache-2.0-with-LLVM-exception.txt")
     (appdir / "skypc.desktop").write_text(DESKTOP, encoding="utf-8")
     (appdir / "skypc.png").write_bytes(ico_png(ROOT / "game" / "res" / "skypc.ico"))

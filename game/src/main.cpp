@@ -3378,6 +3378,38 @@ public:
     bool perf = false;               // --perf: log hitches in frame pacing
 };
 
+// The per-user data folder SDL_GetPrefPath("SkyPC", "ExplorersOfSky") gives, worked out without making it.
+std::filesystem::path usual_data_dir() {
+#ifdef _WIN32
+    if (const char* appdata = std::getenv("APPDATA"); appdata && *appdata)
+        return std::filesystem::path(appdata) / "SkyPC" / "ExplorersOfSky";
+#else
+    if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) return std::filesystem::path(xdg) / "SkyPC" / "ExplorersOfSky";
+    if (const char* home = std::getenv("HOME"); home && *home)
+        return std::filesystem::path(home) / ".local" / "share" / "SkyPC" / "ExplorersOfSky";
+#endif
+    return {};
+}
+
+// RecompLauncher's data folder ({data}, RECOMPLAUNCHER_DATA) starts empty: the first time, the saves and settings of the
+// folder SkyPC used before (portable or per-user) are copied in, so a player updating through the launcher keeps them.
+// Copied, not moved: SkyPC started outside the launcher still finds its own. The game itself is not copied: the launcher
+// runs the setup step again after every update, which builds it here.
+void adopt_earlier_data(const std::filesystem::path& data_dir, const std::filesystem::path& portable_base) {
+    std::error_code ec;
+    if (std::filesystem::exists(data_dir / "saves", ec)) return;
+    std::filesystem::path old;
+    if (!portable_base.empty() && std::filesystem::exists(portable_base / "portable.txt", ec)) old = portable_base / "data";
+    else old = usual_data_dir();
+    if (old.empty() || std::filesystem::equivalent(old, data_dir, ec)) return;
+    if (std::filesystem::is_directory(old / "saves", ec)) {
+        std::filesystem::copy(old / "saves", data_dir / "saves", std::filesystem::copy_options::recursive, ec);
+        std::fprintf(stderr, "saves copied from %s%s\n", (old / "saves").string().c_str(), ec ? (": " + ec.message()).c_str() : "");
+    }
+    if (std::filesystem::exists(old / "settings.ini", ec) && !std::filesystem::exists(data_dir / "settings.ini", ec))
+        std::filesystem::copy_file(old / "settings.ini", data_dir / "settings.ini", ec);
+}
+
 // Reads the ROM and loads the recompiled game for it. False, with `error` set, if either cannot be used.
 // Each release keeps its own save (cfie.sav, cfip.sav), so playing one never replaces the other's: `save_path` is changed
 // to the release's, unless it was chosen with --save-file (`per_release_save` is false).
@@ -3492,8 +3524,9 @@ int main(int argc, char** argv) {
     std::filesystem::path data_dir, save_path, settings_path;
     bool data_dir_given = false;
     {
-        // --data-dir <folder> (testing) keeps everything in that folder; portable.txt next to the program keeps it in a
-        // data folder beside it.
+        // --data-dir <folder> (testing) keeps everything in that folder; RecompLauncher's RECOMPLAUNCHER_DATA ({data},
+        // the same place on every system, so its cloud saves move between Windows and Linux) comes next and wins over
+        // portable.txt, which keeps it in a data folder beside the program; otherwise the usual per-user folder.
         const char* base_path = SDL_GetBasePath();
         // (an AppImage runs from a read-only mount: "next to the program" is next to the .AppImage file)
         std::string appimage_dir;
@@ -3507,7 +3540,11 @@ int main(int argc, char** argv) {
         if (!given.empty()) {
             data_dir = given;
             std::filesystem::create_directories(data_dir, ec);
-        } else if (base && std::filesystem::exists(std::filesystem::path(base) / "portable.txt", ec)) {
+        } else if (const char* launcher_data = std::getenv("RECOMPLAUNCHER_DATA"); launcher_data && *launcher_data) {
+            data_dir = launcher_data;
+            std::filesystem::create_directories(data_dir, ec);
+            adopt_earlier_data(data_dir, base ? std::filesystem::path(base) : std::filesystem::path{});
+        } else if (base &&std::filesystem::exists(std::filesystem::path(base) / "portable.txt", ec)) {
             data_dir = std::filesystem::path(base) / "data";
             std::filesystem::create_directories(data_dir, ec);
         } else if (char* pref = SDL_GetPrefPath("SkyPC", "ExplorersOfSky")) {

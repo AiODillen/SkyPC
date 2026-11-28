@@ -569,6 +569,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
+- RecompLauncher skips a `recomplauncher.json` that fails its schema *whole*: validate every edit (PUBLISHING.md §1
+  corrections). It reads the AppImage's root copy, not `usr/share/doc`. Under it, data lives in `RECOMPLAUNCHER_DATA`.
+- `./dev x` keeps the cwd only under `/var/home/dillen/skypc` (WS); from the `/home/dillen/...` symlink path it runs at WS.
 - Talk box text: the game's whole text is at dialogue contents +0x128 (raw, with [tags]: [C]/[P] page end, [CN] centred line,
   [STS]..[STE] speaker, [CS:x]/[CR] colour, [K]/[W:n] waits, [M:x] icons), print cursor +0x98 (past [C] while the page waits).
   The layout wraps the word being typed as an inline-block with its hidden rest (`typing_word`) and centres [CN] rows from their
