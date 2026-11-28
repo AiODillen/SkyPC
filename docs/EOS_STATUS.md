@@ -2,6 +2,27 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-28 (18): RecompLauncher Linux fix, v0.5.2-alpha published
+
+**Done**
+- RecompLauncher on Linux: "Add ROM" failed with "that didn't work" and an empty setup log. The launcher unpacks the AppImage
+  into a plain folder whose only top-level program is `AppRun` (binary in `usr/bin/skypc`), and `tools/recomplauncher.json`
+  listed only `skypc.exe`/`skypc` for `prepare` and `start`, so nothing ran. Both now list `["skypc.exe", "AppRun", "skypc"]`
+  (a7026cc; the same change went to GitHub first as f9a616d and is merged back in f3b845e so the export fast-forwards).
+- Clean check of the 0.5.1 AppImage unpacked like the launcher does, in a bare ubuntu:22.04 with an empty `$HOME`: `AppRun
+  --setup-only --setup-rom` from another cwd, no network = exit 0 (65 units); `AppRun` headless with Mesa = title screen.
+- Version 0.5.2 (`c9f2a38`, tag `v0.5.2-alpha`) = the fix + the unreleased menu style / talk box / show=both work (entries
+  13-17). `dist/SkyPC-0.5.2-alpha-Linux-x64.AppImage` (226.8 MB, `./dev package --smoke` = SMOKE OK, start screen "Version
+  0.5.2-alpha") and `SkyPC-0.5.2-alpha-Windows-x64.zip` (93.6 MB, cross-built, not run). Both carry the fixed manifest and
+  SOURCE.txt -> c9f2a38; SHA256 in `dist/SHA256SUMS-0.5.2.txt`. Copyright guard clean (401 files).
+- Public export fast-forward, pushed main + tag; pre-release https://github.com/AiODillen/SkyPC/releases/tag/v0.5.2-alpha,
+  notes `../work/release-notes-0.5.2.md`.
+
+**Open**: the launcher itself not re-tried with the fix (needs the GUI); if it still fails, the copy of the manifest sent to
+recomplauncher.com needs updating. Windows zip not run.
+
+**Next**: user retries "Add ROM" in RecompLauncher with 0.5.2.
+
 ## 2026-11-28 (17): menu styles on every native window
 
 **Done**
