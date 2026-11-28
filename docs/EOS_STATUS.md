@@ -2,6 +2,23 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-28 (22): the owner's cutscene layout picks in scene_layouts.txt; the layout page kept in tools/scene_page
+
+**Done**
+- The owner picked layouts for 41 scenes on the page (https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo, pinned; seam: haze).
+  `tools/scene_page/apply_picks.py` wrote the 36 that differ: 20 rows edited (mostly bottom -> both: opening montage T02A0201-04,
+  guild-front / cliff / Temporal Tower scenes M02A0101-05, M13A0101, M20A03xx, M21A0101, M24A0104, M25A04xx, M26A01xx/0503;
+  M26A0601 -> auto), M01A0208 gets its own `show=bottom other=hide` before the shared beach `map=12` row, 11 scenes without a row
+  get one at the end (M01A0102/0205/0207, M20A0307, M24A0201, M26A0606 both; M17A0101/0102, T02A0502, common/72 bottom;
+  C00A0201 other=hide). Table 73 -> 85 rows, parses clean.
+- Evidence: rebuilt page data with the new table: 0 picks differ from what the table does. Opening run with layouts on
+  (`work/both/picks/`, EOS_SCENE_TRACE): T02A0201-04 match their rows; frames 900/1500 stacked (sky into the island art, no
+  visible seam), 3300 title on the bottom screen. ctest 32/32.
+- Survey runner, data builder, page and apply script are in `tools/scene_page/` (README: apply picks, remake and republish the
+  page to the same URL, which keeps the picks). Screenshots and survey output stay out of git (`../work/survey`).
+
+**Next**: v0.5.4 with the new table; the owner checks the stacked opening and guild scenes in the game.
+
 ## 2026-11-28 (21): show=both seam "haze" (no more doubled shapes); cutscene survey redone for a layout page
 
 **Done**

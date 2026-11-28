@@ -1,0 +1,335 @@
+<title>SkyPC Cutscene Layouts</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a sticky filter bar over a grid of scene cards, each a 16:9 window preview with its DS pair and the choice under it. */
+:root {
+  --bg: #eef0f5; --surface: #ffffff; --sunk: #e3e6ee; --line: #cdd2de;
+  --fg: #1b2030; --muted: #5a6275; --accent: #d9572c; --accent-fg: #ffffff; --teal: #17807f;
+  --changed: #b5462a; --ok: #2d7a4b; --window: #0b0e16;
+  --display: "Pixelify Sans", "Atkinson Hyperlegible", system-ui, sans-serif;
+  --body: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121521; --surface: #1b2030; --sunk: #232a3d; --line: #323a51;
+  --fg: #e8ebf3; --muted: #9aa3b8; --accent: #f07a4c; --accent-fg: #1b0c05; --teal: #4fc2bf;
+  --changed: #ff9a72; --ok: #6fd39a; --window: #06080d; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121521; --surface: #1b2030; --sunk: #232a3d; --line: #323a51;
+  --fg: #e8ebf3; --muted: #9aa3b8; --accent: #f07a4c; --accent-fg: #1b0c05; --teal: #4fc2bf;
+  --changed: #ff9a72; --ok: #6fd39a; --window: #06080d; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 24px 64px; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 1320px; margin: 0 auto; display: grid; gap: 28px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 700; text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: 2.1rem; letter-spacing: .01em; }
+h2 { font-size: 1.35rem; }
+p { margin: 0; max-width: 68ch; }
+.lede { color: var(--muted); }
+header { display: grid; gap: 10px; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.chip { font-family: var(--mono); font-size: .78rem; padding: 3px 9px; border-radius: 999px; background: var(--sunk); color: var(--fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chip b { font-weight: 600; }
+.chip.save { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+.chip.save.ok { color: var(--ok); border-color: currentColor; }
+.chip.save.err { color: var(--changed); border-color: currentColor; }
+section { display: grid; gap: 14px; }
+/* seam comparison */
+.seams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.seam { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 8px; cursor: pointer; }
+.seam img { width: 100%; image-rendering: pixelated; border-radius: 4px; display: block; }
+.seam .row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.seam h3 { font-size: 1.05rem; }
+.seam p { font-size: .85rem; color: var(--muted); }
+.seam[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.tag { font-family: var(--mono); font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; color: var(--teal); }
+/* toolbar */
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.bar label { font-size: .8rem; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+select, input[type=search], textarea { font: inherit; font-size: .9rem; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+input[type=search] { min-width: 0; width: 13rem; max-width: 100%; }
+button { font: inherit; cursor: pointer; }
+.btn { font-size: .85rem; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg); font-weight: 700; }
+.btn.ghost { background: transparent; color: var(--accent); }
+:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.count { margin-left: auto; font-family: var(--mono); font-size: .8rem; color: var(--muted); }
+/* chapters + cards */
+.chapter { display: grid; gap: 12px; }
+.chapter > h2 { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.chapter > h2 small { font-family: var(--mono); font-size: .75rem; color: var(--muted); font-weight: 400; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: grid; grid-template-rows: auto auto 1fr; min-width: 0; }
+.card.changed { border-color: var(--changed); }
+.shot { position: relative; background: var(--window); }
+.shot canvas { width: 100%; aspect-ratio: 16 / 9; display: block; }
+.shot .pill { position: absolute; left: 8px; top: 8px; font-family: var(--mono); font-size: .7rem; background: rgba(0,0,0,.62); color: #fff; padding: 2px 7px; border-radius: 4px; }
+.ds { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; background: var(--window); }
+.ds div { aspect-ratio: 4 / 3; background-size: 200% 100%; background-repeat: no-repeat; image-rendering: pixelated; }
+.ds div:last-child { background-position: 100% 0; }
+.body { padding: 12px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.title h3 { font-family: var(--mono); font-size: .98rem; font-weight: 600; overflow-wrap: anywhere; }
+.meta { font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.now { font-size: .82rem; padding: 6px 8px; background: var(--sunk); border-radius: 6px; overflow-wrap: anywhere; }
+.now code { font-family: var(--mono); font-size: .78rem; }
+.pick { display: grid; gap: 4px; }
+.pick > span { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.seg { display: flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; width: max-content; max-width: 100%; }
+.seg button { border: 0; background: var(--surface); color: var(--fg); padding: 5px 11px; font-size: .84rem; border-right: 1px solid var(--line); }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); font-weight: 700; }
+.seg button.is-now:not([aria-pressed="true"]) { box-shadow: inset 0 -3px 0 var(--teal); }
+textarea { width: 100%; min-height: 2.4em; resize: vertical; box-sizing: border-box; }
+.legend { font-size: .8rem; color: var(--muted); display: flex; gap: 16px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 18px; height: 10px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
+.empty { padding: 28px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; }
+.note { font-size: .85rem; color: var(--muted); }
+@media (max-width: 760px) { .seams { grid-template-columns: 1fr; } .count { margin-left: 0; } h1 { font-size: 1.7rem; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="tag">SkyPC · stacked layout · EU release</span>
+    <h1>Cutscene layouts</h1>
+    <p class="lede">Every scene where Explorers of Sky uses both DS screens, from a fresh survey of the opening, chapter 2, the Crew Room and the first story step of chapters 3 to 27. For each one, pick which screen the single-screen window shows. The preview draws a 16:9 window the way SkyPC does. Your picks are saved here, and Claude turns them into rows of <code>scene_layouts.txt</code>.</p>
+    <div class="stats" id="stats"><span class="chip">Loading scenes…</span></div>
+  </header>
+
+  <section aria-labelledby="seam-h">
+    <h2 id="seam-h">Where the stacked screens meet</h2>
+    <p class="note">The seam between the top and bottom screen in "Both". Crossfade was the old one: it repeats the other screen's edge, so the guild's ears showed twice. Click the one you want.</p>
+    <div class="seams" role="radiogroup" aria-label="Seam style" id="seams"></div>
+  </section>
+
+  <section aria-labelledby="scenes-h">
+    <h2 id="scenes-h">Scenes</h2>
+    <div class="legend">
+      <span><i style="background:var(--accent)"></i>your pick</span>
+      <span><i style="background:var(--teal)"></i>what the table does today</span>
+      <span><i style="border:2px solid var(--changed)"></i>card differs from today</span>
+    </div>
+    <div class="bar">
+      <label for="f-ch">Chapter <select id="f-ch"><option value="">All</option></select></label>
+      <label for="f-now">Today <select id="f-now"><option value="">Any</option><option value="auto">Automatic</option><option value="bottom">Bottom</option><option value="top">Top</option><option value="both">Both</option></select></label>
+      <label for="f-state">Show <select id="f-state"><option value="">All scenes</option><option value="open">Not decided</option><option value="decided">Decided</option><option value="changed">Changed from today</option></select></label>
+      <label for="f-q"><span class="sr">Find</span> <input id="f-q" type="search" placeholder="Script, map, note"></label>
+      <button class="btn ghost" id="copy" type="button">Copy changes as table rows</button>
+      <span class="count" id="count"></span>
+    </div>
+    <div id="chapters"></div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const SHOWS = [["auto", "Auto"], ["bottom", "Bottom"], ["top", "Top"], ["both", "Both"]];
+  const OTHERS = [["overlay", "Overlay"], ["hide", "Hide"], ["talk", "Talk only"]];
+  const SEAMS = [
+    { id: "crossfade", name: "Crossfade", note: "Each screen's edge rows laid over the other. Shows shapes twice.", img: "seam/crossfade" },
+    { id: "mix", name: "Colour mix", note: "Only blurred edge colour crosses, both ways. The bottom edge smears up into the sky.", img: "seam/mix" },
+    { id: "haze", name: "Haze (new default)", note: "The top screen's blurred colour fades down over the bottom one. Cut-off shapes fade into the sky.", img: "seam/haze" },
+  ];
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const docId = id => id.replace(/[^A-Za-z0-9_-]/g, "_");
+  let scenes = [], choices = {}, seamPick = null, db = null, saveState = "local";
+  const imgs = {};
+
+  // ---------- data from the store ----------
+  (async () => {
+    try { db = await window.claude?.use?.("db"); } catch (e) { db = null; }
+    if (!db) { saveState = "off"; renderStats(); return; }
+    const timer = setTimeout(() => { saveState = "slow"; renderStats(); }, 10000);
+    db.collection("choices").onSnapshot(snap => {
+      if (!snap.metadata.fromCache) clearTimeout(timer);
+      const next = {};
+      for (const d of snap.docs) if (d.exists) next[d.id] = d.data();
+      choices = next;
+      if (saveState === "local" || saveState === "slow") saveState = snap.metadata.fromCache ? saveState : "ok";
+      renderAllChoices();
+    }, () => { clearTimeout(timer); saveState = "err"; renderStats(); });
+    db.doc("settings/seam").onSnapshot(s => { seamPick = s.exists ? s.data().style : null; renderSeams(); }, () => {});
+  })();
+
+  async function save(id, body) {
+    choices[id] = { ...(choices[id] || {}), ...body };
+    renderAllChoices();
+    if (!db) return;
+    try {
+      await db.collection("choices").doc(id).set({ ...choices[id], at: new Date().toISOString() });
+      saveState = "ok";
+    } catch (e) { saveState = "err"; }
+    renderStats();
+  }
+
+  // ---------- seam ----------
+  function renderSeams() {
+    const pick = seamPick || "haze";
+    document.getElementById("seams").innerHTML = SEAMS.map(s => `
+      <div class="seam" role="radio" tabindex="0" aria-checked="${s.id === pick}" data-seam="${s.id}">
+        <div class="row"><h3>${esc(s.name)}</h3>${s.id === pick ? `<span class="tag">${seamPick ? "your pick" : "default"}</span>` : ""}</div>
+        <img src="${s.img}-guild.png" alt="${esc(s.name)} seam at the guild front at sunset" loading="lazy">
+        <img src="${s.img}-beach.png" alt="${esc(s.name)} seam at the beach at sunset" loading="lazy">
+        <p>${esc(s.note)}</p>
+      </div>`).join("");
+  }
+  document.getElementById("seams").addEventListener("click", e => pickSeam(e.target.closest("[data-seam]")));
+  document.getElementById("seams").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickSeam(e.target.closest("[data-seam]")); } });
+  async function pickSeam(el) {
+    if (!el) return;
+    seamPick = el.dataset.seam; renderSeams();
+    if (db) { try { await db.doc("settings/seam").set({ style: seamPick }); } catch (e) { saveState = "err"; renderStats(); } }
+  }
+
+  // ---------- preview: the 16:9 window SkyPC draws ----------
+  function load(src) {
+    if (!imgs[src]) imgs[src] = new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+    return imgs[src];
+  }
+  async function drawPreview(canvas, scene, show) {
+    const img = await load(scene.img);
+    const W = 640, H = 360, ctx = canvas.getContext("2d");
+    canvas.width = W; canvas.height = H;
+    ctx.fillStyle = "#06080d"; ctx.fillRect(0, 0, W, H);
+    if (!img) return;
+    const top = [0, 0, 256, 192], bottom = [256, 0, 256, 192];
+    const one = show === "top" ? top : bottom;
+    // blurred fill beside the picture (the game's bar fill)
+    const fill = show === "both" ? top : one;
+    ctx.save(); ctx.filter = "blur(14px) brightness(.55)"; ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(img, ...fill, -40, -30, W + 80, H + 60); ctx.restore();
+    ctx.imageSmoothingEnabled = false;
+    if (show !== "both") {
+      const h = H, w = h * 4 / 3, x = (W - w) / 2;
+      ctx.drawImage(img, ...one, x, 0, w, h);
+      return;
+    }
+    const s = H / 384, w = 256 * s, x = (W - w) / 2, seam = 192 * s;
+    ctx.drawImage(img, ...top, x, 0, w, seam);
+    ctx.drawImage(img, ...bottom, x, seam, w, seam);
+    // haze seam: the top screen's last rows, blurred along the row, fading down over the bottom screen (10%)
+    const band = Math.max(2, Math.round(seam * 0.10)), strip = document.createElement("canvas");
+    strip.width = 256; strip.height = 1;
+    const sc = strip.getContext("2d");
+    sc.filter = "blur(5px)"; sc.drawImage(img, 0, 184, 256, 8, 0, 0, 256, 1);
+    ctx.imageSmoothingEnabled = true;
+    for (let i = 0; i < band; i++) {
+      ctx.globalAlpha = 1 - i / band; ctx.drawImage(strip, x, seam + i, w, 1);
+      if (i < band / 2) { ctx.globalAlpha = 1 - i / (band / 2); ctx.drawImage(strip, x, seam - 1 - i, w, 1); }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------- cards ----------
+  const nowOf = s => s.row ? s.row.show : "auto";
+  const otherNowOf = s => s.row ? s.row.other : "overlay";
+  const pickOf = s => choices[docId(s.id)] || {};
+  const changed = s => { const p = pickOf(s); return (p.show && p.show !== nowOf(s)) || (p.other && p.other !== otherNowOf(s)); };
+  const kind = s => s.script.startsWith("request/6/") ? "Scene" : /^request\/[35]\//.test(s.script) ? "Walking" : s.main === "top-menu" ? "Menu" : s.main === "questionnaire" ? "Questionnaire" : s.main === "dungeon" ? "Dungeon" : "Other";
+  const label = s => kind(s) === "Walking" ? `Walking, map ${s.map}` : s.name === "none" ? `${s.main || "screen"}, map ${s.map}` : s.name;
+
+  function cardHtml(s) {
+    const id = docId(s.id), now = nowOf(s);
+    const row = s.row ? `Line ${s.row.line}: <code>${esc(s.row.text)}</code>${s.row.note ? `<br><span class="meta">${esc(s.row.note)}</span>` : ""}` : "No row: <b>automatic</b> (a blank screen is hidden, otherwise the bottom one shows)";
+    return `<article class="card" data-id="${id}">
+      <div class="shot"><canvas aria-label="Preview of ${esc(label(s))} in a 16:9 window"></canvas><span class="pill"></span></div>
+      <div class="ds" aria-label="The DS screens: top left, bottom right"><div style="background-image:url('${s.img}')"></div><div style="background-image:url('${s.img}')"></div></div>
+      <div class="body">
+        <div class="title"><h3>${esc(label(s))}</h3><span class="meta">${esc(kind(s))} · ${s.seconds}s</span></div>
+        <div class="meta">Story ${esc(s.chapter)} · frame ${s.frame} of ${esc(s.run)} · ${s.intervals} time${s.intervals === 1 ? "" : "s"} on screen</div>
+        <div class="now">Today: ${row}</div>
+        <div class="pick"><span>Show</span><div class="seg" data-k="show">${SHOWS.map(([v, t]) => `<button type="button" data-v="${v}" class="${v === now ? "is-now" : ""}">${t}</button>`).join("")}</div></div>
+        <div class="pick"><span>The other screen's windows</span><div class="seg" data-k="other">${OTHERS.map(([v, t]) => `<button type="button" data-v="${v}" class="${v === otherNowOf(s) ? "is-now" : ""}">${t}</button>`).join("")}</div></div>
+        <label class="pick" for="n-${id}"><span>Note</span><textarea id="n-${id}" rows="1" placeholder="Anything for this scene"></textarea></label>
+      </div></article>`;
+  }
+
+  function renderCardChoice(card) {
+    const s = byId[card.dataset.id], p = pickOf(s), show = p.show || nowOf(s), other = p.other || otherNowOf(s);
+    card.querySelectorAll('.seg[data-k="show"] button').forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === show && !!p.show)));
+    card.querySelectorAll('.seg[data-k="other"] button').forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === other && !!p.other)));
+    const ta = card.querySelector("textarea");
+    if (document.activeElement !== ta) ta.value = p.note || "";
+    card.classList.toggle("changed", !!changed(s));
+    const pill = card.querySelector(".pill");
+    pill.textContent = (p.show ? "your pick: " : "today: ") + ({ auto: "automatic", bottom: "bottom screen", top: "top screen", both: "both, stacked" }[show]);
+    if (card.dataset.drawn !== show) { card.dataset.drawn = show; drawPreview(card.querySelector("canvas"), s, show === "auto" ? "bottom" : show); }
+  }
+  function renderAllChoices() { document.querySelectorAll(".card").forEach(renderCardChoice); renderStats(); applyFilter(); }
+
+  let byId = {};
+  function renderStats() {
+    const el = document.getElementById("stats");
+    if (!scenes.length) return;
+    const n = k => scenes.filter(s => nowOf(s) === k).length;
+    const decided = scenes.filter(s => pickOf(s).show || pickOf(s).other).length, ch = scenes.filter(changed).length;
+    const st = { ok: ["ok", "Saved"], err: ["err", "Could not save: check your connection, then pick again"], off: ["", "Picks stay on this page only (sign in to save them)"], slow: ["", "Saved picks not reached yet"], local: ["", "Loading saved picks…"] }[saveState];
+    el.innerHTML = `<span class="chip"><b>${scenes.length}</b> scenes</span><span class="chip">today: <b>${n("both")}</b> both · <b>${n("bottom")}</b> bottom · <b>${n("top")}</b> top · <b>${n("auto")}</b> automatic</span>
+      <span class="chip"><b>${decided}</b> decided · <b>${ch}</b> changed</span><span class="chip save ${st[0]}">${esc(st[1])}</span>`;
+  }
+
+  function applyFilter() {
+    const ch = document.getElementById("f-ch").value, now = document.getElementById("f-now").value, state = document.getElementById("f-state").value;
+    const q = document.getElementById("f-q").value.trim().toLowerCase();
+    let shown = 0;
+    document.querySelectorAll(".chapter").forEach(sec => {
+      let any = 0;
+      sec.querySelectorAll(".card").forEach(card => {
+        const s = byId[card.dataset.id], p = pickOf(s);
+        const ok = (!ch || s.section === ch) && (!now || nowOf(s) === now)
+          && (!state || (state === "open" ? !(p.show || p.other) : state === "decided" ? !!(p.show || p.other) : changed(s)))
+          && (!q || [s.name, s.script, String(s.map), label(s), p.note || "", s.row?.note || ""].join(" ").toLowerCase().includes(q));
+        card.hidden = !ok; if (ok) { any++; shown++; }
+      });
+      sec.hidden = !any;
+    });
+    document.getElementById("count").textContent = `${shown} of ${scenes.length} shown`;
+    const empty = document.getElementById("none");
+    if (empty) empty.hidden = shown > 0;
+  }
+  ["f-ch", "f-now", "f-state"].forEach(i => document.getElementById(i).addEventListener("change", applyFilter));
+  document.getElementById("f-q").addEventListener("input", applyFilter);
+
+  document.getElementById("chapters").addEventListener("click", e => {
+    const b = e.target.closest(".seg button"); if (!b) return;
+    const card = b.closest(".card"), k = b.closest(".seg").dataset.k, cur = pickOf(byId[card.dataset.id]);
+    save(card.dataset.id, { [k]: cur[k] === b.dataset.v ? null : b.dataset.v });  // (clicking your pick again clears it)
+  });
+  document.getElementById("chapters").addEventListener("change", e => {
+    if (e.target.tagName !== "TEXTAREA") return;
+    const card = e.target.closest(".card");
+    if ((pickOf(byId[card.dataset.id]).note || "") !== e.target.value) save(card.dataset.id, { note: e.target.value });
+  });
+
+  // table rows for the picks that differ from today
+  document.getElementById("copy").addEventListener("click", async e => {
+    const lines = scenes.filter(changed).map(s => {
+      const p = pickOf(s), show = p.show || nowOf(s), other = p.other || otherNowOf(s);
+      const match = kind(s) === "Walking" || s.name === "none" ? `map=${s.map}` : `script=${s.name}`;
+      return `${match} show=${show}${other !== "overlay" ? ` other=${other}` : ""}`.padEnd(48) + `# ${label(s)}${p.note ? ": " + p.note : ""}`;
+    });
+    const text = lines.length ? lines.join("\n") : "# no changes yet";
+    const btn = e.currentTarget;
+    try { await navigator.clipboard.writeText(text); btn.textContent = `Copied ${lines.length} row${lines.length === 1 ? "" : "s"}`; }
+    catch { btn.textContent = "Copy blocked: rows are in the console"; console.log(text); }
+    setTimeout(() => { btn.textContent = "Copy changes as table rows"; }, 2500);
+  });
+
+  // ---------- boot ----------
+  renderSeams();
+  fetch("scenes.json").then(r => r.json()).then(list => {
+    scenes = list; byId = Object.fromEntries(list.map(s => [docId(s.id), s]));
+    const sections = [...new Set(list.map(s => s.section))];
+    document.getElementById("f-ch").insertAdjacentHTML("beforeend", sections.map(c => `<option>${esc(c)}</option>`).join(""));
+    document.getElementById("chapters").innerHTML = sections.map(c => {
+      const items = list.filter(s => s.section === c);
+      return `<div class="chapter"><h2>${esc(c)} <small>${items.length} scene${items.length === 1 ? "" : "s"}</small></h2><div class="grid">${items.map(cardHtml).join("")}</div></div>`;
+    }).join("") + `<p class="empty" id="none" hidden>No scene matches these filters.</p>`;
+    renderAllChoices();
+  }).catch(() => { document.getElementById("stats").innerHTML = '<span class="chip save err">The scene list did not load. Reload the page.</span>'; });
+})();
+</script>

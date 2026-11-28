@@ -21,10 +21,10 @@
 
 # Opening movie (before the title menu): one tall picture over both DS screens. The automatic choice flipped between
 # the screens during the pan (the movie seemed to jump up/down); the bottom screen carries the montage, so keep it.
-script=T02A0201 show=bottom other=hide         # sky/sea montage [02]
-script=T02A0202 show=bottom other=hide         # Lapras at sea [03]
-script=T02A0203 show=bottom other=hide         # treasure items [04]
-script=T02A0204 show=bottom other=hide         # crystal/legendary art [05]
+script=T02A0201 show=both other=hide            # sky/sea montage [02] (layout page)
+script=T02A0202 show=both other=hide            # Lapras at sea [03] (layout page)
+script=T02A0203 show=both other=hide            # treasure items [04] (layout page)
+script=T02A0204 show=both                       # crystal/legendary art [05] (layout page)
 script=T02A0205 show=bottom other=hide         # meadow / partner [06]
 script=T02A0301 show=bottom other=hide         # beach montage (game logo on top) [07]
 script=T02A0302 show=bottom other=hide         # guild montage [08]
@@ -45,12 +45,13 @@ script=M01A0103 show=both                       # beach wake-up: Piplup and the 
 script=M01A0104 show=both                       # guild front at sunset (top: clouds, footprint-stone insert) [62]
 map=333 show=bottom                             # Krabby cutaway 1 [64]
 map=334 show=bottom                             # Krabby cutaway 2 [65]
+script=M01A0208 show=bottom other=hide          # M01A0208 (layout page)
 map=12 show=both                                # beach at sunset (top: sea): Krabby bubbles, Koffing/Zubat, after Beach Cave [63,66,68,70,78]
-script=M02A0101 map=198 show=bottom             # guild front again (chapter 2 start) [80]
+script=M02A0101 map=198 show=both               # guild front again (chapter 2 start) [80] (layout page)
 
 # Chapter 2: guild registration (survey of a Beach Cave save played on to the guild hall).
-script=M02A0104 show=bottom                     # inside the guild: actors and talk below, sunset above
-script=M02A0105 show=bottom                     # guild front: actors below, sunset clouds above
+script=M02A0104 show=both                       # inside the guild: actors and talk below, sunset above (layout page)
+script=M02A0105 show=both                       # guild front: actors below, sunset clouds above (layout page)
 script=M02A0110 map=207 show=bottom other=hide  # team-name keyboard below (top: the name-entry help box)
 
 # Walking and talking in ground mode: the top screen only shows the Controls chart.
@@ -65,23 +66,23 @@ script=request/5/* show=bottom other=hide       # walking with the level's own s
 script=request/9/* show=bottom                  # Hidden Land summit talk (UM24): Hidden Land picture on top
 script=M04A0106 show=top                        # sentry duty: the grate seen from below on top; Loudred and the menus below
 script=M05A0202 show=top                        # world map with the route arrow on top; Chatot's talk below
-script=M13A0101 show=top                        # Grovyle's wanted poster on top; the crowd's talk below
+script=M13A0101 show=both                       # Grovyle's wanted poster on top; the crowd's talk below (layout page)
 script=M20A0311 show=top                        # world map on top; talk below
-script=M24A0104 show=top                        # close-up on top (bottom: only the cave wall)
+script=M24A0104 show=both                       # close-up on top (bottom: only the cave wall) (layout page)
 script=M24A0207 show=top                        # world map: "The clouds parted over the Hidden Land!" below
 script=M02D0112 show=bottom                     # guild front at sunset: sky on top
 script=M04A0103 show=bottom                     # guild front: the grate close-up on top, Piplup and the talk below
-script=M21A0101 show=bottom                     # guild front at sunset
-script=M26A0601 show=bottom                     # guild front at sunset
+script=M21A0101 show=both                       # guild front at sunset (layout page)
+script=M26A0601 show=auto                       # guild front at sunset (layout page)
 script=M20A0101 show=both                       # beach: sea picture on top
-script=M20A0302 show=bottom                     # sunset cliff (Grovyle): sky on top
-script=M20A0305 show=bottom
-script=M20A0309 show=bottom
-script=M25A0402 show=bottom                     # Temporal Tower picture on top; the team and talk below
-script=M25A0405 show=bottom
-script=M26A0101 show=bottom                     # red vortex on top
-script=M26A0102 show=bottom                     # the tower's gear door on top
-script=M26A0503 show=bottom                     # the tower in the sky on top
+script=M20A0302 show=both                       # sunset cliff (Grovyle): sky on top (layout page)
+script=M20A0305 show=both                       #  (layout page)
+script=M20A0309 show=both                       #  (layout page)
+script=M25A0402 show=both                       # Temporal Tower picture on top; the team and talk below (layout page)
+script=M25A0405 show=both                       #  (layout page)
+script=M26A0101 show=both                       # red vortex on top (layout page)
+script=M26A0102 show=both                       # the tower's gear door on top (layout page)
+script=M26A0503 show=both                       # the tower in the sky on top (layout page)
 # All later routines (survey 2026-11-19, 154 routines EVENT_M03_* .. EVENT_M26_*). The rule used above: show=top only when the
 # bottom has no actors (world map, picture or close-up over talk on black or a bare wall); a picture the team looks at
 # while they stand below stays bottom.
@@ -123,3 +124,16 @@ ovl=29 show=bottom other=hide                   # every dungeon floor [71-77, Dr
 fit map=201                             # guild ladder room (a 408 px wide map: 456 px of 21:9 showed black bars either side)
 fit map=195                             # guild front, chapter 4 (bug dump 2026-11-26: walking left at 21:9 showed black past the map's left end)
 fit map=198                             # guild front, chapter 2
+
+# Picked on the cutscene layout page (tools/scene_page), scenes no row above covers.
+script=C00A0201 show=auto other=hide            # C00A0201 (layout page)
+script=M01A0102 show=both                       # M01A0102 (layout page)
+script=M01A0205 show=both                       # M01A0205 (layout page)
+script=M01A0207 show=both                       # M01A0207 (layout page)
+script=M17A0101 show=bottom                     # M17A0101 (layout page)
+script=M17A0102 show=bottom                     # M17A0102 (layout page)
+script=M20A0307 show=both                       # M20A0307 (layout page)
+script=M24A0201 show=both                       # M24A0201 (layout page)
+script=M26A0606 show=both                       # M26A0606 (layout page)
+script=T02A0502 show=bottom                     # T02A0502 (layout page)
+script=common/72 show=bottom                    # common/72 (layout page)

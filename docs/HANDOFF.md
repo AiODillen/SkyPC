@@ -3,6 +3,8 @@
 Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `docs/GOALS.md` (what the user wants), then
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
+Cutscene layouts (which screen each two-screen scene shows): the owner picks them on a private claude.ai page,
+https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` says how to apply the picks and remake the page.
 
 ## Dungeon / text speed (QoL tier 1) - 2026-11-26
 - `game.dungeon_speed` 1-4 (Settings > Game, bindable action `dungeon_speed`, default key D) and `game.text_speed` 1-4/instant: hooks in
