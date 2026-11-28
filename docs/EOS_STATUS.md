@@ -17,7 +17,11 @@
 - Survey runner, data builder, page and apply script are in `tools/scene_page/` (README: apply picks, remake and republish the
   page to the same URL, which keeps the picks). Screenshots and survey output stay out of git (`../work/survey`).
 
-**Next**: v0.5.4 with the new table; the owner checks the stacked opening and guild scenes in the game.
+- v0.5.4-alpha published (`47fd18d`): AppImage 226.8 MB (manifest at its root, SMOKE OK, start screen "Version 0.5.4-alpha"
+  over the stacked opening), Windows zip 93.7 MB (cross-built); SOURCE.txt -> 47fd18d; SHA256 `dist/SHA256SUMS-0.5.4.txt`; guard
+  clean (407). Pre-release https://github.com/AiODillen/SkyPC/releases/tag/v0.5.4-alpha, notes `../work/release-notes-0.5.4.md`.
+
+**Next**: the owner checks the stacked opening and guild scenes in the game (USER_CHECKS); more picks: tools/scene_page/README.md.
 
 ## 2026-11-28 (21): show=both seam "haze" (no more doubled shapes); cutscene survey redone for a layout page
 
