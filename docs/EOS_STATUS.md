@@ -23,6 +23,17 @@
   more jumps and a dungeon (work/ch3/play/run.log). Report 165794 does not reproduce here: likely NVIDIA/driver side.
 1. Get crash-*.txt/.dmp from the player of report 165794.
 
+## 2026-11-29 (30): smaller moves list group; move wheel also with the battle log shown
+
+**Done** (user: the move details run into the window's edge, make the moves list and info smaller; the L wheel must show while the
+battle log is on screen, as soon as it is the leader's (or the controlled partner's) turn)
+- Dungeon moves list (main.cpp `keep_moves`): list, its help box and its action menu at 3/4 of the picture's scale; list + details
+  panel centred as a pair between the HUD column and the right edge; the action menu over the panel's left side at the list's top.
+  Evidence `work/mvsel/v_sm.png` (1820x917, 1280x720, 960x720, with the action menu).
+- Move wheel: no longer hidden while any native window (the battle log) is shown; L is only recorded in the leader's input loop, and
+  Complete Team Control makes the controlled member the leader. Not checked with a battle log on screen (no log in the test save's
+  first room: walking onto the coin did not work from the script).
+
 ## 2026-11-29 (29): player crash report 165794 (chapter 3 start) looked at, cause not in the log
 
 **Done**

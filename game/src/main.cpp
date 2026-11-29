@@ -577,7 +577,9 @@ public:
             const uint32_t now = runtime_->peek32(0x022A3E8C), held = cfie::l_held_frame.load(std::memory_order_relaxed);
             const uint32_t d = runtime_->peek32(0x02354138), leader = runtime_->peek32(0x0235415C);
             const auto ram = [](uint32_t a) { return a >= 0x02000000 && a < 0x02400000; };
-            if (held && now - held <= 2 && ram(d) && ram(leader) && ram(runtime_->peek32(leader + 0xB4)) && native_ui_bounds_.empty()) {
+            // (no window check: L is only seen in the leader's input loop, which also runs while the battle log is still shown; with
+            // Complete Team Control the controlled member is the leader for its turn)
+            if (held && now - held <= 2 && ram(d) && ram(leader) && ram(runtime_->peek32(leader + 0xB4))) {
                 const uint32_t info = runtime_->peek32(leader + 0xB4), table = runtime_->peek32(0x020AFFB0);
                 view.wheel = true;
                 view.wheel_four = settings.move_combo;
@@ -1165,6 +1167,27 @@ public:
         // (the dungeon moves list keeps the game's places: in columns it moved aside for its action menu and jumped back when that
         // closed, for the frames before Info opened)
         const bool keep_moves = mvw && mvp.valid && runtime_->overlay_loaded(29);
+        // (and smaller, user 2026-11-29: the list, its help box and its action menu at 3/4 of the picture's scale; the list and the move
+        // details panel beside it (item_details: as wide as the list or 22 letters, from the list's width) centred as a pair between
+        // the HUD column and the window's right edge)
+        if (keep_moves && ui_mode == NativeUiMode::Supported && !settings.show_original && mvw->width > 0) {
+            constexpr float k = 0.75f;
+            const float W = float(presenter_.layout_width()), m = float(presenter_.layout_height()) * 0.02f, gap = 14.0f;
+            const float left = std::max({hud_column_, hud_cards_box_.right(), hud_map_box_.right()}) + m, right = W - m;
+            const float mw = mvp.w * k, mh = mvp.h * k;
+            const float font = std::max(12.0f, 7.4f * mw / float(mvw->width)), iw = settings.item_info ? std::max(mw, font * 22.0f) : 0.0f;
+            const float total = mw + (iw > 0 ? gap + iw : 0.0f);
+            mvp.x = std::clamp(W / 2 - total / 2, left, std::max(left, right - total));
+            mvp.w = mw; mvp.h = mh; mvp.pad *= k;
+            if (d.valid && !pv.valid) {  // (the help box under the list: smaller, centred, its bottom kept)
+                const float bottom = d.y + d.h;
+                d.w *= k; d.h *= k; d.x = W / 2 - d.w / 2; d.y = bottom - d.h;
+            }
+            if (p.valid) {  // (the action menu: over the details panel's left side, level with the list's top)
+                p.w *= k; p.h *= k; p.pad *= k;
+                p.x = std::min(mvp.x + mw + gap, W - m - p.w); p.y = mvp.y;
+            }
+        }
         if (!dungeon_menu && !keep_moves && ui_mode == NativeUiMode::Supported && settings.native_parts.menu_columns && !settings.show_original && !alp.valid
             && !std::getenv("EOS_NO_MENU_COLUMNS")) {
             struct Slot { const eos::native_ui::Window* w; ui::game_ui::Placement* pl; eos::menu_layout::Column c; };
@@ -3443,6 +3466,14 @@ public:
         }
         return id;
     }
+    // Free walking on a ground map: no request pending (+0x10C, +0xF0) and the last accepted one (+0xF4) is Enter (3), or a
+    // station (4: ExecuteStationCommon, which story routines end with, e.g. the crew room on a chapter's first morning) whose
+    // script is over (+0xEC 0).
+    bool free_walking(uint32_t gs) const {
+        const uint32_t accepted = runtime_->peek32(gs + 0xF4);
+        return !runtime_->peek32(gs + 0x10C) && !runtime_->peek32(gs + 0xF0) &&
+               (accepted == 3 || (accepted == 4 && !runtime_->peek32(gs + 0xEC)));
+    }
     bool queue_acting(const std::string& spec) {
         constexpr uint32_t kGroundStatePtrs = 0x02325834, kLevelList = 0x020A5BD8, kLevels = 0x2470 / 12;  // (script_level table; 0x020A4CEC holds its names)
         if (!ground_) return false;
@@ -3466,7 +3497,7 @@ public:
             std::fprintf(stderr, "acting: frame %llu common routine %s (%d)\n", (unsigned long long)frames_, want.c_str(), id);
             return true;
         }
-        if (runtime_->peek32(gs + 0x10C) || runtime_->peek32(gs + 0xF0) || runtime_->peek32(gs + 0xF4) != 3) return false;
+        if (!free_walking(gs)) return false;
         const size_t slash = spec.find('/'), arg_at = spec.find('/', slash == std::string::npos ? slash : slash + 1);
         std::string level = spec.substr(0, slash), scene = slash == std::string::npos ? "" : spec.substr(slash + 1, arg_at - slash - 1);
         const int arg = arg_at == std::string::npos ? 0 : std::atoi(spec.c_str() + arg_at + 1);  // (LEVEL/SCENE/N: the opcode's third argument)
@@ -3517,7 +3548,10 @@ public:
             for (const auto& e : errors) std::fprintf(stderr, "story points: %s\n", e.c_str());
         }
         const bool continuing = runtime_->peek32(gs + 0x10C) == 2 && runtime_->peek16(gs + 0x110) == 60;
-        const bool walking = !runtime_->peek32(gs + 0x10C) && !runtime_->peek32(gs + 0xF0) && runtime_->peek32(gs + 0xF4) == 3;
+        const bool walking = free_walking(gs);
+        if (std::getenv("EOS_STORY_TRACE") && frames_ % 300 == 0)
+            std::fprintf(stderr, "story wait f=%llu 10C=%u F0=%u F4=%u 110=%u EC=%u\n", (unsigned long long)frames_, runtime_->peek32(gs + 0x10C),
+                         runtime_->peek32(gs + 0xF0), runtime_->peek32(gs + 0xF4), runtime_->peek16(gs + 0x110), runtime_->peek32(gs + 0xEC));
         if (!continuing && !walking) return false;
         const eos::story::Point* p = story_table_.find(spec);
         if (!p) {
