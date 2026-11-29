@@ -17,6 +17,8 @@
 
 **Next**
 1. Scenarios for the gaps listed in HANDOFF (Exp. Share, push allies, traps, fewer pauses, appraise all, starter, Arrange HUD).
+2. 0.6.0-alpha packages rebuilt from e33af14 (with these fixes; still untagged, not published): AppImage SMOKE OK,
+   `dist/SHA256SUMS-0.6.0.txt` updated, notes `../work/release-notes-0.6.0.md` updated.
 
 ## 2026-11-29 (33): automated scenario tests with picture references; Beach Cave Controls chart and chart flashes fixed
 
