@@ -22,7 +22,7 @@ int main() {
     Dungeon story{3, 1, 6, false, 0, 0};
     View v = build(story, {}, n);
     check(v.title == "Drenched Bluff", "title");
-    check(v.floor == "B1F / B6F", "floor of floors");
+    check(v.floor == "B1F of B6F", "floor of floors");
     check(v.lines.size() == 1 && v.lines[0].goal == "Story: reach the end" && v.lines[0].where == "B6F - 5 floors ahead", "story goal");
 
     Dungeon normal{3, 3, 6, false, 1, 0};

@@ -41,6 +41,8 @@ constexpr int kMinimapW = 224, kMinimapH = 128;
 // against the floor's tiles on every Beach Cave floor and the leader icon sprite; tile rows 0-1, the floor's border, are off the map).
 constexpr int kMinimapTileY = -8;
 bool read_minimap(ntr::Runtime& rt, const uint16_t (&cells)[32][32], uint8_t* rgba);
+// The same from cells whose characters were copied (pixels[y][x] = 64 palette indices; cfie::minimap_kept_px), colours as now.
+bool read_minimap(ntr::Runtime& rt, const uint16_t (&cells)[32][32], const uint8_t (&pixels)[32][32][64], uint8_t* rgba);
 // The part of the 56 x 32 floor its rooms and corridors (normal floor tiles) take, plus a tile around it (tiles, inclusive), for
 // the map to show just that. Returns false outside a dungeon or on a floor without any.
 struct FloorExtent {

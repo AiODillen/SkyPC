@@ -310,12 +310,12 @@ toast icon {
     font-family: Jersey 10;
     font-weight: normal;
     color: #ffffff;
-    font-size: 1.15em;
+    font-size: 1.3em;
+    overflow: hidden;
 }
-.tr-head { display: flex; flex-direction: row; justify-content: space-between; align-items: baseline; padding-bottom: 0.25em;
-    border-bottom: 0.1em #e8f6d2; margin-bottom: 0.35em; }
-.tr-title { display: block; flex: 1 1 0; min-width: 0; color: #ffbc52; }
-.tr-floor { color: #ffe9a0; font-size: 0.9em; white-space: nowrap; margin-left: 0.5em; }
+.tr-head { display: block; padding-bottom: 0.3em; border-bottom: 0.1em #e8f6d2; margin-bottom: 0.4em; }
+.tr-title { display: block; color: #ffbc52; font-size: 1.4em; line-height: 1.1em; }
+.tr-floor { display: block; color: #ffe9a0; font-size: 0.9em; margin-top: 0.1em; }
 .tr-label { display: block; color: #9fd8b0; font-size: 0.8em; margin-bottom: 0.2em; }
 .tr-line { display: flex; flex-direction: row; align-items: flex-start; margin-top: 0.35em; }
 .tr-mark { flex: none; width: 0.55em; height: 0.55em; margin: 0.3em 0.5em 0 0.1em; border: 0.1em #e8f6d2; }

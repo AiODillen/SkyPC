@@ -16,6 +16,20 @@
 
 **Next**: the owner clicks the button in `./dev game` (USER_CHECKS).
 
+## 2026-11-29 (26): owner's dump: text in the map under the bag; dungeon name and lone menus
+
+**Done** (dump bug-20261129-130045-13988, "artifacts when I open specific windows"; "the dungeon name formatting does not look nice")
+- Artifacts: with a menu open the kept map (25) drew the kept cells from VRAM, but menus reuse the map layer's characters for their
+  text ("Boosts Special Defense.", "Place", "Throw" inside the map). The hook now copies a cell's 64 pixels when the game blanks it
+  (`cfie::minimap_kept_px`), and the kept map is drawn from those copies (team_overlay `read_minimap(cells, pixels)`).
+- Dungeon name: the area name box over the centred X menu is not drawn (placement invalid; the guest window stays claimed); the
+  tracker's header names the dungeon (bigger, one line) with "B1F of B6F" under it. The tracker is about a quarter of the window
+  wide (right of the menu), capped in height above the info box; the info box uses the whole middle.
+- Lone dungeon menus (Others, member submenus, ...) are centred at the X menu's scale (game size x picture scale), shrunk to fit
+  between the HUD columns: they covered the map and pushed the cards aside (grown lone-menu size).
+- Evidence: replay of the dump (`work/bugdump/run.sh`, 408 frames 9100-13988 every 12): no text in the map box (`r1/frame_013988.png`);
+  `work/bugdump/v3.png` (X menu and Others at 1812x825 and 960x720), `work/mvsel/v_g.png` (tracker at three sizes). ctest 34/34.
+
 ## 2026-11-29 (25): first-start greeting (thanks, how to report bugs)
 
 **Done** (user: a first-time greeting asking players to make bug dumps and attach them to GitHub issues; thank them)

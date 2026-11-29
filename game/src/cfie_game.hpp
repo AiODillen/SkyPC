@@ -157,6 +157,9 @@ extern std::atomic<uint32_t> minimap_writes;
 // The same cells without the blank writes (the game clears its map while a menu is open), reset on each new floor: what the map
 // showed last, for the frontend's map under menus (written by the hook, so a replay rebuilds it).
 extern uint16_t minimap_kept[32][32];
+// Each kept cell's 8x8 character (8bpp palette indices), copied from VRAM when the game blanked the cell: menus reuse the map
+// layer's characters for their text, so the kept map is drawn from these, never from VRAM.
+extern uint8_t minimap_kept_px[32][32][64];
 // The map's leader icon (eos_leader_icon, every frame the map shows it): the leader's map cell (x, y; 4 DS pixels each, the icon's
 // top left is at map pixel 4x, 4y) and a count of the calls. With native_minimap set the game's own icon sprite is not drawn.
 extern std::atomic<int> leader_icon_x, leader_icon_y;

@@ -57,7 +57,7 @@ View build(const Dungeon& d, const std::vector<Mission>& jobs, const Names& name
     View v;
     if (d.id < 0) return v;
     v.title = names.dungeon ? names.dungeon(d.id) : std::string();
-    v.floor = floor_label(d.floor, d.up) + (d.floors > 0 ? " / " + floor_label(d.floors, d.up) : "");
+    v.floor = floor_label(d.floor, d.up) + (d.floors > 0 ? " of " + floor_label(d.floors, d.up) : "");
     const auto where = [&](int floor) {
         std::string w = floor_label(floor, d.up);
         if (floor == d.floor) return w + " - this floor";

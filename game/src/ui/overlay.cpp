@@ -284,6 +284,8 @@ void Overlay::update_team_panel() {
     place(mTracker, {view.tracker_x, view.tracker_y, view.tracker_w, 0}, view.tracker_w > 0, "block", false);
     if (view.tracker_w > 0) {
         mTracker->SetProperty("width", px(view.tracker_w));
+        if (view.tracker_h > 0) mTracker->SetProperty("max-height", px(view.tracker_h));
+        else mTracker->RemoveProperty("max-height");
         std::string rml = "<div class='tr-head'><div class='tr-title'>" + escape(view.tracker_title) + "</div><div class='tr-floor'>"
                           + escape(view.tracker_floor) + "</div></div><div class='tr-label'>Objectives</div>";
         static const char* const kState[] = {"info", "goal", "here", "done"};

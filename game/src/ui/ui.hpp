@@ -159,7 +159,7 @@ struct TeamPanelView {
     float sx = 0, sy = 0, sw = 0, sh = 0;  // the window
     // The dungeon menu's mission tracker (eos::mission_tracker): shown while tracker_w > 0, at the window px (x, y), tracker_w wide.
     struct TrackerLine { std::string goal, where; int state = 1; /* 0 info, 1 goal, 2 on this floor, 3 done */ };
-    float tracker_x = 0, tracker_y = 0, tracker_w = 0;
+    float tracker_x = 0, tracker_y = 0, tracker_w = 0, tracker_h = 0;  // (h: at most; 0 = any)
     std::string tracker_title, tracker_floor;
     std::vector<TrackerLine> tracker_lines;
 };

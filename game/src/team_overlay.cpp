@@ -64,7 +64,15 @@ int read_main_windows(ntr::Runtime& rt, WindowRect out[20], uint32_t skip_slots)
 
 // The colours: background 1's 8bpp characters (char base from BG1CNT 0x0400000A) use extended palette slot 1 (3 with BG1CNT
 // bit 13), palette = entry >> 12, while DISPCNT bit 30 is set; else the plain BG palette at 0x05000000.
-bool read_minimap(ntr::Runtime& rt, const uint16_t (&cells)[32][32], uint8_t* rgba) {
+namespace {
+bool draw_minimap(ntr::Runtime& rt, const uint16_t (&cells)[32][32], const uint8_t (*copied)[32][64], uint8_t* rgba);
+}
+bool read_minimap(ntr::Runtime& rt, const uint16_t (&cells)[32][32], uint8_t* rgba) { return draw_minimap(rt, cells, nullptr, rgba); }
+bool read_minimap(ntr::Runtime& rt, const uint16_t (&cells)[32][32], const uint8_t (&pixels)[32][32][64], uint8_t* rgba) {
+    return draw_minimap(rt, cells, pixels, rgba);
+}
+namespace {
+bool draw_minimap(ntr::Runtime& rt, const uint16_t (&cells)[32][32], const uint8_t (*copied)[32][64], uint8_t* rgba) {
     std::memset(rgba, 0, size_t(kMinimapW) * kMinimapH * 4);
     const uint32_t cnt = rt.peek16(0x0400000A), chars = 0x06000000 + ((cnt >> 2) & 0xF) * 0x4000;
     const bool ext = (rt.peek32(0x04000000) & (1u << 30)) != 0;
@@ -86,7 +94,8 @@ bool read_minimap(ntr::Runtime& rt, const uint16_t (&cells)[32][32], uint8_t* rg
                 loaded[pal] = true;
             }
             uint8_t pixels[64];
-            for (uint32_t i = 0; i < 16; i++) {
+            if (copied) std::memcpy(pixels, copied[row + 1][col + 1], 64);
+            else for (uint32_t i = 0; i < 16; i++) {
                 const uint32_t w = rt.peek32(chars + ch * 64 + i * 4);
                 std::memcpy(pixels + i * 4, &w, 4);
             }
@@ -100,6 +109,7 @@ bool read_minimap(ntr::Runtime& rt, const uint16_t (&cells)[32][32], uint8_t* rg
         }
     return any;
 }
+}  // namespace
 
 // The tiles: dungeon + 0x40E0 (gen_info + 0x1C), 32 rows of 56, 20 bytes each; terrain type in bits 0-1 (1: normal floor).
 bool read_floor_extent(ntr::Runtime& rt, FloorExtent& out) {

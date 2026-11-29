@@ -501,7 +501,7 @@ public:
             // The game blanks its map while a menu is open (user, 2026-11-29: the map stays in view in menus): with a window open the
             // map is drawn from the cells it showed last on this floor (cfie::minimap_kept, kept by the hook, so replays match).
             bool shown = eos::read_minimap(*runtime_, cfie::minimap_cells, rgba);
-            if (!shown && !native_ui_bounds_.empty()) shown = eos::read_minimap(*runtime_, cfie::minimap_kept, rgba);
+            if (!shown && !native_ui_bounds_.empty()) shown = eos::read_minimap(*runtime_, cfie::minimap_kept, cfie::minimap_kept_px, rgba);
             if (shown) ui::set_minimap_image(rgba);
             map_shown_ = shown;
         }
@@ -579,7 +579,7 @@ public:
             names.dungeon = [&](int id) { return str(16567 + uint32_t(id)); };
             if (dg.id >= 0) {
                 const mt::View tv = mt::build(dg, jobs, names);
-                view.tracker_x = tracker_box_.x; view.tracker_y = tracker_box_.y; view.tracker_w = tracker_box_.w;
+                view.tracker_x = tracker_box_.x; view.tracker_y = tracker_box_.y; view.tracker_w = tracker_box_.w; view.tracker_h = tracker_box_.h;
                 view.tracker_title = tv.title; view.tracker_floor = tv.floor;
                 for (const auto& ln : tv.lines)
                     view.tracker_lines.push_back({ln.goal, ln.where, ln.state == mt::Line::State::Info ? 0 : ln.state == mt::Line::State::Here ? 2 : ln.state == mt::Line::State::Done ? 3 : 1});
@@ -1045,26 +1045,39 @@ public:
                 const float W = float(presenter_.layout_width()), H = float(presenter_.layout_height());
                 const float s = mr->h / 192.0f, m = H * 0.02f;
                 const float left = std::max({hud_column_, hud_cards_box_.right(), hud_map_box_.right()}) + m;
-                const float tw = std::max(left - 2 * m, W * 0.18f);
-                const float right = W - tw - 2 * m;  // (the middle ends where the tracker's column starts)
+                const float right = W - left;  // (the middle: between the HUD column and as much room on the right)
                 const float cx = W / 2;
                 auto& ib = t[size_t(info)];
                 float iw = tbs[size_t(info)]->width * s, ih = tbs[size_t(info)]->height * s;
                 if (iw > right - left) { ih *= (right - left) / iw; iw = right - left; }
                 ib.w = iw; ib.h = ih; ib.x = std::clamp(cx - iw / 2, left, std::max(left, right - iw)); ib.y = mr->y + mr->h - m - ih;
                 p.w = w->width * s; p.h = w->height * s;
-                float nh = 0;
-                ui::game_ui::Placement* nb = name >= 0 ? &t[size_t(name)] : nullptr;
-                if (nb) {  // (a label over the menu: at most 1.5 times the menu's width; the tracker also names the dungeon)
-                    const float k = std::min(1.0f, 1.5f * p.w / (tbs[size_t(name)]->width * s));
-                    nb->w = tbs[size_t(name)]->width * s * k; nb->h = tbs[size_t(name)]->height * s * k; nh = nb->h + m;
-                }
+                // (the area name box is not drawn: the tracker's header names the dungeon)
+                if (name >= 0) t[size_t(name)].valid = false;
                 const float top = mr->y + m, bottom = ib.y - 2 * m;
-                const float y0 = std::max(top, top + (bottom - top - (nh + p.h)) / 2);
-                if (nb) { nb->x = cx - nb->w / 2; nb->y = y0; }
-                p.x = cx - p.w / 2; p.y = y0 + nh;
+                p.x = cx - p.w / 2; p.y = std::max(top, top + (bottom - top - p.h) / 2);
+                // (the tracker: right of the menu, about a quarter of the window wide, above the info box)
+                const float tw = std::min(W - (p.x + p.w) - 2 * m, std::max(left - 2 * m, W * 0.24f));
                 const float ty = hud_cards_box_.w > 0 ? hud_cards_box_.y : mr->y + m;
-                tracker_box_ = {W - m - tw, ty, tw, 0};
+                if (tw > 0) tracker_box_ = {W - m - tw, ty, tw, std::max(0.0f, ib.y - m - ty)};
+            }
+        }
+        // Other dungeon menus that open alone (Others, the team member's submenu, ...): in the middle too, scaled down to fit between
+        // the HUD columns, so they never cover the cards or the map.
+        if (!dungeon_menu && ui_mode == NativeUiMode::Supported && !settings.show_original && runtime_->overlay_loaded(29) && w && p.valid
+            && !l.valid && !mvp.valid && !cop.valid && !rmp.valid && !adp.valid && !alp.valid && !d.valid && !pv.valid
+            && std::none_of(t.begin(), t.end(), [](const ui::game_ui::Placement& q) { return q.valid; }) && hud_cards_box_.w > 0
+            && !std::getenv("EOS_NO_DUNGEON_MENU_LAYOUT")) {
+            const float W = float(presenter_.layout_width()), H = float(presenter_.layout_height()), m = H * 0.02f;
+            const float left = std::max({hud_column_, hud_cards_box_.right(), hud_map_box_.right()}) + m;
+            const float room_w = W - 2 * left, room_h = H - 2 * m;
+            const auto* mr = rect_for(w->key.screen);
+            if (room_w > 0 && mr && mr->h > 0 && w->width > 0 && w->height > 0) {
+                const float s = mr->h / 192.0f;  // (the X menu's scale: the game's size on the picture, not the grown lone menu)
+                const float k = std::min({1.0f, room_w / (w->width * s), room_h / (w->height * s)});
+                p.w = w->width * s * k; p.h = w->height * s * k; p.pad = 0;
+                p.x = W / 2 - p.w / 2; p.y = H / 2 - p.h / 2;
+                dungeon_menu = true;  // (no columns for it either)
             }
         }
         bool backdrop = false;
