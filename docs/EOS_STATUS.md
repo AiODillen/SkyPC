@@ -2,6 +2,14 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-29 (28): the tracker keeps the last floor a secret
+
+**Done** (user: on a story visit or before the first clear, do not show the number of floors)
+- mission_tracker: "B1F of B6F" and a floor for the story goal only for a dungeon beaten before (DUNGEON_CONQUEST_LIST = script vars
+  0x022AB9EC + 0x1F7, a bit per dungeon id; checked: Drenched Bluff save has 1 and 2, the town save 1, 2 and 3) and never on a story
+  visit (objective 0). Jobs keep their floors (the job board shows them). Evidence: `work/mvsel/st_crop.png` ("B1F", "Story: reach
+  the end"), ctest 34/34 (mission_tracker cases for story / not beaten / beaten).
+
 ## 2026-11-29 (27): no flicker when dungeon menus open and close
 
 **Done** (user: after opening a submenu the map and other elements flicker; closing the menu flashes "Drenched Bluff" in the middle)

@@ -28,6 +28,8 @@ struct Dungeon {
     bool up = false;       // floors are 1F, 2F, ... (else B1F, B2F, ...)
     int objective = 1;     // enum dungeon_objective: 0 story, 1 normal, 2 rescuing another team
     int rescue_floor = 0;  // objective 2: the floor of the team to rescue
+    bool cleared = false;  // beaten before (DUNGEON_CONQUEST_LIST): only then is the number of floors shown, and never on a story
+                           // visit (user, 2026-11-29: new players keep the thrill of finding the end)
 };
 
 // One line of the tracker: a goal and where it is.

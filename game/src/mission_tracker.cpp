@@ -12,6 +12,7 @@ constexpr uint32_t kDungeonPtr = 0x02354138;        // DUNGEON_PTR (overlay 29)
 constexpr uint32_t kMissionListPtr = 0x020B13BC;    // MISSION_LIST_PTR: GetAcceptedMission = [this] + 0x100 + slot * 0x20
 constexpr uint32_t kDungeonDataList = 0x0209E924;   // DUNGEON_DATA_LIST: 4 bytes a dungeon, +0 n_floors
 constexpr uint32_t kDungeonRestrictions = 0x020A11E8;  // DUNGEON_RESTRICTIONS: 12 bytes a dungeon, +0 bit 0 goes up
+constexpr uint32_t kConquestList = 0x022AB9EC + 0x1F7;  // SCRIPT_VARS_VALUES + DUNGEON_CONQUEST_LIST: a bit per dungeon id
 constexpr int kJobSlots = 8;
 constexpr int kDungeonCount = 180;
 
@@ -57,7 +58,8 @@ View build(const Dungeon& d, const std::vector<Mission>& jobs, const Names& name
     View v;
     if (d.id < 0) return v;
     v.title = names.dungeon ? names.dungeon(d.id) : std::string();
-    v.floor = floor_label(d.floor, d.up) + (d.floors > 0 ? " of " + floor_label(d.floors, d.up) : "");
+    const bool show_end = d.cleared && d.objective != 0 && d.floors > 0;  // (the last floor stays a secret until beaten, and in the story)
+    v.floor = floor_label(d.floor, d.up) + (show_end ? " of " + floor_label(d.floors, d.up) : "");
     const auto where = [&](int floor) {
         std::string w = floor_label(floor, d.up);
         if (floor == d.floor) return w + " - this floor";
@@ -65,9 +67,7 @@ View build(const Dungeon& d, const std::vector<Mission>& jobs, const Names& name
         return w + " - passed";
     };
     if (d.objective == 0) {
-        const int last = d.floors > 0 ? d.floors : d.floor;
-        Line l{"Story: reach the end", where(last), last == d.floor ? Line::State::Here : Line::State::Goal};
-        v.lines.push_back(l);
+        v.lines.push_back({"Story: reach the end", "", Line::State::Goal});
     } else if (d.objective == 2) {
         const int f = d.rescue_floor > 0 ? d.rescue_floor : d.floor;
         v.lines.push_back({"Rescue another team", where(f), f == d.floor ? Line::State::Here : Line::State::Goal});
@@ -101,6 +101,7 @@ Dungeon read_dungeon(ntr::Runtime& rt) {
     d.objective = rt.peek8(p + 0x798);
     d.floors = rt.peek8(kDungeonDataList + uint32_t(id) * 4);
     d.up = (rt.peek16(kDungeonRestrictions + uint32_t(id) * 12) & 1) != 0;
+    d.cleared = (rt.peek8(kConquestList + uint32_t(id) / 8) >> (id % 8) & 1) != 0;
     return d;
 }
 

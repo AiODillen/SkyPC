@@ -19,13 +19,17 @@ int main() {
     n.item = [](int id) { return id == 70 ? std::string("Oran Berry") : std::string(); };
     n.dungeon = [](int id) { return id == 3 ? std::string("Drenched Bluff") : std::string("Elsewhere"); };
 
-    Dungeon story{3, 1, 6, false, 0, 0};
+    Dungeon story{3, 1, 6, false, 0, 0, true};
     View v = build(story, {}, n);
     check(v.title == "Drenched Bluff", "title");
-    check(v.floor == "B1F of B6F", "floor of floors");
-    check(v.lines.size() == 1 && v.lines[0].goal == "Story: reach the end" && v.lines[0].where == "B6F - 5 floors ahead", "story goal");
+    check(v.floor == "B1F", "story visit: no last floor, even when beaten before");
+    check(v.lines.size() == 1 && v.lines[0].goal == "Story: reach the end" && v.lines[0].where.empty(), "story goal without its floor");
 
-    Dungeon normal{3, 3, 6, false, 1, 0};
+    Dungeon first{3, 2, 6, false, 1, 0, false};
+    check(build(first, {}, n).floor == "B2F", "not beaten yet: no last floor");
+
+    Dungeon normal{3, 3, 6, false, 1, 0, true};
+    check(build(normal, {}, n).floor == "B3F of B6F", "beaten before: floor of floors");
     const std::vector<Mission> jobs = {
         {5, 0, 0, 3, 5, 1, 0, 0},     // rescue Bulbasaur on B5F
         {5, 7, 0, 3, 3, 428, 0, 70},  // deliver an Oran Berry to Piplup here
@@ -44,7 +48,7 @@ int main() {
     v = build(normal, {}, n);
     check(v.lines.size() == 1 && v.lines[0].state == Line::State::Info, "no jobs here");
 
-    Dungeon up{3, 2, 10, true, 1, 0};
+    Dungeon up{3, 2, 10, true, 1, 0, true};
     check(build(up, {{5, 0, 0, 3, 1, 1, 0, 0}}, n).lines[0].where == "1F - passed", "dungeon going up, passed floor");
 
     const auto f = parse_fake("0,3,5,1;7,3,3,428,0,70,6");
