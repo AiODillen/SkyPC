@@ -19,7 +19,9 @@
 - Label offset verified for stories 2-4 only (scripts + screenshot); later chapters assumed to keep it.
 
 **Next**
-1. User: check the Story tab labels and the chapter 3 start (`--story-point 4` on eos-guild) for the crash report 165794.
+- User played the chapter 3 start (`--story-point 4`, eos-guild copy) on AMD/Mesa: no crash through frame 21251, then
+  more jumps and a dungeon (work/ch3/play/run.log). Report 165794 does not reproduce here: likely NVIDIA/driver side.
+1. Get crash-*.txt/.dmp from the player of report 165794.
 
 ## 2026-11-29 (29): player crash report 165794 (chapter 3 start) looked at, cause not in the log
 
