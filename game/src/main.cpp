@@ -280,7 +280,7 @@ public:
         v.texture_smoothing = settings.texture_smoothing;
         eos::sprites::smoothing = settings.sprite_smoothing;
         v.interpolate = settings.interpolate;
-        v.wide_extra = wanted_extra();
+        v.wide_extra = settled_extra_ >= 0 ? settled_extra_ : wanted_extra();  // (see settle_extra)
         v.wide_2d = true;  // Explorers of Sky is 2D: both screens, backgrounds included, are wide
         // (The HUD treatment moves any sprite cluster touching the 4:3 edge: only the dungeon has that HUD. In ground mode it
         // pushed characters and statues crossing x 0/256 out by the picture's extra width.)
@@ -1480,7 +1480,8 @@ public:
             if (!ground) ffcc_ground_layers[0] = ffcc_ground_layers[1] = 0, cfie::still_picture[0] = cfie::still_picture[1] = 0, cfie::map_edges = {};
             if (!dungeon) ffcc_map_layers = ffcc_wide_3d_sides = ffcc_wide_obj = 0;
             ffcc_ring_extra = dungeon ? cfie::kMaxDungeonExtra : cfie::kMaxWideExtra;
-            if (wanted_extra() != runtime_->video().wide_extra) {  // (the picture's width follows what is on screen)
+            settle_extra(dungeon != was_dungeon || ground_changed);
+            if (settled_extra_ != runtime_->video().wide_extra) {  // (the picture's width follows what is on screen)
                 sync_video();
                 update_layout();
             } else if (dungeon != was_dungeon || ground_changed) {  // (the picture's width follows: the renderer is made again)
@@ -2569,6 +2570,18 @@ private:
     // native: as wide as native floors draw (the game's own reach, cfie::view_extra, is always this one, so how the picture is drawn
     // does not change the game).
     int wanted_extra() const { return wanted_extra(native_wide_floors()); }
+    // The width the renderer is given: a new wanted width once it has held for kWidthSettle frames. A scene starting on the
+    // last map asked for one width and two frames later its own map (a "fit" row) another: the picture changed size twice
+    // in its fade-in (guild entrance, 100 then 72 px at 21:9; user: "a 1 frame glitch after the guild door cutscene").
+    // Entering or leaving a dungeon or ground mode takes the new width at once.
+    static constexpr uint64_t kWidthSettle = 6;
+    int settled_extra_ = -1, pending_extra_ = -1;
+    uint64_t pending_since_ = 0;
+    void settle_extra(bool at_once) {
+        const int want = wanted_extra();
+        if (want != pending_extra_) pending_extra_ = want, pending_since_ = frames_;
+        if (settled_extra_ < 0 || at_once || frames_ - pending_since_ >= kWidthSettle) settled_extra_ = want;
+    }
     // (`pictures` false: as if no still picture were shown, the width the next map gets)
     int wanted_extra(bool native, bool pictures = true) const {
         if (const char* force = std::getenv("EOS_FORCE_EXTRA"); force && settings.aspect == Aspect::Auto && !restore_frame) {  // testing: a fixed width in any layout, from the frame EOS_GROUND_AT (0 = always)
@@ -2770,7 +2783,8 @@ private:
         SDL_GetWindowSizeInPixels(window_, &pw, &ph);
         // (the runtime's choice: the software and compute renderers stay 4:3)
         const int extra = runtime_ ? runtime_->video().wide_extra : 0;
-        if (extra != presenter_.wide_extra()) std::fprintf(stderr, "layout: picture is %d px wider on each side\n", extra);
+        if (extra != presenter_.wide_extra())
+            std::fprintf(stderr, "layout: picture is %d px wider on each side (frame %llu)\n", extra, (unsigned long long)frames_);
         presenter_.set_wide(extra, runtime_ && runtime_->video().wide_2d);
         cfie::aspect = extra ? uint16_t(((256 + 2 * extra) * 4096 + 96) / 192) : uint16_t(0x1555);
         presenter_.layout(pw, ph, settings.layout);

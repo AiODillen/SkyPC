@@ -18,6 +18,7 @@ Scenario file (one command per line, # comments):
   window WxH                     window size (default 1280x720)
   expect REGEX                   the log must have a line matching it
   forbid REGEX                   no line of the log may match it (always: CRASH, fatal)
+  min_gap FRAMES REGEX           log lines matching REGEX that say "(frame N)" are at least FRAMES frames apart (no flicker)
   shot FRAME LABEL [PERCENT]     a picture at FRAME, compared with the reference; at most PERCENT of the pixels (default 1)
                                  may differ (scripted runs repeat exactly; the margin is for GPU rounding)
   vram_growth MB [WARMUP [REGEX]] the game's graphics memory (Linux drm fdinfo) may grow at most MB after the WARMUP-th
@@ -44,7 +45,7 @@ ALWAYS_FORBID = [r"=== CRASH", r"^fatal:", r"layout: Controls chart shown"]  # (
 
 def parse(path):
     s = {"save": None, "scripts": [], "steps": [], "args": [], "settings": [], "env": [], "frames": None, "window": "1280x720",
-         "expect": [], "forbid": list(ALWAYS_FORBID), "shots": [], "vram": None}
+         "expect": [], "forbid": list(ALWAYS_FORBID), "gaps": [], "shots": [], "vram": None}
     for n, raw in enumerate(open(path, encoding="utf-8"), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -75,6 +76,8 @@ def parse(path):
             s["expect"].append(rest)
         elif cmd == "forbid":
             s["forbid"].append(rest)
+        elif cmd == "min_gap":
+            s["gaps"].append((int(w[0]), " ".join(w[1:])))
         elif cmd == "shot":
             s["shots"].append((int(w[0]), w[1], float(w[2]) if len(w) > 2 else 1.0))
         elif cmd == "vram_growth":
@@ -195,6 +198,12 @@ def main():
         hit = next((l for l in lines if re.search(rx, l)), None)
         if hit:
             fails.append(f"forbidden log line: {hit}")
+    for gap, rx in s["gaps"]:
+        frames = [int(m.group(1)) for l in lines if re.search(rx, l) for m in [re.search(r"\(frame (\d+)\)", l)] if m]
+        for a_, b_ in zip(frames, frames[1:]):
+            if b_ - a_ < gap:
+                fails.append(f"two lines matching {rx} only {b_ - a_} frames apart (frames {a_}, {b_}; at least {gap})")
+                break
     goldens = os.path.join(ROOT, "scenarios", "goldens", name)
     for frame, label, pct in s["shots"]:
         got = os.path.join(out, label + ".png")

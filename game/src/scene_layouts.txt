@@ -51,6 +51,7 @@ map=333 show=bottom                             # Krabby cutaway 1 [64]
 map=334 show=bottom                             # Krabby cutaway 2 [65]
 script=M01A0208 show=bottom other=hide          # M01A0208 (layout page)
 map=12 show=both                                # beach at sunset (top: sea): Krabby bubbles, Koffing/Zubat, after Beach Cave [63,66,68,70,78]
+map=337 show=both                               # guild gate close-up (bottom) under the Wigglytuff tent face (top): one tall picture (chapter 2 start)
 script=M02A0101 map=198 show=both               # guild front again (chapter 2 start) [80] (layout page)
 
 # Chapter 2: guild registration (survey of a Beach Cave save played on to the guild hall).

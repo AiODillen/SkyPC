@@ -28,7 +28,7 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   exact move stats `dungeon_exact_move_stats`; team control `dungeon_team_control`; aspect ratios `widescreen_dungeon`,
   `widescreen_ground`; window layouts `layouts_dungeon`, `layouts_ground`; skip logos/intro `boot_skip_logos` (and
   `boot_with_logos`); text speed `text_speed_instant`; talk size + smooth font `talk_box_large_smooth`; skip seen scenes
-  `skip_seen_scenes`; story jumps `story_*`; chapter change `chapter2_to_3`; GPU leak `gpu_memory_width_changes`; scene
+  `skip_seen_scenes`; width flicker `guild_entrance_width`; guild gate both screens `chapter2_start_guild`; story jumps `story_*`; chapter change `chapter2_to_3`; GPU leak `gpu_memory_width_changes`; scene
   table `scene_layout_table` + `opening_layouts`; Beach Cave `beach_cave_layout`; bug dump `bug_report` (older cmake test).
   Not covered yet: Exp. Share, push allies, partner traps / pitfall / one-room Monster Houses, fewer pauses (tips, weather,
   camera, Chimecho), appraise all (needs a save with boxes at Xatu), starter / same-type partner (a new game to the quiz

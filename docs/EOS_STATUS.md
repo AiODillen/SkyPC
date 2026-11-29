@@ -2,6 +2,24 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-29 (35): guild entrance width flicker, the guild gate on both screens, chapter cards checked
+
+**Done** (user: "chapter intro screens ... text so smoothed out ... is that vanilla? also is the scene before the guild really
+just 1 screen? there is also a 1 frame glitch after the guild door cutscene")
+- Glitch: when the gate scene ends, the next scene (M02A0106) starts on the guild-front map and two frames later its own
+  map 201 (a `fit` row) wants a narrower picture: at 21:9 the width went 100 then 72 px, a new renderer each time, the
+  picture changing size twice in the fade-in (also at the guild hall, 7225). A new width now takes effect after holding
+  for 6 frames (`settle_extra`, kWidthSettle; dungeon/ground switches at once). The width log line has the frame;
+  scenario `guild_entrance_width` (min_gap 20) fails with kWidthSettle 0 (6973/6979) and passes with 6.
+- The gate close-up before the guild (map 337) is one tall picture on the DS: the Wigglytuff tent face on top, the gate
+  below. New row `map=337 show=both`; scenario `chapter2_start_guild`.
+- Not bugs (checked against Debug > Show original, software renderer): the chapter cards' letters have grey edge pixels in
+  the DS art itself, and the chapter 2 card is drawn over the dimmed crew room there too. The user's settings add
+  `graphics.filter=linear` (softer when stretched); Nearest/Sharp is crispest. The gate opening shakes the screen every
+  frame on the DS and in the port alike (37 changes in 44 frames).
+- `scenario_test.py`: `min_gap FRAMES REGEX`. `ctest -L scenario` 29/29 (M01A0207 reference rewritten: only its blurred
+  side bars changed with the later width change), `ctest -LE scenario` 34/34.
+
 ## 2026-11-29 (34): feature scenarios (19 more); Controls chart never shown in two-screen layouts; X-menu chart false alarm
 
 **Done**

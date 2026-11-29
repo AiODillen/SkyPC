@@ -1,0 +1,12 @@
+# Entering the guild (chapter 2 start) at 21:9: the door scene ends on the guild-front map and the next scene's own map
+# (201, a "fit" row) wants a narrower picture two frames later. The picture width must change once, not twice in a row
+# (user 2026-11-29: "a 1 frame glitch after the guild door cutscene"; fixed by letting a new width settle for 6 frames).
+save eos-guild
+repeat 600 7300 45 press A 2
+arg --story-point 3
+setting display.aspect=21:9
+frames 7301
+expect story jump: frame \d+ Start \(EVENT_M02_01_02\)
+min_gap 20 layout: picture is \d+ px wider
+shot 7000 guild_ladder_room
+shot 7290 guild_hall
