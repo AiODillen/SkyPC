@@ -13,6 +13,15 @@
   Pound); `work/mvsel/s1/frame_009400.png` (Stats page, no bar); ctest 33/33. Recipe: `work/mvsel/run.sh NAME FROM TO STEP FRAMES`
   with `work/mvsel/m_moves.txt` as m.txt (Drenched Bluff start save).
 
+- Follow-up (user: the bar covered the white line above the row; make it uniform; do not hide the team cards while choosing a
+  move): the bar (game_ui.cpp `rich_panel`, all rich panels) is 14 DS px from the row's glyph top, moved off any separator rule;
+  it was row-2, which covered the rule 2 px above every row after the first (rules y 13/32/48, rows 18/34/50).
+- At narrow pictures (aspect auto, window near 4:3) the moves panel reached the team cards and `under_window` hid them. Now
+  `place_native_ui` moves the panel right of the cards (below them if no room; `hud_cards_box_` = last frame's cards box), and
+  `under_window` skips guest window rects of windows drawn natively (`native_slots_`, read_main_windows skip mask): their
+  placement is checked instead. Evidence: `work/mvsel/cmp43.png` (before: cards hidden), `w43/frame_009300.png` (after, 960x720),
+  `cmpf.png` (EOS_FAKE_TEAM=4: X menu still hides the cards, moves list does not; bar on Leer and on page 2); ctest 33/33.
+
 **Next**: the owner checks the bar in the game (USER_CHECKS).
 
 ## 2026-11-28 (23): every hotkey bindable (Shift combos too) and a Hotkeys page

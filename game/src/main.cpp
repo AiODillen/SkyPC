@@ -425,7 +425,7 @@ public:
         for (const auto& w : native_ui_bounds_)
             if (w.x < b.right() && b.x < w.right() && w.y < b.bottom() && b.y < w.bottom()) return true;
         eos::WindowRect windows[20];
-        const int n = eos::read_main_windows(*runtime_, windows);
+        const int n = eos::read_main_windows(*runtime_, windows, native_slots_);
         const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
         const float x0 = (b.x - view.x) / s - extra, x1 = x0 + b.w / s, y0 = (b.y - view.y) / s, y1 = y0 + b.h / s;
         constexpr int kFrame = 8;  // (a window's frame is drawn around its rectangle)
@@ -526,6 +526,7 @@ public:
         }
         if (view.count > 0 && presenter_.view_count() > 0 && !ui::hud_arranging()) {
             const overlay::Layout l = ui::team_layout(view);
+            hud_cards_box_ = view.cards_shown ? l.cards : overlay::Box{};
             view.hide_cards = under_window(view, l.cards);
             view.hide_map = (view.map && under_window(view, l.map)) || (view.floor > 0 && under_window(view, l.floor));
         } else if (presenter_.view_count() == 0) {
@@ -1021,6 +1022,17 @@ public:
                 }
             }
         }
+        // The moves list opens at the game's top left place, which at narrow aspects reaches the team cards (hidden then, under_window):
+        // it moves right of the cards, or below them when there is no room on the right, so the team stays in view while choosing a move.
+        if (mvp.valid && !backdrop && hud_cards_box_.w > 0) {
+            const auto& c = hud_cards_box_;
+            const float gap = 8.0f, rim = mvp.h * 0.04f;  // (the panel's frame is drawn around its box)
+            if (mvp.x - rim < c.right() + gap && c.x < mvp.x + mvp.w + rim && mvp.y - rim < c.bottom() + gap && c.y < mvp.y + mvp.h + rim) {
+                const float sw = float(presenter_.layout_width()), sh = float(presenter_.layout_height());
+                if (c.right() + gap + rim + mvp.w + rim <= sw) mvp.x = c.right() + gap + rim;
+                else if (c.bottom() + gap + rim + mvp.h + rim <= sh) mvp.y = c.bottom() + gap + rim;
+            }
+        }
         menu_columns_ = backdrop;
         ui::game_ui::set_backdrop(backdrop);
         item_details(ui_mode, l, lst, cop, cow, adp, adw, {&p, &d, &mvp, &alp, &rmp, &adp}, t);
@@ -1041,6 +1053,17 @@ public:
         reserve(p); reserve(d, d.valid ? d.h * 0.10f : 0.0f); reserve(l);
         reserve(mvp); reserve(cop); reserve(alp); reserve(rmp); reserve(adp);
         for (const auto& q : t) reserve(q);
+        // The game's windows the port draws itself (their guest rectangle is not where they show): under_window checks their
+        // placement above instead, so a panel moved off the team cards no longer hides them.
+        native_slots_ = 0;
+        const auto drawn = [&](const eos::native_ui::Window* win, const ui::game_ui::Placement& q) {
+            if (win && q.valid && win->key.slot < 32) native_slots_ |= 1u << win->key.slot;
+        };
+        drawn(w, p); drawn(dlg, d); drawn(lst, l); drawn(mvw, mvp); drawn(cow, cop); drawn(alw, alp); drawn(rmw, rmp); drawn(adw, adp);
+        {
+            const auto tbs = native_ui_snapshot_ && ui_part(Part::TextBoxes) ? native_ui_snapshot_->textboxes() : std::vector<const eos::native_ui::Window*>{};
+            for (size_t k = 0; k < tbs.size() && k < t.size(); ++k) drawn(tbs[k], t[k]);
+        }
         if (pv.valid) {
             auto portrait_bounds = pv.place;
             portrait_bounds.valid = true;
@@ -3348,6 +3371,8 @@ public:
     int team_count_ = 0;
     bool map_shown_ = false;       // the game's dungeon map has something to show (eos::read_minimap)
     std::vector<overlay::Box> native_ui_bounds_; // current native windows in window pixels (N3 placement)
+    uint32_t native_slots_ = 0;                  // window list slots drawn natively this frame (bit = slot)
+    overlay::Box hud_cards_box_;                 // the team cards' box last frame (window pixels; w 0 = none shown)
     bool menu_columns_ = false; // last frame's native windows were spread in columns (menu_layout.hpp)
     std::set<const TouchAction*> touch_hinted_; // touch actions whose hint was shown (touch_action)
     eos::FloorExtent floor_extent_;  // the floor's rooms and corridors (tiles), what the map shows

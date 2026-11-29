@@ -50,12 +50,12 @@ int read_team(ntr::Runtime& rt, TeamMember out[4]) {
 
 // WINDOW_LIST (EU 0x022A921C): 20 windows of 0xE0 bytes; window_params at +0 (x, y, width, height in 8-pixel units at
 // +4..+7, screen at +8), valid at +0xB6 (0: unused).
-int read_main_windows(ntr::Runtime& rt, WindowRect out[20]) {
+int read_main_windows(ntr::Runtime& rt, WindowRect out[20], uint32_t skip_slots) {
     constexpr uint32_t kWindowList = 0x022A921C, kWindowSize = 0xE0;
     int n = 0;
     for (uint32_t i = 0; i < 20; i++) {
         const uint32_t w = kWindowList + i * kWindowSize;
-        if (!rt.peek8(w + 0xB6) || rt.peek8(w + 0x8) != 0) continue;
+        if (!rt.peek8(w + 0xB6) || rt.peek8(w + 0x8) != 0 || (skip_slots >> i & 1)) continue;
         const int x = rt.peek8(w + 4) * 8, y = rt.peek8(w + 5) * 8;
         out[n++] = {x, y, x + int(rt.peek8(w + 6)) * 8, y + int(rt.peek8(w + 7)) * 8};
     }

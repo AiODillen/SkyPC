@@ -31,7 +31,7 @@ int read_team(ntr::Runtime& rt, TeamMember out[4]);
 struct WindowRect {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
 };
-int read_main_windows(ntr::Runtime& rt, WindowRect out[20]);
+int read_main_windows(ntr::Runtime& rt, WindowRect out[20], uint32_t skip_slots = 0);  // skip_slots: bit i = leave slot i out
 
 // The dungeon map as the game draws it on the dungeon's screen (engine A background 1, 8bpp): `cells` are the layer's tilemap
 // entries as the game wrote them (cfie::minimap_cells); the map is columns 1-28, rows 1-16, so 224 x 128 pixels into `rgba`

@@ -746,10 +746,16 @@ void Diagnostic::rich_panel(RichPanel& p, const Window* mv, const Placement& mp,
     int selrow = mv->count > 0 && mv->cursor && !mv->input_cursor.shown && mv->selected+mv->row_line < ys.size() ? int(ys[mv->selected+mv->row_line]) : -1;
     if (mv->input_cursor.shown) for (size_t k = mv->row_line; k < ys.size(); ++k)
         if (std::abs(ys[k] - (mv->input_cursor.y - mv->y)) <= 6) { selrow = ys[k]; break; }
-    if (selrow >= 0)
+    if (selrow >= 0) {
+        // The bar is the same for every row and every panel: 14 DS px from the row's glyph top (the glyphs' ink is centred in it), moved
+        // off the separator rules so it never covers one (the moves list has a rule 2 px above each row after the first).
+        constexpr int kBar = 14;
+        int top = selrow;
+        for (const auto& r : mv->text.rules) if (r.y < top + kBar && r.y + 2 > top) top = r.y < selrow ? r.y + 2 : r.y - kBar;
         // (with the Double rim style's arrow cursor inside: shown by native_ui.rcss only in that style)
-        html += "<div class=\"selrow\" style=\"top:"+std::to_string(int((selrow-2)*s))+"px;height:"+std::to_string(int(14*s))+"px\"><div class=\"selcur\" style=\"width:"
-              + std::to_string(int(10*s))+"px;line-height:"+std::to_string(int(14*s))+"px;font-size:"+std::to_string(int(11*s))+"px\">&#xe037;</div></div>";
+        html += "<div class=\"selrow\" style=\"top:"+std::to_string(int(std::lround(top*s)))+"px;height:"+std::to_string(int(std::lround(kBar*s)))+"px\"><div class=\"selcur\" style=\"width:"
+              + std::to_string(int(10*s))+"px;line-height:"+std::to_string(int(std::lround(kBar*s)))+"px;font-size:"+std::to_string(int(11*s))+"px\">&#xe037;</div></div>";
+    }
     html += rich_html(*mv,shown_->palette,s,true);  // game colours, icons, separator rules, columns at the game's x
     const auto* tgt = shown_->target();
     // Rows the router can select (the input target's parsed rows, one per glyph line after the title): click areas from the row's line
