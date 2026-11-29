@@ -2,6 +2,39 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-29 (31): GPU memory leak per picture-width change fixed (likely cause of report 165794); 0.5.5 Windows checks
+
+**Done**
+- Leak: every picture-width change makes a new melonDS GLRenderer (runtime set_video); its destructor deleted CaptureVRAMTex
+  but never CaptureVRAMFB, which keeps the texture's storage alive (256*scale squared RGBA = 9.4 MB at 6x), plus the 3D
+  index buffer (160 KB). Measured with amdgpu fdinfo (drm-memory-vram), display.aspect cycled every 10 frames on the Drenched
+  Bluff save: 0.63 GB -> 5.7 GB over 483 changes at 6x (+0.7 MB/change at 1x, +3.3 at 3x); scale-only changes do not leak;
+  same with --no-display-rate and EOS_NO_NATIVE_WIDE. Fix: two ffcc_patch lines in third_party/CMakeLists.txt (delete both).
+  After: 0.46 -> 0.45 GB over 120 changes. ctest 34/34.
+- The player of 165794 (GTX 1050 Ti 4 GB, fullscreen, wide, scale 3-6x) had 82 width changes in that session: running out of
+  VRAM can crash inside the NVIDIA driver, which crash_report skips (only faults in skypc.exe are reported) and the log's tail
+  is lost in the stderr pipe. Not proven without their crash files, but the only GPU-dependent fault found.
+- Also checked, not a cause: the DXGI flip-model presenter (WGL_NV_DX_interop, NVIDIA path, never run under Proton/Mesa)
+  frees and re-creates per size correctly; Lock/Present results are unchecked (device loss is not handled, no crash seen).
+- 0.5.5 Windows zip (sha256 matches the release) under Proton (umu-run, Proton-CachyOS, ~/skypc-wintest/v055, portable):
+  setup exit 0; Drenched Bluff quicksave + skipfloors + A presses: chapter 2 ending, "Chapter 3: The Scream", crew room
+  (no crash, 90000 frames); guild save + SCENARIO_MAIN poke 4.0 + scene D03P11A/M03A0601: Mt. Bristle 1F played to a
+  faint at ~39500 (no crash, crashes/ empty). Trap: without a ROM argument the Windows exe keeps its start menu over the
+  running game (shots show the menu): pass the ROM and `--game-module data\game\build-*\cfie_game.dll`.
+- Story jumps from free walking now also accept a station request (+0xF4 == 4, script over +0xEC == 0): the crew room
+  after a chapter's first morning (C00A0201 ends in ExecuteStationCommon) never had F4 == 3, so jumps waited forever.
+  `EOS_STORY_TRACE=1` prints the ground-state fields while a jump waits. (Landed in e31cdee with another session's commit.)
+
+**Broken / open**
+- Cause of 165794 still unconfirmed (need crash-*.txt/.dmp). Jumping to a mid-chapter routine (x:EVENT_M03_05_06) stalls
+  on an empty crew room (story state missing); single scenes work.
+- The crash handler ignores faults in other modules (GPU driver) and its text can be lost in the log pipe.
+
+**Next**
+1. Release the leak fix (next version) and ask the 165794 player to retry.
+2. Report faults in any module (at least nvoglv64/atio6axx/ig*), and write the crash text straight to g_log_file.
+3. Upstream: tell melonDS about the missing glDeleteFramebuffers(CaptureVRAMFB) in ~GLRenderer.
+
 ## 2026-11-29 (30): Story tab: chapter numbers as the game's chapter cards; a jump from a dungeon says it waits
 
 **Done** (user: chose Chapter 3 in F1 > Debug > Story while in a dungeon and nothing loaded)

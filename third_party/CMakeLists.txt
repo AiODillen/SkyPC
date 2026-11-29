@@ -108,6 +108,9 @@ ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    if (CurShaderID == flags) return;
     }
     glUniform1i(glGetUniformLocation(RenderShader[flags], \"uSmoothTex\"), FfccSmoothTex); // ffcc patch
 ")
+# (leak) The destructor never deleted the index buffer (160 KB of GPU memory per renderer: one is made per width change).
+ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    glDeleteBuffers(1, &ClearVertexBufferID);\n"
+  "    glDeleteBuffers(1, &ClearVertexBufferID);\n    glDeleteBuffers(1, &IndexBufferID); // ffcc patch: leak\n")
 ffcc_write_patched(gpu3d_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_OpenGL.cpp)
 
 # GPU_OpenGL.cpp: with FfccWideExtra set, the final output (both screens' layers) is (256 + 2 * extra) pixels wide: engine
@@ -136,6 +139,11 @@ ffcc_patch(gpu_gl_src GPU_OpenGL.cpp "GLRenderer::~GLRenderer()\n{\n"
   "GLRenderer::~GLRenderer()\n{\n    SkyPcResetFramePresentation(&GPU);\n")
 ffcc_patch(gpu_gl_src GPU_OpenGL.cpp "    ScaleFactor = scale;\n"
   "    SkyPcResetFramePresentation(&GPU);\n    ScaleFactor = scale;\n")
+# (leak) The destructor never deleted CaptureVRAMFB, which keeps CaptureVRAMTex attached: its storage (256*scale squared,
+# RGBA: 9.4 MB at 6x) outlived every renderer. A new renderer is made per picture-width change (runtime set_video), so a
+# long session leaked gigabytes (measured: +10 MB per width change at 6x); likely the 4 GB GTX 1050 Ti crash (report 165794).
+ffcc_patch(gpu_gl_src GPU_OpenGL.cpp "    glDeleteTextures(1, &CaptureVRAMTex);\n"
+  "    glDeleteFramebuffers(1, &CaptureVRAMFB); // ffcc patch: leak (deleted before its texture, which it keeps alive)\n    glDeleteTextures(1, &CaptureVRAMTex);\n")
 ffcc_write_patched(gpu_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU_OpenGL.cpp)
 
 # GPU2D_OpenGL.cpp: the compositor reads the 3D layer's middle 256 pixels when that texture is wider.
