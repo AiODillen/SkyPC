@@ -46,6 +46,27 @@
 2. Make the crash handler write its text straight to the log file as well (g_log_file), not only through the pipe.
 3. Check GL memory over many renderer re-creations (switch width/scale repeatedly in a smoke run).
 
+## 2026-11-29 (29): move wheel over the leader, move details panel, steady Info, themed check mark
+
+**Done** (user: L + button moves shown above the leader with the buttons, as a modded game did; power/accuracy/range next to the
+moves window without opening Info, all on one page; a one-frame glitch opening/closing a move's Info; a check mark in our theme)
+- Move wheel: eos_move_combo records the guest frame while L is held in the leader's input loop (`cfie::l_held_frame`, also with
+  game.move_combo off); team_update shows the leader's moves as the DS buttons (X top, Y left, A right, B bottom; with move_combo off
+  only A = the set move, "No set move" if none) above the leader's head: leader pixel (entity +0xC/+0x10 >> 8) minus the camera's
+  (dungeon +0x1A21C + 8, the DS view's top left; leader tile centre = DS 128,108), head 30 DS px up. Overlay `.move-wheel`; spent /
+  sealed / disabled moves dimmed. Not while a window is open. Evidence `work/mvsel/v_wl.png`, `v_wl1.png`.
+- Move details (Settings > Interface > Item details): beside the moves list (and the forget-a-move list: same window, untested),
+  the highlighted move from the row the game's arrow points at (name matched in the row: `item_info::move_by_name`; PP and Ginseng
+  "+n" from the row): type (coloured) and category, Power / Accuracy / PP (/ Hits) as numbers, range text, the description (Info's
+  "Basic Information" page). EU ids: names 8176+id, Info 10148+id, ranges 10097+range_string_idx, types 13773+type; move table
+  [0x020AFFB0]+id*26; accuracy as GetMoveActualAccuracy (mode +0xE: 0 acc1, 99 acc1*acc2/100, acc1 125 = acc2). `v_mi.png`.
+- Info glitch: in columns the moves list moved aside for its action menu and jumped back for the 3 frames between the menu closing
+  and the list closing (Info). The dungeon moves list now keeps the game's places; the details panel stays under the action menu;
+  clear_of pushes only windows that would overlap (frames closer than 2 rims no longer count; the help box could not clear the map
+  with the action menu open). Per frame (`work/mvsel/ib2/`): choosing Info changes only the action menu's area.
+- Check mark (rich_rows icon 35; 34 is its blank place): a round green badge with a Material Symbols check. `ic_crop.png`.
+- ctest 34/34.
+
 ## 2026-11-29 (28): the tracker keeps the last floor a secret
 
 **Done** (user: on a story visit or before the first clear, do not show the number of floors)

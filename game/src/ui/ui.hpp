@@ -162,6 +162,11 @@ struct TeamPanelView {
     float tracker_x = 0, tracker_y = 0, tracker_w = 0, tracker_h = 0;  // (h: at most; 0 = any)
     std::string tracker_title, tracker_floor;
     std::vector<TrackerLine> tracker_lines;
+    // L held on the leader's turn: the moves L + a button uses, as the DS buttons around a point above the leader's head (window px).
+    struct WheelMove { std::string name; int pp = 0, max_pp = 0; bool usable = true, set = false; };
+    bool wheel = false, wheel_four = false;  // four: L + A/B/X/Y = moves 1-4 (game.move_combo); else L + A = the set move
+    float wheel_x = 0, wheel_y = 0;          // the leader's head
+    WheelMove wheel_moves[4];                // A, B, X, Y (only A without four)
 };
 void set_team_panel(const TeamPanelView& view) noexcept;
 void set_team_brightness(uint16_t value, float white_level = 1.0f) noexcept;

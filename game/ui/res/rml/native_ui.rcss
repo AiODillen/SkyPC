@@ -50,6 +50,13 @@ body.smooth { font-family: Alegreya Sans; }
     decorator: linear-gradient(105deg, #e8f6d2 80%, #2f9e4a 80%, #2f9e4a 84%, #00000000 84%); }
 #native-info .info-line { display: block; color: #c4dccb; }
 #native-info .info-text { display: block; white-space: normal; }
+/* The move panel's numbers: a row of label-over-value cells. */
+#native-info .move-stats { display: flex; flex-direction: row; margin: 0.45em 0 0.35em 0; }
+#native-info .move-stat { flex: 1 1 0; display: block; text-align: center; padding: 0.15em 0; margin-right: 0.3em;
+    background-color: #ffffff12; border-radius: 4dp; }
+#native-info .move-stat-label { display: block; font-size: 0.75em; color: #9fd8b0; }
+#native-info .move-stat-value { display: block; font-size: 1.15em; color: #ffffff; }
+#native-info .move-range-label { color: #9fd8b0; }
 #native-info .rule { display: block; height: 2dp; margin: 0.4em 0em; background-color: #e8f6d266; }
 
 /* Menus (Simple/ParentMenu) and the bag list: rows with a slanted green bar on the selection. */
@@ -256,3 +263,7 @@ body.ms-glass #native-dlg .dlg-plate { display: none; }
 body.ms-glass #native-dlg .dlg-box { transform: none; background-color: #0a221aad; backdrop-filter: blur(8dp); border: 1dp #e8f6d259;
     border-radius: 20dp; box-shadow: #00140c59 0dp 10dp 30dp 0dp; }
 body.ms-glass #native-dlg-name { transform: none; border: 0dp; border-radius: 10dp; background-color: #2f9e4acc; box-shadow: none; }
+
+/* The game's check mark in lists (rich_rows icon 35): a round green badge with a check, the selection bar's green. */
+.ui-check { font-family: Material Symbols Rounded; text-align: center; color: #ffffff; border-radius: 99dp;
+    background-color: #2f9e4a; border: 1dp #8fe0a0; font-weight: bold; }

@@ -19,6 +19,7 @@
 
 namespace cfie {
 std::atomic<int> request_move{0};
+std::atomic<uint32_t> l_held_frame{0};
 int dungeon_speed = 1;
 int text_speed = 1;
 bool no_tips = false, weather_no_stop = false, short_camera_pauses = false, fast_chimecho = false;
@@ -174,6 +175,7 @@ namespace { uint16_t combo_prev_held = 0; }
 extern "C" void eos_move_combo(NtrCpu* c) {
     constexpr uint32_t kInput = 0x0237D294;  // DUNGEON_BUTTON_INPUT: +0 held, +2 pressed, +4, +6/+8 released
     constexpr uint16_t kL = 0x200, kFace[4] = {0x001, 0x002, 0x400, 0x800};  // A, B, X, Y
+    if (ntr_rd16(c, kInput) & kL) cfie::l_held_frame.store(ntr_rd32(c, 0x022A3E8C), std::memory_order_relaxed);  // (FRAMES_SINCE_LAUNCH)
     if (!cfie::move_combo) return;
     const uint16_t held = ntr_rd16(c, kInput), pressed = ntr_rd16(c, kInput + 2);
     const uint16_t prev = combo_prev_held;

@@ -33,6 +33,18 @@ private:
     std::vector<uint8_t> data_;
 };
 
+// Moves (the dungeon moves list, the "forget a move" list): one page with everything the game's Info pages show, and the numbers
+// behind its stars. EU string ids: names 8176 + move id, the Info text 10148 + id (its "Basic Information" page is the description),
+// range texts 10097 + move_data.range_string_idx, type names 13773 + type.
+constexpr uint32_t kMoveNameBase = 8176, kMoveInfoBase = 10148, kRangeBase = 10097, kTypeNameBase = 13773, kMoveCount = 559;
+struct Move {
+    int id = -1;
+    int pp = -1, max_pp = 0, ginseng = 0;    // pp -1: not known (only the table's PP is shown)
+    int power = 0, accuracy = 0, type = 0, category = 0, range = 0, strikes = 1, crit = 0;
+};
+int move_by_name(const std::string& label, const Strings& text);  // the move whose name a list row shows (the longest that fits); -1
+std::string move_html(const Move& move, const Strings& text);
+
 std::string plain(const std::string& raw);  // tags dropped, Latin-1 -> UTF-8 (names, labels)
 std::string html(const std::string& raw);    // a long description as RML: colours, rules, line breaks; help lines and later pages cut
 std::string panel_html(const Info& info, const Strings& text);  // the whole panel

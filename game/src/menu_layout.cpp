@@ -129,7 +129,8 @@ bool clear_of(std::vector<Box>& boxes, const std::vector<bool>& movable, Box kee
         for (size_t q = 0; q < queue.size() && ok && q < 64 * n; ++q) {
             const size_t i = queue[q];
             for (size_t k = 0; k < n && ok; ++k)
-                if (k != i && out[k].w > 0 && !hits(boxes[k], boxes[i], 0) && hits(out[k], out[i], 2 * rim + gap))
+                // (only windows that would overlap are pushed; frames that come close stay)
+                if (k != i && out[k].w > 0 && !hits(boxes[k], boxes[i], 0) && hits(out[k], out[i], 0))
                     move(k, (down ? out[i].y + out[i].h : out[i].x + out[i].w) + 2 * rim + gap);
         }
         if (!ok) continue;

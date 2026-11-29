@@ -120,6 +120,12 @@ std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<
     for (const auto& g : w.text.icons) if (g.asset) {
         int y = g.y, best = 7;
         for (const auto& [ry, items] : rows) if (std::abs(ry - g.y) < best) { best = std::abs(ry - g.y); y = ry; }
+        if (g.index == 35) {  // the game's check mark (a move the team member uses; 34 is its blank place): a round badge in the UI's green
+            const int d = std::max(1, int(std::lround(8 * s)));
+            rows[y].push_back({g.x, "<div class='icon ui-check' style='width:"+std::to_string(d)+"px;height:"+std::to_string(d)+"px;line-height:"
+                + std::to_string(d)+"px;font-size:"+std::to_string(int(d * 0.8f))+"px;margin-top:"+px(1)+"'>&#xe5ca;</div>", false, g.x + g.asset->width, int(g.index)});
+            continue;
+        }
         rows[y].push_back({g.x, "<div class='icon' style='width:"+px(g.asset->width)+";height:"+px(g.asset->height)
             + ";decorator:image("+icon_source(*g.asset,palette)+" fill)'/>", false, g.x + g.asset->width, int(g.index)});
     }

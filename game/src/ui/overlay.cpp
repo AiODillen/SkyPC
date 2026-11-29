@@ -197,6 +197,8 @@ void Overlay::update_team_panel() {
         mTeamMapLeader->SetClass("map-leader", true);
         mTracker = append(mTeamPanel, "div");
         mTracker->SetClass("tracker", true);
+        mWheel = append(mTeamPanel, "div");
+        mWheel->SetClass("move-wheel", true);
     }
     if (view.count <= 0 || view.h <= 0 || (any_document_visible() && !hud_arranging())) {
         mTeamPanel->SetProperty("display", "none");
@@ -293,6 +295,25 @@ void Overlay::update_team_panel() {
             rml += std::string("<div class='tr-line ") + kState[std::clamp(ln.state, 0, 3)] + "'><div class='tr-mark'/><div class='tr-text'><div class='tr-goal'>"
                    + escape(ln.goal) + "</div>" + (ln.where.empty() ? "" : "<div class='tr-where'>" + escape(ln.where) + "</div>") + "</div></div>";
         if (rml != mTrackerRml) { mTrackerRml = rml; mTracker->SetInnerRML(rml); }
+    }
+    // The move wheel: the DS buttons as a diamond (X top, Y left, A right, B bottom), each with the move it uses, centred above the
+    // leader's head; with only L + A (the set move) a single chip.
+    mWheel->SetProperty("display", view.wheel ? "block" : "none");
+    if (view.wheel) {
+        static const char* const kButton[4] = {"A", "B", "X", "Y"};
+        static const char* const kPlace[4] = {"right", "bottom", "top", "left"};
+        std::string rml;
+        for (int i = 0; i < (view.wheel_four ? 4 : 1); ++i) {
+            const auto& m = view.wheel_moves[i];
+            std::string cls = std::string("wheel-chip ") + (view.wheel_four ? kPlace[i] : "single") + (m.name.empty() ? " empty" : m.usable ? "" : " spent");
+            rml += "<div class='" + cls + "'><div class='wheel-button'>" + kButton[i] + "</div><div class='wheel-text'><div class='wheel-name'>"
+                   + (m.name.empty() ? std::string(view.wheel_four ? "-" : "No set move") : escape(m.name)) + "</div>";
+            if (!m.name.empty()) rml += "<div class='wheel-pp'>PP " + std::to_string(m.pp) + "/" + std::to_string(m.max_pp) + "</div>";
+            rml += "</div></div>";
+        }
+        if (rml != mWheelRml) { mWheelRml = rml; mWheel->SetInnerRML(rml); }
+        mWheel->SetProperty("left", px(view.wheel_x));
+        mWheel->SetProperty("top", px(view.wheel_y));
     }
     const std::string floor = (view.floor_up ? "" : "B") + std::to_string(view.floor) + "F";
     const float floor_w = font * 1.15f * (0.62f * float(floor.size()) + 1.4f);  // (the text, padding and frame)

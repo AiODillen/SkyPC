@@ -161,6 +161,72 @@ int iq_skill(const std::string& label, const Strings& text) {
     return -1;
 }
 
+int move_by_name(const std::string& label, const Strings& text) {
+    static std::vector<std::string> names;  // (read once: the language does not change while a ROM runs)
+    static const Strings* from = nullptr;
+    if (from != &text || names.empty()) {
+        names.assign(kMoveCount, std::string());
+        for (uint32_t id = 1; id < kMoveCount; ++id) names[id] = plain(text.raw(kMoveNameBase + id));
+        from = &text;
+    }
+    int best = -1;
+    size_t best_len = 0;
+    for (uint32_t id = 1; id < kMoveCount; ++id) {
+        const std::string& n = names[id];
+        if (n.size() <= best_len || n.empty() || n[0] == '[' || n[0] == '?') continue;
+        const size_t at = label.find(n);
+        // (a whole name: what follows is not a letter, e.g. "Tackle" in "Tackle   30/30", not "Pound" in "Pounding")
+        if (at != std::string::npos && (at + n.size() == label.size() || !std::isalpha((unsigned char)label[at + n.size()])))
+            best = int(id), best_len = n.size();
+    }
+    return best;
+}
+
+std::string move_html(const Move& m, const Strings& text) {
+    const auto esc = [](const std::string& t) {
+        std::string o;
+        for (char c : t) { if (c == '<') o += "&lt;"; else if (c == '&') o += "&amp;"; else o += c; }
+        return o;
+    };
+    // The type in the game's type colours (the move list's own colours are not per type).
+    static const char* const kTypeColour[] = {"#a8a8a8", "#c8c8a8", "#f08030", "#6890f0", "#78c850", "#f8d030", "#98d8d8", "#d84838",
+                                              "#b058b0", "#e0c068", "#a890f0", "#f85888", "#a8b820", "#b8a038", "#8060a8", "#7038f8",
+                                              "#906858", "#b8b8d0", "#a8a8a8"};
+    const int type = m.type >= 0 && m.type < 19 ? m.type : 0;
+    std::string out = "<div class=\"info-name\">" + esc(plain(text.raw(kMoveNameBase + uint32_t(m.id))));
+    if (m.ginseng > 0) out += " +" + std::to_string(m.ginseng);
+    out += "</div><div class=\"info-line\"><span style=\"color:" + std::string(kTypeColour[type]) + "\">" + esc(plain(text.raw(kTypeNameBase + uint32_t(type))))
+           + "</span> &#183; " + move_category_name(m.category) + "</div>";
+    // The numbers the Info pages show as stars, in a small grid: Power, Accuracy, PP (and hits / critical chance when they matter).
+    const auto cell = [](const std::string& label, const std::string& value) {
+        return "<div class=\"move-stat\"><div class=\"move-stat-label\">" + label + "</div><div class=\"move-stat-value\">" + value + "</div></div>";
+    };
+    const std::string power = m.category == 2 || m.power <= 0 ? "-" : std::to_string(m.power + m.ginseng);
+    const std::string accuracy = m.accuracy >= 125 || m.accuracy <= 0 ? "Sure hit" : std::to_string(m.accuracy) + "%";
+    const std::string pp = m.pp >= 0 ? std::to_string(m.pp) + "/" + std::to_string(m.max_pp) : std::to_string(m.max_pp);
+    out += "<div class=\"move-stats\">" + cell("Power", power) + cell("Accuracy", accuracy) + cell("PP", pp);
+    if (m.strikes > 1) out += cell("Hits", std::to_string(m.strikes));
+    out += "</div>";
+    std::string range = plain(text.raw(kRangeBase + uint32_t(m.range)));
+    out += "<div class=\"info-line\"><span class=\"move-range-label\">Range</span> " + esc(range) + "</div>";
+    // The description: the Info text's first page ("Basic Information"), without its heading and the page-turn line.
+    const std::string raw = text.raw(kMoveInfoBase + uint32_t(m.id));
+    std::string desc;
+    size_t start = raw.find('\n');
+    start = start == std::string::npos ? raw.size() : start + 1;
+    for (size_t at = start; at < raw.size();) {
+        size_t end = raw.find('\n', at);
+        if (end == std::string::npos) end = raw.size();
+        const std::string line = raw.substr(at, end - at);
+        if (line.rfind("[C]", 0) == 0 || line.find("[CLUM_SET") != std::string::npos) break;
+        desc += line + "\n";
+        at = end + 1;
+    }
+    while (!desc.empty() && desc.back() == '\n') desc.pop_back();
+    out += "<div class=\"rule\"/><div class=\"info-text\">" + html(desc) + "</div>";
+    return out;
+}
+
 std::string iq_html(int skill, const Strings& text) {
     std::string out = "<div class=\"info-name\">";
     for (unsigned char c : plain(text.raw(kIqNameBase + uint32_t(skill)))) {

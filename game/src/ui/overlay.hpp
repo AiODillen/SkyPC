@@ -32,6 +32,8 @@ private:
     Rml::Element* mTeamMap = nullptr;       // the dungeon map, bottom left
     Rml::Element* mTeamMapImage = nullptr;  // the whole map image in it, moved and clipped to the floor's part
     Rml::Element* mTeamMapLeader = nullptr;  // the blinking leader icon over it (the game's own is a sprite, not in the image)
+    Rml::Element* mWheel = nullptr;         // L held: the moves around the leader (TeamPanelView::wheel)
+    std::string mWheelRml;
     Rml::Element* mTracker = nullptr;       // the dungeon menu's mission tracker, right column (TeamPanelView::tracker_*)
     std::string mTrackerRml;                // what it shows now
     Rml::Element* mControls = nullptr;  // the controls overlay (see ControlsView), made when first shown

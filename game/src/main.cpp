@@ -22,6 +22,7 @@
 #include <map>
 #include <optional>
 #include <sstream>
+#include <cctype>
 #include <set>
 #include <string>
 #include <thread>
@@ -568,6 +569,38 @@ public:
         } else if (presenter_.view_count() == 0) {
             view.count = 0;
         }
+        // L held on the leader's turn (cfie::l_held_frame, set by eos_move_combo in the leader's input loop): the moves L + a button
+        // uses, above the leader's head: the leader's moves (DUNGEON leader 0x0235415C, monster +0x124, 8 bytes each: flags +0 bit 0
+        // exists, bit 3 set; +2 bit 0 sealed; id +4, PP +6), placed from the leader's pixel position (entity +0xC/+0x10, >> 8) minus
+        // the camera's (dungeon +0x1A21C + 8), which the DS shows at its top left, at the picture's scale.
+        if (dungeon && view.count > 0 && view.h > 0 && item_text.loaded()) {
+            const uint32_t now = runtime_->peek32(0x022A3E8C), held = cfie::l_held_frame.load(std::memory_order_relaxed);
+            const uint32_t d = runtime_->peek32(0x02354138), leader = runtime_->peek32(0x0235415C);
+            const auto ram = [](uint32_t a) { return a >= 0x02000000 && a < 0x02400000; };
+            if (held && now - held <= 2 && ram(d) && ram(leader) && ram(runtime_->peek32(leader + 0xB4)) && native_ui_bounds_.empty()) {
+                const uint32_t info = runtime_->peek32(leader + 0xB4), table = runtime_->peek32(0x020AFFB0);
+                view.wheel = true;
+                view.wheel_four = settings.move_combo;
+                for (int i = 0; i < 4; ++i) {
+                    const uint32_t mv = info + 0x124 + 8 * uint32_t(i);
+                    const uint8_t flags = uint8_t(runtime_->peek8(mv));
+                    if (!(flags & 1)) continue;
+                    if (!view.wheel_four && !(flags & 8)) continue;  // (L + A: only the set move)
+                    const int id = int(runtime_->peek16(mv + 4));
+                    auto& w = view.wheel_moves[view.wheel_four ? i : 0];
+                    w.name = eos::item_info::plain(item_text.raw(eos::item_info::kMoveNameBase + uint32_t(id)));
+                    w.pp = int(runtime_->peek8(mv + 6));
+                    w.max_pp = ram(table) ? int(runtime_->peek8(table + uint32_t(id) * 26 + 8)) : w.pp;
+                    w.set = (flags & 8) != 0;
+                    w.usable = w.pp > 0 && !(flags & 0x20) && !(runtime_->peek8(mv + 2) & 1);
+                }
+                const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
+                const int lx = int(runtime_->peek32(leader + 0xC)) >> 8, ly = int(runtime_->peek32(leader + 0x10)) >> 8;
+                const int cx = int(int16_t(runtime_->peek16(d + 0x1A21C + 8))), cy = int(int16_t(runtime_->peek16(d + 0x1A21C + 10)));
+                view.wheel_x = view.x + (extra + float(lx - cx)) * s;
+                view.wheel_y = view.y + float(ly - cy - 30) * s;  // (about the top of a sprite standing on its tile)
+            }
+        }
         if (dungeon && tracker_box_.w > 0 && view.count > 0) {
             namespace mt = eos::mission_tracker;
             const mt::Dungeon dg = mt::read_dungeon(*runtime_);
@@ -783,21 +816,58 @@ public:
     // Settings > Interface > Item details (item_info.hpp): while the bag list (or a shop/storage list) is drawn natively and its selected
     // row is the item whose short description the game read last, a panel with its details sits beside the list: to the right, else to
     // the left, where it covers no other native window and stays inside the window. Its font follows the list's (7.4 DS px rows).
+    // The moves list's highlighted move (the row the game's arrow points at; its name, PP "n/m" and Ginseng "+n" read from the row) as
+    // the details panel: numbers from the move table ([0x020AFFB0] + id * 26: power +0, type +2, category +3, PP +8, accuracy +0xA/+0xB
+    // with the mode at +0xE as GetMoveActualAccuracy, hits +0xD, range text +0x15).
+    std::string move_details(const eos::native_ui::Window& mv, const std::vector<std::string>& lines) {
+        if (!mv.input_cursor.shown) return {};
+        const auto runs = eos::native_ui::Snapshot::runs(mv);
+        std::set<int> yset;
+        for (const auto& r : runs) yset.insert(r.y);
+        const std::vector<int> ys(yset.begin(), yset.end());
+        size_t row = lines.size();
+        for (size_t k = mv.row_line; k < ys.size() && k < lines.size(); ++k)
+            if (std::abs(ys[k] - (mv.input_cursor.y - mv.y)) <= 6) { row = k; break; }
+        if (row >= lines.size()) return {};
+        const std::string& label = lines[row];
+        eos::item_info::Move m;
+        m.id = eos::item_info::move_by_name(label, item_text);
+        if (m.id <= 0) return {};
+        const uint32_t table = runtime_->peek32(0x020AFFB0);
+        if (table < 0x02000000 || table >= 0x02400000) return {};
+        const uint32_t e = table + uint32_t(m.id) * 26;
+        m.power = int(runtime_->peek16(e)); m.type = int(runtime_->peek8(e + 2)); m.category = int(runtime_->peek8(e + 3));
+        m.max_pp = int(runtime_->peek8(e + 8)); m.strikes = int(runtime_->peek8(e + 0xD)); m.range = int(runtime_->peek8(e + 0x15));
+        const int a1 = int(runtime_->peek8(e + 0xA)), a2 = int(runtime_->peek8(e + 0xB)), mode = int(runtime_->peek8(e + 0xE));
+        m.accuracy = mode == 0 ? a1 : mode == 0x63 ? (a1 == 0x7D ? a2 : a1 * a2 / 100) : 0;
+        // (the row's "cur/max" PP, the last one in it; "+n" right after the name is a Ginseng boost)
+        for (size_t at = label.rfind('/'); at != std::string::npos && at > 0 && at + 1 < label.size(); at = std::string::npos) {
+            size_t b = at; while (b > 0 && std::isdigit((unsigned char)label[b - 1])) --b;
+            if (b < at && std::isdigit((unsigned char)label[at + 1])) { m.pp = std::atoi(label.c_str() + b); m.max_pp = std::atoi(label.c_str() + at + 1); }
+        }
+        if (const size_t plus = label.find('+'); plus != std::string::npos && plus + 1 < label.size() && std::isdigit((unsigned char)label[plus + 1]))
+            m.ginseng = std::atoi(label.c_str() + plus + 1);
+        return eos::item_info::move_html(m, item_text);
+    }
+
     void item_details(NativeUiMode mode, const ui::game_ui::Placement& l, const eos::native_ui::Window* lst, const ui::game_ui::Placement& cop,
                       const eos::native_ui::Window* cow, const ui::game_ui::Placement& adp, const eos::native_ui::Window* adw,
+                      const ui::game_ui::Placement& mvp, const eos::native_ui::Window* mvw,
                       std::initializer_list<const ui::game_ui::Placement*> others,
                       const std::vector<ui::game_ui::Placement>& boxes) {
         ui::game_ui::Placement ip;
         std::string html;
-        const eos::native_ui::Window* w = lst && l.valid ? lst : cow && cop.valid ? cow : adw && adp.valid ? adw : nullptr;
-        const ui::game_ui::Placement& a = w == lst ? l : w == cow ? cop : adp;
+        const eos::native_ui::Window* w = lst && l.valid ? lst : cow && cop.valid ? cow : adw && adp.valid ? adw : mvw && mvp.valid ? mvw : nullptr;
+        const ui::game_ui::Placement& a = w == lst ? l : w == cow ? cop : w == adw ? adp : mvp;
         if (settings.item_info && mode == NativeUiMode::Supported && !settings.show_original && w && w->width > 0 && item_text.loaded()) {
             const auto lines = eos::native_ui::Snapshot::dialogue_lines(*w);
             // Items: the item whose short description the game read last, if the selected row shows its name. IQ skills (the advanced
             // menu, which shows no description): the skill whose name the selected row shows.
             const size_t row = w == adw ? size_t(w->row_line) + w->selected : 1 + size_t(w->selected);
             const std::string label = row < lines.size() ? lines[row] : std::string();
-            if (w == adw) {
+            if (w == mvw) {
+                html = move_details(*mvw, lines);
+            } else if (w == adw) {
                 if (const int iq = eos::item_info::iq_skill(label, item_text); iq > 0) html = eos::item_info::iq_html(iq, item_text);
             } else {
                 const auto info = eos::item_info::latest();
@@ -818,7 +888,8 @@ public:
                     const auto hits = [&](const ui::game_ui::Placement& q) {
                         return q.valid && x < q.x + q.w && q.x < x + ip.w && ip.y < q.y + q.h && q.y < ip.y + ip.h;
                     };
-                    for (const auto* q : others) if (q != &a && hits(*q)) return false;
+                    // (the moves list's action menu may cover the panel: the panel stays put while it opens and closes)
+                    for (const auto* q : others) if (q != &a && !(w == mvw && q == others.begin()[0]) && hits(*q)) return false;
                     for (const auto& q : boxes) if (hits(q)) return false;
                     return true;
                 };
@@ -1091,7 +1162,10 @@ public:
             }
         }
         bool backdrop = false;
-        if (!dungeon_menu && ui_mode == NativeUiMode::Supported && settings.native_parts.menu_columns && !settings.show_original && !alp.valid
+        // (the dungeon moves list keeps the game's places: in columns it moved aside for its action menu and jumped back when that
+        // closed, for the frames before Info opened)
+        const bool keep_moves = mvw && mvp.valid && runtime_->overlay_loaded(29);
+        if (!dungeon_menu && !keep_moves && ui_mode == NativeUiMode::Supported && settings.native_parts.menu_columns && !settings.show_original && !alp.valid
             && !std::getenv("EOS_NO_MENU_COLUMNS")) {
             struct Slot { const eos::native_ui::Window* w; ui::game_ui::Placement* pl; eos::menu_layout::Column c; };
             std::vector<Slot> slots;
@@ -1173,7 +1247,7 @@ public:
         menu_columns_ = backdrop;
         // (no dimmed picture behind menus in a dungeon: the X menu has none, and switching between it and its submenus flashed)
         ui::game_ui::set_backdrop(backdrop && !runtime_->overlay_loaded(29));
-        item_details(ui_mode, l, lst, cop, cow, adp, adw, {&p, &d, &mvp, &alp, &rmp, &adp}, t);
+        item_details(ui_mode, l, lst, cop, cow, adp, adw, mvp, mvw, {&p, &d, &mvp, &alp, &rmp, &adp}, t);
         ui::game_ui::set_smooth_font(settings.game_font == GameFont::Smooth);
         ui::game_ui::set_menu_style(int(settings.menu_style));
         ui::game_ui::set_moves_placement(mvp);
