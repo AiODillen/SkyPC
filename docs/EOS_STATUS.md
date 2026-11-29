@@ -2,6 +2,22 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-29 (36): layout page per map; survey of the remaining 176 story routines running
+
+**Done** (user: "are there more scenes like the guild entry that we missed?"; "give them to me like yesterday")
+- Cause of the guild-gate miss: the 2026-11-28 page grouped stretches by scene name; M02A0101 runs on map 337 (gate) then 198
+  (guild front) and only the longer part was shown. `build_page_data.py` now makes one entry per map of such a scene (the
+  map with most time keeps the old id and its picks; others `<id>_map<N>`, `ownMap`), `apply_picks.py` writes
+  `script=NAME map=N` rows for those. On the 28 old runs: 5 per-map entries (M02A0101_map337 already has its new row).
+- Re-check of the old survey against today's table per scene state (work/survey2/missed.py): besides the gate only
+  M19A0101 map 378 (already "not decided" in the table) and the boot logos.
+- Survey of the 176 routines not surveyed before (only each chapter's first routine was): running, `work/survey2/todo.txt`,
+  `work/survey/run_one.sh story NAME` with the frozen binary, 8 at a time, log `work/survey2/all.log`.
+
+**Next**
+1. When it finishes: `python3 tools/scene_page/build_page_data.py ../work/survey/page`, copy index.html, republish to
+   the page URL (tools/scene_page/README.md; >255 files: several publishes), tell the user; then apply their picks.
+
 ## 2026-11-29 (35): guild entrance width flicker, the guild gate on both screens, chapter cards checked
 
 **Done** (user: "chapter intro screens ... text so smoothed out ... is that vanilla? also is the scene before the guild really

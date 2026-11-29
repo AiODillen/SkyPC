@@ -111,14 +111,32 @@ for run_dir in sorted((p for p in RUNS.iterdir() if (p / "survey.csv").exists())
         g = groups.setdefault(gid, {"id": gid, "script": script, "name": name, "map": int(mp.group(1)) if mp else None,
                                     "main": main.group(1) if main else "", "intervals": [], "runs": [], "keys": set(),
                                     "top": r["top"], "bottom": r["bottom"]})
-        g["intervals"].append((run, a, b))
+        g["intervals"].append((run, a, b, int(mp.group(1)) if mp else None))
         if run not in g["runs"]:
             g["runs"].append(run)
         g["keys"].add(key)
 
+# A scene that changes maps (M02A0101: the guild gate on map 337, then the guild front on 198) is one entry per map: the
+# map with the most time keeps the scene's own id (earlier picks stay with it), the others get "<id>_map<N>" and own_map,
+# so apply_picks.py writes "script=NAME map=N" for them. (One entry per scene hid the gate on 2026-11-28.)
+split = {}
+for gid, g in groups.items():
+    by_map = {}
+    for iv in g["intervals"]:
+        by_map.setdefault(iv[3], []).append(iv)
+    if len(by_map) <= 1 or g["name"] in ("none",) or g["name"].startswith("common/") or "-map" in gid:
+        split[gid] = dict(g, own_map=False)
+        continue
+    main_map = max(by_map, key=lambda m: sum(y - x + 1 for _, x, y, _m in by_map[m]))
+    for m, ivs in by_map.items():
+        sid = gid if m == main_map else f"{gid}_map{m}"
+        split[sid] = dict(g, id=sid, map=m, intervals=ivs, own_map=m != main_map,
+                          runs=[r for r in g["runs"] if any(iv[0] == r for iv in ivs)])
+groups = split
+
 scenes = []
 for gid, g in groups.items():
-    run, a, b = max(g["intervals"], key=lambda t: t[2] - t[1])
+    run, a, b, _m = max(g["intervals"], key=lambda t: t[2] - t[1])
     frames = RUNS / run / "frames"
     best, best_score = None, -1.0
     for f in range(((a + 59) // 60) * 60, b + 1, 60):
@@ -142,9 +160,10 @@ for gid, g in groups.items():
     row = None
     if s:
         row = next((r for r in rows if row_matches(r["fields"], s)), None)
-    total = sum(y - x + 1 for _, x, y in g["intervals"])
+    total = sum(y - x + 1 for _, x, y, _m in g["intervals"])
     scenes.append({
-        "id": gid, "name": g["name"], "script": g["script"], "map": g["map"], "main": g["main"],
+        "id": gid, "name": g["name"] + (f" (map {g['map']})" if g.get("own_map") else ""), "script": g["script"],
+        "map": g["map"], "main": g["main"], "ownMap": g.get("own_map", False),
         "run": run, "section": run_label(g["runs"][0]), "frame": best[1], "first": a, "last": b,
         "seconds": round(total / 60, 1), "intervals": len(g["intervals"]),
         "chapter": f"{s['chapter']}.{s['step']}" if s else "",

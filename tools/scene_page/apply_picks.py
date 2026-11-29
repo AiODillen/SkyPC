@@ -48,13 +48,16 @@ def main():
             match = f"script={s['script']}"
         else:
             match = f"map={s['map']}"
+        if s.get("ownMap"):  # (one map of a scene that changes maps: its own row, before the scene's general one)
+            match += f" map={s['map']}"
         note = p.get("note") or ""
         label = s["name"] if s["name"] != "none" else f"map {s['map']}"
         if row:
             body, _, comment = lines[row["line"] - 1].partition("#")
             fields = dict(f.split("=", 1) for f in body.split() if "=" in f)
             own = set(fields) & set(MATCH) <= {"script", "map"} and "script" in fields \
-                and fields["script"].rsplit("/", 1)[-1] == s["script"].rsplit("/", 1)[-1]
+                and fields["script"].rsplit("/", 1)[-1] == s["script"].rsplit("/", 1)[-1] \
+                and (not s.get("ownMap") or fields.get("map") == str(s["map"]))
             if own:
                 keep = " ".join(f"{k}={v}" for k, v in fields.items() if k in MATCH)
                 text = f"{keep} {layout}"

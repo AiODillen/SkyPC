@@ -36,6 +36,7 @@ cp tools/scene_page/index.html $W/page/                      # seam/*.png: crops
 
 Publish `$W/page/index.html` to the URL above with its files (`scenes.json`, `img/*.png`, `seam/*.png`) and
 `capabilities: {db: {}}`; publishing to the same URL keeps the picks. `jobs.txt` lists the runs: the opening, Beach Cave clear,
-Crew Room and the first story routine of M02-M26 (`game/src/story_points.txt`); add routines there to cover more scenes.
+Crew Room and the first story routine of M02-M26 (`game/src/story_points.txt`); add routines there to cover more scenes. A scene that changes maps is one entry per map (`<id>_map<N>`, written as
+`script=NAME map=N`).
 The survey runs with `debug.show_original`, which turns the table off, so `build_page_data.py` matches the rows itself from the
 traced chapter/map/enter/ovl/script (keep it in step with `game/src/scene_layout.cpp` if the row fields change).
