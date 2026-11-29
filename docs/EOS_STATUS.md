@@ -2,6 +2,20 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-29 (27): no flicker when dungeon menus open and close
+
+**Done** (user: after opening a submenu the map and other elements flicker; closing the menu flashes "Drenched Bluff" in the middle)
+- The HUD (cards, map, floor tab, tracker; their hide/move decisions) was updated every 3rd frame in dungeons while windows change
+  every frame: up to two frames of the previous windows' layout. team_update now runs every frame there (map picture still every 2nd).
+- Between two menus (a few frames without any window) the game's map is blank: the kept map (`cfie::minimap_kept`) is now used
+  whenever the game's map is blank on the same floor, not only with a window open (the map no longer drops out, the floor tab stays).
+- Closing the X menu: the game removes the menu a frame before its boxes; that frame kept the boxes at the game's places (the area
+  name box in the middle). The dungeon menu layout now also matches the boxes without the menu (tracker kept with them).
+- No dimmed backdrop behind menus in a dungeon (the X menu has none; X menu <-> submenu flashed).
+- Evidence: per-frame shots `work/mvsel/fl2/` (X, A = moves, B, B on Drenched Bluff): the cards never change, the map only where a
+  window arrives beside it, the tracker once per open/close; `fl2_sheet.png` (closing frames). Before: `fl/` (map gone 9126-9131,
+  area name box at 9061/9181). ctest 34/34.
+
 ## 2026-11-29 (26): "Open GitHub issues" and other link buttons work from ./dev game; a note when no browser opens
 
 **Done** (user: the greeting's "Open GitHub issues" did not open the browser)

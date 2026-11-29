@@ -501,7 +501,8 @@ public:
             // The game blanks its map while a menu is open (user, 2026-11-29: the map stays in view in menus): with a window open the
             // map is drawn from the cells it showed last on this floor (cfie::minimap_kept, kept by the hook, so replays match).
             bool shown = eos::read_minimap(*runtime_, cfie::minimap_cells, rgba);
-            if (!shown && !native_ui_bounds_.empty()) shown = eos::read_minimap(*runtime_, cfie::minimap_kept, cfie::minimap_kept_px, rgba);
+            // (also between two menus, when no window is open for a few frames; minimap_kept is empty again on a new floor)
+            if (!shown) shown = eos::read_minimap(*runtime_, cfie::minimap_kept, cfie::minimap_kept_px, rgba);
             if (shown) ui::set_minimap_image(rgba);
             map_shown_ = shown;
         }
@@ -1038,8 +1039,12 @@ public:
                 else if (tbs[k]->height == 16) name = int(k);
             }
             const auto* mr = w ? rect_for(w->key.screen) : nullptr;
-            if (ui_mode == NativeUiMode::Supported && !settings.show_original && runtime_->overlay_loaded(29) && w && p.valid && mr && mr->h > 0
-                && w->kind == Kind::ParentMenu && w->x == 16 && w->y == 16 && info >= 0 && tbs.size() <= 2 && !l.valid && !mvp.valid
+            // (the menu closes a frame before its boxes: that frame keeps the layout, so the boxes do not jump to the game's places)
+            const bool x_menu = w && p.valid && w->kind == Kind::ParentMenu && w->x == 16 && w->y == 16;
+            const auto* br = info >= 0 ? rect_for(tbs[size_t(info)]->key.screen) : nullptr;
+            if (!x_menu && !w && br) mr = br;
+            if (ui_mode == NativeUiMode::Supported && !settings.show_original && runtime_->overlay_loaded(29) && (x_menu || (!w && name >= 0)) && mr && mr->h > 0
+                && info >= 0 && tbs.size() <= 2 && !l.valid && !mvp.valid
                 && !cop.valid && !rmp.valid && !adp.valid && !alp.valid && !d.valid && !std::getenv("EOS_NO_DUNGEON_MENU_LAYOUT")) {
                 dungeon_menu = true;
                 const float W = float(presenter_.layout_width()), H = float(presenter_.layout_height());
@@ -1051,15 +1056,20 @@ public:
                 float iw = tbs[size_t(info)]->width * s, ih = tbs[size_t(info)]->height * s;
                 if (iw > right - left) { ih *= (right - left) / iw; iw = right - left; }
                 ib.w = iw; ib.h = ih; ib.x = std::clamp(cx - iw / 2, left, std::max(left, right - iw)); ib.y = mr->y + mr->h - m - ih;
-                p.w = w->width * s; p.h = w->height * s;
                 // (the area name box is not drawn: the tracker's header names the dungeon)
                 if (name >= 0) t[size_t(name)].valid = false;
-                const float top = mr->y + m, bottom = ib.y - 2 * m;
-                p.x = cx - p.w / 2; p.y = std::max(top, top + (bottom - top - p.h) / 2);
-                // (the tracker: right of the menu, about a quarter of the window wide, above the info box)
-                const float tw = std::min(W - (p.x + p.w) - 2 * m, std::max(left - 2 * m, W * 0.24f));
-                const float ty = hud_cards_box_.w > 0 ? hud_cards_box_.y : mr->y + m;
-                if (tw > 0) tracker_box_ = {W - m - tw, ty, tw, std::max(0.0f, ib.y - m - ty)};
+                if (x_menu) {
+                    p.w = w->width * s; p.h = w->height * s;
+                    const float top = mr->y + m, bottom = ib.y - 2 * m;
+                    p.x = cx - p.w / 2; p.y = std::max(top, top + (bottom - top - p.h) / 2);
+                    // (the tracker: right of the menu, about a quarter of the window wide, above the info box)
+                    const float tw = std::min(W - (p.x + p.w) - 2 * m, std::max(left - 2 * m, W * 0.24f));
+                    const float ty = hud_cards_box_.w > 0 ? hud_cards_box_.y : mr->y + m;
+                    if (tw > 0) tracker_box_ = {W - m - tw, ty, tw, std::max(0.0f, ib.y - m - ty)};
+                    last_tracker_box_ = tracker_box_;
+                } else {
+                    tracker_box_ = last_tracker_box_;  // (closing: the tracker goes with the boxes, a frame later than the menu)
+                }
             }
         }
         // Other dungeon menus that open alone (Others, the team member's submenu, ...): in the middle too, scaled down to fit between
@@ -1161,7 +1171,8 @@ public:
                 for (size_t k = 0; k < movable_n; ++k) if (pls[k]->valid) pls[k]->x = boxes[k].x, pls[k]->y = boxes[k].y, pls[k]->w = boxes[k].w, pls[k]->h = boxes[k].h;
         }
         menu_columns_ = backdrop;
-        ui::game_ui::set_backdrop(backdrop);
+        // (no dimmed picture behind menus in a dungeon: the X menu has none, and switching between it and its submenus flashed)
+        ui::game_ui::set_backdrop(backdrop && !runtime_->overlay_loaded(29));
         item_details(ui_mode, l, lst, cop, cow, adp, adw, {&p, &d, &mvp, &alp, &rmp, &adp}, t);
         ui::game_ui::set_smooth_font(settings.game_font == GameFont::Smooth);
         ui::game_ui::set_menu_style(int(settings.menu_style));
@@ -1369,7 +1380,9 @@ public:
             // sides bright; the sprite reach stays with the renderer's width, the game culls by it)
             if (!dungeon) ffcc_wide_3d_sides = ground && wanted_extra() > 0;
             if (!dungeon) ffcc_wide_obj = ground && frames_ > behaviour_from && !std::getenv("EOS_NO_GROUND_OBJ") ? std::clamp(runtime_->video().wide_extra, 0, cfie::kMaxWideObj) : 0;  // (sprites in the wide picture's sides are not culled at the DS edge)
-        } else if (frames_ % 3 == 0 && presenter_.dungeon() && (hud_cards_on() || hud_map_on() || minimap_native_)) {
+        } else if (presenter_.dungeon() && (hud_cards_on() || hud_map_on() || minimap_native_)) {
+            // (every frame: where the cards, map and tracker go follows the windows, which change every frame; a slower HUD showed
+            // the last windows' layout for up to two frames when a menu opened or closed)
             team_update(true);
         }
         // Fades change every guest frame; the HUD's slower team/map refresh must not delay its brightness.
@@ -3501,7 +3514,8 @@ public:
     uint32_t native_slots_ = 0;                  // window list slots drawn natively this frame (bit = slot)
     overlay::Box hud_map_box_;                   // the map with its floor tab last frame (window pixels; w 0 = none shown)
     float hud_column_ = 0;                       // the HUD's left column, from the window's left edge (last frame)
-    overlay::Box tracker_box_;                   // the dungeon menu's mission tracker (x, y, w; w 0 = not shown)
+    overlay::Box tracker_box_;                   // the dungeon menu's mission tracker (x, y, w, max h; w 0 = not shown)
+    overlay::Box last_tracker_box_;              // where it was while the menu was last open
     overlay::Box hud_cards_box_;                 // the team cards' box last frame (window pixels; w 0 = none shown)
     bool menu_columns_ = false; // last frame's native windows were spread in columns (menu_layout.hpp)
     std::set<const TouchAction*> touch_hinted_; // touch actions whose hint was shown (touch_action)
