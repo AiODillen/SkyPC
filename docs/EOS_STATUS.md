@@ -2,6 +2,25 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-29 (29): player crash report 165794 (chapter 3 start) looked at, cause not in the log
+
+**Done**
+- Read the player's skypc.log (Windows, GTX 1050 Ti, fullscreen, OpenGL, display-rate 3D, wide on). Ends in a ground cutscene
+  after frame 204678 with no crash line. Reason: on Windows stderr reaches the log through a pipe and `tee_thread`
+  (report.cpp start_log); the crash handler's output written just before the process dies is usually still in the pipe
+  and gets lost. The stack is only in `<data>/crashes/crash-*.txt` (+ .dmp).
+- Seen in the log: every width change makes a new GLRenderer (runtime.cpp set_video), and the scale goes back and forth
+  between 3x and 6x: ~107 renderer set-ups in the session, the last one just before the log ends. Suspect (unproven): GL
+  memory growth / driver failure on a 4 GB card.
+
+**Broken / open**
+- Cause unknown until the player sends crash-*.txt/.dmp (USER_CHECKS Bugs).
+
+**Next**
+1. Get crash-*.txt/.dmp from the player; symbolise against the 0.5.1 Windows build.
+2. Make the crash handler write its text straight to the log file as well (g_log_file), not only through the pipe.
+3. Check GL memory over many renderer re-creations (switch width/scale repeatedly in a smoke run).
+
 ## 2026-11-29 (28): the tracker keeps the last floor a secret
 
 **Done** (user: on a story visit or before the first clear, do not show the number of floors)

@@ -126,6 +126,9 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   in teal under the title (also with Show original). Is it on a real DS? Text itself is sharp; Graphics > Scaling filter Sharp is crisper.
 - [fixed 2026-11-27] ctest native_presentation_report under offscreen: RmlUi box-shadow texture noise; compared with a tolerance now (EOS_STATUS (8)).
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
+- 2026-11-29 Player report "skypc-report-165794" (Windows, GTX 1050 Ti, NVIDIA 582.78, fullscreen 1920x1080, OpenGL, display-rate
+  3D): crash at the start of chapter 3 (last log: ground mode at frame 204678, then a cutscene). Only skypc.log came in: it has
+  no "=== CRASH" line, so the cause is unknown. Need crash-*.txt/.dmp from <data>/crashes (or the crash zip in reports/).
 - 2026-11-07 (agent): all user bugs below fixed except (b) of the Krabby bubbles; details EOS_STATUS "2026-11-07 (night 6)"
   and "(night 7)" (map edges). Re-check them (Verify list).
 - [fixed 2026-11-07] Talk box text jumping while it prints (intro narration, aura result, Explorer kit, save prompt, exploration tip).
