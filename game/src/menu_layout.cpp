@@ -96,7 +96,8 @@ bool clear_of(std::vector<Box>& boxes, const std::vector<bool>& movable, Box kee
     bool any = false;
     for (const auto& b : boxes) any |= b.w > 0 && hits(b, keep, rim + gap);
     if (!any) return true;
-    for (const bool down : {false, true}) {
+    for (const int how : {0, 1, 2}) {  // right, down, right and smaller
+        const bool down = how == 1;
         std::vector<Box> out = boxes;
         std::vector<bool> moved(n, false);
         std::vector<size_t> queue;
@@ -114,8 +115,17 @@ bool clear_of(std::vector<Box>& boxes, const std::vector<bool>& movable, Box kee
                     (down ? out[k].y : out[k].x) = (down ? boxes[k].y : boxes[k].x) + d; moved[k] = true; queue.push_back(k);
                 }
         };
-        for (size_t i = 0; i < n && ok; ++i)
-            if (boxes[i].w > 0 && hits(boxes[i], keep, rim + gap)) move(i, (down ? keep.y + keep.h : keep.x + keep.w) + gap + rim);
+        for (size_t i = 0; i < n && ok; ++i) {
+            if (boxes[i].w <= 0 || !hits(boxes[i], keep, rim + gap)) continue;
+            if (how == 2) {  // (narrowed to end at the window's edge, proportions kept, bottom kept; not under 60%)
+                if (!movable[i]) { ok = false; break; }
+                const float x = keep.x + keep.w + gap + rim, w = std::min(boxes[i].w, win_w - rim - x);
+                if (w < boxes[i].w * 0.6f) { ok = false; break; }
+                const float h = boxes[i].h * w / boxes[i].w;
+                out[i].y = boxes[i].y + boxes[i].h - h; out[i].w = w; out[i].h = h;
+            }
+            move(i, (down ? keep.y + keep.h : keep.x + keep.w) + gap + rim);
+        }
         for (size_t q = 0; q < queue.size() && ok && q < 64 * n; ++q) {
             const size_t i = queue[q];
             for (size_t k = 0; k < n && ok; ++k)

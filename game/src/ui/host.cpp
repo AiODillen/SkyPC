@@ -123,9 +123,10 @@ public:
             return pixel_art(GenerateTexture({reinterpret_cast<const Rml::byte*>(rgba.data()), rgba.size()}, dimensions));
         }
         if (source.find(ui::minimap_source()) != Rml::String::npos) {  // the dungeon map: made once, its pixels replaced (update_minimap)
-            if (!minimap_texture_) {
-                std::vector<Rml::byte> blank(size_t(ui::kMinimapW) * ui::kMinimapH * 4, 0);
-                minimap_texture_ = GenerateTexture({blank.data(), blank.size()}, {ui::kMinimapW, ui::kMinimapH});
+            if (!minimap_texture_) {  // (made from the image waiting, if any: a replay's first frame shows its map)
+                std::vector<uint8_t> pixels;
+                if (!ui::take_minimap_image(pixels)) pixels.assign(size_t(ui::kMinimapW) * ui::kMinimapH * 4, 0);
+                minimap_texture_ = GenerateTexture({reinterpret_cast<const Rml::byte*>(pixels.data()), pixels.size()}, {ui::kMinimapW, ui::kMinimapH});
             }
             dimensions = {ui::kMinimapW, ui::kMinimapH};
             return minimap_texture_;
@@ -161,7 +162,7 @@ public:
     }
     // A new dungeon map image (ui::set_minimap_image) into its texture, before the frame is drawn.
     void update_minimap() {
-        if (!ui::take_minimap_image(minimap_pixels_) || !minimap_texture_) return;
+        if (!minimap_texture_ || !ui::take_minimap_image(minimap_pixels_)) return;  // (no texture yet: the image waits for it)
         GLint unpack_buffer = 0, row_length = 0, alignment = 4;  // (melonDS's GL state may still be set: read from our memory)
         glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack_buffer);
         glGetIntegerv(GL_UNPACK_ROW_LENGTH, &row_length);

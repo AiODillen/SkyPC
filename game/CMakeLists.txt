@@ -113,7 +113,7 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/scene_layouts.inc CONTENT 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/story_points.txt)
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/src/story_points.txt SKYPC_STORY_POINTS)
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/story_points.inc CONTENT "R\"STORY(@SKYPC_STORY_POINTS@)STORY\"\n" @ONLY)
-target_sources(skypc PRIVATE src/scene_layout.cpp src/menu_layout.cpp src/ds_compare.cpp src/story_jump.cpp)
+target_sources(skypc PRIVATE src/scene_layout.cpp src/menu_layout.cpp src/mission_tracker.cpp src/ds_compare.cpp src/story_jump.cpp)
 target_include_directories(skypc PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
 if(FFCC_ROM)
   add_dependencies(skypc cfie_game)  # (built together, next to the executable)

@@ -68,6 +68,7 @@ std::atomic<uint32_t> hud_calls{0};
 std::atomic<bool> native_minimap{false};
 uint16_t minimap_cells[32][32] = {};
 std::atomic<uint32_t> minimap_writes{0};
+uint16_t minimap_kept[32][32] = {};
 std::atomic<int> leader_icon_x{-1}, leader_icon_y{-1};
 std::atomic<bool> leader_icon_visible{false};
 std::atomic<uint32_t> leader_icon_calls{0};
@@ -1350,6 +1351,12 @@ extern "C" int eos_minimap_entry(NtrCpu* c) {
     if (c->r[3] != 0) return 0;
     const int x = int16_t(c->r[0]), y = int16_t(c->r[1]);
     if (x >= 0 && x < 32 && y >= 0 && y < 32) cfie::minimap_cells[y][x] = uint16_t(c->r[2]);
+    // (kept cells: a new dungeon floor, DUNGEON_PTR +0x748 id / +0x749 floor, starts them empty)
+    static uint32_t kept_floor = 0;
+    const uint32_t dungeon = ntr_rd32(c, 0x02354138);
+    const uint32_t floor = dungeon >= 0x02000000 && dungeon < 0x02400000 ? 0x10000u | ntr_rd16(c, dungeon + 0x748) : 0;
+    if (floor != kept_floor) { kept_floor = floor; std::memset(cfie::minimap_kept, 0, sizeof cfie::minimap_kept); }
+    if (x >= 0 && x < 32 && y >= 0 && y < 32 && (c->r[2] & 0x3FF) != 0) cfie::minimap_kept[y][x] = uint16_t(c->r[2]);
     cfie::minimap_writes.fetch_add(1, std::memory_order_relaxed);
     if (cfie::native_minimap.load(std::memory_order_relaxed)) c->r[2] = 0x1000;
     return 0;

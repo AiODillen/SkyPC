@@ -29,6 +29,34 @@
 
 **Next**: the owner reads the wording in the game (USER_CHECKS).
 
+## 2026-11-29 (25): dungeon menu in the middle, map always shown, mission tracker
+
+**Done** (user: the character is in the middle, so the X menu opens there; map shown at all times also in menus; info window at the
+bottom; HUD left, menu and info middle, a mission tracker right with the dungeon's objectives, jobs' goals and floors, story goal)
+- Dungeon menu layout (main.cpp `place_native_ui`, "dungeon_menu"): matched by the game's places (ParentMenu at DS 16,16, team info
+  box 224x48, area name box 16 high, nothing else open, overlay 29). Menu centred, the area name as a label over it (at most 1.5x
+  the menu's width), team info at the bottom middle (narrowed to the middle when needed), between the HUD column and the tracker
+  column. No menu columns/backdrop for it. `EOS_NO_DUNGEON_MENU_LAYOUT=1` = the old placement.
+- Mission tracker (`game/src/mission_tracker.{hpp,cpp}`, ctest mission_tracker; overlay.cpp `.tracker`, overlay.rcss): the dungeon
+  name and floor / last floor, a story goal (objective 0: reach the end), another team's rescue (objective 2), each Job List job of
+  this dungeon (goal in words, floor, "this floor" / "N floors ahead" / "passed" / done), suspended jobs left out, jobs elsewhere
+  counted. EU data: Job List = `[0x020B13BC] + 0x100 + slot*0x20` (MISSION_LIST_PTR; GetAcceptedMission reads the label +0x18,
+  not through MISSION_DELIVER_LIST_PTR), dungeon +0x748 id/+0x749 floor/+0x751 rescue floor/+0x798 objective, DUNGEON_DATA_LIST
+  0x0209E924 (n_floors), DUNGEON_RESTRICTIONS 0x020A11E8 (bit 0 goes up); names text_e 8737+monster (600+ = female form), 6776+item,
+  16567+dungeon. No test save has a job yet: `EOS_FAKE_JOBS="type,dungeon,floor,client,target,item[,status];..."` adds jobs.
+- Map under menus: the game writes blank map cells when a menu opens. The hook keeps `cfie::minimap_kept` (cells without blank
+  writes, reset on a new dungeon floor), and team_update draws from it while a native window is open, so replays match. Windows
+  also move off the map (`clear_of` with the map box; a third option narrows a window to fit right of it, ctest menu_layout).
+  A dialogue box without a portrait (the moves list's help) may move now; talk boxes with a portrait stay.
+- Fixes found on the way: the minimap texture was made blank and the waiting image thrown away on its first frame (host.cpp
+  update_minimap took the image before checking the texture): a replay's first frame showed an empty map. HUD boxes are reset
+  outside dungeons (no stale keep-out boxes in town).
+- Evidence: `work/mvsel/v_final.png` (16:9 and 4:3 with four members: menu centred, info bottom, tracker right, map shown; moves list
+  at 4:3 with the help box narrowed beside the map), `v_op.png` (opening frames: no jumps), ctest 34/34 (native_presentation_report
+  now also matches with the map in the picture).
+
+**Next**: the owner tries the X menu with real jobs (USER_CHECKS); tracker always-on outside the menu if wanted.
+
 ## 2026-11-29 (24): moves list selection bar back
 
 **Done** (user: the move selection had no indicator)

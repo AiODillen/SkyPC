@@ -97,6 +97,13 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   FixMemorySoftlock / AntiSoftlock only matter for hacked ROMs (big sprites, broken scripts).
   Trap: `cfie::events.title_bgm_started` is never set, so the logo skip always runs to kMaxLogoSkipFrames (900) or the first input.
 
+## Dungeon menu layout and mission tracker - 2026-11-29
+- X menu in a dungeon: main.cpp `dungeon_menu` (menu centred, info bottom middle, tracker right; `EOS_NO_DUNGEON_MENU_LAYOUT=1` off).
+  Tracker: mission_tracker.cpp (Job List `[0x020B13BC]+0x100`, 8 x 0x20; dungeon +0x748/+0x749/+0x751/+0x798), test jobs with
+  `EOS_FAKE_JOBS`. Windows keep clear of the cards and map: `menu_layout::clear_of` (right, down, or narrower), else cards move to a
+  free place (team_update). Map under menus: `cfie::minimap_kept` (hook-side, replay-safe).
+- Trap: GetAcceptedMission loads the word at MISSION_DELIVER_LIST_PTR + 0x18 (= MISSION_LIST_PTR), not through the pointer.
+
 ## DS comparison window (debugging) — 2026-11-19
 
 - F1 > Debug > Rendering > **DS comparison window** (or `--ds-compare` / `--ds-compare-at-frame N`): a second skypc process shows

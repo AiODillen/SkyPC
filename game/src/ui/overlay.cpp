@@ -195,6 +195,8 @@ void Overlay::update_team_panel() {
         mTeamMapImage->SetProperty("decorator", std::string("image(") + minimap_source() + " fill)");
         mTeamMapLeader = append(view, "div");
         mTeamMapLeader->SetClass("map-leader", true);
+        mTracker = append(mTeamPanel, "div");
+        mTracker->SetClass("tracker", true);
     }
     if (view.count <= 0 || view.h <= 0 || (any_document_visible() && !hud_arranging())) {
         mTeamPanel->SetProperty("display", "none");
@@ -277,6 +279,18 @@ void Overlay::update_team_panel() {
         if (m.xp >= 0) {
             c.xp_fill->SetProperty("width", std::to_string(std::lround(std::clamp(m.xp, 0.0f, 1.0f) * 100)) + "%");
         }
+    }
+    // The mission tracker (dungeon menu only): the dungeon and floor, then each goal with where it is.
+    place(mTracker, {view.tracker_x, view.tracker_y, view.tracker_w, 0}, view.tracker_w > 0, "block", false);
+    if (view.tracker_w > 0) {
+        mTracker->SetProperty("width", px(view.tracker_w));
+        std::string rml = "<div class='tr-head'><div class='tr-title'>" + escape(view.tracker_title) + "</div><div class='tr-floor'>"
+                          + escape(view.tracker_floor) + "</div></div><div class='tr-label'>Objectives</div>";
+        static const char* const kState[] = {"info", "goal", "here", "done"};
+        for (const auto& ln : view.tracker_lines)
+            rml += std::string("<div class='tr-line ") + kState[std::clamp(ln.state, 0, 3)] + "'><div class='tr-mark'/><div class='tr-text'><div class='tr-goal'>"
+                   + escape(ln.goal) + "</div>" + (ln.where.empty() ? "" : "<div class='tr-where'>" + escape(ln.where) + "</div>") + "</div></div>";
+        if (rml != mTrackerRml) { mTrackerRml = rml; mTracker->SetInnerRML(rml); }
     }
     const std::string floor = (view.floor_up ? "" : "B") + std::to_string(view.floor) + "F";
     const float floor_w = font * 1.15f * (0.62f * float(floor.size()) + 1.4f);  // (the text, padding and frame)

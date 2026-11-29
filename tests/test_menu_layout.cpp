@@ -32,6 +32,10 @@ int main() {
         // the moves list moves right; the help box under it stays
         std::vector<Box> m = {{60, 40, 540, 360}, {40, 540, 880, 140}};
         check(clear_of(m, {true, true}, cards, 960, 720, 8, 8) && m[0].x >= 196 && m[0].y == 40 && m[1].x == 40, "moves list moves right");
+        // a wide box at the bottom beside the map (4:3): narrower, right of it, same bottom
+        std::vector<Box> h = {{40, 540, 880, 140}};
+        check(clear_of(h, {true}, {10, 480, 170, 230}, 960, 720, 8, 8) && h[0].x >= 196 && h[0].x + h[0].w <= 952 && std::fabs(h[0].y + h[0].h - 680) < 0.5f
+              && std::fabs(h[0].w / h[0].h - 880.0f / 140.0f) < 1e-3f, "wide box narrowed beside the map");
         // a fixed window in the way: nothing moves
         std::vector<Box> f = {{60, 60, 210, 360}, {300, 60, 600, 200}};
         const auto f0 = f;

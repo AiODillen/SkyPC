@@ -53,6 +53,7 @@ const char kStoryPoints[] =
     ;
 }  // namespace
 #include "menu_layout.hpp"
+#include "mission_tracker.hpp"
 #include "ui/game_ui.hpp"
 #include "settings.hpp"
 #include "setup.hpp"
@@ -495,10 +496,14 @@ public:
             if (m.exp_next > m.exp_level_start && m.exp_level_start >= 0)
                 c.xp = std::clamp(float(m.exp - m.exp_level_start) / float(m.exp_next - m.exp_level_start), 0.0f, 1.0f);
         }
-        if (dungeon && map && frames_ % 2 == 0) {  // the map (its pixels change without new entries, so redrawn)
+        if (dungeon && map && (frames_ % 2 == 0 || !map_shown_)) {  // the map (its pixels change without new entries, so redrawn; at once while none shows, e.g. a replay's first frame)
             static uint8_t rgba[eos::kMinimapW * eos::kMinimapH * 4];
-            map_shown_ = eos::read_minimap(*runtime_, cfie::minimap_cells, rgba);
-            if (map_shown_) ui::set_minimap_image(rgba);
+            // The game blanks its map while a menu is open (user, 2026-11-29: the map stays in view in menus): with a window open the
+            // map is drawn from the cells it showed last on this floor (cfie::minimap_kept, kept by the hook, so replays match).
+            bool shown = eos::read_minimap(*runtime_, cfie::minimap_cells, rgba);
+            if (!shown && !native_ui_bounds_.empty()) shown = eos::read_minimap(*runtime_, cfie::minimap_kept, rgba);
+            if (shown) ui::set_minimap_image(rgba);
+            map_shown_ = shown;
         }
         view.map = dungeon && map && map_shown_;
         if (!cards) view.floor = 0;  // (the floor is on the game's own HUD line then)
@@ -526,9 +531,16 @@ public:
             view.x = r.x, view.y = r.y, view.w = r.w, view.h = r.h;
             view.sw = float(presenter_.layout_width()), view.sh = float(presenter_.layout_height());
         }
+        hud_cards_box_ = hud_map_box_ = {};  // (outside dungeons there is no HUD for windows to keep clear of)
         if (view.count > 0 && presenter_.view_count() > 0 && !ui::hud_arranging()) {
             const overlay::Layout l = ui::team_layout(view);
             hud_cards_box_ = view.cards_shown ? l.cards : overlay::Box{};
+            hud_column_ = l.column;
+            if (view.map) {
+                overlay::Box g = l.map_group;
+                if (g.w <= 0) g = l.map;
+                hud_map_box_ = g;
+            } else hud_map_box_ = {};
             view.hide_cards = under_window(view, l.cards);
             // Windows that could not move off the cards (place_native_ui): the cards in the automatic column go to the free place
             // nearest their own for as long as the windows are open (not over the map), so the team stays in view.
@@ -554,6 +566,24 @@ public:
             view.hide_map = (view.map && under_window(view, l.map)) || (view.floor > 0 && under_window(view, l.floor));
         } else if (presenter_.view_count() == 0) {
             view.count = 0;
+        }
+        if (dungeon && tracker_box_.w > 0 && view.count > 0) {
+            namespace mt = eos::mission_tracker;
+            const mt::Dungeon dg = mt::read_dungeon(*runtime_);
+            auto jobs = mt::read_jobs(*runtime_);
+            for (const auto& f : mt::parse_fake(std::getenv("EOS_FAKE_JOBS"))) jobs.push_back(f);
+            mt::Names names;
+            const auto str = [this](uint32_t id) { return item_text.loaded() ? eos::item_info::plain(item_text.raw(id)) : std::string(); };
+            names.monster = [&](int id) { return str(8737 + uint32_t(id)); };   // (EU: monster names 8737 + id, dungeons 16567 + id)
+            names.item = [&](int id) { return str(eos::item_info::kNameBase + uint32_t(id)); };
+            names.dungeon = [&](int id) { return str(16567 + uint32_t(id)); };
+            if (dg.id >= 0) {
+                const mt::View tv = mt::build(dg, jobs, names);
+                view.tracker_x = tracker_box_.x; view.tracker_y = tracker_box_.y; view.tracker_w = tracker_box_.w;
+                view.tracker_title = tv.title; view.tracker_floor = tv.floor;
+                for (const auto& ln : tv.lines)
+                    view.tracker_lines.push_back({ln.goal, ln.where, ln.state == mt::Line::State::Info ? 0 : ln.state == mt::Line::State::Here ? 2 : ln.state == mt::Line::State::Done ? 3 : 1});
+            }
         }
         ui::set_team_panel(view);
     }
@@ -993,8 +1023,52 @@ public:
         // whole window (menus | list | boxes) over a dimmed picture. Not with a battle log or a name-entry keyboard (laid out as one
         // piece), not beside a talk box unless a list is open (a shop: the columns end above the talk box), and only where they
         // fit (else the game's places above stay).
+        // The dungeon menu (X; user, 2026-11-29): the character is in the middle of the screen, so the menu opens there: the menu in
+        // the middle with the area name over it, the team info box at the bottom middle, the HUD (cards, map) left as always and the
+        // mission tracker in the right column (team_update fills it). Matched by the game's places (menu at DS 16,16, team info box
+        // 224x48, area name box 16 high) in a dungeon with nothing else open.
+        bool dungeon_menu = false;
+        tracker_box_ = {};
+        {
+            using eos::native_ui::Kind;
+            const auto tbs = native_ui_snapshot_ && ui_part(Part::TextBoxes) ? native_ui_snapshot_->textboxes() : std::vector<const eos::native_ui::Window*>{};
+            int info = -1, name = -1;
+            for (size_t k = 0; k < tbs.size() && k < t.size(); ++k) {
+                if (tbs[k]->width == 224 && tbs[k]->height == 48) info = int(k);
+                else if (tbs[k]->height == 16) name = int(k);
+            }
+            const auto* mr = w ? rect_for(w->key.screen) : nullptr;
+            if (ui_mode == NativeUiMode::Supported && !settings.show_original && runtime_->overlay_loaded(29) && w && p.valid && mr && mr->h > 0
+                && w->kind == Kind::ParentMenu && w->x == 16 && w->y == 16 && info >= 0 && tbs.size() <= 2 && !l.valid && !mvp.valid
+                && !cop.valid && !rmp.valid && !adp.valid && !alp.valid && !d.valid && !std::getenv("EOS_NO_DUNGEON_MENU_LAYOUT")) {
+                dungeon_menu = true;
+                const float W = float(presenter_.layout_width()), H = float(presenter_.layout_height());
+                const float s = mr->h / 192.0f, m = H * 0.02f;
+                const float left = std::max({hud_column_, hud_cards_box_.right(), hud_map_box_.right()}) + m;
+                const float tw = std::max(left - 2 * m, W * 0.18f);
+                const float right = W - tw - 2 * m;  // (the middle ends where the tracker's column starts)
+                const float cx = W / 2;
+                auto& ib = t[size_t(info)];
+                float iw = tbs[size_t(info)]->width * s, ih = tbs[size_t(info)]->height * s;
+                if (iw > right - left) { ih *= (right - left) / iw; iw = right - left; }
+                ib.w = iw; ib.h = ih; ib.x = std::clamp(cx - iw / 2, left, std::max(left, right - iw)); ib.y = mr->y + mr->h - m - ih;
+                p.w = w->width * s; p.h = w->height * s;
+                float nh = 0;
+                ui::game_ui::Placement* nb = name >= 0 ? &t[size_t(name)] : nullptr;
+                if (nb) {  // (a label over the menu: at most 1.5 times the menu's width; the tracker also names the dungeon)
+                    const float k = std::min(1.0f, 1.5f * p.w / (tbs[size_t(name)]->width * s));
+                    nb->w = tbs[size_t(name)]->width * s * k; nb->h = tbs[size_t(name)]->height * s * k; nh = nb->h + m;
+                }
+                const float top = mr->y + m, bottom = ib.y - 2 * m;
+                const float y0 = std::max(top, top + (bottom - top - (nh + p.h)) / 2);
+                if (nb) { nb->x = cx - nb->w / 2; nb->y = y0; }
+                p.x = cx - p.w / 2; p.y = y0 + nh;
+                const float ty = hud_cards_box_.w > 0 ? hud_cards_box_.y : mr->y + m;
+                tracker_box_ = {W - m - tw, ty, tw, 0};
+            }
+        }
         bool backdrop = false;
-        if (ui_mode == NativeUiMode::Supported && settings.native_parts.menu_columns && !settings.show_original && !alp.valid
+        if (!dungeon_menu && ui_mode == NativeUiMode::Supported && settings.native_parts.menu_columns && !settings.show_original && !alp.valid
             && !std::getenv("EOS_NO_MENU_COLUMNS")) {
             struct Slot { const eos::native_ui::Window* w; ui::game_ui::Placement* pl; eos::menu_layout::Column c; };
             std::vector<Slot> slots;
@@ -1048,13 +1122,15 @@ public:
         // The team cards stay in view (user, 2026-11-29): windows opened over them (the dungeon's X menu, the moves list, ...) move right of
         // them or below them, pushing the windows they meet, when everything still fits (menu_layout::clear_of). The talk box,
         // portrait and battle log stay; where nothing fits, team_update moves the cards to a free place instead.
-        if (hud_cards_box_.w > 0) {
+        if (hud_cards_box_.w > 0 || hud_map_box_.w > 0) {
             std::vector<ui::game_ui::Placement*> pls = {&p, &l, &mvp, &cop, &rmp, &adp};
             for (auto& q : t) pls.push_back(&q);
+            if (!pv.valid) pls.push_back(&d);  // (a box without a speaker, e.g. the moves list's help, moves; a talk box with its portrait stays)
             const size_t movable_n = pls.size();
             ui::game_ui::Placement pvp = pv.valid ? pv.place : ui::game_ui::Placement{};
             pvp.valid = pv.valid;
-            pls.push_back(&d); pls.push_back(&pvp); pls.push_back(&alp);
+            if (pv.valid) pls.push_back(&d);
+            pls.push_back(&pvp); pls.push_back(&alp);
             std::vector<eos::menu_layout::Box> boxes;
             std::vector<bool> movable;
             for (size_t k = 0; k < pls.size(); ++k) {
@@ -1064,8 +1140,12 @@ public:
             }
             const auto& c = hud_cards_box_;
             const float sh = float(presenter_.layout_height());
-            if (eos::menu_layout::clear_of(boxes, movable, {c.x, c.y, c.w, c.h}, float(presenter_.layout_width()), sh, sh * 0.012f, sh * 0.01f))
-                for (size_t k = 0; k < movable_n; ++k) if (pls[k]->valid) pls[k]->x = boxes[k].x, pls[k]->y = boxes[k].y;
+            if (c.w > 0 && eos::menu_layout::clear_of(boxes, movable, {c.x, c.y, c.w, c.h}, float(presenter_.layout_width()), sh, sh * 0.012f, sh * 0.01f))
+                for (size_t k = 0; k < movable_n; ++k) if (pls[k]->valid) pls[k]->x = boxes[k].x, pls[k]->y = boxes[k].y, pls[k]->w = boxes[k].w, pls[k]->h = boxes[k].h;
+            // (the map too, so it stays in view under menus: windows move right of it where they fit)
+            const auto& mb = hud_map_box_;
+            if (mb.w > 0 && eos::menu_layout::clear_of(boxes, movable, {mb.x, mb.y, mb.w, mb.h}, float(presenter_.layout_width()), sh, sh * 0.012f, sh * 0.01f))
+                for (size_t k = 0; k < movable_n; ++k) if (pls[k]->valid) pls[k]->x = boxes[k].x, pls[k]->y = boxes[k].y, pls[k]->w = boxes[k].w, pls[k]->h = boxes[k].h;
         }
         menu_columns_ = backdrop;
         ui::game_ui::set_backdrop(backdrop);
@@ -3406,6 +3486,9 @@ public:
     bool map_shown_ = false;       // the game's dungeon map has something to show (eos::read_minimap)
     std::vector<overlay::Box> native_ui_bounds_; // current native windows in window pixels (N3 placement)
     uint32_t native_slots_ = 0;                  // window list slots drawn natively this frame (bit = slot)
+    overlay::Box hud_map_box_;                   // the map with its floor tab last frame (window pixels; w 0 = none shown)
+    float hud_column_ = 0;                       // the HUD's left column, from the window's left edge (last frame)
+    overlay::Box tracker_box_;                   // the dungeon menu's mission tracker (x, y, w; w 0 = not shown)
     overlay::Box hud_cards_box_;                 // the team cards' box last frame (window pixels; w 0 = none shown)
     bool menu_columns_ = false; // last frame's native windows were spread in columns (menu_layout.hpp)
     std::set<const TouchAction*> touch_hinted_; // touch actions whose hint was shown (touch_action)

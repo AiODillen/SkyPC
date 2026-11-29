@@ -157,6 +157,11 @@ struct TeamPanelView {
     bool hide_map = false;    // a game window is where the map (and the floor) is
     float x = 0, y = 0, w = 0, h = 0;      // the main picture (window pixels)
     float sx = 0, sy = 0, sw = 0, sh = 0;  // the window
+    // The dungeon menu's mission tracker (eos::mission_tracker): shown while tracker_w > 0, at the window px (x, y), tracker_w wide.
+    struct TrackerLine { std::string goal, where; int state = 1; /* 0 info, 1 goal, 2 on this floor, 3 done */ };
+    float tracker_x = 0, tracker_y = 0, tracker_w = 0;
+    std::string tracker_title, tracker_floor;
+    std::vector<TrackerLine> tracker_lines;
 };
 void set_team_panel(const TeamPanelView& view) noexcept;
 void set_team_brightness(uint16_t value, float white_level = 1.0f) noexcept;

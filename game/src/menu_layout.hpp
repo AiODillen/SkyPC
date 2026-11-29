@@ -27,8 +27,9 @@ struct Result {
 Result arrange(const std::vector<Item>& items, Box view, float win_w, float win_h, float bottom = 0, bool boxes_alone = false);
 
 // Keep the dungeon's team cards in view (user, 2026-11-29): the windows that cover `keep` (window px) move right of it, or below
-// it, pushing the windows they then run into the same way (windows that overlapped before move together), as long as all stay
-// inside win_w x win_h and no fixed window (movable[i] false: talk box, portrait) has to move. `rim`: a window's frame around its
+// it, pushing the windows they then run into the same way (windows that overlapped before move together), or else right of it and
+// narrower (proportions and bottom kept, at least 60%), as long as all stay inside win_w x win_h and no fixed window (movable[i]
+// false: talk box, portrait) has to move; callers apply x, y, w and h. `rim`: a window's frame around its
 // box; `gap`: room between frames. Returns false and leaves `boxes` as they were when neither direction fits.
 bool clear_of(std::vector<Box>& boxes, const std::vector<bool>& movable, Box keep, float win_w, float win_h, float rim, float gap);
 

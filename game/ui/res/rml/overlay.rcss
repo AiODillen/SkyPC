@@ -297,8 +297,42 @@ toast icon {
     background-color: #7fd0ff;
 }
 
+/* The dungeon menu's mission tracker at the right: the cards' window look; the dungeon and floor, then a line per goal with a
+   marker (open square, a yellow diamond on this floor, a check when done). */
+.tracker {
+    position: absolute;
+    box-sizing: border-box;
+    padding: 0.5em 0.7em 0.6em 0.7em;
+    border: 0.1em #e8f6d2;
+    box-shadow: #03110b 0dp 0dp 0dp 0.1em, #000000a0 0.25em 0.25em 0dp 0.1em;
+    background-color: rgba(13, 42, 32, 94%);
+    decorator: repeating-linear-gradient(180deg, #ffffff00 0dp, #ffffff00 3dp, #ffffff09 3dp, #ffffff09 4dp);
+    font-family: Jersey 10;
+    font-weight: normal;
+    color: #ffffff;
+    font-size: 1.15em;
+}
+.tr-head { display: flex; flex-direction: row; justify-content: space-between; align-items: baseline; padding-bottom: 0.25em;
+    border-bottom: 0.1em #e8f6d2; margin-bottom: 0.35em; }
+.tr-title { display: block; flex: 1 1 0; min-width: 0; color: #ffbc52; }
+.tr-floor { color: #ffe9a0; font-size: 0.9em; white-space: nowrap; margin-left: 0.5em; }
+.tr-label { display: block; color: #9fd8b0; font-size: 0.8em; margin-bottom: 0.2em; }
+.tr-line { display: flex; flex-direction: row; align-items: flex-start; margin-top: 0.35em; }
+.tr-mark { flex: none; width: 0.55em; height: 0.55em; margin: 0.3em 0.5em 0 0.1em; border: 0.1em #e8f6d2; }
+.tr-text { flex: 1 1 0; min-width: 0; }
+.tr-goal { display: block; color: #ffffff; }
+.tr-where { display: block; color: #9fd8b0; font-size: 0.85em; }
+.tr-line.here .tr-mark { border-color: #f8ec4c; background-color: #f8ec4c; transform: rotate(45deg); }
+.tr-line.here .tr-goal { color: #f8ec4c; }
+.tr-line.here .tr-where { color: #f8ec4c; }
+.tr-line.done .tr-mark { border-color: #48d65a; background-color: #48d65a; }
+.tr-line.done .tr-goal { color: #8aa898; }
+.tr-line.done .tr-where { color: #48d65a; }
+.tr-line.info .tr-mark { visibility: hidden; }
+.tr-line.info .tr-goal { color: #9fd8b0; font-size: 0.9em; }
+
 /* Settings > Interface > Game text = Smooth: a smooth font instead of the pixel font. */
-.smooth .team-card, .smooth .team-floor { font-family: Alegreya Sans; }
+.smooth .team-card, .smooth .team-floor, .smooth .tracker { font-family: Alegreya Sans; }
 
 /* Over the map: the floor, in the colours of the game's HUD line it replaces. */
 .team-floor {
