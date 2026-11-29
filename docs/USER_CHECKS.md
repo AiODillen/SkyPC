@@ -6,6 +6,7 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-29 0.6.0-alpha (dist/, not published): long session with the wide view (no VRAM growth), dungeon X menu + tracker, moves panel / L wheel, first-start greeting, Windows zip.
 - 2026-11-29 Moves: hold L in a dungeon (moves around the leader; with Settings > Game L+A/B/X/Y on, all four); X > Moves shows a details panel beside the list (power, accuracy, PP, range, description); choosing Info and closing it shows no jump; partner moves have a round green check.
 - 2026-11-29 Dungeon X menu: opens in the middle (area name over it, team info at the bottom), team cards and map stay at the left, the mission tracker at the right lists the story goal and your accepted jobs for this dungeon with their floors (take a job on the board, enter its dungeon, press X); the map also stays under the bag and moves lists.
 - 2026-11-29 First-start greeting: on the next start (any install) "Thanks for playing!" shows once with the bug-dump how-to; check the wording, "Open GitHub issues" opens the browser (also from `./dev game`, through the host relay; Settings > Game files > Open data folder too), "Let's play!" closes it (on a fresh install the presets follow); it does not come back.

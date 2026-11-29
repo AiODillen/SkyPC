@@ -2,6 +2,20 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-29 (32): 0.6.0-alpha built for the user to verify (not published, not tagged)
+
+**Done**
+- `b7de6ea` Version 0.6.0 (CMakeLists). `dist/SkyPC-0.6.0-alpha-Linux-x64.AppImage` (227.1 MB, SMOKE OK) and
+  `dist/SkyPC-0.6.0-alpha-Windows-x64.zip` (93.9 MB, cross-built, SOURCE.txt -> b7de6ea); `dist/SHA256SUMS-0.6.0.txt`.
+  Windows zip under Proton (~/skypc-wintest/v060): setup exit 0, Mt. Bristle 1F via the run3 script, no crash.
+  Draft notes `../work/release-notes-0.6.0.md`.
+
+**Broken / open**
+- No tag yet, so the start screen says "Version 0.6.0-alpha (v0.5.5-alpha-18-gb7de6ea)".
+
+**Next**
+1. After the user's OK: tag `v0.6.0-alpha` on b7de6ea, rebuild both packages (clean version string), guard, publish.
+
 ## 2026-11-29 (31): GPU memory leak per picture-width change fixed (likely cause of report 165794); 0.5.5 Windows checks
 
 **Done**
