@@ -13,8 +13,12 @@
   between 3x and 6x: ~107 renderer set-ups in the session, the last one just before the log ends. Suspect (unproven): GL
   memory growth / driver failure on a 4 GB card.
 
+- Manual check run for the user: `./dev game --save-file work/ch3/game.sav --story-point 3` (copy of eos-drenched-bluff). That save
+  is a dungeon quicksave: Continue resumed Drenched Bluff instead of jumping to chapter 3. No crash in that session (work/ch3/run.log).
+
 **Broken / open**
 - Cause unknown until the player sends crash-*.txt/.dmp (USER_CHECKS Bugs).
+- `--story-point` over a dungeon quicksave does not jump; use eos-guild/eos-town saves for story jumps.
 
 **Next**
 1. Get crash-*.txt/.dmp from the player; symbolise against the 0.5.1 Windows build.
