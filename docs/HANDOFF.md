@@ -21,6 +21,18 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   no Controls chart, picture vs `scenarios/goldens/scene_layouts/<row>.png` (+ `.frame`: frame and level). Rows that need
   the story's order (M01A0103 map=328) are in STORY_ORDER and covered by `scenario_opening_layouts` (fresh game to Beach Cave).
 - Trap: the scene trace's line numbers are the table file's; a table edit moves them (the test reads the file each run).
+- `EOS_TEST_LIVE=1`: live-play-only conveniences (skip the intro) also act under a scenario's script.
+- Coverage (feature -> scenario): dungeon X menu + tracker `dungeon_menu_tracker`; moves list/panel/actions
+  `dungeon_moves_panel`; bag + item details `dungeon_bag_item_details`; L move wheel `dungeon_move_wheel`; auto-explore
+  `dungeon_auto_explore`; dungeon speed `dungeon_speed_4x`; move keys `dungeon_move_key`; L+A/B/X/Y `dungeon_move_combo`;
+  exact move stats `dungeon_exact_move_stats`; team control `dungeon_team_control`; aspect ratios `widescreen_dungeon`,
+  `widescreen_ground`; window layouts `layouts_dungeon`, `layouts_ground`; skip logos/intro `boot_skip_logos` (and
+  `boot_with_logos`); text speed `text_speed_instant`; talk size + smooth font `talk_box_large_smooth`; skip seen scenes
+  `skip_seen_scenes`; story jumps `story_*`; chapter change `chapter2_to_3`; GPU leak `gpu_memory_width_changes`; scene
+  table `scene_layout_table` + `opening_layouts`; Beach Cave `beach_cave_layout`; bug dump `bug_report` (older cmake test).
+  Not covered yet: Exp. Share, push allies, partner traps / pitfall / one-room Monster Houses, fewer pauses (tips, weather,
+  camera, Chimecho), appraise all (needs a save with boxes at Xatu), starter / same-type partner (a new game to the quiz
+  end), Arrange HUD, menu columns per menu, gamepad stylus / analog movement, item / IQ panels in ground menus.
 
 ## Dungeon / text speed (QoL tier 1) - 2026-11-26
 - First-start greeting (2026-11-29): `ui::make_greeting()` in ui/preset.cpp, shown from `attach()` before the presets while

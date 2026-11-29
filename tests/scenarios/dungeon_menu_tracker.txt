@@ -1,0 +1,7 @@
+# Dungeon X menu in the middle with the mission tracker at the right (dungeon name, floor, goal; no total floor count on
+# a story visit), team cards and map kept visible, the status panel below.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+step 1200 press X 2
+frames 1301
+shot 1300 x_menu

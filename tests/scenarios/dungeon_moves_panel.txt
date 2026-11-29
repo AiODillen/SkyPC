@@ -1,0 +1,10 @@
+# Moves list with its details panel beside it (type, category, power, accuracy, PP, range, description) and the move's
+# action menu opening beside the list.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+step 1200 press X 2
+step 1400 press A 2
+step 1600 press A 2
+frames 1701
+shot 1500 moves_list
+shot 1700 move_actions

@@ -1,0 +1,7 @@
+# Default settings (skip the company logos, skip the intro movie): a fresh start reaches the title menu quickly.
+# (Skip the intro acts in live play only; EOS_TEST_LIVE=1 lets it act under the test's script.)
+save fresh
+env EOS_TEST_LIVE=1
+frames 1501
+shot 1000 frame_1000
+shot 1500 title_menu

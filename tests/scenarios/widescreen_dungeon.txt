@@ -1,0 +1,14 @@
+# The dungeon at every aspect ratio (display.aspect): pictures after each change.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+arg --set-at-frame 1300 display.aspect=4:3
+shot 1450 aspect_4x3
+arg --set-at-frame 1500 display.aspect=16:9
+shot 1650 aspect_16x9
+arg --set-at-frame 1700 display.aspect=16:10
+shot 1850 aspect_16x10
+arg --set-at-frame 1900 display.aspect=21:9
+shot 2050 aspect_21x9
+arg --set-at-frame 2100 display.aspect=32:9
+shot 2250 aspect_32x9
+frames 2301

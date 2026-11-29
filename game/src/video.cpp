@@ -377,6 +377,11 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
     const int shown_count = view_count_;
     const bool was_stacked = stacked_now_, same_size = w == layout_w_ && h == layout_h_;
     compute_layout(w, h, s);
+    // Two-screen layouts keep their shape, but a screen showing only a Controls chart is left empty (user: the game's
+    // charts are never shown).
+    if (s.layout != Layout::Single && view_count_ == 2)
+        for (int i = 0; i < 2; i++)
+            if ((chart_screens_ >> views_[i].screen & 1) && !(chart_screens_ >> views_[1 - i].screen & 1)) views_[i].opacity = 0;
     to_[0] = views_[0], to_[1] = views_[1], to_count_ = view_count_;
     if (!same_size || s.layout != Layout::Single || !shown_count) {
         glide_on_ = false;  // (a resize or another layout: no glide)

@@ -1,0 +1,14 @@
+# The dungeon in every window layout (display.layout).
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+arg --set-at-frame 1300 display.layout=single
+shot 1450 layout_single
+arg --set-at-frame 1500 display.layout=main-side
+shot 1650 layout_main-side
+arg --set-at-frame 1700 display.layout=stacked
+shot 1850 layout_stacked
+arg --set-at-frame 1900 display.layout=side
+shot 2050 layout_side
+arg --set-at-frame 2100 display.layout=windows
+shot 2250 layout_windows
+frames 2301

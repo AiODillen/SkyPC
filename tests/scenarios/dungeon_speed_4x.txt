@@ -1,0 +1,8 @@
+# Dungeon speed 4x: the same auto-explore as dungeon_auto_explore gets further in the same frames.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting game.dungeon_speed=4
+step 1200 explore 1
+frames 2401
+shot 1800 exploring
+shot 2400 later

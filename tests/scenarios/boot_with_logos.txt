@@ -1,0 +1,7 @@
+# Logos and intro on: the company logos and the opening play first.
+save fresh
+setting game.skip_logos=false
+setting game.skip_intro=false
+frames 901
+shot 400 frame_400
+shot 900 frame_900

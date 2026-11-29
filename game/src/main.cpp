@@ -1342,12 +1342,15 @@ public:
         if (eos::screen_survey::enabled()) eos::screen_survey::frame(*runtime_,frame,frames_,native_snapshot.get(),settings.layout);
         native_ui_snapshot_ = native_ui_enabled_ ? native_snapshot : nullptr;
         {   // Screens showing a Controls chart (window fn 0x02030204): the auto main screen does not switch to them.
-            int charts = 0;
+            int charts = 0, on_screen[2] = {0, 0};
+            if (native_snapshot)
+                for (const auto& w : native_snapshot->windows) on_screen[w.key.screen & 1]++;
             if (native_snapshot && !settings.show_original)
                 for (const auto& w : native_snapshot->windows)
-                    // (in a dungeon the chart is a full-screen text box, 28x20 tiles, on the top screen)
+                    // (in a dungeon the chart is a full-screen text box, 28x20 tiles, alone on its screen: the X menu puts
+                    // its status boxes over it, which are shown)
                     if ((w.fn == 0x02030204 && w.width > 0 && w.height > 0) ||
-                        (presenter_.dungeon() && w.fn == 0x0202FD50 && w.width >= 28 && w.height >= 20))
+                        (presenter_.dungeon() && w.fn == 0x0202FD50 && w.width >= 28 && w.height >= 20 && on_screen[w.key.screen & 1] == 1))
                         charts |= 1 << (runtime_->engine_a_on_top() == (w.key.screen == 0) ? 0 : 1);
             presenter_.set_chart_screens(charts);
             // Logged when a shown screen has a Controls chart (user: the game's charts are never shown); tests forbid it.
@@ -2938,7 +2941,8 @@ private:
                                              ntr::KeyUp, ntr::KeyUp | ntr::KeyLeft, ntr::KeyLeft, ntr::KeyDown | ntr::KeyLeft};
             b |= kPad[dir];
         }
-        if (settings.skip_intro && script.empty() && !restore_frame && is_intro_script(scene_key_.script) && frames_ % 60 < 2)
+        // (live play only, so a recording replays exactly; EOS_TEST_LIVE=1 lets a scenario test check it under its script)
+        if (settings.skip_intro && (script.empty() || std::getenv("EOS_TEST_LIVE")) && !restore_frame && is_intro_script(scene_key_.script) && frames_ % 60 < 2)
             b |= ntr::KeyStart;
         scene_skip(b, player);
         touch_action(b, touching, sx, sy);

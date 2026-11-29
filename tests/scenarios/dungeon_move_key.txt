@@ -1,0 +1,7 @@
+# Move key 1 (script "move 1"): the leader uses its first move (battle log).
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+step 1200 move 1
+frames 1401
+shot 1300 used
+shot 1400 after

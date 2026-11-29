@@ -1,0 +1,8 @@
+# Talk box size 150 % with the smooth game font (Settings > Interface): Loudred's wake-up line, chapter 3 start.
+save eos-guild
+repeat 600 2400 45 press A 2
+arg --story-point 4
+setting interface.talk_size=150
+setting interface.game_font=smooth
+frames 1501
+shot 1500 talk

@@ -1,0 +1,7 @@
+# Auto-explore (key E / script "explore 1") walks the leader by itself; pictures of where it got to.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+step 1200 explore 1
+frames 2401
+shot 1800 exploring
+shot 2400 later

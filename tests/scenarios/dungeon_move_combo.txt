@@ -1,0 +1,7 @@
+# Gameplay option "L + A/B/X/Y use moves": L+A uses the first move instead of opening the set-move menu.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting game.move_combo=true
+step 1200 press L+A 4
+frames 1401
+shot 1300 used

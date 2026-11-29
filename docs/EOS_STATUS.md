@@ -2,6 +2,22 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-29 (34): feature scenarios (19 more); Controls chart never shown in two-screen layouts; X-menu chart false alarm
+
+**Done**
+- 19 more scenarios (list and gaps: HANDOFF "Automated tests"): dungeon menu/tracker, moves panel, bag details, L wheel,
+  auto-explore, dungeon speed 4x, move keys, L+A/B/X/Y, exact move stats, team control, aspect ratios (dungeon, ground),
+  window layouts (dungeon, ground), boot with/without logos+intro, text speed instant, talk size 150 + smooth font, skip
+  seen scenes. Every reference picture looked at. `ctest -L scenario` 27/27 (887 s at -j4), `ctest -LE scenario` 34/34.
+- Two-screen layouts (main+side, stacked, side, windows) showed the game's Controls chart on the other screen: that view is
+  now left empty while it shows only a chart (video.cpp layout()).
+- The dungeon chart (text box 0x0202FD50 28x20) counts only when alone on its screen: with the X menu open the game puts its
+  status boxes over it (no chart visible; it was a false "chart shown").
+- Skip the intro acts under a script with `EOS_TEST_LIVE=1` (test only; live play unchanged).
+
+**Next**
+1. Scenarios for the gaps listed in HANDOFF (Exp. Share, push allies, traps, fewer pauses, appraise all, starter, Arrange HUD).
+
 ## 2026-11-29 (33): automated scenario tests with picture references; Beach Cave Controls chart and chart flashes fixed
 
 **Done** (user: "build tests for all the things we do. with screenshot validation"; "tests for each feature ... also for the

@@ -1,0 +1,7 @@
+# Text speed Instant: a talk box shows its whole text at once (Loudred's wake-up line, chapter 3 start).
+save eos-guild
+repeat 600 2400 45 press A 2
+arg --story-point 4
+setting game.text_speed=instant
+frames 2401
+shot 1500 talk

@@ -1,0 +1,8 @@
+# Complete team control (Gameplay options): Start on the leader's turn switches manual control.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting game.team_control=true
+step 1200 press Start 2
+frames 1401
+shot 1300 after_start
+shot 1400 later

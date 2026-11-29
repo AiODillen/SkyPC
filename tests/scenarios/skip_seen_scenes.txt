@@ -1,0 +1,10 @@
+# Skip cutscenes already seen: the chapter 3 morning scene (C00A0201) is in the seen list, so it is fast-forwarded with
+# its talk advanced; the crew room is reached long before story_chapter3_start's frame for it.
+save eos-guild
+repeat 600 1000 45 press A 2
+arg --story-point 4
+setting game.skip_seen_scenes=true
+env EOS_SEEN_SCENES=tests/scenarios/data/seen_chapter3_morning.txt
+frames 1601
+expect story jump: frame \d+ Start \(EVENT_HA_KI\)
+shot 1600 crew_room_early
