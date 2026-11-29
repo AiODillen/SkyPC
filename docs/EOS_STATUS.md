@@ -2,6 +2,19 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-29 (24): moves list selection bar back
+
+**Done** (user: the move selection had no indicator)
+- Cause: the moves list (0x02030DDC) took "pages > 1 && count == pages" as the member summary (no row cursor); in the moves list the
+  pages are team members and count = pages too (2 with a partner), so the cursor was off. Its own selection (+0xC0) also stays 0.
+- Now the moves list always reads its input cursor context (EU 0x022A845C + slot*0x30) and draws the bar where the game's row
+  arrow is (kind 1/2), as the "forget a move" list already did; no shown arrow = no bar (member summary unchanged).
+- Evidence: `work/mvsel/r4/frame_009300.png` (bar on Quick Attack after two Downs), `frame_009400.png` (Piplup's page, bar on
+  Pound); `work/mvsel/s1/frame_009400.png` (Stats page, no bar); ctest 33/33. Recipe: `work/mvsel/run.sh NAME FROM TO STEP FRAMES`
+  with `work/mvsel/m_moves.txt` as m.txt (Drenched Bluff start save).
+
+**Next**: the owner checks the bar in the game (USER_CHECKS).
+
 ## 2026-11-28 (23): every hotkey bindable (Shift combos too) and a Hotkeys page
 
 **Done** (user: a help page for all hotkeys; bind keys like the layout change in the settings)

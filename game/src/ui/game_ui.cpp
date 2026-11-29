@@ -742,9 +742,9 @@ void Diagnostic::rich_panel(RichPanel& p, const Window* mv, const Placement& mp,
     std::string html;
     // line 0 = header (row_line: the first row's line), then one line per row; a box without rows (count 0, e.g. the bank's amount box)
     // has no selection
-    int selrow = mv->count > 0 && mv->cursor && mv->selected+mv->row_line < ys.size() ? int(ys[mv->selected+mv->row_line]) : -1;
-    // (no list input: the row the guest's arrow points at, from its input cursor context in screen px)
-    if (mv->count == 0 && mv->input_cursor.shown) for (size_t k = mv->row_line; k < ys.size(); ++k)
+    // (the moves lists: the row the guest's arrow points at, from its input cursor context in screen px)
+    int selrow = mv->count > 0 && mv->cursor && !mv->input_cursor.shown && mv->selected+mv->row_line < ys.size() ? int(ys[mv->selected+mv->row_line]) : -1;
+    if (mv->input_cursor.shown) for (size_t k = mv->row_line; k < ys.size(); ++k)
         if (std::abs(ys[k] - (mv->input_cursor.y - mv->y)) <= 6) { selrow = ys[k]; break; }
     if (selrow >= 0)
         // (with the Double rim style's arrow cursor inside: shown by native_ui.rcss only in that style)

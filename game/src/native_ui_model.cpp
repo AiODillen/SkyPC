@@ -487,17 +487,17 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             // Idle with one page-able list: the input target only while no other interactive window exists (target() requires exactly one), so page
             // presses can never reach an action submenu opened from it. Rows stay empty: only page actions match.
             v.actionable = v.state == 23 && v.pages >= 1 && v.pages <= 16 && v.page < v.pages;
-            // One item per page (the member summary: Stats / Features / Info, count = pages = 3): no row cursor, as in the original.
-            v.cursor = !(v.pages > 1 && v.count == v.pages);
-            // Without list input (count 0: the "forget a move" list after a level-up) the game still shows its row arrow from the window's input
-            // cursor context (kind 1 = row arrow while choosing, 2 = while a submenu is open over it; at the row's screen y): the selection bar
-            // follows that.
-            if (v.count == 0) {
+            // The row arrow comes from the window's input cursor context (kind 1 = row arrow while choosing, 2 = while a submenu is open over
+            // it; at the row's screen y): the selection bar follows that. The list's own selection (+0xC0) stays 0 in the moves list (the
+            // pages are team members, count = pages), and the "forget a move" list after a level-up has no list input at all (count 0).
+            // Without a shown arrow (the member summary: Stats / Features / Info) there is no row cursor, as in the original.
+            {
                 const uint32_t ctx = 0x022A845C + uint32_t(i) * 0x30;
                 auto& ic = v.input_cursor;
                 ic.kind = m.get(ctx+4); ic.x = int32_t(m.get(ctx+0xC)); ic.y = int32_t(m.get(ctx+0x10));
                 ic.shown = m.get(ctx,1) != 0 && m.get(ctx+0x2A,1) == m.get(w+8,1) && (ic.kind == 1 || ic.kind == 2);
             }
+            v.cursor = v.input_cursor.shown;
             if (std::getenv("EOS_UI_MOVES_TRACE")) std::fprintf(stderr,"MOVES f=%llu slot=%d state=%u sel=%u page=%u pages=%u count=%u flags=%x ic=%d,%u,%d,%d\n",(unsigned long long)frame,i,v.state,v.selected,v.page,v.pages,v.count,m.get(ptr+0x14),v.input_cursor.shown,v.input_cursor.kind,v.input_cursor.x,v.input_cursor.y);
         } else if (v.kind == Kind::AdvancedMenu && fn == 0x0202C058) {
             // Advanced menu (EU UpdateAdvancedMenu 0x0202C058: partner list, IQ skills, ...): input context at contents+4 as the menus, state +0x19C.
