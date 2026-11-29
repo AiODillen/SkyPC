@@ -2,6 +2,31 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-29 (33): automated scenario tests with picture references; Beach Cave Controls chart and chart flashes fixed
+
+**Done** (user: "build tests for all the things we do. with screenshot validation"; "tests for each feature ... also for the
+whole cutscene screen table")
+- Fresh game (default settings): every Beach Cave floor showed both screens with the game's Controls chart on top: the
+  ground map number stays 12 (the beach) in the dungeon, so `map=12 show=both` matched before the dungeon row. The
+  `ovl=29` dungeon row is now first in scene_layouts.txt. The dungeon chart (text box 0x0202FD50, 28x20) now counts as a
+  chart too, so the automatic choice never shows it either (old table + new build: also correct).
+- `show=top` scenes started from walking showed the walking Controls chart for ~20 frames (8 rows) or longer (9 rows,
+  e.g. M03A0502): a forced screen with a chart now gives way to the other screen (video.cpp). `layout: Controls chart
+  shown/gone (frame N)` is logged; scenario tests forbid it.
+- Tests: tools/scenario_test.py + 8 scenarios (beach_cave_layout, chapter2_to_3, gpu_memory_width_changes,
+  opening_layouts, story_chapter3_start, story_jump_station, story_jump_waits_in_dungeon) and tools/scene_layout_test.py
+  (69 of 70 script rows played, 1 by opening_layouts). All references looked at. `ctest -L scenario` 8/8 (about 15 min
+  with -j3), `ctest -LE scenario` 34/34. gpu_memory: +16 MB over 100 width changes now (about +850 MB before the fix).
+
+**Broken / open**
+- Black or near-black references (M14A0601, M25A1101, M23A0704, M24A0104; T02A0205 is a white flash): the row choice is
+  checked, the picture says little. Scenes started alone lack their story's top pictures.
+
+**Next**
+1. Scenarios for every finished GOALS.md feature (dungeon speed, text speed, auto-explore, move keys, L+ABXY, moves panel
+   and wheel, item/IQ details, exact move stats, team control, push allies, Exp. Share, fewer pauses, skip intro/logos,
+   skip seen scenes, appraise all, widescreen/aspect, layouts, HUD arrange, mission tracker, bug dump).
+
 ## 2026-11-29 (32): 0.6.0-alpha built for the user to verify (not published, not tagged)
 
 **Done**

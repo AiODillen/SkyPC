@@ -1,0 +1,7 @@
+# Beach Cave (entered from the beach, ground map 12) is shown as one screen, not both screens with the game's Controls
+# chart on top: scene_layouts.txt's dungeon row must win over the beach's map row (fixed 2026-11-29). Fresh settings.
+save eos-beach-cave
+repeat 600 2400 45 press A 2
+frames 3001
+expect layout: dungeon
+shot 3000 floor

@@ -6,6 +6,22 @@ Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
 Cutscene layouts (which screen each two-screen scene shows): the owner picks them on a private claude.ai page,
 https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` says how to apply the picks and remake the page.
 
+## Automated tests (scenarios, screenshots) - 2026-11-29
+- **Rule (user, 2026-11-29): every feature and fix gets an automated test; the user does no manual review.** Add or update a
+  scenario with each change; make its reference pictures with `--update`, look at every new picture yourself, run again.
+- `tests/scenarios/*.txt` -> ctest `scenario_<name>` (label `scenario`; `ctest -L scenario`, `-LE scenario` for the fast unit
+  tests). Format and commands: top of `tools/scenario_test.py` (save, script/step/repeat, arg, env, setting, frames, expect,
+  forbid, shot, vram_growth). Each run uses a fresh data folder (default settings) and is silent. Always forbidden: a crash,
+  `fatal:`, `layout: Controls chart shown` (the game's charts are never shown; main.cpp logs it, dungeon chart = text box
+  0x0202FD50 28x20). Files of a run: `build/scenario_out/<name>/` (run.log, pictures, script.txt).
+- References are game art: `scenarios/goldens/<name>/<label>.png` (git-ignored, local like the test saves). Missing save or
+  ROM: the test is skipped (77). Comparison: `build/tests/image_diff`, at most 1 % of pixels may differ by default.
+- `ctest -R scene_layout_table` (tools/scene_layout_test.py): every `script=` row of scene_layouts.txt is played by itself
+  from eos-guild (`acting story:s:LEVEL/SCENE`; LEVEL may be a level number), checked by `EOS_SCENE_TRACE` ("-> line N"),
+  no Controls chart, picture vs `scenarios/goldens/scene_layouts/<row>.png` (+ `.frame`: frame and level). Rows that need
+  the story's order (M01A0103 map=328) are in STORY_ORDER and covered by `scenario_opening_layouts` (fresh game to Beach Cave).
+- Trap: the scene trace's line numbers are the table file's; a table edit moves them (the test reads the file each run).
+
 ## Dungeon / text speed (QoL tier 1) - 2026-11-26
 - First-start greeting (2026-11-29): `ui::make_greeting()` in ui/preset.cpp, shown from `attach()` before the presets while
   `interface.greeting_shown` is false (`greeting_pending`, skipped by test runs like the presets; `--first-run` resets it).

@@ -1345,9 +1345,21 @@ public:
             int charts = 0;
             if (native_snapshot && !settings.show_original)
                 for (const auto& w : native_snapshot->windows)
-                    if (w.fn == 0x02030204 && w.width > 0 && w.height > 0)
+                    // (in a dungeon the chart is a full-screen text box, 28x20 tiles, on the top screen)
+                    if ((w.fn == 0x02030204 && w.width > 0 && w.height > 0) ||
+                        (presenter_.dungeon() && w.fn == 0x0202FD50 && w.width >= 28 && w.height >= 20))
                         charts |= 1 << (runtime_->engine_a_on_top() == (w.key.screen == 0) ? 0 : 1);
             presenter_.set_chart_screens(charts);
+            // Logged when a shown screen has a Controls chart (user: the game's charts are never shown); tests forbid it.
+            bool shown = false;
+            for (int i = 0; i < presenter_.view_count(); i++) {
+                const auto& v = presenter_.view(i);
+                if ((charts >> v.screen & 1) && v.opacity > 0.5f && v.rect.w > 0 && v.rect.h > 0) shown = true;
+            }
+            if (shown != chart_shown_) {
+                chart_shown_ = shown;
+                std::fprintf(stderr, "layout: Controls chart %s (frame %llu)\n", shown ? "shown" : "gone", (unsigned long long)frames_);
+            }
         }
         ui::game_ui::publish(native_ui_snapshot_);
         // (The model keeps capturing while "show original" is on, so switching back draws the windows already open.)
@@ -3503,7 +3515,9 @@ public:
         const int arg = arg_at == std::string::npos ? 0 : std::atoi(spec.c_str() + arg_at + 1);  // (LEVEL/SCENE/N: the opcode's third argument)
         for (auto* t : {&level, &scene})
             for (char& ch : *t) ch = char(std::toupper(static_cast<unsigned char>(ch)));
-        int id = -1;
+        int id = !level.empty() && std::all_of(level.begin(), level.end(), [](char c) { return c >= '0' && c <= '9'; })
+                     ? std::atoi(level.c_str()) : -1;  // (a level number, as a map= field of scene_layouts.txt)
+        if (id >= int(kLevels)) id = -1;
         for (uint32_t i = 0; i < kLevels && id < 0; ++i) {
             const uint32_t name = runtime_->peek32(kLevelList + i * 12 + 8);
             if (name < 0x02000000 || name >= 0x02400000) break;
@@ -3618,6 +3632,7 @@ public:
     std::multimap<uint64_t, std::string> acting_at;        // debugging: --acting-at-frame: "LEVEL/SCENE" story scenes to start
     std::vector<std::string> acting_pending_;              // (waiting for ground mode to take a request)
     std::string acting_waiting_;                           // the request last logged as waiting for ground mode
+    bool chart_shown_ = false;                             // a Controls chart is on a shown screen (logged on change)
     std::multimap<uint64_t, std::pair<int, int>> resize_at;  // debugging: --resize-at-frame: window sizes
     bool title_seen_ = false;  // the title menu has been up: the intro movie is over
     bool ground_ = false;  // overlay 11 (ground mode) is loaded

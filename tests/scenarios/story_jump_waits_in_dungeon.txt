@@ -1,0 +1,8 @@
+# A story jump asked for on a dungeon floor waits (and says so) instead of applying mid-floor.
+save eos-drenched-bluff
+repeat 600 2400 45 press A 2
+arg --story-point 4
+frames 2401
+expect acting: story:4 waits for ground mode
+expect layout: dungeon
+forbid story jump: frame

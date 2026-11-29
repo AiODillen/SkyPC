@@ -483,6 +483,9 @@ void Presenter::compute_layout(int w, int h, const LayoutSettings& s) {
         // show=top gives way while the top is blank and the bottom is not: a scene's map or picture is on top only for a
         // while, its actors are below (EVENT_M19_10: Dialga on top for ~170 of 15000 frames).
         if (first == 0 && blank_[0] && !blank_[1] && !(chart_screens_ & 2)) first = 1;
+        // Nor is the game's Controls chart ever shown (user): a scene started from walking keeps the walking screen's chart
+        // on top for its first frames (~20) until it puts its own picture there, and some only after a while.
+        if ((chart_screens_ >> first & 1) && !(chart_screens_ >> (1 - first) & 1)) first = 1 - first;
         second = 1 - first;
         show_second = false;
     }

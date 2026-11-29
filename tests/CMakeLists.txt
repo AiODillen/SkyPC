@@ -119,6 +119,11 @@ if(FFCC_ROM)
   add_test(NAME portrait_table COMMAND test_portrait_table "${LEVEL_TEST_ROM}")
 endif()
 
+if(TARGET skypc)
+  add_executable(image_diff image_diff.cpp)
+  target_link_libraries(image_diff PRIVATE SDL3::SDL3-static)
+endif()
+
 # Bug reports need native fiber reconstruction: test a real capture and reload from the extracted ZIP.
 if(TARGET skypc AND FFCC_ROM)
   add_test(NAME bug_report COMMAND ${CMAKE_COMMAND} -DFFCC=$<TARGET_FILE:skypc> -DROM=${LEVEL_TEST_ROM}
@@ -126,8 +131,6 @@ if(TARGET skypc AND FFCC_ROM)
   set_tests_properties(bug_report PROPERTIES TIMEOUT 260)
   set(NATIVE_SAVE "${PROJECT_SOURCE_DIR}/scenarios/eos-beach-cave/start/game.sav")
   if(EXISTS "${NATIVE_SAVE}")
-    add_executable(image_diff image_diff.cpp)
-    target_link_libraries(image_diff PRIVATE SDL3::SDL3-static)
     add_test(NAME native_presentation_report COMMAND ${CMAKE_COMMAND} -DFFCC=$<TARGET_FILE:skypc> -DROM=${LEVEL_TEST_ROM}
         -DNATIVE_PRESENTATION=ON -DNATIVE_SAVE=${NATIVE_SAVE} -DIMAGE_DIFF=$<TARGET_FILE:image_diff>
         -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/eos_native_presentation_report_ui.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/bug_report.cmake)
@@ -210,3 +213,23 @@ add_executable(test_mission_tracker test_mission_tracker.cpp ${PROJECT_SOURCE_DI
 target_include_directories(test_mission_tracker PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
 target_link_libraries(test_mission_tracker PRIVATE ntr_runtime)
 add_test(NAME mission_tracker COMMAND test_mission_tracker)
+
+# Scenario tests (tools/scenario_test.py, one per tests/scenarios/*.txt): headless play from a test save in scenarios/
+# with scripted input, then log lines, pictures against references in scenarios/goldens/ and graphics memory are checked.
+# Skipped (77) where the save is missing (scenarios/ is local). `ctest -L scenario` runs only these.
+if(TARGET skypc AND FFCC_ROM)
+  find_package(Python3 COMPONENTS Interpreter REQUIRED)
+  file(GLOB SCENARIO_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/scenarios/*.txt)
+  foreach(f ${SCENARIO_FILES})
+    get_filename_component(n ${f} NAME_WE)
+    add_test(NAME scenario_${n} COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/scenario_test.py ${f}
+        --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff>
+        --out ${CMAKE_BINARY_DIR}/scenario_out/${n})
+    set_tests_properties(scenario_${n} PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77)
+  endforeach()
+  # Every script= row of the scene layout table: the row is chosen, no Controls chart shown, the picture matches.
+  add_test(NAME scene_layout_table COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/scene_layout_test.py
+      --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff> --jobs 4
+      --outdir ${CMAKE_BINARY_DIR}/scenario_out/scene_layouts)
+  set_tests_properties(scene_layout_table PROPERTIES LABELS scenario TIMEOUT 2400 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endif()

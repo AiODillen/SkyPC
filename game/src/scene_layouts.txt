@@ -19,6 +19,10 @@
 # `EOS_SCENE_TRACE=1` prints the current scene's fields whenever they change.
 # Survey of these scenes (pictures of both screens): docs/SCREEN_SURVEY_RESULTS.md (numbers in brackets).
 
+# Dungeon floors first: the ground map number (map=) keeps the map the dungeon was entered from, so a map row (the
+# beach, map=12) also matched every Beach Cave floor and showed the game's Controls chart above the floor.
+ovl=29 show=bottom other=hide                   # every dungeon floor [71-77, Drenched Bluff]
+
 # Opening movie (before the title menu): one tall picture over both DS screens. The automatic choice flipped between
 # the screens during the pan (the movie seemed to jump up/down); the bottom screen carries the montage, so keep it.
 script=T02A0201 show=both other=hide            # sky/sea montage [02] (layout page)
@@ -116,7 +120,6 @@ script=M25A1101 show=bottom                     # the seal door picture on top; 
 # below; needs both screens). Not seen clearly (only mid-fade frames): M20A0307, M24A0201.
 
 # Dungeons: the top screen is a help text box (the native HUD shows the team and the map).
-ovl=29 show=bottom other=hide                   # every dungeon floor [71-77, Drenched Bluff]
 
 # Rows "fit ..." (same match fields; with display.fit_maps on, the default since 2026-11-26, every ground map fits anyway and these rows
 # only matter with it off): the view is cut to the map's own width, so the camera is fixed and the window's bars are filled

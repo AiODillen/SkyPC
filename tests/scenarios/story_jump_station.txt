@@ -1,0 +1,11 @@
+# A story jump from free walking that began with a station request (the crew room after a chapter's first morning,
+# ground request 4) applies instead of waiting forever (fixed 2026-11-29); the Mt. Bristle entrance scene enters the dungeon.
+save eos-guild
+repeat 600 2400 45 press A 2
+arg --story-point 4
+step 2400 acting story:s:D03P11A/M03A0601
+repeat 2500 6000 45 press A 2
+frames 6001
+expect acting: frame 2400 level D03P11A \(\d+\) scene M03A0601
+expect layout: dungeon
+shot 6000 mt_bristle

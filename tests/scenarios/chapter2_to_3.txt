@@ -1,0 +1,22 @@
+# End of chapter 2 into chapter 3: Drenched Bluff finished (skipfloors cheat), its ending, the goodnight scene that sets
+# SCENARIO_MAIN 4.0, the "Chapter 3" card and the next morning. (Report 165794 crashed here on a 4 GB NVIDIA card.)
+save eos-drenched-bluff
+step 3100 press A 2
+step 3400 press Start 2
+step 3800 press A 2
+step 4200 press A 2
+step 4500 press A 2
+step 5000 press B 2
+step 5200 press A 2
+step 5400 skipfloors
+step 5600 press A 2
+step 6400 skipfloors
+step 6600 press A 2
+step 7600 skipfloors
+repeat 7800 16000 45 press A 2
+frames 16001
+expect cheat: skip, floor 6 of 6
+expect layout: ground mode
+shot 14200 chapter3_card
+shot 14600 loudred_wakes
+shot 16000 crew_room_morning

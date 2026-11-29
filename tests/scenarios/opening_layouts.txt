@@ -1,0 +1,27 @@
+# A new game from the start to Beach Cave B1F, fresh settings: the scene layout rows that only happen in the story's own
+# order (scene_layouts.txt, by their notes) are chosen, and pictures of each stage match the references.
+save fresh
+script eos_opening_smoke.txt eos_quicksave_tail.txt
+env EOS_SCENE_TRACE=1
+frames 60001
+expect -> line \d+ sky/sea montage
+expect -> line \d+ top menu
+expect -> line \d+ questions, partner list, name entry
+expect -> line \d+ aura reading: touch the bow
+expect -> line \d+ aura result: coloured bow
+expect -> line \d+ waking up: sea picture on top
+expect -> line \d+ beach wake-up: Piplup and the hero below
+expect -> line \d+ Krabby cutaway 1
+expect -> line \d+ Krabby cutaway 2
+expect -> line \d+ beach at sunset
+expect -> line \d+ every dungeon floor
+expect layout: dungeon
+shot 1100 opening_montage
+shot 3550 top_menu
+shot 8700 aura_reading
+shot 17150 aura_result
+shot 24450 wake_up_black
+shot 25800 beach_wake_up_both
+shot 33480 krabby_cutaway
+shot 34000 beach_sunset_both
+shot 53000 beach_cave_floor
