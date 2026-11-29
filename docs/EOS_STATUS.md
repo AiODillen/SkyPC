@@ -49,7 +49,16 @@
   placement is checked instead. Evidence: `work/mvsel/cmp43.png` (before: cards hidden), `w43/frame_009300.png` (after, 960x720),
   `cmpf.png` (EOS_FAKE_TEAM=4: X menu still hides the cards, moves list does not; bar on Leer and on page 2); ctest 33/33.
 
-**Next**: the owner checks the bar in the game (USER_CHECKS).
+- Team cards in the X menu (user: keep the team HUD visible there too): the moves-only shift is now general. `menu_layout::clear_of`
+  (pure, ctest menu_layout) moves the native windows that cover the cards right of them, or below them, pushing the windows they
+  then meet (windows that overlapped in the game's layout move together; talk box, portrait, battle log are fixed), if all stay in
+  the window. Where nothing fits (4:3 X menu: menu, area name and team info fill the top left), `team_update` moves cards in the
+  automatic column to the nearest free place (24x24 scan of the HUD area, not over the map) while the windows are open; cards the
+  player placed stay put. Evidence: `work/mvsel/v_a169f4.png` (16:9, 4 members: menu moved right), `v_a43.png`/`v_a43f4.png` (4:3:
+  cards beside the menu under the area name), `v_au.png` (owner's settings), `v_op43.png` (opening: one frame with the cards over
+  the menu, the existing one-frame lag of under_window). ctest 33/33.
+
+**Next**: the owner checks the bar and the cards in the game (USER_CHECKS).
 
 ## 2026-11-28 (23): every hotkey bindable (Shift combos too) and a Hotkeys page
 

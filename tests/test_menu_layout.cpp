@@ -21,6 +21,22 @@ bool overlap(const eos::menu_layout::Box& a, const eos::menu_layout::Box& b) {
 
 int main() {
     using namespace eos::menu_layout;
+    {   // clear_of: the dungeon's X menu at 4:3 (960x720, 3.75 px per DS px) and team cards at the top left (2 members)
+        const Box cards{10, 10, 170, 120};
+        std::vector<Box> b = {{60, 60, 210, 360}, {330, 120, 570, 60}, {60, 480, 840, 180}};  // menu, area name, team info
+        const std::vector<bool> mv(3, true);
+        check(clear_of(b, mv, cards, 960, 720, 8, 8), "X menu at 4:3: cleared");
+        for (const auto& x : b) check(!overlap(x, cards), "X menu at 4:3: clear of the cards");
+        for (size_t i = 0; i < b.size(); ++i) for (size_t k = i + 1; k < b.size(); ++k) check(!overlap(b[i], b[k]), "X menu at 4:3: no new overlaps");
+        for (const auto& x : b) check(x.x + x.w <= 960 && x.y + x.h <= 720, "X menu at 4:3: inside the window");
+        // the moves list moves right; the help box under it stays
+        std::vector<Box> m = {{60, 40, 540, 360}, {40, 540, 880, 140}};
+        check(clear_of(m, {true, true}, cards, 960, 720, 8, 8) && m[0].x >= 196 && m[0].y == 40 && m[1].x == 40, "moves list moves right");
+        // a fixed window in the way: nothing moves
+        std::vector<Box> f = {{60, 60, 210, 360}, {300, 60, 600, 200}};
+        const auto f0 = f;
+        check(!clear_of(f, {true, false}, {10, 10, 170, 600}, 960, 720, 8, 8) && f[0].x == f0[0].x && f[0].y == f0[0].y, "fixed window: unchanged");
+    }
     // The ground bag: list (DS 144x136) + description box (144x24) + an area-name box; with the root menu (90x112).
     const std::vector<Item> bag = {
         {Column::Info, {56, 160, 144, 24}},
