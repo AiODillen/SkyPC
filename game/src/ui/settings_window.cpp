@@ -812,8 +812,9 @@ DebugWindow::DebugWindow() {
         leftPane.add_section("Chapter select");
         choice_row(leftPane, rightPane, "Chapter", chapter_labels, [] { return story_chapter_index; },
             [](int i) { story_chapter_index = i; story_entry_index = 0; }, [] { return false; },
-            "Main-story chapters (EVENT_M00 = chapter 1, EVENT_M10 = chapter 11 ...), special episodes, other stories and the title "
-            "scenes; the number in brackets is how many entries it has.")
+            "Main-story chapters, numbered as the game's chapter cards (the prologue is EVENT_M00, Chapter 1 EVENT_M01, Chapter 10 "
+            "EVENT_M10 ...; [story N] is the number --story-point takes), special episodes, other stories and the title scenes; "
+            "the number in round brackets is how many entries it has.")
             .root()->SetId("debug-story-chapter");
         // The entry list depends on the chapter: its buttons are built when the list is opened.
         auto& entry_button = leftPane.add_select_button({
@@ -850,7 +851,9 @@ DebugWindow::DebugWindow() {
             }),
             rightPane, [](Pane& pane) {
                 pane.add_rml("Applies as soon as the game is walking freely (no menu, scene or dungeon floor), so close this "
-                             "window first: the jump happens when you leave it. Command line: <code>--story-point 11</code>, "
+                             "window first: the jump happens when you leave it. On a dungeon floor it waits until you are back "
+                             "in town or the guild; to start a chapter right away, use Save spots &gt; Load it and go to the "
+                             "Story tab's point with a save made outside a dungeon. Command line: <code>--story-point 11</code>, "
                              "<code>--story-point r9:11</code> (back from dungeon 11), <code>--story-point x:EVENT_M10_03</code> "
                              "(one routine).");
                 if (app().story_state) pane.add_rml("<br/><br/>Now: " + escape(app().story_state()));

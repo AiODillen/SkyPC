@@ -29,7 +29,7 @@ public:
     // step-0 start row, then to the first row of the chapter).
     const Point* find(const std::string& spec) const;
     static std::string label(const Point&);  // "Start (EVENT_M08_01_02)", "Back from dungeon 11 (...)", "EVENT_M08_03"
-    static std::string chapter_label(int chapter);  // "Chapter 11", "Special episodes", ...
+    static std::string chapter_label(int chapter);  // "Chapter 10  [story 11]" (the game's own chapter number), "Special episodes", ...
     static std::string spec(const Point&);   // "9", "9.2", "r9", "r9:11", "x:EVENT_M08_03", "s:V05P01A/M05A0102": find() resolves it to the same row
     std::vector<int> chapters() const;       // the chapters that have rows, ascending
     std::vector<const Point*> of_chapter(int chapter) const;  // its rows, in table order

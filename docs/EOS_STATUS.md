@@ -2,6 +2,25 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-29 (30): Story tab: chapter numbers as the game's chapter cards; a jump from a dungeon says it waits
+
+**Done** (user: chose Chapter 3 in F1 > Debug > Story while in a dungeon and nothing loaded)
+- The jump itself works: `--story-point 4` on a copy of eos-guild applies at Continue (`story jump: frame 1203 Start
+  (EVENT_HA_KI) (at Continue)`), then "The next morning..." (work/ch3/g4/shots/frame_003000.png).
+- Two GUI faults: (1) the chapter list used SCENARIO_MAIN as the chapter number, one ahead of the game's cards (story 2 =
+  EVENT_M01 = Beach Cave = "Chapter 1"; story 3 = EVENT_M02 = guild + Drenched Bluff = "Chapter 2"; story 4 = Chapter 3).
+  "Chapter 3" there was the game's Chapter 2 (guild intro, checked by screenshot). Labels are now "Chapter N-1  [story N]",
+  story 1 "Prologue"; specs and --story-point keep SCENARIO_MAIN. (2) "Go to this point" on a dungeon floor waited silently
+  until ground mode. It now shows a toast (in a dungeon: waits until town/guild; use Save spots with a non-dungeon save)
+  and logs `acting: story:N waits for ground mode` once.
+
+**Broken / open**
+- A dungeon quicksave cannot start a chapter right away (Continue resumes the floor); only after the floor is left.
+- Label offset verified for stories 2-4 only (scripts + screenshot); later chapters assumed to keep it.
+
+**Next**
+1. User: check the Story tab labels and the chapter 3 start (`--story-point 4` on eos-guild) for the crash report 165794.
+
 ## 2026-11-29 (29): player crash report 165794 (chapter 3 start) looked at, cause not in the log
 
 **Done**

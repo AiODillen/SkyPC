@@ -53,7 +53,10 @@ std::string Table::chapter_label(int chapter) {
     if (chapter == 100) return "Special episodes";
     if (chapter == 101) return "Other stories";
     if (chapter == 102) return "Title and common scenes";
-    return "Chapter " + std::to_string(chapter);
+    // SCENARIO_MAIN is one ahead of the chapter cards: 1 (EVENT_M00) is the questionnaire and the first beach scenes,
+    // 2 (EVENT_M01, Beach Cave) is the game's "Chapter 1", 3 (EVENT_M02, the guild, Drenched Bluff) its "Chapter 2".
+    if (chapter == 1) return "Prologue  [story 1]";
+    return "Chapter " + std::to_string(chapter - 1) + "  [story " + std::to_string(chapter) + "]";
 }
 
 std::vector<int> Table::chapters() const {

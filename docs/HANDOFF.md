@@ -130,7 +130,7 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
 
 - F1 > Debug > Story, `--story-point SPEC` (`9`, `9.2`, `r9`, `r9:11`) or `--acting-at-frame F story:SPEC`: sets SCENARIO_MAIN / BIT_FLAG[3] /
   DUNGEON_ENTER and lets the game's EVENT_DIVIDE run (at Continue, or requested from free walking). Table `game/src/story_points.txt`
-  from `tools/eos_story_points.py`. Verified at Continue for chapter 11 (user); other paths untested. Test saves: `port/scenarios/eos-*` (git-ignored, copied from the Ventoy stick); use a copy and an absolute `--save-file`.
+  from `tools/eos_story_points.py`. Verified at Continue for chapter 11 (user); other paths untested. SCENARIO_MAIN N = the game's "Chapter N-1" (1 = prologue); the Story tab shows "Chapter N-1 [story N]", specs stay N. On a dungeon floor the jump waits for ground mode (dungeon quicksaves cannot jump at Continue). Test saves: `port/scenarios/eos-*` (git-ignored, copied from the Ventoy stick); use a copy and an absolute `--save-file`.
 
 ## Scene jump (testing) — 2026-11-19
 

@@ -1462,6 +1462,10 @@ public:
         while (acting_script_pos_ < script.size() && script[acting_script_pos_].frame < frames_) ++acting_script_pos_;
         for (size_t i = acting_script_pos_; i < script.size() && script[i].frame == frames_; ++i)  // ("acting" steps of a replayed script or dump)
             if (!script[i].acting.empty()) acting_pending_.push_back(script[i].acting);
+        if (!acting_pending_.empty() && !ground_ && acting_waiting_ != acting_pending_.front()) {  // (said once per request)
+            acting_waiting_ = acting_pending_.front();
+            std::fprintf(stderr, "acting: %s waits for ground mode (frame %llu)\n", acting_waiting_.c_str(), (unsigned long long)frames_);
+        }
         if (!acting_pending_.empty() && queue_acting(acting_pending_.front())) {
             // Recorded at the frame it was applied (frames_, not +1: acting_at_replay() starts it at the same place of the
             // frame loop), so a bug dump or recording replays the jump and does not diverge from what the player saw.
@@ -1997,7 +2001,15 @@ private:
             return "chapter " + std::to_string(runtime_->peek8(v + 0xBC)) + "." + std::to_string(runtime_->peek8(v + 0xBD)) +
                    ", map " + std::to_string(int16_t(runtime_->peek16(v + 0x34)));
         };
-        a.story_jump = [this](const std::string& spec) { acting_pending_.push_back("story:" + spec); };
+        a.story_jump = [this](const std::string& spec) {
+            acting_pending_.push_back("story:" + spec);
+            // (it waits for free walking or Continue: on a dungeon floor that is only after the floor is left)
+            ui::push_toast({"info", "Story jump queued",
+                            !presenter_.dungeon() ? "It happens when you close this window and walk freely (or at Continue)."
+                                                  : "You are in a dungeon: the jump waits until you are back in town or the guild. "
+                                                    "To start a chapter now, load a save made outside a dungeon (Save spots tab).",
+                            std::chrono::seconds(presenter_.dungeon() ? 12 : 5)});
+        };
         a.quit = [this] { quit_requested_ = true; };
         a.data_dir = data_dir;
         a.toolchain_dir = toolchain_dir;
@@ -3497,6 +3509,7 @@ public:
     std::multimap<uint64_t, std::string> set_at;           // debugging: --set-at-frame: "key=value" settings
     std::multimap<uint64_t, std::string> acting_at;        // debugging: --acting-at-frame: "LEVEL/SCENE" story scenes to start
     std::vector<std::string> acting_pending_;              // (waiting for ground mode to take a request)
+    std::string acting_waiting_;                           // the request last logged as waiting for ground mode
     std::multimap<uint64_t, std::pair<int, int>> resize_at;  // debugging: --resize-at-frame: window sizes
     bool title_seen_ = false;  // the title menu has been up: the intro movie is over
     bool ground_ = false;  // overlay 11 (ground mode) is loaded
