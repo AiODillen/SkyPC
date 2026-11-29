@@ -530,6 +530,27 @@ public:
             const overlay::Layout l = ui::team_layout(view);
             hud_cards_box_ = view.cards_shown ? l.cards : overlay::Box{};
             view.hide_cards = under_window(view, l.cards);
+            // Windows that could not move off the cards (place_native_ui): the cards in the automatic column go to the free place
+            // nearest their own for as long as the windows are open (not over the map), so the team stays in view.
+            if (view.hide_cards && view.cards_shown && view.cards_at[0] < 0) {
+                const auto& a = l.area;
+                const float cw = l.cards.w, ch = l.cards.h;
+                constexpr int kSteps = 24;
+                float best = -1, bx = 0, by = 0;
+                for (int iy = 0; iy <= kSteps; ++iy) for (int ix = 0; ix <= kSteps; ++ix) {
+                    const overlay::Box b{a.x + (a.w - cw) * ix / kSteps, a.y + (a.h - ch) * iy / kSteps, cw, ch};
+                    const float dx = b.x - l.cards.x, dy = b.y - l.cards.y, dist = dx * dx + dy * dy;
+                    if (best >= 0 && dist >= best) continue;
+                    if (view.map && b.x < l.map_group.right() && l.map_group.x < b.right() && b.y < l.map_group.bottom() && l.map_group.y < b.bottom()) continue;
+                    if (under_window(view, b)) continue;
+                    best = dist, bx = b.x, by = b.y;
+                }
+                if (best >= 0) {
+                    overlay::position_of(a, cw, ch, bx, by, view.cards_at);
+                    view.hide_cards = under_window(view, ui::team_layout(view).cards);
+                    if (view.hide_cards) view.cards_at[0] = view.cards_at[1] = -1;
+                }
+            }
             view.hide_map = (view.map && under_window(view, l.map)) || (view.floor > 0 && under_window(view, l.floor));
         } else if (presenter_.view_count() == 0) {
             view.count = 0;
@@ -1024,16 +1045,27 @@ public:
                 }
             }
         }
-        // The moves list opens at the game's top left place, which at narrow aspects reaches the team cards (hidden then, under_window):
-        // it moves right of the cards, or below them when there is no room on the right, so the team stays in view while choosing a move.
-        if (mvp.valid && !backdrop && hud_cards_box_.w > 0) {
-            const auto& c = hud_cards_box_;
-            const float gap = 8.0f, rim = mvp.h * 0.04f;  // (the panel's frame is drawn around its box)
-            if (mvp.x - rim < c.right() + gap && c.x < mvp.x + mvp.w + rim && mvp.y - rim < c.bottom() + gap && c.y < mvp.y + mvp.h + rim) {
-                const float sw = float(presenter_.layout_width()), sh = float(presenter_.layout_height());
-                if (c.right() + gap + rim + mvp.w + rim <= sw) mvp.x = c.right() + gap + rim;
-                else if (c.bottom() + gap + rim + mvp.h + rim <= sh) mvp.y = c.bottom() + gap + rim;
+        // The team cards stay in view (user, 2026-11-29): windows opened over them (the dungeon's X menu, the moves list, ...) move right of
+        // them or below them, pushing the windows they meet, when everything still fits (menu_layout::clear_of). The talk box,
+        // portrait and battle log stay; where nothing fits, team_update moves the cards to a free place instead.
+        if (hud_cards_box_.w > 0) {
+            std::vector<ui::game_ui::Placement*> pls = {&p, &l, &mvp, &cop, &rmp, &adp};
+            for (auto& q : t) pls.push_back(&q);
+            const size_t movable_n = pls.size();
+            ui::game_ui::Placement pvp = pv.valid ? pv.place : ui::game_ui::Placement{};
+            pvp.valid = pv.valid;
+            pls.push_back(&d); pls.push_back(&pvp); pls.push_back(&alp);
+            std::vector<eos::menu_layout::Box> boxes;
+            std::vector<bool> movable;
+            for (size_t k = 0; k < pls.size(); ++k) {
+                const auto& q = *pls[k];
+                boxes.push_back(q.valid ? eos::menu_layout::Box{q.x, q.y, q.w, q.h} : eos::menu_layout::Box{});
+                movable.push_back(k < movable_n);
             }
+            const auto& c = hud_cards_box_;
+            const float sh = float(presenter_.layout_height());
+            if (eos::menu_layout::clear_of(boxes, movable, {c.x, c.y, c.w, c.h}, float(presenter_.layout_width()), sh, sh * 0.012f, sh * 0.01f))
+                for (size_t k = 0; k < movable_n; ++k) if (pls[k]->valid) pls[k]->x = boxes[k].x, pls[k]->y = boxes[k].y;
         }
         menu_columns_ = backdrop;
         ui::game_ui::set_backdrop(backdrop);

@@ -366,21 +366,47 @@ std::string issue_url(const std::string& title, const std::string& body) {
     return std::string(kRepositoryUrl) + "/issues/new?title=" + url_encode(title) + "&body=" + url_encode(text);
 }
 
-void open_url(const std::string& url) {
-    if (url.empty() || url[0] == '/') return;  // (no repository to point to)
+#ifndef _WIN32
+namespace {
+// A program of that name on PATH (std::system with a missing one still "succeeds" when sent to the background).
+bool on_path(const char* name) {
+    const char* path = std::getenv("PATH");
+    if (path == nullptr) return false;
+    std::string_view rest(path);
+    while (!rest.empty()) {
+        const size_t colon = rest.find(':');
+        const std::string dir(rest.substr(0, colon));
+        if (!dir.empty() && access((dir + "/" + name).c_str(), X_OK) == 0) return true;
+        if (colon == std::string_view::npos) break;
+        rest.remove_prefix(colon + 1);
+    }
+    return false;
+}
+}  // namespace
+#endif
+
+bool open_url(const std::string& url) {
+    if (url.empty() || url[0] == '/') return false;  // (no repository to point to)
+    if (url.find('\'') != std::string::npos) return false;  // (quoted for the shell below; our links never hold one)
 #ifdef _WIN32
-    ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
 #else
-    std::system(("xdg-open '" + url + "' >/dev/null 2>&1 &").c_str());
+#ifdef __APPLE__
+    const char* opener = "open";
+#else
+    const char* opener = "xdg-open";
+#endif
+    if (!on_path(opener)) return false;
+    return std::system((std::string(opener) + " '" + url + "' >/dev/null 2>&1 &").c_str()) == 0;
 #endif
 }
 
-void reveal(const std::filesystem::path& path) {
+bool reveal(const std::filesystem::path& path) {
 #ifdef _WIN32
     const std::wstring args = L"/select,\"" + path.wstring() + L"\"";
-    ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL)) > 32;
 #else
-    open_url("file://" + path.parent_path().string());
+    return open_url("file://" + path.parent_path().string());
 #endif
 }
 

@@ -71,7 +71,7 @@ std::unique_ptr<Document> make_greeting() {
     if (*report::kRepositoryUrl) {
         actions.push_back(ModalAction{.label = "Open GitHub issues", .onPressed = [issues](Modal&) {
             play_sound(kSoundClick);
-            report::open_url(issues);
+            open_link(issues);
         }});
     }
     return std::make_unique<Modal>(Modal::Props{

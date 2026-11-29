@@ -113,6 +113,10 @@ NavCommand map_nav_event(const Rml::Event& event) noexcept;
 Insets safe_area_insets(Rml::Context* context) noexcept;
 
 void push_toast(Toast toast) noexcept;
+// report::open_url / report::reveal for a button: when no browser or file manager could be asked, the link (or folder)
+// is copied to the clipboard and a note says so.
+void open_link(const std::string& url) noexcept;
+void reveal_path(const std::filesystem::path& path) noexcept;
 
 // Asks "Quit?" in a window of its own (the menu's Quit tab, the start screen's Quit and the window's close button).
 // Does nothing if it is already asking.

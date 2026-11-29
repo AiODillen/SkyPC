@@ -166,7 +166,7 @@ void Prelaunch::show_update() {
     mMenuButtons.push_back(std::make_unique<Button>(menuList, "Download"));
     mMenuButtons.back()->on_pressed([url = newer.url] {
         play_sound(kSoundClick);
-        report::open_url(url);
+        open_link(url);
     });
     apply_intro_animation(mMenuButtons.back()->root(), "delay-4");
 }

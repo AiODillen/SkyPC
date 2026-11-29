@@ -2,6 +2,20 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-29 (26): "Open GitHub issues" and other link buttons work from ./dev game; a note when no browser opens
+
+**Done** (user: the greeting's "Open GitHub issues" did not open the browser)
+- Cause: links go through `xdg-open`, which the skypc-dev container does not have; `std::system(... &)` hid the failure.
+- `./dev game` (workspace) now mounts `container/xdg-open-relay` as the container's xdg-open; it writes the link to a FIFO
+  (`$DEV_HOME/.cache/skypc-open.fifo`) read by `open_relay` on the host, which runs the host's xdg-open (http(s)/file only;
+  file paths in the container home are mapped to DEV_HOME / GAME_DATA).
+- Game: `report::open_url` / `reveal` return false when no opener is on PATH (or ShellExecute fails); UI buttons use
+  `ui::open_link` / `ui::reveal_path`, which copy the link (or folder) to the clipboard and show "Could not open the browser".
+- Evidence: `./dev game --first-run` with a fake host xdg-open logged `https://github.com/AiODillen/SkyPC/issues` after a
+  click on the button (`work/greet/click.txt`); without the relay `work/greet/shots3/after.png` shows the note; ctest 33/33.
+
+**Next**: the owner clicks the button in `./dev game` (USER_CHECKS).
+
 ## 2026-11-29 (25): first-start greeting (thanks, how to report bugs)
 
 **Done** (user: a first-time greeting asking players to make bug dumps and attach them to GitHub issues; thank them)

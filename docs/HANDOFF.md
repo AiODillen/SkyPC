@@ -9,6 +9,8 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
 ## Dungeon / text speed (QoL tier 1) - 2026-11-26
 - First-start greeting (2026-11-29): `ui::make_greeting()` in ui/preset.cpp, shown from `attach()` before the presets while
   `interface.greeting_shown` is false (`greeting_pending`, skipped by test runs like the presets; `--first-run` resets it).
+- Links/folders from UI buttons: `ui::open_link` / `ui::reveal_path` (clipboard + note on failure). The dev container has no
+  xdg-open: `./dev game` relays links to the host (container/xdg-open-relay + `open_relay` in ../dev); `./dev x` runs have none.
 - `game.dungeon_speed` 1-4 (Settings > Game, bindable action `dungeon_speed`, default key D) and `game.text_speed` 1-4/instant: hooks in
   `game/src/speed_hooks.cpp` (hooks.txt "Speed"), sites from eos-eu-speedup. Walking multiplier, message pause, floor card, fades, camera
   pause are point hooks on registers; projectiles skip `bl AdvanceFrame` (`jump`); UpdateAlertBox / SwitchAnimationControlToNextFrame are

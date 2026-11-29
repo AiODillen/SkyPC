@@ -149,8 +149,8 @@ void report_failure(const Failure& failure) {
                        "```\n\n## Attachments\n";
     body += zip.empty() ? "(The report files could not be saved.)\n"
                         : "Drag `" + u8(zip.filename()) + "` (its folder is open) into this issue: it has the setup's log.\n";
-    report::open_url(report::issue_url("Setup failed", body));
-    if (!zip.empty()) report::reveal(zip);
+    open_link(report::issue_url("Setup failed", body));
+    if (!zip.empty()) reveal_path(zip);
 }
 
 // Checking the ROM: the file name and what is being done, with a Cancel button (Dusklight's DiscVerificationModal).

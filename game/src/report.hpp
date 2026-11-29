@@ -49,8 +49,10 @@ std::string timestamp();  // "20261008-153012", for file names
 
 // The new-issue page of the repository with the title and text filled in (cut to what a link can hold).
 std::string issue_url(const std::string& title, const std::string& body);
-void open_url(const std::string& url);
-// Shows a file in the system's file manager.
-void reveal(const std::filesystem::path& path);
+// Opens a link in the browser. False when no browser could be asked (no xdg-open, e.g. in the dev container
+// without its relay): the caller then tells the player (ui::open_link copies the link and shows a note).
+bool open_url(const std::string& url);
+// Shows a file in the system's file manager (false as open_url).
+bool reveal(const std::filesystem::path& path);
 
 }  // namespace report

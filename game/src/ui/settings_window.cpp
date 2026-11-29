@@ -367,7 +367,7 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                     pane.add_rml("<br/>" + escape(path_text(app().data_dir)));
                     pane.add_button("Open data folder").on_pressed([] {
                         play_sound(kSoundClick);
-                        report::reveal(app().data_dir);
+                        reveal_path(app().data_dir);
                     });
                 });
             leftPane.register_control(
@@ -734,13 +734,13 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                                  escape_lines(newer.notes));
                     pane.add_button("Open the release page").on_pressed([url = newer.url] {
                         play_sound(kSoundClick);
-                        report::open_url(url);
+                        open_link(url);
                     });
                 }
                 if (*report::kRepositoryUrl) {
                     pane.add_button("Open the project page").on_pressed([] {
                         play_sound(kSoundClick);
-                        report::open_url(report::kRepositoryUrl);
+                        open_link(report::kRepositoryUrl);
                     });
                 }
             });
@@ -758,7 +758,7 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                 if (const fs::path dir = licences_dir(); !dir.empty()) {
                     pane.add_button("Open the licence texts").on_pressed([dir] {
                         play_sound(kSoundClick);
-                        report::reveal(dir);
+                        reveal_path(dir);
                     });
                 }
             });
@@ -776,7 +776,7 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                     if (credit.url[0]) {
                         pane.add_button("Open the website").on_pressed([url = std::string(credit.url)] {
                             play_sound(kSoundClick);
-                            report::open_url(url);
+                            open_link(url);
                         });
                     }
                 });

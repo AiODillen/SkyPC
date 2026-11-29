@@ -83,4 +83,51 @@ Result arrange(const std::vector<Item>& items, Box view, float win_w, float win_
     return r;
 }
 
+
+namespace {
+bool hits(const Box& a, const Box& b, float m) {  // the boxes come closer than m
+    return a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
+}
+}  // namespace
+
+bool clear_of(std::vector<Box>& boxes, const std::vector<bool>& movable, Box keep, float win_w, float win_h, float rim, float gap) {
+    const size_t n = boxes.size();
+    if (movable.size() != n || keep.w <= 0 || keep.h <= 0) return false;
+    bool any = false;
+    for (const auto& b : boxes) any |= b.w > 0 && hits(b, keep, rim + gap);
+    if (!any) return true;
+    for (const bool down : {false, true}) {
+        std::vector<Box> out = boxes;
+        std::vector<bool> moved(n, false);
+        std::vector<size_t> queue;
+        bool ok = true;
+        // (to: the window's new x (right) or y (down); windows that overlapped it in the game's layout come along by as much)
+        const auto move = [&](size_t i, float to) {
+            float& v = down ? out[i].y : out[i].x;
+            if (to <= v) return;
+            if (!movable[i]) { ok = false; return; }
+            const float d = to - v;
+            v = to; moved[i] = true; queue.push_back(i);
+            for (size_t k = 0; k < n; ++k)
+                if (k != i && boxes[k].w > 0 && hits(boxes[k], boxes[i], 0) && (down ? out[k].y : out[k].x) < (down ? boxes[k].y : boxes[k].x) + d) {
+                    if (!movable[k]) { ok = false; return; }
+                    (down ? out[k].y : out[k].x) = (down ? boxes[k].y : boxes[k].x) + d; moved[k] = true; queue.push_back(k);
+                }
+        };
+        for (size_t i = 0; i < n && ok; ++i)
+            if (boxes[i].w > 0 && hits(boxes[i], keep, rim + gap)) move(i, (down ? keep.y + keep.h : keep.x + keep.w) + gap + rim);
+        for (size_t q = 0; q < queue.size() && ok && q < 64 * n; ++q) {
+            const size_t i = queue[q];
+            for (size_t k = 0; k < n && ok; ++k)
+                if (k != i && out[k].w > 0 && !hits(boxes[k], boxes[i], 0) && hits(out[k], out[i], 2 * rim + gap))
+                    move(k, (down ? out[i].y + out[i].h : out[i].x + out[i].w) + 2 * rim + gap);
+        }
+        if (!ok) continue;
+        for (size_t i = 0; i < n && ok; ++i)
+            if (moved[i]) ok = out[i].x + out[i].w + rim <= win_w && out[i].y + out[i].h + rim <= win_h && !hits(out[i], keep, rim + gap * 0.5f);
+        if (ok) { boxes = out; return true; }
+    }
+    return false;
+}
+
 }  // namespace eos::menu_layout

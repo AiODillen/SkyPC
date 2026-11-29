@@ -9,8 +9,11 @@
 #include "rom_setup.hpp"
 #include "window.hpp"
 
+#include "../report.hpp"
+
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/ElementText.h>
+#include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_video.h>
 
@@ -433,6 +436,21 @@ Insets safe_area_insets(Rml::Context* context) noexcept {
         .bottom = std::max(0.0f, static_cast<float>(windowSize.height) - safeBottom) * scaleY,
         .left = std::max(0.0f, static_cast<float>(safeRect.x)) * scaleX,
     };
+}
+
+namespace {
+void could_not_open(const std::string& what, const std::string& text) noexcept {
+    const bool copied = SDL_SetClipboardText(text.c_str());
+    push_toast({"info", "Could not open " + what, (copied ? "Copied to the clipboard:\n" : "") + text, std::chrono::seconds(12)});
+}
+}  // namespace
+
+void open_link(const std::string& url) noexcept {
+    if (!url.empty() && !report::open_url(url)) could_not_open("the browser", url);
+}
+
+void reveal_path(const std::filesystem::path& path) noexcept {
+    if (!report::reveal(path)) could_not_open("the folder", path.parent_path().string());
 }
 
 void push_toast(Toast toast) noexcept {
