@@ -194,6 +194,7 @@ const Field kFields[] = {
     BOOL_FIELD("interface.skip_prelaunch", skip_prelaunch),
     BOOL_FIELD("interface.check_updates", check_updates),
     BOOL_FIELD("interface.preset_chosen", preset_chosen),
+    BOOL_FIELD("interface.greeting_shown", greeting_shown),
     ENUM_FIELD("game.language", language, kLanguages),
     BOOL_FIELD("game.skip_logos", skip_logos),
     BOOL_FIELD("game.fast_loading", fast_loading),

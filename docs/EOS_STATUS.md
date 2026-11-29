@@ -2,6 +2,19 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-29 (25): first-start greeting (thanks, how to report bugs)
+
+**Done** (user: a first-time greeting asking players to make bug dumps and attach them to GitHub issues; thank them)
+- `ui::make_greeting()` (game/src/ui/preset.cpp): a modal "Thanks for playing!" shown once the game is up, before the Welcome
+  presets: F1 (R + Start) > Bug dump, the .zip lands in the data folder's reports/, attach it to an issue at
+  github.com/AiODillen/SkyPC/issues. Buttons "Let's play!" (or Esc) and "Open GitHub issues". Closing it sets
+  `interface.greeting_shown` (new setting) and then shows the presets if still pending. Existing installs see it once too.
+  Test runs skip it like the presets (`suppress_preset`); `--first-run` and a first setup reset it.
+- Evidence: `work/greet/shots/greeting.png`, `presets.png` (Return on the greeting -> presets), settings.ini has
+  `interface.greeting_shown = true`; recipe `work/greet/s.txt` with `--first-run --data-dir work/greet/data`; ctest 33/33.
+
+**Next**: the owner reads the wording in the game (USER_CHECKS).
+
 ## 2026-11-29 (24): moves list selection bar back
 
 **Done** (user: the move selection had no indicator)

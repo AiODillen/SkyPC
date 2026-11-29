@@ -4,7 +4,11 @@
 
 #include "app.hpp"
 #include "button.hpp"
+#include "modal.hpp"
 #include "ui.hpp"
+
+#include "../report.hpp"
+#include "../settings.hpp"
 
 namespace ui {
 namespace {
@@ -36,7 +40,48 @@ void applyPresetEnhanced() {
     s.texture_smoothing = ntr::TextureSmoothing::Smooth;
 }
 
+void close_greeting(Modal& m) {
+    auto& s = *app().settings;
+    s.greeting_shown = true;
+    if (app().save_settings) {
+        app().save_settings();
+    }
+    m.pop();
+    if (preset_pending(s)) {
+        push_document(std::make_unique<PresetWindow>());
+    }
+}
+
 }  // namespace
+
+std::unique_ptr<Document> make_greeting() {
+    const std::string issues = std::string(report::kRepositoryUrl) + "/issues";
+    std::string body =
+        "SkyPC is a fan-made PC port of Pok\u00e9mon Mystery Dungeon: Explorers of Sky. It is still in development, so you may "
+        "run into bugs.<br/><br/>"
+        "If something goes wrong, please make a <b>bug dump</b> right when it happens: press <b>F1</b> (on a gamepad "
+        "<b>R + Start</b>), choose <b>Bug dump</b> and describe what you saw. It is saved as a .zip in the <b>reports</b> "
+        "folder of the data folder (Settings &gt; Game files &gt; Open data folder) and holds a screenshot, your description "
+        "and a checkpoint we can replay to see the bug ourselves.<br/><br/>"
+        "Then open an issue on GitHub and attach the .zip:<br/>" + escape(issues) + "<br/><br/>"
+        "Thank you for playing, and for helping make SkyPC better!";
+    std::vector<ModalAction> actions{
+        ModalAction{.label = "Let's play!", .onPressed = [](Modal& m) { close_greeting(m); }},
+    };
+    if (*report::kRepositoryUrl) {
+        actions.push_back(ModalAction{.label = "Open GitHub issues", .onPressed = [issues](Modal&) {
+            play_sound(kSoundClick);
+            report::open_url(issues);
+        }});
+    }
+    return std::make_unique<Modal>(Modal::Props{
+        .title = "Thanks for playing!",
+        .bodyRml = body,
+        .actions = std::move(actions),
+        .onDismiss = [](Modal& m) { close_greeting(m); },
+        .icon = "celebration",
+    });
+}
 
 PresetWindow::PresetWindow() : WindowSmall("modal") {
     auto* header = append(mDialog, "modal-header");

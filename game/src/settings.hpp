@@ -118,6 +118,7 @@ struct Settings {
     bool skip_prelaunch = false;  // start straight into the game when it is set up
     bool check_updates = true;    // look for a newer release on GitHub at start (see update_check.hpp)
     bool preset_chosen = false;   // the Welcome window has been answered (it shows on the first run)
+    bool greeting_shown = false;  // the first-start greeting (thanks, how to report bugs) has been closed
     bool suppress_preset = false;  // not saved: a test run offers no Welcome window (and leaves preset_chosen alone)
     // Game
     GameLanguage language = GameLanguage::English;
@@ -201,3 +202,5 @@ inline const char* view_label(View v) {
 
 // The Welcome presets are still to be answered (and this run is not a test run).
 inline bool preset_pending(const Settings& s) { return !s.preset_chosen && !s.suppress_preset; }
+// The first-start greeting is still to be shown (also to players who answered the presets before it existed).
+inline bool greeting_pending(const Settings& s) { return !s.greeting_shown && !s.suppress_preset; }

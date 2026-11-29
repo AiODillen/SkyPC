@@ -7,6 +7,8 @@ Cutscene layouts (which screen each two-screen scene shows): the owner picks the
 https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` says how to apply the picks and remake the page.
 
 ## Dungeon / text speed (QoL tier 1) - 2026-11-26
+- First-start greeting (2026-11-29): `ui::make_greeting()` in ui/preset.cpp, shown from `attach()` before the presets while
+  `interface.greeting_shown` is false (`greeting_pending`, skipped by test runs like the presets; `--first-run` resets it).
 - `game.dungeon_speed` 1-4 (Settings > Game, bindable action `dungeon_speed`, default key D) and `game.text_speed` 1-4/instant: hooks in
   `game/src/speed_hooks.cpp` (hooks.txt "Speed"), sites from eos-eu-speedup. Walking multiplier, message pause, floor card, fades, camera
   pause are point hooks on registers; projectiles skip `bl AdvanceFrame` (`jump`); UpdateAlertBox / SwitchAnimationControlToNextFrame are

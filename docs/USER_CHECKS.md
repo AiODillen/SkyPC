@@ -6,6 +6,7 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-29 First-start greeting: on the next start (any install) "Thanks for playing!" shows once with the bug-dump how-to; check the wording, "Open GitHub issues" opens the browser, "Let's play!" closes it (on a fresh install the presets follow); it does not come back.
 - 2026-11-29 Moves list (X > Moves): the selected move has the green bar (and the rim arrow); it follows Up/Down and stays right after Left/Right to the partner's page; the member summary (Stats/Features/Info) still has no bar. The bar never covers the white lines; in a narrow (4:3) window the list opens beside the team cards, which stay visible.
 - 2026-11-28 Hotkeys (0.5.5): H opens the hotkeys list in the game; Shift+F10 still cycles the layout; in Configure Inputs bind Layout to another key (try Shift+L) and use it; an older settings.ini keeps your own keys.
 - 2026-11-28 show=both seam (haze): guild front at sunset no longer shows the guild twice; the beach at sunset rocks fade only a little into the sea.
