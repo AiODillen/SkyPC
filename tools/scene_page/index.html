@@ -96,7 +96,7 @@ textarea { width: 100%; min-height: 2.4em; resize: vertical; box-sizing: border-
   <header>
     <span class="tag">SkyPC · stacked layout · EU release</span>
     <h1>Cutscene layouts</h1>
-    <p class="lede">Every scene where Explorers of Sky uses both DS screens, from a fresh survey of the opening, chapter 2, the Crew Room and the first story step of chapters 3 to 27. For each one, pick which screen the single-screen window shows. The preview draws a 16:9 window the way SkyPC does. Your picks are saved here, and Claude turns them into rows of <code>scene_layouts.txt</code>.</p>
+    <p class="lede">Every scene where Explorers of Sky uses both DS screens, from a survey of every story routine (the opening, chapter 2, the Crew Room and the story events of chapters 3 to 27). A scene that changes maps has one card per map, named "(map N)", so a part like the guild gate gets its own pick. For each one, pick which screen the single-screen window shows. The preview draws a 16:9 window the way SkyPC does. Your picks are saved here, and Claude turns them into rows of <code>scene_layouts.txt</code>.</p>
     <div class="stats" id="stats"><span class="chip">Loading scenes…</span></div>
   </header>
 
@@ -309,7 +309,7 @@ textarea { width: 100%; min-height: 2.4em; resize: vertical; box-sizing: border-
   document.getElementById("copy").addEventListener("click", async e => {
     const lines = scenes.filter(changed).map(s => {
       const p = pickOf(s), show = p.show || nowOf(s), other = p.other || otherNowOf(s);
-      const match = kind(s) === "Walking" || s.name === "none" ? `map=${s.map}` : `script=${s.name}`;
+      const match = kind(s) === "Walking" || s.name === "none" ? `map=${s.map}` : `script=${s.name}${s.ownMap ? ` map=${s.map}` : ""}`;
       return `${match} show=${show}${other !== "overlay" ? ` other=${other}` : ""}`.padEnd(48) + `# ${label(s)}${p.note ? ": " + p.note : ""}`;
     });
     const text = lines.length ? lines.join("\n") : "# no changes yet";
