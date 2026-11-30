@@ -377,9 +377,9 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
     const int shown_count = view_count_;
     const bool was_stacked = stacked_now_, same_size = w == layout_w_ && h == layout_h_;
     compute_layout(w, h, s);
-    // Two-screen layouts keep their shape, but a screen showing only a Controls chart is left empty (user: the game's
-    // charts are never shown).
-    if (s.layout != Layout::Single && view_count_ == 2)
+    // Two-screen layouts (and show=both stacked) keep their shape, but a screen showing only a Controls chart is left empty
+    // (user: the game's charts are never shown; a scene that starts from walking has the chart on top for a few frames).
+    if ((s.layout != Layout::Single || stacked_now_) && view_count_ == 2)
         for (int i = 0; i < 2; i++)
             if ((chart_screens_ >> views_[i].screen & 1) && !(chart_screens_ >> views_[1 - i].screen & 1)) views_[i].opacity = 0;
     to_[0] = views_[0], to_[1] = views_[1], to_count_ = view_count_;
@@ -444,7 +444,8 @@ void Presenter::apply_glide() {
         if (!a) { if (!pa) continue; ra = beside(pa->rect, screen, rb.w / rb.h), ca = cb; }
         if (!b) { if (!pb) continue; rb = beside(pb->rect, screen, ra.w / ra.h), cb = ca; }
         const auto mix = [e](float x, float y) { return x + (y - x) * e; };
-        out[n++] = {screen, {mix(ra.x, rb.x), mix(ra.y, rb.y), mix(ra.w, rb.w), mix(ra.h, rb.h)}, 1.0f, false, mix(ca, cb)};
+        const float oa = a ? a->opacity : b->opacity, ob = b ? b->opacity : a->opacity;  // (a hidden chart screen stays hidden)
+        out[n++] = {screen, {mix(ra.x, rb.x), mix(ra.y, rb.y), mix(ra.w, rb.w), mix(ra.h, rb.h)}, mix(oa, ob), false, mix(ca, cb)};
     }
     views_[0] = out[0], views_[1] = out[1], view_count_ = n;
 }

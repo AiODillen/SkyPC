@@ -1,6 +1,6 @@
 # Chapter 2 start (story 3): the close-up of the guild's gate (map 337) shows both screens as one tall picture, the
 # Wigglytuff tent face above the gate, as on the DS (user 2026-11-29: "is the scene before the guild really just 1 screen?");
-# then the guild front with the sunset above.
+# then the guild front, bottom screen only (user pick on the layout page, 2026-11-30).
 save eos-guild
 repeat 600 2400 45 press A 2
 arg --story-point 3
@@ -10,4 +10,4 @@ expect -> line \d+ guild gate close-up
 expect -> line \d+ guild front again
 shot 1000 chapter2_card
 shot 1300 guild_gate_both
-shot 1700 guild_front_both
+shot 1700 guild_front

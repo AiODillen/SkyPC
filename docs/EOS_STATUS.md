@@ -2,6 +2,27 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-30 (37): the user's layout-page picks for the full survey applied
+
+**Done** (user: "done picking, apply them")
+- The survey of the 176 remaining story routines finished (all ran; work/survey/runs/). Page rebuilt: 204 scenes, 21 per-map
+  entries; republished to the layout page (picks kept). Page copy button now writes `map=N` for per-map entries.
+- 63 picks read (ArtifactData `choices` -> work/survey/picks/choices), applied with `apply_picks.py`: 26 rows changed or
+  added in game/src/scene_layouts.txt (9 new before `map=12`, 14 edited, 3 appended: M10A1209, M10A1211, QUIZ01 both).
+  Seam pick: haze (the default). "Not decided" now only M19A0101.
+- `apply_picks.py`: no repeated "(layout page)" in edited comments, no second section header when appending.
+- New references for the 26 rows: `tools/scene_layout_test.py --update --only ...` (26/26); looked at QUIZ01 (stacked) and
+  M02A0101_map198 (bottom). After the fix: `ctest -L scenario` 29/29, unit tests 34/34.
+- Bug found by the table test: M05A0602 (now show=both) showed the Controls chart for 6 frames (2419-2425) as the scene
+  started from walking: the top screen still had the chart and the bottom was blank, so both counted as "off" and the
+  stacked layout drew both. `video.cpp`: the chart screen's view is left empty in show=both stacked layouts too (it was only
+  in two-screen window layouts), and `apply_glide` keeps view opacity (it reset it to 1).
+- chapter2_start_guild: shot `guild_front_both` renamed `guild_front` (now bottom). guild_entrance_width: the ladder room
+  reference re-made (the old one had caught the stacked glide; the width changes are at the same frames, min_gap passes).
+
+**Next**
+- M19A0101 (map 378) still undecided. Coverage gaps from (34) remain.
+
 ## 2026-11-29 (36): layout page per map; survey of the remaining 176 story routines running
 
 **Done** (user: "are there more scenes like the guild entry that we missed?"; "give them to me like yesterday")

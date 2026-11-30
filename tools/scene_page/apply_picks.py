@@ -61,7 +61,8 @@ def main():
             if own:
                 keep = " ".join(f"{k}={v}" for k, v in fields.items() if k in MATCH)
                 text = f"{keep} {layout}"
-                tail = comment.strip() + (f"; {note}" if note else "")
+                tail = comment.strip().replace("(layout page)", "").strip() or s["name"]
+                tail += f"; {note}" if note else ""
                 edits[row["line"]] = (text.ljust(48) + f"# {tail} (layout page)").rstrip()
                 report.append(f"edit line {row['line']}: {text}")
                 continue
@@ -77,7 +78,10 @@ def main():
     if appends:
         while out and out[-1] == "":
             out.pop()
-        out += ["", "# Picked on the cutscene layout page (tools/scene_page), scenes no row above covers."] + appends + [""]
+        header = "# Picked on the cutscene layout page (tools/scene_page), scenes no row above covers."
+        if header not in out:
+            out += ["", header]
+        out += appends + [""]
     print("\n".join(report))
     if not dry:
         TABLE.write_text("\n".join(out), encoding="utf-8")

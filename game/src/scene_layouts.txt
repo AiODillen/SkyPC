@@ -50,13 +50,22 @@ script=M01A0104 show=both                       # guild front at sunset (top: cl
 map=333 show=bottom                             # Krabby cutaway 1 [64]
 map=334 show=bottom                             # Krabby cutaway 2 [65]
 script=M01A0208 show=bottom other=hide          # M01A0208 (layout page)
+script=M01D0282 show=bottom                     # M01D0282 (layout page)
+script=M01D0284 show=bottom                     # M01D0284 (layout page)
+script=M22A0901 show=bottom                     # M22A0901 (layout page)
+script=M22A0903 show=bottom                     # M22A0903 (layout page)
+script=M26A0602 show=bottom                     # M26A0602 (layout page)
+script=M26A0605 show=bottom                     # M26A0605 (layout page)
+script=M26A0607 show=bottom                     # M26A0607 (layout page)
+script=M26A0609 show=bottom                     # M26A0609 (layout page)
+script=M26A0610 show=bottom                     # M26A0610 (layout page)
 map=12 show=both                                # beach at sunset (top: sea): Krabby bubbles, Koffing/Zubat, after Beach Cave [63,66,68,70,78]
 map=337 show=both                               # guild gate close-up (bottom) under the Wigglytuff tent face (top): one tall picture (chapter 2 start)
-script=M02A0101 map=198 show=both               # guild front again (chapter 2 start) [80] (layout page)
+script=M02A0101 map=198 show=bottom             # guild front again (chapter 2 start) [80] (layout page)
 
 # Chapter 2: guild registration (survey of a Beach Cave save played on to the guild hall).
 script=M02A0104 show=both                       # inside the guild: actors and talk below, sunset above (layout page)
-script=M02A0105 show=both                       # guild front: actors below, sunset clouds above (layout page)
+script=M02A0105 show=bottom                     # guild front: actors below, sunset clouds above (layout page)
 script=M02A0110 map=207 show=bottom other=hide  # team-name keyboard below (top: the name-entry help box)
 
 # Walking and talking in ground mode: the top screen only shows the Controls chart.
@@ -77,12 +86,12 @@ script=M24A0104 show=both                       # close-up on top (bottom: only 
 script=M24A0207 show=top                        # world map: "The clouds parted over the Hidden Land!" below
 script=M02D0112 show=bottom                     # guild front at sunset: sky on top
 script=M04A0103 show=bottom                     # guild front: the grate close-up on top, Piplup and the talk below
-script=M21A0101 show=both                       # guild front at sunset (layout page)
+script=M21A0101 show=bottom                     # guild front at sunset (layout page)
 script=M26A0601 show=auto                       # guild front at sunset (layout page)
-script=M20A0101 show=both                       # beach: sea picture on top
+script=M20A0101 show=bottom                     # beach: sea picture on top (layout page)
 script=M20A0302 show=both                       # sunset cliff (Grovyle): sky on top (layout page)
-script=M20A0305 show=both                       #  (layout page)
-script=M20A0309 show=both                       #  (layout page)
+script=M20A0305 show=bottom                     # M20A0305 (layout page)
+script=M20A0309 show=bottom                     # M20A0309 (layout page)
 script=M25A0402 show=both                       # Temporal Tower picture on top; the team and talk below (layout page)
 script=M25A0405 show=both                       #  (layout page)
 script=M26A0101 show=both                       # red vortex on top (layout page)
@@ -103,22 +112,21 @@ script=M14A0804 show=top                        # world map: "The clouds lifted 
 script=M15B1001 show=top                        # world map: "The clouds parted over Crystal Cave ..."
 script=M19B1001 show=top                        # Dialga picture on top; talk on black below
 script=M19B1007 show=top
-script=M23A0704 show=top                        # close-up on top (bottom: only the cave wall)
-script=M05A0602 show=bottom                     # sky on top
-script=M09A0601 show=bottom                     # the stone tablet picture on top; the team at the stone below
+script=M23A0704 show=both                       # close-up on top (bottom: only the cave wall) (layout page)
+script=M05A0602 show=both                       # sky on top (layout page)
+script=M09A0601 show=both                       # the stone tablet picture on top; the team at the stone below (layout page)
 script=M09A0606 show=bottom                     # waterfall pool: sky on top
 script=M09A0701 show=bottom
 script=M10A0301 show=bottom
 script=M10A0902 show=bottom
-script=M12A1201 show=both                       # beach: sea picture on top
-script=M14A0601 show=bottom                     # the glowing lake picture on top; the team below
+script=M12A1201 show=bottom                     # beach: sea picture on top (layout page)
+script=M14A0601 show=both                       # the glowing lake picture on top; the team below (layout page)
 script=M18B1401 show=bottom                     # dark sky on top; cave below
 script=M22A0701 show=bottom other=hide          # Crossroads walking: the Controls chart on top
-script=M23A1003 show=bottom                     # the wall carving picture on top; the team below
-script=M25A1101 show=bottom                     # the seal door picture on top; the team at the door below
-# Not decided (user): M17A0101/M17A0102/M19A0101 (dark sky over falling rocks, one tall picture), M10A1209/M10A1211
-# (crystal spire, one tall picture), M26A0606 (map 412), QUIZ01 (sentry-duty footprint quiz: footprint on top, choices
-# below; needs both screens). Not seen clearly (only mid-fade frames): M20A0307, M24A0201.
+script=M23A1003 show=both                       # the wall carving picture on top; the team below (layout page)
+script=M25A1101 show=both                       # the seal door picture on top; the team at the door below (layout page)
+# Not decided (user): M19A0101 (dark sky over falling rocks, one tall picture; map 378). The others once listed here
+# were picked on the layout page (2026-11-30), rows at the end.
 
 # Dungeons: the top screen is a help text box (the native HUD shows the team and the map).
 
@@ -136,8 +144,11 @@ script=M01A0205 show=both                       # M01A0205 (layout page)
 script=M01A0207 show=both                       # M01A0207 (layout page)
 script=M17A0101 show=bottom                     # M17A0101 (layout page)
 script=M17A0102 show=bottom                     # M17A0102 (layout page)
-script=M20A0307 show=both                       # M20A0307 (layout page)
+script=M20A0307 show=bottom                     # M20A0307 (layout page)
 script=M24A0201 show=both                       # M24A0201 (layout page)
 script=M26A0606 show=both                       # M26A0606 (layout page)
 script=T02A0502 show=bottom                     # T02A0502 (layout page)
 script=common/72 show=bottom                    # common/72 (layout page)
+script=M10A1209 show=both                       # M10A1209 (layout page)
+script=M10A1211 show=both                       # M10A1211 (layout page)
+script=QUIZ01 show=both                         # QUIZ01 (layout page)
