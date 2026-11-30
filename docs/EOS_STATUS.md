@@ -20,6 +20,9 @@
 - chapter2_start_guild: shot `guild_front_both` renamed `guild_front` (now bottom). guild_entrance_width: the ladder room
   reference re-made (the old one had caught the stacked glide; the width changes are at the same frames, min_gap passes).
 
+- 0.6.0-alpha packages rebuilt from 38510af (untagged, not published): AppImage SMOKE OK (dist/smoke-linux.png, start
+  screen), Windows zip (SOURCE.txt -> 38510af), `dist/SHA256SUMS-0.6.0.txt` updated, notes ../work/release-notes-0.6.0.md.
+
 **Next**
 - M19A0101 (map 378) still undecided. Coverage gaps from (34) remain.
 
