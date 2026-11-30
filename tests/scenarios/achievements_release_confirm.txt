@@ -1,0 +1,16 @@
+# Release build (EOS_ACH_RELEASE=1; EOS_ACH_LIVE=1: the script counts as live play): a debug story jump asks before it
+# pauses achievements. On the user's town save, F1 > Debug > Story > Jump opens the warning (picture); Cancel queues nothing;
+# Jump again, answered Continue, queues the jump, which then pauses achievements. (Cheat keys use the same question; synthetic
+# key presses do not reach game hotkeys, so the menu path is the one tested.)
+save eos-town-user
+repeat 600 1100 45 press A 2
+env EOS_ACH_RELEASE=1
+env EOS_ACH_LIVE=1
+ui eos_achievements_release_confirm_ui.txt
+frames 30000
+expect ^achievement: unlocked beach_cave \(frame 900\)
+expect ^achievement: asking before A story jump
+expect ^achievement: player agreed to pause achievements
+expect ^story jump: frame
+expect ^achievement: casual from now \(debug
+expect ^achievement: paused until the next start

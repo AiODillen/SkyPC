@@ -87,7 +87,7 @@ save format are not changed.
   Mastered, and counts unlocks made live on your own save as Ranked (cheats, story jumps and replays make a session
   Casual). Saves from older versions get what they have already earned when loaded. In a release build a cheat or
   debug jump pauses unlocking until the next start; development builds keep unlocking. Using Wonder Mail S turns
-  achievements off for that save for good (in every build).
+  achievements off for that save for good (in every build). The game always asks first, and you can say no.
 
 ## For testing and bug reports
 

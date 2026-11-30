@@ -659,6 +659,7 @@ void record_item_info(NtrCpu* c, uint32_t id) {
 
 extern "C" int eos_custom_string(NtrCpu* c) {
     record_item_info(c, c->r[1] & 0xFFFF);
+    if ((c->r[1] & 0xFFFF) == 286) cfie::wonder_mail_prompts.fetch_add(1, std::memory_order_relaxed);  // "Please enter the Wonder Mail S password."
     const char* s = custom_text(c->r[1] & 0xFFFF);
     if (!s) return 0;
     const uint32_t buf = c->r[0];
@@ -831,25 +832,37 @@ bool input_window(NtrCpu* c) {
 // it converted. Testing (cfie::test_wonder_mail): MissionToWonderMailPassword (0x0204E1B4) writes a password for a blank mission on
 // the guest stack and WonderMailPasswordToMission reads it back, through the hooked entry as a typed password is.
 extern "C" void eos_wonder_mail(NtrCpu* c, const uint32_t*) {
-    if (c->r[0] & 0xFF) cfie::wonder_mail_uses.fetch_add(1, std::memory_order_relaxed);
+    if (!(c->r[0] & 0xFF)) return;
+    if (cfie::wonder_mail_choice.load(std::memory_order_relaxed) != 2) {  // (the player has not agreed to lose achievements)
+        c->r[0] = 0;
+        cfie::wonder_mail_refused.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    cfie::wonder_mail_uses.fetch_add(1, std::memory_order_relaxed);
 }
 namespace {
-void test_wonder_mail(NtrCpu* c) {
-    constexpr uint32_t kMissionToPassword = 0x0204E1B4, kPasswordToMission = 0x0204E0B8;
-    c->r[13] -= 0x80;
+// 1: the game fetches the password prompt (string 286) as its password screen does; 2: a blank mission is converted to a
+// password and back, as typing that password does.
+void test_wonder_mail(NtrCpu* c, int what) {
+    constexpr uint32_t kMissionToPassword = 0x0204E1B4, kPasswordToMission = 0x0204E0B8, kGetStringFromFile = 0x02025A54;
+    c->r[13] -= 0x100;
     const uint32_t mission = c->r[13], out = c->r[13] + 0x20, text = c->r[13] + 0x40;
-    for (uint32_t i = 0; i < 0x80; ++i) ntr_wr8(c, c->r[13] + i, 0);
-    ntr_wr8(c, mission + 1, 0);  // (type 0: rescue the client, on a dungeon's first floor)
-    ntr_wr8(c, mission + 4, 1), ntr_wr8(c, mission + 5, 1), ntr_wr8(c, mission + 0xE, 1);
-    gcall(c, kMissionToPassword, text, mission);
-    const uint32_t ok = gcall(c, kPasswordToMission, text, out);
-    std::fprintf(stderr, "achievement test: wonder mail password converted: %u\n", ok & 0xFF);
-    c->r[13] += 0x80;
+    for (uint32_t i = 0; i < 0x100; ++i) ntr_wr8(c, c->r[13] + i, 0);
+    if (what == 1) {
+        gcall(c, kGetStringFromFile, text, 286);
+        std::fprintf(stderr, "achievement test: the Wonder Mail S prompt\n");
+    } else {
+        ntr_wr8(c, mission + 4, 1), ntr_wr8(c, mission + 5, 1), ntr_wr8(c, mission + 0xE, 1);  // (rescue on a first floor)
+        gcall(c, kMissionToPassword, text, mission);
+        const uint32_t ok = gcall(c, kPasswordToMission, text, out);
+        std::fprintf(stderr, "achievement test: wonder mail password converted: %u\n", ok & 0xFF);
+    }
+    c->r[13] += 0x100;
 }
 }  // namespace
 
 extern "C" int eos_ground_repeat(NtrCpu* c) {
-    if (cfie::test_wonder_mail.exchange(false, std::memory_order_relaxed)) test_wonder_mail(c);
+    if (const int what = cfie::test_wonder_mail.exchange(0, std::memory_order_relaxed)) test_wonder_mail(c, what);
     const int n = cfie::scene_repeat.load(std::memory_order_relaxed);
     if (ground_repeats < n && ntr_rd32(c, c->r[5] + 0x1C) == 0 && !input_window(c)) { ++ground_repeats; return 1; }
     ground_repeats = 0;

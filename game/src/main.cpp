@@ -2066,7 +2066,9 @@ private:
         };
         a.report_issue = [this](const std::string& text) { report_description_ = text; report_requested_ = true; };
         a.screenshot = [this] { screenshot_requested_ = true; };
-        a.load_bug_dump = [this](const std::filesystem::path& state) { load_bug_dump(state); };
+        a.load_bug_dump = [this](const std::filesystem::path& state) {
+            confirm_achievement_pause("Loading a bug dump", [this, state] { load_bug_dump(state); });
+        };
         a.ds_compare = [this] { compare_requested_ = true; };
         a.ds_compare_open = [this] { return compare_ != nullptr; };
         a.save_spots = [] {
@@ -2086,7 +2088,7 @@ private:
             std::sort(out.begin(), out.end(), [](const auto& x, const auto& y) { return x.label < y.label; });
             return out;
         };
-        a.load_save_spot = [this](const ui::SaveSpot& spot, const std::string& story_spec) {
+        const auto spot_loader = [this](const ui::SaveSpot& spot, const std::string& story_spec) {
             const auto exe = proc::self_exe();
             if (exe.empty() || rom_path.empty()) { show_error("Load save spot failed", "The program or ROM path is unknown."); return; }
             std::error_code ec;
@@ -2103,6 +2105,10 @@ private:
             if (data_dir_given) args.insert(args.end(), {"--data-dir", data_dir.string()});
             if (!proc::respawn(exe, args)) { show_error("Load save spot failed", "Could not start " + exe.string() + "."); return; }
             quit_requested_ = true;
+        };
+        a.load_save_spot = [this, spot_loader](const ui::SaveSpot& spot, const std::string& story_spec) {
+            if (story_spec.empty()) spot_loader(spot, story_spec);
+            else confirm_achievement_pause("A story jump", [spot_loader, spot, story_spec] { spot_loader(spot, story_spec); });
         };
         a.save_current_as_spot = [this]() -> std::string {
             if (!runtime_ || save_path_.empty() || !std::filesystem::exists(save_path_)) return {};
@@ -2121,15 +2127,7 @@ private:
             return "chapter " + std::to_string(runtime_->peek8(v + 0xBC)) + "." + std::to_string(runtime_->peek8(v + 0xBD)) +
                    ", map " + std::to_string(int16_t(runtime_->peek16(v + 0x34)));
         };
-        a.story_jump = [this](const std::string& spec) {
-            acting_pending_.push_back("story:" + spec);
-            // (it waits for free walking or Continue: on a dungeon floor that is only after the floor is left)
-            ui::push_toast({"info", "Story jump queued",
-                            !presenter_.dungeon() ? "It happens when you close this window and walk freely (or at Continue)."
-                                                  : "You are in a dungeon: the jump waits until you are back in town or the guild. "
-                                                    "To start a chapter now, load a save made outside a dungeon (Save spots tab).",
-                            std::chrono::seconds(presenter_.dungeon() ? 12 : 5)});
-        };
+        a.story_jump = [this](const std::string& spec) { confirm_achievement_pause("A story jump", [this, spec] { story_jump(spec); }); };
         a.quit = [this] { quit_requested_ = true; };
         a.data_dir = data_dir;
         a.toolchain_dir = toolchain_dir;
@@ -2146,6 +2144,17 @@ private:
         ui::push_document(std::make_unique<ui::game_ui::Diagnostic>(), true, true);
         ui::push_document(std::make_unique<ui::MenuBar>(), false);
         if (show_prelaunch) ui::push_document(std::make_unique<ui::Prelaunch>());
+    }
+
+    // Debug > Story: queues a story jump (after the player agreed to pause achievements in a release build).
+    void story_jump(const std::string& spec) {
+        acting_pending_.push_back("story:" + spec);
+        // (it waits for free walking or Continue: on a dungeon floor that is only after the floor is left)
+        ui::push_toast({"info", "Story jump queued",
+                        !presenter_.dungeon() ? "It happens when you close this window and walk freely (or at Continue)."
+                                              : "You are in a dungeon: the jump waits until you are back in town or the guild. "
+                                                "To start a chapter now, load a save made outside a dungeon (Save spots tab).",
+                        std::chrono::seconds(presenter_.dungeon() ? 12 : 5)});
     }
 
     // A build from the start screen finished: the game can start.
@@ -2522,6 +2531,10 @@ private:
             if ((restore_frame || !script.empty()) && !mix_real_input) return;  // (a replay's own steps do this)
             if (!runtime_->overlay_loaded(29)) {
                 ui::push_toast({"info", title, "Only in a dungeon.", std::chrono::seconds(2)});
+                return;
+            }
+            if (!dev_build() && !ach_paused_ && !ach_pause_agreed_) {  // (release: ask first; the key is pressed again by the answer)
+                confirm_achievement_pause(std::string("The cheat \"") + title + "\"", [this, a] { app_action(a); });
                 return;
             }
             const std::string step = a == input::Action::WarpStairs ? "stairs" : a == input::Action::LevelUp ? "levelup 5" : "skipfloors";
@@ -3577,9 +3590,43 @@ public:
         }
         rl::poll();
         // Wonder Mail S (eos_wonder_mail): the save it was used with, or the next one loaded (passwords are typed at the title
-        // menu), gets no more achievements, in every build. EOS_TEST_WONDER_MAIL_AT=F (testing) converts one at frame F.
-        if (const char* at = std::getenv("EOS_TEST_WONDER_MAIL_AT"); at && !ach_wm_tested_ && frames_ >= std::strtoull(at, nullptr, 10))
-            ach_wm_tested_ = true, cfie::test_wonder_mail = true;
+        // menu), gets no more achievements, in every build -- only after the player agreed: the password screen's prompt opens
+        // a warning first, and without "Use Wonder Mail S" a typed password is refused. Testing: EOS_TEST_WONDER_MAIL_PROMPT_AT=F
+        // fetches the prompt at frame F, EOS_TEST_WONDER_MAIL_AT=F converts a password (both in ground mode).
+        if (const char* at = std::getenv("EOS_TEST_WONDER_MAIL_PROMPT_AT"); at && !ach_wm_prompt_tested_ && frames_ >= std::strtoull(at, nullptr, 10))
+            ach_wm_prompt_tested_ = true, cfie::test_wonder_mail = 1;
+        else if (const char* at2 = std::getenv("EOS_TEST_WONDER_MAIL_AT"); at2 && !ach_wm_tested_ && frames_ >= std::strtoull(at2, nullptr, 10))
+            ach_wm_tested_ = true, cfie::test_wonder_mail = 2;
+        if (const int p = cfie::wonder_mail_prompts.load(std::memory_order_relaxed); p != ach_wm_prompts_) {
+            ach_wm_prompts_ = p;
+            if (cfie::wonder_mail_choice.load() != 2 && !ach_wm_asking_) {
+                ach_wm_asking_ = true;
+                std::fprintf(stderr, "achievement: asking before Wonder Mail S (frame %llu)\n", (unsigned long long)frames_);
+                ui::push_document(std::make_unique<ui::Modal>(ui::Modal::Props{
+                    .title = "Wonder Mail S turns achievements off",
+                    .bodyText = "If you use a Wonder Mail S password, this save gets no more achievements, for good. "
+                                "The achievements you already have stay. Keep achievements and the game will not take a password.",
+                    .actions = {ui::ModalAction{.label = "Keep achievements", .onPressed = [this](ui::Modal& m) {
+                                    cfie::wonder_mail_choice = 1, ach_wm_asking_ = false;
+                                    std::fprintf(stderr, "achievement: player keeps achievements (no Wonder Mail S)\n");
+                                    m.pop();
+                                }, .id = "ach-keep"},
+                                ui::ModalAction{.label = "Use Wonder Mail S", .onPressed = [this](ui::Modal& m) {
+                                    cfie::wonder_mail_choice = 2, ach_wm_asking_ = false;
+                                    std::fprintf(stderr, "achievement: player agreed to Wonder Mail S\n");
+                                    m.pop();
+                                }, .id = "ach-use-wonder-mail"}},
+                    .onDismiss = [this](ui::Modal& m) { cfie::wonder_mail_choice = 1, ach_wm_asking_ = false; m.pop(); },
+                    .icon = "question-mark",
+                }));
+            }
+        }
+        if (const int r = cfie::wonder_mail_refused.load(std::memory_order_relaxed); r != ach_wm_refused_) {
+            ach_wm_refused_ = r;
+            std::fprintf(stderr, "achievement: wonder mail password refused (achievements kept, frame %llu)\n", (unsigned long long)frames_);
+            ui::push_toast({"info", "Password not used", "You chose to keep achievements. To use Wonder Mail S, leave this screen and open it again.",
+                            std::chrono::seconds(6)});
+        }
         if (const int wm = cfie::wonder_mail_uses.load(std::memory_order_relaxed); wm != ach_wm_seen_) {
             ach_wm_seen_ = wm, ach_wm_pending_ = true;
             std::fprintf(stderr, "achievement: wonder mail used (frame %llu)\n", (unsigned long long)frames_);
@@ -3649,7 +3696,27 @@ public:
         }
     }
     bool ach_loaded_ = false, ach_at_title_ = false, ach_paused_ = false, ach_wm_pending_ = false, ach_wm_tested_ = false;
-    int ach_wm_seen_ = 0;
+    int ach_wm_seen_ = 0, ach_wm_prompts_ = 0, ach_wm_refused_ = 0;
+    bool ach_wm_asking_ = false, ach_wm_prompt_tested_ = false, ach_pause_agreed_ = false;
+    // A release build pauses achievements after cheats and debug jumps (achievements_casual): before the first of those the
+    // player is asked. Runs `go` at once when nothing would be paused (a development build, already paused or agreed).
+    void confirm_achievement_pause(const std::string& what, std::function<void()> go) {
+        if (dev_build() || ach_paused_ || ach_pause_agreed_) { go(); return; }
+        std::fprintf(stderr, "achievement: asking before %s (frame %llu)\n", what.c_str(), (unsigned long long)frames_);
+        ui::push_document(std::make_unique<ui::Modal>(ui::Modal::Props{
+            .title = "Achievements will pause",
+            .bodyText = what + " pauses achievements until you start the game again. Achievements you already have stay.",
+            .actions = {ui::ModalAction{.label = "Cancel", .onPressed = [](ui::Modal& m) { m.pop(); }, .id = "ach-cancel"},
+                        ui::ModalAction{.label = "Continue", .onPressed = [this, go](ui::Modal& m) {
+                            ach_pause_agreed_ = true;
+                            std::fprintf(stderr, "achievement: player agreed to pause achievements\n");
+                            m.pop();
+                            go();
+                        }, .id = "ach-continue"}},
+            .onDismiss = [](ui::Modal& m) { m.pop(); },
+            .icon = "question-mark",
+        }));
+    }
     std::set<std::string> ach_sent_, ach_casual_;  // events sent to RecompLauncher since the save was loaded; casual reasons sent
 
     bool queue_acting(const std::string& spec) {

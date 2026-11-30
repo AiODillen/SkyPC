@@ -1,0 +1,16 @@
+# Keeping achievements at the Wonder Mail S warning: the password typed afterwards is refused (the game's conversion
+# reports failure, so the game says the password is wrong), a note says why, the save is not blocked and Mt. Bristle's
+# flag written afterwards still unlocks.
+save eos-town-user
+repeat 600 1100 45 press A 2
+env EOS_TEST_WONDER_MAIL_PROMPT_AT=1000
+env EOS_TEST_WONDER_MAIL_AT=1200
+arg --poke-at-frame 1301 022abbe3 46
+ui eos_achievements_wonder_mail_keep_ui.txt
+frames 30000
+expect ^achievement: player keeps achievements
+expect ^achievement test: wonder mail password converted: 0
+expect ^achievement: wonder mail password refused
+expect ^achievement: unlocked mt_bristle
+forbid ^achievement: wonder mail used
+forbid ^achievement: off for this save

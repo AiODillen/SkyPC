@@ -144,7 +144,13 @@ extern std::atomic<int> cheat_note;
 // hook on WonderMailPasswordToMission). Testing: test_wonder_mail makes the next ground frame convert a mission to a password
 // and back with the game's own functions (eos_ground_repeat), as entering that password would.
 extern std::atomic<int> wonder_mail_uses;
-extern std::atomic<bool> test_wonder_mail;
+extern std::atomic<int> test_wonder_mail;  // 1 the prompt, 2 a password (speed_hooks.cpp test_wonder_mail)
+// The Wonder Mail S password prompt (string 286) was fetched: the frontend asks the player first (eos_custom_string counts it).
+extern std::atomic<int> wonder_mail_prompts;
+// The player's answer: 2 = use Wonder Mail S (achievements off for the save); anything else = keep achievements, so a typed
+// password is refused (eos_wonder_mail makes the conversion fail; the game says the password is wrong). Counted refusals:
+extern std::atomic<int> wonder_mail_choice;
+extern std::atomic<int> wonder_mail_refused;
 extern std::atomic<int> leader_x, leader_y, stairs_x, stairs_y;
 // Dungeon HUD (eos_dungeon_hud): with native_dungeon_hud set (by the frontend, when its team panel is on) the game's own line at the
 // top of the dungeon screen is not drawn; the hook publishes the floor it would show instead (0: none, e.g. a boss fight; up: "3F",

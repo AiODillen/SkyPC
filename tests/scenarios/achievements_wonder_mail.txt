@@ -1,13 +1,21 @@
-# Wonder Mail S turns achievements off for that save, in every build: on the user's town save the game converts a password
-# with its own functions (EOS_TEST_WONDER_MAIL_AT: as if one was typed); the hook on WonderMailPasswordToMission sees it,
-# the save is blocked (kept in the data folder's achievements.txt) and Mt. Bristle's flag written afterwards unlocks nothing.
+# Wonder Mail S warns first, then turns achievements off for that save (every build). On the user's town save the game
+# fetches its password prompt (EOS_TEST_WONDER_MAIL_PROMPT_AT, as its password screen does): the warning opens (picture),
+# the player picks "Use Wonder Mail S" (UI script), the game converts a password with its own functions
+# (EOS_TEST_WONDER_MAIL_AT), the save is blocked (unlock pop-ups off: the picture has no timed toast), and Mt. Bristle's flag written afterwards unlocks nothing.
 save eos-town-user
 repeat 600 1100 45 press A 2
-env EOS_TEST_WONDER_MAIL_AT=1000
-arg --poke-at-frame 1201 022abbe3 46
-frames 1400
+env EOS_TEST_WONDER_MAIL_PROMPT_AT=1000
+env EOS_TEST_WONDER_MAIL_AT=1200
+arg --poke-at-frame 1301 022abbe3 46
+ui eos_achievements_wonder_mail_use_ui.txt
+setting interface.achievement_toasts=false
+frames 30000
 expect ^achievement: unlocked beach_cave \(frame 900\)
+expect ^achievement test: the Wonder Mail S prompt
+expect ^achievement: asking before Wonder Mail S
+expect ^achievement: player agreed to Wonder Mail S
 expect ^achievement test: wonder mail password converted: 1
 expect ^achievement: wonder mail used
 expect ^achievement: off for this save \(wonder mail, save [0-9a-f]{16}
 forbid ^achievement: unlocked mt_bristle
+forbid ^achievement: wonder mail password refused

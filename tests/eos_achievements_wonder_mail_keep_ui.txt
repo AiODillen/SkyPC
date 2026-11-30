@@ -1,0 +1,7 @@
+# The Wonder Mail S warning (scenario achievements_wonder_mail_keep): "Keep achievements".
+timeout:120
+until:sel=[id=ach-keep]
+wait:20
+click:[id=ach-keep]
+until:frame=1500
+quit

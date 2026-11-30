@@ -68,6 +68,14 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   build: `wondermail <save id>` lines in achievements.txt (save id = FNV-1a of team/hero/partner names). Clearing
   achievements keeps the block. Testing: `EOS_TEST_WONDER_MAIL_AT=F` makes eos_ground_repeat convert a blank mission to a
   password and back with the game's own functions.
+- **Rule (user, 2026-11-30): warn the player before achievements are turned off, in every case.** Wonder Mail S: the
+  password screen's prompt (string 286, seen in eos_custom_string) opens "Wonder Mail S turns achievements off" (Keep /
+  Use); until "Use", eos_wonder_mail makes every conversion fail (the game says the password is wrong) and a toast explains.
+  Release builds: `confirm_achievement_pause(what, go)` asks before the cheat keys, Debug story jumps, loading a bug dump
+  and a save spot with a story point. New ways to turn achievements off must go through one of these. Not asked (developer
+  command-line only): `--poke-at-frame`, `--input-script` / `--restore` replays. Modal buttons take an `id` (ModalAction)
+  for UI scripts; synthetic key presses do not reach game hotkeys (they read SDL_GetKeyboardState), test through menus.
+  Testing: EOS_TEST_WONDER_MAIL_PROMPT_AT / EOS_TEST_WONDER_MAIL_AT (prompt, then password, in ground mode).
 - `tools/gen_achievements_all.py` writes `tests/scenarios/achievements_all.txt` (one step per achievement); run it after a
   table change. The bag (0x022A4164) and log (0x022ABFDC) addresses it pokes are fixed in that scripted run (trace shows them).
 - Older saves get their achievements on load (rules read the save state; no file from an older version is needed).

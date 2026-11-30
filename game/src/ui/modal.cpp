@@ -71,6 +71,7 @@ void Modal::add_action(ModalAction action) {
                      .isDisabled = std::move(action.isDisabled),
                  });
     btn->root()->SetClass("modal-btn", true);
+    if (!action.id.empty()) btn->root()->SetId(action.id);
     if (!action.icon.empty()) {
         auto* icon = append(btn->root(), "icon");
         icon->SetClass(action.icon, true);

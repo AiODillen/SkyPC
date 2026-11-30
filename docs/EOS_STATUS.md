@@ -2,6 +2,22 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-30 (42): the player is warned before achievements are turned off
+
+**Done** (user: "we need to warn the player before disabling the achievements in any case")
+- Wonder Mail S: when the game's password screen asks for the password, a warning opens (Keep achievements / Use Wonder
+  Mail S). Nothing is turned off without "Use": a password typed otherwise is refused through the game's own check (it says
+  the password is wrong) with a note. Scenarios `achievements_wonder_mail` (Use: blocked, picture) and
+  `achievements_wonder_mail_keep` (Keep: refused, not blocked, later unlocks still work).
+- Release builds: the cheat keys, Debug story/scene jumps, Load bug dump and a save spot with a story point ask first
+  ("Achievements will pause", Cancel / Continue). Scenario `achievements_release_confirm` (Cancel queues nothing, Continue
+  jumps and pauses; picture). Development builds never pause, so they do not ask.
+- `ctest -R achievements` 11/11, `ctest -LE scenario` 35/35; both warning pictures looked at.
+
+**Broken / open**
+- The cheat keys' question is tested only through the shared function (the menu path): UI-script key presses do not reach
+  game hotkeys.
+
 ## 2026-11-30 (41): 70 achievements (legends, treasures, funny, glitched); Wonder Mail turns them off per save
 
 **Done** (user: "think of more convoluted achievements, like getting all 10 legendary treasures, or their legendary guardians

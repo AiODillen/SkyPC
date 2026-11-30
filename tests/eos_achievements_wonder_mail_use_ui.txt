@@ -1,0 +1,8 @@
+# The Wonder Mail S warning (scenario achievements_wonder_mail): picture, then "Use Wonder Mail S".
+timeout:120
+until:sel=[id=ach-use-wonder-mail]
+wait:20
+shot:warning
+click:[id=ach-use-wonder-mail]
+until:frame=1500
+quit

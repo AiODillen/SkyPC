@@ -1,0 +1,27 @@
+# Scenario achievements_release_confirm: F1 > Debug > Story > Jump asks; Cancel; Jump again; Continue; back to the game.
+timeout:120
+until:frame=1200
+until:nosel=toast
+key:F1
+wait:30
+until:sel=[id=open-debug]
+click:[id=open-debug]
+until:sel=[id=debug-story-jump]
+wait:20
+click:[id=debug-story-jump]
+until:sel=[id=ach-cancel]
+wait:20
+shot:warning
+click:[id=ach-cancel]
+until:nosel=[id=ach-cancel]
+wait:20
+click:[id=debug-story-jump]
+until:sel=[id=ach-continue]
+wait:10
+click:[id=ach-continue]
+wait:20
+key:Escape
+wait:10
+key:Escape
+until:frame=2400
+quit

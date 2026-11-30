@@ -14,6 +14,7 @@ struct ModalAction {
     std::function<void(Modal&)> onPressed;
     std::function<bool()> isDisabled;
     Rml::String icon;
+    Rml::String id;  // the button's element id (UI scripts click it), optional
 };
 
 class Modal : public WindowSmall {
