@@ -32,17 +32,17 @@ and quality-of-life options from the SkyTemple community.
 
 ## Highlights
 
-- 🖥️ **One screen, widescreen.** The two DS screens become one picture at 16:9 or 21:9 (up to 32:9). Towns, maps and
+- **One screen, widescreen.** The two DS screens become one picture at 16:9 or 21:9 (up to 32:9). Towns, maps and
   dungeons are drawn *past* the DS's screen edges: more of the world, not a stretched picture.
-- 🧭 **A HUD and menus made for a PC.** Team cards, the minimap and a mission tracker on screen; menus, dialogue, shops and
+- **A HUD and menus made for a PC.** Team cards, the minimap and a mission tracker on screen; menus, dialogue, shops and
   the bag redrawn at full resolution and clickable with the mouse.
-- ⏩ **Less waiting.** Speed-up (Tab), dungeon and text speed up to 4x, no tutorial tips, skipping cutscenes you've seen,
+- **Less waiting.** Speed-up (Tab), dungeon and text speed up to 4x, no tutorial tips, skipping cutscenes you've seen,
   appraising all boxes at once.
-- 🎮 **Modern controls.** Full gamepad play, everything rebindable, the mouse as the stylus, moves on keys 1-4 or L + a
+- **Modern controls.** Full gamepad play, everything rebindable, the mouse as the stylus, moves on keys 1-4 or L + a
   face button, auto-explore (E).
-- 🧩 **Optional gameplay tweaks** from SkyTemple patches: complete team control, Exp. Share, push allies, choose your
+- **Optional gameplay tweaks** from SkyTemple patches: complete team control, Exp. Share, push allies, choose your
   starter, and more. All off by default: out of the box it plays like the DS.
-- 🐞 **Bug dumps.** F1 → *Bug dump* saves a screenshot, your description and a replayable checkpoint.
+- **Bug dumps.** F1 → *Bug dump* saves a screenshot, your description and a replayable checkpoint.
 
 The full list is in **[docs/FEATURES.md](docs/FEATURES.md)**.
 
@@ -85,12 +85,10 @@ Controls, where saves are kept and troubleshooting: **[docs/PLAYING.md](docs/PLA
 
 ## Status
 
-| | |
-|---|---|
-| Regions | Europe ✅ · USA ⏳ · Japan ⏳ |
-| Platforms | Windows ✅ · Linux / Steam Deck ✅ · macOS ⏳ |
-| Story | Played into chapter 3; no full playthrough yet |
-| Native menus and world | On by default, still being extended |
+- Regions: Europe works; USA and Japan are planned.
+- Platforms: Windows and Linux (Steam Deck included); macOS later.
+- Story: played into chapter 3, no full playthrough yet.
+- The native menus and world renderer are on by default and still being extended.
 
 Known bugs and open checks are in [docs/USER_CHECKS.md](docs/USER_CHECKS.md); the development log is
 [docs/EOS_STATUS.md](docs/EOS_STATUS.md). Found a problem? Make a bug dump (F1 → *Bug dump*) and
