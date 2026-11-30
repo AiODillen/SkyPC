@@ -2,6 +2,30 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-30 (40): every achievement tested; dev builds unlock despite cheats; older saves
+
+**Done** (user: "test every achievement. build it so that our dev builds can achieve achievements regardless of cheating.
+make sure that saves from previous versions also get the achievements")
+- Every achievement: ctest `achievements` checks each of the 38 rows one short of and at its goal, and that
+  `scenario_achievements_all` names every key; that scenario unlocks all 38 in the running game (the save's 3 at load,
+  then 35 steps each writing one condition into game memory, each unlocking alone at its exact frame). Live from the game:
+  `scenario_achievements_dungeon_clear` (Drenched Bluff finished with the skipfloors cheat; the game sets the cleared bit
+  at frame 7920, Pearl Diver unlocks at 7950).
+- Dev vs release: cheats, debug jumps, memory writes and replays always tell RecompLauncher (Casual); a development build
+  keeps unlocking, a release build pauses until the next start (`scenario_achievements_release_cheat`, EOS_ACH_RELEASE=1).
+- Older saves: 4 saves made by older versions (town, guild, quicksaves in Beach Cave and Drenched Bluff) unlock exactly
+  what their story point has done on load, in ground or dungeon mode (`_unlock`, `_old_save_guild`, `_old_save_none`,
+  `_dungeon_clear`).
+- Rank now capped at Master without the Guildmaster flag (as GetRank); found while writing the per-row test.
+- `ctest -R achievements` 8/8, `ctest -LE scenario` all pass.
+
+**Broken / open**
+- Late-game flags are tested by writing them, not by the game setting them (no late save here); the addresses are from
+  pmdsky-debug and the decomp, and the early ones were seen set by the game.
+
+**Next**
+- A late-game save would let `_all`-style checks read real flags (`EOS_ACH_TRACE=1`).
+
 ## 2026-11-30 (39): achievements, local and through RecompLauncher (after Dusklight)
 
 **Done** (user: "work on implementing recomplauncher and non recomplauncher achievements. orient on what dusklight does")

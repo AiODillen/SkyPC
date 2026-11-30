@@ -1572,7 +1572,10 @@ public:
             std::abort();
         }
         if (report_at_frame && frames_ == report_at_frame) begin_report();  // (--report-at-frame)
-        for (auto [it, end] = poke_at.equal_range(frames_); it != end; ++it) runtime_->poke8(it->second.first, it->second.second);
+        for (auto [it, end] = poke_at.equal_range(frames_); it != end; ++it) {
+            runtime_->poke8(it->second.first, it->second.second);
+            achievements_casual("debug");
+        }
         for (auto [it, end] = acting_at.equal_range(frames_); it != end; ++it) acting_pending_.push_back(it->second);
         if (acting_script_pos_ > script.size()) acting_script_pos_ = 0;  // (the script was replaced)
         while (acting_script_pos_ < script.size() && script[acting_script_pos_].frame < frames_) ++acting_script_pos_;
@@ -3521,14 +3524,28 @@ public:
         static constexpr uint32_t kLogOffsets[] = {0x10, 0x18, 0x1C, 0x24, 0x2C, 0x30, 0x34, 0x3C};  // (LogField order)
         for (size_t i = 0; i < std::size(kLogOffsets); ++i) st.log[i] = runtime_->peek32(log + kLogOffsets[i]);
         st.rank_points = runtime_->peek32(kRankPoints);
+        st.guildmaster_open = runtime_->peek8(kVars + 0x18F + 22 / 8) >> (22 % 8) & 1;  // (PERFORMANCE_PROGRESS_LIST, flag 22)
         for (uint32_t r = 0; r < 13; ++r) st.rank_thresholds[r] = runtime_->peek32(kRankUpTable + r * 16 + 4);
         st.valid = true;
         return st;
     }
+    // A cheat, a debug jump or a replay: RecompLauncher is told (its unlocks from now count as Casual). A release build also
+    // pauses its own unlocks until the program is started again; a development build (any build that is not exactly a release
+    // tag; EOS_ACH_RELEASE=1 tests the release behaviour) keeps unlocking, so cheats and story jumps can be used to test them.
+    static bool dev_build() {
+        static const bool dev = FFCC_GIT_REV[0] != 0 && !std::getenv("EOS_ACH_RELEASE");
+        return dev;
+    }
     void achievements_casual(const char* reason) {
-        if (ach_casual_.insert(reason).second) {
-            std::fprintf(stderr, "achievement: casual from now (%s, frame %llu)\n", reason, (unsigned long long)frames_);
-            rl::casual(reason);
+        if (!ach_casual_.insert(reason).second) return;
+        std::fprintf(stderr, "achievement: casual from now (%s, frame %llu)\n", reason, (unsigned long long)frames_);
+        rl::casual(reason);
+        if (!dev_build() && !ach_paused_) {
+            ach_paused_ = true;
+            std::fprintf(stderr, "achievement: paused until the next start (release build, frame %llu)\n", (unsigned long long)frames_);
+            if (std::strcmp(reason, "replay") != 0)
+                ui::push_toast({"info", "Achievements paused", "A cheat or debug jump was used. Achievements unlock again after a restart.",
+                                std::chrono::seconds(5)});
         }
     }
     void achievements_tick(bool dungeon) {
@@ -3539,7 +3556,8 @@ public:
             tracker.load(report::data_dir() / "achievements.txt");
         }
         rl::poll();
-        if (restore_frame || !script.empty()) achievements_casual("replay");  // (a dump, a recording or a test script plays)
+        static const bool live_test = std::getenv("EOS_ACH_LIVE") != nullptr;  // (testing: a scenario's script counts as live play)
+        if (restore_frame || (!script.empty() && !live_test)) achievements_casual("replay");  // (a dump, a recording or a test script plays)
         if (runtime_->overlay_loaded(0) && runtime_->overlay_loaded(1)) {  // (the title menu: whatever is loaded next is a save)
             if (!ach_at_title_) tracker.update({}, 0);
             ach_at_title_ = true;
@@ -3556,14 +3574,15 @@ public:
         if (std::getenv("EOS_ACH_TRACE")) {
             std::string c;
             for (int id = 0; id < 256; ++id) if (st.conquest[size_t(id) / 8] >> (id % 8) & 1) c += " " + std::to_string(id);
-            std::fprintf(stderr, "achievement state f=%llu rank %d (%u pts) episodes %02x log", (unsigned long long)frames_,
-                         eos::ach::rank_of(st), st.rank_points, st.episodes);
+            std::fprintf(stderr, "achievement state f=%llu rank %d (%u pts, gm %d) episodes %02x log @%08x", (unsigned long long)frames_,
+                         eos::ach::rank_of(st), st.rank_points, int(st.guildmaster_open), st.episodes, runtime_->peek32(0x020B0894));
             for (const uint32_t v : st.log) std::fprintf(stderr, " %u", v);
             std::fprintf(stderr, " cleared:%s rank table", c.c_str());
             for (const uint32_t v : st.rank_thresholds) std::fprintf(stderr, " %u", v);
             std::fprintf(stderr, "\n");
         }
         const auto now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        if (ach_paused_) return;
         const auto unlocked = tracker.update(st, now);
         for (const eos::ach::Def* d : unlocked)
             std::fprintf(stderr, "achievement: unlocked %s (frame %llu)\n", d->key.c_str(), (unsigned long long)frames_);
@@ -3586,7 +3605,7 @@ public:
                          (dungeon ? ", exploring a dungeon" : ""));
         }
     }
-    bool ach_loaded_ = false, ach_at_title_ = false;
+    bool ach_loaded_ = false, ach_at_title_ = false, ach_paused_ = false;
     std::set<std::string> ach_sent_, ach_casual_;  // events sent to RecompLauncher since the save was loaded; casual reasons sent
 
     bool queue_acting(const std::string& spec) {

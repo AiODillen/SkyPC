@@ -208,7 +208,8 @@ target_include_directories(test_story_jump PRIVATE ${PROJECT_SOURCE_DIR}/game/sr
 add_test(NAME story_jump COMMAND test_story_jump)
 add_executable(test_achievements test_achievements.cpp ${PROJECT_SOURCE_DIR}/game/src/achievements.cpp ${PROJECT_SOURCE_DIR}/game/src/rl_channel.cpp)
 target_include_directories(test_achievements PRIVATE ${PROJECT_SOURCE_DIR}/game/src ${PROJECT_BINARY_DIR}/game/gen)
-add_test(NAME achievements COMMAND test_achievements ${PROJECT_SOURCE_DIR}/tools/recomp-achievements.json)
+add_test(NAME achievements COMMAND test_achievements ${PROJECT_SOURCE_DIR}/tools/recomp-achievements.json
+         ${CMAKE_CURRENT_SOURCE_DIR}/scenarios/achievements_all.txt)
 add_executable(test_menu_layout test_menu_layout.cpp ${PROJECT_SOURCE_DIR}/game/src/menu_layout.cpp)
 target_include_directories(test_menu_layout PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
 add_test(NAME menu_layout COMMAND test_menu_layout)

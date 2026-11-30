@@ -31,6 +31,7 @@ void check(bool ok, const char* what) {
 eos::ach::State game() {
     eos::ach::State s;
     s.valid = true;
+    s.guildmaster_open = true;
     const uint32_t thresholds[13] = {100, 300, 1600, 3200, 5000, 7500, 10500, 13500, 17000, 21000, 25000, 100000, 100000000};  // (EU ROM)
     for (int i = 0; i < 13; ++i) s.rank_thresholds[size_t(i)] = thresholds[i];
     return s;
@@ -105,6 +106,46 @@ int main(int argc, char** argv) {
     invalid.valid = false;
     check(progress(t[0], invalid) == 0, "no game, no progress");
 
+    s.guildmaster_open = false;
+    check(rank_of(s) == 8, "without the Guildmaster flag the rank stops at Master (as GetRank)");
+    s.guildmaster_open = true;
+
+    // Every built-in achievement: one short of its goal it does not hold, at its goal it does, and no other rule
+    // than its own decides it.
+    for (const Def& d : defs) {
+        State below = game(), at = game();
+        switch (d.rule) {
+        case Rule::Cleared:
+            for (size_t i = 0; i < d.dungeons.size(); ++i) {
+                clear(at, d.dungeons[i]);
+                if (i + 1 < d.dungeons.size()) clear(below, d.dungeons[i]);
+            }
+            break;
+        case Rule::ClearedCount:
+            for (int i = 0; i < d.goal; ++i) {
+                clear(at, 255 - i);
+                if (i + 1 < d.goal) clear(below, 255 - i);
+            }
+            break;
+        case Rule::Log:
+            below.log[size_t(d.field)] = uint32_t(d.goal - 1);
+            at.log[size_t(d.field)] = uint32_t(d.goal);
+            break;
+        case Rule::Rank:
+            below.guildmaster_open = at.guildmaster_open = true;
+            below.rank_points = below.rank_thresholds[size_t(d.goal) - 1] - 1;
+            at.rank_points = at.rank_thresholds[size_t(d.goal) - 1];
+            break;
+        case Rule::Episodes:
+            below.episodes = uint8_t((1u << (d.goal - 1)) - 1);
+            at.episodes = uint8_t((1u << d.goal) - 1);
+            break;
+        }
+        const bool ok = progress(d, below) < d.goal && progress(d, at) == d.goal;
+        if (!ok) std::fprintf(stderr, "achievement %s: below %d, at %d, goal %d\n", d.key.c_str(), progress(d, below), progress(d, at), d.goal);
+        check(ok, "every built-in achievement unlocks exactly at its goal");
+    }
+
     // Tracker: steady over two updates, saved and loaded, cleared.
     const auto dir = std::filesystem::temp_directory_path() / "skypc_test_achievements";
     std::filesystem::remove_all(dir);
@@ -148,6 +189,17 @@ int main(int argc, char** argv) {
         std::stringstream text;
         text << f.rdbuf();
         check(text.str() == list, "tools/recomp-achievements.json is the table's list (skypc --achievement-list > tools/recomp-achievements.json)");
+    }
+
+    if (argc > 2) {  // tests/scenarios/achievements_all.txt: every achievement is unlocked in the game there
+        std::ifstream f(argv[2]);
+        std::stringstream text;
+        text << f.rdbuf();
+        for (const Def& d : defs)
+            if (text.str().find("unlocked " + d.key + " ") == std::string::npos) {
+                std::fprintf(stderr, "achievements_all.txt does not unlock %s\n", d.key.c_str());
+                check(false, "the scenario achievements_all covers every achievement");
+            }
     }
 
     // The channel.

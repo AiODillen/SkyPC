@@ -51,6 +51,16 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   hello (console nds, events), `save_loaded` when a game is entered from the title menu, an `event` per held rule once per
   load, `casual` for replays/scripts ("replay"), story jumps/acting ("debug"), dungeon cheats ("cheats"), `presence`
   "Chapter N[, exploring a dungeon]". The launcher's `quiet` hides our toast. Log lines `achievement: ...`.
+- Cheats (story jump/acting, dungeon cheat keys, `--poke-at-frame`, replays and scripts = "replay"): RecompLauncher is told
+  (`casual`). A **development build** (`FFCC_GIT_REV` not empty, i.e. not exactly a release tag) keeps unlocking anyway; a
+  **release build** pauses its own unlocks until the next start (toast "Achievements paused"). Testing: `EOS_ACH_RELEASE=1`
+  acts as a release build, `EOS_ACH_LIVE=1` makes a scenario's script count as live play. Rank is capped at Master without
+  PERFORMANCE_PROGRESS_LIST flag 22 (`+0x191` bit 6), as GetRank does.
+- Older saves get their achievements on load (rules read the save state; no file from an older version is needed).
+- Tests: ctest `achievements` checks every table row at its goal and that `scenario_achievements_all` unlocks every key;
+  that scenario writes each condition into memory one step a second (unlock frame = write frame + 59); `_dungeon_clear` (the
+  game itself marks Drenched Bluff cleared at 7920 after skipfloors); `_old_save_guild`, `_old_save_none`, `_unlock` (older
+  saves); `_release_cheat`; `_launcher`.
 - `tools/scenario_test.py`: `ui FILE` (a --ui-script; its shot:NAME pictures compared as ui_NAME), `launcher` (fake launcher on
   a Unix socket, launcher.log), `expect_launcher REGEX`.
 

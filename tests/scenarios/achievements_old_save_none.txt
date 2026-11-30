@@ -1,0 +1,7 @@
+# An older version's quicksave inside Beach Cave, before anything is done: loading it in a dungeon is a load too, and
+# nothing unlocks.
+save eos-beach-cave
+repeat 600 1100 45 press A 2
+frames 1000
+expect ^achievement: save loaded \(frame 870\)
+forbid ^achievement: unlocked

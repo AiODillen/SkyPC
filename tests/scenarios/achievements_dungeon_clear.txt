@@ -1,0 +1,23 @@
+# The game sets what the rules read: from an older version's quicksave inside Drenched Bluff (only Beach Cave cleared; loaded at frame 4260),
+# the dungeon is finished with the skipfloors cheat and its ending played; "Pearl Diver" (drenched_bluff) unlocks live
+# when the game marks the dungeon cleared (frame 7920), in a development build although a cheat was used.
+save eos-drenched-bluff
+step 3100 press A 2
+step 3400 press Start 2
+step 3800 press A 2
+step 4200 press A 2
+step 4500 press A 2
+step 5000 press B 2
+step 5200 press A 2
+step 5400 skipfloors
+step 5600 press A 2
+step 6400 skipfloors
+step 6600 press A 2
+step 7600 skipfloors
+repeat 7800 16000 45 press A 2
+
+frames 16001
+expect cheat: skip, floor 6 of 6
+expect ^achievement: unlocked beach_cave \(frame 4290\)
+expect ^achievement: unlocked drenched_bluff \(frame 7950\)
+forbid ^achievement: paused

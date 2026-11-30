@@ -1,0 +1,87 @@
+# Every achievement in the running game (development build: the writes below count as cheats, which a development build
+# ignores). The user's town save (an older version's save) unlocks its three at load; then each step writes one
+# achievement's condition into the game's memory (EU addresses, HANDOFF "Achievements") and that achievement, and only
+# it, unlocks two checks later: the write at frame F (F = 1201 + 60 n) unlocks at F + 59. Made by hand from the list in
+# game/src/achievements.txt; keep every key covered (the unit test checks the rules, this the addresses).
+save eos-town-user
+repeat 600 1100 45 press A 2
+expect ^achievement: unlocked beach_cave \(frame 900\)
+expect ^achievement: unlocked drenched_bluff \(frame 900\)
+expect ^achievement: unlocked first_faint \(frame 900\)
+expect ^achievement: casual from now \(debug
+forbid ^achievement: paused
+# 0: dungeon 5
+expect ^achievement: unlocked mt_bristle \(frame 1260\)$
+# 1: dungeon 6
+expect ^achievement: unlocked waterfall_cave \(frame 1320\)$
+# 2: dungeon 7
+expect ^achievement: unlocked apple_woods \(frame 1380\)$
+# 3: dungeon 12
+expect ^achievement: unlocked foggy_forest \(frame 1440\)$
+# 4: dungeon 16
+expect ^achievement: unlocked steam_cave \(frame 1500\)$
+# 5: dungeon 19
+expect ^achievement: unlocked amp_plains \(frame 1560\)$
+# 6: dungeon 23
+expect ^achievement: unlocked quicksand \(frame 1620\)$
+# 7: dungeon 26
+expect ^achievement: unlocked crystal_lake \(frame 1680\)$
+# 8: dungeon 31
+expect ^achievement: unlocked sealed_ruin \(frame 1740\)$
+# 9: dungeon 37
+expect ^achievement: unlocked brine_cave \(frame 1800\)$
+# 10: dungeon 39
+expect ^achievement: unlocked hidden_land \(frame 1860\)$
+# 11: dungeon 43
+expect ^achievement: unlocked temporal_tower \(frame 1920\)$
+# 12: dungeon 69
+expect ^achievement: unlocked dark_crater \(frame 1980\)$
+# 13: dungeon 66
+expect ^achievement: unlocked spacial_rift \(frame 2040\)$
+# 14: dungeon 122
+expect ^achievement: unlocked sky_peak \(frame 2100\)$
+# 15: dungeon 102
+expect ^achievement: unlocked zero_isle_south \(frame 2160\)$
+# 16: dungeon 104
+expect ^achievement: unlocked destiny_tower \(frame 2220\)$
+# 17: dungeon 191
+expect ^achievement: unlocked final_maze \(frame 2280\)$
+# 18: five special episodes
+expect ^achievement: unlocked special_episodes \(frame 2340\)$
+# 19: 19 more dungeons: 40 cleared
+expect ^achievement: unlocked cleared_all_40 \(frame 2400\)$
+# 20: log: 10 dungeons
+expect ^achievement: unlocked dungeons_10 \(frame 2460\)$
+# 21: log: 50 dungeons
+expect ^achievement: unlocked dungeons_50 \(frame 2520\)$
+# 22: log: 150 dungeons
+expect ^achievement: unlocked dungeons_150 \(frame 2580\)$
+# 23: 100 rank points
+expect ^achievement: unlocked rank_bronze \(frame 2640\)$
+# 24: 3200 rank points
+expect ^achievement: unlocked rank_diamond \(frame 2700\)$
+# 25: 13500 rank points
+expect ^achievement: unlocked rank_master \(frame 2760\)$
+# 26: 100000 points but no Guildmaster flag: stays Master
+forbid ^achievement: unlocked rank_guildmaster \(frame 2820\)$
+# 27: PERFORMANCE_PROGRESS_LIST flag 22
+expect ^achievement: unlocked rank_guildmaster \(frame 2880\)$
+# 28: log: joined 10
+expect ^achievement: unlocked joined_10 \(frame 2940\)$
+# 29: log: joined 50
+expect ^achievement: unlocked joined_50 \(frame 3000\)$
+# 30: log: joined 150
+expect ^achievement: unlocked joined_150 \(frame 3060\)$
+# 31: log: battled 200
+expect ^achievement: unlocked battled_200 \(frame 3120\)$
+# 32: log: evolutions 1
+expect ^achievement: unlocked evolved \(frame 3180\)$
+# 33: log: eggs 1
+expect ^achievement: unlocked egg_hatched \(frame 3240\)$
+# 34: log: moves 100
+expect ^achievement: unlocked moves_100 \(frame 3300\)$
+# 35: log: recycled 50
+expect ^achievement: unlocked recycled_50 \(frame 3360\)$
+arg --poke-at-frame 1201 022abbe3 46 --poke-at-frame 1261 022abbe3 110 --poke-at-frame 1321 022abbe3 238 --poke-at-frame 1381 022abbe4 16 --poke-at-frame 1441 022abbe5 1 --poke-at-frame 1501 022abbe5 9 --poke-at-frame 1561 022abbe5 137 --poke-at-frame 1621 022abbe6 4 --poke-at-frame 1681 022abbe6 132 --poke-at-frame 1741 022abbe7 32 --poke-at-frame 1801 022abbe7 160 --poke-at-frame 1861 022abbe8 8 --poke-at-frame 1921 022abbeb 32 --poke-at-frame 1981 022abbeb 36 --poke-at-frame 2041 022abbf2 4 --poke-at-frame 2101 022abbef 64 --poke-at-frame 2161 022abbf0 1 --poke-at-frame 2221 022abbfa 128 --poke-at-frame 2281 022abb7a 31 --poke-at-frame 2341 022abbfc 255 --poke-at-frame 2341 022abbfd 255 --poke-at-frame 2341 022abbfe 7 --poke-at-frame 2401 022abfec 10 --poke-at-frame 2461 022abfec 50 --poke-at-frame 2521 022abfec 150 --poke-at-frame 2581 022ac264 100 --poke-at-frame 2581 022ac265 0 --poke-at-frame 2581 022ac266 0 --poke-at-frame 2581 022ac267 0 --poke-at-frame 2641 022ac264 128 --poke-at-frame 2641 022ac265 12 --poke-at-frame 2641 022ac266 0 --poke-at-frame 2641 022ac267 0 --poke-at-frame 2701 022ac264 188 --poke-at-frame 2701 022ac265 52 --poke-at-frame 2701 022ac266 0 --poke-at-frame 2701 022ac267 0 --poke-at-frame 2761 022ac264 160 --poke-at-frame 2761 022ac265 134 --poke-at-frame 2761 022ac266 1 --poke-at-frame 2761 022ac267 0 --poke-at-frame 2821 022abb7d 64 --poke-at-frame 2881 022ac008 10 --poke-at-frame 2941 022ac008 50 --poke-at-frame 3001 022ac008 150 --poke-at-frame 3061 022ac00c 200 --poke-at-frame 3121 022abff4 1 --poke-at-frame 3181 022abff8 1 --poke-at-frame 3241 022ac010 100 --poke-at-frame 3301 022ac018 50
+frames 3421
+expect ^achievement: unlocked rank_guildmaster

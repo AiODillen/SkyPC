@@ -115,6 +115,7 @@ std::vector<Def> parse(const std::string& text, std::vector<std::string>* errors
 int rank_of(const State& s) {
     int r = 0;
     while (r < 12 && s.rank_thresholds[size_t(r)] > 0 && s.rank_points >= s.rank_thresholds[size_t(r)]) ++r;  // (as GetRank)
+    if (!s.guildmaster_open && r > 8) r = 8;
     return r;
 }
 

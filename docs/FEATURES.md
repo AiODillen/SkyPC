@@ -84,7 +84,8 @@ save format are not changed.
   *Achievement pop-ups*). They follow your save: an older save unlocks what it has already done the first time you load it.
 - **With RecompLauncher** they are Recomp Achievements: the launcher shows the unlock, keeps your profile, Beaten and
   Mastered, and counts unlocks made live on your own save as Ranked (cheats, story jumps and replays make a session
-  Casual).
+  Casual). Saves from older versions get what they have already earned when loaded. In a release build a cheat or
+  debug jump pauses unlocking until the next start; development builds keep unlocking.
 
 ## For testing and bug reports
 

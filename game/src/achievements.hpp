@@ -37,6 +37,7 @@ struct State {
     uint8_t episodes = 0;                // SPECIAL_EPISODE_CONQUEST bits
     std::array<uint32_t, size_t(LogField::Count)> log{};
     uint32_t rank_points = 0;
+    bool guildmaster_open = false;  // PERFORMANCE_PROGRESS_LIST flag 22: without it the game's GetRank stops at Master (8)
     std::array<uint32_t, 13> rank_thresholds{};  // RANK_UP_TABLE +4 of each 16-byte entry: the points to leave rank n (EU: 100 300 1600 ...)
 };
 

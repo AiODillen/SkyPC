@@ -1,0 +1,13 @@
+# Release behaviour (EOS_ACH_RELEASE=1; EOS_ACH_LIVE=1 makes the scripted run count as live play): the save's
+# achievements unlock, then a cheat (a memory write, as achievements_all's first step) pauses unlocking until the next
+# start, with a note; Mt. Bristle's achievement does not unlock. A development build would unlock it.
+save eos-town-user
+repeat 600 1100 45 press A 2
+env EOS_ACH_RELEASE=1
+env EOS_ACH_LIVE=1
+arg --poke-at-frame 1201 022abbe3 46
+frames 1400
+expect ^achievement: unlocked beach_cave \(frame 900\)
+expect ^achievement: paused until the next start \(release build, frame 1201\)
+forbid ^achievement: unlocked mt_bristle
+forbid ^achievement: casual from now \(replay
