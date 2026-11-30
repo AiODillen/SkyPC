@@ -2,6 +2,20 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-30 (38): README split into a landing page and linked docs
+
+**Done** (user: "is the repo readme up to date? ... make it more presentable and split the technical information and other
+blocks into own files")
+- README.md is now a short landing page: badges, highlights, quick start, status table, links. Fixed outdated parts:
+  Windows was "not released yet" (zip ships since 0.4.0), native game windows were "off by default" (on since then).
+- New: docs/FEATURES.md (player-facing feature list, incl. HUD/mission tracker/move wheel/gameplay options), docs/PLAYING.md
+  (ROM, install, data folders, controls, hotkeys, problems), docs/BUILDING.md (build, layout, packages), docs/CREDITS.md,
+  docs/README.md (index of every doc), CONTRIBUTING.md. All relative links checked.
+
+**Next**
+- When a player-visible feature lands, add it to docs/FEATURES.md (and hotkeys to docs/PLAYING.md); README only for highlights.
+- No screenshots in the README yet: game pictures are game art (LEGAL.md); decide with the user before adding any.
+
 ## 2026-11-30 (37): the user's layout-page picks for the full survey applied
 
 **Done** (user: "done picking, apply them")
