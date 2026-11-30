@@ -20,8 +20,11 @@
 - chapter2_start_guild: shot `guild_front_both` renamed `guild_front` (now bottom). guild_entrance_width: the ladder room
   reference re-made (the old one had caught the stacked glide; the width changes are at the same frames, min_gap passes).
 
-- 0.6.0-alpha packages rebuilt from 38510af (untagged, not published): AppImage SMOKE OK (dist/smoke-linux.png, start
-  screen), Windows zip (SOURCE.txt -> 38510af), `dist/SHA256SUMS-0.6.0.txt` updated, notes ../work/release-notes-0.6.0.md.
+- **0.6.0-alpha published** (user: "publish that under 0.6.0 if all tests passed"; scenarios 29/29, unit 34/34): tag
+  `v0.6.0-alpha` on 07356a7, packages rebuilt from the tag (start screen "Version 0.6.0-alpha", SMOKE OK), main + tag pushed
+  to origin and gitea, GitHub pre-release https://github.com/AiODillen/SkyPC/releases/tag/v0.6.0-alpha with the AppImage,
+  the Windows zip and SHA256SUMS.txt; notes from ../work/release-notes-0.6.0.md. (Host git push to GitHub has no
+  credentials: push from the container, `./dev x` with `gh auth setup-git`.)
 
 **Next**
 - M19A0101 (map 378) still undecided. Coverage gaps from (34) remain.
