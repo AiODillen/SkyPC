@@ -692,6 +692,9 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "Beside the bag and shop lists, a panel shows the highlighted item's full description, its category and prices, "
             "and for a TM the move's type, power, accuracy and PP. Only in wide views where there is room, with the native "
             "game windows.");
+        bool_row(leftPane, rightPane, "Achievement pop-ups", SETTING(achievement_toasts),
+            "Shows a note at the top of the window when you unlock an achievement. The list is in the menu under "
+            "Achievements. Started from RecompLauncher, the launcher shows its own note instead.");
         number_row(leftPane, rightPane, "Talk box size", SETTING(talk_size),
             "Size of the talk box and its text. The text is re-wrapped to the larger box; the game's pages stay the same.",
             100, 150, 10, "%").root()->SetId("talk-size");

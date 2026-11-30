@@ -1,0 +1,55 @@
+# SkyPC achievements (achievements.hpp). Compiled in; tools/achievement_list.py makes RecompLauncher's events list from it.
+# One per line:  ID KEY POINTS TYPE CATEGORY RULE ARGS... | Title | Description
+#   ID        the achievement's number in RecompLauncher's list: never change or reuse one (new ones get the next number)
+#   KEY       stable event name (never rename: it is the unlock's id locally and in RecompLauncher)
+#   POINTS    5, 10, 25 or 50 (Recomp Achievements' scale)
+#   TYPE      progression (needed for Beaten), win (the story's end), bonus (not needed for Mastered), - (none)
+#   CATEGORY  story, exploration, team, postgame
+#   RULE      cleared D[,D...]   every dungeon id cleared (SCRIPT_VARS DUNGEON_CONQUEST_LIST; a counter with several)
+#             cleared_count N    N dungeons of any kind cleared (bits set in that list)
+#             log FIELD N        adventure log counter >= N: dungeons, evolutions, eggs, faints, joined, battled, moves, recycled
+#             rank N             exploration team rank >= N (0 Normal .. 8 Master .. 12 Guildmaster)
+#             episodes N         N special episodes finished
+# Dungeon ids: pmdsky-debug enum dungeon_id. Titles and texts are our own.
+
+1  beach_cave        5 progression story  cleared 1    | First Expedition | Clear Beach Cave and get the Relic Fragment back.
+2  drenched_bluff    5 progression story  cleared 3    | Pearl Diver | Clear Drenched Bluff.
+3  mt_bristle        5 progression story  cleared 5    | Rescue on the Peak | Reach the peak of Mt. Bristle.
+4  waterfall_cave   10 progression story  cleared 6    | Behind the Falls | Find what lies behind the waterfall.
+5  apple_woods      10 progression story  cleared 7    | Perfect Apples | Bring back Perfect Apples from Apple Woods.
+6  foggy_forest     10 progression story  cleared 12   | Through the Fog | Clear Foggy Forest.
+7  steam_cave       10 progression story  cleared 16   | Hot on the Trail | Reach the peak of Steam Cave.
+8  amp_plains       10 progression story  cleared 19   | Thunderstruck | Reach Amp Clearing.
+9  quicksand        10 progression story  cleared 23   | Under the Sand | Reach the Underground Lake.
+10 crystal_lake     10 progression story  cleared 26   | Crystal Clear | Reach Crystal Lake.
+11 sealed_ruin      10 progression story  cleared 31   | Deep in the Ruin | Reach the bottom of the Sealed Ruin.
+12 brine_cave       10 progression story  cleared 37   | Into the Deep | Reach the depths of Brine Cave.
+13 hidden_land      25 progression story  cleared 39   | Land of Legends | Climb to the Hidden Highland.
+14 temporal_tower   50 win         story  cleared 43   | Time Restored | Reach the top of Temporal Tower and set time right.
+
+15 dungeons_10       5 -           exploration  log dungeons 10    | Explorer | Clear 10 dungeons.
+16 dungeons_50      10 -           exploration  log dungeons 50    | Seasoned Explorer | Clear 50 dungeons.
+17 dungeons_150     25 bonus       exploration  log dungeons 150   | Veteran Explorer | Clear 150 dungeons.
+18 cleared_all_40   25 bonus       exploration  cleared_count 40   | Cartographer | Clear 40 different dungeons.
+19 rank_bronze       5 -           exploration  rank 1             | Bronze Rank | Raise your exploration team to Bronze Rank.
+20 rank_diamond     10 -           exploration  rank 4             | Diamond Rank | Raise your exploration team to Diamond Rank.
+21 rank_master      25 bonus       exploration  rank 8             | Master Rank | Raise your exploration team to Master Rank.
+22 rank_guildmaster 50 bonus       exploration  rank 12            | Guildmaster Rank | Raise your exploration team to Guildmaster Rank.
+
+23 joined_10         5 -           team  log joined 10     | New Friends | Have 10 kinds of Pokemon join your team.
+24 joined_50        10 -           team  log joined 50     | Growing Team | Have 50 kinds of Pokemon join your team.
+25 joined_150       25 bonus       team  log joined 150    | Full House | Have 150 kinds of Pokemon join your team.
+26 battled_200      10 -           team  log battled 200   | Field Researcher | Battle 200 kinds of Pokemon.
+27 evolved          10 -           team  log evolutions 1  | Growing Up | Evolve a team member at Luminous Spring.
+28 egg_hatched       5 -           team  log eggs 1        | Fresh Start | Hatch an Egg.
+29 moves_100        10 -           team  log moves 100     | Move Tutor | Learn 100 different moves.
+30 first_faint       5 -           team  log faints 1      | Lesson Learned | Faint in a dungeon for the first time.
+31 recycled_50       5 -           team  log recycled 50   | Waste Not | Trade at the Recycle Shop 50 times.
+
+32 dark_crater      25 -           postgame  cleared 69    | Into the Darkness | Reach the bottom of Dark Crater.
+33 spacial_rift     25 -           postgame  cleared 66    | Rift Walker | Reach the bottom of Spacial Rift.
+34 sky_peak         25 -           postgame  cleared 122   | On Top of the World | Reach the summit of Sky Peak.
+35 special_episodes 25 -           postgame  episodes 5    | Side Stories | Finish all five special episodes.
+36 zero_isle_south  25 bonus       postgame  cleared 102   | Nothing to Lose | Clear Zero Isle South.
+37 destiny_tower    50 bonus       postgame  cleared 104   | Tower of Fate | Clear Destiny Tower.
+38 final_maze       50 bonus       postgame  cleared 191   | Dojo Master | Clear the Final Maze at the Marowak Dojo.

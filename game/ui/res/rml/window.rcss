@@ -162,6 +162,78 @@ window progress {
     margin: 6dp 0 var(--space-2xs) 0;
 }
 
+/* F1 > Achievements (from Dusklight's window.rcss, CC0) */
+achievement-total {
+    position: absolute;
+    top: 0;
+    right: var(--toolbar-height);
+    height: var(--toolbar-height);
+    line-height: var(--toolbar-height);
+    font-family: var(--font-family-heading);
+    font-weight: bold;
+    font-size: var(--font-size-md);
+    color: rgba(var(--color-text-rgb), 55%);
+    pointer-events: none;
+}
+
+achievement-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10dp;
+    padding: var(--space-md) 0;
+    border-bottom-width: 1dp;
+    border-bottom-color: rgba(var(--color-border-rgb), 30%);
+}
+
+achievement-info {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+achievement-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+}
+
+achievement-name {
+    flex: 1;
+    font-weight: bold;
+}
+
+achievement-name.unlocked {
+    color: var(--color-warning);
+}
+
+achievement-points {
+    font-size: var(--font-size-xs);
+    color: rgba(var(--color-text-rgb), 55%);
+}
+
+.achievement-desc {
+    display: block;
+    color: rgba(var(--color-text-rgb), 55%);
+    font-size: var(--font-size-md);
+    margin: var(--space-xs) 0 0 0;
+}
+
+window progress {
+    margin: 6dp 0 var(--space-2xs) 0;
+}
+
+achievement-progress {
+    display: block;
+    font-size: var(--font-size-xs);
+    color: rgba(var(--color-text-rgb), 45%);
+}
+
+button.achievement-clear {
+    flex: 0 0 auto;
+    align-self: center;
+    opacity: 0.45;
+}
+
 preset-grid {
     display: flex;
     flex-direction: row;

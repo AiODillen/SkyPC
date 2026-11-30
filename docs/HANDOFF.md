@@ -29,11 +29,30 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   exact move stats `dungeon_exact_move_stats`; team control `dungeon_team_control`; aspect ratios `widescreen_dungeon`,
   `widescreen_ground`; window layouts `layouts_dungeon`, `layouts_ground`; skip logos/intro `boot_skip_logos` (and
   `boot_with_logos`); text speed `text_speed_instant`; talk size + smooth font `talk_box_large_smooth`; skip seen scenes
-  `skip_seen_scenes`; width flicker `guild_entrance_width`; guild gate both screens `chapter2_start_guild`; story jumps `story_*`; chapter change `chapter2_to_3`; GPU leak `gpu_memory_width_changes`; scene
+  `skip_seen_scenes`; achievements `achievements_unlock` (toast, F1 window pictures via `ui`) and `achievements_launcher`
+  (fake RecompLauncher via `launcher`/`expect_launcher`); width flicker `guild_entrance_width`; guild gate both screens `chapter2_start_guild`; story jumps `story_*`; chapter change `chapter2_to_3`; GPU leak `gpu_memory_width_changes`; scene
   table `scene_layout_table` + `opening_layouts`; Beach Cave `beach_cave_layout`; bug dump `bug_report` (older cmake test).
   Not covered yet: Exp. Share, push allies, partner traps / pitfall / one-room Monster Houses, fewer pauses (tips, weather,
   camera, Chimecho), appraise all (needs a save with boxes at Xatu), starter / same-type partner (a new game to the quiz
   end), Arrange HUD, menu columns per menu, gamepad stylus / analog movement, item / IQ panels in ground menus.
+
+## Achievements (local + RecompLauncher) - 2026-11-30
+- After Dusklight's (CC0). Table `game/src/achievements.txt` (compiled in; header explains ID/KEY/POINTS/TYPE/CATEGORY/RULE).
+  Never change or reuse an ID or KEY (the launcher stores unlocks by them); after any table edit run
+  `build/game/skypc --achievement-list tools/recomp-achievements.json` (ctest `achievements` compares).
+- `achievements.cpp` pure logic (parse, rules, Tracker with the data folder's `achievements.txt`); a rule must hold on two
+  checks in a row to unlock. main.cpp `achievements_tick` every 30 frames in ground/dungeon mode after the title menu reads
+  (EU): DUNGEON_CONQUEST_LIST `0x022AB9EC+0x1F7` (dungeon id n = bit n%8 of byte n/8, checked: town save has 1 2 3),
+  SPECIAL_EPISODE_CONQUEST `+0x18E` (bits; mapping to episodes not checked), adventure log `[0x020B0894]` (+0x10 dungeons,
+  +0x18 evolutions, +0x1C eggs, +0x24 faints, +0x2C joined, +0x30 battled, +0x34 moves, +0x3C recycled), rank points
+  `0x022AC264` (TEAM_NAME+0xC) against RANK_UP_TABLE `0x020A30C8` (+4 of each 16 bytes = points to leave rank n: 100 300
+  1600 ...). `EOS_ACH_TRACE=1` logs the state each check. Reads only: replays and dumps are unaffected.
+- RecompLauncher: `rl_channel.cpp` (own code; their SDK's license is not GPL-compatible) connects to `RL_SESSION` at start:
+  hello (console nds, events), `save_loaded` when a game is entered from the title menu, an `event` per held rule once per
+  load, `casual` for replays/scripts ("replay"), story jumps/acting ("debug"), dungeon cheats ("cheats"), `presence`
+  "Chapter N[, exploring a dungeon]". The launcher's `quiet` hides our toast. Log lines `achievement: ...`.
+- `tools/scenario_test.py`: `ui FILE` (a --ui-script; its shot:NAME pictures compared as ui_NAME), `launcher` (fake launcher on
+  a Unix socket, launcher.log), `expect_launcher REGEX`.
 
 ## Dungeon / text speed (QoL tier 1) - 2026-11-26
 - First-start greeting (2026-11-29): `ui::make_greeting()` in ui/preset.cpp, shown from `attach()` before the presets while

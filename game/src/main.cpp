@@ -46,6 +46,8 @@
 #include "native_sprites_pass.hpp"
 #include "scene_layout.hpp"
 #include "story_jump.hpp"
+#include "achievements.hpp"
+#include "rl_channel.hpp"
 #include "item_info.hpp"
 
 namespace {
@@ -1477,6 +1479,7 @@ public:
             const bool ground_changed = ground != ground_;
             if (ground_changed) std::fprintf(stderr, "layout: %s (frame %llu)\n", ground ? "ground mode" : "not ground mode", (unsigned long long)frames_);
             ground_ = ground;
+            if (frames_ % 30 == 0) achievements_tick(dungeon);
             if (!ground) ffcc_ground_layers[0] = ffcc_ground_layers[1] = 0, cfie::still_picture[0] = cfie::still_picture[1] = 0, cfie::map_edges = {};
             if (!dungeon) ffcc_map_layers = ffcc_wide_3d_sides = ffcc_wide_obj = 0;
             ffcc_ring_extra = dungeon ? cfie::kMaxDungeonExtra : cfie::kMaxWideExtra;
@@ -2521,6 +2524,7 @@ private:
             if (a == input::Action::WarpStairs) cfie::request_stairs = true;
             else if (a == input::Action::LevelUp) cfie::request_levels = 5;
             else cfie::request_skip = true;
+            achievements_casual("cheats");
             recorder.command(frames_ + 1, step);
             checkpoint_recorder_.command(frames_ + 1, step);
             if (compare_) compare_steps_.push_back(step);
@@ -3504,6 +3508,87 @@ public:
         return !runtime_->peek32(gs + 0x10C) && !runtime_->peek32(gs + 0xF0) &&
                (accepted == 3 || (accepted == 4 && !runtime_->peek32(gs + 0xEC)));
     }
+    // Achievements (achievements.hpp), every 30 frames from the frame loop: the save state the rules read, from guest memory
+    // (EU addresses, pmdsky-debug). Only read in ground or dungeon mode, after the title menu: a save is loaded then.
+    eos::ach::State read_achievement_state(bool dungeon) const {
+        eos::ach::State st;
+        constexpr uint32_t kVars = 0x022AB9EC;         // SCRIPT_VARS_VALUES
+        constexpr uint32_t kAdventureLogPtr = 0x020B0894, kRankPoints = 0x022AC258 + 0xC, kRankUpTable = 0x020A30C8;
+        const uint32_t log = runtime_->peek32(kAdventureLogPtr);
+        if (!title_seen_ || !(ground_ || dungeon) || log < 0x02000000 || log >= 0x02400000) return st;
+        for (uint32_t i = 0; i < 32; ++i) st.conquest[i] = uint8_t(runtime_->peek8(kVars + 0x1F7 + i));
+        st.episodes = uint8_t(runtime_->peek8(kVars + 0x18E));
+        static constexpr uint32_t kLogOffsets[] = {0x10, 0x18, 0x1C, 0x24, 0x2C, 0x30, 0x34, 0x3C};  // (LogField order)
+        for (size_t i = 0; i < std::size(kLogOffsets); ++i) st.log[i] = runtime_->peek32(log + kLogOffsets[i]);
+        st.rank_points = runtime_->peek32(kRankPoints);
+        for (uint32_t r = 0; r < 13; ++r) st.rank_thresholds[r] = runtime_->peek32(kRankUpTable + r * 16 + 4);
+        st.valid = true;
+        return st;
+    }
+    void achievements_casual(const char* reason) {
+        if (ach_casual_.insert(reason).second) {
+            std::fprintf(stderr, "achievement: casual from now (%s, frame %llu)\n", reason, (unsigned long long)frames_);
+            rl::casual(reason);
+        }
+    }
+    void achievements_tick(bool dungeon) {
+        if (!runtime_) return;
+        auto& tracker = eos::ach::tracker();
+        if (!ach_loaded_) {
+            ach_loaded_ = true;
+            tracker.load(report::data_dir() / "achievements.txt");
+        }
+        rl::poll();
+        if (restore_frame || !script.empty()) achievements_casual("replay");  // (a dump, a recording or a test script plays)
+        if (runtime_->overlay_loaded(0) && runtime_->overlay_loaded(1)) {  // (the title menu: whatever is loaded next is a save)
+            if (!ach_at_title_) tracker.update({}, 0);
+            ach_at_title_ = true;
+            return;
+        }
+        const eos::ach::State st = read_achievement_state(dungeon);
+        if (!st.valid) return;
+        if (ach_at_title_) {
+            ach_at_title_ = false;
+            ach_sent_.clear();
+            rl::save_loaded(frames_);
+            std::fprintf(stderr, "achievement: save loaded (frame %llu)\n", (unsigned long long)frames_);
+        }
+        if (std::getenv("EOS_ACH_TRACE")) {
+            std::string c;
+            for (int id = 0; id < 256; ++id) if (st.conquest[size_t(id) / 8] >> (id % 8) & 1) c += " " + std::to_string(id);
+            std::fprintf(stderr, "achievement state f=%llu rank %d (%u pts) episodes %02x log", (unsigned long long)frames_,
+                         eos::ach::rank_of(st), st.rank_points, st.episodes);
+            for (const uint32_t v : st.log) std::fprintf(stderr, " %u", v);
+            std::fprintf(stderr, " cleared:%s rank table", c.c_str());
+            for (const uint32_t v : st.rank_thresholds) std::fprintf(stderr, " %u", v);
+            std::fprintf(stderr, "\n");
+        }
+        const auto now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        const auto unlocked = tracker.update(st, now);
+        for (const eos::ach::Def* d : unlocked)
+            std::fprintf(stderr, "achievement: unlocked %s (frame %llu)\n", d->key.c_str(), (unsigned long long)frames_);
+        if (!unlocked.empty() && settings.achievement_toasts && !rl::quiet()) {  // (several at once, e.g. an older save: one toast)
+            std::string names;
+            for (const eos::ach::Def* d : unlocked) names += (names.empty() ? "" : "\n") + d->title;
+            ui::push_toast(unlocked.size() == 1
+                               ? ui::Toast{"achievement", "Achievement unlocked", unlocked[0]->title + "\n" + unlocked[0]->description, std::chrono::seconds(5)}
+                               : ui::Toast{"achievement", std::to_string(unlocked.size()) + " achievements unlocked", names, std::chrono::seconds(6)});
+        }
+        if (tracker.dirty()) tracker.save();
+        if (rl::connected()) {
+            for (const std::string& key : tracker.holding())  // (the launcher keeps its own unlocks: every held rule, once a session)
+                if (ach_sent_.insert(key).second) {
+                    rl::event(key, frames_);
+                    std::fprintf(stderr, "achievement: sent %s to RecompLauncher (frame %llu)\n", key.c_str(), (unsigned long long)frames_);
+                }
+            const int chapter = runtime_->peek8(0x022AB9EC + 0xBC);
+            rl::presence((chapter <= 1 ? std::string("Prologue") : "Chapter " + std::to_string(chapter - 1)) +
+                         (dungeon ? ", exploring a dungeon" : ""));
+        }
+    }
+    bool ach_loaded_ = false, ach_at_title_ = false;
+    std::set<std::string> ach_sent_, ach_casual_;  // events sent to RecompLauncher since the save was loaded; casual reasons sent
+
     bool queue_acting(const std::string& spec) {
         constexpr uint32_t kGroundStatePtrs = 0x02325834, kLevelList = 0x020A5BD8, kLevels = 0x2470 / 12;  // (script_level table; 0x020A4CEC holds its names)
         if (!ground_) return false;
@@ -3564,6 +3649,7 @@ public:
         runtime_->poke8(gs + 0x11C, uint32_t(arg) & 0xFF);
         runtime_->poke8(gs + 0x11D, 0);
         runtime_->poke8(gs + 0x10C, 6);
+        achievements_casual("debug");
         std::fprintf(stderr, "acting: frame %llu level %s (%d) scene %s\n", (unsigned long long)frames_, level.c_str(), id,
                      scene.c_str());
         return true;
@@ -3611,6 +3697,7 @@ public:
             runtime_->poke8(gs + 0x11D, 0);
             runtime_->poke8(gs + 0x10C, 2);
         }
+        achievements_casual("debug");
         std::fprintf(stderr, "story jump: frame %llu %s (%s)\n", (unsigned long long)frames_,
                      eos::story::Table::label(*p).c_str(), continuing ? "at Continue" : "from free walking");
         return true;
@@ -4148,6 +4235,10 @@ int main(int argc, char** argv) {
             first_run = true;
         } else if (a == "--no-exe-icon") {
             no_exe_icon = true;
+        } else if (a == "--achievement-list" && has_value) {  // writes RecompLauncher's events list for achievements.txt (tools/recomp-achievements.json)
+            std::ofstream out(argv[++i], std::ios::binary | std::ios::trunc);
+            out << eos::ach::events_list_json(eos::ach::builtin(), "skypc", ">=0.7.0");
+            return out ? 0 : 1;
         } else if (a == "--setup-only") {
             setup_only = true;
         } else if (a == "--ui-script" && has_value) {
@@ -4364,6 +4455,10 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     if (patch_exe_icon) app_icon::clean_up_exe();
 #endif
+
+    // RecompLauncher's achievement channel (rl_channel.hpp): only when the launcher started us (RL_SESSION), not for setup.
+    if (!setup_only && rl::connect("skypc", std::string(FFCC_VERSION).substr(0, std::string(FFCC_VERSION).find('-'))))
+        std::fprintf(stderr, "achievement: connected to RecompLauncher\n");
 
     // Which game runs: the ROM on the command line as it is, or the game set up from the player's ROM -- which the start
     // screen sets up, in the window, when there is none or it is out of date.

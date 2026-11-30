@@ -21,6 +21,11 @@ Scenario file (one command per line, # comments):
   min_gap FRAMES REGEX           log lines matching REGEX that say "(frame N)" are at least FRAMES frames apart (no flicker)
   shot FRAME LABEL [PERCENT]     a picture at FRAME, compared with the reference; at most PERCENT of the pixels (default 1)
                                  may differ (scripted runs repeat exactly; the margin is for GPU rounding)
+  ui FILE [PERCENT]              drive the menus with a UI script from tests/ (--ui-script); each picture it saves (shot:NAME)
+                                 is compared with the reference ui_NAME.png like `shot`
+  launcher                       a fake RecompLauncher: RL_SESSION points the game at a local socket; the launcher answers
+                                 "quiet" and keeps every line the game sends (launcher.log). Not on Windows
+  expect_launcher REGEX          the game sent the launcher a line matching it
   vram_growth MB [WARMUP [REGEX]] the game's graphics memory (Linux drm fdinfo) may grow at most MB after the WARMUP-th
                                  (default 1st) log line matching REGEX (default: dungeon or ground mode); skipped where not
                                  readable. The warm-up skips first-use allocations (driver caches) that are not a leak
@@ -45,7 +50,8 @@ ALWAYS_FORBID = [r"=== CRASH", r"^fatal:", r"layout: Controls chart shown"]  # (
 
 def parse(path):
     s = {"save": None, "scripts": [], "steps": [], "args": [], "settings": [], "env": [], "frames": None, "window": "1280x720",
-         "expect": [], "forbid": list(ALWAYS_FORBID), "gaps": [], "shots": [], "vram": None}
+         "expect": [], "forbid": list(ALWAYS_FORBID), "gaps": [], "shots": [], "vram": None, "ui": None,
+         "launcher": False, "expect_launcher": []}
     for n, raw in enumerate(open(path, encoding="utf-8"), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -80,6 +86,13 @@ def parse(path):
             s["gaps"].append((int(w[0]), " ".join(w[1:])))
         elif cmd == "shot":
             s["shots"].append((int(w[0]), w[1], float(w[2]) if len(w) > 2 else 1.0))
+        elif cmd == "ui":
+            s["ui"] = (w[0], float(w[1]) if len(w) > 1 else 1.0)
+        elif cmd == "launcher":
+            s["launcher"] = True
+        elif cmd == "expect_launcher":
+            s["launcher"] = True
+            s["expect_launcher"].append(rest)
         elif cmd == "vram_growth":
             s["vram"] = (float(w[0]), int(w[1]) if len(w) > 1 else 1, " ".join(w[2:]) or r"layout: (dungeon|ground mode)")
         else:
@@ -101,6 +114,37 @@ def script_steps(files):
                 raise SystemExit(f"{f}: relative frames (+N) are not supported in scenario scripts")
             steps.append((int(frame), cmd))
     return steps
+
+
+def fake_launcher(path, log_path):
+    """RecompLauncher's side of the achievement channel (Recomp Achievements SPEC.md): accepts the game, says "quiet",
+    writes every line the game sends to log_path. Returns the thread (daemon) after the socket listens."""
+    import socket
+    if os.path.exists(path):
+        os.unlink(path)
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(path)
+    srv.listen(4)
+
+    def serve():
+        with open(log_path, "w", encoding="utf-8") as log:
+            while True:
+                try:
+                    conn, _ = srv.accept()
+                except OSError:
+                    return
+                conn.sendall(b'{"t":"quiet"}\n')
+                while True:
+                    data = conn.recv(4096)
+                    if not data:
+                        break
+                    log.write(data.decode("utf-8", errors="replace"))
+                    log.flush()
+                conn.close()
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    return srv
 
 
 def vram_kib(pid):
@@ -160,7 +204,20 @@ def main():
     cmd = [a.skypc, a.rom, "--data-dir", os.path.join(out, "data"), "--save-file", save, "--input-script",
            os.path.join(out, "script.txt"), "--unpaced", "--window-size", s["window"],
            "--exit-after-frames", str(s["frames"])] + s["args"]
+    ui_dir = os.path.join(out, "ui")
+    if s["ui"]:
+        os.makedirs(ui_dir, exist_ok=True)
+        cmd += ["--ui-script", os.path.join(ROOT, "tests", s["ui"][0]), "--ui-shots", ui_dir]
     env = dict(os.environ)
+    launcher_log = os.path.join(out, "launcher.log")
+    launcher = None
+    if s["launcher"]:
+        if os.name == "nt":
+            print("SKIP: the fake launcher needs a Unix socket")
+            return SKIP
+        sock = os.path.join(out, "rl.sock")
+        launcher = fake_launcher(sock, launcher_log)
+        env["RL_SESSION"] = sock
     env.setdefault("SDL_VIDEODRIVER", "offscreen")
     env["SDL_AUDIO_DRIVER"] = "dummy"  # (silent: agent and test runs never play sound)
     env["FFCC_NO_CRASH_DIALOG"] = "1"
@@ -186,9 +243,17 @@ def main():
         rc = proc.wait()
         if s["vram"]:
             sampler.join()
+    if launcher:
+        time.sleep(0.3)  # (the server thread writes what was still in flight)
+        launcher.close()
     text = open(log_path, encoding="utf-8", errors="replace").read()
     lines = text.splitlines()
     fails = []
+    if s["launcher"]:
+        sent = open(launcher_log, encoding="utf-8").read().splitlines() if os.path.exists(launcher_log) else []
+        for rx in s["expect_launcher"]:
+            if not any(re.search(rx, l) for l in sent):
+                fails.append(f"the launcher got no line matching: {rx}")
     if rc != 0:
         fails.append(f"exit code {rc}")
     for rx in s["expect"]:
@@ -205,8 +270,13 @@ def main():
                 fails.append(f"two lines matching {rx} only {b_ - a_} frames apart (frames {a_}, {b_}; at least {gap})")
                 break
     goldens = os.path.join(ROOT, "scenarios", "goldens", name)
-    for frame, label, pct in s["shots"]:
-        got = os.path.join(out, label + ".png")
+    pictures = [(frame, label, pct, os.path.join(out, label + ".png")) for frame, label, pct in s["shots"]]
+    if s["ui"]:
+        names = sorted(f[:-4] for f in os.listdir(ui_dir) if f.endswith(".png"))
+        if not names:
+            fails.append("the UI script saved no picture")
+        pictures += [("ui", "ui_" + n, s["ui"][1], os.path.join(ui_dir, n + ".png")) for n in names]
+    for frame, label, pct, got in pictures:
         ref = os.path.join(goldens, label + ".png")
         if not os.path.exists(got):
             fails.append(f"no picture {label} (frame {frame})")

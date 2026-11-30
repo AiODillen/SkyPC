@@ -96,6 +96,7 @@ toast message row.muted {
     opacity: 0.5;
 }
 
+toast.achievement,
 toast.warning {
     --toast-border-color: var(--color-accent);
     --toast-heading-color: var(--color-accent);

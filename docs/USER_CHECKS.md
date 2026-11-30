@@ -6,6 +6,9 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-30 Achievements: load your save, a pop-up lists what it has already done; F1 > Achievements shows the tabs; later
+  unlocks pop up as you play. From RecompLauncher (with achievements on for your account) the launcher shows them instead;
+  check our recomp id there is `skypc` (PUBLISHING.md "Achievements").
 - 2026-11-29 0.6.0-alpha (dist/, not published): long session with the wide view (no VRAM growth), dungeon X menu + tracker, moves panel / L wheel, first-start greeting, Windows zip.
 - 2026-11-29 Moves: hold L in a dungeon (moves around the leader; with Settings > Game L+A/B/X/Y on, all four); X > Moves shows a details panel beside the list (power, accuracy, PP, range, description); choosing Info and closing it shows no jump; partner moves have a round green check.
 - 2026-11-29 Dungeon X menu: opens in the middle (area name over it, team info at the bottom), team cards and map stay at the left, the mission tracker at the right lists the story goal and your accepted jobs for this dungeon with their floors (take a job on the board, enter its dungeon, press X); the map also stays under the bag and moves lists.

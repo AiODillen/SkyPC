@@ -78,6 +78,14 @@ save format are not changed.
 - **Exact move power and accuracy** in move descriptions.
 - **Partners set off hidden traps**, **pitfalls drop you a floor** in towers, **no one-room Monster Houses**.
 
+## Achievements
+
+- **38 achievements** for the story, exploring, the team and the post-game (F1 → Achievements; Settings → Interface →
+  *Achievement pop-ups*). They follow your save: an older save unlocks what it has already done the first time you load it.
+- **With RecompLauncher** they are Recomp Achievements: the launcher shows the unlock, keeps your profile, Beaten and
+  Mastered, and counts unlocks made live on your own save as Ranked (cheats, story jumps and replays make a session
+  Casual).
+
 ## For testing and bug reports
 
 - **Bug dumps:** F1 → *Bug dump* saves a screenshot, your description and a replayable checkpoint, so a problem can be

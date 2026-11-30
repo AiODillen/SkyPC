@@ -1,0 +1,17 @@
+# Achievements under RecompLauncher (a fake launcher on a local socket, RL_SESSION): the game says hello, reports the
+# loaded save, the achievements whose rules hold as events, the scripted run as Casual and a now-playing line; the launcher
+# answers "quiet", so the game shows no toast of its own (shot: no toast at the frame achievements_unlock has one).
+save eos-town-user
+repeat 600 1100 45 press A 2
+launcher
+frames 1000
+expect ^achievement: connected to RecompLauncher
+expect ^achievement: sent beach_cave to RecompLauncher
+expect_launcher ^\{"t":"hello","sdk":1,"console":"nds","memory":false,"game":"skypc","version":"\d+\.\d+\.\d+"\}$
+expect_launcher ^\{"t":"casual","reason":"replay"\}$
+expect_launcher ^\{"t":"save_loaded","frame":\d+\}$
+expect_launcher ^\{"t":"event","name":"beach_cave","frame":\d+\}$
+expect_launcher ^\{"t":"event","name":"drenched_bluff","frame":\d+\}$
+expect_launcher ^\{"t":"event","name":"first_faint","frame":\d+\}$
+expect_launcher ^\{"t":"presence","text":"Chapter 3"\}$
+shot 960 no_toast

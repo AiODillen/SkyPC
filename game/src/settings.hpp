@@ -114,6 +114,7 @@ struct Settings {
     GameFont game_font = GameFont::Pixel;  // letters of the native game windows and HUD (clearer text: Smooth)
     MenuStyle menu_style = MenuStyle::Rim;  // look of the native menus and talk box
     bool item_info = true;      // a details panel beside the bag / shop list (item_info.hpp): description, prices, a TM's move
+    bool achievement_toasts = true;  // a toast when an achievement unlocks (achievements.hpp; RecompLauncher shows its own)
     int talk_size = 100;        // the native talk box's size in percent (100-150; its text is re-wrapped to it)
     bool skip_prelaunch = false;  // start straight into the game when it is set up
     bool check_updates = true;    // look for a newer release on GitHub at start (see update_check.hpp)

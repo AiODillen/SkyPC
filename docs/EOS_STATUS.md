@@ -2,6 +2,32 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-11-30 (39): achievements, local and through RecompLauncher (after Dusklight)
+
+**Done** (user: "work on implementing recomplauncher and non recomplauncher achievements. orient on what dusklight does")
+- Dusklight's design (table of achievements with checks, progress + unlock file, toast, F1 > Achievements window with
+  category tabs, progress bars, clear one/all, a pop-up setting) ported: `game/src/achievements.{hpp,cpp,txt}`,
+  `ui/achievements_window.*`, Settings > Interface > Achievement pop-ups. 38 achievements (14 story incl. the win at
+  Temporal Tower, 8 exploration incl. ranks, 9 team from the adventure log, 7 post-game); rules on the save state only.
+- RecompLauncher (Recomp Achievements, events source): own channel client `rl_channel.cpp` (their library's license is
+  not GPL-compatible, LICENSING.md). List for the launcher `tools/recomp-achievements.json` (`skypc --achievement-list`).
+- Evidence: ctest `achievements` (parse, rules incl. EU rank table, tracker steady/persist/clear, list file in sync, the
+  channel against a fake launcher socket); `scenario_achievements_unlock` (user town save: beach_cave, drenched_bluff,
+  first_faint unlock at frame 900, one toast "3 achievements unlocked", F1 window Story/Team pictures, all looked at) and
+  `scenario_achievements_launcher` (hello/casual/save_loaded/3 events/presence "Chapter 3" received, no own toast).
+  `ctest -LE scenario` 35/35. Windows: test_achievements.exe cross-builds (named-pipe path compiles; not run).
+
+**Broken / open**
+- Only early-game addresses are seen working (conquest bits 1-3, the log). Rank points (TEAM_NAME+0xC) were 0 on every
+  save here; special-episode bits and late dungeon ids (43 Temporal Pinnacle, 69, 66, 122, 102, 104, 191) are from
+  pmdsky-debug, not seen set. A late-game save would check them (`EOS_ACH_TRACE=1`).
+- Launcher side unchecked for real: our recomp id is assumed `skypc`; `console` "nds" is not in SPEC.md's list.
+
+**Next**
+1. With a later save: `work/ach/probe.txt` style run with `EOS_ACH_TRACE=1`, check rank and late dungeon bits.
+2. Submit `tools/recomp-achievements.json` with the RecompLauncher entry (PUBLISHING.md "Achievements").
+3. Release notes for 0.7.0: mention achievements (docs/FEATURES.md has them).
+
 ## 2026-11-30 (38): README split into a landing page and linked docs
 
 **Done** (user: "is the repo readme up to date? ... make it more presentable and split the technical information and other

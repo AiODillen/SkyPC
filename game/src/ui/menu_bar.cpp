@@ -5,6 +5,7 @@
 #include <algorithm>
 #include "menu_bar.hpp"
 
+#include "achievements_window.hpp"
 #include "app.hpp"
 #include "host.hpp"
 #include "modal.hpp"
@@ -131,6 +132,7 @@ std::vector<LocalDump> local_dumps() {
 
 void MenuBar::build_tabs() {
     mTabBar->add_tab("Settings", [this] { push(std::make_unique<SettingsWindow>()); }).root()->SetId("open-settings");
+    mTabBar->add_tab("Achievements", [this] { push(std::make_unique<AchievementsWindow>()); }).root()->SetId("open-achievements");
 
     // Debug: native rendering vs the game's own, per part (testing the native replacements).
     mTabBar->add_tab("Debug", [this] { push(std::make_unique<DebugWindow>()); }).root()->SetId("open-debug");

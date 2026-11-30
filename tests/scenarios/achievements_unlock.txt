@@ -1,0 +1,14 @@
+# Achievements without RecompLauncher: Continue on the user's town save (Beach Cave and Drenched Bluff cleared, one faint):
+# those three unlock one check after the save is loaded (toast shot), nothing later in the story does, and F1 >
+# Achievements shows them (UI script pictures: the Story tab, the Team tab).
+save eos-town-user
+repeat 600 1100 45 press A 2
+ui eos_achievements_ui.txt
+frames 30000
+expect ^achievement: save loaded
+expect ^achievement: unlocked beach_cave
+expect ^achievement: unlocked drenched_bluff
+expect ^achievement: unlocked first_faint
+forbid ^achievement: unlocked (mt_bristle|temporal_tower|rank_|dungeons_10)
+forbid ^achievement: sent
+shot 960 toast

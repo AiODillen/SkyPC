@@ -34,6 +34,7 @@ cartridge. Do not ask for ROMs in the issues.
 | The same, from RecompLauncher | `recompdata` in the game's folder in your Recomp Library (the launcher backs up and cloud-syncs `saves`); the first start there copies in the saves and settings from the folders above |
 | The game's save | `saves/cfie.sav` in that folder (the cartridge's own save) |
 | The log | `logs/skypc.log` |
+| Achievements | `achievements.txt` (what you unlocked; RecompLauncher keeps its own copy for its profile) |
 
 On the start screen, Settings → Game files → *Open data folder* opens it, and *Set up again* rebuilds the game.
 

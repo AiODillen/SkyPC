@@ -113,7 +113,11 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/scene_layouts.inc CONTENT 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/story_points.txt)
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/src/story_points.txt SKYPC_STORY_POINTS)
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/story_points.inc CONTENT "R\"STORY(@SKYPC_STORY_POINTS@)STORY\"\n" @ONLY)
-target_sources(skypc PRIVATE src/scene_layout.cpp src/menu_layout.cpp src/mission_tracker.cpp src/ds_compare.cpp src/story_jump.cpp)
+# The achievements table (src/achievements.txt), compiled in the same way.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/achievements.txt)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/src/achievements.txt SKYPC_ACHIEVEMENTS)
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/achievements.inc CONTENT "R\"ACH(@SKYPC_ACHIEVEMENTS@)ACH\"\n" @ONLY)
+target_sources(skypc PRIVATE src/scene_layout.cpp src/menu_layout.cpp src/mission_tracker.cpp src/ds_compare.cpp src/story_jump.cpp src/achievements.cpp src/rl_channel.cpp)
 target_include_directories(skypc PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
 if(FFCC_ROM)
   add_dependencies(skypc cfie_game)  # (built together, next to the executable)

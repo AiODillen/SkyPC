@@ -1,0 +1,19 @@
+# F1 > Achievements while a game runs (scenario achievements_unlock): the Story tab, then the Team tab, after the unlock
+# toast has gone (it is timed in real time: its bar would differ between runs).
+timeout:120
+until:frame=1200
+until:nosel=toast
+wait:10
+key:F1
+wait:30
+until:sel=[id=open-achievements]
+click:[id=open-achievements]
+until:sel=achievement-row
+wait:30
+shot:story
+key:3
+wait:30
+shot:team
+key:Escape
+wait:10
+quit
