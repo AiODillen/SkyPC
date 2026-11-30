@@ -27,6 +27,9 @@ To use it you need your own legally obtained copy of the game.
   the save it was made from.)
 - Links to ROM downloads.
 
+Exception: the README shows a few screenshots of the port running, to illustrate it. They are uploaded to a GitHub release
+page (or as GitHub attachments) and linked by URL; the image files themselves are never committed.
+
 ## How this is enforced
 
 1. `.gitignore` excludes ROMs, extraction folders, build output and asset file types.

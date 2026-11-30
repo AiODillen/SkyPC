@@ -12,6 +12,8 @@
 **[Download](https://github.com/AiODillen/SkyPC/releases)** · [Features](docs/FEATURES.md) · [Player guide](docs/PLAYING.md) ·
 [Building](docs/BUILDING.md) · [Contributing](CONTRIBUTING.md) · [Credits](docs/CREDITS.md)
 
+<img src="https://github.com/AiODillen/SkyPC/releases/download/v0.5.5-alpha/1-guild-talk-16x9.png" alt="The guild front in 16:9 with the port's own talk box" width="860">
+
 </div>
 
 SkyPC is a native port of the 2009 Nintendo DS game. It is not an emulator running the game: the game's ARM code is
@@ -43,6 +45,26 @@ and quality-of-life options from the SkyTemple community.
 - 🐞 **Bug dumps.** F1 → *Bug dump* saves a screenshot, your description and a replayable checkpoint.
 
 The full list is in **[docs/FEATURES.md](docs/FEATURES.md)**.
+
+<table>
+  <tr>
+    <td width="50%"><img src="https://github.com/AiODillen/SkyPC/releases/download/v0.5.5-alpha/2-dungeon-hud-16x9.png" alt="A dungeon at 16:9 with the team cards, minimap and battle log"></td>
+    <td width="50%"><img src="https://github.com/AiODillen/SkyPC/releases/download/v0.5.5-alpha/4-dungeon-menu-tracker.png" alt="The dungeon menu with the mission tracker"></td>
+  </tr>
+  <tr>
+    <td align="center">Dungeon HUD and battle log at 16:9</td>
+    <td align="center">Dungeon menu with the mission tracker</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="https://github.com/AiODillen/SkyPC/releases/download/v0.5.5-alpha/3-dungeon-21x9.png" alt="The same dungeon at 21:9, showing more of the floor"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">The same moment at 21:9: more of the floor, not a stretched picture</td>
+  </tr>
+</table>
+
+<sub>Screenshots are of the game © Nintendo / The Pokémon Company / Spike Chunsoft, shown to illustrate the port; they
+are hosted on the release page, not stored in this repository.</sub>
 
 ## Quick start
 

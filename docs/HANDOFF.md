@@ -3,7 +3,7 @@
 Read this first, then `docs/EOS_STATUS.md` (live status, newest first), then `docs/GOALS.md` (what the user wants), then
 `docs/USER_CHECKS.md` (user verification list, parked bugs, native work left: native first, bugs parked).
 Publishing (public repo, RecompLauncher, blockers): `docs/PUBLISHING.md`.
-Player docs: `README.md` is a short landing page; new player-visible features go in `docs/FEATURES.md`, hotkeys in `docs/PLAYING.md`.
+Player docs: `README.md` is a short landing page; new player-visible features go in `docs/FEATURES.md`, hotkeys in `docs/PLAYING.md`. README screenshots live on the v0.5.5-alpha release (not in git; LEGAL.md).
 Cutscene layouts (which screen each two-screen scene shows): the owner picks them on a private claude.ai page,
 https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` says how to apply the picks and remake the page.
 

@@ -14,7 +14,9 @@ blocks into own files")
 
 **Next**
 - When a player-visible feature lands, add it to docs/FEATURES.md (and hotkeys to docs/PLAYING.md); README only for highlights.
-- No screenshots in the README yet: game pictures are game art (LEGAL.md); decide with the user before adding any.
+- README screenshots (user's choice): 4 PNGs uploaded as assets of the v0.5.5-alpha release and linked by URL (LEGAL.md
+  exception; files never in git). Deleting that release or its assets breaks them. Made with a scenario from a copy of the
+  user's save (`work/readme_shots/final.txt`, story point 4 into Mt. Bristle, 1920x1080, OpenGL, sharp).
 
 ## 2026-11-30 (37): the user's layout-page picks for the full survey applied
 
