@@ -3,5 +3,5 @@
 save eos-beach-cave
 repeat 600 1100 45 press A 2
 frames 1000
-expect ^achievement: save loaded \(frame 870\)
+expect ^achievement: save loaded \(frame 870,
 forbid ^achievement: unlocked

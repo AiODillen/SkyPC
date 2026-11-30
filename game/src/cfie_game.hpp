@@ -140,6 +140,11 @@ extern std::atomic<uint32_t> l_held_frame;
 // What a cheat could not do or did, for a toast (the frontend resets it): 1 boss fight (no skip), 2 to the last floor,
 // 3 dungeon finished, 4 the warp onto the stairs failed.
 extern std::atomic<int> cheat_note;
+// Achievements (main.cpp achievements_tick): counts the Wonder Mail S passwords the game accepted (eos_wonder_mail, an `after`
+// hook on WonderMailPasswordToMission). Testing: test_wonder_mail makes the next ground frame convert a mission to a password
+// and back with the game's own functions (eos_ground_repeat), as entering that password would.
+extern std::atomic<int> wonder_mail_uses;
+extern std::atomic<bool> test_wonder_mail;
 extern std::atomic<int> leader_x, leader_y, stairs_x, stairs_y;
 // Dungeon HUD (eos_dungeon_hud): with native_dungeon_hud set (by the frontend, when its team panel is on) the game's own line at the
 // top of the dungeon screen is not drawn; the hook publishes the floor it would show instead (0: none, e.g. a boss fight; up: "3F",

@@ -56,6 +56,20 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   **release build** pauses its own unlocks until the next start (toast "Achievements paused"). Testing: `EOS_ACH_RELEASE=1`
   acts as a release build, `EOS_ACH_LIVE=1` makes a scenario's script count as live play. Rank is capped at Master without
   PERFORMANCE_PROGRESS_LIST flag 22 (`+0x191` bit 6), as GetRank does.
+- The game's own Adventure Log feats are the best source (`feat` rule): `[0x020B0894]` +0x0 completion_flags, feat n = bit
+  n%32 of word n/32, text = MESSAGE string 16365+n (0-12 counter lines, 13 Hot Spring ... 16 planet saved, 18 Sky Peak, 20
+  Darkrai, 21-25 special episodes, 26-32 the seven treasures (SetItemAcquired sets them for items 59-65), 33 dojo, 34
+  challenges, 35 Zero Isle, 36-71 "X joined", Articuno..Shaymin). Also read: items_acquired_flags +0x1B0 (44 words),
+  moves_learned_flags +0x16C (17 words; the counter +0x34 lags when several moves are learned in one menu: the only known
+  glitch with a trace, rule `moves_behind`), money: bag `[0x020AFF70]` +0x1394 carried (main bag), +0x13A0 Duskull Bank;
+  names: vars +0x107 hero, +0x111 partner, TEAM_NAME 0x022AC258.
+- Wonder Mail S: `after` hook `eos_wonder_mail` on WonderMailPasswordToMission (EU 0x0204E0B8, hooks.txt "Achievements"):
+  a converted password blocks the save it was used with, or the next one loaded (passwords are typed at the title), in every
+  build: `wondermail <save id>` lines in achievements.txt (save id = FNV-1a of team/hero/partner names). Clearing
+  achievements keeps the block. Testing: `EOS_TEST_WONDER_MAIL_AT=F` makes eos_ground_repeat convert a blank mission to a
+  password and back with the game's own functions.
+- `tools/gen_achievements_all.py` writes `tests/scenarios/achievements_all.txt` (one step per achievement); run it after a
+  table change. The bag (0x022A4164) and log (0x022ABFDC) addresses it pokes are fixed in that scripted run (trace shows them).
 - Older saves get their achievements on load (rules read the save state; no file from an older version is needed).
 - Tests: ctest `achievements` checks every table row at its goal and that `scenario_achievements_all` unlocks every key;
   that scenario writes each condition into memory one step a second (unlock frame = write frame + 59); `_dungeon_clear` (the

@@ -80,12 +80,14 @@ save format are not changed.
 
 ## Achievements
 
-- **38 achievements** for the story, exploring, the team and the post-game (F1 → Achievements; Settings → Interface →
+- **70 achievements** for the story, exploring, the team, legendary Pokemon and treasures, the post-game, a few funny
+  ones and one you can only get through a game bug (F1 → Achievements; Settings → Interface →
   *Achievement pop-ups*). They follow your save: an older save unlocks what it has already done the first time you load it.
 - **With RecompLauncher** they are Recomp Achievements: the launcher shows the unlock, keeps your profile, Beaten and
   Mastered, and counts unlocks made live on your own save as Ranked (cheats, story jumps and replays make a session
   Casual). Saves from older versions get what they have already earned when loaded. In a release build a cheat or
-  debug jump pauses unlocking until the next start; development builds keep unlocking.
+  debug jump pauses unlocking until the next start; development builds keep unlocking. Using Wonder Mail S turns
+  achievements off for that save for good (in every build).
 
 ## For testing and bug reports
 

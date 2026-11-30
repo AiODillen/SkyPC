@@ -3,7 +3,7 @@
 save eos-guild
 repeat 600 1100 45 press A 2
 frames 1000
-expect ^achievement: save loaded \(frame 870\)
+expect ^achievement: save loaded \(frame 870,
 expect ^achievement: unlocked beach_cave \(frame 900\)
 expect ^achievement: unlocked first_faint \(frame 900\)
 forbid ^achievement: unlocked (?!beach_cave|first_faint)

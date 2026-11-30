@@ -140,10 +140,59 @@ int main(int argc, char** argv) {
             below.episodes = uint8_t((1u << (d.goal - 1)) - 1);
             at.episodes = uint8_t((1u << d.goal) - 1);
             break;
+        case Rule::Feat:
+            for (size_t i = 0; i < d.dungeons.size(); ++i) {
+                const int f = d.dungeons[i];
+                at.feats[size_t(f) / 32] |= 1u << (f % 32);
+                if (i + 1 < d.dungeons.size()) below.feats[size_t(f) / 32] |= 1u << (f % 32);
+            }
+            break;
+        case Rule::ItemKinds: below.item_kinds = d.goal - 1, at.item_kinds = d.goal; break;
+        case Rule::Money: below.money = uint32_t(d.goal) - 1, at.money = uint32_t(d.goal); break;
+        case Rule::Bank: below.bank = uint32_t(d.goal) - 1, at.bank = uint32_t(d.goal); break;
+        case Rule::SameNames: at.same_names = true; break;
+        case Rule::MovesBehind:
+            below.moves_flagged = 5, below.log[size_t(LogField::Moves)] = 5;
+            at.moves_flagged = 6, at.log[size_t(LogField::Moves)] = 5;
+            break;
         }
         const bool ok = progress(d, below) < d.goal && progress(d, at) == d.goal;
         if (!ok) std::fprintf(stderr, "achievement %s: below %d, at %d, goal %d\n", d.key.c_str(), progress(d, below), progress(d, at), d.goal);
         check(ok, "every built-in achievement unlocks exactly at its goal");
+    }
+
+    // Feats: ids and ranges; bit n of word n / 32.
+    {
+        errors.clear();
+        const auto f = parse("1 f 5 - legends feat 26-28,36 | F | f\n2 g 5 - legends feat 30-29 | G | g\n", &errors);
+        check(f.size() == 1 && f[0].goal == 4 && f[0].dungeons.back() == 36 && errors.size() == 1, "feat ids, a range, a backwards range");
+        State g = game();
+        g.feats[0] = 0x1Cu << 24, g.feats[1] = 1u << 4;
+        check(f.size() == 1 && progress(f[0], g) == 4, "feat 26-28 in word 0, 36 in word 1");
+    }
+
+    // Wonder Mail: a blocked save unlocks nothing and holds nothing; the block is kept in the file.
+    {
+        const auto wdir = std::filesystem::temp_directory_path() / "skypc_test_achievements_wm";
+        std::filesystem::remove_all(wdir);
+        Tracker tr(t);
+        tr.load(wdir / "achievements.txt");
+        State g = game();
+        clear(g, 1), clear(g, 3);
+        g.save_id = "aaaa";
+        tr.block_save("aaaa");
+        tr.update(g, 1);
+        check(tr.update(g, 2).empty() && tr.holding().empty() && tr.save_blocked("aaaa"), "a blocked save unlocks nothing");
+        g.save_id = "bbbb";
+        tr.update(g, 3);
+        check(tr.update(g, 4).size() == 1, "another save still unlocks");
+        tr.save();
+        Tracker again(t);
+        again.load(wdir / "achievements.txt");
+        check(again.save_blocked("aaaa") && !again.save_blocked("bbbb") && again.entries()[0].unlocked, "the block and the unlock were saved");
+        again.clear_all();
+        check(again.save_blocked("aaaa"), "clearing achievements keeps the Wonder Mail block");
+        std::filesystem::remove_all(wdir);
     }
 
     // Tracker: steady over two updates, saved and loaded, cleared.

@@ -21,7 +21,9 @@ constexpr CategoryInfo kCategories[] = {
     {"story", "Story"},
     {"exploration", "Exploration"},
     {"team", "Team"},
+    {"legends", "Legends"},
     {"postgame", "After the story"},
+    {"glitched", "Glitched"},
 };
 
 void append_achievement_info(Rml::Element* parent, const eos::ach::Entry& e) {

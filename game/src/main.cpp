@@ -12,6 +12,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <bit>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -3521,8 +3522,27 @@ public:
         if (!title_seen_ || !(ground_ || dungeon) || log < 0x02000000 || log >= 0x02400000) return st;
         for (uint32_t i = 0; i < 32; ++i) st.conquest[i] = uint8_t(runtime_->peek8(kVars + 0x1F7 + i));
         st.episodes = uint8_t(runtime_->peek8(kVars + 0x18E));
-        static constexpr uint32_t kLogOffsets[] = {0x10, 0x18, 0x1C, 0x24, 0x2C, 0x30, 0x34, 0x3C};  // (LogField order)
+        static constexpr uint32_t kLogOffsets[] = {0x10, 0x18, 0x1C, 0x24, 0x2C, 0x30, 0x34, 0x3C, 0x28, 0x38};  // (LogField order)
+        static_assert(std::size(kLogOffsets) == size_t(eos::ach::LogField::Count));
         for (size_t i = 0; i < std::size(kLogOffsets); ++i) st.log[i] = runtime_->peek32(log + kLogOffsets[i]);
+        for (uint32_t i = 0; i < 4; ++i) st.feats[i] = runtime_->peek32(log + i * 4);              // completion_flags
+        for (uint32_t i = 0; i < 44; ++i) st.item_kinds += std::popcount(runtime_->peek32(log + 0x1B0 + i * 4));    // items_acquired_flags
+        for (uint32_t i = 0; i < 17; ++i) st.moves_flagged += std::popcount(runtime_->peek32(log + 0x16C + i * 4)); // moves_learned_flags
+        if (const uint32_t bag = runtime_->peek32(0x020AFF70); bag >= 0x02000000 && bag < 0x02400000)  // (BAG_ITEMS_PTR_MIRROR)
+            st.money = runtime_->peek32(bag + 0x1394), st.bank = runtime_->peek32(bag + 0x13A0);       // (main bag's money, Duskull Bank)
+        const auto name = [&](uint32_t at) {
+            std::string n;
+            for (uint32_t i = 0; i < 10; ++i)
+                if (const char ch = char(runtime_->peek8(at + i)); ch) n += ch; else break;
+            return n;
+        };
+        const std::string hero = name(kVars + 0x107), partner = name(kVars + 0x111), team = name(0x022AC258);
+        st.same_names = !hero.empty() && hero == partner;
+        uint64_t h = 1469598103934665603ull;  // (FNV-1a of the three names: which save this is)
+        for (const char ch : team + '/' + hero + '/' + partner) h = (h ^ uint8_t(ch)) * 1099511628211ull;
+        char id[17];
+        std::snprintf(id, sizeof id, "%016llx", (unsigned long long)h);
+        st.save_id = id;
         st.rank_points = runtime_->peek32(kRankPoints);
         st.guildmaster_open = runtime_->peek8(kVars + 0x18F + 22 / 8) >> (22 % 8) & 1;  // (PERFORMANCE_PROGRESS_LIST, flag 22)
         for (uint32_t r = 0; r < 13; ++r) st.rank_thresholds[r] = runtime_->peek32(kRankUpTable + r * 16 + 4);
@@ -3556,6 +3576,15 @@ public:
             tracker.load(report::data_dir() / "achievements.txt");
         }
         rl::poll();
+        // Wonder Mail S (eos_wonder_mail): the save it was used with, or the next one loaded (passwords are typed at the title
+        // menu), gets no more achievements, in every build. EOS_TEST_WONDER_MAIL_AT=F (testing) converts one at frame F.
+        if (const char* at = std::getenv("EOS_TEST_WONDER_MAIL_AT"); at && !ach_wm_tested_ && frames_ >= std::strtoull(at, nullptr, 10))
+            ach_wm_tested_ = true, cfie::test_wonder_mail = true;
+        if (const int wm = cfie::wonder_mail_uses.load(std::memory_order_relaxed); wm != ach_wm_seen_) {
+            ach_wm_seen_ = wm, ach_wm_pending_ = true;
+            std::fprintf(stderr, "achievement: wonder mail used (frame %llu)\n", (unsigned long long)frames_);
+            rl::casual("wonder_mail");
+        }
         static const bool live_test = std::getenv("EOS_ACH_LIVE") != nullptr;  // (testing: a scenario's script counts as live play)
         if (restore_frame || (!script.empty() && !live_test)) achievements_casual("replay");  // (a dump, a recording or a test script plays)
         if (runtime_->overlay_loaded(0) && runtime_->overlay_loaded(1)) {  // (the title menu: whatever is loaded next is a save)
@@ -3569,7 +3598,18 @@ public:
             ach_at_title_ = false;
             ach_sent_.clear();
             rl::save_loaded(frames_);
-            std::fprintf(stderr, "achievement: save loaded (frame %llu)\n", (unsigned long long)frames_);
+            std::fprintf(stderr, "achievement: save loaded (frame %llu, save %s)\n", (unsigned long long)frames_, st.save_id.c_str());
+            if (tracker.save_blocked(st.save_id) && !ach_wm_pending_) {
+                std::fprintf(stderr, "achievement: off for this save (wonder mail used before)\n");
+                ui::push_toast({"info", "Achievements are off for this save", "Wonder Mail S was used with it.", std::chrono::seconds(4)});
+            }
+        }
+        if (ach_wm_pending_) {
+            ach_wm_pending_ = false;
+            tracker.block_save(st.save_id);
+            std::fprintf(stderr, "achievement: off for this save (wonder mail, save %s, frame %llu)\n", st.save_id.c_str(), (unsigned long long)frames_);
+            ui::push_toast({"info", "Achievements are off for this save", "Wonder Mail S was used. Achievements you already have stay.",
+                            std::chrono::seconds(5)});
         }
         if (std::getenv("EOS_ACH_TRACE")) {
             std::string c;
@@ -3577,6 +3617,9 @@ public:
             std::fprintf(stderr, "achievement state f=%llu rank %d (%u pts, gm %d) episodes %02x log @%08x", (unsigned long long)frames_,
                          eos::ach::rank_of(st), st.rank_points, int(st.guildmaster_open), st.episodes, runtime_->peek32(0x020B0894));
             for (const uint32_t v : st.log) std::fprintf(stderr, " %u", v);
+            std::fprintf(stderr, " bag @%08x", runtime_->peek32(0x020AFF70));
+            std::fprintf(stderr, " feats %08x %08x %08x %08x items %d moves %d money %u bank %u same %d", st.feats[0], st.feats[1],
+                         st.feats[2], st.feats[3], st.item_kinds, st.moves_flagged, st.money, st.bank, int(st.same_names));
             std::fprintf(stderr, " cleared:%s rank table", c.c_str());
             for (const uint32_t v : st.rank_thresholds) std::fprintf(stderr, " %u", v);
             std::fprintf(stderr, "\n");
@@ -3605,7 +3648,8 @@ public:
                          (dungeon ? ", exploring a dungeon" : ""));
         }
     }
-    bool ach_loaded_ = false, ach_at_title_ = false, ach_paused_ = false;
+    bool ach_loaded_ = false, ach_at_title_ = false, ach_paused_ = false, ach_wm_pending_ = false, ach_wm_tested_ = false;
+    int ach_wm_seen_ = 0;
     std::set<std::string> ach_sent_, ach_casual_;  // events sent to RecompLauncher since the save was loaded; casual reasons sent
 
     bool queue_acting(const std::string& spec) {

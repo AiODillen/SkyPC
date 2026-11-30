@@ -266,3 +266,7 @@ ov011 022e98f4 jump eos_ground_repeat 022e98d4
 # Move stats (speed_hooks.cpp, game.move_stats): the exact accuracy / power after the stars of a move's description.
 main 020245c0 after eos_move_stat_accuracy   # SetStringAccuracy(buffer, description string id)
 main 02024688 after eos_move_stat_power      # SetStringPower
+
+# Achievements (speed_hooks.cpp; main.cpp achievements_tick): a Wonder Mail S password the game accepted turns achievements off
+# for that save.
+main 0204e0b8 after eos_wonder_mail          # WonderMailPasswordToMission(password, out mission) -> converted

@@ -1,87 +1,150 @@
-# Every achievement in the running game (development build: the writes below count as cheats, which a development build
-# ignores). The user's town save (an older version's save) unlocks its three at load; then each step writes one
-# achievement's condition into the game's memory (EU addresses, HANDOFF "Achievements") and that achievement, and only
-# it, unlocks two checks later: the write at frame F (F = 1201 + 60 n) unlocks at F + 59. Made by hand from the list in
-# game/src/achievements.txt; keep every key covered (the unit test checks the rules, this the addresses).
+# Made by tools/gen_achievements_all.py (run it after changing game/src/achievements.txt). Every achievement in the
+# running game (development build: these writes count as cheats, which a development build ignores). The user's town
+# save (an older version's) unlocks its three at load; then each step writes one achievement's condition into game
+# memory and that achievement, and only it, unlocks two checks later: written at F = 1201 + 60 n, unlocked at F + 59.
 save eos-town-user
 repeat 600 1100 45 press A 2
-expect ^achievement: unlocked beach_cave \(frame 900\)
-expect ^achievement: unlocked drenched_bluff \(frame 900\)
-expect ^achievement: unlocked first_faint \(frame 900\)
+expect ^achievement: unlocked beach_cave \(frame 900\)$
+expect ^achievement: unlocked drenched_bluff \(frame 900\)$
+expect ^achievement: unlocked first_faint \(frame 900\)$
 expect ^achievement: casual from now \(debug
 forbid ^achievement: paused
-# 0: dungeon 5
+# 0: dungeon 5 cleared
 expect ^achievement: unlocked mt_bristle \(frame 1260\)$
-# 1: dungeon 6
+# 1: dungeon 6 cleared
 expect ^achievement: unlocked waterfall_cave \(frame 1320\)$
-# 2: dungeon 7
+# 2: dungeon 7 cleared
 expect ^achievement: unlocked apple_woods \(frame 1380\)$
-# 3: dungeon 12
+# 3: dungeon 12 cleared
 expect ^achievement: unlocked foggy_forest \(frame 1440\)$
-# 4: dungeon 16
+# 4: dungeon 16 cleared
 expect ^achievement: unlocked steam_cave \(frame 1500\)$
-# 5: dungeon 19
+# 5: dungeon 19 cleared
 expect ^achievement: unlocked amp_plains \(frame 1560\)$
-# 6: dungeon 23
+# 6: dungeon 23 cleared
 expect ^achievement: unlocked quicksand \(frame 1620\)$
-# 7: dungeon 26
+# 7: dungeon 26 cleared
 expect ^achievement: unlocked crystal_lake \(frame 1680\)$
-# 8: dungeon 31
+# 8: dungeon 31 cleared
 expect ^achievement: unlocked sealed_ruin \(frame 1740\)$
-# 9: dungeon 37
+# 9: dungeon 37 cleared
 expect ^achievement: unlocked brine_cave \(frame 1800\)$
-# 10: dungeon 39
+# 10: dungeon 39 cleared
 expect ^achievement: unlocked hidden_land \(frame 1860\)$
-# 11: dungeon 43
-expect ^achievement: unlocked temporal_tower \(frame 1920\)$
-# 12: dungeon 69
-expect ^achievement: unlocked dark_crater \(frame 1980\)$
-# 13: dungeon 66
-expect ^achievement: unlocked spacial_rift \(frame 2040\)$
-# 14: dungeon 122
-expect ^achievement: unlocked sky_peak \(frame 2100\)$
-# 15: dungeon 102
-expect ^achievement: unlocked zero_isle_south \(frame 2160\)$
-# 16: dungeon 104
-expect ^achievement: unlocked destiny_tower \(frame 2220\)$
-# 17: dungeon 191
-expect ^achievement: unlocked final_maze \(frame 2280\)$
-# 18: five special episodes
-expect ^achievement: unlocked special_episodes \(frame 2340\)$
-# 19: 19 more dungeons: 40 cleared
-expect ^achievement: unlocked cleared_all_40 \(frame 2400\)$
-# 20: log: 10 dungeons
-expect ^achievement: unlocked dungeons_10 \(frame 2460\)$
-# 21: log: 50 dungeons
-expect ^achievement: unlocked dungeons_50 \(frame 2520\)$
-# 22: log: 150 dungeons
-expect ^achievement: unlocked dungeons_150 \(frame 2580\)$
-# 23: 100 rank points
-expect ^achievement: unlocked rank_bronze \(frame 2640\)$
-# 24: 3200 rank points
-expect ^achievement: unlocked rank_diamond \(frame 2700\)$
-# 25: 13500 rank points
-expect ^achievement: unlocked rank_master \(frame 2760\)$
-# 26: 100000 points but no Guildmaster flag: stays Master
-forbid ^achievement: unlocked rank_guildmaster \(frame 2820\)$
-# 27: PERFORMANCE_PROGRESS_LIST flag 22
-expect ^achievement: unlocked rank_guildmaster \(frame 2880\)$
-# 28: log: joined 10
-expect ^achievement: unlocked joined_10 \(frame 2940\)$
-# 29: log: joined 50
-expect ^achievement: unlocked joined_50 \(frame 3000\)$
-# 30: log: joined 150
-expect ^achievement: unlocked joined_150 \(frame 3060\)$
-# 31: log: battled 200
-expect ^achievement: unlocked battled_200 \(frame 3120\)$
-# 32: log: evolutions 1
-expect ^achievement: unlocked evolved \(frame 3180\)$
-# 33: log: eggs 1
-expect ^achievement: unlocked egg_hatched \(frame 3240\)$
-# 34: log: moves 100
-expect ^achievement: unlocked moves_100 \(frame 3300\)$
-# 35: log: recycled 50
-expect ^achievement: unlocked recycled_50 \(frame 3360\)$
-arg --poke-at-frame 1201 022abbe3 46 --poke-at-frame 1261 022abbe3 110 --poke-at-frame 1321 022abbe3 238 --poke-at-frame 1381 022abbe4 16 --poke-at-frame 1441 022abbe5 1 --poke-at-frame 1501 022abbe5 9 --poke-at-frame 1561 022abbe5 137 --poke-at-frame 1621 022abbe6 4 --poke-at-frame 1681 022abbe6 132 --poke-at-frame 1741 022abbe7 32 --poke-at-frame 1801 022abbe7 160 --poke-at-frame 1861 022abbe8 8 --poke-at-frame 1921 022abbeb 32 --poke-at-frame 1981 022abbeb 36 --poke-at-frame 2041 022abbf2 4 --poke-at-frame 2101 022abbef 64 --poke-at-frame 2161 022abbf0 1 --poke-at-frame 2221 022abbfa 128 --poke-at-frame 2281 022abb7a 31 --poke-at-frame 2341 022abbfc 255 --poke-at-frame 2341 022abbfd 255 --poke-at-frame 2341 022abbfe 7 --poke-at-frame 2401 022abfec 10 --poke-at-frame 2461 022abfec 50 --poke-at-frame 2521 022abfec 150 --poke-at-frame 2581 022ac264 100 --poke-at-frame 2581 022ac265 0 --poke-at-frame 2581 022ac266 0 --poke-at-frame 2581 022ac267 0 --poke-at-frame 2641 022ac264 128 --poke-at-frame 2641 022ac265 12 --poke-at-frame 2641 022ac266 0 --poke-at-frame 2641 022ac267 0 --poke-at-frame 2701 022ac264 188 --poke-at-frame 2701 022ac265 52 --poke-at-frame 2701 022ac266 0 --poke-at-frame 2701 022ac267 0 --poke-at-frame 2761 022ac264 160 --poke-at-frame 2761 022ac265 134 --poke-at-frame 2761 022ac266 1 --poke-at-frame 2761 022ac267 0 --poke-at-frame 2821 022abb7d 64 --poke-at-frame 2881 022ac008 10 --poke-at-frame 2941 022ac008 50 --poke-at-frame 3001 022ac008 150 --poke-at-frame 3061 022ac00c 200 --poke-at-frame 3121 022abff4 1 --poke-at-frame 3181 022abff8 1 --poke-at-frame 3241 022ac010 100 --poke-at-frame 3301 022ac018 50
-frames 3421
-expect ^achievement: unlocked rank_guildmaster
+# 11: dungeon 66 cleared
+expect ^achievement: unlocked spacial_rift \(frame 1920\)$
+# 12: dungeon 102 cleared
+expect ^achievement: unlocked zero_isle_south \(frame 1980\)$
+# 13: dungeon 104 cleared
+expect ^achievement: unlocked destiny_tower \(frame 2040\)$
+# 14: dungeon 191 cleared
+expect ^achievement: unlocked final_maze \(frame 2100\)$
+# 15: 22 more dungeons: 40 cleared
+expect ^achievement: unlocked cleared_all_40 \(frame 2160\)$
+# 16: feats 13
+expect ^achievement: unlocked hot_spring \(frame 2220\)$
+# 17: feats 14
+expect ^achievement: unlocked fogbound_lake \(frame 2280\)$
+# 18: feats 15
+expect ^achievement: unlocked back_to_present \(frame 2340\)$
+# 19: feats 16
+expect ^achievement: unlocked temporal_tower \(frame 2400\)$
+# 20: feats 17
+expect ^achievement: unlocked graduated \(frame 2460\)$
+# 21: feats 18
+expect ^achievement: unlocked sky_peak \(frame 2520\)$
+# 22: feats 19
+expect ^achievement: unlocked aegis_secret \(frame 2580\)$
+# 23: feats 20
+expect ^achievement: unlocked dark_crater \(frame 2640\)$
+# 24: feats 21,22,23,24,25
+expect ^achievement: unlocked special_episodes \(frame 2700\)$
+# 25: feats 26,27,28,29,30,31,32
+expect ^achievement: unlocked seven_treasures \(frame 2760\)$
+# 26: feats 33
+expect ^achievement: unlocked dojo_complete \(frame 2820\)$
+# 27: feats 34
+expect ^achievement: unlocked all_challenges \(frame 2880\)$
+# 28: feats 35
+expect ^achievement: unlocked zero_isle_all \(frame 2940\)$
+# 29: feats 36,37,38
+expect ^achievement: unlocked legendary_birds \(frame 3000\)$
+# 30: feats 39,40
+expect ^achievement: unlocked genetic_pair \(frame 3060\)$
+# 31: feats 42,43,44
+expect ^achievement: unlocked legendary_beasts \(frame 3120\)$
+# 32: feats 45,46
+expect ^achievement: unlocked tower_duo \(frame 3180\)$
+# 33: feats 48,49,50,65
+expect ^achievement: unlocked regi_quartet \(frame 3240\)$
+# 34: feats 51,52
+expect ^achievement: unlocked eon_duo \(frame 3300\)$
+# 35: feats 53,54,55
+expect ^achievement: unlocked weather_trio \(frame 3360\)$
+# 36: feats 59,60,61
+expect ^achievement: unlocked lake_trio \(frame 3420\)$
+# 37: feats 64,66
+expect ^achievement: unlocked treasure_guardians \(frame 3480\)$
+# 38: feats 62,63
+expect ^achievement: unlocked creation_trio \(frame 3540\)$
+# 39: feats 67,70
+expect ^achievement: unlocked lunar_duo \(frame 3600\)$
+# 40: feats 68,69
+expect ^achievement: unlocked sea_guardians \(frame 3660\)$
+# 41: feats 47,56,57,71
+expect ^achievement: unlocked mythical \(frame 3720\)$
+# 42: feats 41,58
+expect ^achievement: unlocked all_legends \(frame 3780\)$
+# 43: log dungeons 10
+expect ^achievement: unlocked dungeons_10 \(frame 3840\)$
+# 44: log dungeons 50
+expect ^achievement: unlocked dungeons_50 \(frame 3900\)$
+# 45: log dungeons 150
+expect ^achievement: unlocked dungeons_150 \(frame 3960\)$
+# 46: log joined 10
+expect ^achievement: unlocked joined_10 \(frame 4020\)$
+# 47: log joined 50
+expect ^achievement: unlocked joined_50 \(frame 4080\)$
+# 48: log joined 150
+expect ^achievement: unlocked joined_150 \(frame 4140\)$
+# 49: log joined 300
+expect ^achievement: unlocked joined_300 \(frame 4200\)$
+# 50: log battled 200
+expect ^achievement: unlocked battled_200 \(frame 4260\)$
+# 51: log evolutions 1
+expect ^achievement: unlocked evolved \(frame 4320\)$
+# 52: log eggs 1
+expect ^achievement: unlocked egg_hatched \(frame 4380\)$
+# 53: log faints 100
+expect ^achievement: unlocked faints_100 \(frame 4440\)$
+# 54: log recycled 50
+expect ^achievement: unlocked recycled_50 \(frame 4500\)$
+# 55: log onefloor 50
+expect ^achievement: unlocked one_floor_50 \(frame 4560\)$
+# 56: log bigtreasure 1
+expect ^achievement: unlocked big_treasure \(frame 4620\)$
+# 57: 8 more moves flagged, the counter still 5 (the glitch)
+expect ^achievement: unlocked moves_behind \(frame 4680\)$
+# 58: log moves 100
+expect ^achievement: unlocked moves_100 \(frame 4740\)$
+# 59: 256 more kinds of items
+expect ^achievement: unlocked items_250 \(frame 4800\)$
+# 60: 99,999 Poke carried
+expect ^achievement: unlocked deep_pockets \(frame 4860\)$
+# 61: 9,999,999 Poke in the bank
+expect ^achievement: unlocked duskull_bank \(frame 4920\)$
+# 62: hero and partner both named A
+expect ^achievement: unlocked same_names \(frame 4980\)$
+# 63: 100 rank points
+expect ^achievement: unlocked rank_bronze \(frame 5040\)$
+# 64: 3200 rank points
+expect ^achievement: unlocked rank_diamond \(frame 5100\)$
+# 65: 13500 rank points
+expect ^achievement: unlocked rank_master \(frame 5160\)$
+# 66: 100000 points without the Guildmaster flag: stays Master
+forbid ^achievement: unlocked rank_guildmaster \(frame 5220\)$
+# 67: PERFORMANCE_PROGRESS_LIST flag 22
+expect ^achievement: unlocked rank_guildmaster \(frame 5280\)$
+arg --poke-at-frame 1201 022abbe3 46 --poke-at-frame 1261 022abbe3 110 --poke-at-frame 1321 022abbe3 238 --poke-at-frame 1381 022abbe4 16 --poke-at-frame 1441 022abbe5 1 --poke-at-frame 1501 022abbe5 9 --poke-at-frame 1561 022abbe5 137 --poke-at-frame 1621 022abbe6 4 --poke-at-frame 1681 022abbe6 132 --poke-at-frame 1741 022abbe7 32 --poke-at-frame 1801 022abbe7 160 --poke-at-frame 1861 022abbeb 4 --poke-at-frame 1921 022abbef 64 --poke-at-frame 1981 022abbf0 1 --poke-at-frame 2041 022abbfa 128 --poke-at-frame 2101 022abbfc 255 --poke-at-frame 2101 022abbfd 255 --poke-at-frame 2101 022abbfe 63 --poke-at-frame 2161 022abfdd 34 --poke-at-frame 2221 022abfdd 98 --poke-at-frame 2281 022abfdd 226 --poke-at-frame 2341 022abfde 1 --poke-at-frame 2401 022abfde 3 --poke-at-frame 2461 022abfde 7 --poke-at-frame 2521 022abfde 15 --poke-at-frame 2581 022abfde 31 --poke-at-frame 2641 022abfde 255 --poke-at-frame 2641 022abfdf 3 --poke-at-frame 2701 022abfdf 255 --poke-at-frame 2701 022abfe0 1 --poke-at-frame 2761 022abfe0 3 --poke-at-frame 2821 022abfe0 7 --poke-at-frame 2881 022abfe0 15 --poke-at-frame 2941 022abfe0 127 --poke-at-frame 3001 022abfe0 255 --poke-at-frame 3001 022abfe1 1 --poke-at-frame 3061 022abfe1 29 --poke-at-frame 3121 022abfe1 125 --poke-at-frame 3181 022abfe2 7 --poke-at-frame 3181 022abfe4 2 --poke-at-frame 3241 022abfe2 31 --poke-at-frame 3301 022abfe2 255 --poke-at-frame 3361 022abfe3 56 --poke-at-frame 3421 022abfe4 7 --poke-at-frame 3481 022abfe3 248 --poke-at-frame 3541 022abfe4 79 --poke-at-frame 3601 022abfe4 127 --poke-at-frame 3661 022abfe1 253 --poke-at-frame 3661 022abfe3 251 --poke-at-frame 3661 022abfe4 255 --poke-at-frame 3721 022abfe1 255 --poke-at-frame 3721 022abfe3 255 --poke-at-frame 3781 022abfec 10 --poke-at-frame 3781 022abfed 0 --poke-at-frame 3781 022abfee 0 --poke-at-frame 3781 022abfef 0 --poke-at-frame 3841 022abfec 50 --poke-at-frame 3841 022abfed 0 --poke-at-frame 3841 022abfee 0 --poke-at-frame 3841 022abfef 0 --poke-at-frame 3901 022abfec 150 --poke-at-frame 3901 022abfed 0 --poke-at-frame 3901 022abfee 0 --poke-at-frame 3901 022abfef 0 --poke-at-frame 3961 022ac008 10 --poke-at-frame 3961 022ac009 0 --poke-at-frame 3961 022ac00a 0 --poke-at-frame 3961 022ac00b 0 --poke-at-frame 4021 022ac008 50 --poke-at-frame 4021 022ac009 0 --poke-at-frame 4021 022ac00a 0 --poke-at-frame 4021 022ac00b 0 --poke-at-frame 4081 022ac008 150 --poke-at-frame 4081 022ac009 0 --poke-at-frame 4081 022ac00a 0 --poke-at-frame 4081 022ac00b 0 --poke-at-frame 4141 022ac008 44 --poke-at-frame 4141 022ac009 1 --poke-at-frame 4141 022ac00a 0 --poke-at-frame 4141 022ac00b 0 --poke-at-frame 4201 022ac00c 200 --poke-at-frame 4201 022ac00d 0 --poke-at-frame 4201 022ac00e 0 --poke-at-frame 4201 022ac00f 0 --poke-at-frame 4261 022abff4 1 --poke-at-frame 4261 022abff5 0 --poke-at-frame 4261 022abff6 0 --poke-at-frame 4261 022abff7 0 --poke-at-frame 4321 022abff8 1 --poke-at-frame 4321 022abff9 0 --poke-at-frame 4321 022abffa 0 --poke-at-frame 4321 022abffb 0 --poke-at-frame 4381 022ac000 100 --poke-at-frame 4381 022ac001 0 --poke-at-frame 4381 022ac002 0 --poke-at-frame 4381 022ac003 0 --poke-at-frame 4441 022ac018 50 --poke-at-frame 4441 022ac019 0 --poke-at-frame 4441 022ac01a 0 --poke-at-frame 4441 022ac01b 0 --poke-at-frame 4501 022ac004 50 --poke-at-frame 4501 022ac005 0 --poke-at-frame 4501 022ac006 0 --poke-at-frame 4501 022ac007 0 --poke-at-frame 4561 022ac014 1 --poke-at-frame 4561 022ac015 0 --poke-at-frame 4561 022ac016 0 --poke-at-frame 4561 022ac017 0 --poke-at-frame 4621 022ac184 255 --poke-at-frame 4681 022ac010 100 --poke-at-frame 4681 022ac011 0 --poke-at-frame 4681 022ac012 0 --poke-at-frame 4681 022ac013 0 --poke-at-frame 4741 022ac20c 255 --poke-at-frame 4741 022ac20d 255 --poke-at-frame 4741 022ac20e 255 --poke-at-frame 4741 022ac20f 255 --poke-at-frame 4741 022ac210 255 --poke-at-frame 4741 022ac211 255 --poke-at-frame 4741 022ac212 255 --poke-at-frame 4741 022ac213 255 --poke-at-frame 4741 022ac214 255 --poke-at-frame 4741 022ac215 255 --poke-at-frame 4741 022ac216 255 --poke-at-frame 4741 022ac217 255 --poke-at-frame 4741 022ac218 255 --poke-at-frame 4741 022ac219 255 --poke-at-frame 4741 022ac21a 255 --poke-at-frame 4741 022ac21b 255 --poke-at-frame 4741 022ac21c 255 --poke-at-frame 4741 022ac21d 255 --poke-at-frame 4741 022ac21e 255 --poke-at-frame 4741 022ac21f 255 --poke-at-frame 4741 022ac220 255 --poke-at-frame 4741 022ac221 255 --poke-at-frame 4741 022ac222 255 --poke-at-frame 4741 022ac223 255 --poke-at-frame 4741 022ac224 255 --poke-at-frame 4741 022ac225 255 --poke-at-frame 4741 022ac226 255 --poke-at-frame 4741 022ac227 255 --poke-at-frame 4741 022ac228 255 --poke-at-frame 4741 022ac229 255 --poke-at-frame 4741 022ac22a 255 --poke-at-frame 4741 022ac22b 255 --poke-at-frame 4801 022a54f8 159 --poke-at-frame 4801 022a54f9 134 --poke-at-frame 4801 022a54fa 1 --poke-at-frame 4801 022a54fb 0 --poke-at-frame 4861 022a5504 127 --poke-at-frame 4861 022a5505 150 --poke-at-frame 4861 022a5506 152 --poke-at-frame 4861 022a5507 0 --poke-at-frame 4921 022abaf3 65 --poke-at-frame 4921 022abaf4 0 --poke-at-frame 4921 022abafd 65 --poke-at-frame 4921 022abafe 0 --poke-at-frame 4981 022ac264 100 --poke-at-frame 4981 022ac265 0 --poke-at-frame 4981 022ac266 0 --poke-at-frame 4981 022ac267 0 --poke-at-frame 5041 022ac264 128 --poke-at-frame 5041 022ac265 12 --poke-at-frame 5041 022ac266 0 --poke-at-frame 5041 022ac267 0 --poke-at-frame 5101 022ac264 188 --poke-at-frame 5101 022ac265 52 --poke-at-frame 5101 022ac266 0 --poke-at-frame 5101 022ac267 0 --poke-at-frame 5161 022ac264 160 --poke-at-frame 5161 022ac265 134 --poke-at-frame 5161 022ac266 1 --poke-at-frame 5161 022ac267 0 --poke-at-frame 5221 022abb7d 64
+frames 5341
+forbid ^achievement: unlocked .*\(frame (?!900\)|1260|1320|1380|1440|1500|1560|1620|1680|1740|1800|1860|1920|1980|2040|2100|2160|2220|2280|2340|2400|2460|2520|2580|2640|2700|2760|2820|2880|2940|3000|3060|3120|3180|3240|3300|3360|3420|3480|3540|3600|3660|3720|3780|3840|3900|3960|4020|4080|4140|4200|4260|4320|4380|4440|4500|4560|4620|4680|4740|4800|4860|4920|4980|5040|5100|5160|5220|5280\))

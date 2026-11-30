@@ -6,6 +6,8 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-11-30 Achievements: do you know Explorers of Sky glitches (with a lasting result in the save) for more Glitched ones?
+  And the exact number of Pokemon kinds that can join, for a full-Pokedex achievement?
 - 2026-11-30 Achievements: load your save, a pop-up lists what it has already done; F1 > Achievements shows the tabs; later
   unlocks pop up as you play. From RecompLauncher (with achievements on for your account) the launcher shows them instead;
   check our recomp id there is `skypc` (PUBLISHING.md "Achievements").

@@ -58,6 +58,8 @@ std::atomic<bool> request_stairs{false};
 std::atomic<int> request_levels{0};
 std::atomic<bool> request_skip{false};
 std::atomic<int> cheat_note{0};
+std::atomic<int> wonder_mail_uses{0};
+std::atomic<bool> test_wonder_mail{false};
 std::atomic<int> leader_x{-1}, leader_y{-1}, stairs_x{-1}, stairs_y{-1};
 std::atomic<bool> native_dungeon_hud{false};
 std::atomic<int> hud_floor{0};
@@ -1485,6 +1487,7 @@ extern "C" void eos_appraise_loop(NtrCpu*);
 extern "C" int eos_ground_repeat(NtrCpu*);
 extern "C" void eos_move_stat_accuracy(NtrCpu*, const uint32_t*);
 extern "C" void eos_move_stat_power(NtrCpu*, const uint32_t*);
+extern "C" void eos_wonder_mail(NtrCpu*, const uint32_t*);
 extern "C" void eos_appraise_step(NtrCpu*);
 extern "C" void eos_appraise_box(NtrCpu*);
 extern "C" void eos_appraise_next(NtrCpu*);
@@ -1561,6 +1564,7 @@ void* find_hook(const char* name) {
         {"eos_ground_repeat", reinterpret_cast<void*>(&eos_ground_repeat)},
         {"eos_move_stat_accuracy", reinterpret_cast<void*>(&eos_move_stat_accuracy)},
         {"eos_move_stat_power", reinterpret_cast<void*>(&eos_move_stat_power)},
+        {"eos_wonder_mail", reinterpret_cast<void*>(&eos_wonder_mail)},
         {"eos_appraise_step", reinterpret_cast<void*>(&eos_appraise_step)},
         {"eos_appraise_box", reinterpret_cast<void*>(&eos_appraise_box)},
         {"eos_appraise_next", reinterpret_cast<void*>(&eos_appraise_next)},

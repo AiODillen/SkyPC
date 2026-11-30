@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -24,7 +25,8 @@ bool field_of(const std::string& name, LogField& out) {
     static const std::map<std::string, LogField> kFields = {
         {"dungeons", LogField::Dungeons}, {"evolutions", LogField::Evolutions}, {"eggs", LogField::Eggs},
         {"faints", LogField::Faints},     {"joined", LogField::Joined},         {"battled", LogField::Battled},
-        {"moves", LogField::Moves},       {"recycled", LogField::Recycled}};
+        {"moves", LogField::Moves},       {"recycled", LogField::Recycled},     {"onefloor", LogField::OneFloor},
+        {"bigtreasure", LogField::BigTreasure}};
     const auto it = kFields.find(name);
     if (it == kFields.end()) return false;
     out = it->second;
@@ -81,7 +83,24 @@ std::vector<Def> parse(const std::string& text, std::vector<std::string>* errors
         std::string a, b;
         w >> a >> b;
         bool ok = !a.empty();
-        if (rule == "cleared") {
+        if (rule == "same_names" || rule == "moves_behind") {
+            d.rule = rule == "same_names" ? Rule::SameNames : Rule::MovesBehind;
+            ok = true, d.goal = 1;
+        } else if (rule == "feat") {  // ids and ranges: 26-32,36
+            d.rule = Rule::Feat;
+            std::istringstream ids(a);
+            for (std::string id; ok && std::getline(ids, id, ',');) {
+                const size_t dash = id.find('-');
+                const int lo = std::atoi(id.substr(0, dash).c_str()), hi = dash == std::string::npos ? lo : std::atoi(id.substr(dash + 1).c_str());
+                ok = !id.empty() && std::isdigit(uint8_t(id[0])) && lo >= 0 && hi >= lo && hi < 128;
+                for (int v = lo; ok && v <= hi; ++v) d.dungeons.push_back(v);
+            }
+            d.goal = int(d.dungeons.size());
+        } else if (rule == "items" || rule == "money" || rule == "bank") {
+            d.rule = rule == "items" ? Rule::ItemKinds : rule == "money" ? Rule::Money : Rule::Bank;
+            d.goal = std::atoi(a.c_str());
+            ok = ok && d.goal > 0;
+        } else if (rule == "cleared") {
             d.rule = Rule::Cleared;
             std::istringstream ids(a);
             for (std::string id; ok && std::getline(ids, id, ',');) {
@@ -132,6 +151,14 @@ int progress(const Def& d, const State& s) {
     case Rule::Log: p = int(std::min<uint32_t>(s.log[size_t(d.field)], 1u << 30)); break;
     case Rule::Rank: return rank_of(s) >= d.goal ? d.goal : 0;  // (no bar: ranks are not steps of equal size)
     case Rule::Episodes: p = std::popcount(s.episodes); break;
+    case Rule::Feat:
+        for (const int id : d.dungeons) p += s.feats[size_t(id) / 32] >> (id % 32) & 1;
+        break;
+    case Rule::ItemKinds: p = s.item_kinds; break;
+    case Rule::Money: return s.money >= uint32_t(d.goal) ? d.goal : 0;  // (no bar: a balance goes up and down)
+    case Rule::Bank: return s.bank >= uint32_t(d.goal) ? d.goal : 0;
+    case Rule::SameNames: return s.same_names ? 1 : 0;
+    case Rule::MovesBehind: return s.moves_flagged > int(s.log[size_t(LogField::Moves)]) ? 1 : 0;
     }
     return std::min(p, d.goal);
 }
@@ -150,7 +177,13 @@ void Tracker::load(const std::filesystem::path& file) {
         std::string key;
         int progress = 0, unlocked = 0;
         long long at = 0;
-        if (!(w >> key >> progress >> unlocked)) continue;
+        w >> key;
+        if (key == "wondermail") {
+            std::string id;
+            if (w >> id && std::find(blocked_.begin(), blocked_.end(), id) == blocked_.end()) blocked_.push_back(id);
+            continue;
+        }
+        if (!(w >> progress >> unlocked)) continue;
         w >> at;
         for (Entry& e : entries_)
             if (e.def->key == key) e.progress = std::clamp(progress, 0, e.def->goal), e.unlocked = unlocked != 0, e.unlocked_at = at;
@@ -166,7 +199,8 @@ bool Tracker::save() const {
     {
         std::ofstream out(tmp, std::ios::trunc);
         if (!out) return false;
-        out << "# SkyPC achievements: key progress unlocked unlock-time\n";
+        out << "# SkyPC achievements: key progress unlocked unlock-time; wondermail SAVE = a save that used Wonder Mail S\n";
+        for (const std::string& id : blocked_) out << "wondermail " << id << '\n';
         for (const Entry& e : entries_)
             if (e.progress || e.unlocked) out << e.def->key << ' ' << e.progress << ' ' << int(e.unlocked) << ' ' << e.unlocked_at << '\n';
         if (!out) return false;
@@ -180,7 +214,7 @@ bool Tracker::save() const {
 std::vector<const Def*> Tracker::update(const State& s, int64_t now) {
     std::vector<const Def*> unlocked;
     std::lock_guard lock(mutex_);
-    if (!s.valid) {
+    if (!s.valid || std::find(blocked_.begin(), blocked_.end(), s.save_id) != blocked_.end()) {
         std::fill(last_.begin(), last_.end(), -1);
         std::fill(holding_.begin(), holding_.end(), false);
         return unlocked;
@@ -232,6 +266,22 @@ void Tracker::clear_all() {
         dirty_ = true;
     }
     save();
+}
+
+void Tracker::block_save(const std::string& save_id) {
+    {
+        std::lock_guard lock(mutex_);
+        if (std::find(blocked_.begin(), blocked_.end(), save_id) != blocked_.end()) return;
+        blocked_.push_back(save_id);
+        std::fill(holding_.begin(), holding_.end(), false);
+        dirty_ = true;
+    }
+    save();
+}
+
+bool Tracker::save_blocked(const std::string& save_id) const {
+    std::lock_guard lock(mutex_);
+    return std::find(blocked_.begin(), blocked_.end(), save_id) != blocked_.end();
 }
 
 bool Tracker::dirty() const {

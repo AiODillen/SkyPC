@@ -15,16 +15,16 @@
 
 namespace eos::ach {
 
-enum class Rule { Cleared, ClearedCount, Log, Rank, Episodes };
-// Adventure log counters (pmdsky-debug struct adventure_log, word offsets / 4).
-enum class LogField { Dungeons, Evolutions, Eggs, Faints, Joined, Battled, Moves, Recycled, Count };
+enum class Rule { Cleared, ClearedCount, Log, Rank, Episodes, Feat, ItemKinds, Money, Bank, SameNames, MovesBehind };
+// Adventure log counters (pmdsky-debug struct adventure_log).
+enum class LogField { Dungeons, Evolutions, Eggs, Faints, Joined, Battled, Moves, Recycled, OneFloor, BigTreasure, Count };
 
 struct Def {
     std::string key, title, description, category, type;  // type: progression / win / bonus / "" (achievements.txt)
     int id = 0;  // its number in RecompLauncher's list (stable)
     int points = 5;
     Rule rule = Rule::Cleared;
-    std::vector<int> dungeons;  // Cleared
+    std::vector<int> dungeons;  // Cleared; Feat: the feat ids
     LogField field = LogField::Dungeons;
     int goal = 1;  // the number the rule counts to (Cleared: the number of dungeons)
     bool counter() const { return goal > 1; }  // shows a progress bar
@@ -37,7 +37,13 @@ struct State {
     uint8_t episodes = 0;                // SPECIAL_EPISODE_CONQUEST bits
     std::array<uint32_t, size_t(LogField::Count)> log{};
     uint32_t rank_points = 0;
-    bool guildmaster_open = false;  // PERFORMANCE_PROGRESS_LIST flag 22: without it the game's GetRank stops at Master (8)
+    bool guildmaster_open = false;
+    std::array<uint32_t, 4> feats{};  // adventure log completion_flags: the game's own Adventure Log feats (id n = bit n % 32 of word n / 32)
+    int item_kinds = 0;               // kinds of items acquired (bits set in the log's items_acquired_flags)
+    int moves_flagged = 0;            // moves learned by the log's moves_learned_flags (the counter can lag behind: a game bug)
+    uint32_t money = 0, bank = 0;     // carried (main bag) and in the Duskull Bank
+    bool same_names = false;          // the hero and the partner have the same (non-empty) name
+    std::string save_id;              // which save this is (team, hero and partner names): Wonder Mail is remembered per save  // PERFORMANCE_PROGRESS_LIST flag 22: without it the game's GetRank stops at Master (8)
     std::array<uint32_t, 13> rank_thresholds{};  // RANK_UP_TABLE +4 of each 16-byte entry: the points to leave rank n (EU: 100 300 1600 ...)
 };
 
@@ -66,10 +72,14 @@ public:
     bool save() const;
     // Checks every rule against `s`. A rule must hold on two calls in a row before it unlocks (a read in the middle of the
     // game loading its save sees half-written memory). Returns the newly unlocked ones. `now` = unix seconds.
+    // Nothing unlocks (and nothing is held) for a save blocked by block_save().
     std::vector<const Def*> update(const State& s, int64_t now);
     // The keys whose rules hold in `s` and held last time too (sent to RecompLauncher, which keeps unlocks itself).
     std::vector<std::string> holding() const;
     std::vector<Entry> entries() const;
+    // Wonder Mail S was used with this save: achievements stay off for it (kept in the file, by State::save_id).
+    void block_save(const std::string& save_id);
+    bool save_blocked(const std::string& save_id) const;
     void clear_one(const std::string& key);
     void clear_all();
     bool dirty() const;
@@ -80,6 +90,7 @@ private:
     std::vector<int> last_;  // progress at the last update (-1 = none yet)
     std::vector<bool> holding_;
     std::filesystem::path file_;
+    std::vector<std::string> blocked_;
     mutable bool dirty_ = false;
 };
 

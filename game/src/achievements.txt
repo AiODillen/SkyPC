@@ -4,12 +4,20 @@
 #   KEY       stable event name (never rename: it is the unlock's id locally and in RecompLauncher)
 #   POINTS    5, 10, 25 or 50 (Recomp Achievements' scale)
 #   TYPE      progression (needed for Beaten), win (the story's end), bonus (not needed for Mastered), - (none)
-#   CATEGORY  story, exploration, team, postgame
+#   CATEGORY  story, exploration, team, legends, postgame, glitched
 #   RULE      cleared D[,D...]   every dungeon id cleared (SCRIPT_VARS DUNGEON_CONQUEST_LIST; a counter with several)
 #             cleared_count N    N dungeons of any kind cleared (bits set in that list)
-#             log FIELD N        adventure log counter >= N: dungeons, evolutions, eggs, faints, joined, battled, moves, recycled
+#             log FIELD N        adventure log counter >= N: dungeons, evolutions, eggs, faints, joined, battled, moves, recycled,
+#                                onefloor (record of Pokemon beaten on one floor), bigtreasure (won big at Big Treasure)
 #             rank N             exploration team rank >= N (0 Normal .. 8 Master .. 12 Guildmaster)
-#             episodes N         N special episodes finished
+#             episodes N         N special episodes finished (SPECIAL_EPISODE_CONQUEST bits)
+#             feat F[,F|A-B...]  every one of the game's own Adventure Log feats (adventure_log.completion_flags; F = the entry's
+#                                index, its text is MESSAGE string 16365 + F: 16 planet saved, 18 Sky Peak, 21-25 special
+#                                episodes, 26-32 the seven treasures, 33 dojo, 34 challenges, 35 Zero Isle, 36-71 "X joined")
+#             items N            N kinds of items acquired (the log's item flags)
+#             money N / bank N   N Poke carried / in the Duskull Bank
+#             same_names         the hero and the partner have the same name
+#             moves_behind       the log's "Moves learned" count is behind the moves it has flagged (a game bug: glitched)
 # Dungeon ids: pmdsky-debug enum dungeon_id. Titles and texts are our own.
 
 1  beach_cave        5 progression story  cleared 1    | First Expedition | Clear Beach Cave and get the Relic Fragment back.
@@ -25,7 +33,7 @@
 11 sealed_ruin      10 progression story  cleared 31   | Deep in the Ruin | Reach the bottom of the Sealed Ruin.
 12 brine_cave       10 progression story  cleared 37   | Into the Deep | Reach the depths of Brine Cave.
 13 hidden_land      25 progression story  cleared 39   | Land of Legends | Climb to the Hidden Highland.
-14 temporal_tower   50 win         story  cleared 43   | Time Restored | Reach the top of Temporal Tower and set time right.
+14 temporal_tower   50 win         story  feat 16      | Time Restored | Reach the top of Temporal Tower and set time right.
 
 15 dungeons_10       5 -           exploration  log dungeons 10    | Explorer | Clear 10 dungeons.
 16 dungeons_50      10 -           exploration  log dungeons 50    | Seasoned Explorer | Clear 50 dungeons.
@@ -46,10 +54,46 @@
 30 first_faint       5 -           team  log faints 1      | Lesson Learned | Faint in a dungeon for the first time.
 31 recycled_50       5 -           team  log recycled 50   | Waste Not | Trade at the Recycle Shop 50 times.
 
-32 dark_crater      25 -           postgame  cleared 69    | Into the Darkness | Reach the bottom of Dark Crater.
+32 dark_crater      25 -           postgame  feat 20       | Into the Darkness | Foil Darkrai's plot at the bottom of Dark Crater.
 33 spacial_rift     25 -           postgame  cleared 66    | Rift Walker | Reach the bottom of Spacial Rift.
-34 sky_peak         25 -           postgame  cleared 122   | On Top of the World | Reach the summit of Sky Peak.
-35 special_episodes 25 -           postgame  episodes 5    | Side Stories | Finish all five special episodes.
+34 sky_peak         25 -           postgame  feat 18       | On Top of the World | Reach the summit of Sky Peak.
+35 special_episodes 25 -           postgame  feat 21-25    | Side Stories | Finish all five special episodes.
 36 zero_isle_south  25 bonus       postgame  cleared 102   | Nothing to Lose | Clear Zero Isle South.
 37 destiny_tower    50 bonus       postgame  cleared 104   | Tower of Fate | Clear Destiny Tower.
 38 final_maze       50 bonus       postgame  cleared 191   | Dojo Master | Clear the Final Maze at the Marowak Dojo.
+
+39 seven_treasures  25 -           legends  feat 26-32                     | The Seven Treasures | Receive the Icy Flute, Fiery Drum, Terra Cymbal, Aqua-Monica, Rock Horn, Grass Cornet and Sky Melodica.
+40 treasure_guardians 50 bonus     legends  feat 36,40,53,54,55,64,66      | Keepers of the Treasures | Have Articuno, Mew, Kyogre, Groudon, Rayquaza, Heatran and Giratina join your team, the legends of the seven treasures' dungeons.
+41 regi_quartet     25 -           legends  feat 48,49,50,65               | Colossal Company | Have Regirock, Regice, Registeel and Regigigas join your team.
+42 lake_trio        25 -           legends  feat 59,60,61                  | Knowledge, Emotion, Willpower | Have Uxie, Mesprit and Azelf join your team.
+43 legendary_birds  25 -           legends  feat 36,37,38                  | Birds of a Feather | Have Articuno, Zapdos and Moltres join your team.
+44 weather_trio     25 -           legends  feat 53,54,55                  | Forecast: Legendary | Have Kyogre, Groudon and Rayquaza join your team.
+45 legendary_beasts 25 -           legends  feat 42,43,44                  | Running with the Beasts | Have Raikou, Entei and Suicune join your team.
+46 tower_duo        25 -           legends  feat 45,46                     | Sea and Rainbow | Have Lugia and Ho-Oh join your team.
+47 eon_duo          10 -           legends  feat 51,52                     | Twin Jets | Have Latias and Latios join your team.
+48 creation_trio    50 -           legends  feat 62,63,66                  | Time, Space and the Other Side | Have Dialga, Palkia and Giratina join your team.
+49 lunar_duo        25 -           legends  feat 67,70                     | Sweet Dreams | Have Cresselia and Darkrai join your team.
+50 sea_guardians    10 -           legends  feat 68,69                     | Prince of the Sea | Have Manaphy and Phione join your team.
+51 genetic_pair     25 -           legends  feat 39,40                     | Original and Copy | Have Mew and Mewtwo join your team.
+52 mythical         50 bonus       legends  feat 40,47,56,57,71            | Myths Made Real | Have Mew, Celebi, Jirachi, Deoxys and Shaymin join your team.
+53 all_legends      50 bonus       legends  feat 36-71                     | Living Legend | Have every legendary Pokemon in the Adventure Log join your team (all 36, Unown and Rotom included).
+
+54 hot_spring        5 -           story  feat 13                         | Bath Time | Discover the Hot Spring.
+55 fogbound_lake    10 progression story  feat 14                         | Through the Mist | Discover the Fogbound Lake.
+56 back_to_present  25 progression story  feat 15                         | Back to the Present | Return from the future.
+57 graduated        25 -           postgame  feat 17                      | Yay! Graduation! | Graduate from Wigglytuff's Guild.
+58 aegis_secret     25 -           postgame  feat 19                      | Three Keys | Discover the secret of Aegis Cave.
+59 dojo_complete    25 bonus       postgame  feat 33                      | Star Pupil | Complete every training program at the Marowak Dojo.
+60 all_challenges   25 bonus       postgame  feat 34                      | Challenge Accepted | Accept every Special Challenge.
+61 zero_isle_all    50 bonus       postgame  feat 35                      | Zero to Hero | Clear all of Zero Isle.
+
+62 faints_100       10 -           team  log faints 100                   | Frequent Flier | Faint in dungeons 100 times. Treasure Town knows your face.
+63 one_floor_50     10 -           exploration  log onefloor 50           | Monster House Party | Beat 50 Pokemon on a single floor.
+64 big_treasure     10 -           team  log bigtreasure 1                | Jackpot | Win big at Big Treasure.
+65 items_250        25 bonus       exploration  items 250                 | Pack Rat | Acquire 250 kinds of items.
+66 deep_pockets     10 -           exploration  money 99999               | Deep Pockets | Carry 99,999 Poke at once.
+67 duskull_bank     25 bonus       exploration  bank 9999999              | Duskull's Favorite Customer | Fill the Duskull Bank to 9,999,999 Poke.
+68 same_names        5 -           team  same_names                       | Identity Crisis | Give your partner the same name as yourself.
+69 joined_300       25 bonus       team  log joined 300                   | Walking Encyclopedia | Have 300 kinds of Pokemon join your team.
+
+70 moves_behind     10 bonus       glitched  moves_behind                 | Bookkeeping Error | Make the Adventure Log's "Moves learned" count fall behind the moves your team really learned.
