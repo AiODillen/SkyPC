@@ -23,6 +23,7 @@
 - The faint "Destination" title in `destination_cursor` stays: it is in the restored dump's maps, drawn by the game at its own
   position about 12 DS px left of the native panel (the panel and the original window are offset in that 21:9 dump). Not
   chased further; a fresh run (a save, not a dump) would show whether the panel placement is off.
+- Outlaw Notice Board scenario added (`native_menus_board_outlaw`). Results after a story dungeon are talk boxes only.
 - Dojo: Marowak's first-visit talk (~2400 frames, loops while A is held); the maze list behind the cave arch is not reached.
 - Day Care: needs story 29.92+ and an Egg in the game state; both poked: `native_menus_town_daycare` (done).
 
