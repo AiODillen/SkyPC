@@ -23,6 +23,27 @@
 **Next**
 - Continue the co-op work below.
 
+## 2026-12-01 (50): co-op fight test; leader fix during player 2's action (branch `coop`)
+
+**Done** (user: "ok next")
+- `scenario_coop_fight`: a Shellos comes up on Drenched Bluff B1F; player 1 attacks, player 2's turn waits for player 2
+  (no free-roam pass with an enemy in view, even while player 1 holds Right), then player 2 attacks; trace `coop: slot N
+  action 50`, both hit pictures looked at (`../work/coop/fight_goldens.png`).
+- Fix: `eos_tc_action_begin` used `tc_manual` instead of `tc_manual_on()`, so co-op left player 2's member as the leader
+  during its own action (a faint there would have ended the run).
+- Test helpers: `go N` now lasts N frames (was 1); `go`'s stairs position read as 16-bit (was garbage x 37027857).
+  `input_script` checks `go 300`.
+- The user's agent added the online infrastructure decision (relay/rendezvous on the aio server) to COOP.md; committed here.
+- Tests: unit 35/35 (`native_presentation_report` failed once while another agent rebuilt `build/game/skypc` mid-run; passes alone), scenarios 44/44 incl. `coop_fight`.
+
+**Broken / open**
+- Camera stays on player 1 (player 2 can leave the picture). AI slots 2-3 and menus on player 2's turn still not tested.
+- A `pass` request waits until its slot's turn (fine for the router, a trap for scripts; COOP.md "Fight test").
+
+**Next**
+1. Shared-screen camera between the two players (COOP.md "Each player's own view"; position-only hooks are safe).
+2. Netplay over loopback (build step 4): two processes, host/join arguments, from `ds_compare.cpp` / `follow_frame`.
+
 ## 2026-12-01 (49): co-op step 2c, free roam (branch `coop`)
 
 **Done** (user: "alright nexrt")

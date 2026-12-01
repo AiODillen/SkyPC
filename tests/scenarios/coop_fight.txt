@@ -1,0 +1,23 @@
+# Co-op in a fight (docs/COOP.md): both players pass until a Shellos comes up to the team (B1F of Drenched Bluff), then player
+# 1 attacks (Y+Up turns, A attacks). With an enemy in view there is no free roam: player 2's turn waits for player 2 even
+# while player 1 holds a direction, and player 2's own attack (Y+Up+Right, A) is the partner's.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting game.coop=true
+setting interface.achievement_toasts=false
+env EOS_COOP_TRACE=1
+repeat 1000 2200 4 pass 0
+repeat 1002 2200 4 pass 1
+step 2400 press Y+Up 12
+step 2406 tap A
+step 2450 press Right 200
+step 2700 p2 press Y+Up+Right 12
+step 2706 p2 tap A
+frames 2801
+expect ^coop: enemy in view
+expect ^coop: slot 0 action 50
+expect ^coop: slot 1 acts \(frame 2434\)
+expect ^coop: slot 1 action 50 \(frame 2689\)
+forbid ^coop: slot 1 passes \(frame 2[4-6][0-9][0-9]\)
+shot 2440 player1_hits
+shot 2740 player2_hits

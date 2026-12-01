@@ -124,10 +124,13 @@ bool load(const std::filesystem::path& path, Script& script, std::string& error)
         else if (cmd == "pass") ok = !arg.empty() && (s.pass = std::atoi(arg.c_str()) + 1) >= 1 && s.pass <= 4;
         else if (cmd == "move") ok = (s.move = std::atoi(arg.c_str())) >= 1 && s.move <= 4;
         else if (cmd == "levelup") ok = (s.levels = std::atoi(arg.c_str())) > 0;
-        else if (cmd == "go") s.go = true;
+        else if (cmd == "go") {  // (`go [frames]`: the frame count is its only argument)
+            s.go = true;
+            if (!arg.empty()) s.frames = std::max<std::uint64_t>(std::strtoull(arg.c_str(), nullptr, 10), 1);
+        }
         else if (cmd == "acting") s.acting = arg, ok = !arg.empty();
         else ok = false;
-        if (cmd == "press" || cmd == "touch" || cmd == "stick" || cmd == "analog" || cmd == "rstick" || cmd == "go") {
+        if (cmd == "press" || cmd == "touch" || cmd == "stick" || cmd == "analog" || cmd == "rstick") {
             std::uint64_t n = 0;
             if (in >> n) s.frames = std::max<std::uint64_t>(n, 1);
         }

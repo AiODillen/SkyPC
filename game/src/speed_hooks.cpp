@@ -259,7 +259,15 @@ extern "C" void eos_tc_wait_check(NtrCpu* c) {
 extern "C" void eos_tc_action_begin(NtrCpu* c) {
     if (!tc_on()) return;
     tc_current = ntr_rd32(c, kLeaderPtr);
-    if (!tc_manual) return;
+    if (cfie::coop && tc_current && std::getenv("EOS_COOP_TRACE")) {  // (testing: which member does what, enum action)
+        const uint32_t d = ntr_rd32(c, kDungeonPtr);
+        int slot = -1;
+        for (int i = 0; i < 4 && d; i++)
+            if (ntr_rd32(c, d + 0x12B28 + 4u * uint32_t(i)) == tc_current) slot = i;
+        std::fprintf(stderr, "coop: slot %d action %u (frame %u)\n", slot, ntr_rd16(c, ntr_rd32(c, tc_current + 0xB4) + 0x4A),
+                     ntr_rd32(c, 0x022A3E8C));
+    }
+    if (!tc_manual_on()) return;  // (co-op too: the real leader leads while any member's action runs)
     const uint32_t first = first_member(c);
     if (first && tc_current) change_leader(c, first, tc_current);
 }

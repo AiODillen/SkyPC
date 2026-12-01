@@ -3149,8 +3149,8 @@ private:
         constexpr uint32_t kDirs = ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight;
         const uint32_t mine = slot == 1 ? held | pressed : b | presses_, other = slot == 1 ? b : held;
         if (const char* t = std::getenv("EOS_COOP_TRACE"); t && std::atoi(t) >= 2 && frames_ % 60 == 0)
-            std::fprintf(stderr, "coop-route: frame %llu slot %d mine %x other %x enemy %d request %d\n", (unsigned long long)frames_, slot,
-                         mine, other, int(cfie::coop_enemy_in_view.load()), cfie::coop_request_pass.load());
+            std::fprintf(stderr, "coop-route: frame %llu slot %d mine %x other %x enemy %d request %d go %d,%d->%d,%d\n", (unsigned long long)frames_, slot,
+                         mine, other, int(cfie::coop_enemy_in_view.load()), cfie::coop_request_pass.load(), cfie::leader_x.load(), cfie::leader_y.load(), cfie::stairs_x.load(), cfie::stairs_y.load());
         if ((slot == 0 || slot == 1) && !mine && (other & kDirs) && !cfie::coop_enemy_in_view.load(std::memory_order_relaxed) &&
             !cfie::coop_request_pass.load(std::memory_order_relaxed)) {
             const std::string step = "pass " + std::to_string(slot);

@@ -182,6 +182,9 @@ void test_player2() {
     write(path, "10 pass 1\n");  // (co-op free roam: team slot 1 passes; stored as slot + 1)
     input_script::Script pass;
     CHECK(input_script::load(path, pass, error) && pass.steps.size() == 1 && pass.steps[0].pass == 2);
+    write(path, "10 go 300\n");  // (`go`'s length is its first argument)
+    input_script::Script go;
+    CHECK(input_script::load(path, go, error) && go.steps.size() == 1 && go.steps[0].go && go.steps[0].frames == 300);
     write(path, "10 p2 move 1\n");
     CHECK(!input_script::load(path, s, error));  // (cheats and move keys are not a controller's)
     std::filesystem::remove(path);

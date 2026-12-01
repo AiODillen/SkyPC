@@ -56,7 +56,10 @@ int owner(NtrCpu* c, uint32_t entity) {
 
 void note_leader_frame(NtrCpu* c) {
     switch_to(c, ntr_rd32(c, kLeaderPtr));
-    if (cfie::coop) cfie::coop_enemy_in_view.store(enemy_in_view(c), std::memory_order_relaxed);
+    if (!cfie::coop) return;
+    const bool seen = enemy_in_view(c);
+    if (cfie::coop_enemy_in_view.exchange(seen, std::memory_order_relaxed) != seen && std::getenv("EOS_COOP_TRACE"))
+        std::fprintf(stderr, "coop: enemy %s (frame %u)\n", seen ? "in view" : "gone", ntr_rd32(c, 0x022A3E8C));
 }
 
 void switch_to(NtrCpu* c, uint32_t entity) {

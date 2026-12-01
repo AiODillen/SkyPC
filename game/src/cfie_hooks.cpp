@@ -1111,8 +1111,8 @@ static void debug_warp(NtrCpu* c) {
             c->r[0] = slot;
             c->r[1] = slot + 4;
             ntr_call(c, kGetStairsPos);
-            cfie::stairs_x = int(ntr_rd32(c, slot));
-            cfie::stairs_y = int(ntr_rd32(c, slot + 4));
+            cfie::stairs_x = int16_t(ntr_rd16(c, slot));  // (GetStairsSpawnPosition stores 16-bit coordinates)
+            cfie::stairs_y = int16_t(ntr_rd16(c, slot + 4));
         }
         std::memcpy(c->r, saved_regs, sizeof saved_regs);
     }

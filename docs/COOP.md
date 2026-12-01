@@ -125,6 +125,19 @@ not done (HANDOFF roadmap "Real snapshots step 2"). In a turn-based game 50-100 
   walking away leaves the picture (own views, build step 5; for a shared screen: a camera between the players).
 - Trap: on player 2's turn every menu and prompt takes player 2's controller only; player 1 cannot close it.
 
+## Fight test (2026-12-01)
+
+- `scenario_coop_fight`: both players pass (script `pass` steps) until a Shellos reaches the team on B1F (enemy in view at
+  game frame ~1841), player 1 turns (Y+Up) and attacks, player 2 stays idle while player 1 holds Right (no free-roam pass
+  with an enemy in view: player 2's turn waits 2434 -> 2689), then player 2 turns (Y+Up+Right) and attacks. Trace lines
+  `coop: slot N action A` (action 50 = the attack), pictures of both hits (Shinx -5, then Piplup -5).
+- Fixed: `eos_tc_action_begin` checked `tc_manual`, not `tc_manual_on()`, so in co-op player 2's member stayed "the leader"
+  while its action ran (fainting by its own action would have counted as the leader fainting).
+- Test helpers fixed on the way: `go [frames]` took its length as the argument and so lasted one frame; the stairs position
+  for `go` was read as 32 bits (GetStairsSpawnPosition writes 16-bit coordinates).
+- Trap: a `pass N` request stays pending until slot N's next input frame. Script `pass` steps must end well before the
+  frames where that slot should act on its own (the free-roam router only asks for the slot whose turn it is).
+
 ## Team members
 
 P1 = team slot 0 (the real leader: fainting ends the run as in the game), P2 = slot 1, slots 2-3 = AI. Builds on Complete
@@ -145,6 +158,9 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   code differs: camera clamps, tile counts; peers run the host's width, letterboxed if their aspect differs).
 - Desync check: `state_hash()` every 60 frames; on a mismatch pause, resend the log, write a desync dump on both sides.
 - Disconnect: the leaving player's Pokémon goes to the AI; the host continues; only the host's save is written.
+- **Infrastructure (user, 2026-12-01): hosted on our aio server** (aio.rest, like the permuter container): the rendezvous
+  for room codes and the UDP relay fallback run there as one small service. It forwards packets only (no game state, no game
+  data). LAN, direct IP and VPN connections keep working without it.
 - Transport: UDP with a small reliable-ordered layer, ENet (MIT) or SDL3_net (zlib) (add a `LICENSING.md` row). v1 host
   IP:port (LAN, port forward, Tailscale/ZeroTier); v2 room codes via a small rendezvous/relay server that only forwards
   packets (holds no game state). Input is ~16 bytes/frame/player.
