@@ -2,6 +2,19 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-01 (45): co-op design agreed (both players lead)
+
+**Done** (user: "i want the players both to feel like they are the party leader", "track the timestamp of a players action
+and recreate the game inputs on the host", "yes okay write that")
+- `docs/COOP.md` rewritten: host's game is the authority (no separate state server: it would reimplement the dungeon engine
+  or need the game on a server), lockstep input stream ordered by host arrival, free roam out of combat + simultaneous
+  turns in combat, clock effects once per round, own camera/HUD/port-drawn menus per player, shared cutscenes/stairs.
+
+**Next**
+1. Camera check (COOP.md build order step 1): two lockstep processes, one with the camera on team slot 1, compare
+   `state_hash()` on Drenched Bluff.
+2. Ownership + simultaneous turns, local, two pads (`eos_tc_*` in speed_hooks.cpp, router in main.cpp `update_input`).
+
 ## 2026-12-01 (44): co-op mode design study (no code)
 
 **Done** (user: "look into how we could implement a coop mode (splitscreen and online)")
