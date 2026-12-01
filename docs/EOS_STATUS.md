@@ -2,6 +2,24 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-01 (43): 0.6.5-alpha being prepared (not tagged, not pushed, not published)
+
+**Done** (user: "push the accievcements as version 0.6.5")
+- Version 0.6.5 in CMakeLists.txt. The launcher list's `versions` was ">=0.7.0", which left this release out: now ">=0.6.5" in
+  main.cpp (`--achievement-list`), test_achievements.cpp, the regenerated `tools/recomp-achievements.json` and PUBLISHING.md.
+- `./dev port build` OK; `tools/check_no_game_data.py` clean (472 files); origin and gitea have no commits missing here.
+  Release notes draft: `../work/release-notes-0.6.5.md`.
+
+**Broken / open**
+- The full `./dev port test` (with all scenarios) was still running when this was written: no result yet. No packages built.
+- Still untested: late-game flags set by the game itself, the real RecompLauncher, this version on Windows.
+
+**Next** (only when the full test run passes; otherwise stop and report the failures)
+1. Tag `v0.6.5-alpha` on the release commit; build both packages and run the Linux smoke test (PACKAGING.md §0); look at
+   `dist/smoke-linux.png`; check SOURCE.txt; write the checksums.
+2. Push main and the tag to origin (from the container) and gitea; GitHub pre-release with both packages and SHA256SUMS.txt.
+3. Record the result here.
+
 ## 2026-11-30 (42): the player is warned before achievements are turned off
 
 **Done** (user: "we need to warn the player before disabling the achievements in any case")

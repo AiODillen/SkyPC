@@ -132,7 +132,7 @@ public, **releases by hand only** (no release workflow).
   `tools/recomp-achievements.json`, made from `game/src/achievements.txt` with `skypc --achievement-list FILE` (ctest
   `achievements` fails when they differ). The launcher hosts lists: send the file with the submission or write it in the
   developer hub (recompstore.com/hub) once the recomp is claimed. Open: our launcher id is assumed to be `skypc` (sent in
-  `hello` and the list's `game`); `console` "nds" is not in SPEC.md's list yet; `versions` is ">=0.7.0" (the first release
+  `hello` and the list's `game`); `console` "nds" is not in SPEC.md's list yet; `versions` is ">=0.6.5" (the first release
   with achievements).
 
 ### D. After publishing (feature ideas, not blockers)

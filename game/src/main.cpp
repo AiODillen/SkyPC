@@ -4367,7 +4367,7 @@ int main(int argc, char** argv) {
             no_exe_icon = true;
         } else if (a == "--achievement-list" && has_value) {  // writes RecompLauncher's events list for achievements.txt (tools/recomp-achievements.json)
             std::ofstream out(argv[++i], std::ios::binary | std::ios::trunc);
-            out << eos::ach::events_list_json(eos::ach::builtin(), "skypc", ">=0.7.0");
+            out << eos::ach::events_list_json(eos::ach::builtin(), "skypc", ">=0.6.5");
             return out ? 0 : 1;
         } else if (a == "--setup-only") {
             setup_only = true;

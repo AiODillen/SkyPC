@@ -3,7 +3,7 @@
   "game": "skypc",
   "source": "events",
   "console": "nds",
-  "versions": ">=0.7.0",
+  "versions": ">=0.6.5",
   "achievements": [
     {"id": 1, "title": "First Expedition", "description": "Clear Beach Cave and get the Relic Fragment back.", "points": 5, "type": "progression", "event": "beach_cave"},
     {"id": 2, "title": "Pearl Diver", "description": "Clear Drenched Bluff.", "points": 5, "type": "progression", "event": "drenched_bluff"},

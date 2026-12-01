@@ -229,7 +229,7 @@ int main(int argc, char** argv) {
     std::filesystem::remove_all(dir);
 
     // The events list.
-    const std::string list = events_list_json(defs, "skypc", ">=0.7.0");
+    const std::string list = events_list_json(defs, "skypc", ">=0.6.5");
     check(list.find("\"source\": \"events\"") != std::string::npos && list.find("\"event\": \"temporal_tower\"") != std::string::npos &&
               list.find("\"type\": \"win\"") != std::string::npos,
           "events list");
