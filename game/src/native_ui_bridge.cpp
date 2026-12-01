@@ -147,6 +147,8 @@ std::atomic<bool> sub_screen{true};
 std::atomic<bool> advanced_menus{true}; // advanced menus (0x0202C058) claimed (off while replaying a bug dump recorded before them)
 void set_suppression(bool on) { suppression.store(on,std::memory_order_relaxed); }
 void set_sub_screen(bool on) { sub_screen.store(on,std::memory_order_relaxed); }
+std::atomic<bool> ghost_fix{true};
+void set_ghost_fix(bool on) { ghost_fix.store(on,std::memory_order_relaxed); }
 void set_advanced_menus(bool on) { advanced_menus.store(on,std::memory_order_relaxed); }
 std::atomic<uint32_t> parts{part::All};
 void set_parts(uint32_t mask) { parts.store(mask,std::memory_order_relaxed); }
@@ -283,7 +285,11 @@ bool suppress_text_map(NtrCpu* c,int slot) {
     // Only the rectangles listed in the buffer (EU sub_02029000: count at +0x900, 16-byte x/y/w/h entries, at most 16) are copied
     // to the BG map object (EU sub_02029054). Normally a claimed window was never drawn there, so it is not listed; after a class
     // switch (set_redraw) its original cells are, and the zeroes must be copied over them.
-    if(redraw.load(std::memory_order_relaxed)){
+    // Always listed (ghost_fix): a claimed window's old text can be on the displayed map from before (a window the game drew itself while
+    // the claim said no, a team list under the summary pages; a bug dump's restored maps), and would show wherever the native panel is not.
+    // The zeroes of its own rectangle copied over it each time are harmless. (Off for old dumps: this writes the guest's list.)
+    const bool drawn_by_game=ghost_fix.load(std::memory_order_relaxed);
+    if(redraw.load(std::memory_order_relaxed) || drawn_by_game){
         const uint32_t list=0x022AA39C+buffer*0x904,n=ntr_rd32(c,list+0x900);
         if(n<16){ntr_wr32(c,list+0x900,n+1);ntr_wr32(c,list+n*16,x);ntr_wr32(c,list+n*16+4,y);ntr_wr32(c,list+n*16+8,cw);ntr_wr32(c,list+n*16+12,ch);}
     }

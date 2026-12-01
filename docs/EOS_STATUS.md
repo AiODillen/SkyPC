@@ -2,6 +2,32 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-01: Game Hints and ghost-title fixes, town menu scenarios
+
+**Done** (user: "fix the 2 bugs and then go to the next targets ... walk to town")
+- Game Hints (and any tall menu): the native panel never grows past the picture and stays inside it (main.cpp place_native_ui).
+- Ghost titles: a window the game drew itself earlier (claim said no, e.g. the team list under the summary pages) and the port
+  draws now left its old text on the displayed map. `suppress_text_map` now always lists a claimed window's rectangle so its
+  zeroes reach the displayed map (native_ui_bridge.cpp; it writes the guest's list, so it is a replay behaviour: behaviours.txt
+  "ghosts N", off for older dumps). Found with the claim trace: team list orig at frame 1952, native again at 2355. The
+  team-list ghost is gone (`native_menus_ground_team` iq pictures).
+- Town: story point 14 from `eos-board` lands in free walking in Treasure Town; scenarios `native_menus_town_{bank,link,wares,shop,
+  storage}` (walk recipe and positions in docs/NATIVE_UI_TESTS.md). Checker silent on all of them.
+- `native_menus_ground_team` now reaches Check IQ (IQ Skills list with description).
+- Full `ctest` after all this: 97 tests, 95 passed; only `coop_fight` / `coop_two_players` pictures differ (the co-op branch's camera;
+  no `native check` line anywhere) (`../work/check-all3.log`).
+
+**Broken / open**
+- Not reached yet: Xatu, Croagunk, Spinda, Dojo, Day Care (south/east of the town; the roads east and south end at Chimecho in
+  the crossroads), Outlaw board with jobs, Chimecho's assembly, result screens.
+- The faint "Destination" title in `destination_cursor` stays: it is in the restored dump's maps, drawn by the game at its own
+  position about 12 DS px left of the native panel (the panel and the original window are offset in that 21:9 dump). Not
+  chased further; a fresh run (a save, not a dump) would show whether the panel placement is off.
+- Day Care without an Egg only talks and the Dojo opens with Marowak's first-visit scene: no menu to test from this state.
+
+**Next**
+1. Find the Dojo/totem-stall roads (explore with 150-frame pictures), then their scenarios; Outlaw board; assembly; results.
+
 ## 2026-12-01: native UI test suite (checker, menu scenarios), job list and disabled-row fixes
 
 **Done** (user: "I would say we build a Testsuite for the native ui ... check if everything renders correctly", "Yes do all that")

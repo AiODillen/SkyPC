@@ -1,0 +1,21 @@
+# Native UI suite, Treasure Town (docs/NATIVE_UI_TESTS.md): Electivire Link Shop: Proceed / Info / Cancel. Story point 14 from the job-board save (eos-board) puts the team
+# in free walking in the town at frame ~14284 (the walk follows). Each menu as a native picture and the game's own rendering of
+# the same frame (pair); the native checker is on.
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14
+setting interface.achievement_toasts=false
+frames 16601
+step 14500 press Left 420
+step 14960 press Up 200
+step 15200 press A 8
+step 15350 press A 8
+pair 15550 link_menu
+step 15600 press Down 2
+pair 15750 info
+step 15800 press Down 2
+pair 15950 cancel
+step 16000 press Up 2
+step 16050 press Up 2
+step 16100 press A 2
+pair 16300 proceed
