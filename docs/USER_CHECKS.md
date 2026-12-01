@@ -136,6 +136,15 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   in teal under the title (also with Show original). Is it on a real DS? Text itself is sharp; Graphics > Scaling filter Sharp is crisper.
 - [fixed 2026-11-27] ctest native_presentation_report under offscreen: RmlUi box-shadow texture noise; compared with a tolerance now (EOS_STATUS (8)).
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
+- 2026-12-01 Player report 171681 (RecompLauncher, RTX 4070, 8x, ARM9 4x; log only, no dump, version not in the log): native
+  menu cursor "usually invisible or wrong"; moves: cannot see the selected move; job board: Down moves the bar onto the
+  job's location line (the game is on the next job) and the bar stops at the 2nd job's location line. Original rendering is
+  fine. Not reproduced headless: the moves list cursor shows in all 5 menu styles and at ARM9 4x (dungeon_moves_panel
+  inputs). The job list itself not reached: in `eos-town-user` at story 6.3 the boards are still locked. Route to the Job
+  Bulletin Board (crew room -> B2F -> ladder -> B1F board): `../work/jobboard_probe/route_to_job_board.txt`. Need a save
+  with jobs on the board, or the player's bug dump at the board/moves list.
+- 2026-12-01 Native menus draw disabled items (red in the original, e.g. the locked "Job Bulletin Board" / "Job List" at
+  the board) almost like enabled ones.
 - 2026-11-29 Player report "skypc-report-165794" (Windows, GTX 1050 Ti, NVIDIA 582.78, fullscreen 1920x1080, OpenGL, display-rate
   3D): crash at the start of chapter 3 (last log: ground mode at frame 204678, then a cutscene). Only skypc.log came in: it has
   no "=== CRASH" line, so the cause is unknown. Need crash-*.txt/.dmp from <data>/crashes (or the crash zip in reports/).

@@ -2,6 +2,23 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-01: player report 171681 (menu cursor, job board) - not reproduced yet
+
+**Done** (user: "new bug report ... cursor in the new menus is usually either invisible or doesn't function correctly")
+- Log only (Downloads/skypc-report-171681-skypc.log): RecompLauncher, NVIDIA RTX 4070, 8x, ARM9 4x, display-rate 3D, a
+  save past Mt. Bristle, no errors. Moves list cursor checked headless: visible in classic/soft/cards/rim/glass and at
+  ARM9 4x. Ground X menu cursor fine.
+- Scripted route to the guild B1F boards found (story point 6 from eos-town-user, ~14300 frames; file in USER_CHECKS).
+  Both boards are locked there (red in the original), so the job list could not be opened.
+- Found on the way: native menus show disabled items almost like enabled ones (USER_CHECKS Bugs).
+
+**Broken / open**
+- Job list bar on the job's second (location) line, bar stopping at job 2: needs a state with jobs.
+
+**Next**
+1. A save with jobs on the board (user's later save or the player's dump), then fix the list row mapping (two lines per job)
+   with a scenario test; check disabled-item colour at the same time.
+
 ## 2026-12-01: save prompt after the first night was invisible (top-first single screen)
 
 **Done** (user: "after the wigglytuff talk where we create our team, after going to sleep the save prompt is not visible on the main screen")
