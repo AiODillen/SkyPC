@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Co-op camera check (docs/COOP.md, build step 1): the dungeon camera's *position* may follow another team member without
 changing the game. Plays tests/coop_camera_walk.txt from the Drenched Bluff test save twice, once as the game does and once
-with EOS_COOP_CAMERA_SLOT=1 (coop_hooks.cpp: the camera follows the partner), dumps main RAM at a few frames and checks:
+with EOS_COOP_CAMERA_SLOT=mid (coop_hooks.cpp: the camera sits between leader and partner, the co-op default), dumps main RAM at a few frames and checks:
   - the dungeon struct is the same in both runs except the camera's own fields (display_data) and the sprites' screen
     positions (each entity's animation control, entity +0x2C..+0xA8; monster::pixel_pos, monster +0x182);
-  - the second run's camera really is on the partner.
+  - the second run's camera really is between the two.
 
   python3 tools/coop_camera_test.py --skypc build/game/skypc --rom ROM [--out DIR]
 Exit 0 pass, 1 fail, 77 skipped (no ROM or test save).
@@ -58,12 +58,12 @@ def main():
     if not os.path.exists(a.rom) or not os.path.exists(os.path.join(ROOT, "scenarios", "eos-drenched-bluff", "start", "game.sav")):
         print("SKIP: no ROM or no Drenched Bluff test save")
         return SKIP
-    if not (run(a, os.path.join(a.out, "game"), 0) and run(a, os.path.join(a.out, "partner"), 1)):
+    if not (run(a, os.path.join(a.out, "game"), 0) and run(a, os.path.join(a.out, "between"), "mid")):
         return 1
     ok = True
     for f in FRAMES:
         r0 = open(os.path.join(a.out, "game", f"ram-{f}.bin"), "rb").read()
-        r1 = open(os.path.join(a.out, "partner", f"ram-{f}.bin"), "rb").read()
+        r1 = open(os.path.join(a.out, "between", f"ram-{f}.bin"), "rb").read()
         d = struct.unpack_from("<I", r0, DUNGEON_PTR - BASE)[0]
         if not d or d != struct.unpack_from("<I", r1, DUNGEON_PTR - BASE)[0]:
             print(f"FAIL: frame {f}: not in the dungeon, or the dungeon is elsewhere")
@@ -87,15 +87,19 @@ def main():
         if other:
             print(f"FAIL: frame {f}: the game differs at dungeon+" + " ".join(f"{o:#x}" for o in other[:20]))
             ok = False
-        # The camera's pixel position (display_data +8) is the partner's (entity +0xC >> 8, minus half the screen).
+        # The camera's pixel position (display_data +8) is halfway between leader and partner (entity +0xC >> 8, minus
+        # half the screen); C division rounds toward zero.
         cam = struct.unpack_from("<hh", r1, d - BASE + DISPLAY + 8)
+        leader = struct.unpack_from("<I", r1, d - BASE + TEAM)[0]
+        lx, ly = struct.unpack_from("<ii", r1, leader - BASE + 0xC)
         px, py = struct.unpack_from("<ii", r1, partner - BASE + 0xC)
-        want = ((px >> 8) - 0x80, (py >> 8) - 0x6C)
+        half = lambda u, v: int((u + v) / 2)
+        want = ((half(lx, px) >> 8) - 0x80, (half(ly, py) >> 8) - 0x6C)
         if cam != want:
-            print(f"FAIL: frame {f}: camera at {cam}, the partner at {want}")
+            print(f"FAIL: frame {f}: camera at {cam}, between the two is {want}")
             ok = False
         else:
-            print(f"frame {f}: same game, camera on the partner {cam}")
+            print(f"frame {f}: same game, camera between the players {cam} (leader {(lx >> 8) - 0x80}, partner {(px >> 8) - 0x80})")
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 

@@ -168,6 +168,11 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 - Achievements: the host unlocks as usual; the client plays someone else's save and reports `casual` ("netplay") to
   RecompLauncher (proposal; user to confirm).
 
+## Shared camera (2026-12-01)
+
+- In co-op the camera's position is halfway between the two players (target stays the leader, as the camera check
+  requires). `EOS_COOP_CAMERA_SLOT=N|mid` for tests; ctest `coop_camera` checks the game is unchanged with it.
+
 ## Build order
 
 1. [x] **Camera check** (above): the camera position may differ per player; the target may not.

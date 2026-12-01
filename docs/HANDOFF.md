@@ -99,6 +99,7 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
 - Co-op fight test: `scenario_coop_fight` (Shellos on B1F after ~1840 frames of both passing). `go N` and its stairs
   position were broken until 2026-12-01 (one frame long; 32-bit read of 16-bit coordinates).
 - Co-op 2c: free roam passes are recorded (`pass N`); `EOS_COOP_TRACE=2` adds the router's state every 60 frames.
+- Co-op camera: halfway between team slots 0 and 1 (`camera_at`); `EOS_COOP_CAMERA_SLOT=N|mid` overrides. Other co-op scenario goldens not refreshed yet.
 - Co-op input: `coop_route` (main.cpp) swaps in player 2's controller on slot 1's turn; the first frame of a new turn is
   cleared guest-side (`coop::note_leader_frame`), otherwise input lands on the previous member. `EOS_COOP_TRACE=1`.
 - RAM diff recipe: `--dump-ram-at-frame N FILE` (repeatable) in two runs, compare the dungeon struct (`[0x02354138]`,

@@ -1,9 +1,10 @@
 // Co-op mode (docs/COOP.md, coop.hpp).
-// Camera: with EOS_COOP_CAMERA_SLOT=N (testing only) the dungeon camera's position follows team slot N while the camera
-// target (display_data::camera_target, read by many checks) stays the leader.
+// Camera: in co-op the dungeon camera's position sits between the two players (EOS_COOP_CAMERA_SLOT=N: team slot N, for
+// tests) while the camera target (display_data::camera_target, read by many checks) stays the leader.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
 
 #include "coop.hpp"
 #include "ntr/recomp.h"
@@ -19,22 +20,47 @@ namespace {
 constexpr uint32_t kDungeonPtr = 0x02354138, kLeaderPtr = 0x0235415C;
 constexpr uint32_t kTeamEntities = 0x12B28;  // dungeon + this: the team's 4 entity pointers
 
-int camera_slot() {
-    static const int slot = [] {
+// Camera mode: 0 = the game's own, 1-3 = team slot N (testing), 4 = between team slots 0 and 1 (the two players; the
+// co-op default). EOS_COOP_CAMERA_SLOT=N|mid overrides it.
+constexpr int kCameraBetween = 4;
+int camera_mode() {
+    static const int env = [] {
         const char* s = std::getenv("EOS_COOP_CAMERA_SLOT");
-        return s ? std::atoi(s) : 0;
+        if (!s) return -1;
+        return std::string_view(s) == "mid" ? kCameraBetween : std::atoi(s);
     }();
-    return slot;
+    if (env >= 0) return env;
+    return cfie::coop ? kCameraBetween : 0;
 }
 
-// In UpdateCamera r5 = the camera target. The entity whose position the camera takes instead, or 0 for the game's own.
-uint32_t camera_entity(NtrCpu* c) {
-    const int slot = camera_slot();
-    if (slot <= 0 || slot > 3) return 0;
-    const uint32_t d = ntr_rd32(c, kDungeonPtr);
-    if (!d || c->r[5] != ntr_rd32(c, kLeaderPtr)) return 0;
+uint32_t team_monster(NtrCpu* c, uint32_t d, int slot) {
     const uint32_t e = ntr_rd32(c, d + kTeamEntities + 4u * uint32_t(slot));
     return e && ntr_rd32(c, e) == 1 ? e : 0;  // (entity type 1 = monster)
+}
+
+// In UpdateCamera r5 = the camera target. Where the camera goes instead of the target: tile (x, y) and pixel position
+// (entity +0xC/+0x10 units, 1/256 px). False = the game's own.
+struct CameraAt { int tile_x, tile_y, px, py; };
+bool camera_at(NtrCpu* c, CameraAt& at) {
+    const int mode = camera_mode();
+    if (mode <= 0 || mode > kCameraBetween) return false;
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    if (!d || c->r[5] != ntr_rd32(c, kLeaderPtr)) return false;
+    auto read = [&](uint32_t e) {
+        return CameraAt{int16_t(ntr_rd16(c, e + 4)), int16_t(ntr_rd16(c, e + 6)), int32_t(ntr_rd32(c, e + 0xC)),
+                        int32_t(ntr_rd32(c, e + 0x10))};
+    };
+    if (mode != kCameraBetween) {
+        const uint32_t e = team_monster(c, d, mode);
+        if (!e) return false;
+        at = read(e);
+        return true;
+    }
+    const uint32_t a = team_monster(c, d, 0), b = team_monster(c, d, 1);
+    if (!a || !b) return false;
+    const CameraAt p = read(a), q = read(b);
+    at = {(p.tile_x + q.tile_x) / 2, (p.tile_y + q.tile_y) / 2, (p.px + q.px) / 2, (p.py + q.py) / 2};
+    return true;
 }
 
 // The team slot (0-3) of `entity`, or -1.
@@ -120,14 +146,14 @@ extern "C" void eos_coop_ai_skip_r7(NtrCpu* c) {  // 0x022EC8FC `cmp r0, #0` (en
 
 // UpdateCamera (EU 0x022E3874), before each store of the camera's position (r2 = the target's value):
 extern "C" void eos_coop_camera_tile_x(NtrCpu* c) {   // 0x022E38FC `strh r2, [r4]`
-    if (const uint32_t e = camera_entity(c)) c->r[2] = uint32_t(int32_t(int16_t(ntr_rd16(c, e + 4))));
+    if (CameraAt at; camera_at(c, at)) c->r[2] = uint32_t(at.tile_x);
 }
 extern "C" void eos_coop_camera_tile_y(NtrCpu* c) {   // 0x022E3904 `strh r2, [r4, #2]`
-    if (const uint32_t e = camera_entity(c)) c->r[2] = uint32_t(int32_t(int16_t(ntr_rd16(c, e + 6))));
+    if (CameraAt at; camera_at(c, at)) c->r[2] = uint32_t(at.tile_y);
 }
 extern "C" void eos_coop_camera_pixel_x(NtrCpu* c) {  // 0x022E3914 `strh r2, [r4, #8]`
-    if (const uint32_t e = camera_entity(c)) c->r[2] = uint32_t((int32_t(ntr_rd32(c, e + 0xC)) >> 8) - 0x80);
+    if (CameraAt at; camera_at(c, at)) c->r[2] = uint32_t((at.px >> 8) - 0x80);
 }
 extern "C" void eos_coop_camera_pixel_y(NtrCpu* c) {  // 0x022E3924 `strh r2, [r4, #0xa]`
-    if (const uint32_t e = camera_entity(c)) c->r[2] = uint32_t((int32_t(ntr_rd32(c, e + 0x10)) >> 8) - 0x6C);
+    if (CameraAt at; camera_at(c, at)) c->r[2] = uint32_t((at.py >> 8) - 0x6C);
 }

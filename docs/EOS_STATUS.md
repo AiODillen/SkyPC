@@ -23,6 +23,23 @@
 **Next**
 - Continue the co-op work below.
 
+## 2026-12-01 (51): co-op shared camera between the two players (branch `coop`)
+
+**Done** (user: "continue with coop", then "wait at the next possible place")
+- In co-op the dungeon camera's position sits halfway between team slots 0 and 1; the camera target stays the leader
+  (`coop_hooks.cpp` `camera_at`, same four UpdateCamera point hooks). `EOS_COOP_CAMERA_SLOT=N|mid` overrides it for tests.
+- ctest `coop_camera` now checks the `mid` mode: same game as without the hook at 9100-9900, camera halfway
+  (e.g. frame 9100: camera 112, leader 124, partner 100). PASS.
+
+**Broken / open**
+- Not run yet: the other co-op scenarios (`coop_two_players`, `coop_one_player`, `coop_free_roam`, `coop_fight`); their
+  screenshots will change with the moved camera, so goldens need a look and a refresh.
+- Players far apart still leave the picture (no zoom / clamp); AI slots 2-3, menus on player 2's turn untested.
+
+**Next**
+1. `./dev port test -R coop -L scenario`, look at the new pictures, refresh goldens.
+2. Netplay over loopback (build step 4).
+
 ## 2026-12-01 (50): co-op fight test; leader fix during player 2's action (branch `coop`)
 
 **Done** (user: "ok next")
