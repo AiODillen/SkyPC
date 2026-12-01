@@ -2,6 +2,23 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-01 (44): co-op mode design study (no code)
+
+**Done** (user: "look into how we could implement a coop mode (splitscreen and online)")
+- `docs/COOP.md`: P2 plays the partner in dungeons on top of Complete Team Control (per-member ownership + an input router
+  choosing the pad by the acting member); online = delay-based lockstep reusing the DS-window follower path (inputs only,
+  each player's own ROM, ROM CRC + build id checked, host save sent read-only, settings and guest width locked, state-hash
+  desync check); split screen needs a second render-only lockstep process or a native dungeon renderer (research).
+
+**Broken / open**
+- Not checked yet: whether the dungeon camera follows the swapped leader pointer during a manual partner turn.
+- Open for the user: achievements on the client side of netplay (casual or not); local co-op only, or online too.
+
+**Next**
+1. Local co-op: `game.coop` + per-member ownership in `eos_tc_partners` (speed_hooks.cpp) + router before
+   `runtime_->set_buttons` (main.cpp `update_input`), scenario with a `p2` step.
+2. Netplay over loopback (two processes), starting from `ds_compare.cpp` and `follow_frame`.
+
 ## 2026-12-01 (43): 0.6.5-alpha published (achievements)
 
 **Done** (user: "push the accievcements as version 0.6.5")

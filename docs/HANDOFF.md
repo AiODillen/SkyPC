@@ -832,6 +832,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Packaging: AppImage built + smoke OK 2026-10-27 (`tools/package.py linux`, Docker; `SKYPC_ENGINE=podman` and `--prepare-only` since 2026-11-19), Windows exe (cross-built on Linux: `./dev x python tools/package.py windows --accept-ms-license`, zip builds, setup + start screen verified under Proton 2026-11-25, not yet on a real Windows PC; CI job `package-windows` 2026-11-24 never run), macOS dmg (see docs/PACKAGING.md); CI check for no game data
 - [ ] Achievements: [x] local list, window, pop-ups, warnings and RecompLauncher channel (2026-11-30, first release 0.6.5), [ ] late-game flags on a real save, [ ] real RecompLauncher check and list submission
 - [ ] Mod support: SkyTemple ROMs; native hook API
+- [ ] Co-op (design 2026-12-01, `docs/COOP.md`): [ ] local 2-player dungeons (P2 = partner), [ ] online lockstep netplay, [ ] split-screen experiment
 
 ## Working agreements
 - **Rule (user, 2026-11-06): native first, bugs parked.** Finish the native implementation and native renderer before investigating
