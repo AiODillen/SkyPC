@@ -1,6 +1,7 @@
 # SkyPC scene layouts: which DS screen single-screen play shows in scenes that use both screens, and where the other
 # screen's windows go. Not game data: only the game's story/map ids and our choices. Scenes not listed keep the
-# automatic choice (a blank screen is hidden). A scene_layouts.txt next to settings.ini replaces this table.
+# automatic choice (a blank screen is hidden; the hidden screen's windows come over it, as with other=overlay).
+# A scene_layouts.txt next to settings.ini replaces this table.
 #
 # One row per scene; the first row that matches wins. Match fields (all given ones must match):
 #   chapter=M or chapter=M.S   the story progress (script variable SCENARIO_MAIN: chapter M, step S)

@@ -298,6 +298,9 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   `EOS_SCENE_TRACE=1` prints each scene change and its row; `EOS_NO_SCENE_LAYOUTS=1` or F1 > Debug > Game windows > Scene layouts off.
 - Code: `scene_layout.{hpp,cpp}` (parser), `SdlHost::update_scene_layout` (main.cpp), `Presenter::set_forced_main` (no inset
   then), `place_native_ui`'s `rect_for` maps a hidden screen's window onto the shown view. Presentation only: state hashes equal.
+- A scene with no row (automatic) overlays the hidden screen's windows too (2026-12-01): without it, top-first play
+  (`display.swap_screens=false`) lost the save prompt after the first night (both screens black, prompt on the bottom).
+  Test `scenario_save_prompt_first_night`. To find a scene's frames: `EOS_SCENE_TRACE=1` and shots every 10 frames.
 - `script=NAME` matches the scene's main script request (`screen_survey::script`, GROUND_STATE_PTRS EU 0x02325834 +0xF4..;
   whole request or its last part, e.g. `M01A0103`). Survey of two-screen scenes: `EOS_SCREEN_SURVEY=FILE` (docs/SCREEN_SURVEY.md).
 - Traps: overlay 13 stays loaded through all of chapter 1 (the questionnaire is SCENARIO_MAIN 1.0, not `ovl=13`); the script

@@ -2,6 +2,27 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-01: save prompt after the first night was invisible (top-first single screen)
+
+**Done** (user: "after the wigglytuff talk where we create our team, after going to sleep the save prompt is not visible on the main screen")
+- Cause: the bedtime scene M02A0113 fades both screens to black, then the save prompt ("Would you like to save your
+  adventure?", HANYOU_SAVE_FUNC) and the Quick Tip lines come as native windows of the bottom screen. The scene has no
+  layout row (automatic): with `display.swap_screens=false` both blank screens leave the top shown, and automatic scenes
+  never drew the hidden screen's windows, so the prompt and tips were lost (all-black shots 20500-20800 before the fix).
+- Fix (main.cpp `place_native_ui`): a scene with no row overlays the hidden screen's windows like `other=overlay`; rows
+  that must keep them away (walking, dungeon, top menu, team-name keyboard) already say `other=hide`. This also covers
+  any other unlisted cutscene whose talk sits on the screen not shown (e.g. a picture on top with top-first play).
+- Other save prompts checked: C00A0201 (chapter 3 morning, crew room) shows the map's screen; dungeon-entrance `enterNN`
+  prompts run under the walking rows (show=bottom, the prompt's screen).
+- Test `scenario_save_prompt_first_night` (eos-guild, story point 3, swap off): picture of the prompt and of the tip,
+  looked at. Full `ctest -L scenario` 45/45 (`../work/savepr_scen.log`).
+
+**Broken / open**
+- Nothing known. Rows with `other=hide` and `show=auto` (C00A0201) would still hide a window on a hidden blank screen.
+
+**Next**
+- Release 0.6.6-alpha with this fix only (from main, without the co-op work).
+
 ## 2026-12-01 (45): co-op design agreed (both players lead)
 
 **Done** (user: "i want the players both to feel like they are the party leader", "track the timestamp of a players action
