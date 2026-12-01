@@ -6,6 +6,7 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-12-01 0.6.5-alpha (published): run the Windows zip on a real PC (this version has not been run on Windows or Proton); after loading an older save, is it a problem that its achievement pop-up (5-6 s) holds back other notes, e.g. "Team control: Manual"?
 - 2026-11-30 Achievements: do you know Explorers of Sky glitches (with a lasting result in the save) for more Glitched ones?
   And the exact number of Pokemon kinds that can join, for a full-Pokedex achievement?
 - 2026-11-30 Achievements: load your save, a pop-up lists what it has already done; F1 > Achievements shows the tabs; later

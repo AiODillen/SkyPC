@@ -2,32 +2,34 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
-## 2026-12-01 (43): 0.6.5-alpha being prepared (not tagged, not pushed, not published)
+## 2026-12-01 (43): 0.6.5-alpha published (achievements)
 
 **Done** (user: "push the accievcements as version 0.6.5")
-- Version 0.6.5 in CMakeLists.txt. The launcher list's `versions` was ">=0.7.0", which left this release out: now ">=0.6.5" in
-  main.cpp (`--achievement-list`), test_achievements.cpp, the regenerated `tools/recomp-achievements.json` and PUBLISHING.md.
-- `./dev port build` OK; `tools/check_no_game_data.py` clean (472 files); origin and gitea have no commits missing here.
-  Release notes draft: `../work/release-notes-0.6.5.md`.
-
-**Broken / open**
-- First full `./dev port test`: 59/74 passed, 15 scenarios failed on pictures. No game code was at fault; only tests changed:
-  - 14 (older scenarios): the new achievement pop-up covered the pictures. Outside it at most 32 pixels differed. They now set
-    `interface.achievement_toasts=false`; 14/14 pass against their unchanged references (`achievements_unlock` tests the pop-up).
+- **0.6.5-alpha published:** tag `v0.6.5-alpha` on 9e660d5; main + tag pushed to origin and gitea; GitHub pre-release
+  https://github.com/AiODillen/SkyPC/releases/tag/v0.6.5-alpha with the AppImage (227.6 MB), the Windows zip (94.2 MB,
+  cross-built) and SHA256SUMS.txt (also `dist/SHA256SUMS-0.6.5.txt`); notes `../work/release-notes-0.6.5.md`.
+- Evidence: full `./dev port test` on 9e660d5 74/74, none skipped. Linux package tests 29/29, SMOKE OK, start screen "Version
+  0.6.5-alpha" looked at (`dist/smoke-linux.png`). SOURCE.txt in both packages -> 9e660d5; the packager's game data scan ran
+  on both; `check_no_game_data.py` clean (472 files). The published files were downloaded and match SHA256SUMS.txt.
+- The launcher list's `versions` was ">=0.7.0", which left this release out: now ">=0.6.5" (main.cpp, test_achievements.cpp,
+  `tools/recomp-achievements.json`, PUBLISHING.md).
+- The first full run was 59/74 (15 pictures differed). No game code was at fault; only tests changed:
+  - 14 older scenarios: the new achievement pop-up covered the pictures (outside it at most 32 pixels differed). They now set
+    `interface.achievement_toasts=false`; their references are unchanged (`achievements_unlock` tests the pop-up).
   - `achievements_wonder_mail`: the warning opens over 0.2 s of real time but the script waited 20 unpaced frames, and its
     reference was itself taken mid-animation (pictures at waits of 16-24 frames pass through it towards the settled window).
     Now `sleep:800`, the password step moved to frame 3000, and that one reference remade and looked at (old one:
-    `../work/golden-backup-0.6.5/`); 5/5 pass.
-- The second full run, on the commit with these fixes, has no result yet. No packages built.
+    `../work/golden-backup-0.6.5/`).
+
+**Broken / open**
+- Still untested: late-game flags set by the game itself, the real RecompLauncher, this version on Windows or Proton.
 - Toasts show one at a time: `dungeon_team_control` showed that an achievement pop-up delays the "Team control: Manual"
   note behind it. Not changed.
-- Still untested: late-game flags set by the game itself, the real RecompLauncher, this version on Windows.
 
-**Next** (only when the full test run passes; otherwise stop and report the failures)
-1. Tag `v0.6.5-alpha` on the release commit; build both packages and run the Linux smoke test (PACKAGING.md §0); look at
-   `dist/smoke-linux.png`; check SOURCE.txt; write the checksums.
-2. Push main and the tag to origin (from the container) and gitea; GitHub pre-release with both packages and SHA256SUMS.txt.
-3. Record the result here.
+**Next**
+1. The user checks 0.6.5 (USER_CHECKS.md: achievements, Windows zip).
+2. Submit `tools/recomp-achievements.json` with the RecompLauncher entry (PUBLISHING.md "Achievements").
+3. Decide whether gameplay notes should go ahead of achievement pop-ups.
 
 ## 2026-11-30 (42): the player is warned before achievements are turned off
 
@@ -124,7 +126,7 @@ make sure that saves from previous versions also get the achievements")
 **Next**
 1. With a later save: `work/ach/probe.txt` style run with `EOS_ACH_TRACE=1`, check rank and late dungeon bits.
 2. Submit `tools/recomp-achievements.json` with the RecompLauncher entry (PUBLISHING.md "Achievements").
-3. Release notes for 0.7.0: mention achievements (docs/FEATURES.md has them).
+3. (done: achievements are in the 0.6.5 release notes)
 
 ## 2026-11-30 (38): README split into a landing page and linked docs
 
