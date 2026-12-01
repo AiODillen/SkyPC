@@ -11,6 +11,8 @@
 namespace cfie {
 bool coop = false;
 std::atomic<int> coop_acting_slot{-1};
+std::atomic<bool> coop_enemy_in_view{false};
+std::atomic<int> coop_request_pass{0};
 }  // namespace cfie
 
 namespace {
@@ -52,7 +54,10 @@ int owner(NtrCpu* c, uint32_t entity) {
     return slot == 0 || slot == 1 ? slot : -1;
 }
 
-void note_leader_frame(NtrCpu* c) { switch_to(c, ntr_rd32(c, kLeaderPtr)); }
+void note_leader_frame(NtrCpu* c) {
+    switch_to(c, ntr_rd32(c, kLeaderPtr));
+    if (cfie::coop) cfie::coop_enemy_in_view.store(enemy_in_view(c), std::memory_order_relaxed);
+}
 
 void switch_to(NtrCpu* c, uint32_t entity) {
     const int slot = cfie::coop ? team_slot(c, entity) : -1;
@@ -87,6 +92,17 @@ extern "C" int eos_coop_skip_display(NtrCpu* c) {  // RunLeaderTurn 0x022ECD48 `
 }
 extern "C" int eos_coop_skip_camera(NtrCpu* c) {  // SetLeaderAction 0x022F18E0 `bl TryPointCameraToMonster` (the leader)
     return player2_turn(c) ? 1 : 0;
+}
+
+// SetLeaderAction's frame loop, after its top (0x022F1AC4, `jump` to the pass-turn path 0x022F1D48: SetLeaderActionFields(1),
+// dungeon::pass_turn): free roam's pass for the acting slot, when main.cpp asked for it (cfie::coop_request_pass).
+extern "C" int eos_coop_pass(NtrCpu* c) {
+    const int want = cfie::coop_request_pass.load(std::memory_order_relaxed);
+    if (!want || !cfie::coop) return 0;
+    cfie::coop_request_pass.store(0, std::memory_order_relaxed);
+    if (want - 1 != team_slot(c, ntr_rd32(c, kLeaderPtr))) return 0;  // (stale: another slot's turn by now)
+    if (std::getenv("EOS_COOP_TRACE")) std::fprintf(stderr, "coop: slot %d passes (frame %u)\n", want - 1, ntr_rd32(c, 0x022A3E8C));
+    return 1;
 }
 
 // RunFractionalTurn's partner AI loops skip a monster whose "leader" flag (monster +7) is set: a player-owned member is

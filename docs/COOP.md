@@ -108,7 +108,24 @@ not done (HANDOFF roadmap "Real snapshots step 2"). In a turn-based game 50-100 
 - Tests: `scenario_coop_two_players` expects three rounds done at guest frame 1042 (1236 before); replay of a recording
   without p2 steps gives the same trace.
 
+## Step 2c: free roam (done 2026-12-01, branch `coop`)
 
+- With no enemy in view of either player's member, a player who presses nothing passes while the other holds a direction:
+  the walker never waits. Each round is then one step + one pass (no animation), ~25 frames, as playing alone; belly and
+  other per-turn effects tick as in solo play (one round per step), so the planned "once per round" clock hook is not needed.
+- Host (main.cpp `coop_route`): asks for the pass (`cfie::coop_request_pass` = slot + 1) and records it as the script step
+  `pass N`, so replays (which have no player 2) repeat it. Guest: `jump` hook `eos_coop_pass` at SetLeaderAction's loop
+  (0x022F1AC4) to the game's own pass-turn path 0x022F1D48 (SetLeaderActionFields(1), dungeon::pass_turn); a stale
+  request (another slot's turn) is dropped. "Enemy in view": `coop::enemy_in_view` (speed_hooks.cpp; auto-explore's
+  CanSeeTarget for slots 0-1 against monsters 4-19, allied NPCs/shopkeepers aside), published each loop frame.
+- A script with any `p2` step has player 2 from its first frame (as a connected second gamepad would).
+- Tests: `scenario_coop_free_roam` (P1 walks x 7->10 while P2 passes, then P2 walks y 26->22 while P1 passes; picture);
+  `input_script` (`pass` parsing); a recording with 8 `pass` steps replays with the same trace (`../work/coop/r2`, `r3`).
+- Open: enemy-in-view switch not seen in a test (no enemy near the test start); the camera stays on player 1, so player 2
+  walking away leaves the picture (own views, build step 5; for a shared screen: a camera between the players).
+- Trap: on player 2's turn every menu and prompt takes player 2's controller only; player 1 cannot close it.
+
+## Team members
 
 P1 = team slot 0 (the real leader: fainting ends the run as in the game), P2 = slot 1, slots 2-3 = AI. Builds on Complete
 Team Control (`speed_hooks.cpp` `eos_tc_*`): `change_leader` already makes the acting member "the leader" for its turn, and
@@ -138,7 +155,7 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 ## Build order
 
 1. [x] **Camera check** (above): the camera position may differ per player; the target may not.
-2. **Ownership + simultaneous turns**, local, one screen, two pads ([x] 2a ownership + router, [x] 2b moves shown together, [ ] 2c free roam): per-member ownership in `eos_tc_*`, an input router
+2. **Ownership + simultaneous turns**, local, one screen, two pads ([x] 2a ownership + router, [x] 2b moves shown together, [x] 2c free roam): per-member ownership in `eos_tc_*`, an input router
    before `runtime_->set_buttons` (main.cpp `update_input`), the combat/free-roam switch, the per-round clock hook.
    Scenario test with a `p2` input step (tools/scenario_test.py).
 3. **Port-drawn per-player menus** (bag, moves, items, IQ) that send actions.

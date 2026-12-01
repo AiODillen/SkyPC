@@ -1521,6 +1521,7 @@ extern "C" void eos_speed_camera_pause(NtrCpu*);
 extern "C" void eos_coop_ai_skip_r4(NtrCpu*);
 extern "C" int eos_coop_skip_display(NtrCpu*);
 extern "C" int eos_coop_skip_camera(NtrCpu*);
+extern "C" int eos_coop_pass(NtrCpu*);
 extern "C" void eos_coop_ai_skip_r7(NtrCpu*);
 extern "C" void eos_coop_camera_tile_x(NtrCpu*);
 extern "C" void eos_coop_camera_tile_y(NtrCpu*);
@@ -1606,6 +1607,7 @@ void* find_hook(const char* name) {
         {"eos_coop_ai_skip_r4", reinterpret_cast<void*>(&eos_coop_ai_skip_r4)},
         {"eos_coop_skip_display", reinterpret_cast<void*>(&eos_coop_skip_display)},
         {"eos_coop_skip_camera", reinterpret_cast<void*>(&eos_coop_skip_camera)},
+        {"eos_coop_pass", reinterpret_cast<void*>(&eos_coop_pass)},
         {"eos_coop_ai_skip_r7", reinterpret_cast<void*>(&eos_coop_ai_skip_r7)},
         {"eos_coop_camera_tile_x", reinterpret_cast<void*>(&eos_coop_camera_tile_x)},
         {"eos_coop_camera_tile_y", reinterpret_cast<void*>(&eos_coop_camera_tile_y)},

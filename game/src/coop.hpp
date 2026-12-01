@@ -9,6 +9,11 @@ struct NtrCpu;
 namespace cfie {
 extern bool coop;                         // setting game.coop (an emulation setting: it changes the game)
 extern std::atomic<int> coop_acting_slot;  // the team slot whose turn takes input now (SetLeaderAction); -1 none
+// Free roam (COOP.md step 2c): an enemy is in view of a player's member (published each frame of a player's turn); no
+// enemy = a player who is not pressing anything passes while the other walks. coop_request_pass: slot + 1 whose turn is
+// passed at its next input frame (main.cpp asks, recorded as the script step `pass N`), 0 none.
+extern std::atomic<bool> coop_enemy_in_view;
+extern std::atomic<int> coop_request_pass;
 }  // namespace cfie
 
 namespace coop {
@@ -21,4 +26,7 @@ void note_leader_frame(NtrCpu* c);
 // Team control hands the turn to `entity` (speed_hooks.cpp eos_tc_partners): the same publish and clear at once, since the
 // next turn may read its input in this same frame.
 void switch_to(NtrCpu* c, uint32_t entity);
+// Whether a monster not on the team (allied NPCs and shopkeepers aside) can be seen by a player's member (speed_hooks.cpp,
+// with auto-explore's CanSeeTarget).
+bool enemy_in_view(NtrCpu* c);
 }  // namespace coop

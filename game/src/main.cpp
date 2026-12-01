@@ -2398,6 +2398,7 @@ private:
             else if (step.rfind("sceneskip ", 0) == 0) cfie::scene_repeat = std::atoi(step.c_str() + 10);
             else if (step.rfind("explore ", 0) == 0) cfie::auto_explore = step[8] == '1';
             else if (step.rfind("move ", 0) == 0) cfie::request_move = std::atoi(step.c_str() + 5);
+            else if (step.rfind("pass ", 0) == 0) cfie::coop_request_pass = std::atoi(step.c_str() + 5) + 1;
         }
         cfie::stick = {in.ax, in.ay};
         cfie::analog_movement = cfie::AnalogMovement(in.analog);
@@ -3107,10 +3108,11 @@ private:
             }
         }
         const uint64_t f = frames_ + 1;
+        for (const ScriptStep& s : script)  // (a script with player 2 in it has player 2 from the start, as a connected gamepad)
+            if (s.player == 2) { present = true; break; }
         for (const ScriptStep& s : script) {
             if (s.frame > f) break;
             if (s.player != 2) continue;
-            present = true;
             if (f >= s.frame + s.frames) continue;
             held |= s.buttons;
             pressed |= s.taps;
@@ -3137,8 +3139,24 @@ private:
         uint32_t held, pressed;
         cfie::Stick s2;
         const bool p2 = coop_player2(held, pressed, s2, exclusive, dead);
-        if (!cfie::coop || !p2 || !presenter_.dungeon() || cfie::coop_acting_slot.load(std::memory_order_relaxed) != 1 || input_hold_)
-            return;
+        if (!cfie::coop || !p2 || !presenter_.dungeon() || input_hold_) return;
+        const int slot = cfie::coop_acting_slot.load(std::memory_order_relaxed);
+        // Free roam (COOP.md step 2c): with no enemy in view, the acting player passes when it presses nothing while the
+        // other holds a direction, so the other walks without waiting. Recorded as `pass N` (the replay has no player 2).
+        constexpr uint32_t kDirs = ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight;
+        const uint32_t mine = slot == 1 ? held | pressed : b | presses_, other = slot == 1 ? b : held;
+        if (const char* t = std::getenv("EOS_COOP_TRACE"); t && std::atoi(t) >= 2 && frames_ % 60 == 0)
+            std::fprintf(stderr, "coop-route: frame %llu slot %d mine %x other %x enemy %d request %d\n", (unsigned long long)frames_, slot,
+                         mine, other, int(cfie::coop_enemy_in_view.load()), cfie::coop_request_pass.load());
+        if ((slot == 0 || slot == 1) && !mine && (other & kDirs) && !cfie::coop_enemy_in_view.load(std::memory_order_relaxed) &&
+            !cfie::coop_request_pass.load(std::memory_order_relaxed)) {
+            const std::string step = "pass " + std::to_string(slot);
+            cfie::coop_request_pass = slot + 1;
+            recorder.command(frames_ + 1, step);
+            checkpoint_recorder_.command(frames_ + 1, step);
+            if (compare_) compare_steps_.push_back(step);
+        }
+        if (slot != 1) return;
         b = held;
         presses_ = pressed;
         touching = false;
@@ -3160,6 +3178,7 @@ private:
             if (s.explore >= 0 && s.frame == f) cfie::auto_explore = s.explore != 0;
             if (s.skip && s.frame == f) cfie::request_skip = true;
             if (s.move && s.frame == f) cfie::request_move = s.move;
+            if (s.pass && s.frame == f) cfie::coop_request_pass = s.pass;
             if (s.go) {
                 const bool active = f >= s.frame && f < s.frame + s.frames;
                 cfie::track_stairs = active;

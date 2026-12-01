@@ -121,6 +121,7 @@ bool load(const std::filesystem::path& path, Script& script, std::string& error)
         else if (cmd == "skipfloors") s.skip = true;
         else if (cmd == "explore") ok = (arg == "0" || arg == "1") && ((s.explore = std::atoi(arg.c_str())), true);
         else if (cmd == "sceneskip") ok = !arg.empty() && (s.scene_skip = std::atoi(arg.c_str())) >= 0;
+        else if (cmd == "pass") ok = !arg.empty() && (s.pass = std::atoi(arg.c_str()) + 1) >= 1 && s.pass <= 4;
         else if (cmd == "move") ok = (s.move = std::atoi(arg.c_str())) >= 1 && s.move <= 4;
         else if (cmd == "levelup") ok = (s.levels = std::atoi(arg.c_str())) > 0;
         else if (cmd == "go") s.go = true;

@@ -179,6 +179,9 @@ void test_player2() {
         CHECK(s.steps[2].player == 2 && s.steps[2].stick && s.steps[2].stick_y == -100 && s.steps[2].frames == 3);
         CHECK(s.steps[3].player == 1 && s.steps[3].buttons == ntr::KeyRight);
     }
+    write(path, "10 pass 1\n");  // (co-op free roam: team slot 1 passes; stored as slot + 1)
+    input_script::Script pass;
+    CHECK(input_script::load(path, pass, error) && pass.steps.size() == 1 && pass.steps[0].pass == 2);
     write(path, "10 p2 move 1\n");
     CHECK(!input_script::load(path, s, error));  // (cheats and move keys are not a controller's)
     std::filesystem::remove(path);

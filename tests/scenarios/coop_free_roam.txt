@@ -1,0 +1,15 @@
+# Co-op free roam (docs/COOP.md step 2c): with no enemy in view, a player who presses nothing passes while the other walks,
+# so nobody waits. Player 1 walks right alone (player 2 passes), then player 2 walks up alone (player 1 passes).
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting game.coop=true
+setting interface.achievement_toasts=false
+env EOS_COOP_TRACE=1
+step 1000 press Right 100
+step 1200 p2 press Up 100
+frames 1401
+shot 1400 roamed
+expect ^coop: slot 1 passes
+expect ^coop: slot 0 acts \(frame 1044\), slot 0 at 10,26, slot 1 at 6,26
+expect ^coop: slot 0 passes
+expect ^coop: slot 1 acts \(frame 1282\), slot 0 at 10,26, slot 1 at 6,22

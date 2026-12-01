@@ -2,6 +2,24 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-01 (49): co-op step 2c, free roam (branch `coop`)
+
+**Done** (user: "alright nexrt")
+- With no enemy in view, an idle player passes while the other walks (host asks, recorded as `pass N`; guest jump hook
+  `eos_coop_pass` 0x022F1AC4 -> the game's pass path 0x022F1D48). Details: COOP.md "Step 2c".
+- Evidence: `scenario_coop_free_roam` (P1 alone x 7->10, P2 alone y 26->22, ~25 frames a step; picture
+  `scenarios/goldens/coop_free_roam/roamed.png` looked at), recording with 8 passes replays identically (`../work/coop/r2`,
+  `r3`), `input_script` pass test (first version reused a Script and failed; fixed); `ctest -LE scenario` 35/35, full `-L scenario` 43/43 (`../work/coop/scenarios-2c.log`).
+- COOP.md: the "Team members" heading lost in the 2b edit is back.
+
+**Broken / open**
+- Camera stays on player 1: player 2 walking away leaves the picture.
+- Enemy-in-view switch (back to waiting for both) not covered by a test; needs a save near an enemy.
+
+**Next**
+1. A save next to an enemy: test the switch back to turns together and both players attacking (2a/2b/2c in a fight).
+2. Shared-screen camera between the players (or per-player views, build step 5), then netplay over loopback (step 4).
+
 ## 2026-12-01 (48): co-op step 2b, both players' moves shown together (branch `coop`)
 
 **Done** (user: "okay after the run 2b")
