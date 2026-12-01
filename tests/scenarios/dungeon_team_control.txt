@@ -6,3 +6,4 @@ step 1200 press Start 2
 frames 1401
 shot 1300 after_start
 shot 1400 later
+setting interface.achievement_toasts=false

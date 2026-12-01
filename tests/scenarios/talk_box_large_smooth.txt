@@ -6,3 +6,4 @@ setting interface.talk_size=150
 setting interface.game_font=smooth
 frames 1501
 shot 1500 talk
+setting interface.achievement_toasts=false

@@ -11,7 +11,16 @@
   Release notes draft: `../work/release-notes-0.6.5.md`.
 
 **Broken / open**
-- The full `./dev port test` (with all scenarios) was still running when this was written: no result yet. No packages built.
+- First full `./dev port test`: 59/74 passed, 15 scenarios failed on pictures. No game code was at fault; only tests changed:
+  - 14 (older scenarios): the new achievement pop-up covered the pictures. Outside it at most 32 pixels differed. They now set
+    `interface.achievement_toasts=false`; 14/14 pass against their unchanged references (`achievements_unlock` tests the pop-up).
+  - `achievements_wonder_mail`: the warning opens over 0.2 s of real time but the script waited 20 unpaced frames, and its
+    reference was itself taken mid-animation (pictures at waits of 16-24 frames pass through it towards the settled window).
+    Now `sleep:800`, the password step moved to frame 3000, and that one reference remade and looked at (old one:
+    `../work/golden-backup-0.6.5/`); 5/5 pass.
+- The second full run, on the commit with these fixes, has no result yet. No packages built.
+- Toasts show one at a time: `dungeon_team_control` showed that an achievement pop-up delays the "Team control: Manual"
+  note behind it. Not changed.
 - Still untested: late-game flags set by the game itself, the real RecompLauncher, this version on Windows.
 
 **Next** (only when the full test run passes; otherwise stop and report the failures)

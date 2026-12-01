@@ -5,8 +5,8 @@
 save eos-town-user
 repeat 600 1100 45 press A 2
 env EOS_TEST_WONDER_MAIL_PROMPT_AT=1000
-env EOS_TEST_WONDER_MAIL_AT=1200
-arg --poke-at-frame 1301 022abbe3 46
+env EOS_TEST_WONDER_MAIL_AT=3000
+arg --poke-at-frame 3101 022abbe3 46
 ui eos_achievements_wonder_mail_use_ui.txt
 setting interface.achievement_toasts=false
 frames 30000

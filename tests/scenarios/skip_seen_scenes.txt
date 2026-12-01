@@ -8,3 +8,4 @@ env EOS_SEEN_SCENES=tests/scenarios/data/seen_chapter3_morning.txt
 frames 1601
 expect story jump: frame \d+ Start \(EVENT_HA_KI\)
 shot 1600 crew_room_early
+setting interface.achievement_toasts=false

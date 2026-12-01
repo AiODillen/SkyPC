@@ -12,3 +12,4 @@ shot 2050 layout_side
 arg --set-at-frame 2100 display.layout=windows
 shot 2250 layout_windows
 frames 2301
+setting interface.achievement_toasts=false

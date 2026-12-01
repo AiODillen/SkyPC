@@ -5,3 +5,4 @@ step 1200 move 1
 frames 1401
 shot 1300 used
 shot 1400 after
+setting interface.achievement_toasts=false

@@ -5,3 +5,4 @@ repeat 600 870 45 press A 2
 step 1200 press X 2
 frames 1301
 shot 1300 x_menu
+setting interface.achievement_toasts=false

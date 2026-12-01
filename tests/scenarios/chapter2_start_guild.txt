@@ -11,3 +11,4 @@ expect -> line \d+ guild front again
 shot 1000 chapter2_card
 shot 1300 guild_gate_both
 shot 1700 guild_front
+setting interface.achievement_toasts=false

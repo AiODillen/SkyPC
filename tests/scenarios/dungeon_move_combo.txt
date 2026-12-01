@@ -5,3 +5,4 @@ setting game.move_combo=true
 step 1200 press L+A 4
 frames 1401
 shot 1300 used
+setting interface.achievement_toasts=false

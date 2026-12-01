@@ -83,6 +83,9 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   that scenario writes each condition into memory one step a second (unlock frame = write frame + 59); `_dungeon_clear` (the
   game itself marks Drenched Bluff cleared at 7920 after skipfloors); `_old_save_guild`, `_old_save_none`, `_unlock` (older
   saves); `_release_cheat`; `_launcher`.
+- Trap (2026-12-01): a test save unlocks achievements on load, and the pop-up covers pictures: scenarios with a `shot` that
+  are not about achievements need `setting interface.achievement_toasts=false`. Windows animate in real time while scenario
+  frames are unpaced: before a UI-script picture of a window use `sleep:MS`, not `wait:N`. Run all scenarios after a UI change.
 - `tools/scenario_test.py`: `ui FILE` (a --ui-script; its shot:NAME pictures compared as ui_NAME), `launcher` (fake launcher on
   a Unix socket, launcher.log), `expect_launcher REGEX`.
 

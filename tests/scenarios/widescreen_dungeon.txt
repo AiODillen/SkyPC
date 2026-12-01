@@ -12,3 +12,4 @@ shot 2050 aspect_21x9
 arg --set-at-frame 2100 display.aspect=32:9
 shot 2250 aspect_32x9
 frames 2301
+setting interface.achievement_toasts=false

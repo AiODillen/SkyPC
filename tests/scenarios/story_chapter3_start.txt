@@ -7,3 +7,4 @@ frames 2401
 expect story jump: frame \d+ Start \(EVENT_HA_KI\) \(at Continue\)
 shot 1200 next_morning
 shot 2350 crew_room
+setting interface.achievement_toasts=false

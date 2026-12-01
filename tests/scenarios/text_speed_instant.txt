@@ -5,3 +5,4 @@ arg --story-point 4
 setting game.text_speed=instant
 frames 2401
 shot 1500 talk
+setting interface.achievement_toasts=false
