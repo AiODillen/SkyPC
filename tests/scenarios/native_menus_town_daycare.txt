@@ -1,0 +1,30 @@
+# Native UI suite, Treasure Town (docs/NATIVE_UI_TESTS.md): Chansey Day Care with an Egg: Check Egg / Info / Cancel. Story point 14 from the job-board save (eos-board) puts the team
+# in free walking in the town at frame ~14284 (the walk follows). Each menu as a native picture and the game's own rendering of
+# the same frame (pair); the native checker is on.
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14
+setting interface.achievement_toasts=false
+arg --poke-at-frame 14400 0x022ABAA8 29 --poke-at-frame 14400 0x022ABAA9 94 --poke-at-frame 14400 0x022A5508 25 --poke-at-frame 14400 0x022A550C 3
+frames 18201
+step 14500 press Left 350
+step 14890 press Down 300
+step 15230 press Right 150
+step 15420 press Left 45
+step 15505 press Down 700
+step 16300 press Left 80
+step 16420 press Up 40
+step 16600 press A 2
+step 16670 press A 2
+step 16740 press A 2
+step 16810 press A 2
+step 16880 press A 2
+pair 17050 daycare_menu
+step 17100 press Down 2
+pair 17250 info
+step 17300 press Down 2
+pair 17450 cancel
+step 17500 press Down 2
+pair 17650 wrapped
+step 17700 press A 2
+pair 17950 check_egg
