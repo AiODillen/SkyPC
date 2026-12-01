@@ -6,6 +6,8 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-12-01 Save prompt after the first night (after Wigglytuff registers the team and you sleep): "Would you like to save
+  your adventure?" and the Quick Tip lines now show on the main screen with either screen first (Settings > Display swap).
 - 2026-12-01 0.6.5-alpha (published): run the Windows zip on a real PC (this version has not been run on Windows or Proton); after loading an older save, is it a problem that its achievement pop-up (5-6 s) holds back other notes, e.g. "Team control: Manual"?
 - 2026-11-30 Achievements: do you know Explorers of Sky glitches (with a lasting result in the save) for more Glitched ones?
   And the exact number of Pokemon kinds that can join, for a full-Pokedex achievement?

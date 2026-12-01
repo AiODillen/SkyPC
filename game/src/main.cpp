@@ -946,7 +946,10 @@ public:
         // Guest screen 0 is engine A: physical top only while POWCNT1 bit 15 is set (the title/quiz screens swap it).
         // A window of the screen that single-screen play hides comes over the shown one when the scene's layout says so.
         // (`other=talk`: only the talk box and its portrait, e.g. the aura result line over the questionnaire's hidden help boxes)
-        const bool overlay_hidden = scene_row_ && scene_row_->other == eos::scene::Other::Overlay;
+        // A scene without a row (automatic) overlays too: its hidden screen's windows were lost otherwise, e.g. the save prompt
+        // after the first night (M02A0113) on the black bottom screen while top-first play showed the black top one (user,
+        // 2026-12-01). The scenes whose hidden windows must stay away (walking, dungeon, top menu) have `other=hide` rows.
+        const bool overlay_hidden = !scene_row_ || scene_row_->other == eos::scene::Other::Overlay;
         const bool overlay_talk = scene_row_ && scene_row_->other == eos::scene::Other::Talk;
         const auto rect_for = [&](uint8_t guest, bool talk = false) {
             const bool top = runtime_->engine_a_on_top() == (guest == 0);

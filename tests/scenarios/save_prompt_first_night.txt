@@ -1,0 +1,16 @@
+# The save prompt after the first night (chapter 2 start, M02A0113, after the team is registered) is a talk box on the
+# black bottom screen while the top is black too. Top-first single-screen play (display.swap_screens=false) showed the
+# top and the prompt was gone (user 2026-12-01): a scene with no layout row now draws the hidden screen's windows over
+# the shown one. The A presses run the chapter's scenes; Up answers Yes at the team-name check.
+save eos-guild
+repeat 600 21000 45 press A 2
+repeat 622 19000 300 press Start 2
+repeat 12100 19000 45 press Up 2
+arg --story-point 3
+env EOS_SCENE_TRACE=1
+frames 20701
+expect request/6/212/M02A0113 -> automatic
+setting interface.achievement_toasts=false
+setting display.swap_screens=false
+shot 20560 save_prompt
+shot 20660 quick_tip
