@@ -1,0 +1,20 @@
+# Native UI suite, Treasure Town (docs/NATIVE_UI_TESTS.md): Kangaskhan Storage: the question, the bag list to store, rows, the actions. Story point 14 from the job-board save (eos-board) puts the team
+# in free walking in the town at frame ~14284 (the walk follows). Each menu as a native picture and the game's own rendering of
+# the same frame (pair); the native checker is on.
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14
+setting interface.achievement_toasts=false
+frames 17301
+step 14500 press Left 1230
+step 15770 press Right 66
+step 15836 press Up 120
+step 16036 press A 8
+step 16206 press A 8
+pair 16400 storage_text
+step 16450 press A 2
+pair 16650 storage_menu
+step 16700 press Down 2
+pair 16850 storage_row2
+step 16900 press A 2
+pair 17100 storage_pick

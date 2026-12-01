@@ -980,11 +980,14 @@ public:
                             && gx < o.x+o.width && o.x < gx+gw && gy < o.y+o.height && o.y < gy+gh) return true;
                     return false;
                 };
+                // (Never past the picture: a tall window such as Game Hints, 18 tiles of the screen's 24, would grow beyond it and be cut off.)
+                kGrow = std::min(kGrow, std::max(1.0f, (192.0f - 8.0f) / float(w->height)));
                 while (kGrow > 1.0f && overlaps(kGrow, kGrow)) kGrow = std::max(1.0f, kGrow - 0.1f);
-                float kWide = 1.6f;
+                float kWide = std::min(1.6f, std::max(1.0f, (256.0f + 2*extra - 8.0f) / float(w->width)));
                 while (kWide > kGrow && overlaps(kWide, kGrow)) kWide = std::max(kGrow, kWide - 0.1f);
                 p.pad = 0; p.x -= (kWide - 1) * p.w; p.y -= (kGrow - 1) * p.h; p.w *= kWide; p.h *= kGrow;
                 p.x = std::max(p.x, view.x); p.y = std::max(p.y, view.y);  // stay on the menu's own screen
+                p.x = std::min(p.x, std::max(view.x, view.x + view.w - p.w)); p.y = std::min(p.y, std::max(view.y, view.y + view.h - p.h));
             } else {
                 p.x += p.w + 12.0f;
                 if (p.x + p.w > presenter_.layout_width()) p.x = std::max(0.0f, view.x + (w->x + extra) * s - p.w - 12.0f);
@@ -1445,6 +1448,7 @@ public:
         if (std::getenv("EOS_CULL_TRACE") && frames_ > restore_frame) std::fprintf(stderr, "FRAME %llu\n", (unsigned long long)frames_);  // (frame marks for the ENT lines)
         eos::native_ui::set_sub_screen(sub_screen_);
         eos::native_ui::set_advanced_menus(frames_ > advanced_from);
+        eos::native_ui::set_ghost_fix(frames_ > ghosts_from);
         if (std::getenv("EOS_BG_TRACE") && frames_ > restore_frame && frames_ % 20 == 0) {  // testing: both engines' DISPCNT, BG control and scroll, blend
             for (int eng = 0; eng < 2; ++eng) {
                 const uint32_t b = 0x04000000 + eng * 0x1000;
@@ -2307,7 +2311,7 @@ private:
         add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\nwraps " + std::to_string(wraps_from)
             + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from)
             + "\nscreens " + std::to_string(screens_from) + "\npictures " + std::to_string(pictures_from) + "\nreach " + std::to_string(reach_from) + "\nexits " + std::to_string(exits_from) + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from)
-            + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\nobjects " + std::to_string(objects_from) + "\nbubbles " + std::to_string(bubbles_from) + "\nweather " + std::to_string(weather_from) + "\n");
+            + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\nobjects " + std::to_string(objects_from) + "\nbubbles " + std::to_string(bubbles_from) + "\nweather " + std::to_string(weather_from) + "\nghosts " + std::to_string(ghosts_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
         add("widths.txt", widths.str());
@@ -3539,6 +3543,9 @@ public:
     uint64_t bubbles_from = 0;
     // 3D weather tiled across the wide dungeon picture (cfie::wide_weather; behaviours.txt "weather N").
     uint64_t weather_from = 0;
+    // The map list rectangle of a window that was drawn by the game and is native again (eos::native_ui::set_ghost_fix; behaviours.txt
+    // "ghosts N"): it writes the guest's window-map list, so a dump from before it replays without.
+    uint64_t ghosts_from = 0;
     cfie::MapEdges shown_edges_;  // (the previous frame's map edges: what this frame's picture shows)
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -4324,7 +4331,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, exits_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0, bubbles_from = 0, weather_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, exits_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0, bubbles_from = 0, weather_from = 0, ghosts_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     bool follow_input = false;  // --follow-input
@@ -4635,7 +4642,7 @@ int main(int argc, char** argv) {
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
         acting_at.clear();
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = restore_frame;
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = ghosts_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
             bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
@@ -4654,7 +4661,8 @@ int main(int argc, char** argv) {
                     || (key == "edges" && behaviours >> edges_from && edges_from <= restore_frame)
                     || (key == "objects" && behaviours >> objects_from && objects_from <= restore_frame)
                     || (key == "bubbles" && behaviours >> bubbles_from && bubbles_from <= restore_frame)
-                    || (key == "weather" && behaviours >> weather_from && weather_from <= restore_frame);
+                    || (key == "weather" && behaviours >> weather_from && weather_from <= restore_frame)
+                    || (key == "ghosts" && behaviours >> ghosts_from && ghosts_from <= restore_frame);
             if (!ok || !behaviours.eof()) {
                 std::fprintf(stderr, "invalid bug checkpoint behaviours.txt\n");
                 return 2;
@@ -4664,7 +4672,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "bug state: reconstructing %llu frames (ground behaviours after frame %llu)\n", (unsigned long long)restore_frame,
                      (unsigned long long)behaviour_from);
     } else if (const char* from = std::getenv("EOS_BEHAVIOURS_FROM")) {  // testing: every keyed guest change off until frame N (off-mode gate vs old builds)
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from =
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = ghosts_from =
             std::strtoull(from, nullptr, 10);
     }
 
@@ -4778,6 +4786,7 @@ int main(int argc, char** argv) {
     host.objects_from = objects_from;
     host.bubbles_from = bubbles_from;
     host.weather_from = weather_from;
+    host.ghosts_from = ghosts_from;
     host.restore_settings = std::move(restore_settings);
     host.restore_widths = std::move(restore_widths);
     host.verify_state_only = verify_state_only;

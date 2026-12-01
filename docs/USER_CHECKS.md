@@ -136,17 +136,14 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   in teal under the title (also with Show original). Is it on a real DS? Text itself is sharp; Graphics > Scaling filter Sharp is crisper.
 - [fixed 2026-11-27] ctest native_presentation_report under offscreen: RmlUi box-shadow texture noise; compared with a tolerance now (EOS_STATUS (8)).
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
-- 2026-12-01 (native UI suite) Ground X > Others > Game Hints: the native list is oversized at the top-left, cut off, no frame/title/close
-  icon (original: a framed box). Pictures: scenarios/goldens/native_menus_ground_others/game_hints*.png.
-- 2026-12-01 (native UI suite) A faint game-font "Poképalsaa" / "Destination" title shows behind some native submenus (ground Team >
-  member submenu then back; the Destination list after reopening).
-- 2026-12-01 Player report 171681 (RecompLauncher, RTX 4070, 8x, ARM9 4x; log only, no dump, version not in the log): native
-  menu cursor "usually invisible or wrong"; moves: cannot see the selected move; job board: Down moves the bar onto the
-  job's location line (the game is on the next job) and the bar stops at the 2nd job's location line. Original rendering is
-  fine. Not reproduced headless: the moves list cursor shows in all 5 menu styles and at ARM9 4x (dungeon_moves_panel
-  inputs). The job list itself not reached: in `eos-town-user` at story 6.3 the boards are still locked. Route to the Job
-  Bulletin Board (crew room -> B2F -> ladder -> B1F board): `../work/jobboard_probe/route_to_job_board.txt`. Need a save
-  with jobs on the board, or the player's bug dump at the board/moves list.
+- [fixed 2026-12-01] Game Hints list oversized/cut off (panels now stay inside the picture).
+- [fixed 2026-12-01] Ghost title behind native submenus (team list under summary pages): the zeroed map rectangle is always copied. The
+  Destination list in a 21:9 bug dump still shows a faint title left of the panel (dump's own stale map; see EOS_STATUS).
+- 2026-12-01 Player report 171681 (RecompLauncher, RTX 4070, 8x, ARM9 4x; log only): native menu cursor "usually invisible or wrong".
+  Job board (bar on the place line, stops at job 2): [fixed 2026-12-01, `job_board_list`]. Destination list without cursor: [fixed
+  2026-12-01, the dump of the same day, `destination_cursor`]. "Cannot see the selected move": not reproduced (the moves list cursor
+  shows in all 5 menu styles and at ARM9 4x); the native UI checker now compares every menu's cursor with the game's every frame.
+  If it is still seen: a bug dump with the moves list open (F1 > Bug dump).
 - [fixed 2026-12-01] Native menus drew disabled items (red in the original) almost like enabled ones: now red.
 - 2026-11-29 Player report "skypc-report-165794" (Windows, GTX 1050 Ti, NVIDIA 582.78, fullscreen 1920x1080, OpenGL, display-rate
   3D): crash at the start of chapter 3 (last log: ground mode at frame 204678, then a cutscene). Only skypc.log came in: it has

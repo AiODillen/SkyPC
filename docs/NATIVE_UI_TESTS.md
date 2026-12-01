@@ -37,17 +37,32 @@ checkpoint, then the steps; see HANDOFF).
 | Others > Options / Window / Game Hints (collection lists) | X > Others | `native_menus_ground_others` |
 | Job Bulletin Board menu + job list (0x0202CAFC collection, two lines per job) | story point 6 walk, `eos-board` save | `job_board_list` |
 | Crossroads Destination list (0x0202C058 advanced, resumed) | bug dump `bug-destination-cursor` | `destination_cursor` |
+| Duskull Bank (Store / Take / Info / Cancel, money box) | story point 14 walk, `eos-board` | `native_menus_town_bank` |
+| Electivire Link Shop (Proceed / Info / Cancel) | the same, Left 420 | `native_menus_town_link` |
+| Kecleon Shop (items; Gummis, berries; goods list + item info) | Left 825, Up 150 | `native_menus_town_shop` |
+| Kecleon Wares (orbs, TMs) | Left 800, Up 150 | `native_menus_town_wares` |
+| Kangaskhan Storage (Treasure Bag list, Store/Info/Exit) | Left 1230, Right 66, Up 120 | `native_menus_town_storage` |
 | Save prompt, quick tips | bedtime scene | `save_prompt_first_night` |
 | Title menu | boot | `boot_*`, `eos_native_ui_title*` fixtures |
 | Questionnaire, team-name keyboard, quiz | new game | `opening_layouts`, `chapter2_*` (pictures only) |
 
-## Not covered yet (needs a state we have no save for)
+## Reaching the town (the walk every town scenario starts with)
 
-Kecleon Shop / Wares, Kangaskhan Storage, Duskull Bank, Croagunk Swap Shop, Spinda's Juice Bar, Xatu appraisal, Wynaut/Electivire
-(Link Shop), Marowak Dojo, Chansey Day Care, Outlaw Notice Board with jobs, Chimecho's assembly (team members), the post-dungeon
-reward/result screens, the Wonder Mail / SOS menus, the bank amount box. The shop and storage windows were checked by hand on
-a dump from 2026-10-31 (fixtures `tests/eos_town_*_post.txt`, `eos_native_ui_collection*_ui.txt`); that dump is gone. Each needs
-a patched save near it (like `scenarios/eos-board`) or a bug dump: add a scenario per menu from this table's pattern.
+`save eos-board` + `--story-point 14` + A every 45 frames until frame 14290: the guild-poster scenes play (M13A0101, M13A0104)
+and free walking starts in Treasure Town (map 323) at frame 14284, the leader right of the Duskull Bank. From there (frames
+from 14500; Left/Right/Up/Down hold N frames): bank = Left 100, Up 150, Right 16, Up 40, A; Link Shop = Left 420, Up 200, A;
+Kecleon Wares = Left 800, Up 150, A; Kecleon Shop = Left 825, Up 150, A; Kangaskhan = Left 1230, Right 66, Up 120, A. East lies the
+crossroads (Chimecho stops you). South (the road below the bank is fenced): Left 350, Down 300, Right 150, Left 45, Down 700
+reaches the Day Care and the Dojo yard; then Left 80, Up 40 = Chansey (talk only without an Egg: no menu), Right 150, Up 100 =
+into the Dojo (Marowak's first-visit scene, no menu until it is played out). Positions are within a
+tile: probe three values and look. The story point 14 start (a late story state) opens every shop.
+
+## Not covered yet
+
+Xatu (appraisal), Croagunk Swap Shop, Spinda's Juice Bar (the totem stalls at the town's south-east: not found yet), the Dojo's
+own menu (after Marowak's first-visit scene), Chansey Day Care with an Egg, the Outlaw Notice Board with jobs, Chimecho's assembly (team members), the post-dungeon reward and result
+screens, Wonder Mail / SOS menus, the bank's amount entry (needs money: patch the save's money or bank). Add each from the
+pattern above (the save, a walk, `pair` pictures).
 
 ## Adding a menu
 

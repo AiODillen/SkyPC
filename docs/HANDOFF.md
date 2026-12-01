@@ -326,6 +326,9 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
 - Scenario tests can replay a bug dump: `dump NAME` (scenarios/NAME = the whole dump folder), steps at the dump's absolute
   frames after its checkpoint (EOS_POST_SCRIPT). Text drawn before the checkpoint is not in the native journals: reopen the
   window in the steps. The dump's own settings timeline wins over `setting` lines.
+- Replay behaviours (behaviours.txt): anything the port writes into guest memory must be keyed by a "<name> N" frame (see
+  `weather_from`, `ghosts_from` in main.cpp: 8 places), or bug dumps from older builds report a memory MISMATCH. Presentation-only
+  changes (placement, colours, bar rule) need none.
 - Native UI test suite: docs/NATIVE_UI_TESTS.md (checker `EOS_UI_CHECK=1`, `pair` pictures, coverage table, how to add a menu).
 - A scene with no row (automatic) overlays the hidden screen's windows too (2026-12-01): without it, top-first play
   (`display.swap_screens=false`) lost the save prompt after the first night (both screens black, prompt on the bottom).

@@ -17,7 +17,7 @@ pair 2100 summary
 step 2150 press Right 2
 pair 2300 summary_page2
 step 2350 press B 2
-step 2450 press Down 2
+step 2450 press A 2
 step 2500 press Down 2
 step 2550 press Down 2
 step 2600 press A 2
