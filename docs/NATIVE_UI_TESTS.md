@@ -42,6 +42,7 @@ checkpoint, then the steps; see HANDOFF).
 | Kecleon Shop (items; Gummis, berries; goods list + item info) | Left 825, Up 150 | `native_menus_town_shop` |
 | Kecleon Wares (orbs, TMs) | Left 800, Up 150 | `native_menus_town_wares` |
 | Kangaskhan Storage (Treasure Bag list, Store/Info/Exit) | Left 1230, Right 66, Up 120 | `native_menus_town_storage` |
+| Chansey Day Care (Check Egg / Info / Cancel) | pokes: story 29.94 + an Egg (species at 0x022A5508, hatch timer 0x022A550C) | `native_menus_town_daycare` |
 | Save prompt, quick tips | bedtime scene | `save_prompt_first_night` |
 | Title menu | boot | `boot_*`, `eos_native_ui_title*` fixtures |
 | Questionnaire, team-name keyboard, quiz | new game | `opening_layouts`, `chapter2_*` (pictures only) |
@@ -53,14 +54,16 @@ and free walking starts in Treasure Town (map 323) at frame 14284, the leader ri
 from 14500; Left/Right/Up/Down hold N frames): bank = Left 100, Up 150, Right 16, Up 40, A; Link Shop = Left 420, Up 200, A;
 Kecleon Wares = Left 800, Up 150, A; Kecleon Shop = Left 825, Up 150, A; Kangaskhan = Left 1230, Right 66, Up 120, A. East lies the
 crossroads (Chimecho stops you). South (the road below the bank is fenced): Left 350, Down 300, Right 150, Left 45, Down 700
-reaches the Day Care and the Dojo yard; then Left 80, Up 40 = Chansey (talk only without an Egg: no menu), Right 150, Up 100 =
-into the Dojo (Marowak's first-visit scene, no menu until it is played out). Positions are within a
+reaches the Day Care and the Dojo yard; then Left 80, Up 40 = Chansey, Right 150, Up 100 = into the Dojo (Marowak's
+first-visit talk: A every 60 frames from 16700 to 19250, then Left 14, Up 30, A at 19600 talks to him again; it loops).
+Chansey's menu needs the story at 29.92+ (script variable SCENARIO_MAIN at 0x022AB9EC + 0xBC/0xBD, poked at frame 14400) AND an
+Egg in the game state (species s16 at 0x022A4164 + 0x13A4, hatch timer +0x13A8; a bag item does not count). Positions are within a
 tile: probe three values and look. The story point 14 start (a late story state) opens every shop.
 
 ## Not covered yet
 
 Xatu (appraisal), Croagunk Swap Shop, Spinda's Juice Bar (the totem stalls at the town's south-east: not found yet), the Dojo's
-own menu (after Marowak's first-visit scene), Chansey Day Care with an Egg, the Outlaw Notice Board with jobs, Chimecho's assembly (team members), the post-dungeon reward and result
+own menu (the maze list behind the cave arch at the top of the Dojo; Marowak's talk is ~2400 frames and loops while A is held), the Outlaw Notice Board with jobs, Chimecho's assembly (team members), the post-dungeon reward and result
 screens, Wonder Mail / SOS menus, the bank's amount entry (needs money: patch the save's money or bank). Add each from the
 pattern above (the save, a walk, `pair` pictures).
 
