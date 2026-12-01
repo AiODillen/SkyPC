@@ -149,6 +149,11 @@ add_executable(test_native_ui test_native_ui.cpp ${PROJECT_SOURCE_DIR}/game/src/
 target_include_directories(test_native_ui PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
 target_link_libraries(test_native_ui PRIVATE ntr_runtime ntr_common)
 add_test(NAME native_ui COMMAND test_native_ui)
+# native_ui_check: the native menus' selection against the game's arrow (synthetic windows).
+add_executable(test_native_ui_check test_native_ui_check.cpp ${PROJECT_SOURCE_DIR}/game/src/native_ui_check.cpp ${PROJECT_SOURCE_DIR}/game/src/native_ui_model.cpp)
+target_include_directories(test_native_ui_check PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+target_link_libraries(test_native_ui_check PRIVATE ntr_runtime ntr_common)
+add_test(NAME native_ui_check COMMAND test_native_ui_check)
 
 add_executable(test_native_ui_text test_native_ui_text.cpp ${PROJECT_SOURCE_DIR}/game/src/native_ui_text.cpp)
 target_include_directories(test_native_ui_text PRIVATE ${PROJECT_SOURCE_DIR}/game/src)

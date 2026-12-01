@@ -43,6 +43,7 @@
 #include "native_ui_observer.hpp"
 #include "screen_survey.hpp"
 #include "native_ui_bridge.hpp"
+#include "native_ui_check.hpp"
 #include "native_world_bridge.hpp"
 #include "native_sprites_pass.hpp"
 #include "scene_layout.hpp"
@@ -1371,6 +1372,8 @@ public:
             }
         }
         ui::game_ui::publish(native_ui_snapshot_);
+        if (native_ui_snapshot_ && ui_check_) for (const auto& issue : ui_checker_.frame(*native_ui_snapshot_))
+            std::fprintf(stderr, "native check: FAIL frame %llu %s\n", (unsigned long long)frames_, issue.what.c_str());
         // (The model keeps capturing while "show original" is on, so switching back draws the windows already open.)
         ui::game_ui::set_diagnostic(native_ui_mode(settings) == NativeUiMode::Shadow);
         eos::native_ui::set_suppression(native_ui_mode(settings) == NativeUiMode::Supported && std::getenv("EOS_UI_NO_SUPPRESS") == nullptr /* debug: supported without suppression */);
@@ -3364,6 +3367,8 @@ private:
     bool scene_table_loaded_ = false;
     eos::scene::Key scene_key_;
     bool scene_fit_ = false;  // a "fit" row matches the scene (scene_layouts.txt)
+    const bool ui_check_ = std::getenv("EOS_UI_CHECK") != nullptr;  // testing: native_ui_check (the scenario runner sets it)
+    eos::native_ui::Checker ui_checker_;
     const eos::scene::Row* scene_row_ = nullptr;  // (points into scene_table_, loaded once)         // screen-1 talk boxes claimed (and so drawn) this frame
     bool minimap_native_ = false;    // the game's map layer holds blanks (the port draws the map)
     uint32_t claims_ = 0;            // claim_config() last frame

@@ -1,0 +1,19 @@
+# Native UI suite, ground menus (docs/NATIVE_UI_TESTS.md): the X menu, every row (Job List unavailable: red), wrapping. Each menu as a native picture and the game's own rendering
+# of the same frame (pair); the native checker is on. Ground X menu: Items, Team, Job List, Others, Exit. Starts fresh from the save.
+save eos-town-user
+repeat 600 900 45 press A 2
+setting interface.achievement_toasts=false
+frames 2451
+step 1200 press X 2
+pair 1350 main
+step 1400 press Down 2
+step 1450 press Down 2
+step 1500 press Down 2
+step 1550 press Down 2
+pair 1700 exit
+step 1750 press Down 2
+pair 1900 wrapped
+step 1950 press Up 2
+pair 2100 up_wrapped
+step 2150 press Up 2
+pair 2300 up_exit

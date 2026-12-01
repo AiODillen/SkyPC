@@ -1,0 +1,35 @@
+# Job Bulletin Board list (collection menu 0x0202CAFC, two lines per job: title, then place and floor). The native bar went by
+# `selected` as a line number, so Down put it on job 1's place line and it stopped at job 2's (player report 171681); it now follows
+# the game's own arrow. Also: the board menu's unavailable "Job List" (no accepted job) in red, as the original.
+# Save: scenarios/eos-board (eos-drenched-bluff's save after the chapter2_to_3 run, patched: PERFORMANCE_PROGRESS_LIST[3], Mt. Bristle
+# open/conquered, DUNGEON_REQUEST_LIST 1-4; HANDOFF "job boards"). Story point 6, then the walk to the B1F board (~18000 frames).
+save eos-board
+repeat 600 6450 45 press A 2
+arg --story-point 6
+env EOS_SCENE_TRACE=1
+step 6685 press Left 400
+repeat 6935 12985 45 press A 2
+step 13185 press Up 300
+step 13535 press Left 145
+step 13690 press Up 400
+repeat 13885 16535 45 press A 2
+step 16635 press Down 40
+step 16685 press Left 150
+step 16845 press Up 200
+setting interface.achievement_toasts=false
+step 17085 press Down 10
+step 17105 press Left 160
+step 17275 press Down 40
+step 17325 press Left 50
+step 17385 press Up 100
+step 17495 press A 2
+step 17985 press A 2
+step 18385 press Down 2
+step 18535 press Down 2
+step 18685 press Down 2
+step 18835 press Down 2
+frames 18901
+shot 17935 board_menu
+shot 18335 job1
+shot 18485 job2
+shot 18785 job4

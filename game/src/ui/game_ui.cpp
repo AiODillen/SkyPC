@@ -749,9 +749,7 @@ void Diagnostic::rich_panel(RichPanel& p, const Window* mv, const Placement& mp,
     // line 0 = header (row_line: the first row's line), then one line per row; a box without rows (count 0, e.g. the bank's amount box)
     // has no selection
     // (the moves lists: the row the guest's arrow points at, from its input cursor context in screen px)
-    int selrow = mv->count > 0 && mv->cursor && !mv->input_cursor.shown && mv->selected+mv->row_line < ys.size() ? int(ys[mv->selected+mv->row_line]) : -1;
-    if (mv->input_cursor.shown) for (size_t k = mv->row_line; k < ys.size(); ++k)
-        if (std::abs(ys[k] - (mv->input_cursor.y - mv->y)) <= 6) { selrow = ys[k]; break; }
+    const int selrow = Snapshot::bar_line(*mv);  // (the line under the game's arrow, else the selected row's line)
     if (selrow >= 0) {
         // The bar is the same for every row and every panel: 14 DS px from the row's glyph top (the glyphs' ink is centred in it), moved
         // off the separator rules so it never covers one (the moves list has a rule 2 px above each row after the first).

@@ -1,0 +1,20 @@
+# Native UI suite, dungeon menus (docs/NATIVE_UI_TESTS.md): the X menu, every row, wrapping both ways. Each menu as a native picture and the game's own rendering
+# of the same frame (pair); the native checker is on (a "native check: FAIL" line fails the test). X menu: Moves, Items, Team,
+# Others, Ground, Rest, Exit. Every scenario starts fresh from the save (the game remembers its menus' rows).
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+frames 2201
+step 1200 press X 2
+pair 1350 main
+step 1400 press Down 2
+step 1450 press Down 2
+step 1500 press Down 2
+step 1550 press Down 2
+step 1600 press Down 2
+step 1650 press Down 2
+pair 1750 exit
+step 1800 press Down 2
+pair 1900 wrapped
+step 1950 press Up 2
+pair 2050 up_wrapped

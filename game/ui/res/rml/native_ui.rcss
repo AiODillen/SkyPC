@@ -73,8 +73,9 @@ body.smooth { font-family: Alegreya Sans; }
     color: #ffffff;
     decorator: linear-gradient(105deg, #00000000 3%, #e8f6d2 3%, #e8f6d2 5%, #2f9e4a 5%, #2f9e4a 95%, #00000000 95%);
 }
-.native-yn-row.disabled { color: #6f8f7c; }
-.native-yn-row.disabled.sel { color: #c4dccb; }
+/* Unavailable choices in the game's red (the original draws them red; the old dim green read as enabled). */
+.native-yn-row.disabled { color: #e8706a; }
+.native-yn-row.disabled.sel { color: #ffc4bd; }
 .native-yn-row:hover, .native-list-row:hover { background-color: #ffffff14; cursor: pointer; }
 .native-yn-row.disabled:hover { background-color: transparent; cursor: default; }
 #native-list-title {

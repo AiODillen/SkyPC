@@ -1,0 +1,26 @@
+# Native UI suite, ground menus (docs/NATIVE_UI_TESTS.md): Team: the list, a member's submenu, summary pages, Check IQ (the IQ skills list). Each menu as a native picture and the game's own rendering
+# of the same frame (pair); the native checker is on. Ground X menu: Items, Team, Job List, Others, Exit. Starts fresh from the save.
+save eos-town-user
+repeat 600 900 45 press A 2
+setting interface.achievement_toasts=false
+frames 3201
+step 1200 press X 2
+step 1300 press Down 2
+step 1350 press A 2
+pair 1500 team
+step 1550 press Down 2
+pair 1700 team_row2
+step 1750 press A 2
+pair 1900 member
+step 1950 press A 2
+pair 2100 summary
+step 2150 press Right 2
+pair 2300 summary_page2
+step 2350 press B 2
+step 2450 press Down 2
+step 2500 press Down 2
+step 2550 press Down 2
+step 2600 press A 2
+pair 2800 iq
+step 2850 press Down 2
+pair 3000 iq_row2

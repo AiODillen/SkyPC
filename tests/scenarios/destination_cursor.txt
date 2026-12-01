@@ -1,0 +1,18 @@
+# Crossroads Destination list (advanced menu 0x0202C058): the game makes it display-only (no_cursor 0x800000) and then resumes it
+# for input, which clears the bit only in the menu's own flags (+0xFC), not in its input context's copy (+0x14) the native menu
+# read: no bar or arrow, though Up/Down moved the choice (bug dump 2026-12-01 "indicator for dungeon selection broken").
+# Replays the user's dump (local, scenarios/bug-destination-cursor), closes the list, walks right to open it again (fresh text
+# for the native list), then Down and Up: the bar follows.
+dump bug-destination-cursor
+step 80230 press B 2
+step 80330 press Right 80
+step 80520 press A 2
+step 80700 press Down 2
+step 80850 press Up 2
+env EOS_UI_ADV_TRACE=1
+frames 80951
+expect bug state: frame \d+, memory/clock MATCH
+expect ADV .*state=3 sel=1 .*flags=9833 lines=3
+shot 80650 beach_cave
+shot 80800 drenched_bluff
+shot 80950 beach_cave_again

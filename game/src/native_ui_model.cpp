@@ -166,6 +166,18 @@ std::string glyph_utf8(uint32_t c) {
     if (u < 0x800) return {char(0xC0 | (u>>6)), char(0x80 | (u&63))};
     return {char(0xE0 | (u>>12)), char(0x80 | ((u>>6)&63)), char(0x80 | (u&63))};
 }
+int Snapshot::bar_line(const Window& w) {
+    std::set<int> yset; for (const auto& r : runs(w)) yset.insert(r.y);
+    const std::vector<int> ys(yset.begin(), yset.end());
+    // A list whose entries take two lines (the job boards: title, then place and floor) has more lines than entries, so `selected`
+    // is not a line number there: the bar follows the game's arrow (its input cursor context, screen px) whenever it shows one.
+    const Window::InputCursor* arrow = w.input_cursor.shown ? &w.input_cursor : w.cursor && w.game_cursor.shown ? &w.game_cursor : nullptr;
+    if (arrow) {
+        for (size_t k = w.row_line; k < ys.size(); ++k) if (std::abs(ys[k] - (arrow->y - w.y)) <= 6) return ys[k];
+        return -1;
+    }
+    return w.count > 0 && w.cursor && w.selected+w.row_line < ys.size() ? ys[w.selected+w.row_line] : -1;
+}
 std::vector<TextRun> Snapshot::runs(const Window& w) {
     std::map<int,std::vector<const GlyphAtom*>> rows;
     for (const auto& g : w.text.glyphs) rows[g.y].push_back(&g);
@@ -502,7 +514,10 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
         } else if (v.kind == Kind::AdvancedMenu && fn == 0x0202C058) {
             // Advanced menu (EU UpdateAdvancedMenu 0x0202C058: partner list, IQ skills, ...): input context at contents+4 as the menus, state +0x19C.
             v.state = m.get(ptr+0x19C); v.selected = m.get(ptr+0xC0); v.visible = m.get(ptr+0xC4); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0); v.count = m.get(ptr+0xD4);
-            const uint32_t flags = m.get(ptr+0x14);
+            // The menu's own flags (struct advanced_menu +0xFC), not the input context's copy (+0x14): ResumeAdvancedMenu clears no_cursor
+            // (0x800000) only in the menu's, e.g. the crossroads Destination list, made as a display-only menu and then resumed for input
+            // (its copy keeps 0x800000; the bar never showed, bug-20261201-184022-80179).
+            const uint32_t flags = m.get(ptr+0xFC);
             if (std::getenv("EOS_UI_ADV_TRACE")) std::fprintf(stderr,"ADV f=%llu slot=%d state=%u sel=%u visible=%u page=%u pages=%u count=%u flags=%x lines=%zu\n",(unsigned long long)frame,i,
                 v.state,v.selected,v.visible,v.page,v.pages,v.count,flags,Snapshot::dialogue_lines(v).size());
             // Drawn from the journal: a title line if flagged (menu_title 0x800), then one line per row of the page; the row cursor unless
@@ -627,6 +642,15 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
         if (!m.ok) { v.actionable = false; v.drawable = false; v.portrait_asset_candidate = false;v.text={};v.text.unsupported=true;
             v.transferred.reset();v.raster_current=false;
             v.kind = Kind::Unknown; v.fallback = "bounded read failed"; m.ok = true; }
+        if (v.kind == Kind::SimpleMenu || v.kind == Kind::ParentMenu || v.kind == Kind::AdvancedMenu || v.kind == Kind::Inventory) {
+            const uint32_t ctx = 0x022A845C + uint32_t(i) * 0x30;
+            auto& gc = v.game_cursor;
+            gc.kind = m.get(ctx+4); gc.x = int32_t(m.get(ctx+0xC)); gc.y = int32_t(m.get(ctx+0x10));
+            gc.shown = m.get(ctx,1) != 0 && m.get(ctx+0x2A,1) == screen && (gc.kind == 1 || gc.kind == 2);
+            if (!m.ok) { gc = {}; m.ok = true; }
+            if (std::getenv("EOS_UI_CURSOR_TRACE")) std::fprintf(stderr,"GCUR f=%llu slot=%d fn=%08x shown=%d kind=%u at=%d,%d win=%d,%d sel=%u lines=%zu\n",
+                (unsigned long long)frame,i,fn,int(gc.shown),gc.kind,gc.x,gc.y,v.x,v.y,v.selected,Snapshot::dialogue_lines(v).size());
+        }
         if (std::getenv("EOS_UI_WIN_TRACE")) {  // testing: every window per snapshot: kind, state, rect, header bytes +0x9..+0x17, text-map serial
             std::string hdr; for (uint32_t k = 9; k < 0x18; ++k) { char t[4]; std::snprintf(t,sizeof t,"%02x",unsigned(m.get(w+k,1))); hdr += t; }
             std::fprintf(stderr,"WIN f=%llu slot=%d fn=%08x kind=%s state=%u rect=%d,%d,%dx%d prio=%d hdr=%s map=%llu cur=%d c4=%08x c8=%08x\n",(unsigned long long)frame,i,fn,

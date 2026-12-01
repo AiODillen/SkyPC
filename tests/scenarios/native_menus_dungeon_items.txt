@@ -1,0 +1,23 @@
+# Native UI suite, dungeon menus (docs/NATIVE_UI_TESTS.md): Items: the bag, row changes, an item's actions (also its Info box). Each menu as a native picture and the game's own rendering
+# of the same frame (pair); the native checker is on (a "native check: FAIL" line fails the test). X menu: Moves, Items, Team,
+# Others, Ground, Rest, Exit. Every scenario starts fresh from the save (the game remembers its menus' rows).
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+frames 2701
+step 1200 press X 2
+step 1300 press Down 2
+step 1350 press A 2
+pair 1500 bag
+step 1550 press Down 2
+pair 1700 bag_row2
+step 1750 press Up 2
+pair 1900 bag_row1
+step 1950 press A 2
+pair 2100 actions
+step 2150 press Down 2
+step 2200 press Down 2
+step 2250 press Down 2
+pair 2400 actions_info
+step 2450 press A 2
+pair 2600 info

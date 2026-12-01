@@ -2,6 +2,58 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-01: native UI test suite (checker, menu scenarios), job list and disabled-row fixes
+
+**Done** (user: "I would say we build a Testsuite for the native ui ... check if everything renders correctly", "Yes do all that")
+- Live checker `native_ui_check` (docs/NATIVE_UI_TESTS.md): the game's own row arrow (input cursor context) against the native
+  bar, every frame, `native check: FAIL` lines fail every scenario (`EOS_UI_CHECK=1`, set by scenario_test.py). Unit test
+  `native_ui_check`. `Snapshot::bar_line` is the one rule for the bar line, used by the panels and the checker.
+- Job list fix (player report 171681): the bar follows the game's arrow, not `selected` as a line number (two lines per job).
+  The job-board save now has 7 jobs (DUNGEON_REQUEST_LIST 1-4 patched in; the save spots in both data folders are updated).
+  Test `job_board_list`. Unavailable menu rows are in the game's red (was dim green).
+- Destination cursor fix and `dump NAME` scenario command (earlier today, see below).
+- Scenario runner: `pair FRAME LABEL` = native picture + the same frame from a second run with the original rendering from the
+  start (switching to original mid-run leaves the windows empty). 9 menu scenarios: `native_menus_dungeon_{main,items,team,
+  others,ground}`, `native_menus_ground_{main,items,team,others}`; every pair looked at; checker clean on all of them.
+- Full `ctest` (83, checker on in every scenario): 81 passed; the 2 failures are `coop_fight` / `coop_two_players` pictures (the co-op
+  branch's shared camera framed them differently; no `native check` line). The 9 menu scenarios + `job_board_list` +
+  `destination_cursor` re-run without `--update`: 15/15 (`../work/check-all.log`).
+
+**Broken / open** (found by the pairs; also in USER_CHECKS Bugs)
+- Ground X > Others > Game Hints: the native list is drawn 1.6x at the top-left, cut off at the bottom, without the original's
+  frame, title ("Game Hints") or close icon (ParentMenu 0x0202AEF0, 8 rows in an 18x18-tile window, flags 0x411833).
+- A faint game-font ghost title ("Poképalsaa", "Destination") shows behind some native submenus (member menu over the team
+  list; the Destination list after reopening).
+- Scenario `coop_two_players` / `coop_fight` references are from before the co-op branch's shared camera (other session).
+- Not covered: shops, storage, bank, day care, dojo, link shop, Outlaw board with jobs, Chimecho's assembly, result screens
+  (docs/NATIVE_UI_TESTS.md "Not covered yet").
+
+**Next**
+1. Fix Game Hints and the ghost titles; then more menus (each needs a save or dump: shops and storage first).
+
+## 2026-12-01: crossroads Destination list had no cursor (bug dump bug-20261201-184022-80179)
+
+**Done** (user: "check the latest bug dump"; dump text "indicator for dungeon selection broken", 0.6.5, RecompLauncher)
+- Cause: the Destination list is an advanced menu (0x0202C058) made display-only (no_cursor 0x800000, state 8) and then
+  resumed for input. ResumeAdvancedMenu clears the bit only in the menu's own flags (struct advanced_menu +0xFC); the
+  native model read the input context's copy (+0x14), which keeps it, so no bar or arrow was drawn while Up/Down worked.
+- Fix: native_ui_model.cpp reads the advanced menu's flags at +0xFC (trace: 0x809833 in state 8, 0x9833 once resumed).
+  Collection menus also clear the bit on resume, but the native collection menu does not use it.
+- Test `scenario_destination_cursor`: new scenario command `dump NAME` (scenario_test.py) replays a local bug dump in
+  scenarios/NAME (all its settings-N.ini are needed) and runs the steps from the checkpoint. It closes the list, walks right
+  to open it again, presses Down/Up: pictures beach_cave / drenched_bluff / beach_cave_again (looked at, the bar follows).
+- Possibly part of player report 171681 ("cursor usually invisible"): other display-then-resumed advanced menus had the same.
+
+**Broken / open**
+- In the replay a faint game-font "Destination" title with a rule shows above the native panel; not in the user's 0.6.5
+  screenshot. Not checked whether it comes from reopening the menu in the replay or is new (the dump's settings timeline
+  overrides `setting` lines, so a native_ui=off comparison from the dump did not work).
+- Job list two-line rows (report 171681) still open.
+
+**Next**
+1. The user checks the Destination list (and the faint title) in a real session.
+2. Job list rows with the `job-board-test` save spot.
+
 ## 2026-12-01: a save with jobs on the board, for player report 171681
 
 **Done** (user: "can you reproduce a save from a story jump where we can see the board? so i can verify myself?")
