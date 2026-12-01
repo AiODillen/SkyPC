@@ -2,26 +2,22 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
-## 2026-12-01: 0.6.6-alpha published (hotfix: save prompt after the first night)
+## 2026-12-01: player report 171681 (menu cursor, job board) - not reproduced yet
 
-**Done** (user: "publish this as 0.6.6 with this hotfix only in place. no port work")
-- Tag `v0.6.6-alpha` on 325dd57 = main (0.6.5 + docs) + the save-prompt fix (710f931, cherry-picked from ad5a621 on
-  `coop`) + the version bump; none of the co-op work. main + tag pushed to origin and gitea; GitHub pre-release
-  https://github.com/AiODillen/SkyPC/releases/tag/v0.6.6-alpha with the AppImage (227.6 MB), the Windows zip (94.2 MB,
-  cross-built) and SHA256SUMS.txt (also `dist/SHA256SUMS-0.6.6.txt` in port/); notes `../work/release-notes-0.6.6.md`.
-- Evidence: full ctest on 325dd57 75/75, none skipped (`../work/hotfix-test.log`). Linux package tests 29/29, SMOKE OK,
-  start screen "Version 0.6.6-alpha" looked at. SOURCE.txt in both packages -> 325dd57. `check_no_game_data.py` clean
-  (474 files). The published files were downloaded again and match SHA256SUMS.txt.
-- Trap: `tools/package.py linux` cannot run from a git worktree (the container mounts only the tree; `.git` points
-  outside): package from a plain clone of the tag (`git clone --branch vX port port-rel`, submodule with
-  `--reference ../port/third_party/melonDS --dissociate`).
+**Done** (user: "new bug report ... cursor in the new menus is usually either invisible or doesn't function correctly")
+- Log only (Downloads/skypc-report-171681-skypc.log): RecompLauncher, NVIDIA RTX 4070, 8x, ARM9 4x, display-rate 3D, a
+  save past Mt. Bristle, no errors. Moves list cursor checked headless: visible in classic/soft/cards/rim/glass and at
+  ARM9 4x. Ground X menu cursor fine.
+- Scripted route to the guild B1F boards found (story point 6 from eos-town-user, ~14300 frames; file in USER_CHECKS).
+  Both boards are locked there (red in the original), so the job list could not be opened.
+- Found on the way: native menus show disabled items almost like enabled ones (USER_CHECKS Bugs).
 
 **Broken / open**
-- This version has not been run on Windows. The `coop` branch has the fix as ad5a621; merging main into it later
-  brings the same change twice (identical, should merge cleanly apart from EOS_STATUS).
+- Job list bar on the job's second (location) line, bar stopping at job 2: needs a state with jobs.
 
 **Next**
-- Back to the co-op work on `coop`.
+1. A save with jobs on the board (user's later save or the player's dump), then fix the list row mapping (two lines per job)
+   with a scenario test; check disabled-item colour at the same time.
 
 ## 2026-12-01: save prompt after the first night was invisible (top-first single screen)
 
