@@ -317,10 +317,16 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
 - Trap (2026-12-01): job boards. GenerateDailyMissions (EU 0x0205E94C, run by GroundMainNextDay on a dungeon return) does
   nothing until PERFORMANCE_PROGRESS_LIST[3] (script vars 0x022AB9EC + 0x18F, bit 3) is set by chapter 3's M03A0506; a
   story jump past it leaves the boards empty for good ("Job Bulletin Board" red). Board save: `scenarios/eos-board`
-  (eos-drenched-bluff's save after chapter2_to_3, patched: flag 3, Mt. Bristle open/conquered); route to the B1F board
-  with `--story-point 6`: `../work/jobboard_probe/route_eos_board.txt` (~18000 frames). Only one job is generated there.
+  (eos-drenched-bluff's save after chapter2_to_3, patched: flag 3, Mt. Bristle open/conquered, DUNGEON_REQUEST_LIST 1-4 = 7 jobs); route to the B1F board
+  with `--story-point 6`: `../work/jobboard_probe/route_eos_board.txt` (~18000 frames). DUNGEON_REQUEST_LIST (var +0x237, save +0x26F) decides which dungeons get jobs.
   Save file patching: script vars at save offset table+0x38 in both copies (0x0, 0xC800); checksum u32 at the copy's
   start = sum of u32 words from +4 to +0xB65C. `--poke-at-frame F ADDR VAL` writes a guest byte (after Continue: ~780).
+- Trap (2026-12-01): menu flags. Advanced (0x0202C058) and collection menus keep their window flags at contents+0xFC; the input
+  context's copy at +0x14 is not updated when Resume*Menu clears no_cursor (0x800000). Read cursor bits from +0xFC.
+- Scenario tests can replay a bug dump: `dump NAME` (scenarios/NAME = the whole dump folder), steps at the dump's absolute
+  frames after its checkpoint (EOS_POST_SCRIPT). Text drawn before the checkpoint is not in the native journals: reopen the
+  window in the steps. The dump's own settings timeline wins over `setting` lines.
+- Native UI test suite: docs/NATIVE_UI_TESTS.md (checker `EOS_UI_CHECK=1`, `pair` pictures, coverage table, how to add a menu).
 - A scene with no row (automatic) overlays the hidden screen's windows too (2026-12-01): without it, top-first play
   (`display.swap_screens=false`) lost the save prompt after the first night (both screens black, prompt on the bottom).
   Test `scenario_save_prompt_first_night`. To find a scene's frames: `EOS_SCENE_TRACE=1` and shots every 10 frames.

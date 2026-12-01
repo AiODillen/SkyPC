@@ -1,0 +1,20 @@
+# Native UI suite, ground menus (docs/NATIVE_UI_TESTS.md): Others: Options, Window, Game Hints and the lists below them. Each menu as a native picture and the game's own rendering
+# of the same frame (pair); the native checker is on. Ground X menu: Items, Team, Job List, Others, Exit. Starts fresh from the save.
+save eos-town-user
+repeat 600 900 45 press A 2
+setting interface.achievement_toasts=false
+frames 2701
+step 1200 press X 2
+step 1300 press Down 2
+step 1350 press Down 2
+step 1400 press Down 2
+step 1450 press A 2
+pair 1600 others
+step 1650 press Down 2
+pair 1800 others_row2
+step 1850 press Down 2
+pair 2000 others_row3
+step 2050 press A 2
+pair 2250 game_hints
+step 2300 press Down 2
+pair 2450 game_hints_row2

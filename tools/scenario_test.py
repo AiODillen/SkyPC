@@ -8,6 +8,9 @@
 
 Scenario file (one command per line, # comments):
   save NAME | save fresh         scenarios/NAME/start/game.sav (+ game.wfc), copied; fresh: a new game (no save)
+  dump NAME                      instead of a save: replay the F1 bug dump in scenarios/NAME (state.sky; its last
+                                 settings-N.ini unless `setting` lines are given) to its checkpoint; the steps and pictures
+                                 then run from there (frames are the dump's absolute frames). The dump's save is never written
   script FILE...                 input-script files from tests/ (eos_opening_smoke.txt ...), merged by frame
   step FRAME COMMAND...          one input-script step (press A 2, acting story:4, stairs, shot is done by `shot`)
   repeat FROM TO STEP COMMAND... the step at FROM, FROM+STEP, ... below TO
@@ -19,6 +22,10 @@ Scenario file (one command per line, # comments):
   expect REGEX                   the log must have a line matching it
   forbid REGEX                   no line of the log may match it (always: CRASH, fatal)
   min_gap FRAMES REGEX           log lines matching REGEX that say "(frame N)" are at least FRAMES frames apart (no flicker)
+  pair FRAME LABEL [PERCENT]     a native picture at FRAME (as shot) and LABEL_original: the same frame from a second run with the
+                                 game's own rendering from the start (F4 "show original"; switching later leaves the original windows
+                                 empty: the native UI kept the game from printing into them). Native rendering is presentation
+                                 only, so the same input reaches the same moment
   shot FRAME LABEL [PERCENT]     a picture at FRAME, compared with the reference; at most PERCENT of the pixels (default 1)
                                  may differ (scripted runs repeat exactly; the margin is for GPU rounding)
   ui FILE [PERCENT]              drive the menus with a UI script from tests/ (--ui-script); each picture it saves (shot:NAME)
@@ -45,13 +52,13 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP = 77
-ALWAYS_FORBID = [r"=== CRASH", r"^fatal:", r"layout: Controls chart shown"]  # (user: the game's Controls charts are never shown)
+ALWAYS_FORBID = [r"=== CRASH", r"^fatal:", r"layout: Controls chart shown", r"^native check: FAIL"]  # (user: the game's Controls charts are never shown)
 
 
 def parse(path):
     s = {"save": None, "scripts": [], "steps": [], "args": [], "settings": [], "env": [], "frames": None, "window": "1280x720",
          "expect": [], "forbid": list(ALWAYS_FORBID), "gaps": [], "shots": [], "vram": None, "ui": None,
-         "launcher": False, "expect_launcher": []}
+         "launcher": False, "expect_launcher": [], "dump": None, "pairs": []}
     for n, raw in enumerate(open(path, encoding="utf-8"), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -61,6 +68,8 @@ def parse(path):
         w = rest.split()
         if cmd == "save":
             s["save"] = rest
+        elif cmd == "dump":
+            s["dump"] = rest
         elif cmd == "script":
             s["scripts"] += w
         elif cmd == "step":
@@ -86,6 +95,10 @@ def parse(path):
             s["gaps"].append((int(w[0]), " ".join(w[1:])))
         elif cmd == "shot":
             s["shots"].append((int(w[0]), w[1], float(w[2]) if len(w) > 2 else 1.0))
+        elif cmd == "pair":
+            f, pct = int(w[0]), float(w[2]) if len(w) > 2 else 1.0
+            s["shots"].append((f, w[1], pct))
+            s["pairs"].append((f, w[1] + "_original", pct))
         elif cmd == "ui":
             s["ui"] = (w[0], float(w[1]) if len(w) > 1 else 1.0)
         elif cmd == "launcher":
@@ -192,18 +205,31 @@ def main():
         shutil.copy(src, save)
         if os.path.exists(src[:-4] + ".wfc"):
             shutil.copy(src[:-4] + ".wfc", os.path.join(out, "game.wfc"))
+    dump = os.path.join(ROOT, "scenarios", s["dump"]) if s["dump"] else None
+    if dump and not os.path.exists(os.path.join(dump, "state.sky")):
+        print(f"skip: no bug dump {dump} (scenarios/ is local, never in git)")
+        return SKIP
     if s["settings"]:
         with open(os.path.join(out, "data", "settings.ini"), "w") as f:
             f.write("\n".join(s["settings"]) + "\n")
+    elif dump:
+        inis = sorted((int(n[9:-4]), n) for n in os.listdir(dump) if re.fullmatch(r"settings-\d+\.ini", n))
+        if inis:
+            shutil.copy(os.path.join(dump, inis[-1][1]), os.path.join(out, "data", "settings.ini"))
     steps = script_steps(s["scripts"]) + s["steps"]
     for frame, label, _ in s["shots"]:
         steps.append((frame, "shot " + os.path.join(out, label + ".png")))
     steps.sort(key=lambda x: x[0])  # (stable: a file's own order is kept within a frame)
     with open(os.path.join(out, "script.txt"), "w") as f:
         f.write("".join(f"{fr} {c}\n" for fr, c in steps))
-    cmd = [a.skypc, a.rom, "--data-dir", os.path.join(out, "data"), "--save-file", save, "--input-script",
-           os.path.join(out, "script.txt"), "--unpaced", "--window-size", s["window"],
-           "--exit-after-frames", str(s["frames"])] + s["args"]
+    if dump:  # (the post script starts at the checkpoint; the replay before it is the dump's own input)
+        cmd = [a.skypc, a.rom, "--data-dir", os.path.join(out, "data"), "--load-bug-state", os.path.join(dump, "state.sky"),
+               "--ignore-bug-state-version", "--mix-real-input", "--unpaced", "--window-size", s["window"],
+               "--exit-after-frames", str(s["frames"])] + s["args"]
+    else:
+        cmd = [a.skypc, a.rom, "--data-dir", os.path.join(out, "data"), "--save-file", save, "--input-script",
+               os.path.join(out, "script.txt"), "--unpaced", "--window-size", s["window"],
+               "--exit-after-frames", str(s["frames"])] + s["args"]
     ui_dir = os.path.join(out, "ui")
     if s["ui"]:
         os.makedirs(ui_dir, exist_ok=True)
@@ -221,9 +247,19 @@ def main():
     env.setdefault("SDL_VIDEODRIVER", "offscreen")
     env["SDL_AUDIO_DRIVER"] = "dummy"  # (silent: agent and test runs never play sound)
     env["FFCC_NO_CRASH_DIALOG"] = "1"
+    env["EOS_UI_CHECK"] = "1"  # (native_ui_check: the native menus' selection against the game's, a FAIL line fails the test)
     for kv in s["env"]:
         k, _, v = kv.partition("=")
         env[k] = v
+    if dump:
+        env["EOS_RESTORE_AUTORESUME"] = "1"
+        env["EOS_POST_SCRIPT"] = os.path.join(out, "script.txt")
+    if s["pairs"]:  # (the original pass starts from the same save and settings: copied before the main run changes them)
+        orig = os.path.join(out, "original")
+        shutil.copytree(os.path.join(out, "data"), os.path.join(orig, "data"))
+        for f in ("game.sav", "game.wfc"):
+            if os.path.exists(os.path.join(out, f)):
+                shutil.copy(os.path.join(out, f), os.path.join(orig, f))
     log_path = os.path.join(out, "run.log")
     print("run:", " ".join(shlex.quote(c) for c in cmd), flush=True)
     with open(log_path, "w") as log:
@@ -246,9 +282,27 @@ def main():
     if launcher:
         time.sleep(0.3)  # (the server thread writes what was still in flight)
         launcher.close()
+    fails = []
+    pair_pictures = []
+    if s["pairs"]:
+        osteps = script_steps(s["scripts"]) + s["steps"] + [(f, "shot " + os.path.join(orig, label + ".png")) for f, label, _ in s["pairs"]]
+        osteps.sort(key=lambda x: x[0])
+        with open(os.path.join(orig, "script.txt"), "w") as f:
+            f.write("".join(f"{fr} {c}\n" for fr, c in osteps))
+        ocmd = [orig if c == out else c for c in cmd]
+        ocmd = [c.replace(out + os.sep, orig + os.sep) if c.startswith(out + os.sep) else c for c in ocmd]
+        ocmd += ["--set-at-frame", "1", "debug.show_original=true"]
+        oenv = dict(env)
+        if dump:
+            oenv["EOS_POST_SCRIPT"] = os.path.join(orig, "script.txt")
+        print("original pass:", " ".join(shlex.quote(c) for c in ocmd), flush=True)
+        with open(os.path.join(orig, "run.log"), "w") as log:
+            orc = subprocess.run(ocmd, stdout=log, stderr=subprocess.STDOUT, env=oenv, cwd=ROOT).returncode
+        if orc != 0:
+            fails.append(f"original pass: exit code {orc}")
+        pair_pictures = [(f, label, pct, os.path.join(orig, label + ".png")) for f, label, pct in s["pairs"]]
     text = open(log_path, encoding="utf-8", errors="replace").read()
     lines = text.splitlines()
-    fails = []
     if s["launcher"]:
         sent = open(launcher_log, encoding="utf-8").read().splitlines() if os.path.exists(launcher_log) else []
         for rx in s["expect_launcher"]:
@@ -270,7 +324,7 @@ def main():
                 fails.append(f"two lines matching {rx} only {b_ - a_} frames apart (frames {a_}, {b_}; at least {gap})")
                 break
     goldens = os.path.join(ROOT, "scenarios", "goldens", name)
-    pictures = [(frame, label, pct, os.path.join(out, label + ".png")) for frame, label, pct in s["shots"]]
+    pictures = [(frame, label, pct, os.path.join(out, label + ".png")) for frame, label, pct in s["shots"]] + pair_pictures
     if s["ui"]:
         names = sorted(f[:-4] for f in os.listdir(ui_dir) if f.endswith(".png"))
         pictures += [("ui", "ui_" + n, s["ui"][1], os.path.join(ui_dir, n + ".png")) for n in names]

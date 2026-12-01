@@ -61,6 +61,9 @@ struct Window {
     // name-entry boxes: kind 3 = the letter arrow (left of the selected key), 5 = the entry caret (up-triangle under the insertion point).
     // The context is not the box it points into (the field's context holds the keyboard's arrow and vice versa): positions are screen px.
     struct InputCursor { bool shown = false; uint32_t kind = 0; int x = 0, y = 0; } input_cursor;
+    // The same context read for every menu window (Simple/Parent/Advanced/Inventory kinds): where the game's own row arrow is (screen px).
+    // The truth the native selection is checked against (native_ui_check) and that multi-line panels put their bar on.
+    InputCursor game_cursor;
     std::vector<Row> rows;
     // SimpleMenu result protocol (EU GetSimpleMenuResult 0x0202B870): contents+0x1A0 = a choice was made, +0x1A1 = it was a
     // cancel. A choice returns rows[selected].result; a cancel returns the terminator row's value (the row after the last, empty
@@ -118,6 +121,9 @@ struct Snapshot {
     std::array<uint16_t,256> palette_sub{}; // engine B BG palette (screen-1 windows: the questionnaire's aura reading)
     const std::array<uint16_t,256>& palette_of(const Window& w) const { return w.key.screen == 1 ? palette_sub : palette; }
     static std::vector<TextRun> runs(const Window& w); // journal -> positioned runs (one per contiguous same-colour stretch of a row)
+    // Panels drawn from the journal (rich, advanced, collection, moves): the journal line (its glyph-top y in window px) the native
+    // selection bar is on, or -1 for none. The line under the game's own arrow when it shows one, else the selected row's line.
+    static int bar_line(const Window& w);
     const Window* dialogue() const; // the screen-0 (or screen-1) dialogue box the port draws itself (supported mode): drawn glyphs only, no unsupported raster
     static std::vector<std::string> dialogue_lines(const Window& w); // glyph journal -> UTF-8 lines (raw codes read as Latin-1)
 };

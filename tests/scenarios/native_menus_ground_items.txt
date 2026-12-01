@@ -1,0 +1,16 @@
+# Native UI suite, ground menus (docs/NATIVE_UI_TESTS.md): Items: the bag, row changes, the actions of an item. Each menu as a native picture and the game's own rendering
+# of the same frame (pair); the native checker is on. Ground X menu: Items, Team, Job List, Others, Exit. Starts fresh from the save.
+save eos-town-user
+repeat 600 900 45 press A 2
+setting interface.achievement_toasts=false
+frames 2401
+step 1200 press X 2
+step 1300 press A 2
+pair 1500 bag
+step 1550 press Down 2
+pair 1700 bag_row2
+step 1750 press A 2
+pair 1900 actions
+step 1950 press Down 2
+step 2000 press Down 2
+pair 2150 actions_row3

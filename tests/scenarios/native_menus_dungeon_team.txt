@@ -1,0 +1,24 @@
+# Native UI suite, dungeon menus (docs/NATIVE_UI_TESTS.md): Team: the list, its rows, a member's submenu, the summary pages. Each menu as a native picture and the game's own rendering
+# of the same frame (pair); the native checker is on (a "native check: FAIL" line fails the test). X menu: Moves, Items, Team,
+# Others, Ground, Rest, Exit. Every scenario starts fresh from the save (the game remembers its menus' rows).
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+frames 2901
+step 1200 press X 2
+step 1300 press Down 2
+step 1350 press Down 2
+step 1400 press A 2
+pair 1550 team
+step 1600 press Down 2
+pair 1750 team_row2
+step 1800 press A 2
+pair 1950 member
+step 2000 press A 2
+pair 2150 summary
+step 2200 press Right 2
+pair 2350 summary_page2
+step 2400 press Right 2
+pair 2550 summary_page3
+step 2600 press Right 2
+pair 2750 summary_page4
