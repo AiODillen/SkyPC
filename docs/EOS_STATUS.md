@@ -2,6 +2,27 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-01: 0.6.6-alpha published (hotfix: save prompt after the first night)
+
+**Done** (user: "publish this as 0.6.6 with this hotfix only in place. no port work")
+- Tag `v0.6.6-alpha` on 325dd57 = main (0.6.5 + docs) + the save-prompt fix (710f931, cherry-picked from ad5a621 on
+  `coop`) + the version bump; none of the co-op work. main + tag pushed to origin and gitea; GitHub pre-release
+  https://github.com/AiODillen/SkyPC/releases/tag/v0.6.6-alpha with the AppImage (227.6 MB), the Windows zip (94.2 MB,
+  cross-built) and SHA256SUMS.txt (also `dist/SHA256SUMS-0.6.6.txt` in port/); notes `../work/release-notes-0.6.6.md`.
+- Evidence: full ctest on 325dd57 75/75, none skipped (`../work/hotfix-test.log`). Linux package tests 29/29, SMOKE OK,
+  start screen "Version 0.6.6-alpha" looked at. SOURCE.txt in both packages -> 325dd57. `check_no_game_data.py` clean
+  (474 files). The published files were downloaded again and match SHA256SUMS.txt.
+- Trap: `tools/package.py linux` cannot run from a git worktree (the container mounts only the tree; `.git` points
+  outside): package from a plain clone of the tag (`git clone --branch vX port port-rel`, submodule with
+  `--reference ../port/third_party/melonDS --dissociate`).
+
+**Broken / open**
+- This version has not been run on Windows. The `coop` branch has the fix as ad5a621; merging main into it later
+  brings the same change twice (identical, should merge cleanly apart from EOS_STATUS).
+
+**Next**
+- Back to the co-op work on `coop`.
+
 ## 2026-12-01: save prompt after the first night was invisible (top-first single screen)
 
 **Done** (user: "after the wigglytuff talk where we create our team, after going to sleep the save prompt is not visible on the main screen")
@@ -21,7 +42,7 @@
 - Nothing known. Rows with `other=hide` and `show=auto` (C00A0201) would still hide a window on a hidden blank screen.
 
 **Next**
-- Release 0.6.6-alpha with this fix only (from main, without the co-op work).
+- (done: 0.6.6-alpha, section above)
 
 ## 2026-12-01 (45): co-op design agreed (both players lead)
 

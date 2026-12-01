@@ -47,6 +47,10 @@ AppImage mount, `portable.txt` is looked for next to the `.AppImage` file.
 3. `cd dist && sha256sum SkyPC-*.AppImage SkyPC-*.zip > SHA256SUMS.txt`.
 4. Push the tag, create a GitHub **pre-release** for it and upload the packages and `SHA256SUMS.txt`.
 
+`package.py linux` must run from a plain clone, not a git worktree (the build container mounts only the tree and
+the worktree's `.git` points outside it): `git clone --branch vX.Y.Z-alpha port port-rel`, then the submodule with
+`git submodule update --init --reference ../port/third_party/melonDS --dissociate`.
+
 Every package holds `recomplauncher.json` (from `tools/`, RecompLauncher's setup and settings: [PUBLISHING.md](PUBLISHING.md);
 in the AppImage also at the AppDir root, the one place the launcher reads it from there)
 and `SOURCE.txt` (the source commit and the melonDS commit: the GPL's source offer). Names follow RecompLauncher's
