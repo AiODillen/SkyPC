@@ -36,6 +36,7 @@ checkpoint, then the steps; see HANDOFF).
 | Team list, member, summary, Check IQ (0x0202C058 advanced) | X > Team | `native_menus_ground_team` |
 | Others > Options / Window / Game Hints (collection lists) | X > Others | `native_menus_ground_others` |
 | Job Bulletin Board menu + job list (0x0202CAFC collection, two lines per job) | story point 6 walk, `eos-board` save | `job_board_list` |
+| Outlaw Notice Board (menu, list of outlaw jobs, row changes, a job's accept) | `eos-board`, story point 6 walk, Right 25, Up 60 | `native_menus_board_outlaw` |
 | Crossroads Destination list (0x0202C058 advanced, resumed) | bug dump `bug-destination-cursor` | `destination_cursor` |
 | Duskull Bank (Store / Take / Info / Cancel, money box) | story point 14 walk, `eos-board` | `native_menus_town_bank` |
 | Electivire Link Shop (Proceed / Info / Cancel) | the same, Left 420 | `native_menus_town_link` |
@@ -62,10 +63,16 @@ tile: probe three values and look. The story point 14 start (a late story state)
 
 ## Not covered yet
 
-Xatu (appraisal), Croagunk Swap Shop, Spinda's Juice Bar (the totem stalls at the town's south-east: not found yet), the Dojo's
-own menu (the maze list behind the cave arch at the top of the Dojo; Marowak's talk is ~2400 frames and loops while A is held), the Outlaw Notice Board with jobs, Chimecho's assembly (team members), the post-dungeon reward and result
-screens, Wonder Mail / SOS menus, the bank's amount entry (needs money: patch the save's money or bank). Add each from the
-pattern above (the save, a walk, `pair` pictures).
+- Xatu (appraisal), Croagunk Swap Shop, Spinda's Juice Bar: the totem stalls at the town's south-east; the road was not found (the
+  roads east and south end at Chimecho at the crossroads).
+- The Dojo's own menu (the maze list behind the cave arch at the top of the Dojo). Marowak's first-visit talk is ~2400 frames and
+  restarts while A is held; the arch was not reached after it.
+- Chimecho's assembly (MENU_TEAM_ASSEMBLY) is the morning scene's team standing in line, not a menu window.
+- The post-dungeon screens of a story dungeon (Drenched Bluff finish) are reward talk boxes, no results menu; the exploration
+  results (MENU_DUNGEON_EXPLORATION_RESULTS) appear after a free dungeon or a job: needs a job-run scenario.
+- Wonder Mail / SOS menus, the bank's amount entry (needs money: patch the save's money).
+
+Add each from the pattern above (the save, a walk, `pair` pictures).
 
 ## Adding a menu
 

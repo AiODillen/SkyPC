@@ -1,0 +1,29 @@
+# Native UI suite, boards (docs/NATIVE_UI_TESTS.md): the Outlaw Notice Board (the right-hand board on the guild's B1F) with outlaw jobs, its list and the job's actions.
+# Save: scenarios/eos-board (patched, 7 jobs; HANDOFF "job boards"). Story point 6, the walk of job_board_list, then Right 25, Up 60 to the right board.
+save eos-board
+repeat 600 6450 45 press A 2
+arg --story-point 6
+env EOS_SCENE_TRACE=1
+step 6685 press Left 400
+repeat 6935 12985 45 press A 2
+step 13185 press Up 300
+step 13535 press Left 145
+step 13690 press Up 400
+repeat 13885 16535 45 press A 2
+step 16635 press Down 40
+step 16685 press Left 150
+step 16845 press Up 200
+setting interface.achievement_toasts=false
+frames 19001
+step 17085 press Right 25
+step 17135 press Up 60
+step 17250 press A 8
+pair 17700 board_menu
+step 17750 press A 2
+pair 18100 outlaw_list
+step 18150 press Down 2
+pair 18300 outlaw_row2
+step 18350 press Down 2
+pair 18500 outlaw_row3
+step 18550 press A 2
+pair 18800 outlaw_actions
