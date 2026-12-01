@@ -231,6 +231,10 @@ if(TARGET skypc AND FFCC_ROM)
         --out ${CMAKE_BINARY_DIR}/scenario_out/${n})
     set_tests_properties(scenario_${n} PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77)
   endforeach()
+  # Co-op camera check (docs/COOP.md): the camera's position may follow the partner without changing the game.
+  add_test(NAME coop_camera COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/coop_camera_test.py
+      --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --out ${CMAKE_BINARY_DIR}/scenario_out/coop_camera)
+  set_tests_properties(coop_camera PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77)
   # Every script= row of the scene layout table: the row is chosen, no Controls chart shown, the picture matches.
   add_test(NAME scene_layout_table COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/scene_layout_test.py
       --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff> --jobs 4

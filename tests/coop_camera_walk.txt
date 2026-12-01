@@ -1,0 +1,25 @@
+# Co-op camera check (tools/coop_camera_test.py): Drenched Bluff save, walk three ways, then use move 1.
+# require cpu_speed=4 fast_loading=1
+3100 press A 2
+3400 press Start 2
+3800 press A 2
+4200 press A 2
+4500 press A 2
+4800 press A 2
+5100 press A 2
+5400 press A 2
+5700 press A 2
+6000 press A 2
+6300 press A 2
+6600 press A 2
+6900 press A 2
+7200 press A 2
+7500 press A 2
+7800 press A 2
+8100 press A 2
+8400 press A 2
+8700 press A 2
+9000 press Right 90
+9300 press Left 90
+9600 press Up 90
+9750 move 1

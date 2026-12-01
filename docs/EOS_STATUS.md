@@ -2,6 +2,27 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-01 (46): co-op step 1, the camera check (branch `coop`)
+
+**Done** (user: "alright start on a new branch")
+- Branch `coop` in port/. `game/src/coop_hooks.cpp` + hooks.txt "Co-op": with `EOS_COOP_CAMERA_SLOT=N` (testing only)
+  UpdateCamera's four position stores take team slot N's position; the camera target stays the leader.
+- Result: same game. ctest `coop_camera` (new, label scenario, `tools/coop_camera_test.py`, script
+  `tests/coop_camera_walk.txt`) passes: Drenched Bluff walk + move 1, dungeon RAM equal at 9100-9900 except display
+  data, the camera is on the partner (e.g. (28, 460) at 9700). Pictures looked at: `work/coop/s1/frame_009700.png`
+  (camera on Piplup) vs `work/coop/s0/` (on the leader), same positions.
+- First try moved display_data::camera_target instead: the team stopped walking at frame 9024 (the game re-points the
+  camera at the leader with a pause); runs never re-met. Recorded in COOP.md: never move the target.
+- `ctest -LE scenario` 35/35, `scenario_dungeon_team_control` + `scenario_widescreen_dungeon` pass.
+
+**Broken / open**
+- Not checked: dark floors (light circle around the camera?), camera pans to enemies, floor changes, the minimap.
+
+**Next**
+1. COOP.md build order step 2: per-member ownership + simultaneous turns, two pads, local
+   (`eos_tc_*` in speed_hooks.cpp; router before `runtime_->set_buttons` in main.cpp `update_input`).
+2. Extend `coop_camera_test.py` to a dark floor and a fight when a save with one exists.
+
 ## 2026-12-01 (45): co-op design agreed (both players lead)
 
 **Done** (user: "i want the players both to feel like they are the party leader", "track the timestamp of a players action

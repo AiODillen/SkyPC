@@ -270,3 +270,9 @@ main 02024688 after eos_move_stat_power      # SetStringPower
 # Achievements (speed_hooks.cpp; main.cpp achievements_tick): a Wonder Mail S password the game accepted turns achievements off
 # for that save.
 main 0204e0b8 after eos_wonder_mail          # WonderMailPasswordToMission(password, out mission) -> converted
+
+# Co-op (docs/COOP.md; coop_hooks.cpp). Testing only so far: EOS_COOP_CAMERA_SLOT=N puts the camera's position on team slot N.
+ov029 022e38fc point eos_coop_camera_tile_x     # UpdateCamera: before `strh r2, [r4]` (camera tile x)
+ov029 022e3904 point eos_coop_camera_tile_y     #   `strh r2, [r4, #2]`
+ov029 022e3914 point eos_coop_camera_pixel_x    #   `strh r2, [r4, #8]` (camera pixel x)
+ov029 022e3924 point eos_coop_camera_pixel_y    #   `strh r2, [r4, #0xa]`

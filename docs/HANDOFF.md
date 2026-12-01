@@ -89,6 +89,14 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
 - `tools/scenario_test.py`: `ui FILE` (a --ui-script; its shot:NAME pictures compared as ui_NAME), `launcher` (fake launcher on
   a Unix socket, launcher.log), `expect_launcher REGEX`.
 
+## Co-op (branch `coop`) - 2026-12-01
+- Design and state: `docs/COOP.md`. Hooks in `game/src/coop_hooks.cpp` (hooks.txt "Co-op"; every new hook also needs its
+  name in cfie_hooks.cpp's hook table or the module refuses to load: "the game module needs the hook ...").
+- Trap: never set display_data::camera_target (dungeon+0x1A22C) to a non-leader each frame: the game pauses to point it
+  back, timing changes and lockstep breaks. Change only the camera position stores (UpdateCamera, EU 0x022E38FC..24).
+- RAM diff recipe: `--dump-ram-at-frame N FILE` (repeatable) in two runs, compare the dungeon struct (`[0x02354138]`,
+  0x2D000 bytes); `../work/coop/cam.sh` / `diff.py` (SCRIPT=, DUMPS= env).
+
 ## Dungeon / text speed (QoL tier 1) - 2026-11-26
 - First-start greeting (2026-11-29): `ui::make_greeting()` in ui/preset.cpp, shown from `attach()` before the presets while
   `interface.greeting_shown` is false (`greeting_pending`, skipped by test runs like the presets; `--first-run` resets it).
@@ -832,7 +840,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Packaging: AppImage built + smoke OK 2026-10-27 (`tools/package.py linux`, Docker; `SKYPC_ENGINE=podman` and `--prepare-only` since 2026-11-19), Windows exe (cross-built on Linux: `./dev x python tools/package.py windows --accept-ms-license`, zip builds, setup + start screen verified under Proton 2026-11-25, not yet on a real Windows PC; CI job `package-windows` 2026-11-24 never run), macOS dmg (see docs/PACKAGING.md); CI check for no game data
 - [ ] Achievements: [x] local list, window, pop-ups, warnings and RecompLauncher channel (2026-11-30, first release 0.6.5), [ ] late-game flags on a real save, [ ] real RecompLauncher check and list submission
 - [ ] Mod support: SkyTemple ROMs; native hook API
-- [ ] Co-op, both players lead (design agreed 2026-12-01, `docs/COOP.md` build order): [ ] camera check, [ ] ownership + simultaneous turns + free roam, [ ] per-player port menus, [ ] loopback netplay, [ ] own views (online camera, local split screen), [ ] netplay UI + relay
+- [ ] Co-op, both players lead (design agreed 2026-12-01, `docs/COOP.md` build order): [x] camera check (position per player is safe, target is not; ctest `coop_camera`), [ ] ownership + simultaneous turns + free roam, [ ] per-player port menus, [ ] loopback netplay, [ ] own views (online camera, local split screen), [ ] netplay UI + relay
 
 ## Working agreements
 - **Rule (user, 2026-11-06): native first, bugs parked.** Finish the native implementation and native renderer before investigating

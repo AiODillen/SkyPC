@@ -60,6 +60,19 @@ not done (HANDOFF roadmap "Real snapshots step 2"). In a turn-based game 50-100 
 - **Shared moments stay shared:** cutscenes, dialogue, shops, ground mode and story choices belong to the host (P1). The
   stairs prompt needs both players to confirm. P2 in ground mode watches (later: walks the partner in free-walk maps).
 
+## Camera check result (build step 1, done 2026-12-01)
+
+- **The camera's position can follow any team member without changing the game**, if the camera *target* stays the
+  leader. Hooks: `coop_hooks.cpp` (four `point` hooks on UpdateCamera's position stores, EU 0x022E38FC/04/14/24), test
+  switch `EOS_COOP_CAMERA_SLOT=N`. ctest `coop_camera` (`tools/coop_camera_test.py`): Drenched Bluff walk + a move, RAM at
+  5 frames; the dungeon struct matches except display_data, entity animation control (+0x2C..+0xA8) and
+  monster::pixel_pos (+0x182); the camera is on the partner.
+- **Moving the target does change the game**: with display_data::camera_target set to the partner every frame the team
+  stopped walking at frame 9024 (the game points the camera back at the leader with a pause) and runs never re-met.
+  Never move the target; many checks (minimap, visibility flags, HUD "leader pointed") read it.
+- So every peer may show its own player (online) and split screen may run two views of one game in lockstep. Not yet
+  checked: dark floors (the light circle), camera pans to enemies, a floor change with the camera elsewhere.
+
 ## Team members
 
 P1 = team slot 0 (the real leader: fainting ends the run as in the game), P2 = slot 1, slots 2-3 = AI. Builds on Complete
@@ -89,8 +102,7 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 
 ## Build order
 
-1. **Camera check**: does making the camera follow slot 1 change any guest state other than camera/VRAM? (two processes
-   in lockstep, one with the camera hook, compare `state_hash()` over a Drenched Bluff run).
+1. [x] **Camera check** (above): the camera position may differ per player; the target may not.
 2. **Ownership + simultaneous turns**, local, one screen, two pads: per-member ownership in `eos_tc_*`, an input router
    before `runtime_->set_buttons` (main.cpp `update_input`), the combat/free-roam switch, the per-round clock hook.
    Scenario test with a `p2` input step (tools/scenario_test.py).
