@@ -275,6 +275,8 @@ main 0204e0b8 after eos_wonder_mail          # WonderMailPasswordToMission(passw
 # eos_tc_partners); the acting slot is published from eos_move_combo (SetLeaderAction's frame loop).
 ov029 022ec75c point eos_coop_ai_skip_r4        # RunFractionalTurn partner AI loop: `cmp r0, #0` after `ldrb r0, [r6, #7]` (leader flag)
 ov029 022ec8fc point eos_coop_ai_skip_r7        #   second partner loop: `cmp r0, #0` after `ldrb r0, [r1, #7]`
+ov029 022ecd48 jump eos_coop_skip_display 022ecd4c  # RunLeaderTurn: `bl DisplayActions` skipped on player 2's turn (moves shown together)
+ov029 022f18e0 jump eos_coop_skip_camera 022f18e4   # SetLeaderAction: `bl TryPointCameraToMonster` skipped on player 2's turn
 # Testing only: EOS_COOP_CAMERA_SLOT=N puts the camera's position on team slot N.
 ov029 022e38fc point eos_coop_camera_tile_x     # UpdateCamera: before `strh r2, [r4]` (camera tile x)
 ov029 022e3904 point eos_coop_camera_tile_y     #   `strh r2, [r4, #2]`

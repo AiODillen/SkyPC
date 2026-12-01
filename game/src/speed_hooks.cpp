@@ -285,9 +285,11 @@ extern "C" int eos_tc_partners(NtrCpu* c) {
     ntr_wr32(c, d + 0x1D8, 0xFFFFFFFFu);  // (touch-screen movement off: the patch's guard against a stray walk)
     const uint32_t first = ntr_rd32(c, d + 0x12B28);
     change_leader(c, first, old_leader);
-    c->r[0] = 0;
-    c->r[12] = kMovementCheck;
-    ntr_call(c, kExecuteMovementBuffer);  // (moves made while the first member was not the leader, with it as the leader)
+    if (!cfie::coop) {  // (co-op: the moves stay pending and are shown together on player 1's next turn, coop_hooks.cpp)
+        c->r[0] = 0;
+        c->r[12] = kMovementCheck;
+        ntr_call(c, kExecuteMovementBuffer);  // (moves made while the first member was not the leader, with it as the leader)
+    }
     const uint32_t now = ntr_rd32(c, kLeaderPtr);
     if (!now) {  // (the team is gone)
         std::memcpy(c->r, saved, sizeof saved);
@@ -306,6 +308,7 @@ extern "C" int eos_tc_partners(NtrCpu* c) {
         const int32_t idx = int32_t(c->r[0]);
         if (int16_t(ntr_rd16(c, kTurnTable + uint32_t(idx * 0x32 + fraction * 2))) == 0) continue;
         change_leader(c, e, old_leader);
+        coop::switch_to(c, e);  // (co-op: this member's player's input from here on)
         std::memcpy(c->r, saved, sizeof saved);
         c->r[1] = saved[2];  // (as the patch: its registers restored, then `mov r1, r2`)
         c->r[8] = 0;
@@ -313,6 +316,7 @@ extern "C" int eos_tc_partners(NtrCpu* c) {
         return 1;
     }
     change_leader(c, first, old_leader);
+    coop::switch_to(c, first);
     std::memcpy(c->r, saved, sizeof saved);
     c->r[3] = 0;
     if (cfie::coop) {  // (co-op: the partners' AI loop runs; it skips the player-owned members, coop_hooks.cpp)

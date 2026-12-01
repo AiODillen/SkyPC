@@ -91,7 +91,24 @@ not done (HANDOFF roadmap "Real snapshots step 2"). In a turn-based game 50-100 
 - Open: slots 2-3 AI not seen (the test save has a team of two); menus opened on player 2's turn (bag, moves) not tested;
   no "Player 2's turn" sign yet; turns are sequential (2b).
 
-## Team members
+## Step 2b: both players' moves shown together (done 2026-12-01, branch `coop`)
+
+- A round took 82 frames (P1 step 24 + camera pause ~16, then the same for P2). Where the time went (a caller trace):
+  team control's own DisplayActions call in `eos_tc_partners`, RunLeaderTurn's `bl DisplayActions` (EU 0x022ECD48) and
+  SetLeaderAction's `bl TryPointCameraToMonster` (0x022F18E0, with its pause) before each member's turn.
+- In co-op all three are skipped on player 2's turn (`eos_coop_skip_display`, `eos_coop_skip_camera`, and no flush in
+  `eos_tc_partners`): player 1's move stays pending, player 2 chooses on the same picture, and both moves (with the AI's
+  and enemies') are shown together by RunLeaderTurn's DisplayActions on player 1's next turn, as the game shows a team
+  walking. A round now takes ~25 frames (one step alone: 24). Pictures: `../work/coop/b2/grid.png` (both mid-step).
+- **Trap:** with no frames between the two turns, player 2's turn read its input in the frame player 1's ended. So the
+  switch (`coop::switch_to`: publish the acting slot, clear DUNGEON_BUTTON_INPUT) now happens in `eos_tc_partners` at the
+  moment the leader changes, not only at the next input loop frame.
+- Behaviour: a player who has not chosen holds the round (player 1's step is not shown until player 2 moves). With one
+  person playing both, the partner's choice is also made on the picture before the leader's step (not changed yet).
+- Tests: `scenario_coop_two_players` expects three rounds done at guest frame 1042 (1236 before); replay of a recording
+  without p2 steps gives the same trace.
+
+
 
 P1 = team slot 0 (the real leader: fainting ends the run as in the game), P2 = slot 1, slots 2-3 = AI. Builds on Complete
 Team Control (`speed_hooks.cpp` `eos_tc_*`): `change_leader` already makes the acting member "the leader" for its turn, and
@@ -121,7 +138,7 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 ## Build order
 
 1. [x] **Camera check** (above): the camera position may differ per player; the target may not.
-2. **Ownership + simultaneous turns**, local, one screen, two pads ([x] 2a ownership + router, [ ] 2b simultaneous, [ ] 2c free roam): per-member ownership in `eos_tc_*`, an input router
+2. **Ownership + simultaneous turns**, local, one screen, two pads ([x] 2a ownership + router, [x] 2b moves shown together, [ ] 2c free roam): per-member ownership in `eos_tc_*`, an input router
    before `runtime_->set_buttons` (main.cpp `update_input`), the combat/free-roam switch, the per-round clock hook.
    Scenario test with a `p2` input step (tools/scenario_test.py).
 3. **Port-drawn per-player menus** (bag, moves, items, IQ) that send actions.

@@ -2,6 +2,27 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-01 (48): co-op step 2b, both players' moves shown together (branch `coop`)
+
+**Done** (user: "okay after the run 2b")
+- The full scenario run for 2a: 42/42 passed (`../work/coop/scenarios-all.log`).
+- 2b: on player 2's turn the game no longer shows player 1's move first or moves the camera; both moves play together on
+  player 1's next turn. A round of two steps takes ~25 frames instead of 82 (trace: three rounds done at guest frame
+  1042, was 1236). Hooks `eos_coop_skip_display` (RunLeaderTurn 0x022ECD48), `eos_coop_skip_camera` (SetLeaderAction
+  0x022F18E0); `eos_tc_partners` skips its flush in co-op; `coop::switch_to` clears the input when the turn changes hands
+  (needed now that no frame passes between the turns). Details: COOP.md "Step 2b".
+- Evidence: `scenario_coop_two_players` (with the new timing expect) and `scenario_coop_one_player` pass; mid-step pictures
+  `../work/coop/b2/grid.png` show both walking at once; a recording replays with the same trace (`b3`/`b4`);
+  `ctest -LE scenario` 35/35, full `-L scenario` 42/42 (`../work/coop/scenarios-2b.log`).
+
+**Broken / open**
+- One person playing both members now picks the partner's move before the leader's step is shown.
+- Not seen: attacks and items on player 2's turn with player 1's move pending, AI slots 2-3, menus on player 2's turn.
+
+**Next**
+1. 2c free roam (no enemy in view: each player walks without waiting for the other), COOP.md "How actions become turns".
+2. A fight test (a save next to an enemy) for 2a/2b: both players attack, the log shows both hits.
+
 ## 2026-12-01 (47): co-op step 2a, two players turn by turn (branch `coop`)
 
 **Done** (user: "ok next")

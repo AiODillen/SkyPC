@@ -18,4 +18,7 @@ int owner(NtrCpu* c, uint32_t entity);
 // first frame of another slot's turn the dungeon input (DUNGEON_BUTTON_INPUT) is cleared: this frame's input was routed for
 // the slot before (the router learns the slot only now), so the turn waits a frame and takes its own player's input.
 void note_leader_frame(NtrCpu* c);
+// Team control hands the turn to `entity` (speed_hooks.cpp eos_tc_partners): the same publish and clear at once, since the
+// next turn may read its input in this same frame.
+void switch_to(NtrCpu* c, uint32_t entity);
 }  // namespace coop

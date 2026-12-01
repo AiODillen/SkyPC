@@ -52,8 +52,10 @@ int owner(NtrCpu* c, uint32_t entity) {
     return slot == 0 || slot == 1 ? slot : -1;
 }
 
-void note_leader_frame(NtrCpu* c) {
-    const int slot = cfie::coop ? team_slot(c, ntr_rd32(c, kLeaderPtr)) : -1;
+void note_leader_frame(NtrCpu* c) { switch_to(c, ntr_rd32(c, kLeaderPtr)); }
+
+void switch_to(NtrCpu* c, uint32_t entity) {
+    const int slot = cfie::coop ? team_slot(c, entity) : -1;
     const bool changed = cfie::coop_acting_slot.exchange(slot, std::memory_order_relaxed) != slot;
     if (changed && slot >= 0) {
         constexpr uint32_t kInput = 0x0237D294;  // DUNGEON_BUTTON_INPUT: +0 held, +2 pressed
@@ -71,6 +73,21 @@ void note_leader_frame(NtrCpu* c) {
     }
 }
 }  // namespace coop
+
+// Simultaneous moves (COOP.md step 2b): the game shows pending moves (DisplayActions) before each leader turn, and team control
+// before each member's turn, with a camera move to the member. In co-op player 2's turn skips both: player 1's move stays
+// pending, player 2 chooses on the same picture, and both moves (with the AI's) are shown together on player 1's next turn.
+static bool player2_turn(NtrCpu* c) {
+    return cfie::coop && team_slot(c, ntr_rd32(c, kLeaderPtr)) == 1;
+}
+extern "C" int eos_coop_skip_display(NtrCpu* c) {  // RunLeaderTurn 0x022ECD48 `bl DisplayActions` (r0 = shown anything)
+    if (!player2_turn(c)) return 0;
+    c->r[0] = 0;
+    return 1;
+}
+extern "C" int eos_coop_skip_camera(NtrCpu* c) {  // SetLeaderAction 0x022F18E0 `bl TryPointCameraToMonster` (the leader)
+    return player2_turn(c) ? 1 : 0;
+}
 
 // RunFractionalTurn's partner AI loops skip a monster whose "leader" flag (monster +7) is set: a player-owned member is
 // skipped the same way, its turns come from its player (eos_tc_partners).
