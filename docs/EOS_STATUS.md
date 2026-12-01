@@ -2,6 +2,25 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-01: a save with jobs on the board, for player report 171681
+
+**Done** (user: "can you reproduce a save from a story jump where we can see the board? so i can verify myself?")
+- Why the boards were empty after story jumps: GenerateDailyMissions needs PERFORMANCE_PROGRESS_LIST[3], set only by
+  chapter 3's board scene (HANDOFF trap). Patched save `job-board-test.sav` (flag 3 + Mt. Bristle open/conquered; both
+  save copies and checksums fixed) put in both data folders' `save_spots/` and in `scenarios/eos-board`.
+- Checked headless: F1 save spot equivalent (`--story-point 6`, auto Continue): the dungeon return generates the jobs, the
+  story jump runs from free walking, and the Job Bulletin Board opens with a job (Deliver Oran Berry, Beach Cave B2F).
+  No crash (`../work/zz_bd/run.log`).
+
+**Broken / open**
+- Only one job is generated at this story point, so "Down lands on the location line / stops at job 2" needs more
+  jobs (a later story point or a few in-game days). Not fixed yet.
+- Saving in bed after a story jump did not work in scripted runs (the bed's save script never started).
+
+**Next**
+1. The user checks the list with the save; then fix the native list's row mapping (two lines per job) with a scenario
+   test on `eos-board`.
+
 ## 2026-12-01: player report 171681 (menu cursor, job board) - not reproduced yet
 
 **Done** (user: "new bug report ... cursor in the new menus is usually either invisible or doesn't function correctly")

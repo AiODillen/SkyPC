@@ -314,6 +314,13 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   `EOS_SCENE_TRACE=1` prints each scene change and its row; `EOS_NO_SCENE_LAYOUTS=1` or F1 > Debug > Game windows > Scene layouts off.
 - Code: `scene_layout.{hpp,cpp}` (parser), `SdlHost::update_scene_layout` (main.cpp), `Presenter::set_forced_main` (no inset
   then), `place_native_ui`'s `rect_for` maps a hidden screen's window onto the shown view. Presentation only: state hashes equal.
+- Trap (2026-12-01): job boards. GenerateDailyMissions (EU 0x0205E94C, run by GroundMainNextDay on a dungeon return) does
+  nothing until PERFORMANCE_PROGRESS_LIST[3] (script vars 0x022AB9EC + 0x18F, bit 3) is set by chapter 3's M03A0506; a
+  story jump past it leaves the boards empty for good ("Job Bulletin Board" red). Board save: `scenarios/eos-board`
+  (eos-drenched-bluff's save after chapter2_to_3, patched: flag 3, Mt. Bristle open/conquered); route to the B1F board
+  with `--story-point 6`: `../work/jobboard_probe/route_eos_board.txt` (~18000 frames). Only one job is generated there.
+  Save file patching: script vars at save offset table+0x38 in both copies (0x0, 0xC800); checksum u32 at the copy's
+  start = sum of u32 words from +4 to +0xB65C. `--poke-at-frame F ADDR VAL` writes a guest byte (after Continue: ~780).
 - A scene with no row (automatic) overlays the hidden screen's windows too (2026-12-01): without it, top-first play
   (`display.swap_screens=false`) lost the save prompt after the first night (both screens black, prompt on the bottom).
   Test `scenario_save_prompt_first_night`. To find a scene's frames: `EOS_SCENE_TRACE=1` and shots every 10 frames.
