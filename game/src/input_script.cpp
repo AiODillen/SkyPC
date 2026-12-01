@@ -102,8 +102,10 @@ bool load(const std::filesystem::path& path, Script& script, std::string& error)
             }
             continue;
         }
-        in >> cmd >> arg;
+        in >> cmd;
         Step s;
+        if (cmd == "p2") s.player = 2, in >> cmd;  // (co-op: player 2's controller)
+        in >> arg;
         s.frame = when[0] == '+' ? last + std::strtoull(when.c_str() + 1, nullptr, 10) : std::strtoull(when.c_str(), nullptr, 10);
         bool ok = true;
         if (cmd == "press") ok = parse_buttons(arg, s.buttons);
@@ -128,6 +130,7 @@ bool load(const std::filesystem::path& path, Script& script, std::string& error)
             std::uint64_t n = 0;
             if (in >> n) s.frames = std::max<std::uint64_t>(n, 1);
         }
+        if (s.player == 2 && cmd != "press" && cmd != "tap" && cmd != "stick") ok = false;
         if (!ok) {
             error = path.string() + ":" + std::to_string(line_no) + ": cannot read \"" + line + "\"";
             return false;

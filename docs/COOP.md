@@ -73,6 +73,24 @@ not done (HANDOFF roadmap "Real snapshots step 2"). In a turn-based game 50-100 
 - So every peer may show its own player (online) and split screen may run two views of one game in lockstep. Not yet
   checked: dark floors (the light circle), camera pans to enemies, a floor change with the camera elsewhere.
 
+## Step 2a: two players on one PC, turn by turn (done 2026-12-01, branch `coop`)
+
+- Setting `game.coop` (Settings > Game > Gameplay options > Two players (co-op); an emulation setting, `# require coop=`).
+  Turns as team control's manual mode (`tc_on()`/`tc_manual_on()` in speed_hooks.cpp include co-op; Start no longer
+  toggles). `eos_tc_partners` stops only on player-owned members (`coop::owner`: slots 0-1); at the end the partners' AI
+  loop runs and skips owned members (`eos_coop_ai_skip_r4/_r7`, RunFractionalTurn 0x022EC75C / 0x022EC8FC).
+- Input router (main.cpp `coop_route`, before the recorder): on slot 1's turn the game gets player 2's controller (the
+  second gamepad, `gamepad2_`, same pad bindings; script `p2 press|tap|stick`). No player 2 = player 1 plays both.
+- Whose turn: `coop::note_leader_frame` in SetLeaderAction's frame loop (via `eos_move_combo`) publishes
+  `cfie::coop_acting_slot`. **Trap:** the game reads a turn's input in the frame the turn starts, before the host knows
+  whose turn it is; so the first loop frame of another slot's turn clears DUNGEON_BUTTON_INPUT (0x0237D294) and the turn
+  takes its player's input from the next frame (costs one frame per turn). Without it each input went to the other member.
+- Replays: a recording holds the routed input; replaying it without `p2` steps gives the same trace (checked, `c1`/`c2`).
+- Tests: `scenario_coop_two_players` (P1 Right, P2 Up: leader 7->10 x, partner 26->23 y; picture), `scenario_coop_one_player`,
+  `input_script` (p2 parsing). `EOS_COOP_TRACE=1` logs "coop: slot N acts (frame F), slot 0 at x,y, slot 1 at x,y".
+- Open: slots 2-3 AI not seen (the test save has a team of two); menus opened on player 2's turn (bag, moves) not tested;
+  no "Player 2's turn" sign yet; turns are sequential (2b).
+
 ## Team members
 
 P1 = team slot 0 (the real leader: fainting ends the run as in the game), P2 = slot 1, slots 2-3 = AI. Builds on Complete
@@ -103,7 +121,7 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 ## Build order
 
 1. [x] **Camera check** (above): the camera position may differ per player; the target may not.
-2. **Ownership + simultaneous turns**, local, one screen, two pads: per-member ownership in `eos_tc_*`, an input router
+2. **Ownership + simultaneous turns**, local, one screen, two pads ([x] 2a ownership + router, [ ] 2b simultaneous, [ ] 2c free roam): per-member ownership in `eos_tc_*`, an input router
    before `runtime_->set_buttons` (main.cpp `update_input`), the combat/free-roam switch, the per-round clock hook.
    Scenario test with a `p2` input step (tools/scenario_test.py).
 3. **Port-drawn per-player menus** (bag, moves, items, IQ) that send actions.

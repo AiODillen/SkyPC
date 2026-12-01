@@ -22,6 +22,8 @@
 //                          does (SPEC: story:11, story:s:V05P01A/M05A0102, common/EVENT_M05_01, LEVEL/SCENE). Recorded by
 //                          the recorder and in bug dumps so a replay repeats the jump
 //   quit                   exit
+//   p2 press|tap|stick ... co-op: the same on player 2's controller (main.cpp: the input router gives it to the game on the
+//                          turns of player 2's team member; a recording holds what the game got, so it has no p2 steps)
 // Blank lines and lines starting with # are ignored, except these comments, which carry what a recording needs:
 //   # require key=value ...   the emulation settings it was made with (a replay with others would drift)
 //   # mark <frame> [label]    where the player marked "the bug is here" (F12 while recording)
@@ -60,6 +62,7 @@ struct Step {
     int explore = -1;     // Auto-explore on (1) / off (0) (cfie::auto_explore)
     int scene_skip = -1;  // Skip cutscenes already seen: extra ground logic passes per frame from here on (cfie::scene_repeat)
     int move = 0;         // move key: the leader uses move slot 1-4 (cfie::request_move)
+    int player = 1;       // co-op: 2 = player 2's controller (`p2 press ...`)
     std::string acting;   // acting SPEC: a story point started at the frame loop of this frame (main.cpp queue_acting)
 };
 

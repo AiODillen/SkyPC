@@ -1,0 +1,16 @@
+# Co-op (Gameplay options > Two players, docs/COOP.md): in a dungeon the leader's turns take player 1's input, the partner's
+# turns player 2's (`p2` steps = the second gamepad). Player 1 holds Right, player 2 holds Up: the leader (slot 0) walks
+# right, the partner (slot 1) up, never the other way round (the router's first frame of a turn is cleared, coop_hooks.cpp).
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting game.coop=true
+setting interface.achievement_toasts=false
+env EOS_COOP_TRACE=1
+step 1000 press Right 300
+step 1000 p2 press Up 300
+frames 1401
+shot 1400 walked
+expect ^coop: slot 1 acts .*slot 0 at 8,26, slot 1 at 6,26
+expect ^coop: slot 0 acts .*slot 0 at 8,26, slot 1 at 6,25
+expect ^coop: slot 1 acts .*slot 0 at 10,26, slot 1 at 6,24
+expect ^coop: slot 0 acts .*slot 0 at 10,26, slot 1 at 6,23

@@ -31,6 +31,7 @@
 
 #include "app_icon.hpp"
 #include "cfie_game.hpp"
+#include "coop.hpp"
 #include "crash_report.hpp"
 #include "game_module.hpp"
 #include "report.hpp"
@@ -120,6 +121,7 @@ std::map<std::string, std::string> emulation_settings(const Settings& s) {
             {"exp_share", std::to_string(s.exp_share)},
             {"push_allies", s.push_allies ? "1" : "0"},
             {"move_combo", s.move_combo ? "1" : "0"},
+            {"coop", s.coop ? "1" : "0"},
             {"partner_traps", s.partner_traps ? "1" : "0"},
             {"pitfall_tweak", s.pitfall_tweak ? "1" : "0"},
             {"no_one_room_mh", s.no_one_room_mh ? "1" : "0"},
@@ -142,6 +144,7 @@ void apply_qol(const Settings& s) {
     cfie::exp_share = s.exp_share;
     cfie::push_allies = s.push_allies;
     cfie::move_combo = s.move_combo;
+    cfie::coop = s.coop;
     cfie::partner_traps = s.partner_traps;
     cfie::pitfall_tweak = s.pitfall_tweak;
     cfie::no_one_room_mh = s.no_one_room_mh;
@@ -259,6 +262,8 @@ public:
         audio_ = nullptr;
         if (gamepad_) SDL_CloseGamepad(gamepad_);
         gamepad_ = nullptr;
+        if (gamepad2_) SDL_CloseGamepad(gamepad2_);
+        gamepad2_ = nullptr;
         presenter_.shutdown();
     }
 
@@ -1974,13 +1979,18 @@ private:
             update_layout();
             sync_video();
             break;
-        case SDL_EVENT_GAMEPAD_ADDED:
+        case SDL_EVENT_GAMEPAD_ADDED:  // (the first gamepad is player 1's, the second player 2's: co-op)
             if (!gamepad_) gamepad_ = SDL_OpenGamepad(e.gdevice.which);
+            else if (!gamepad2_ && SDL_GetGamepadID(gamepad_) != e.gdevice.which) gamepad2_ = SDL_OpenGamepad(e.gdevice.which);
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
             if (gamepad_ && SDL_GetGamepadID(gamepad_) == e.gdevice.which) {
                 SDL_CloseGamepad(gamepad_);
-                gamepad_ = nullptr;
+                gamepad_ = gamepad2_;  // (player 2's pad moves up)
+                gamepad2_ = nullptr;
+            } else if (gamepad2_ && SDL_GetGamepadID(gamepad2_) == e.gdevice.which) {
+                SDL_CloseGamepad(gamepad2_);
+                gamepad2_ = nullptr;
             }
             break;
         default: break;
@@ -2991,6 +3001,7 @@ private:
             b = sample.held; presses_ = sample.pressed; touching = sample.touch;
             stick.x = sample.ax; stick.y = sample.ay; cfie::stick = stick;
         } else native_ui_router_.cancel();
+        coop_route(b, touching, stick, exclusive, dead);
         const int tx = std::clamp(int(sx), 0, kScreenW - 1), ty = std::clamp(int(sy), 0, kScreenH - 1);
         recorder.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
         checkpoint_recorder_.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
@@ -3064,7 +3075,7 @@ private:
         const uint64_t f = frames_ + 1;
         for (const ScriptStep& s : script) {
             if (s.frame > f) break;
-            if (s.stick && f < s.frame + s.frames) x = s.stick_x / 100.0f, y = s.stick_y / 100.0f;
+            if (s.player == 1 && s.stick && f < s.frame + s.frames) x = s.stick_x / 100.0f, y = s.stick_y / 100.0f;
         }
     }
 
@@ -3078,11 +3089,69 @@ private:
         }
     }
 
+    // Co-op (coop.hpp): player 2's controller, the second gamepad (unless a replay owns the input) and the script's `p2` steps.
+    // Returns false when there is no player 2 (no second gamepad, no p2 steps): then player 1 plays both members.
+    bool coop_player2(uint32_t& held, uint32_t& pressed, cfie::Stick& stick, bool exclusive, float dead) {
+        const input::Bindings& c = settings.controls;
+        bool present = false;
+        held = pressed = 0;
+        stick = {};
+        float lx = 0, ly = 0;
+        if (gamepad2_ && !exclusive) {
+            present = true;
+            for (int i = 0; i < input::kFirstAppAction; i++)
+                if (input::pad_held(gamepad2_, c.pad[i], dead)) held |= kDsBits[i];
+            if (c.stick_moves) {
+                lx = SDL_GetGamepadAxis(gamepad2_, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
+                ly = SDL_GetGamepadAxis(gamepad2_, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
+            }
+        }
+        const uint64_t f = frames_ + 1;
+        for (const ScriptStep& s : script) {
+            if (s.frame > f) break;
+            if (s.player != 2) continue;
+            present = true;
+            if (f >= s.frame + s.frames) continue;
+            held |= s.buttons;
+            pressed |= s.taps;
+            if (s.stick) lx = s.stick_x / 100.0f, ly = s.stick_y / 100.0f;
+        }
+        if (const float length = std::hypot(lx, ly); length > dead) {
+            const float diagonal = 0.38268343f * length;  // (as player 1's stick, update_input)
+            if (lx < -diagonal) held |= ntr::KeyLeft;
+            if (lx > diagonal) held |= ntr::KeyRight;
+            if (ly < -diagonal) held |= ntr::KeyUp;
+            if (ly > diagonal) held |= ntr::KeyDown;
+            const float pushed = std::min((length - dead) / (1 - dead), 1.0f);
+            if (c.analog_movement != cfie::AnalogMovement::Off) stick = {lx / length * pushed, ly / length * pushed};
+        }
+        pressed |= held & ~coop_p2_held_;
+        coop_p2_held_ = held;
+        return present;
+    }
+
+    // Co-op input router: in a dungeon, on the turns of player 2's team member (cfie::coop_acting_slot, from the game's own
+    // input loop) the game gets player 2's controller instead of player 1's. Runs before the recorder, so a recording (and a
+    // bug dump) holds what the game got and replays without player 2.
+    void coop_route(uint32_t& b, bool& touching, cfie::Stick& stick, bool exclusive, float dead) {
+        uint32_t held, pressed;
+        cfie::Stick s2;
+        const bool p2 = coop_player2(held, pressed, s2, exclusive, dead);
+        if (!cfie::coop || !p2 || !presenter_.dungeon() || cfie::coop_acting_slot.load(std::memory_order_relaxed) != 1 || input_hold_)
+            return;
+        b = held;
+        presses_ = pressed;
+        touching = false;
+        stick = s2;
+        cfie::stick = stick;
+    }
+
     // Adds the --input-script steps active in the next emulated frame (frames_ + 1), the one this input is for.
     void script_input(uint32_t& b, bool& touching, float& sx, float& sy) {
         const uint64_t f = frames_ + 1;
         for (const ScriptStep& s : script) {
             if (s.frame > f) break;
+            if (s.player != 1) continue;  // (player 2's steps: coop_route)
             if (s.quit && !script_quit_) script_quit_ = s.frame;
             if (s.warp && s.frame == f) cfie::request_warp = true;
             if (s.stairs && s.frame == f) cfie::request_stairs = true;
@@ -3328,6 +3397,8 @@ private:
     bool title_dirty_ = false;
     SDL_AudioStream* audio_ = nullptr;
     SDL_Gamepad* gamepad_ = nullptr;
+    SDL_Gamepad* gamepad2_ = nullptr;  // co-op: player 2's gamepad (the second one connected)
+    uint32_t coop_p2_held_ = 0;        // co-op: player 2's DS buttons last frame (its presses are the new ones)
     ntr::Runtime* runtime_ = nullptr;
     std::chrono::steady_clock::time_point next_frame_;
     double emu_time_ = 0;          // display-rate 3D: when the current emulated frame went on screen (seconds)

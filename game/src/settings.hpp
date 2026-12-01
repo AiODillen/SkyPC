@@ -139,6 +139,7 @@ struct Settings {
     bool team_control = false;  // CompleteTeamControl: Start on the leader's turn switches to playing every team member's turn
     int exp_share = 0;          // AddExperienceShare: percent of the team's experience other recruits get (0, 25, 50, 100)
     bool push_allies = false;   // PushAllies: walking into an ally pushes it, B + direction swaps
+    bool coop = false;          // co-op: a second player plays the partner in dungeons (docs/COOP.md; turns as team control)
     bool move_combo = false;    // L + A/B/X/Y: the dungeon leader uses move 1-4 (replaces the game's L+A set move, L+B message log)
     bool partner_traps = false;   // PartnersTriggerHiddenTraps
     bool pitfall_tweak = false;   // PitfallTrapTweak: going up, a pitfall drops you a floor

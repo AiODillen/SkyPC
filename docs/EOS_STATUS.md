@@ -2,6 +2,28 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-01 (47): co-op step 2a, two players turn by turn (branch `coop`)
+
+**Done** (user: "ok next")
+- Setting `game.coop` (Gameplay options > Two players (co-op)): in a dungeon the leader's turns take player 1's input, the
+  partner's turns the second gamepad's (script `p2 press|tap|stick`); slots 2-3 keep the AI; no player 2 = player 1 plays
+  both. Code: coop.hpp, coop_hooks.cpp (`coop::owner`, `note_leader_frame`, AI-loop skips), speed_hooks.cpp (team control
+  hooks include co-op), main.cpp `coop_player2` / `coop_route`, input_script `player`. Details: docs/COOP.md "Step 2a".
+- First try routed one turn late (P2's Up moved the leader): the game reads a turn's input in the frame it starts. Fixed by
+  clearing DUNGEON_BUTTON_INPUT on the first loop frame of another slot's turn.
+- Evidence: `scenario_coop_two_players` (leader x 7->10, partner y 26->23; picture `scenarios/goldens/coop_two_players/
+  walked.png` looked at), `scenario_coop_one_player`, `input_script` p2 test, `ctest -LE scenario` 35/35, a recording
+  replayed without p2 steps gives the same trace (`../work/coop/c1`, `c2`). Full `-L scenario` run: see the next section
+  or `../work/coop/scenarios-all.log`.
+
+**Broken / open**
+- Not seen: AI slots 2-3 (test save has 2 members), menus opened on player 2's turn, a "Player 2" turn sign.
+- Turns are sequential (each member's step ~41 frames).
+
+**Next**
+1. 2b: both players act together (COOP.md "How actions become turns").
+2. A test save with a 3-4 member team for the AI slots.
+
 ## 2026-12-01 (46): co-op step 1, the camera check (branch `coop`)
 
 **Done** (user: "alright start on a new branch")

@@ -209,6 +209,7 @@ const Field kFields[] = {
     BOOL_FIELD("game.team_control", team_control),
     BOOL_FIELD("game.push_allies", push_allies),
     BOOL_FIELD("game.move_combo", move_combo),
+    BOOL_FIELD("game.coop", coop),
     BOOL_FIELD("game.partner_traps", partner_traps),
     BOOL_FIELD("game.pitfall_tweak", pitfall_tweak),
     BOOL_FIELD("game.no_one_room_mh", no_one_room_mh),

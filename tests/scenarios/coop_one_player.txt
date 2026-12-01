@@ -1,0 +1,11 @@
+# Co-op on but no second player (no second gamepad, no `p2` steps): player 1 plays both members, as in team control's manual
+# mode. Right is held: the leader walks right, then the partner (its own turn, player 1's input) walks right behind it.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting game.coop=true
+setting interface.achievement_toasts=false
+env EOS_COOP_TRACE=1
+step 1000 press Right 200
+frames 1301
+expect ^coop: slot 1 acts .*slot 0 at 8,26, slot 1 at 6,26
+expect ^coop: slot 0 acts .*slot 0 at 8,26, slot 1 at 7,26

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "cfie_game.hpp"
+#include "coop.hpp"
 #include "native_ui_model.hpp"
 #include "item_info.hpp"
 #include "ntr/recomp.h"
@@ -97,7 +98,7 @@ extern "C" void eos_speed_fade_r1(NtrCpu* c) {
 // (ReduceJumpcutPauseTime, Cipnit: `cmp r0, #12`): the count goes 5 times as fast.
 extern "C" void eos_speed_camera_pause(NtrCpu* c) {
     if (cfie::dungeon_speed > 1) c->r[0] *= uint32_t(cfie::dungeon_speed);
-    if (cfie::short_camera_pauses || cfie::team_control) c->r[0] *= 5;  // (team control has the same change)
+    if (cfie::short_camera_pauses || cfie::team_control || cfie::coop) c->r[0] *= 5;  // (team control has the same change)
 }
 
 // Thrown items and projectiles move a fixed step per loop round and wait a frame (`bl AdvanceFrame`) each round: only every
@@ -173,6 +174,7 @@ extern "C" int eos_qol_chimecho_skip(NtrCpu*) { return cfie::fast_chimecho ? 1 :
 namespace cfie { bool move_combo = false; }
 namespace { uint16_t combo_prev_held = 0; }
 extern "C" void eos_move_combo(NtrCpu* c) {
+    coop::note_leader_frame(c);
     constexpr uint32_t kInput = 0x0237D294;  // DUNGEON_BUTTON_INPUT: +0 held, +2 pressed, +4, +6/+8 released
     constexpr uint16_t kL = 0x200, kFace[4] = {0x001, 0x002, 0x400, 0x800};  // A, B, X, Y
     if (ntr_rd16(c, kInput) & kL) cfie::l_held_frame.store(ntr_rd32(c, 0x022A3E8C), std::memory_order_relaxed);  // (FRAMES_SINCE_LAUNCH)
@@ -215,8 +217,9 @@ void change_leader(NtrCpu* c, uint32_t new_e, uint32_t old_e) {
     ntr_wr8(c, ntr_rd32(c, new_e + 0xB4) + 7, 1);
     ntr_wr32(c, kLeaderPtr, new_e);
 }
-bool tc_on() { return cfie::team_control; }
-bool tc_manual_on() { return cfie::team_control && tc_manual; }
+// Co-op (coop.hpp) is manual mode for good: every player-owned member's turn takes input, the AI plays the rest.
+bool tc_on() { return cfie::team_control || cfie::coop; }
+bool tc_manual_on() { return tc_on() && (tc_manual || cfie::coop); }
 }  // namespace
 
 namespace cfie {
@@ -228,6 +231,7 @@ std::atomic<int> team_control_note{0};  // 1 = set to automatic, 2 = set to manu
 // the mode (once per 32 frames) and is used up.
 extern "C" void eos_tc_mode_switch(NtrCpu* c) {
     if (!tc_on()) { tc_manual = false; return; }
+    if (cfie::coop) return;  // (co-op: always manual; Start stays the game's)
     if (tc_timer > 0) --tc_timer;
     if (!(c->r[0] & 8)) return;
     const uint32_t first = first_member(c);
@@ -296,6 +300,7 @@ extern "C" int eos_tc_partners(NtrCpu* c) {
         e += 0xB8;
         if (i >= 0x10 || (ntr_rd32(c, e) == 1 && ntr_rd8(c, ntr_rd32(c, e + 0xB4) + 6) != 0)) break;  // (past the team)
         if (ntr_rd32(c, e) != 1) continue;
+        if (cfie::coop && coop::owner(c, e) < 0) continue;  // (co-op: an AI member keeps its own turn, below)
         c->r[0] = e;
         ntr_call(c, kTurnIndex);
         const int32_t idx = int32_t(c->r[0]);
@@ -310,6 +315,10 @@ extern "C" int eos_tc_partners(NtrCpu* c) {
     change_leader(c, first, old_leader);
     std::memcpy(c->r, saved, sizeof saved);
     c->r[3] = 0;
+    if (cfie::coop) {  // (co-op: the partners' AI loop runs; it skips the player-owned members, coop_hooks.cpp)
+        c->r[8] = first;  // (GetLeader's result, which that loop measures distances from)
+        return 0;
+    }
     tc_skip_partners = true;
     return 0;
 }

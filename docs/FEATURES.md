@@ -72,6 +72,7 @@ Settings → Game → *Gameplay options*. These re-create community patches for 
 save format are not changed.
 
 - **Complete team control:** Start on the leader's turn plays every team member yourself.
+- **Two players (co-op, early):** a second gamepad plays your partner in dungeons; turns take turns for now.
 - **Exp. Share:** recruited Pokémon outside the team get 25, 50 or 100 % of the experience.
 - **Push allies:** walking into a team member pushes it aside instead of swapping.
 - **Choose your starter** and partner, including partners of the same type.

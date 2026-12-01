@@ -165,10 +165,30 @@ void test_round_trip() {
     std::filesystem::remove(path);
 }
 
+// Co-op: `p2` steps are player 2's controller (press, tap, stick only).
+void test_player2() {
+    const auto path = temp_file("ffcc_input_script_p2.txt");
+    write(path, "10 p2 press Up 5\n12 p2 tap A\n14 p2 stick 0,-100 3\n20 press Right\n");
+    input_script::Script s;
+    std::string error;
+    CHECK(input_script::load(path, s, error));
+    CHECK(s.steps.size() == 4);
+    if (s.steps.size() == 4) {
+        CHECK(s.steps[0].player == 2 && s.steps[0].buttons == ntr::KeyUp && s.steps[0].frames == 5);
+        CHECK(s.steps[1].player == 2 && s.steps[1].taps == ntr::KeyA);
+        CHECK(s.steps[2].player == 2 && s.steps[2].stick && s.steps[2].stick_y == -100 && s.steps[2].frames == 3);
+        CHECK(s.steps[3].player == 1 && s.steps[3].buttons == ntr::KeyRight);
+    }
+    write(path, "10 p2 move 1\n");
+    CHECK(!input_script::load(path, s, error));  // (cheats and move keys are not a controller's)
+    std::filesystem::remove(path);
+}
+
 }  // namespace
 
 int main() {
     test_parse();
+    test_player2();
     test_comments();
     test_round_trip();
     // Again with a decimal comma (a library may switch LC_NUMERIC while the program runs): the text must not change.
