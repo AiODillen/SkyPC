@@ -2,6 +2,23 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-02: 0.6.8-alpha published (menu fixes)
+
+**Done** (user: "Publish the new fixes and tests under a new version")
+- Tag `v0.6.8-alpha` on 4c8ef49 = main (0.6.7) + six UI fix / test commits from `coop` (code identical) + version; no co-op
+  code. main + tag pushed to origin and gitea; GitHub pre-release
+  https://github.com/AiODillen/SkyPC/releases/tag/v0.6.8-alpha with AppImage (227.7 MB), Windows zip (94.3 MB, cross-built)
+  and SHA256SUMS.txt; notes `../work/release-notes-0.6.8.md`.
+- Evidence: full ctest on the release code 114/114; Linux package tests 30/30, SMOKE OK, start screen "Version 0.6.8-alpha"
+  looked at; SOURCE.txt in both packages -> 4c8ef49; downloaded assets match SHA256SUMS.txt.
+- The release also carries testing aids (`faint`, `acting enter/menu`, EOS_TEST_WONDER_MAIL_AGREE); inactive in normal play.
+
+**Broken / open**
+- Not run on Windows. Older player bug dumps not all replayed against this version.
+
+**Next**
+- Merge main into `coop`. Menus not covered: receiving rescue mails, sending Wonder Mail S, the ticket lottery.
+
 ## 2026-12-02 (5): right alignment limited to a lone amount
 
 **Done**
