@@ -1539,7 +1539,6 @@ extern "C" void eos_ledger_look_before(NtrCpu*);
 extern "C" void eos_ledger_compacted(NtrCpu*, const uint32_t*);
 extern "C" void eos_ledger_storage_compacting(NtrCpu*);
 extern "C" void eos_ledger_storage_compacted(NtrCpu*, const uint32_t*);
-extern "C" void eos_ledger_decremented(NtrCpu*, const uint32_t*);
 extern "C" void eos_ledger_use(NtrCpu*);
 extern "C" void eos_ledger_picking(NtrCpu*);
 extern "C" void eos_ledger_no_held(NtrCpu*);
@@ -1647,7 +1646,6 @@ void* find_hook(const char* name) {
         {"eos_ledger_compacted", reinterpret_cast<void*>(&eos_ledger_compacted)},
         {"eos_ledger_storage_compacting", reinterpret_cast<void*>(&eos_ledger_storage_compacting)},
         {"eos_ledger_storage_compacted", reinterpret_cast<void*>(&eos_ledger_storage_compacted)},
-        {"eos_ledger_decremented", reinterpret_cast<void*>(&eos_ledger_decremented)},
         {"eos_ledger_use", reinterpret_cast<void*>(&eos_ledger_use)},
         {"eos_ledger_picking", reinterpret_cast<void*>(&eos_ledger_picking)},
         {"eos_ledger_no_held", reinterpret_cast<void*>(&eos_ledger_no_held)},

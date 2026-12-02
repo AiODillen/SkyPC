@@ -27,7 +27,6 @@ void compacted(NtrCpu* c, uint32_t items);  // RemoveEmptyItems closed the gaps 
 void used(NtrCpu* c);                       // an item is about to be used up
 void storage_compacting(NtrCpu* c);         // MaybeUpdateStorage, before and after
 void storage_compacted(NtrCpu* c);
-void decremented(NtrCpu* c);                // DecrementStackItem, after
 void spawned(NtrCpu* c, uint32_t pos, uint32_t item);  // SpawnItem put the item at `item` on the tile at `pos`
 void throwing(NtrCpu* c);                   // UseThrowableItem, before and after
 void thrown(NtrCpu* c);

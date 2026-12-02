@@ -85,6 +85,8 @@ public:
     // whatever vanishes in this very frame).
     void expect_origin(uint16_t kind, Origin o, uint64_t frame);
     void expect_end(uint16_t kind, const std::string& state, uint64_t frame);
+    // Whatever vanished in the frames `from`..`to` ended as `state` (a thrown item: the flight takes many frames).
+    void expect_end_between(const std::string& state, uint64_t from, uint64_t to);
     // The floor is not observed (only the items the player put there are followed). offer: the game put `item` on tile `p`;
     // it takes units of that kind that are free at one of the next observes, if any (a natural item gets none). lift: the
     // item leaves tile `p`; its units are free for the next observe. leave_floor: what is still on the floor ends as lost.
@@ -116,6 +118,7 @@ public:
     const std::string& run() const { return run_; }
     uint16_t dungeon() const { return dungeon_; }
     State state() const { return {places_, records_, events_, dungeon_, run_}; }
+    uint64_t revision() const { return revision_; }  // moves whenever what state() returns may have
     // Replaces what is held with `s` and forgets everything waiting. An item `s` calls held but places nowhere is lost track of.
     void restore(State s);
 
@@ -136,7 +139,7 @@ private:
     struct ExpectEnd {
         uint16_t kind;
         std::string state;
-        uint64_t frame;
+        uint64_t frame, last;  // (kind 0: what vanished in frame..last)
     };
     struct Offer {
         Place place;
@@ -159,6 +162,7 @@ private:
     std::vector<ExpectEnd> ends_;
     std::vector<Change> changes_;
     std::vector<Offer> offers_;
+    uint64_t revision_ = 0;
     uint16_t dungeon_ = 0;
     uint8_t floor_ = 0;
     std::string run_, fallback_;

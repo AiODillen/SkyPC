@@ -92,7 +92,7 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
 ## Item ledger (branch `online`) - 2026-12-02
 - `<save>.ledger` beside the save: an ID, origin and end state for every item (bags, storage, floor). Reads the game only;
   the save is unchanged. A damaged or newer file is kept as `.ledger.bad`. A snapshot per written save (the last 16),
-  picked by the save's hash.
+  picked by the save's hash. File format 2 (snapshots after the first store only changed states); version 1 is read.
 - Code: `game/src/item_ledger*.{hpp,cpp}` (pure logic and file), `ledger_hooks.cpp` (guest layout and hooks, hooks.txt
   "Item ledger"), `ledger_origins.txt` (which game call means shop, sale, swap, box; open gaps in its header).
 - `EOS_LEDGER_TRACE=1` logs `new` / `move` / `end` / `commit` / `run` lines and `callsite <overlay> <address>` for calls

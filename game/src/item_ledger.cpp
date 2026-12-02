@@ -18,7 +18,8 @@ void Ledger::hint(Hint h, Place p) {
 }
 
 void Ledger::expect_origin(uint16_t kind, Origin o, uint64_t frame) { origins_.push_back({kind, std::move(o), frame}); }
-void Ledger::expect_end(uint16_t kind, const std::string& state, uint64_t frame) { ends_.push_back({kind, state, frame}); }
+void Ledger::expect_end(uint16_t kind, const std::string& state, uint64_t frame) { ends_.push_back({kind, state, frame, frame}); }
+void Ledger::expect_end_between(const std::string& state, uint64_t from, uint64_t to) { ends_.push_back({0, state, from, to}); }
 
 void Ledger::offer(Place p, Item item, uint64_t frame) { offers_.push_back({p, item, frame}); }
 
@@ -28,6 +29,7 @@ void Ledger::lift(Place p, uint64_t frame) {
     if (it == places_.end()) return;
     to_limbo(it->second.units, frame);
     places_.erase(it);
+    ++revision_;
 }
 
 void Ledger::leave_floor(uint64_t) {
@@ -40,10 +42,12 @@ void Ledger::leave_floor(uint64_t) {
             changes_.push_back({Change::End, id, r.kind, it->first, {}, {}, r.state});
         }
         it = places_.erase(it);
+        ++revision_;
     }
 }
 
 void Ledger::context(uint16_t dungeon, uint8_t floor, std::string run) {
+    if (dungeon != dungeon_ || run != run_) ++revision_;
     dungeon_ = dungeon;
     floor_ = floor;
     run_ = std::move(run);
@@ -109,6 +113,11 @@ void Ledger::put(const std::string& id, Place p) {
 }
 
 void Ledger::observe(std::span<const Box> covered, const Snapshot& now, uint64_t frame, int64_t time) {
+    for (const Box b : covered)
+        if (box_differs(b, now)) {  // (anything this call can change shows as a difference here)
+            ++revision_;
+            break;
+        }
     apply_hints(covered, now, frame);
 
     // Units that are free to be somewhere else, per kind: first from the places that changed (in their old order, so identical
@@ -200,6 +209,7 @@ void Ledger::observe(std::span<const Box> covered, const Snapshot& now, uint64_t
             e.units.push_back(free.front());
             free.pop_front();
         }
+        ++revision_;
         o = offers_.erase(o);
     }
     for (auto& [kind, free] : pool)
@@ -220,12 +230,13 @@ void Ledger::settle(uint64_t frame) {
         r.state = fallback_.empty() ? "lost_track" : fallback_;
         for (auto x = ends_.begin(); x != ends_.end(); ++x) {
             const uint64_t apart = x->frame > l.since ? x->frame - l.since : l.since - x->frame;
-            if (x->kind ? x->kind != r.kind || apart > kSettleFrames : apart != 0) continue;
+            if (x->kind ? x->kind != r.kind || apart > kSettleFrames : l.since < x->frame || l.since > x->last) continue;
             r.state = x->state;
             if (x->kind) ends_.erase(x);  // (a kind-less one covers everything that vanished in its frame)
             break;
         }
         const Place last = where_.at(l.id);
+        ++revision_;
         where_.erase(l.id);
         changes_.push_back({Change::End, l.id, r.kind, last, {}, {}, r.state});
     }
@@ -233,7 +244,7 @@ void Ledger::settle(uint64_t frame) {
     std::erase_if(offers_, [&](const Offer& x) { return frame >= x.frame + kSettleFrames; });
     std::erase_if(origins_, [&](const ExpectOrigin& x) { return frame >= x.frame + kSettleFrames; });
     // (an end's item may vanish up to kSettleFrames after the call that announced it, and is settled that long after)
-    std::erase_if(ends_, [&](const ExpectEnd& x) { return frame >= x.frame + 2 * kSettleFrames; });
+    std::erase_if(ends_, [&](const ExpectEnd& x) { return frame >= x.last + 2 * kSettleFrames; });
 }
 
 void Ledger::restore(State s) {
@@ -252,6 +263,7 @@ void Ledger::restore(State s) {
     origins_.clear();
     ends_.clear();
     changes_.clear();
+    ++revision_;
     for (const auto& [p, e] : places_)
         for (const auto& id : e.units) where_[id] = p;
     for (auto& [id, r] : records_)

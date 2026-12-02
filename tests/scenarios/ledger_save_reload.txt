@@ -14,6 +14,9 @@ step 1720 press Up 2
 step 1760 press A 2
 frames 2401
 env EOS_LEDGER_TRACE=1
+# a save is hundreds of write requests: what is held is copied for it once, not for each
+expect ^ledger: captured for a save
+min_gap 60 ^ledger: captured for a save
 setting interface.achievement_toasts=false
 expect ^ledger: commit [0-9a-f]{16} held 4 unknown 4 lost_track 0
 forbid ^ledger: end

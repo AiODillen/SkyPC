@@ -305,7 +305,6 @@ main 02010454 before eos_ledger_storing           # AddItemToStorage
 main 02010454 after eos_ledger_stored
 main 02010124 before eos_ledger_storage_compacting   # MaybeUpdateStorage
 main 02010124 after eos_ledger_storage_compacted
-main 0200f73c after eos_ledger_decremented            # DecrementStackItem
 main 020104cc after eos_ledger_look               # SortItemsInStorage
 ov029 022ebfbc before eos_ledger_use              # RemoveUsedItem: what vanishes during it was used
 ov029 02346120 after eos_ledger_spawned           # SpawnItem

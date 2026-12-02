@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-03: item ledger review fixes complete; full suite running (branch `online`)
+
+**Done**
+- The thrown-stack fix of (11) did not work (a bag stack is counted down in place). Now what leaves during a throw and
+  does not land ends used; `ledger_throw_stack` passes.
+- The ledger copies what it holds for a save only when something changed (was 457 copies for one save);
+  `ledger_save_reload` and unit tests, seen failing first. `ledger_storage_identical` passes.
+- USER_CHECKS says which actions are still expected to raise the lost_track count.
+
+**Broken / open**
+- The full suite had not finished at this commit.
+- Deferred: town item use, TMs, giving up a quicksave and partner/escort defeats end lost_track; a box's "box <id>" can
+  name another waiting item; origin gaps in `ledger_origins.txt`; per-frame ledger cost not measured.
+
+**Next**
+- Read the suite result, finish the branch; then plans for the server and for invasions.
+
 ## 2026-12-02 (11): item ledger, fixes from the final review (branch `online`, verification running)
 
 **Done**

@@ -8,7 +8,9 @@ with the native work. Tick/remove items when the user confirms them.
 ## Verify (the user does these in the real game)
 - 2026-12-02 Item ledger (branch `online`): play a normal session (dungeon, town shops, storage, a quicksave), then look at
   the last lines with `EOS_LEDGER_TRACE=1 ./dev game`: each save logs `ledger: commit ... lost_track N`; N should stay 0.
-  Report what you did before it rose. Known gaps, which read "unknown" or "lost_track": enemy drops (read as floor
+  Report what you did before it rose. Expected for now to raise it: using items in
+  town (Gummis, TMs, evolution items), giving up a quicksaved adventure, a defeat caused by a partner or escort fainting.
+  Known gaps, which read "unknown" or "lost_track": enemy drops (read as floor
   pickups), mission rewards, gifts, Wonder Mail, Recycle Shop prizes, Sell All, selling from storage, the dungeon shop.
 - 2026-12-01 Save prompt after the first night (after Wigglytuff registers the team and you sleep): "Would you like to save
   your adventure?" and the Quick Tip lines now show on the main screen with either screen first (Settings > Display swap).

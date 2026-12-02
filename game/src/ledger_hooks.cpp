@@ -33,6 +33,7 @@ struct Live {
     std::filesystem::path file;
     bool read_only = true;
     std::optional<State> at_write;  // what was held when the game last wrote its save
+    uint64_t at_write_revision = 0;
     bool looked = false;      // the items have been read since the save was attached
     uint64_t frame = 0;       // the last frame looked at (guest hooks happen "in" it)
     int floor_seen = -1;      // dungeon << 8 | floor of the last frame in a dungeon
@@ -41,6 +42,7 @@ struct Live {
     int slot_overlay = -1;  // the overlay in the slot the menus of town share (12-28)
     uint32_t no_held_lr = 0;  // who called AddItemToBagNoHeld
     int throwing = 0;      // inside UseThrowableItem: the flight outlasts the settle time
+    uint64_t thrown_at = 0;  // the frame that throw started
     std::optional<std::pair<Place, Item>> lifted;  // the tile item a running AddItemToBag may be taking
     std::string unsaved_hash;  // the save on disk, while its snapshot is from before the first look (or missing)
 };
@@ -114,6 +116,14 @@ void commit(Live& l, const std::string& hash, const State& s) {
         unknown += s.events.at(r.event).origin.type == "unknown";
     }
     std::fprintf(stderr, "ledger: commit %s held %u unknown %u lost_track %u\n", hash.c_str(), held, unknown, lost);
+}
+
+// A save is hundreds of write requests over many frames: copy what is held only when it has changed.
+void capture(Live& l) {
+    if (l.at_write && l.at_write_revision == l.ledger.revision()) return;
+    l.at_write = l.ledger.state();
+    l.at_write_revision = l.ledger.revision();
+    if (tracing()) std::fprintf(stderr, "ledger: captured for a save (frame %llu)\n", (unsigned long long)l.frame);
 }
 
 }  // namespace
@@ -229,7 +239,7 @@ void tick(const Mem& m, uint64_t frame, bool dungeon, bool ground, int slot_over
     if (tracing()) std::fprintf(stderr, "ledger: bags at %08x\n", m.r32(kBagPtr));
     // The first look: a session that never saves still keeps its IDs, and a write made before it (resuming a quicksave
     // rewrites the save) gets what is really held.
-    if (l.at_write) l.at_write = l.ledger.state();
+    if (l.at_write) capture(l);
     else if (!l.unsaved_hash.empty()) commit(l, l.unsaved_hash, l.ledger.state());
     l.unsaved_hash.clear();
 }
@@ -239,7 +249,7 @@ void on_save(std::span<const uint8_t>) {
     // What is waiting for a new place is not in what the game writes: it is gone for this save.
     l.ledger.settle(l.frame + Ledger::kSettleFrames);
     trace(l.ledger.take_changes());
-    l.at_write = l.ledger.state();
+    capture(l);
 }
 
 void flushed(std::span<const uint8_t> save) {
@@ -278,10 +288,6 @@ void used(NtrCpu* c) {
     l.ledger.expect_end(0, "used", l.frame);
 }
 
-void decremented(NtrCpu* c) {
-    if (live().throwing) used(c);  // (one of a stack leaves in a throw)
-}
-
 void spawned(NtrCpu* c, uint32_t pos, uint32_t at) {
     Live& l = live();
     if (!l.looked) return;
@@ -295,14 +301,16 @@ void spawned(NtrCpu* c, uint32_t pos, uint32_t at) {
 
 void throwing(NtrCpu* c) {
     used(c);
-    ++live().throwing;
+    if (!live().throwing++) live().thrown_at = live().frame;
 }
 
 void thrown(NtrCpu* c) {
     Live& l = live();
     if (!l.throwing) return;
-    --l.throwing;
     look_now(c);
+    // A stack in the bag is counted down in place, some frames before anything else is called: what left during the throw
+    // and did not land was used (unless the leader went down meanwhile).
+    if (!--l.throwing && !l.defeated && l.looked) l.ledger.expect_end_between("used", l.thrown_at, l.frame);
 }
 
 namespace {
@@ -413,8 +421,6 @@ extern "C" void eos_ledger_compacted(NtrCpu* c, const uint32_t* entry) { ledger:
 // MaybeUpdateStorage closes the storage's gaps: the gap shows which item left, then the rest moved up in order.
 extern "C" void eos_ledger_storage_compacting(NtrCpu* c) { ledger::storage_compacting(c); }
 extern "C" void eos_ledger_storage_compacted(NtrCpu* c, const uint32_t*) { ledger::storage_compacted(c); }
-// DecrementStackItem
-extern "C" void eos_ledger_decremented(NtrCpu* c, const uint32_t*) { ledger::decremented(c); }
 // RemoveUsedItem: what vanishes during it was used.
 extern "C" void eos_ledger_use(NtrCpu* c) { ledger::used(c); }
 // The floor: SpawnItem(pos, item, flag), RemoveGroundItem(pos, flag); a throw uses its item (unless it lands).

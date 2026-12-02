@@ -4,6 +4,7 @@
 #include <fstream>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "item_ledger.hpp"
@@ -271,6 +272,46 @@ int main() {
         check(l.waiting() == std::vector<std::string>{c}, "waiting: the item that left");
         l.settle(5 + Ledger::kSettleFrames);
         check(l.waiting().empty(), "waiting: settled");
+    }
+    {   // ended_between: what vanished during a stretch (a flight, longer than the settle time) ended that way
+        Ledger l = make();
+        l.observe(kBag, {{bag(0), spikes(2)}, {bag(1), berry()}}, 1, 100);
+        const auto s2 = l.places().at(bag(0)).units[1], x = id_at(l, bag(1));
+        l.observe(kBag, {{bag(0), spikes(1)}, {bag(1), berry()}}, 11, 100);
+        l.expect_end_between("used", 10, 200);
+        l.observe(kBag, {{bag(0), spikes(1)}}, 201, 100);
+        l.settle(300);
+        check(l.records().at(s2).state == "used", "ended between: the thrown unit");
+        check(l.records().at(x).state == "lost_track", "ended between: not what vanished afterwards");
+    }
+    {   // revision: moves only when what state() returns does
+        Ledger l = make();
+        auto last = l.revision();
+        const auto moved = [&] { return std::exchange(last, l.revision()) != l.revision(); };
+        l.observe(kBag, {{bag(0), spikes(2)}}, 1, 100);
+        check(moved(), "revision: new items");
+        l.observe(kBag, {{bag(0), spikes(2)}}, 2, 100);
+        l.settle(2);
+        l.context(0, 0, "");
+        check(!moved(), "revision: the same again is no change");
+        l.observe(kBag, {{bag(0), spikes(1)}}, 3, 100);
+        check(moved(), "revision: a smaller stack");
+        l.settle(3 + Ledger::kSettleFrames);
+        check(moved(), "revision: an end");
+        l.observe(kBag, {{bag(0), Item{kSpike, 1, 3, true}}}, 40, 100);
+        check(moved(), "revision: other flags");
+        l.context(7, 1, "run");
+        check(moved(), "revision: a run");
+        l.lift(bag(0), 41);
+        check(moved(), "revision: a lift");
+        l.restore(State{});
+        check(moved(), "revision: restore");
+        l.observe(kBag, {{bag(0), berry()}}, 50, 100);
+        l.observe(kBag, {}, 51, 100);
+        moved();
+        l.offer({Box::Floor, 3}, berry(), 52);
+        l.observe(kBag, {}, 52, 100);
+        check(moved(), "revision: a tile claims what had left");
     }
     namespace fs = std::filesystem;
     const fs::path dir = fs::temp_directory_path() / ("skypc-ledger-test-" + random_id());

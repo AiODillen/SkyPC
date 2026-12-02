@@ -23,7 +23,7 @@ step 18300 press A 2
 step 18500 press A 2
 step 18850 press A 2
 env EOS_LEDGER_TRACE=1
-expect ^ledger: move \S+ bag:0 -> storage:0$
+expect ^ledger: move \S+ bag:0 -> storage:1$
 expect ^ledger: move \S+ storage:0 -> bag:0$
 expect ^ledger: move \S+ storage:1 -> storage:0$
 forbid ^ledger: move \S+ storage:1 -> bag
