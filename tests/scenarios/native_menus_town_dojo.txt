@@ -1,0 +1,34 @@
+# Native UI suite, town places (docs/NATIVE_UI_TESTS.md): Marowak Dojo: Info / Cancel, then the maze list behind the cave arch (two pages) and the Yes / No question.
+# Story point 14 from the job-board save (eos-board) ends in free walking at frame ~14284; `acting enter/LEVEL` then enters the
+# place's map the way a town exit does. Each state as a native picture and the game's own rendering of the same frame (pair).
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14
+setting interface.achievement_toasts=false
+step 14500 acting enter/T01P03A
+expect acting: frame 14500 enter level T01P03A
+frames 17801
+step 14900 press Up 160
+step 15160 press A 8
+step 15310 press A 2
+pair 15500 dojo_menu
+step 15550 press Down 2
+pair 15650 cancel
+step 15700 press A 2
+step 15760 press Right 90
+step 15880 press Up 100
+pair 16100 maze_list
+step 16150 press Down 2
+pair 16300 maze_row2
+step 16350 press Down 2
+pair 16500 maze_row3
+step 16550 press Right 2
+pair 16700 maze_page2
+step 16750 press Left 2
+step 16900 press A 2
+pair 17100 maze_question
+step 17150 press Down 2
+pair 17300 maze_question_no
+step 17350 press A 2
+pair 17550 maze_list_again
+step 17600 press B 2

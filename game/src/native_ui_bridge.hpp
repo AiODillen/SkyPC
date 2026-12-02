@@ -15,6 +15,7 @@ void set_suppression(bool on);
 // Screen-1 (engine B) talk boxes may be claimed (changes guest memory: cursor skipped, map copies; off while replaying an older bug dump).
 void set_sub_screen(bool on);
 void set_ghost_fix(bool on); // a window drawn by the game and native again gets its map rectangle listed (no ghost text); off for old dumps (behaviours.txt "ghosts")
+void set_more_menus(bool on); // claim team selection menus and partial menus, keep a list while reprinted; off for dumps from before
 void set_advanced_menus(bool on); // claim advanced menus (0x0202C058); off while replaying a bug dump from before them
 // Window classes the port may claim (debugging, F1 > Debug: one class back to the original at a time). The frontend draws a class
 // only while its bit is set, so claim and native draw stay together (a claimed window with no native draw vanishes).

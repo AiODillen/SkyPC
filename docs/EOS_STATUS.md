@@ -2,6 +2,29 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-02: the rest of the menu tests; six native menu defects fixed
+
+**Done** (user: "continue the work on the tests for native menus for the parts that we left out")
+- New scenarios: Croagunk (two), Spinda, Recycle, Xatu, Dojo, bank amount entry, Dojo maze results, title Wonder Mail S, title Other
+  (docs/NATIVE_UI_TESTS.md). New script command `acting enter/LEVEL`.
+- Fixed: Recycle "Item" list and Croagunk "Swap/Info/Exit" were drawn by the game (menu flag partial_menu 0x400000); Croagunk's team
+  list too (team selection menu 0x02031530, advanced-menu layout); the Dojo maze list ghosted behind the native one
+  (ResumeAdvancedMenu wipes the journal: a slot that was ours stays ours while it has no text). These write the guest's map list
+  differently: replay behaviour "menus N", off for older dumps.
+- Fixed (presentation): the bank's amount entry had no mark on the selected digit (now the green bar); the "Adventure Record" box
+  lost its title and lower labels (printed before "Name:", read as a page turn: a glyph filling an empty row below other text is
+  not one; unit test in tests/test_native_ui.cpp).
+- Full `ctest`: 109 tests (`../work/check-all4.log`), no `native check` line. Failures: `coop_fight` / `coop_two_players` pictures (known,
+  co-op camera) and two references that showed the old defects, refreshed and rerun to PASS: `native_menus_town_link` (the Link Shop's
+  team list is 0x02031530, now native) and `destination_cursor` (the faint "Destination" ghost noted 2026-12-01 is gone).
+
+**Broken / open**
+- The "Adventure Record" box has no rule under its title (the original has one); not chased.
+- Not covered: see "Not covered yet" in docs/NATIVE_UI_TESTS.md.
+
+**Next**
+- User checks in docs/USER_CHECKS.md; then Xatu/Spinda with items, SOS mail.
+
 ## 2026-12-01: Game Hints and ghost-title fixes, town menu scenarios
 
 **Done** (user: "fix the 2 bugs and then go to the next targets ... walk to town")

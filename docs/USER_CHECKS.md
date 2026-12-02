@@ -137,8 +137,11 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [fixed 2026-11-27] ctest native_presentation_report under offscreen: RmlUi box-shadow texture noise; compared with a tolerance now (EOS_STATUS (8)).
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
 - [fixed 2026-12-01] Game Hints list oversized/cut off (panels now stay inside the picture).
-- [fixed 2026-12-01] Ghost title behind native submenus (team list under summary pages): the zeroed map rectangle is always copied. The
-  Destination list in a 21:9 bug dump still shows a faint title left of the panel (dump's own stale map; see EOS_STATUS).
+- [fixed 2026-12-01] Ghost title behind native submenus (team list under summary pages): the zeroed map rectangle is always copied. The faint
+  title left of the Destination list in a 21:9 dump: fixed 2026-12-02.
+- [fixed 2026-12-02] Recycle/Croagunk menus drawn by the game; Dojo maze list ghosted behind the native one; bank amount without a
+  selected-digit mark; "Adventure Record" box without its title and labels.
+- 2026-12-02 The "Adventure Record" box (title > Other > Delete Save Data) lacks the rule under its title.
 - 2026-12-01 Player report 171681 (RecompLauncher, RTX 4070, 8x, ARM9 4x; log only): native menu cursor "usually invisible or wrong".
   Job board (bar on the place line, stops at job 2): [fixed 2026-12-01, `job_board_list`]. Destination list without cursor: [fixed
   2026-12-01, the dump of the same day, `destination_cursor`]. "Cannot see the selected move": not reproduced (the moves list cursor

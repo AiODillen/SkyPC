@@ -1,0 +1,32 @@
+# Native UI suite, town places (docs/NATIVE_UI_TESTS.md): Croagunk's View List: the team list, a member's actions, the member's Exclusive Items (two pages).
+# Story point 14 from the job-board save (eos-board) ends in free walking at frame ~14284; `acting enter/LEVEL` then enters the
+# place's map the way a town exit does. Each state as a native picture and the game's own rendering of the same frame (pair).
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14
+setting interface.achievement_toasts=false
+step 14500 acting enter/G01P04A
+expect acting: frame 14500 enter level G01P04A
+frames 17711
+step 14900 press Down 64
+step 14980 press Left 95
+step 15100 press Up 30
+step 15210 press A 8
+step 15360 press A 2
+step 15510 press A 2
+step 15710 press Down 2
+step 15760 press A 2
+step 15960 press A 2
+pair 16160 team_list
+step 16210 press Down 2
+pair 16360 team_row2
+step 16410 press A 2
+pair 16610 member_actions
+step 16660 press A 2
+step 16860 press A 2
+pair 17060 items_page1
+step 17110 press Right 2
+pair 17260 items_page2
+step 17310 press Down 2
+pair 17460 items_row2
+step 17510 press B 2

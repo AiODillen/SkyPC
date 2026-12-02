@@ -1449,6 +1449,7 @@ public:
         eos::native_ui::set_sub_screen(sub_screen_);
         eos::native_ui::set_advanced_menus(frames_ > advanced_from);
         eos::native_ui::set_ghost_fix(frames_ > ghosts_from);
+        eos::native_ui::set_more_menus(frames_ > menus_from);
         if (std::getenv("EOS_BG_TRACE") && frames_ > restore_frame && frames_ % 20 == 0) {  // testing: both engines' DISPCNT, BG control and scroll, blend
             for (int eng = 0; eng < 2; ++eng) {
                 const uint32_t b = 0x04000000 + eng * 0x1000;
@@ -2311,7 +2312,7 @@ private:
         add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\nwraps " + std::to_string(wraps_from)
             + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from)
             + "\nscreens " + std::to_string(screens_from) + "\npictures " + std::to_string(pictures_from) + "\nreach " + std::to_string(reach_from) + "\nexits " + std::to_string(exits_from) + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from)
-            + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\nobjects " + std::to_string(objects_from) + "\nbubbles " + std::to_string(bubbles_from) + "\nweather " + std::to_string(weather_from) + "\nghosts " + std::to_string(ghosts_from) + "\n");
+            + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\nobjects " + std::to_string(objects_from) + "\nbubbles " + std::to_string(bubbles_from) + "\nweather " + std::to_string(weather_from) + "\nghosts " + std::to_string(ghosts_from) + "\nmenus " + std::to_string(menus_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
         add("widths.txt", widths.str());
@@ -3546,6 +3547,9 @@ public:
     // The map list rectangle of a window that was drawn by the game and is native again (eos::native_ui::set_ghost_fix; behaviours.txt
     // "ghosts N"): it writes the guest's window-map list, so a dump from before it replays without.
     uint64_t ghosts_from = 0;
+    // Team selection menus and partial menus native, a native list kept while it is reprinted (eos::native_ui::set_more_menus;
+    // behaviours.txt "menus N"): each changes which window maps the guest gets.
+    uint64_t menus_from = 0;
     cfie::MapEdges shown_edges_;  // (the previous frame's map edges: what this frame's picture shows)
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -3692,12 +3696,14 @@ public:
         if (!ach_loaded_) {
             ach_loaded_ = true;
             tracker.load(report::data_dir() / "achievements.txt");
+            if (std::getenv("EOS_TEST_WONDER_MAIL_AGREE")) cfie::wonder_mail_choice = 2;  // testing: no question, the password screen opens
         }
         rl::poll();
         // Wonder Mail S (eos_wonder_mail): the save it was used with, or the next one loaded (passwords are typed at the title
         // menu), gets no more achievements, in every build -- only after the player agreed: the password screen's prompt opens
         // a warning first, and without "Use Wonder Mail S" a typed password is refused. Testing: EOS_TEST_WONDER_MAIL_PROMPT_AT=F
-        // fetches the prompt at frame F, EOS_TEST_WONDER_MAIL_AT=F converts a password (both in ground mode).
+        // fetches the prompt at frame F, EOS_TEST_WONDER_MAIL_AT=F converts a password (both in ground mode); EOS_TEST_WONDER_MAIL_AGREE
+        // answers the warning "Use Wonder Mail S" beforehand (scripted presses reach the game only, not the port's own dialogs).
         if (const char* at = std::getenv("EOS_TEST_WONDER_MAIL_PROMPT_AT"); at && !ach_wm_prompt_tested_ && frames_ >= std::strtoull(at, nullptr, 10))
             ach_wm_prompt_tested_ = true, cfie::test_wonder_mail = 1;
         else if (const char* at2 = std::getenv("EOS_TEST_WONDER_MAIL_AT"); at2 && !ach_wm_tested_ && frames_ >= std::strtoull(at2, nullptr, 10))
@@ -3824,8 +3830,30 @@ public:
     }
     std::set<std::string> ach_sent_, ach_casual_;  // events sent to RecompLauncher since the save was loaded; casual reasons sent
 
+    // A ground level by name (the game's script_level table; names at 0x020A4CEC) or number (as a map= field of
+    // scene_layouts.txt); -1 if there is none. `level` is upper-cased.
+    int level_id(std::string level) const {
+        constexpr uint32_t kLevelList = 0x020A5BD8, kLevels = 0x2470 / 12;
+        for (char& ch : level) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+        if (!level.empty() && std::all_of(level.begin(), level.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+            const int id = std::atoi(level.c_str());
+            return id < int(kLevels) ? id : -1;
+        }
+        for (uint32_t i = 0; i < kLevels; ++i) {
+            const uint32_t name = runtime_->peek32(kLevelList + i * 12 + 8);
+            if (name < 0x02000000 || name >= 0x02400000) break;
+            std::string n;
+            for (uint32_t k = 0; k < 16; ++k) {
+                const char ch = char(runtime_->peek8(name + k));
+                if (!ch) break;
+                n += ch;
+            }
+            if (n == level) return int(i);
+        }
+        return -1;
+    }
     bool queue_acting(const std::string& spec) {
-        constexpr uint32_t kGroundStatePtrs = 0x02325834, kLevelList = 0x020A5BD8, kLevels = 0x2470 / 12;  // (script_level table; 0x020A4CEC holds its names)
+        constexpr uint32_t kGroundStatePtrs = 0x02325834;
         if (!ground_) return false;
         const uint32_t gs = runtime_->peek32(kGroundStatePtrs);
         if (gs < 0x02000000 || gs >= 0x02400000) return false;
@@ -3847,26 +3875,31 @@ public:
             std::fprintf(stderr, "acting: frame %llu common routine %s (%d)\n", (unsigned long long)frames_, want.c_str(), id);
             return true;
         }
+        if (spec.rfind("enter/", 0) == 0) {  // enter/LEVEL: walk into a ground map
+            // A town reached by a story jump idles with accepted request 5 and no script: only "nothing pending, no script".
+            if (runtime_->peek32(gs + 0x10C) || runtime_->peek32(gs + 0xF0) || runtime_->peek32(gs + 0xEC)) return false;
+            const std::string want = spec.substr(6);
+            const int id = level_id(want);
+            if (id < 0) {
+                std::fprintf(stderr, "--acting-at-frame: unknown level: %s\n", spec.c_str());
+                return true;
+            }
+            constexpr uint32_t v = 0x022AB9EC;
+            // As a town exit does (unionall GETOUT_NORMAL): set GROUND_ENTER and let EVENT_DIVIDE (common 60) enter it.
+            runtime_->poke8(v + 0x30, uint32_t(id) & 0xFF), runtime_->poke8(v + 0x31, uint32_t(id) >> 8);
+            runtime_->poke8(gs + 0x110, 60), runtime_->poke8(gs + 0x111, 0);
+            runtime_->poke8(gs + 0x11D, 0);
+            runtime_->poke8(gs + 0x10C, 2);
+            achievements_casual("debug");
+            std::fprintf(stderr, "acting: frame %llu enter level %s (%d)\n", (unsigned long long)frames_, want.c_str(), id);
+            return true;
+        }
         if (!free_walking(gs)) return false;
         const size_t slash = spec.find('/'), arg_at = spec.find('/', slash == std::string::npos ? slash : slash + 1);
         std::string level = spec.substr(0, slash), scene = slash == std::string::npos ? "" : spec.substr(slash + 1, arg_at - slash - 1);
         const int arg = arg_at == std::string::npos ? 0 : std::atoi(spec.c_str() + arg_at + 1);  // (LEVEL/SCENE/N: the opcode's third argument)
-        for (auto* t : {&level, &scene})
-            for (char& ch : *t) ch = char(std::toupper(static_cast<unsigned char>(ch)));
-        int id = !level.empty() && std::all_of(level.begin(), level.end(), [](char c) { return c >= '0' && c <= '9'; })
-                     ? std::atoi(level.c_str()) : -1;  // (a level number, as a map= field of scene_layouts.txt)
-        if (id >= int(kLevels)) id = -1;
-        for (uint32_t i = 0; i < kLevels && id < 0; ++i) {
-            const uint32_t name = runtime_->peek32(kLevelList + i * 12 + 8);
-            if (name < 0x02000000 || name >= 0x02400000) break;
-            std::string n;
-            for (uint32_t k = 0; name && k < 16; ++k) {
-                const char ch = char(runtime_->peek8(name + k));
-                if (!ch) break;
-                n += ch;
-            }
-            if (n == level) id = int(i);
-        }
+        for (char& ch : scene) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+        const int id = level_id(level);
         if (id < 0 || scene.empty() || scene.size() > 8) {
             std::fprintf(stderr, "--acting-at-frame: unknown level or bad scene: %s\n", spec.c_str());
             return true;
@@ -4331,7 +4364,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, exits_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0, bubbles_from = 0, weather_from = 0, ghosts_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, exits_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0, bubbles_from = 0, weather_from = 0, ghosts_from = 0, menus_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     bool follow_input = false;  // --follow-input
@@ -4642,7 +4675,7 @@ int main(int argc, char** argv) {
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
         poke_at.clear();
         acting_at.clear();
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = ghosts_from = restore_frame;
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = ghosts_from = menus_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
             bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
@@ -4662,7 +4695,8 @@ int main(int argc, char** argv) {
                     || (key == "objects" && behaviours >> objects_from && objects_from <= restore_frame)
                     || (key == "bubbles" && behaviours >> bubbles_from && bubbles_from <= restore_frame)
                     || (key == "weather" && behaviours >> weather_from && weather_from <= restore_frame)
-                    || (key == "ghosts" && behaviours >> ghosts_from && ghosts_from <= restore_frame);
+                    || (key == "ghosts" && behaviours >> ghosts_from && ghosts_from <= restore_frame)
+                    || (key == "menus" && behaviours >> menus_from && menus_from <= restore_frame);
             if (!ok || !behaviours.eof()) {
                 std::fprintf(stderr, "invalid bug checkpoint behaviours.txt\n");
                 return 2;
@@ -4672,7 +4706,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "bug state: reconstructing %llu frames (ground behaviours after frame %llu)\n", (unsigned long long)restore_frame,
                      (unsigned long long)behaviour_from);
     } else if (const char* from = std::getenv("EOS_BEHAVIOURS_FROM")) {  // testing: every keyed guest change off until frame N (off-mode gate vs old builds)
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = ghosts_from =
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = ghosts_from = menus_from =
             std::strtoull(from, nullptr, 10);
     }
 
@@ -4787,6 +4821,7 @@ int main(int argc, char** argv) {
     host.bubbles_from = bubbles_from;
     host.weather_from = weather_from;
     host.ghosts_from = ghosts_from;
+    host.menus_from = menus_from;
     host.restore_settings = std::move(restore_settings);
     host.restore_widths = std::move(restore_widths);
     host.verify_state_only = verify_state_only;

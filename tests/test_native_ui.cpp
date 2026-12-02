@@ -134,6 +134,10 @@ int main() {
         cat(60,0);CHECK(c.capture(a.reader(),63)->windows[0].text.glyphs.size()==4);  // wider page 2: looks like a left column
         cat(66,0);cat(72,0);cat(78,0);              // ... until it lands on page 1's text: page 1 goes
         CHECK(c.capture(a.reader(),64)->windows[0].text.glyphs.size()==4);
+        Model d;d.clear_text(0,p,fn);  // a record box: title and lower labels first, then the label between them
+        const auto dat=[&](int x,int y){GlyphAtom q=g;q.x=x;q.y=y;d.record_glyph(0,p,fn,q);};
+        dat(8,2);dat(8,28);dat(8,54);dat(8,15);
+        CHECK(d.capture(a.reader(),65)->windows[0].text.glyphs.size()==4);
     }
     {   // Alert box: overdraw at the same place replaces, pixel scrolls move/drop atoms, separators scroll too; shown in states 1-3 only.
         Fixture a;Model m;a.window(0,0,0x02030568);const uint32_t p=0x02100000;a.put(p+4,2);a.put(window_list+6,28,1);a.put(window_list+7,5,1);

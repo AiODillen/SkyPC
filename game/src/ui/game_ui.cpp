@@ -197,6 +197,21 @@ std::string input_cursor_html(const Window& w, const Window::InputCursor& ic, co
         }
     return "<div class='kb-sel' style='left:"+px(left)+";top:"+px(top-2)+";width:"+px(right-left)+";height:"+px(14)+"'/>";
 }
+// A number entry's selected digit (the guest's up / down arrows around it are OBJ cursors, skipped for claimed windows): the menus'
+// green bar behind the glyph at the cursor's place.
+std::string digit_cursor_html(const Window& w, float s) {
+    const auto px = [&](float v) { return std::to_string(int(v * s)) + "px"; };
+    if (!w.digit_cursor.shown) return {};
+    const int cx = w.digit_cursor.x - w.x, cy = w.digit_cursor.y - w.y;
+    const eos::native_ui::GlyphAtom* best = nullptr;
+    int distance = 16;
+    for (const auto& g : w.text.glyphs) {
+        const int d = std::abs(g.x - cx) + std::abs(g.y - cy) / 2;
+        if (g.requested_code >= '0' && g.requested_code <= '9' && std::abs(g.x - cx) <= 8 && d < distance) best = &g, distance = d;
+    }
+    if (!best) return {};
+    return "<div class='kb-sel' style='left:"+px(best->x-3)+";top:"+px(best->y-2)+";width:"+px(12)+";height:"+px(14)+"'/>";
+}
 // The entry caret (kind 5) in `w`: the insertion point is the guest triangle's x (its tip, x+1); the name is the glyph row above the
 // entry line (the rule under it) and the caret goes before the first glyph at or right of x-1 (Caret: inline in that row).
 Caret entry_caret(const Window& w, const Window::InputCursor& ic) {
@@ -760,6 +775,7 @@ void Diagnostic::rich_panel(RichPanel& p, const Window* mv, const Placement& mp,
         html += "<div class=\"selrow\" style=\"top:"+std::to_string(int(std::lround(top*s)))+"px;height:"+std::to_string(int(std::lround(kBar*s)))+"px\"><div class=\"selcur\" style=\"width:"
               + std::to_string(int(10*s))+"px;line-height:"+std::to_string(int(std::lround(kBar*s)))+"px;font-size:"+std::to_string(int(11*s))+"px\">&#xe037;</div></div>";
     }
+    html += digit_cursor_html(*mv,s);  // (behind the digits)
     html += rich_html(*mv,shown_->palette,s,true);  // game colours, icons, separator rules, columns at the game's x
     const auto* tgt = shown_->target();
     // Rows the router can select (the input target's parsed rows, one per glyph line after the title): click areas from the row's line

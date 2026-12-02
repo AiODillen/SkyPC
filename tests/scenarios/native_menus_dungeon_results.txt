@@ -1,0 +1,37 @@
+# Native UI suite, exploration results (docs/NATIVE_UI_TESTS.md): a run of Marowak's Normal/Fly Maze in which the partner faints:
+# the Dojo's warnings and Yes / No, the defeat's message log, the exploration results ("The Last Outing") and the Dojo afterwards.
+# Story point 14 from the job-board save, `acting enter/T01P03A`; the maze run is driven by repeated B / A and skipfloors.
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14
+setting interface.achievement_toasts=false
+step 14500 acting enter/T01P03A
+expect acting: frame 14500 enter level T01P03A
+step 14900 press Up 160
+step 15160 press A 8
+step 15310 press A 2
+step 15550 press Down 2
+step 15700 press A 2
+step 15760 press Right 90
+step 15880 press Up 100
+step 16150 press A 2
+step 16350 press A 2
+step 16600 press A 2
+step 16800 press A 2
+step 17000 press Up 2
+step 17050 press A 2
+repeat 17200 18200 60 press A 2
+repeat 18200 22600 60 press B 2
+step 22800 skipfloors
+repeat 22900 23600 60 press A 2
+step 23700 press B 2
+step 24000 press B 2
+step 24300 press B 2
+pair 16950 enter_question
+pair 23950 partner_fainted
+pair 24250 defeat_log
+pair 24550 results
+step 24800 press A 2
+pair 25200 dojo_after
+frames 25201
+expect layout: dungeon
