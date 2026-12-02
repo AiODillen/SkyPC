@@ -4598,7 +4598,11 @@ int main(int argc, char** argv) {
         script = script_file.steps;
         mix_after_restore = mix_real_input;
         mix_real_input = false;
-        set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
+        {   // (testing a restored scene: settings given for frames before the checkpoint apply as soon as it is restored)
+            std::multimap<uint64_t, std::string> restored;
+            for (auto& [f, value] : set_at) restored.emplace(std::max<uint64_t>(f, restore_frame + 1), value);
+            set_at.swap(restored);
+        }
         poke_at.erase(poke_at.begin(), poke_at.upper_bound(restore_frame));  // (testing pokes after the checkpoint stay)
         acting_at.clear();
         behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = ghosts_from = menus_from = restore_frame;
