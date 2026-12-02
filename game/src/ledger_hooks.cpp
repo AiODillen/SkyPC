@@ -264,11 +264,22 @@ void compacted(NtrCpu* c, uint32_t items) {
     look(guest(c));
 }
 
+void storage_compacting(NtrCpu* c) { look_now(c); }
+void storage_compacted(NtrCpu* c) {
+    if (!live().looked) return;
+    live().ledger.hint(Hint::Compacted, {Box::Storage, 0});
+    look(guest(c));
+}
+
 void used(NtrCpu* c) {
     Live& l = live();
     if (!l.looked) return;
     look(guest(c));
     l.ledger.expect_end(0, "used", l.frame);
+}
+
+void decremented(NtrCpu* c) {
+    if (live().throwing) used(c);  // (one of a stack leaves in a throw)
 }
 
 void spawned(NtrCpu* c, uint32_t pos, uint32_t at) {
@@ -399,6 +410,11 @@ extern "C" void eos_ledger_look_before(NtrCpu* c) {
     ledger::removing(c);
 }
 extern "C" void eos_ledger_compacted(NtrCpu* c, const uint32_t* entry) { ledger::compacted(c, entry[0]); }
+// MaybeUpdateStorage closes the storage's gaps: the gap shows which item left, then the rest moved up in order.
+extern "C" void eos_ledger_storage_compacting(NtrCpu* c) { ledger::storage_compacting(c); }
+extern "C" void eos_ledger_storage_compacted(NtrCpu* c, const uint32_t*) { ledger::storage_compacted(c); }
+// DecrementStackItem
+extern "C" void eos_ledger_decremented(NtrCpu* c, const uint32_t*) { ledger::decremented(c); }
 // RemoveUsedItem: what vanishes during it was used.
 extern "C" void eos_ledger_use(NtrCpu* c) { ledger::used(c); }
 // The floor: SpawnItem(pos, item, flag), RemoveGroundItem(pos, flag); a throw uses its item (unless it lands).

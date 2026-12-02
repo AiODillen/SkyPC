@@ -1,0 +1,25 @@
+# Item ledger: one of a stack of five Sticks, thrown at the Shellos that has come up to the leader (as in coop_fight: both
+# players pass until it is there). It hits: that unit ends as used, nothing is lost track of.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+arg --poke-at-frame 900 022a4170 1 --poke-at-frame 900 022a4174 70 --poke-at-frame 900 022a4176 1 --poke-at-frame 900 022a4178 5 --poke-at-frame 900 022a417a 1
+setting game.coop=true
+setting interface.achievement_toasts=false
+repeat 1000 2200 4 pass 0
+repeat 1002 2200 4 pass 1
+step 2400 press X 2
+step 2500 press Down 2
+step 2600 press A 2
+step 2700 press Down 2
+step 2730 press Down 2
+step 2760 press Down 2
+step 2850 press A 2
+step 3050 press A 2
+frames 3801
+env EOS_LEDGER_TRACE=1
+expect ^ledger: end \S+ used at bag:3$
+forbid ^ledger: end \S+ lost_track
+shot 2440 shellos
+shot 3030 chosen
+shot 3100 flight
+shot 3800 thrown

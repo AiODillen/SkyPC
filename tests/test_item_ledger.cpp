@@ -338,7 +338,7 @@ int main() {
             good.assign(std::istreambuf_iterator<char>(in), {});
         }
         std::string newer = good;
-        newer.replace(0, newer.find('\n'), "skypc-ledger 2");
+        newer.replace(0, newer.find('\n'), "skypc-ledger 3");
         const std::pair<const char*, std::string> cases[] = {
             {"truncated", good.substr(0, good.size() / 2)}, {"garbage", "\x01\x02 not a ledger\n"}, {"newer version", newer}};
         for (const auto& [name, text] : cases) {
@@ -359,6 +359,74 @@ int main() {
         check(!s.find("k3") && s.find("k4") && s.find("k19"), "keeps 16: the oldest four are gone");
         const uint8_t one[] = {1, 2, 3};
         check(save_hash(one).size() == 16 && save_hash(one) != save_hash(std::span<const uint8_t>(one, 2)), "save hash");
+    }
+    {   // snapshots_do_not_repeat_every_state: the file grows with the items, not with items x snapshots
+        Ledger l = make();
+        Snapshot now;
+        for (uint32_t i = 0; i < 500; ++i) now[storage(i)] = berry();
+        l.observe(kBoth, now, 1, 100);
+        Store s;
+        for (uint32_t i = 0; i < 16; ++i) {
+            now[bag(i)] = other();
+            l.observe(kBoth, now, 2 + i, 100);
+            s.commit("g" + std::to_string(i), l.state());
+        }
+        check(s.write(file), "growth: written");
+        std::ifstream in(file, std::ios::binary);
+        size_t states = 0;
+        for (std::string line; std::getline(in, line);) states += line.rfind("T ", 0) == 0;
+        check(states <= 516, "growth: one state line per item plus what changed");
+    }
+    {   // snapshots_stay_exact: an abandoned timeline, a rewritten snapshot and dropped old ones
+        Ledger l = make();
+        l.observe(kBag, {{bag(0), berry()}, {bag(1), other()}}, 1, 100);
+        Store s;
+        const State h1 = l.state();
+        s.commit("h1", h1);
+        l.expect_end(kBerry, "used", 2);
+        l.observe(kBag, {{bag(1), other()}, {bag(2), spikes(2)}}, 2, 100);
+        l.settle(2 + Ledger::kSettleFrames);
+        const State h2 = l.state();
+        s.commit("h2", h2);
+        l.restore(h1);
+        l.observe(kBag, {{bag(0), berry()}, {bag(1), other()}, {bag(3), berry()}}, 100, 100);
+        const State h3 = l.state();
+        s.commit("h3", h3);
+        const auto exact = [&](const Store& x, const char* hash, const State& want) { return x.find(hash) && *x.find(hash) == want; };
+        const auto both = [&](const char* what) {
+            check(s.write(file), what);
+            Store r;
+            check(r.load(file), what);
+            check(exact(s, "h2", h2) && exact(s, "h3", h3) && exact(r, "h2", h2) && exact(r, "h3", h3), what);
+        };
+        both("exact: after an abandoned timeline");
+        check(exact(s, "h1", h1), "exact: the first one");
+        s.commit("h1", h1);  // (taken out of the middle of the list, put at the end)
+        both("exact: after a rewrite");
+        check(exact(s, "h1", h1) && *s.newest() == h1, "exact: rewritten is newest");
+        for (int i = 0; i < 12; ++i) s.commit("x" + std::to_string(i), h3);
+        s.commit("x13", h1);
+        both("exact: with 16 kept");
+        s.commit("x14", h3);  // (h2 is the oldest now and goes)
+        check(!s.find("h2") && exact(s, "h3", h3) && exact(s, "x14", h3), "exact: after dropping the oldest");
+        s.commit("x14", h2);  // (the newest rewritten)
+        s.commit("x15", h2);
+        check(exact(s, "x14", h2) && exact(s, "x15", h2) && exact(s, "x13", h1), "exact: after rewriting the newest");
+    }
+    {   // version_1_file: the first format listed every state in every snapshot
+        std::ofstream(file, std::ios::binary) << "skypc-ledger 1\nE e 5 0 0 - unknown\nR a 70 e\nR b 70 e\n"
+                                                 "S h1\nP 0 0 70 0 1 0 1 a\nT a held\n"
+                                                 "S h2\nP 0 0 70 0 1 0 1 b\nT b held\nend\n";
+        Store r;
+        check(r.load(file), "version 1: loaded");
+        check(r.find("h1") && r.find("h1")->records.count("a") && !r.find("h1")->records.count("b"), "version 1: h1");
+        check(r.find("h2") && r.find("h2")->records.count("b") && !r.find("h2")->records.count("a"), "version 1: h2");
+    }
+    {   // one_item_in_two_places: such a file is damaged (loading it would break the ledger during play)
+        std::ofstream(file, std::ios::binary) << "skypc-ledger 1\nE e 5 0 0 - unknown\nR a 70 e\n"
+                                                 "S h1\nP 0 0 70 0 1 0 1 a\nP 0 1 70 0 1 0 1 a\nT a held\nend\n";
+        Store r;
+        check(!r.load(file), "one item in two places: rejected");
     }
     fs::remove_all(dir);
     if (!failures) std::puts("item ledger: ok");

@@ -26,19 +26,26 @@ public:
     bool write(const std::filesystem::path& file) const;  // a temporary file, then renamed over it
 
 private:
+    using States = std::map<std::string, std::string>;  // item -> state
     struct Snapshot {
         std::string hash;
         std::map<Place, Entry> places;
-        std::map<std::string, std::string> states;  // every item that existed then: its state
+        States changes;  // against the snapshot before it in the list (the first: everything); "-": no such item then
         uint16_t dungeon = 0;
         std::string run{};
     };
-    State expand(const Snapshot& s) const;
+    static void apply(States& to, const States& changes);
+    static States difference(const States& from, const States& to);
+    States states_at(size_t i) const;  // every item that existed at snapshot i: its state
+    void drop(size_t i);
+    State expand(size_t i) const;
     bool parse(std::istream& in);
+    bool consistent() const;
 
     std::map<std::string, Event> events_;
     std::map<std::string, Record> records_;  // kind and event; the state is per snapshot
     std::vector<Snapshot> snapshots_;
+    States newest_;  // states_at the last snapshot
 };
 
 }  // namespace ledger

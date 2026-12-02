@@ -1,0 +1,32 @@
+# Item ledger: with an identical item already in storage, deposit and take out: the game removes the first of the two and
+# closes the gap, and the IDs follow (the one that was in storage comes to the bag, the deposited one moves up).
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14 --poke-at-frame 14400 022a44ee 172 --poke-at-frame 14400 022a44ef 1
+setting interface.achievement_toasts=false
+frames 19301
+step 14500 press Left 1230
+step 15770 press Right 66
+step 15836 press Up 120
+step 16036 press A 8
+step 16206 press A 8
+step 16450 press A 2
+step 16700 press Down 2
+step 16900 press A 2
+step 17100 press A 2
+step 17350 press A 2
+step 17600 press A 2
+step 17850 press Down 2
+step 17900 press A 2
+step 18100 press A 2
+step 18300 press A 2
+step 18500 press A 2
+step 18850 press A 2
+env EOS_LEDGER_TRACE=1
+expect ^ledger: move \S+ bag:0 -> storage:0$
+expect ^ledger: move \S+ storage:0 -> bag:0$
+expect ^ledger: move \S+ storage:1 -> storage:0$
+forbid ^ledger: move \S+ storage:1 -> bag
+forbid ^ledger: end
+shot 18250 take_list
+shot 19200 taken

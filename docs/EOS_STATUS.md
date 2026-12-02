@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-02 (11): item ledger, fixes from the final review (branch `online`, verification running)
+
+**Done**
+- Final review of the branch (Opus): 0 critical, 2 important, 8 minor; two minors raised to important.
+- A thrown stack item that hits now ends used (hook on DecrementStackItem; scenario `ledger_throw_stack`, seen failing).
+- Storage closing a gap keeps identical items apart (hooks on MaybeUpdateStorage; `ledger_storage_identical`, seen failing).
+- Ledger file format 2: a snapshot stores only the states that changed (version 1 files are still read). A file that puts
+  one item in two places is set aside as damaged. Unit tests seen failing, then passing.
+
+**Broken / open**
+- The run of all ledger scenarios and the full suite after these fixes had not finished at this commit.
+- Not yet looked at: the ledger copies its whole state on each save write request.
+- Origin gaps as in (10); some losses (items used in town, TMs, giving up a quicksave) still read lost_track.
+
+**Next**
+- Finish verification, record the deferred minors; then plans for the server and for invasions.
+
 ## 2026-12-02 (10): item origins done; docs for the ledger (branch `online`)
 
 **Done**
