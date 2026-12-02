@@ -2,6 +2,27 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-02: 0.6.7-alpha published (menu fixes)
+
+**Done** (user: publish the next hotfix with the known broken UI components)
+- Tag `v0.6.7-alpha` on 86df460 = main (0.6.6) + the UI fix and test-suite commits only (no co-op code); main + tag pushed to origin
+  and gitea; GitHub pre-release https://github.com/AiODillen/SkyPC/releases/tag/v0.6.7-alpha with the AppImage (227.7 MB), the Windows
+  zip (94.3 MB, cross-built) and SHA256SUMS.txt; notes `../work/release-notes-0.6.7.md`.
+- Contents: Destination list cursor, job list bar follows the game's arrow, unavailable rows red, Game Hints fit the picture,
+  ghost titles behind submenus, the native UI checker and 16 menu scenarios (NATIVE_UI_TESTS.md).
+- Evidence: full ctest on the hotfix line 93/93 (before the Outlaw board scenario, which passes alone); Linux package tests 30/30,
+  SMOKE OK, start screen "Version 0.6.7-alpha" looked at; SOURCE.txt -> 86df460; game-data scan clean (496 files); the published
+  files match SHA256SUMS.txt.
+- Trap: a `git cherry-pick -X theirs` of commits from the co-op branch carried `src/coop_hooks.cpp` into game/CMakeLists.txt: check
+  the build list when cutting a hotfix from main.
+
+**Broken / open**
+- Not covered by the suite: Dojo maze list, Xatu, Croagunk, Spinda, Wonder Mail/SOS menus, bank amount entry. The faint
+  "Destination" title in the bug-dump replay scenario. This version has not been run on Windows.
+
+**Next**
+- Merge main into `coop` (the UI commits are on both), then the co-op work.
+
 ## 2026-12-01: Game Hints and ghost-title fixes, town menu scenarios
 
 **Done** (user: "fix the 2 bugs and then go to the next targets ... walk to town")
