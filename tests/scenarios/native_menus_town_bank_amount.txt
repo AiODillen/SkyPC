@@ -10,7 +10,7 @@ step 14950 press Right 16
 step 15050 press Up 40
 step 15150 press A 8
 step 15300 press A 8
-pair 15500 bank_menu
+pair 15500 bank_menu 0.05
 step 15550 press A 2
 pair 15750 deposit 0.05
 step 15800 press Down 2
@@ -22,7 +22,7 @@ pair 16350 next_digit_down 0.05
 step 16400 press A 2
 pair 16600 stored
 step 16650 press A 2
-pair 16850 menu_after
+pair 16850 menu_after 0.05
 step 16900 press Down 2
 step 17000 press A 2
 pair 17200 take 0.05

@@ -16,7 +16,7 @@ step 15660 press Up 20
 step 15730 press A 8
 step 15910 press A 2
 step 16060 press A 2
-pair 16210 menu_money
+pair 16210 menu_money 0.05
 step 16260 press A 2
 pair 16460 box_list
 step 16510 press A 2
@@ -33,6 +33,6 @@ step 18750 press A 2
 step 19080 press A 2
 pair 19360 result
 step 19410 press A 2
-pair 19690 menu_after
+pair 19690 menu_after 0.05
 step 19740 press A 2
 frames 19751

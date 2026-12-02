@@ -132,6 +132,7 @@ extern std::atomic<bool> track_stairs;
 extern std::atomic<bool> request_stairs;
 extern std::atomic<int> request_levels;
 extern std::atomic<bool> request_skip;
+extern std::atomic<bool> request_faint;  // testing (input script `faint`): the leader faints
 // Move keys (actions use_move_1..4, script step `move N`): the leader uses move slot N-1 at its next turn (speed_hooks.cpp).
 extern std::atomic<int> request_move;
 // The guest frame (FRAMES_SINCE_LAUNCH) on which L was last seen held while the leader waited for input (eos_move_combo): the

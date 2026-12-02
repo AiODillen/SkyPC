@@ -1,0 +1,47 @@
+# Native UI suite, defeat with rescue (docs/NATIVE_UI_TESTS.md): the rescue question, the quicksave notices, the title menu of a
+# team that awaits rescue, Friend Rescue and its SOS mail menus. Uses the local dump scenarios/bug-destination-cursor to walk into
+# Beach Cave, where `faint` defeats the leader. Two pokes make the early save able to ask: the dungeon's rescue count
+# (DUNGEON_RESTRICTIONS[1].max_rescue_attempts, 255 = none) and the performance progress flags (flag 4 unlocks Friend Rescue).
+dump bug-destination-cursor
+setting interface.achievement_toasts=false
+arg --poke-at-frame 80600 0x020A11F8 10
+arg --poke-at-frame 80600 0x022ABB7B 0x12
+step 80230 press B 2
+step 80330 press Right 80
+step 80520 press A 2
+step 80650 press A 2
+repeat 80850 81700 100 press A 2
+step 81900 faint
+step 82050 press B 2
+step 82300 press B 2
+step 82550 press B 2
+pair 82700 ask_rescue
+step 82750 press A 2
+pair 83000 how_to_request
+step 83050 press A 2
+step 83300 press A 2
+step 83550 press A 2
+step 83800 press A 2
+step 84050 press A 2
+step 84850 press A 2
+pair 86100 top
+step 86150 press Down 2
+step 86250 press Down 2
+pair 86400 friend_rescue
+step 86450 press A 2
+pair 86700 rescue_mail
+step 86750 press Down 2
+pair 86900 get_help_row
+step 86950 press A 2
+pair 87200 get_help
+step 87250 press A 2
+pair 87500 how_send
+step 87550 press Down 2
+pair 87700 how_password
+step 87750 press A 2
+pair 88100 password
+step 88150 press A 2
+pair 88500 after_password
+step 88550 press A 2
+pair 88900 after_password2
+frames 88951

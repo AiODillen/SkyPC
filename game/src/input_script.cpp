@@ -117,6 +117,7 @@ bool load(const std::filesystem::path& path, Script& script, std::string& error)
         else if (cmd == "warp") s.warp = true;
         else if (cmd == "stairs") s.stairs = true;
         else if (cmd == "skipfloors") s.skip = true;
+        else if (cmd == "faint") s.faint = true;
         else if (cmd == "explore") ok = (arg == "0" || arg == "1") && ((s.explore = std::atoi(arg.c_str())), true);
         else if (cmd == "sceneskip") ok = !arg.empty() && (s.scene_skip = std::atoi(arg.c_str())) >= 0;
         else if (cmd == "move") ok = (s.move = std::atoi(arg.c_str())) >= 1 && s.move <= 4;
