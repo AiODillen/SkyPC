@@ -1,0 +1,121 @@
+#pragma once
+// The item ledger (docs/superpowers/specs/2026-12-02-soft-online-design.md, 1b): an ID and a history for every item the player
+// owns, kept beside the save. The game's item records carry no ID, so the ledger follows them from place to place: it is fed
+// what is in each place (observe) and hints about which of several identical items moved. Pure: no guest memory, no files.
+#include <compare>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace ledger {
+
+enum class Box : uint8_t { Bag, BagEpisode, BagRescue, Storage, Held, Floor };
+struct Place {
+    Box box;
+    uint32_t index;  // Held: team slot; Floor: x | y << 16
+    auto operator<=>(const Place&) const = default;
+};
+struct Item {
+    uint16_t kind = 0, quantity = 0;
+    uint8_t flags = 0;
+    bool stack = false;  // quantity is a count (thrown items): one ID per unit
+    bool operator==(const Item&) const = default;
+};
+using Snapshot = std::map<Place, Item>;  // occupied places only
+enum class Hint : uint8_t { None, RemovedCompact, RemovedInPlace };
+
+struct Origin {
+    std::string type = "unknown";
+    std::string detail;
+    uint16_t dungeon = 0;
+    uint8_t floor = 0;
+    std::string run;
+};
+struct Event {
+    std::string id;
+    Origin origin;
+    int64_t time = 0;
+};
+struct Record {
+    std::string id;
+    uint16_t kind = 0;
+    std::string event;
+    std::string state = "held";  // held, used, lost, sold, given, lost_track
+};
+struct Entry {
+    Item item;
+    std::vector<std::string> units;
+};
+struct Change {
+    enum Type { New, Move, End };
+    Type type;
+    std::string id;
+    uint16_t kind = 0;
+    Place from{}, to{};  // New: to; End: from (the last place it had)
+    std::string origin, state;
+};
+
+class Ledger {
+public:
+    using IdSource = std::function<std::string()>;
+    explicit Ledger(IdSource ids) : ids_(std::move(ids)) {}
+
+    // What is about to happen at `p`; applies at the next observe of p's box, only if that box differs from what is held here
+    // (so a mover that calls another mover removes once).
+    void hint(Hint h, Place p);
+    // The next new items of `kind` come from `o` / the next items of `kind` that vanish ended as `state`.
+    void expect_origin(uint16_t kind, Origin o, uint64_t frame);
+    void expect_end(uint16_t kind, const std::string& state, uint64_t frame);
+    // What the covered boxes hold now.
+    void observe(std::span<const Box> covered, const Snapshot& now, uint64_t frame, int64_t time);
+    // Ends what stayed unclaimed for kSettleFrames; drops stale expectations.
+    void settle(uint64_t frame);
+    static constexpr uint64_t kSettleFrames = 30;
+
+    const std::map<Place, Entry>& places() const { return places_; }
+    const std::map<std::string, Record>& records() const { return records_; }
+    const std::map<std::string, Event>& events() const { return events_; }
+    std::vector<Change> take_changes();
+
+private:
+    struct Limbo {
+        std::string id;
+        uint64_t since;
+    };
+    struct Pending {
+        Hint hint;
+        Place place;
+    };
+    struct ExpectOrigin {
+        uint16_t kind;
+        Origin origin;
+        uint64_t frame;
+    };
+    struct ExpectEnd {
+        uint16_t kind;
+        std::string state;
+        uint64_t frame;
+    };
+    void apply_hints(std::span<const Box> covered, const Snapshot& now, uint64_t frame);
+    bool box_differs(Box box, const Snapshot& now) const;
+    void to_limbo(const std::vector<std::string>& units, uint64_t frame);
+    void put(const std::string& id, Place p);
+
+    IdSource ids_;
+    std::map<Place, Entry> places_;
+    std::map<std::string, Record> records_;
+    std::map<std::string, Event> events_;
+    std::map<std::string, Place> where_;  // the last place of every held or waiting item
+    std::vector<Limbo> limbo_;
+    std::vector<Pending> hints_;
+    std::vector<ExpectOrigin> origins_;
+    std::vector<ExpectEnd> ends_;
+    std::vector<Change> changes_;
+};
+
+std::string random_id();  // 128 random bits, 32 hex characters
+
+}  // namespace ledger

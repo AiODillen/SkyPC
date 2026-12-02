@@ -1,0 +1,188 @@
+#include "item_ledger.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <deque>
+#include <random>
+#include <utility>
+
+namespace ledger {
+
+namespace {
+bool covers(std::span<const Box> covered, Box b) { return std::find(covered.begin(), covered.end(), b) != covered.end(); }
+size_t units_of(const Item& i) { return i.stack ? i.quantity : 1; }
+}  // namespace
+
+void Ledger::hint(Hint h, Place p) {
+    if (h != Hint::None) hints_.push_back({h, p});
+}
+
+void Ledger::expect_origin(uint16_t kind, Origin o, uint64_t frame) { origins_.push_back({kind, std::move(o), frame}); }
+void Ledger::expect_end(uint16_t kind, const std::string& state, uint64_t frame) { ends_.push_back({kind, state, frame}); }
+
+bool Ledger::box_differs(Box box, const Snapshot& now) const {
+    auto a = places_.lower_bound({box, 0});
+    auto b = now.lower_bound({box, 0});
+    for (;; ++a, ++b) {
+        const bool end_a = a == places_.end() || a->first.box != box, end_b = b == now.end() || b->first.box != box;
+        if (end_a || end_b) return end_a != end_b;
+        if (a->first != b->first || !(a->second.item == b->second)) return true;
+    }
+}
+
+void Ledger::to_limbo(const std::vector<std::string>& units, uint64_t frame) {
+    for (const auto& id : units) limbo_.push_back({id, frame});
+}
+
+void Ledger::apply_hints(std::span<const Box> covered, const Snapshot& now, uint64_t frame) {
+    std::vector<Pending> later;
+    for (const Pending& h : hints_) {
+        if (!covers(covered, h.place.box)) {
+            later.push_back(h);
+            continue;
+        }
+        const auto it = places_.find(h.place);
+        if (it == places_.end() || !box_differs(h.place.box, now)) continue;
+        to_limbo(it->second.units, frame);
+        places_.erase(it);
+        if (h.hint != Hint::RemovedCompact) continue;
+        // The entries after it close the gap.
+        std::vector<std::pair<Place, Entry>> moved;
+        for (auto n = places_.upper_bound(h.place); n != places_.end() && n->first.box == h.place.box;) {
+            moved.emplace_back(Place{n->first.box, n->first.index - 1}, std::move(n->second));
+            n = places_.erase(n);
+        }
+        for (auto& [p, e] : moved) {
+            for (const auto& id : e.units) put(id, p);
+            places_.emplace(p, std::move(e));
+        }
+    }
+    hints_ = std::move(later);
+}
+
+void Ledger::put(const std::string& id, Place p) {
+    const auto w = where_.find(id);
+    if (w != where_.end() && w->second != p) changes_.push_back({Change::Move, id, records_.at(id).kind, w->second, p, {}, {}});
+    where_[id] = p;
+}
+
+void Ledger::observe(std::span<const Box> covered, const Snapshot& now, uint64_t frame, int64_t time) {
+    apply_hints(covered, now, frame);
+
+    // Units that are free to be somewhere else, per kind: first from the places that changed (in their old order, so identical
+    // items keep their relative order), then those still waiting from before.
+    std::map<uint16_t, std::deque<std::string>> pool;
+    std::map<Place, size_t> wanted;  // places that need more units
+    for (auto it = places_.begin(); it != places_.end();) {
+        if (!covers(covered, it->first.box)) {
+            ++it;
+            continue;
+        }
+        const auto n = now.find(it->first);
+        Entry& e = it->second;
+        if (n != now.end() && n->second.kind == e.item.kind && n->second.stack == e.item.stack) {
+            e.item = n->second;
+            const size_t need = units_of(e.item);
+            if (e.units.size() > need) {
+                for (size_t i = need; i < e.units.size(); ++i) pool[e.item.kind].push_back(e.units[i]);
+                e.units.resize(need);
+            } else if (e.units.size() < need) {
+                wanted[it->first] = need;
+            }
+            ++it;
+            continue;
+        }
+        for (const auto& id : e.units) pool[e.item.kind].push_back(id);
+        it = places_.erase(it);
+    }
+    for (const auto& [p, item] : now) {
+        if (!covers(covered, p.box) || places_.count(p)) continue;
+        places_[p] = Entry{item, {}};
+        wanted[p] = units_of(item);
+    }
+    const size_t waiting = limbo_.size();
+    std::map<std::string, uint64_t> since;
+    for (size_t i = 0; i < waiting; ++i) {
+        pool[records_.at(limbo_[i].id).kind].push_back(limbo_[i].id);
+        since[limbo_[i].id] = limbo_[i].since;
+    }
+    limbo_.clear();
+
+    std::map<uint16_t, Origin> origin_for;  // one event per kind per observe
+    std::map<uint16_t, std::string> event_for;
+    for (const auto& [p, need] : wanted) {
+        Entry& e = places_.at(p);
+        const uint16_t kind = e.item.kind;
+        auto& free = pool[kind];
+        while (e.units.size() < need) {
+            if (!free.empty()) {
+                const std::string id = free.front();
+                free.pop_front();
+                records_.at(id).state = "held";
+                put(id, p);
+                e.units.push_back(id);
+                continue;
+            }
+            auto ev = event_for.find(kind);
+            if (ev == event_for.end()) {
+                Origin o;
+                for (auto x = origins_.begin(); x != origins_.end(); ++x) {
+                    if (x->kind != kind) continue;
+                    o = x->origin;
+                    origins_.erase(x);
+                    break;
+                }
+                const std::string id = ids_();
+                events_[id] = Event{id, o, time};
+                ev = event_for.emplace(kind, id).first;
+            }
+            const std::string id = ids_();
+            records_[id] = Record{id, kind, ev->second, "held"};
+            where_[id] = p;
+            e.units.push_back(id);
+            changes_.push_back({Change::New, id, kind, {}, p, events_.at(ev->second).origin.type, {}});
+        }
+    }
+    for (auto& [kind, free] : pool)
+        for (const auto& id : free) {
+            const auto s = since.find(id);
+            limbo_.push_back({id, s != since.end() ? s->second : frame});
+        }
+}
+
+void Ledger::settle(uint64_t frame) {
+    std::vector<Limbo> keep;
+    for (const Limbo& l : limbo_) {
+        if (frame < l.since + kSettleFrames) {
+            keep.push_back(l);
+            continue;
+        }
+        Record& r = records_.at(l.id);
+        r.state = "lost_track";
+        for (auto x = ends_.begin(); x != ends_.end(); ++x) {
+            const uint64_t apart = x->frame > l.since ? x->frame - l.since : l.since - x->frame;
+            if (x->kind != r.kind || apart > kSettleFrames) continue;
+            r.state = x->state;
+            ends_.erase(x);
+            break;
+        }
+        const Place last = where_.at(l.id);
+        where_.erase(l.id);
+        changes_.push_back({Change::End, l.id, r.kind, last, {}, {}, r.state});
+    }
+    limbo_ = std::move(keep);
+    std::erase_if(origins_, [&](const ExpectOrigin& x) { return frame >= x.frame + kSettleFrames; });
+    // (an end's item may vanish up to kSettleFrames after the call that announced it, and is settled that long after)
+    std::erase_if(ends_, [&](const ExpectEnd& x) { return frame >= x.frame + 2 * kSettleFrames; });
+}
+
+std::vector<Change> Ledger::take_changes() { return std::exchange(changes_, {}); }
+
+std::string random_id() {
+    static std::random_device rd;
+    char s[33];
+    std::snprintf(s, sizeof s, "%08x%08x%08x%08x", unsigned(rd()), unsigned(rd()), unsigned(rd()), unsigned(rd()));
+    return s;
+}
+
+}  // namespace ledger
