@@ -25,7 +25,9 @@ struct Item {
     bool operator==(const Item&) const = default;
 };
 using Snapshot = std::map<Place, Item>;  // occupied places only
-enum class Hint : uint8_t { None, RemovedCompact, RemovedInPlace };
+// RemovedCompact / RemovedInPlace: the item at `p` is the one leaving (the later ones close the gap / stay). Compacted: p's
+// box closed all its gaps, in order.
+enum class Hint : uint8_t { None, RemovedCompact, RemovedInPlace, Compacted };
 
 struct Origin {
     std::string type = "unknown";
@@ -77,7 +79,8 @@ public:
     // What is about to happen at `p`; applies at the next observe of p's box, only if that box differs from what is held here
     // (so a mover that calls another mover removes once).
     void hint(Hint h, Place p);
-    // The next new items of `kind` come from `o` / the next items of `kind` that vanish ended as `state`.
+    // The next new items of `kind` come from `o` / the next items of `kind` that vanish ended as `state` (kind 0 for an end:
+    // whatever vanishes in this very frame).
     void expect_origin(uint16_t kind, Origin o, uint64_t frame);
     void expect_end(uint16_t kind, const std::string& state, uint64_t frame);
     // What the covered boxes hold now.

@@ -1,0 +1,21 @@
+# Item ledger: two Oran Berries (poked into bag slots 2 and 3 before the first look); eating the second ends exactly its ID.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+arg --poke-at-frame 900 022a4170 1 --poke-at-frame 900 022a4174 70 --poke-at-frame 900 022a4176 1 --poke-at-frame 900 022a417a 70
+step 1200 press X 2
+step 1300 press Down 2
+step 1400 press A 2
+step 1500 press Down 2
+step 1530 press Down 2
+step 1560 press Down 2
+step 1650 press A 2
+step 1800 press A 2
+step 1950 press A 2
+frames 2601
+env EOS_LEDGER_TRACE=1
+setting interface.achievement_toasts=false
+expect ^ledger: end \S+ used at bag:3$
+forbid ^ledger: end \S+ lost_track
+shot 1600 selected
+shot 1750 actions
+shot 2600 eaten

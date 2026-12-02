@@ -1,0 +1,15 @@
+# Item ledger: sorting the bag (Y in the Treasure Bag) moves items with their IDs; nothing is created or ended.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+arg --poke-at-frame 900 022a4170 1 --poke-at-frame 900 022a4174 70 --poke-at-frame 900 022a4176 1 --poke-at-frame 900 022a417a 109
+step 1200 press X 2
+step 1300 press Down 2
+step 1400 press A 2
+step 1550 press Y 2
+frames 1901
+env EOS_LEDGER_TRACE=1
+setting interface.achievement_toasts=false
+expect ^ledger: move \S+ bag:\d+ -> bag:\d+$
+forbid ^ledger: end
+shot 1500 unsorted
+shot 1800 sorted

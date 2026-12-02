@@ -26,6 +26,10 @@ Scenario file (one command per line, # comments):
                                  game's own rendering from the start (F4 "show original"; switching later leaves the original windows
                                  empty: the native UI kept the game from printing into them). Native rendering is presentation
                                  only, so the same input reaches the same moment
+  again FRAMES                   after the run, a second one on the same save and data folder (what the first one wrote), with
+                                 the same steps below FRAMES and without the `arg` lines; its log is run2.log
+  expect_again REGEX             the second run's log must have a line matching it
+  forbid_again REGEX             no line of the second run's log may match it (and the ones always forbidden)
   shot FRAME LABEL [PERCENT]     a picture at FRAME, compared with the reference; at most PERCENT of the pixels (default 1)
                                  may differ (scripted runs repeat exactly; the margin is for GPU rounding)
   ui FILE [PERCENT]              drive the menus with a UI script from tests/ (--ui-script); each picture it saves (shot:NAME)
@@ -59,7 +63,8 @@ ALWAYS_FORBID = [r"=== CRASH", r"^fatal:", r"layout: Controls chart shown", r"^n
 def parse(path):
     s = {"save": None, "scripts": [], "steps": [], "args": [], "settings": [], "env": [], "frames": None, "window": "1280x720",
          "expect": [], "forbid": list(ALWAYS_FORBID), "gaps": [], "shots": [], "vram": None, "ui": None,
-         "launcher": False, "expect_launcher": [], "dump": None, "pairs": []}
+         "launcher": False, "expect_launcher": [], "dump": None, "pairs": [],
+         "again": None, "expect_again": [], "forbid_again": list(ALWAYS_FORBID)}
     for n, raw in enumerate(open(path, encoding="utf-8"), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -100,6 +105,12 @@ def parse(path):
             f, pct = int(w[0]), float(w[2]) if len(w) > 2 else 1.0
             s["shots"].append((f, w[1], pct))
             s["pairs"].append((f, w[1] + "_original", pct))
+        elif cmd == "again":
+            s["again"] = int(rest)
+        elif cmd == "expect_again":
+            s["expect_again"].append(rest)
+        elif cmd == "forbid_again":
+            s["forbid_again"].append(rest)
         elif cmd == "ui":
             s["ui"] = (w[0], float(w[1]) if len(w) > 1 else 1.0)
         elif cmd == "launcher":
@@ -327,6 +338,26 @@ def main():
             if b_ - a_ < gap:
                 fails.append(f"two lines matching {rx} only {b_ - a_} frames apart (frames {a_}, {b_}; at least {gap})")
                 break
+    if s["again"]:
+        script2 = os.path.join(out, "script2.txt")
+        with open(script2, "w") as f:
+            f.write("".join(f"{fr} {c}\n" for fr, c in steps if fr < s["again"] and not c.startswith("shot ")))
+        cmd2 = [a.skypc, a.rom, "--data-dir", os.path.join(out, "data"), "--save-file", save, "--input-script", script2,
+                "--unpaced", "--window-size", s["window"], "--exit-after-frames", str(s["again"])]
+        log2 = os.path.join(out, "run2.log")
+        print("again:", " ".join(shlex.quote(c) for c in cmd2), flush=True)
+        with open(log2, "w") as log:
+            rc2 = subprocess.run(cmd2, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=ROOT).returncode
+        if rc2 != 0:
+            fails.append(f"second run: exit code {rc2}")
+        lines2 = open(log2, encoding="utf-8", errors="replace").read().splitlines()
+        for rx in s["expect_again"]:
+            if not any(re.search(rx, l) for l in lines2):
+                fails.append(f"second run: no log line matches: {rx}")
+        for rx in s["forbid_again"]:
+            hit = next((l for l in lines2 if re.search(rx, l)), None)
+            if hit:
+                fails.append(f"second run: forbidden log line: {hit}")
     goldens = os.path.join(ROOT, "scenarios", "goldens", name)
     pictures = [(frame, label, pct, os.path.join(out, label + ".png")) for frame, label, pct in s["shots"]] + pair_pictures
     if s["ui"]:

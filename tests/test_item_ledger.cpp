@@ -167,6 +167,24 @@ int main() {
         l.observe(kBag, {}, 2, 100);
         check(id_at(l, storage(0)) == x && id_at(l, bag(0)).empty(), "uncovered box: storage unchanged");
     }
+    {   // compaction_keeps_identical_order: the game zeroes an item, then closes the gap
+        std::string a, b, c;
+        Ledger l = three(a, b, c);
+        l.observe(kBag, {{bag(1), berry()}, {bag(2), berry()}}, 2, 100);
+        l.hint(Hint::Compacted, bag(0));
+        l.observe(kBag, {{bag(0), berry()}, {bag(1), berry()}}, 2, 100);
+        check(id_at(l, bag(0)) == b && id_at(l, bag(1)) == c, "compaction: B, C in order");
+    }
+    {   // any_kind_end: "what vanishes now was used", without knowing its kind
+        std::string a, b, c;
+        Ledger l = three(a, b, c);
+        l.expect_end(0, "used", 5);
+        l.observe(kBag, {{bag(0), berry()}, {bag(1), berry()}}, 5, 100);
+        l.observe(kBag, {{bag(0), berry()}}, 6, 100);
+        l.settle(6 + Ledger::kSettleFrames);
+        check(l.records().at(c).state == "used", "any kind: vanished in that frame: used");
+        check(l.records().at(b).state == "lost_track", "any kind: vanished later: not used");
+    }
     namespace fs = std::filesystem;
     const fs::path dir = fs::temp_directory_path() / ("skypc-ledger-test-" + random_id());
     fs::create_directories(dir);

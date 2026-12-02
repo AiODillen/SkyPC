@@ -41,8 +41,21 @@ void Ledger::apply_hints(std::span<const Box> covered, const Snapshot& now, uint
             later.push_back(h);
             continue;
         }
+        if (!box_differs(h.place.box, now)) continue;
+        if (h.hint == Hint::Compacted) {
+            std::vector<Entry> kept;
+            for (auto n = places_.lower_bound({h.place.box, 0}); n != places_.end() && n->first.box == h.place.box;) {
+                kept.push_back(std::move(n->second));
+                n = places_.erase(n);
+            }
+            for (uint32_t i = 0; i < kept.size(); ++i) {
+                for (const auto& id : kept[i].units) put(id, {h.place.box, i});
+                places_.emplace(Place{h.place.box, i}, std::move(kept[i]));
+            }
+            continue;
+        }
         const auto it = places_.find(h.place);
-        if (it == places_.end() || !box_differs(h.place.box, now)) continue;
+        if (it == places_.end()) continue;
         to_limbo(it->second.units, frame);
         places_.erase(it);
         if (h.hint != Hint::RemovedCompact) continue;
@@ -161,9 +174,9 @@ void Ledger::settle(uint64_t frame) {
         r.state = "lost_track";
         for (auto x = ends_.begin(); x != ends_.end(); ++x) {
             const uint64_t apart = x->frame > l.since ? x->frame - l.since : l.since - x->frame;
-            if (x->kind != r.kind || apart > kSettleFrames) continue;
+            if (x->kind ? x->kind != r.kind || apart > kSettleFrames : apart != 0) continue;
             r.state = x->state;
-            ends_.erase(x);
+            if (x->kind) ends_.erase(x);  // (a kind-less one covers everything that vanished in its frame)
             break;
         }
         const Place last = where_.at(l.id);

@@ -285,3 +285,20 @@ ov029 022e38fc point eos_coop_camera_tile_x     # UpdateCamera: before `strh r2,
 ov029 022e3904 point eos_coop_camera_tile_y     #   `strh r2, [r4, #2]`
 ov029 022e3914 point eos_coop_camera_pixel_x    #   `strh r2, [r4, #8]` (camera pixel x)
 ov029 022e3924 point eos_coop_camera_pixel_y    #   `strh r2, [r4, #0xa]`
+
+# Item ledger (ledger_hooks.cpp): reads only. A look after each mover of bag and storage items.
+main 0200e698 before eos_ledger_look_before       # RemoveEmptyItems(items, count): the gaps before closing
+main 0200e698 after eos_ledger_compacted          #   and after
+main 0200e428 after eos_ledger_look               # SortItemList
+main 0200f4ac after eos_ledger_look               # RemoveItem (leaves a hole)
+main 0200f600 after eos_ledger_look               # RemoveEquivItem
+main 0200f6a8 after eos_ledger_look               # RemoveEquivItemNoHole
+main 0200f7c0 after eos_ledger_look               # RemoveItemNoHoleCheck
+main 0200f92c after eos_ledger_look               # AddItemToBag
+main 02010248 after eos_ledger_look               # RemoveItemAtIdxInStorage
+main 0201028c after eos_ledger_look               # RemoveBulkItemInStorage
+main 02010308 after eos_ledger_look               # RemoveItemInStorage
+main 020103c4 after eos_ledger_look               # AddBulkItemToStorage
+main 02010454 after eos_ledger_look               # AddItemToStorage
+main 020104cc after eos_ledger_look               # SortItemsInStorage
+ov029 022ebfbc before eos_ledger_use              # RemoveUsedItem: what vanishes during it was used

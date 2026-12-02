@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-02 (7): item ledger follows bag and storage moves (branch `online`)
+
+**Done**
+- Plan tasks 1-4: invader spike (`docs/superpowers/specs/2026-12-02-invader-spike-results.md`: 4 invaders can be placed),
+  ledger logic, ledger file beside the save, live bag and storage reading.
+- Task 5 code: guest hooks look at the items after each bag/storage mover; `RemoveEmptyItems` closing a gap keeps the
+  order of identical items; what vanishes during `RemoveUsedItem` ends as "used". Scenarios `ledger_use`, `ledger_sort`,
+  `ledger_storage`, `ledger_save_reload` pass when run one by one; scenario files gained `again` (a second run on the
+  same save).
+
+**Broken / open**
+- Task 5 is not closed: the `ledger|native_menus` ctest run was still going at this commit (no failure in the part done).
+- Not followed yet: held items, floor items, throws, defeat (task 6); where items come from and sales (task 7).
+
+**Next**
+- Read that test run, close task 5, then task 6.
+
 ## 2026-12-02 (6): soft online approved; first plan written
 
 **Done**

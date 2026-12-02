@@ -11,6 +11,7 @@
 #include "item_ledger.hpp"
 #include "item_ledger_store.hpp"
 #include "ledger.hpp"
+#include "ntr/recomp.h"
 
 namespace ledger {
 namespace {
@@ -27,6 +28,7 @@ struct Live {
     bool read_only = true;
     std::optional<State> at_write;  // what was held when the game last wrote its save
     bool looked = false;      // the items have been read since the save was attached
+    uint64_t frame = 0;       // the last frame looked at (guest hooks happen "in" it)
     std::string unsaved_hash;  // the save on disk, while its snapshot is from before the first look (or missing)
 };
 Live& live() {
@@ -125,15 +127,35 @@ void attach(const std::filesystem::path& save_path, std::span<const uint8_t> sav
     l.ledger.restore(s ? std::move(*s) : State{});
 }
 
-void tick(const Mem& m, uint64_t frame) {
+namespace {
+// What the game's item places hold right now.
+bool look(const Mem& m) {
     Live& l = live();
     Snapshot now;
-    if (!read_bags(m, now)) return;
-    l.ledger.observe(kBagBoxes, now, frame, std::time(nullptr));
+    if (!read_bags(m, now)) return false;
+    l.ledger.observe(kBagBoxes, now, l.frame, std::time(nullptr));
+    trace(l.ledger.take_changes());
+    return true;
+}
+Mem guest(NtrCpu* c) {
+    return {[c](uint32_t a) { return uint32_t(ntr_rd8(c, a)); }, [c](uint32_t a) { return uint32_t(ntr_rd16(c, a)); },
+            [c](uint32_t a) { return uint32_t(ntr_rd32(c, a)); }};
+}
+// A look from inside a guest function, once the per-frame looks have started.
+void look_now(NtrCpu* c) {
+    if (live().looked) look(guest(c));
+}
+}  // namespace
+
+void tick(const Mem& m, uint64_t frame) {
+    Live& l = live();
+    l.frame = frame;
+    if (!look(m)) return;
     l.ledger.settle(frame);
     trace(l.ledger.take_changes());
     if (l.looked) return;
     l.looked = true;
+    if (tracing()) std::fprintf(stderr, "ledger: bags at %08x\n", m.r32(kBagPtr));
     // The first look: a session that never saves still keeps its IDs, and a write made before it (resuming a quicksave
     // rewrites the save) gets what is really held.
     if (l.at_write) l.at_write = l.ledger.state();
@@ -152,4 +174,30 @@ void flushed(std::span<const uint8_t> save) {
     l.at_write.reset();
 }
 
+void compacted(NtrCpu* c, uint32_t items) {
+    Live& l = live();
+    if (!l.looked) return;
+    const uint32_t bags = ntr_rd32(c, kBagPtr);
+    for (uint32_t b = 0; b < kBags; ++b)
+        if (items == bags + b * kBagSize * 6) l.ledger.hint(Hint::Compacted, {static_cast<Box>(static_cast<uint32_t>(Box::Bag) + b), 0});
+    look(guest(c));
+}
+
+void used(NtrCpu* c) {
+    Live& l = live();
+    if (!l.looked) return;
+    look(guest(c));
+    l.ledger.expect_end(0, "used", l.frame);
+}
+
 }  // namespace ledger
+
+// Guest hooks (hooks.txt "Item ledger"): a look right after every mover of items, so that nested and repeated moves each
+// resolve on their own. They only read.
+extern "C" void eos_ledger_look(NtrCpu* c, const uint32_t*) { ledger::look_now(c); }
+// RemoveEmptyItems(items, count): most removals zero a bag slot and close the gap with it. Before: the gap shows which item
+// left. After: the rest moved up in order.
+extern "C" void eos_ledger_look_before(NtrCpu* c) { ledger::look_now(c); }
+extern "C" void eos_ledger_compacted(NtrCpu* c, const uint32_t* entry) { ledger::compacted(c, entry[0]); }
+// RemoveUsedItem: what vanishes during it was used.
+extern "C" void eos_ledger_use(NtrCpu* c) { ledger::used(c); }

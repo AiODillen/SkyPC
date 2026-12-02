@@ -6,6 +6,8 @@
 #include <functional>
 #include <span>
 
+struct NtrCpu;
+
 namespace ledger {
 
 // How guest memory is read: the host between frames, or a guest hook.
@@ -19,5 +21,9 @@ void attach(const std::filesystem::path& save_path, std::span<const uint8_t> sav
 void tick(const Mem& m, uint64_t frame);          // once per guest frame while a game is being played: read, observe, settle
 void on_save(std::span<const uint8_t> save);      // the game wrote its save: remembers what is held at this write
 void flushed(std::span<const uint8_t> save);      // the save went to disk: commits that under its hash, writes the ledger
+
+// From guest hooks (ledger_hooks.cpp).
+void compacted(NtrCpu* c, uint32_t items);  // RemoveEmptyItems closed the gaps of the list at `items`
+void used(NtrCpu* c);                       // an item is about to be used up
 
 }  // namespace ledger
