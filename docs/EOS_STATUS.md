@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-12-02 (10): item origins done; docs for the ledger (branch `online`)
+
+**Done**
+- Origins: floor pickups (leader and partners), Kecleon shop buy and sale, Croagunk swap, Xatu box appraisal (the box ends
+  used, the content names it). All 16 ledger tests passed.
+- HANDOFF, FEATURES and USER_CHECKS describe the ledger.
+
+**Broken / open**
+- Origins without a row (no test save reaches them): enemy drops (read as floor pickups), mission rewards, gifts, Wonder
+  Mail, Recycle prizes, Sell All and storage sales, the dungeon shop. List in `game/src/ledger_origins.txt`.
+- The whole test suite was running at this commit; the final review of the branch is still to come.
+
+**Next**
+- Read the suite result, final review and one fix pass; then plans for the server and for invasions.
+
 ## 2026-12-02 (9): item origins, work in progress (branch `online`)
 
 **Done**

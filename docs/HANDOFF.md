@@ -89,6 +89,17 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
 - `tools/scenario_test.py`: `ui FILE` (a --ui-script; its shot:NAME pictures compared as ui_NAME), `launcher` (fake launcher on
   a Unix socket, launcher.log), `expect_launcher REGEX`.
 
+## Item ledger (branch `online`) - 2026-12-02
+- `<save>.ledger` beside the save: an ID, origin and end state for every item (bags, storage, floor). Reads the game only;
+  the save is unchanged. A damaged or newer file is kept as `.ledger.bad`. A snapshot per written save (the last 16),
+  picked by the save's hash.
+- Code: `game/src/item_ledger*.{hpp,cpp}` (pure logic and file), `ledger_hooks.cpp` (guest layout and hooks, hooks.txt
+  "Item ledger"), `ledger_origins.txt` (which game call means shop, sale, swap, box; open gaps in its header).
+- `EOS_LEDGER_TRACE=1` logs `new` / `move` / `end` / `commit` / `run` lines and `callsite <overlay> <address>` for calls
+  not in the table. Tests: ctest `item_ledger` and `scenario_ledger_*` (the `again` directive runs a second time on the
+  same save).
+- Not done: server, sending anything, invasions. Held items in town were not looked at (in dungeons they are bag items).
+
 ## Co-op (branch `coop`) - 2026-12-01
 - Design and state: `docs/COOP.md`. Hooks in `game/src/coop_hooks.cpp` (hooks.txt "Co-op"; every new hook also needs its
   name in cfie_hooks.cpp's hook table or the module refuses to load: "the game module needs the hook ...").
@@ -817,7 +828,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 ## Roadmap (tick as you go; details in GOALS.md)
 - [ ] Soft online (branch `online`, spec `docs/superpowers/specs/2026-12-02-soft-online-design.md`): [x] invader spike; item
   ledger (plan `docs/superpowers/plans/2026-12-02-item-ledger-and-invader-spike.md`): [x] logic, file, live bag/storage
-  [x] movers [x] dungeon items [ ] origins (parser and traces in, table to fill); then [ ] server [ ] invasions
+  [x] movers [x] dungeon items [x] origins (gaps listed) [ ] final review; then [ ] server [ ] invasions
 - [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4, Complete Team Control, Exp. Share, push allies, partner traps, pitfall tweak, no one-room Monster Houses, starter / same-type partner (tier 2 done); AppraiseAll (`game.appraise_all`; custom text ids 0xFF00+ via `eos_custom_string`); skip cutscenes already seen (`game.skip_seen_scenes`, tier 1 done); tier 3: [x] auto-explore (action `auto_explore`, key E) [x] move stats display (`game.move_stats`) [-] timer/FPS and soft reset (dropped, user 2026-11-27); [x] item / IQ details (`interface.item_info`) [ ] soft reset
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
 - [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ
