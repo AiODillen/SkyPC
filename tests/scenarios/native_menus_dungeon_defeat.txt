@@ -1,0 +1,14 @@
+# Native UI suite, defeat without rescue (docs/NATIVE_UI_TESTS.md): "The Last Outing" record, with a four-digit number (the game
+# pads its thousands comma to a digit's width). Uses the local dump scenarios/bug-destination-cursor to walk into Beach Cave,
+# where `faint` defeats the leader.
+dump bug-destination-cursor
+setting interface.achievement_toasts=false
+step 80230 press B 2
+step 80330 press Right 80
+step 80520 press A 2
+step 80650 press A 2
+repeat 80850 81700 100 press A 2
+step 81900 faint
+step 82050 press B 2
+pair 82300 last_outing 0.05
+frames 82351

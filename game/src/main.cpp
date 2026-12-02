@@ -3188,6 +3188,7 @@ private:
             if (s.scene_skip >= 0 && s.frame == f) cfie::scene_repeat = s.scene_skip;
             if (s.explore >= 0 && s.frame == f) cfie::auto_explore = s.explore != 0;
             if (s.skip && s.frame == f) cfie::request_skip = true;
+            if (s.faint && s.frame == f) cfie::request_faint = true, achievements_casual("debug");
             if (s.move && s.frame == f) cfie::request_move = s.move;
             if (s.pass && s.frame == f) cfie::coop_request_pass = s.pass;
             if (s.go) {
@@ -4688,7 +4689,7 @@ int main(int argc, char** argv) {
         mix_after_restore = mix_real_input;
         mix_real_input = false;
         set_at.erase(set_at.begin(), set_at.upper_bound(restore_frame));  // (settings changes after the checkpoint stay: testing a restored scene)
-        poke_at.clear();
+        poke_at.erase(poke_at.begin(), poke_at.upper_bound(restore_frame));  // (testing pokes after the checkpoint stay)
         acting_at.clear();
         behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = ghosts_from = menus_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {

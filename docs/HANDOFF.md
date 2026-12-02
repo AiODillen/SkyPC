@@ -802,6 +802,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
   `eos_dungeon_hud` keeps that and only skips the drawing. A temp `before` hook on Render3dElement64 logging `lr` is how it was found.
 - A new hook needs a row in `find_hook()`'s table (end of `cfie_hooks.cpp`) besides `hooks.txt`; else start fails: "libcfie_game.so was not built for this version of the program".
 - Dungeon tile grid = engine A BG2 (64 x 32, scrolled like BG3); `sub_02051D8C` layer arg 0 = BG2, 1 = BG3. `ffcc_map_layers` is a per-BG bitmask.
+- The game pads a thousands comma to a digit's width ("1," | "000" with a 3 px hole): native text joins the pieces (`splits_a_number`,
+  game_ui.cpp rich_rows) and right-aligns an amount that stands in its own column at a window's right edge (money boxes).
 - Game windows (menus, message boxes): WINDOW_LIST EU 0x022A921C, 20 x 0xE0; screen 0 = SCREEN_MAIN (dungeon view). Leader HP for pokes: dungeon -> +0x1A22C entity -> +0xB4 info -> +0x10
   (s16; `--poke-at-frame F addr val` writes one byte; dump with `--dump-ram-at-frame` to get the address for a replay).
 - Dungeon map = engine A BG1, 8bpp with BG ext palettes (DISPCNT bit 30): colours are in VRAM E, not 0x05000000 (`Runtime::peek_bg_ext_palette`). BG0 is the 3D layer there.

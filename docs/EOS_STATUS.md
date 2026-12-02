@@ -2,6 +2,25 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-02 (3): money numbers; defeat and SOS mail tests
+
+**Done** (user: "okay next. and do make the monex box nicer")
+- Native numbers no longer show a hole after the thousands comma ("5,000", "Exp. Pts.: 1,679"); the money box's amount ends at
+  the box's right edge as in the original (looked at: Xatu money box, bank boxes, "The Last Outing").
+- New test command `faint` (input_script, `cfie::request_faint`). A `--dump` replay now keeps `--poke-at-frame` pokes that lie
+  after its checkpoint (they were all cleared).
+- New scenarios `native_menus_dungeon_defeat`, `native_menus_dungeon_sos` (local dump `bug-destination-cursor`): rescue question,
+  quicksave notices, awaiting-rescue title menu, Friend Rescue, Rescue Mail / Get Help, send ways, Friend Rescue Password: all
+  drawn natively (single-run pictures looked at).
+
+**Broken / open**
+- Full `ctest` not yet run on this change (the number join and right alignment can move other pictures with amounts or prices).
+- Not covered: receiving mails / A-OK / thank-you, in-town SOS picker, sending Wonder Mail S, the ticket lottery.
+- Known failures from before: `coop_fight` / `coop_two_players` pictures.
+
+**Next**
+- `./dev port test -j6 > ../work/check-all6.log`; look at every changed picture before `--update`.
+
 ## 2026-12-02 (2): paid services with items, assembly, guild books; the record box's rule
 
 **Done** (user: "alright continue with the rest")
@@ -13,8 +32,7 @@
   `coop_two_players` pictures (co-op camera).
 
 **Broken / open**
-- Seen, not changed: the money box's "5, 000" has a wider gap after the comma than the original (digits keep the game's x,
-  the native font is narrower).
+- (fixed in section (3)) the money box's "5, 000" gap.
 - Not covered: SOS mail, sending Wonder Mail S, the ticket lottery (docs/NATIVE_UI_TESTS.md).
 
 **Next**

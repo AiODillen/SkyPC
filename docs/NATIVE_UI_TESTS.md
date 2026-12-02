@@ -59,6 +59,8 @@ checkpoint, then the steps; see HANDOFF).
 | Accepting a recruit (question, nickname keyboard) | `acting menu/25/65` | `native_menus_accept_member` |
 | Title: Wonder Mail S (Send/Receive, ways, password keyboard) | A, A, Down on the title | `native_menus_title_wonder_mail` |
 | Title: Other (Adventure Log, Delete Save Data's record box and question) | A, A, Down, Down | `native_menus_title_other` |
+| Defeat without rescue: "The Last Outing" record | bug dump `bug-destination-cursor`, Beach Cave, `faint` | `native_menus_dungeon_defeat` |
+| Defeat with rescue: question, quicksave notices, awaiting-rescue title menu, Friend Rescue, Rescue Mail / Get Help, SOS mail ways and password | the same, two pokes (below) | `native_menus_dungeon_sos` |
 | Save prompt, quick tips | bedtime scene | `save_prompt_first_night` |
 | Title menu | boot | `boot_*`, `eos_native_ui_title*` fixtures |
 | Questionnaire, team-name keyboard, quiz | new game | `opening_layouts`, `chapter2_*` (pictures only) |
@@ -95,10 +97,15 @@ Bag items for a test (EU): 6 bytes per slot from 0x022A4164: flags 1, held 0, qu
 Scripted presses reach the game only, not the port's own dialogs; `EOS_TEST_WONDER_MAIL_AGREE=1` answers the achievements
 warning before the password screen.
 
+`step F faint` defeats the leader at its next turn (the game's HandleFaint, damage source "hunger"; test commands count as
+casual play for achievements). Rescue is off in the early dungeons (`DUNGEON_RESTRICTIONS[id].max_rescue_attempts`, 255; Beach
+Cave: EU byte 0x020A11F8) and Friend Rescue is a title entry only with performance progress flag 4 (byte 0x022ABB7B; 0x12 keeps
+flag 1): poke both before the faint. `--poke-at-frame` steps after a dump's checkpoint apply to the replay.
+
 ## Not covered yet
 
-- SOS Mail: the title and in-town SOS menus and the "ask for rescue" prompt need a defeat in a rescue-able dungeon (the picker
-  returns at once without a mail).
+- SOS Mail beyond sending the first mail by password: receiving mails, A-OK and thank-you mails, the wireless and Wi-Fi ways,
+  the in-town SOS picker (menu 35).
 - Sending Wonder Mail S (needs an accepted job that qualifies).
 - The ticket lottery (menu 33 opens nothing through the Xatu patch, even with tickets in the bag).
 - Chimecho's assembly with recruits to add or remove (the test save has only the hero and partner); evolution at Luminous Spring

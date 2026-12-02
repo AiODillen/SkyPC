@@ -57,6 +57,7 @@ std::atomic<bool> track_stairs{false};
 std::atomic<bool> request_stairs{false};
 std::atomic<int> request_levels{0};
 std::atomic<bool> request_skip{false};
+std::atomic<bool> request_faint{false};
 std::atomic<int> cheat_note{0};
 std::atomic<int> wonder_mail_uses{0};
 std::atomic<int> test_wonder_mail{0};
@@ -1185,13 +1186,14 @@ int eos_auto_explore(NtrCpu* c);  // (speed_hooks.cpp)
 extern "C" int eos_leader_cheats(NtrCpu* c) {
     constexpr uint32_t kDungeonPtr = 0x02354138, kGetLeader = 0x022E9F30, kTryWarp = 0x02321770, kGetStairsPos = 0x02336F90,
                        kStairsMenu = 0x0234F504, kLevelUpItemEffect = 0x02303488, kGetNbFloors = 0x0204F8B4,
-                       kBossFight = 0x022E11C0;
+                       kBossFight = 0x022E11C0, kHandleFaint = 0x022F8938;
     eos_auto_explore(c);  // (Auto-explore: picks the D-pad step the frontend presses next frame)
     const bool stairs = cfie::request_stairs.exchange(false, std::memory_order_relaxed);
     const int levels = cfie::request_levels.exchange(0, std::memory_order_relaxed);
     const bool skip = cfie::request_skip.exchange(false, std::memory_order_relaxed);
     const uint32_t d = ntr_rd32(c, kDungeonPtr);
-    if ((!stairs && levels <= 0 && !skip) || !d) return 0;
+    const bool faint = cfie::request_faint.exchange(false, std::memory_order_relaxed);
+    if ((!stairs && levels <= 0 && !skip && !faint) || !d) return 0;
     uint32_t saved[16];
     std::memcpy(saved, c->r, sizeof saved);
     c->r[13] = (c->r[13] - 32) & ~7u;
@@ -1228,6 +1230,15 @@ extern "C" int eos_leader_cheats(NtrCpu* c) {
                 if (!ntr_rd16(c, action)) ntr_wr16(c, action, 1);  // (any action leaves the loop; the floor ends before it runs)
                 leave = 1;
             }
+        }
+        if (faint) {  // HandleFaint(leader, damage source: past the moves, responsible: itself)
+            c->r[0] = leader;
+            c->r[1] = 592;  // DAMAGE_SOURCE_HUNGER: its sentence needs no attacker
+            c->r[2] = leader;
+            ntr_call(c, kHandleFaint);
+            std::fprintf(stderr, "cheat: leader fainted\n");
+            if (!ntr_rd16(c, action)) ntr_wr16(c, action, 1);
+            leave = 1;
         }
         if (stairs && !leave) {
             c->r[0] = scratch + 8;

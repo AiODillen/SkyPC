@@ -17,6 +17,7 @@
 //   levelup N              cheat: in a dungeon, at the leader's next turn every team member gains N levels (Golden Seed)
 //   explore 1|0            Auto-explore on / off (the action auto_explore; recorded)
 //   sceneskip N            recorded by Skip cutscenes already seen: ground logic runs N extra times a frame (0 = off)
+//   faint                  testing: in a dungeon, the leader faints at its next turn (the defeat's screens)
 //   skipfloors             cheat: in a dungeon, at the leader's next turn go to the last floor (on it: finish the dungeon)
 //   acting SPEC            testing/debugging: start a story point at the frame loop of this frame, exactly as --acting-at-frame
 //                          does (SPEC: story:11, story:s:V05P01A/M05A0102, common/EVENT_M05_01, LEVEL/SCENE). Recorded by
@@ -60,6 +61,7 @@ struct Step {
     bool stairs = false;  // cheat: the leader onto the stairs (cfie::request_stairs)
     int levels = 0;       // cheat: the team gains this many levels (cfie::request_levels)
     bool skip = false;    // cheat: to the last floor / finish the dungeon (cfie::request_skip)
+    bool faint = false;   // testing: in a dungeon, the leader faints at its next turn (cfie::request_faint)
     int explore = -1;     // Auto-explore on (1) / off (0) (cfie::auto_explore)
     int scene_skip = -1;  // Skip cutscenes already seen: extra ground logic passes per frame from here on (cfie::scene_repeat)
     int pass = 0;         // co-op free roam: team slot + 1 that passes its turn (`pass N`, recorded; cfie::coop_request_pass)

@@ -88,6 +88,11 @@ std::string glyph_source(const GlyphAsset& a, uint16_t colour) {
 // (male/female signs, unknown codes) are drawn from the ROM font bitmap. `s` = host px per DS px for icons and bitmap glyphs.
 // A gap of more than `gap` DS px between glyphs (spaces are glyphs too) starts a new item.
 struct RowItem { int x; std::string rml; bool text = false; int end = 0; int icon = -1; bool blank = false; std::string plain; };
+bool is_number(const std::string& s) { return !s.empty() && s.find_first_not_of("0123456789,") == std::string::npos; }
+bool is_digit(char c) { return c >= '0' && c <= '9'; }
+bool splits_a_number(const std::string& left, const std::string& right) {  // "…1," | "000…"
+    return left.size() > 1 && left.back() == ',' && is_digit(left[left.size()-2]) && !right.empty() && is_digit(right.front());
+}
 // `split`: {row y, x}: on that row an item also ends before the first glyph at or right of x (the entry caret goes there).
 std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<uint16_t,256>& palette, float s, int gap = 6, std::pair<int,int> split = {-1, 0}) {
     const auto px = [&](float v) { return std::to_string(int(v * s)) + "px"; };
@@ -129,7 +134,16 @@ std::map<int, std::vector<RowItem>> rich_rows(const Window& w, const std::array<
         rows[y].push_back({g.x, "<div class='icon' style='width:"+px(g.asset->width)+";height:"+px(g.asset->height)
             + ";decorator:image("+icon_source(*g.asset,palette)+" fill)'/>", false, g.x + g.asset->width, int(g.index)});
     }
-    for (auto& [y, items] : rows) std::stable_sort(items.begin(), items.end(), [](const RowItem& a, const RowItem& b) { return a.x < b.x; });
+    for (auto& [y, items] : rows) {
+        std::stable_sort(items.begin(), items.end(), [](const RowItem& a, const RowItem& b) { return a.x < b.x; });
+        // The game pads a thousands comma to a digit's width: "1," and "000" are one number, not two columns.
+        for (size_t i = 1; i < items.size();) {
+            RowItem &a = items[i-1], &b = items[i];
+            if (a.text && b.text && splits_a_number(a.plain, b.plain) && b.x - a.end <= 4)
+                a.rml += b.rml, a.plain += b.plain, a.end = b.end, items.erase(items.begin() + i);
+            else ++i;
+        }
+    }
     return rows;
 }
 // Positioned RML at `s` host px per DS px: separator lines, then one line per glyph row starting at the row's first x, its runs and
@@ -167,11 +181,16 @@ std::string rich_html(const Window& w, const std::array<uint16_t,256>& palette, 
             continue;
         }
         if (columns) {  // items that follow each other without a gap (a colour change) share one positioned line
-            for (size_t i = 0; i < items.size(); ++i) {
+            // An amount in a column of its own at the right edge (the money boxes) ends where the game's does: right-aligned.
+            const auto& last = items.back();
+            const bool amount = last.text && last.plain.size() > 1 && is_number(last.plain) && w.width - last.end <= 12
+                && (items.size() == 1 || last.x > items[items.size()-2].end + 2);
+            for (size_t i = 0; i < items.size() - (amount ? 1 : 0); ++i) {
                 if (i == 0 || items[i].x > items[i-1].end + 2) html += std::string(i ? "</div>" : "")+"<div class='run' style='left:"+px(items[i].x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";
                 html += items[i].rml;
             }
-            if (!items.empty()) html += "</div>";
+            if (items.size() > (amount ? 1u : 0u)) html += "</div>";
+            if (amount) html += "<div class='run' style='left:0px;width:"+px(last.end)+";text-align:right;top:"+px(y-1)+";font-size:"+px(11)+"'>"+last.rml+"</div>";
             continue;
         }
         html += "<div class='run' style='left:"+px(items.front().x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";
