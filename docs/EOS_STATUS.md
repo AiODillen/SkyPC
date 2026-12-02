@@ -2,7 +2,7 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
-## 2026-12-02 (menus 1): full menu coverage pass: friend code, Sky Jukebox, Options menus (branch `menus`, in progress)
+## 2026-12-02 (menus 1): full menu coverage pass: friend code, Sky Jukebox, Options menus (branch `menus`)
 
 **Done** (user: "Try to get full coverage of all menus in the game"; worktree `../port-menus`, because `port/` is in use)
 - Friend code entry (title > Other > Nintendo WFC): the digit pad and the question box were hidden and never drawn. Causes: only
@@ -12,17 +12,22 @@
   game-drawn: native now (`journal_panel`, behaviour key `panels N`). Title "Other" with 8 entries kept inside the picture.
 - Script menus 0-95 opened through Xatu: those that open anything are native (before this change's build for ids 0-15).
 - New scenarios, pictures looked at: `native_menus_title_{jukebox,friend_code}`, `native_menus_{ground,dungeon}_options`.
+- Full ctest on this code, hidden-window detector on: 111/118; the other 7 were pictures of menus that touched the top edge and
+  moved a few pixels down with the rim margin (compared by eye, references updated), rerun 7/7 (`../work/menus-{full,rerun}.log`).
 
 **Broken / open**
-- Not verified yet: the full ctest on the final code is still running (`../work/menus-full.log`, EOS_UI_VANISH_TRACE=1).
-  Menus clamped to the picture's top or bottom moved by the new rim margin: their references may need review.
-- Not in the `port/` dev build and not released: `port/` is on `online` with another session's uncommitted work.
+- Not in the `port/` dev build and not released: `port/` is on `online` with another session's work.
+- The updated and new references are in `port-menus/scenarios/goldens/` only (not in git): copy them to `port/scenarios/goldens/`
+  at the merge (title_other, title_wonder_mail, ground_others, board_outlaw, job_board_list, opening_layouts, dungeon_sos, and the
+  four new scenarios).
+- `skip_seen_scenes`: a portrait is hidden but not drawn for 20+ frames from frame 1071 (also with the build before this change).
 - Not checked: receiving rescue mails / A-OK / thank-you, sending Wonder Mail S, the ticket lottery, SOS picker, evolution
   beyond the refusal, the other four menu styles. End credits and the debug menu are game-drawn on purpose.
 - The Window Option frame type has no visible effect on native panels (they use the menu style).
 
 **Next**
-- Read `../work/menus-full.log`; grep `VANISH` in `build/scenario_out/*/run.log`; look at changed pictures; then merge `menus`.
+- Merge `menus` into the branch the next release comes from (`main.cpp` also changes on `online`: behaviour keys), copy the
+  references, `./dev port build`, full ctest.
 
 ## 2026-12-02: 0.6.8-alpha published (menu fixes)
 
