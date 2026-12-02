@@ -5,6 +5,7 @@
 //   S <save hash>                                  a snapshot; its P and T lines follow
 //   P <box> <index> <kind> <quantity> <flags> <stack> <units> <item>...
 //   T <item> <state>
+//   N <dungeon> <run>                              the run being played, if any
 //   end
 #include "item_ledger_store.hpp"
 
@@ -36,7 +37,7 @@ std::string save_hash(std::span<const uint8_t> save) {
 void Store::commit(const std::string& hash, const State& s) {
     events_.insert(s.events.begin(), s.events.end());
     records_.insert(s.records.begin(), s.records.end());
-    Snapshot snap{hash, s.places, {}};
+    Snapshot snap{hash, s.places, {}, s.dungeon, s.run};
     for (const auto& [id, r] : s.records) snap.states[id] = r.state;
     std::erase_if(snapshots_, [&](const Snapshot& x) { return x.hash == hash; });
     snapshots_.push_back(std::move(snap));
@@ -46,6 +47,8 @@ void Store::commit(const std::string& hash, const State& s) {
 State Store::expand(const Snapshot& s) const {
     State out;
     out.places = s.places;
+    out.dungeon = s.dungeon;
+    out.run = s.run;
     for (const auto& [id, state] : s.states) {
         Record r = records_.at(id);
         r.state = state;
@@ -111,6 +114,8 @@ bool Store::parse(std::istream& in) {
             std::string id, state;
             if (snapshots_.empty() || !(l >> id >> state) || !records_.count(id)) return false;
             snapshots_.back().states[id] = state;
+        } else if (tag == "N") {
+            if (snapshots_.empty() || !(l >> snapshots_.back().dungeon >> snapshots_.back().run)) return false;
         } else {
             return false;
         }
@@ -162,6 +167,7 @@ bool Store::write(const std::filesystem::path& file) const {
                 out << '\n';
             }
             for (const auto& [id, state] : s.states) out << "T " << id << ' ' << state << '\n';
+            if (!s.run.empty()) out << "N " << s.dungeon << ' ' << s.run << '\n';
         }
         out << "end\n";
         out.flush();

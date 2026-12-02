@@ -1,0 +1,18 @@
+# Item ledger: an item put on the floor and picked up again (by the partner, walking over it) keeps its ID.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+step 1200 press X 2
+step 1300 press Down 2
+step 1400 press A 2
+step 1500 press A 2
+step 1700 press Down 2
+step 1800 press A 2
+step 2100 press Left 8
+frames 2501
+env EOS_LEDGER_TRACE=1
+setting interface.achievement_toasts=false
+expect ^ledger: move \S+ bag:\d+ -> floor:\d+$
+expect ^ledger: move \S+ floor:\d+ -> bag:\d+$
+forbid ^ledger: end \S+ lost_track
+shot 2000 placed
+shot 2200 picked

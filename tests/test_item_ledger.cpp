@@ -185,6 +185,58 @@ int main() {
         check(l.records().at(c).state == "used", "any kind: vanished in that frame: used");
         check(l.records().at(b).state == "lost_track", "any kind: vanished later: not used");
     }
+    const Place tile{Box::Floor, 12 | 34 << 16};
+    {   // floor_put: an offered tile takes the ID that left the bag, in either order of the two
+        for (const bool offer_first : {true, false}) {
+            std::string a, b, c;
+            Ledger l = three(a, b, c);
+            if (offer_first) {
+                l.offer(tile, berry(), 5);
+                l.observe(kBag, {{bag(0), berry()}, {bag(1), berry()}, {bag(2), berry()}}, 5, 100);
+                check(!l.places().count(tile), "floor: nothing free yet, nothing placed");
+            }
+            l.hint(Hint::RemovedInPlace, bag(2));
+            l.observe(kBag, {{bag(0), berry()}, {bag(1), berry()}}, 6, 100);
+            if (!offer_first) l.offer(tile, berry(), 6);
+            l.observe(kBag, {{bag(0), berry()}, {bag(1), berry()}}, 7, 100);
+            check(l.places().count(tile) && l.places().at(tile).units == std::vector<std::string>{c}, "floor: the ID is on the tile");
+            l.lift(tile, 400);
+            l.observe(kBag, {{bag(0), berry()}, {bag(1), berry()}, {bag(2), berry()}}, 400, 100);
+            check(id_at(l, bag(2)) == c && !l.places().count(tile), "floor: picked up: the same ID");
+            check(l.records().size() == 3, "floor: nothing minted");
+        }
+    }
+    {   // floor_natural: a spawn nobody gave anything to gets no ID, and the offer goes stale
+        std::string a, b, c;
+        Ledger l = three(a, b, c);
+        l.offer(tile, berry(), 5);
+        l.observe(kBag, {{bag(0), berry()}, {bag(1), berry()}, {bag(2), berry()}}, 5, 100);
+        l.settle(5 + Ledger::kSettleFrames);
+        l.hint(Hint::RemovedInPlace, bag(2));
+        l.observe(kBag, {{bag(0), berry()}, {bag(1), berry()}}, 100, 100);
+        check(!l.places().count(tile) && l.records().size() == 3, "natural spawn: no ID, stale offer gone");
+    }
+    {   // floor_left: what is still on the floor when it is left behind ends as lost
+        std::string a, b, c;
+        Ledger l = three(a, b, c);
+        l.offer(tile, berry(), 5);
+        l.observe(kBag, {{bag(0), berry()}, {bag(1), berry()}}, 5, 100);
+        l.leave_floor(900);
+        l.settle(900 + Ledger::kSettleFrames);
+        check(l.records().at(c).state == "lost" && !l.places().count(tile), "floor left: lost");
+    }
+    {   // context_and_fallback: new events carry the run; after a defeat, what vanishes is lost
+        std::string a, b, c;
+        Ledger l = three(a, b, c);
+        l.context(7, 3, "run1");
+        l.observe(kBag, {{bag(0), berry()}, {bag(1), berry()}, {bag(2), berry()}, {bag(3), berry()}}, 5, 100);
+        const Origin o = l.events().at(l.records().at(id_at(l, bag(3))).event).origin;
+        check(o.dungeon == 7 && o.floor == 3 && o.run == "run1", "context: dungeon, floor, run");
+        l.vanished_as("lost");
+        l.observe(kBag, {{bag(0), berry()}}, 500, 100);
+        l.settle(500 + Ledger::kSettleFrames);
+        check(l.records().at(c).state == "lost", "defeat: lost");
+    }
     namespace fs = std::filesystem;
     const fs::path dir = fs::temp_directory_path() / ("skypc-ledger-test-" + random_id());
     fs::create_directories(dir);
@@ -195,11 +247,13 @@ int main() {
         l.observe(kBoth, {{bag(0), berry()}, {storage(5), spikes(3)}}, 1, 1234);
         Store s;
         check(s.load(file) && !s.newest(), "round trip: a missing file is an empty store");
+        l.context(7, 3, "run9");
         s.commit("aaaa", l.state());
         check(s.write(file), "round trip: written");
         Store r;
         check(r.load(file), "round trip: loaded");
         check(r.find("aaaa") && *r.find("aaaa") == l.state(), "round trip: same state");
+        check(r.find("aaaa")->run == "run9" && r.find("aaaa")->dungeon == 7, "round trip: run kept");
     }
     {   // reload_older_save
         Ledger l = make();

@@ -294,7 +294,8 @@ main 0200f4ac after eos_ledger_look               # RemoveItem (leaves a hole)
 main 0200f600 after eos_ledger_look               # RemoveEquivItem
 main 0200f6a8 after eos_ledger_look               # RemoveEquivItemNoHole
 main 0200f7c0 after eos_ledger_look               # RemoveItemNoHoleCheck
-main 0200f92c after eos_ledger_look               # AddItemToBag
+main 0200f92c before eos_ledger_adding            # AddItemToBag
+main 0200f92c after eos_ledger_added
 main 02010248 after eos_ledger_look               # RemoveItemAtIdxInStorage
 main 0201028c after eos_ledger_look               # RemoveBulkItemInStorage
 main 02010308 after eos_ledger_look               # RemoveItemInStorage
@@ -302,3 +303,14 @@ main 020103c4 after eos_ledger_look               # AddBulkItemToStorage
 main 02010454 after eos_ledger_look               # AddItemToStorage
 main 020104cc after eos_ledger_look               # SortItemsInStorage
 ov029 022ebfbc before eos_ledger_use              # RemoveUsedItem: what vanishes during it was used
+ov029 02346120 after eos_ledger_spawned           # SpawnItem
+ov029 023462a8 before eos_ledger_lift             # RemoveGroundItem
+ov029 022f5cb4 before eos_ledger_use              # UseSingleUseItem
+ov029 022f5e78 before eos_ledger_throwing         # UseThrowableItem
+ov029 022f5e78 after eos_ledger_thrown
+ov029 022f8938 before eos_ledger_fainting         # HandleFaint
+ov029 022f8938 after eos_ledger_fainted
+ov029 02345c40 before eos_ledger_picking          # TryLeaderItemPickUp
+ov029 02345c40 after eos_ledger_picked
+ov029 0230fbd8 before eos_ledger_picking_entity   # TryNonLeaderItemPickUp
+ov029 0230fbd8 after eos_ledger_picked

@@ -3430,7 +3430,7 @@ private:
         if (++ledger_playing_ <= 60) return;
         const ledger::Mem mem{[this](uint32_t a) { return runtime_->peek8(a); }, [this](uint32_t a) { return runtime_->peek16(a); },
                               [this](uint32_t a) { return runtime_->peek32(a); }};
-        ledger::tick(mem, frames_);
+        ledger::tick(mem, frames_, presenter_.dungeon(), ground_);
     }
 
     void flush_save() {

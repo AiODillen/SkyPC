@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-02 (8): item ledger follows items in dungeons (branch `online`)
+
+**Done**
+- The bag and storage step (section 7) is closed: its 42 ledger and native menu tests passed.
+- Dungeons: items put or thrown on the floor keep their ID and get it back when picked up by the leader or a partner;
+  throws that hit end "used"; what a defeat takes ends "lost"; floors left behind end their items "lost"; new items carry
+  dungeon, floor and a run ID that a resumed quicksave keeps. Held items need nothing: in a dungeon they are bag items.
+- Scenarios `ledger_drop_pickup`, `ledger_throw`, `ledger_held`, `ledger_defeat`, `ledger_quicksave` pass run one by one.
+
+**Broken / open**
+- The `ledger|coop|dungeon` test run was still going at this commit, so this step is not closed.
+- Not tested: a throw that hits a Pokemon, revival by a Reviver Seed, pickup by the leader's own walk, held items in town.
+- Where items come from and sales are not recorded yet.
+
+**Next**
+- Read that test run, close task 6, then task 7 (origins).
+
 ## 2026-12-02 (7): item ledger follows bag and storage moves (branch `online`)
 
 **Done**

@@ -1,0 +1,17 @@
+# Item ledger: the leader's defeat (`faint`, six poked Oran Berries in Beach Cave): what the game takes out of the bag ends
+# as lost, not lost track of.
+save eos-beach-cave
+repeat 600 870 45 press A 2
+arg --poke-at-frame 900 022a4164 1 --poke-at-frame 900 022a4168 70 --poke-at-frame 900 022a416a 1 --poke-at-frame 900 022a416e 70 --poke-at-frame 900 022a4170 1 --poke-at-frame 900 022a4174 70 --poke-at-frame 900 022a4176 1 --poke-at-frame 900 022a417a 70 --poke-at-frame 900 022a417c 1 --poke-at-frame 900 022a4180 70 --poke-at-frame 900 022a4182 1 --poke-at-frame 900 022a4186 70
+step 1300 faint
+repeat 1450 9000 250 press B 2
+repeat 1575 9000 250 press A 2
+frames 9201
+env EOS_LEDGER_TRACE=1
+setting interface.achievement_toasts=false
+expect ^ledger: end \S+ lost at bag:\d+$
+forbid ^ledger: end \S+ lost_track
+shot 2500 defeat
+shot 4000 mid
+shot 6000 later
+shot 9200 after

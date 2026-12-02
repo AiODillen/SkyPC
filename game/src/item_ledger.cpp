@@ -20,6 +20,35 @@ void Ledger::hint(Hint h, Place p) {
 void Ledger::expect_origin(uint16_t kind, Origin o, uint64_t frame) { origins_.push_back({kind, std::move(o), frame}); }
 void Ledger::expect_end(uint16_t kind, const std::string& state, uint64_t frame) { ends_.push_back({kind, state, frame}); }
 
+void Ledger::offer(Place p, Item item, uint64_t frame) { offers_.push_back({p, item, frame}); }
+
+void Ledger::lift(Place p, uint64_t frame) {
+    std::erase_if(offers_, [&](const Offer& o) { return o.place == p; });
+    const auto it = places_.find(p);
+    if (it == places_.end()) return;
+    to_limbo(it->second.units, frame);
+    places_.erase(it);
+}
+
+void Ledger::leave_floor(uint64_t) {
+    offers_.clear();
+    for (auto it = places_.lower_bound({Box::Floor, 0}); it != places_.end() && it->first.box == Box::Floor;) {
+        for (const auto& id : it->second.units) {
+            Record& r = records_.at(id);
+            r.state = "lost";
+            where_.erase(id);
+            changes_.push_back({Change::End, id, r.kind, it->first, {}, {}, r.state});
+        }
+        it = places_.erase(it);
+    }
+}
+
+void Ledger::context(uint16_t dungeon, uint8_t floor, std::string run) {
+    dungeon_ = dungeon;
+    floor_ = floor;
+    run_ = std::move(run);
+}
+
 bool Ledger::box_differs(Box box, const Snapshot& now) const {
     auto a = places_.lower_bound({box, 0});
     auto b = now.lower_bound({box, 0});
@@ -145,6 +174,7 @@ void Ledger::observe(std::span<const Box> covered, const Snapshot& now, uint64_t
                     origins_.erase(x);
                     break;
                 }
+                if (o.run.empty() && !run_.empty()) o.dungeon = dungeon_, o.floor = floor_, o.run = run_;
                 const std::string id = ids_();
                 events_[id] = Event{id, o, time};
                 ev = event_for.emplace(kind, id).first;
@@ -155,6 +185,22 @@ void Ledger::observe(std::span<const Box> covered, const Snapshot& now, uint64_t
             e.units.push_back(id);
             changes_.push_back({Change::New, id, kind, {}, p, events_.at(ev->second).origin.type, {}});
         }
+    }
+    for (auto o = offers_.begin(); o != offers_.end();) {
+        auto& free = pool[o->item.kind];
+        const size_t need = units_of(o->item);
+        if (places_.count(o->place) || !need || free.size() < need) {
+            ++o;
+            continue;
+        }
+        Entry& e = places_[o->place] = Entry{o->item, {}};
+        for (size_t i = 0; i < need; ++i) {
+            records_.at(free.front()).state = "held";
+            put(free.front(), o->place);
+            e.units.push_back(free.front());
+            free.pop_front();
+        }
+        o = offers_.erase(o);
     }
     for (auto& [kind, free] : pool)
         for (const auto& id : free) {
@@ -171,7 +217,7 @@ void Ledger::settle(uint64_t frame) {
             continue;
         }
         Record& r = records_.at(l.id);
-        r.state = "lost_track";
+        r.state = fallback_.empty() ? "lost_track" : fallback_;
         for (auto x = ends_.begin(); x != ends_.end(); ++x) {
             const uint64_t apart = x->frame > l.since ? x->frame - l.since : l.since - x->frame;
             if (x->kind ? x->kind != r.kind || apart > kSettleFrames : apart != 0) continue;
@@ -184,6 +230,7 @@ void Ledger::settle(uint64_t frame) {
         changes_.push_back({Change::End, l.id, r.kind, last, {}, {}, r.state});
     }
     limbo_ = std::move(keep);
+    std::erase_if(offers_, [&](const Offer& x) { return frame >= x.frame + kSettleFrames; });
     std::erase_if(origins_, [&](const ExpectOrigin& x) { return frame >= x.frame + kSettleFrames; });
     // (an end's item may vanish up to kSettleFrames after the call that announced it, and is settled that long after)
     std::erase_if(ends_, [&](const ExpectEnd& x) { return frame >= x.frame + 2 * kSettleFrames; });
@@ -193,6 +240,11 @@ void Ledger::restore(State s) {
     places_ = std::move(s.places);
     records_ = std::move(s.records);
     events_ = std::move(s.events);
+    dungeon_ = s.dungeon;
+    floor_ = 0;
+    run_ = std::move(s.run);
+    fallback_.clear();
+    offers_.clear();
     where_.clear();
     limbo_.clear();
     hints_.clear();

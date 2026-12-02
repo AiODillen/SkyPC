@@ -817,7 +817,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 ## Roadmap (tick as you go; details in GOALS.md)
 - [ ] Soft online (branch `online`, spec `docs/superpowers/specs/2026-12-02-soft-online-design.md`): [x] invader spike; item
   ledger (plan `docs/superpowers/plans/2026-12-02-item-ledger-and-invader-spike.md`): [x] logic, file, live bag/storage
-  [ ] movers (code in, full run pending) [ ] dungeon items [ ] origins; then [ ] server [ ] invasions
+  [x] movers [ ] dungeon items (code in, test run pending) [ ] origins; then [ ] server [ ] invasions
 - [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4, Complete Team Control, Exp. Share, push allies, partner traps, pitfall tweak, no one-room Monster Houses, starter / same-type partner (tier 2 done); AppraiseAll (`game.appraise_all`; custom text ids 0xFF00+ via `eos_custom_string`); skip cutscenes already seen (`game.skip_seen_scenes`, tier 1 done); tier 3: [x] auto-explore (action `auto_explore`, key E) [x] move stats display (`game.move_stats`) [-] timer/FPS and soft reset (dropped, user 2026-11-27); [x] item / IQ details (`interface.item_info`) [ ] soft reset
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
 - [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ

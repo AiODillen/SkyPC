@@ -1,0 +1,26 @@
+# Item ledger: a thrown item ends as used (it hit something) or lies on the floor with its ID; nothing is lost track of.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+arg --poke-at-frame 900 022a4170 1 --poke-at-frame 900 022a4174 70 --poke-at-frame 900 022a4176 1 --poke-at-frame 900 022a417a 70
+step 1200 press X 2
+step 1300 press Down 2
+step 1400 press A 2
+step 1500 press Down 2
+step 1530 press Down 2
+step 1560 press Down 2
+step 1650 press A 2
+step 1750 press Down 2
+step 1780 press Down 2
+step 1810 press Down 2
+step 1850 press A 2
+frames 2601
+env EOS_LEDGER_TRACE=1
+setting interface.achievement_toasts=false
+expect ^ledger: (end \S+ used at|move \S+) bag:3( -> floor:\d+)?$
+# (nothing is here to hit: it lands)
+expect ^ledger: move \S+ bag:3 -> floor:\d+$
+forbid ^ledger: end
+forbid ^ledger: end \S+ lost_track
+shot 1720 actions
+shot 1830 chosen
+shot 2600 thrown

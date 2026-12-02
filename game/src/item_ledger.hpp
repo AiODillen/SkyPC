@@ -60,6 +60,8 @@ struct State {
     std::map<Place, Entry> places;
     std::map<std::string, Record> records;
     std::map<std::string, Event> events;
+    uint16_t dungeon = 0;  // the dungeon and run being played (empty run: none)
+    std::string run{};
     bool operator==(const State&) const = default;
 };
 struct Change {
@@ -83,6 +85,16 @@ public:
     // whatever vanishes in this very frame).
     void expect_origin(uint16_t kind, Origin o, uint64_t frame);
     void expect_end(uint16_t kind, const std::string& state, uint64_t frame);
+    // The floor is not observed (only the items the player put there are followed). offer: the game put `item` on tile `p`;
+    // it takes units of that kind that are free at one of the next observes, if any (a natural item gets none). lift: the
+    // item leaves tile `p`; its units are free for the next observe. leave_floor: what is still on the floor ends as lost.
+    void offer(Place p, Item item, uint64_t frame);
+    void lift(Place p, uint64_t frame);
+    void leave_floor(uint64_t frame);
+    // Where new items come into being from here on (an empty run: not in a dungeon).
+    void context(uint16_t dungeon, uint8_t floor, std::string run);
+    // The state of items that vanish with nothing said about them, instead of "lost_track" ("" back to that).
+    void vanished_as(std::string state) { fallback_ = std::move(state); }
     // What the covered boxes hold now.
     void observe(std::span<const Box> covered, const Snapshot& now, uint64_t frame, int64_t time);
     // Ends what stayed unclaimed for kSettleFrames; drops stale expectations.
@@ -93,7 +105,9 @@ public:
     const std::map<std::string, Record>& records() const { return records_; }
     const std::map<std::string, Event>& events() const { return events_; }
     std::vector<Change> take_changes();
-    State state() const { return {places_, records_, events_}; }
+    const std::string& run() const { return run_; }
+    uint16_t dungeon() const { return dungeon_; }
+    State state() const { return {places_, records_, events_, dungeon_, run_}; }
     // Replaces what is held with `s` and forgets everything waiting. An item `s` calls held but places nowhere is lost track of.
     void restore(State s);
 
@@ -116,6 +130,11 @@ private:
         std::string state;
         uint64_t frame;
     };
+    struct Offer {
+        Place place;
+        Item item;
+        uint64_t frame;
+    };
     void apply_hints(std::span<const Box> covered, const Snapshot& now, uint64_t frame);
     bool box_differs(Box box, const Snapshot& now) const;
     void to_limbo(const std::vector<std::string>& units, uint64_t frame);
@@ -131,6 +150,10 @@ private:
     std::vector<ExpectOrigin> origins_;
     std::vector<ExpectEnd> ends_;
     std::vector<Change> changes_;
+    std::vector<Offer> offers_;
+    uint16_t dungeon_ = 0;
+    uint8_t floor_ = 0;
+    std::string run_, fallback_;
 };
 
 std::string random_id();  // 128 random bits, 32 hex characters

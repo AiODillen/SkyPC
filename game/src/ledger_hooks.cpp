@@ -17,6 +17,9 @@ namespace ledger {
 namespace {
 
 constexpr uint32_t kBagPtr = 0x020AFF70, kItemTablePtr = 0x020AFF78;
+constexpr uint32_t kDungeonPtr = 0x02354138, kDungeonId = 0x748, kDungeonFloor = 0x749;
+constexpr uint32_t kEntityTypeMonster = 1;  // entity + 0
+constexpr uint32_t kEntityMonster = 0xB4, kMonsterLeader = 0x07, kMonsterHp = 0x10;
 constexpr uint32_t kBagSize = 50, kBags = 3, kStorageSize = 1000, kStorageIds = 0x38A, kStorageQuantities = 0xB5A;
 constexpr uint32_t kItemKinds = 1400;
 constexpr uint8_t kCategoryMoney = 6, kCategoryThrownArc = 1;
@@ -29,6 +32,11 @@ struct Live {
     std::optional<State> at_write;  // what was held when the game last wrote its save
     bool looked = false;      // the items have been read since the save was attached
     uint64_t frame = 0;       // the last frame looked at (guest hooks happen "in" it)
+    int floor_seen = -1;      // dungeon << 8 | floor of the last frame in a dungeon
+    bool in_ground = false, defeated = false;
+    uint32_t picking = 0;  // inside TryLeaderItemPickUp: its tile position's address
+    int throwing = 0;      // inside UseThrowableItem: the flight outlasts the settle time
+    std::optional<std::pair<Place, Item>> lifted;  // the tile item a running AddItemToBag may be taking
     std::string unsaved_hash;  // the save on disk, while its snapshot is from before the first look (or missing)
 };
 Live& live() {
@@ -120,6 +128,11 @@ void attach(const std::filesystem::path& save_path, std::span<const uint8_t> sav
     l.read_only = read_only;
     l.at_write.reset();
     l.looked = false;
+    l.floor_seen = -1;
+    l.defeated = false;
+    l.throwing = 0;
+    l.picking = 0;
+    l.lifted.reset();
     const std::string hash = save_hash(save);
     auto s = l.store.find(hash);
     l.unsaved_hash = s || save.empty() ? std::string() : hash;
@@ -147,11 +160,45 @@ void look_now(NtrCpu* c) {
 }
 }  // namespace
 
-void tick(const Mem& m, uint64_t frame) {
+namespace {
+// The dungeon being played: a run ID for each visit (a resumed quicksave brings its own), and floors left behind.
+void follow_dungeon(const Mem& m, bool dungeon, bool ground) {
+    Live& l = live();
+    l.in_ground = ground;
+    if (ground) {
+        if (!l.ledger.run().empty()) {
+            l.ledger.leave_floor(l.frame);
+            l.ledger.context(0, 0, "");
+        }
+        l.floor_seen = -1;
+        return;
+    }
+    const uint32_t d = dungeon ? m.r32(kDungeonPtr) : 0;
+    if (!in_ram(d)) return;
+    const uint8_t id = uint8_t(m.r8(d + kDungeonId)), floor = uint8_t(m.r8(d + kDungeonFloor));
+    if (!floor) return;
+    std::string run = l.ledger.run();
+    if (run.empty() || l.ledger.dungeon() != id) {
+        run = random_id();
+        l.ledger.leave_floor(l.frame);
+        l.ledger.vanished_as("");
+        l.defeated = false;
+        if (tracing()) std::fprintf(stderr, "ledger: run %s started dungeon %u\n", run.c_str(), unsigned(id));
+    } else if (l.floor_seen >= 0 && l.floor_seen != (id << 8 | floor)) {
+        l.ledger.leave_floor(l.frame);
+    }
+    l.floor_seen = id << 8 | floor;
+    l.ledger.context(id, floor, std::move(run));
+}
+Place tile(NtrCpu* c, uint32_t pos) { return {Box::Floor, uint32_t(ntr_rd16(c, pos)) | uint32_t(ntr_rd16(c, pos + 2)) << 16}; }
+}  // namespace
+
+void tick(const Mem& m, uint64_t frame, bool dungeon, bool ground) {
     Live& l = live();
     l.frame = frame;
+    follow_dungeon(m, dungeon, ground);
     if (!look(m)) return;
-    l.ledger.settle(frame);
+    if (!l.throwing) l.ledger.settle(frame);  // (a thrown item is in the air)
     trace(l.ledger.take_changes());
     if (l.looked) return;
     l.looked = true;
@@ -163,7 +210,13 @@ void tick(const Mem& m, uint64_t frame) {
     l.unsaved_hash.clear();
 }
 
-void on_save(std::span<const uint8_t>) { live().at_write = live().ledger.state(); }
+void on_save(std::span<const uint8_t>) {
+    Live& l = live();
+    // What is waiting for a new place is not in what the game writes: it is gone for this save.
+    l.ledger.settle(l.frame + Ledger::kSettleFrames);
+    trace(l.ledger.take_changes());
+    l.at_write = l.ledger.state();
+}
 
 void flushed(std::span<const uint8_t> save) {
     Live& l = live();
@@ -172,6 +225,10 @@ void flushed(std::span<const uint8_t> save) {
     l.unsaved_hash = l.looked ? std::string() : hash;
     commit(l, hash, *l.at_write);
     l.at_write.reset();
+    if (l.defeated && l.in_ground) {  // (the defeat's losses are in this save)
+        l.defeated = false;
+        l.ledger.vanished_as("");
+    }
 }
 
 void compacted(NtrCpu* c, uint32_t items) {
@@ -190,6 +247,82 @@ void used(NtrCpu* c) {
     l.ledger.expect_end(0, "used", l.frame);
 }
 
+void spawned(NtrCpu* c, uint32_t pos, uint32_t at) {
+    Live& l = live();
+    if (!l.looked) return;
+    const uint32_t table = ntr_rd32(c, kItemTablePtr);
+    if (!in_ram(table)) return;
+    if (const auto it = item(guest(c), table, ntr_rd16(c, at + 4), ntr_rd16(c, at + 2), ntr_rd8(c, at))) {
+        l.ledger.offer(tile(c, pos), *it, l.frame);
+        look(guest(c));
+    }
+}
+
+void throwing(NtrCpu* c) {
+    used(c);
+    ++live().throwing;
+}
+
+void thrown(NtrCpu* c) {
+    Live& l = live();
+    if (!l.throwing) return;
+    --l.throwing;
+    look_now(c);
+}
+
+void picking(uint32_t pos) { live().picking = pos; }
+
+// The pickup adds the item to the bag before it takes it off the floor: free it here, so the bag claims its ID.
+void adding(NtrCpu* c) {
+    Live& l = live();
+    if (!l.looked || !l.picking) return;
+    const auto it = l.ledger.places().find(tile(c, l.picking));
+    if (it == l.ledger.places().end()) return;
+    l.lifted.emplace(it->first, it->second.item);
+    l.ledger.lift(l.lifted->first, l.frame);
+}
+
+void added(NtrCpu* c, bool ok) {
+    Live& l = live();
+    look_now(c);
+    if (!l.lifted) return;
+    if (!ok) {  // (no room: it stays on the floor)
+        l.ledger.offer(l.lifted->first, l.lifted->second, l.frame);
+        look_now(c);
+    }
+    l.lifted.reset();
+}
+
+void lifting(NtrCpu* c, uint32_t pos) {
+    Live& l = live();
+    if (!l.looked) return;
+    l.ledger.lift(tile(c, pos), l.frame);
+    look(guest(c));
+}
+
+namespace {
+bool is_leader(NtrCpu* c, uint32_t entity) {
+    const uint32_t monster = in_ram(entity) ? ntr_rd32(c, entity + kEntityMonster) : 0;
+    return in_ram(monster) && ntr_rd8(c, monster + kMonsterLeader);
+}
+}  // namespace
+
+void fainting(NtrCpu* c, uint32_t entity) {
+    Live& l = live();
+    if (!l.looked || !is_leader(c, entity)) return;
+    look(guest(c));
+    l.defeated = true;
+    l.ledger.vanished_as("lost");
+}
+
+void fainted(NtrCpu* c, uint32_t entity) {
+    Live& l = live();
+    if (!l.defeated || !is_leader(c, entity) || ntr_rd32(c, entity) != kEntityTypeMonster) return;  // (gone: defeated)
+    if (int16_t(ntr_rd16(c, ntr_rd32(c, entity + kEntityMonster) + kMonsterHp)) <= 0) return;
+    l.defeated = false;  // (revived)
+    l.ledger.vanished_as("");
+}
+
 }  // namespace ledger
 
 // Guest hooks (hooks.txt "Item ledger"): a look right after every mover of items, so that nested and repeated moves each
@@ -201,3 +334,20 @@ extern "C" void eos_ledger_look_before(NtrCpu* c) { ledger::look_now(c); }
 extern "C" void eos_ledger_compacted(NtrCpu* c, const uint32_t* entry) { ledger::compacted(c, entry[0]); }
 // RemoveUsedItem: what vanishes during it was used.
 extern "C" void eos_ledger_use(NtrCpu* c) { ledger::used(c); }
+// The floor: SpawnItem(pos, item, flag), RemoveGroundItem(pos, flag); a throw uses its item (unless it lands).
+extern "C" void eos_ledger_spawned(NtrCpu* c, const uint32_t* entry) {
+    if (c->r[0]) ledger::spawned(c, entry[0], entry[1]);
+}
+extern "C" void eos_ledger_lift(NtrCpu* c) { ledger::lifting(c, c->r[0]); }
+// HandleFaint(fainted, ...): the leader's defeat loses what vanishes from then on.
+extern "C" void eos_ledger_fainting(NtrCpu* c) { ledger::fainting(c, c->r[0]); }
+extern "C" void eos_ledger_fainted(NtrCpu* c, const uint32_t* entry) { ledger::fainted(c, entry[0]); }
+// TryLeaderItemPickUp(pos, ...), TryNonLeaderItemPickUp(entity) (its tile: the position at entity + 4) and AddItemToBag.
+extern "C" void eos_ledger_picking_entity(NtrCpu* c) { ledger::picking(c->r[0] + 4); }
+extern "C" void eos_ledger_picking(NtrCpu* c) { ledger::picking(c->r[0]); }
+extern "C" void eos_ledger_picked(NtrCpu*, const uint32_t*) { ledger::picking(0); }
+extern "C" void eos_ledger_adding(NtrCpu* c) { ledger::adding(c); }
+extern "C" void eos_ledger_added(NtrCpu* c, const uint32_t*) { ledger::added(c, c->r[0] != 0); }
+// UseThrowableItem: what leaves was used, unless it lands.
+extern "C" void eos_ledger_throwing(NtrCpu* c) { ledger::throwing(c); }
+extern "C" void eos_ledger_thrown(NtrCpu* c, const uint32_t*) { ledger::thrown(c); }

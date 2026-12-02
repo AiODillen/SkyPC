@@ -1538,6 +1538,17 @@ extern "C" void eos_ledger_look(NtrCpu*, const uint32_t*);
 extern "C" void eos_ledger_look_before(NtrCpu*);
 extern "C" void eos_ledger_compacted(NtrCpu*, const uint32_t*);
 extern "C" void eos_ledger_use(NtrCpu*);
+extern "C" void eos_ledger_picking(NtrCpu*);
+extern "C" void eos_ledger_throwing(NtrCpu*);
+extern "C" void eos_ledger_thrown(NtrCpu*, const uint32_t*);
+extern "C" void eos_ledger_picking_entity(NtrCpu*);
+extern "C" void eos_ledger_picked(NtrCpu*, const uint32_t*);
+extern "C" void eos_ledger_adding(NtrCpu*);
+extern "C" void eos_ledger_added(NtrCpu*, const uint32_t*);
+extern "C" void eos_ledger_spawned(NtrCpu*, const uint32_t*);
+extern "C" void eos_ledger_lift(NtrCpu*);
+extern "C" void eos_ledger_fainting(NtrCpu*);
+extern "C" void eos_ledger_fainted(NtrCpu*, const uint32_t*);
 extern "C" void eos_coop_ai_skip_r7(NtrCpu*);
 extern "C" void eos_coop_camera_tile_x(NtrCpu*);
 extern "C" void eos_coop_camera_tile_y(NtrCpu*);
@@ -1628,6 +1639,17 @@ void* find_hook(const char* name) {
         {"eos_ledger_look_before", reinterpret_cast<void*>(&eos_ledger_look_before)},
         {"eos_ledger_compacted", reinterpret_cast<void*>(&eos_ledger_compacted)},
         {"eos_ledger_use", reinterpret_cast<void*>(&eos_ledger_use)},
+        {"eos_ledger_picking", reinterpret_cast<void*>(&eos_ledger_picking)},
+        {"eos_ledger_throwing", reinterpret_cast<void*>(&eos_ledger_throwing)},
+        {"eos_ledger_thrown", reinterpret_cast<void*>(&eos_ledger_thrown)},
+        {"eos_ledger_picking_entity", reinterpret_cast<void*>(&eos_ledger_picking_entity)},
+        {"eos_ledger_picked", reinterpret_cast<void*>(&eos_ledger_picked)},
+        {"eos_ledger_adding", reinterpret_cast<void*>(&eos_ledger_adding)},
+        {"eos_ledger_added", reinterpret_cast<void*>(&eos_ledger_added)},
+        {"eos_ledger_spawned", reinterpret_cast<void*>(&eos_ledger_spawned)},
+        {"eos_ledger_lift", reinterpret_cast<void*>(&eos_ledger_lift)},
+        {"eos_ledger_fainting", reinterpret_cast<void*>(&eos_ledger_fainting)},
+        {"eos_ledger_fainted", reinterpret_cast<void*>(&eos_ledger_fainted)},
         {"eos_coop_ai_skip_r7", reinterpret_cast<void*>(&eos_coop_ai_skip_r7)},
         {"eos_coop_camera_tile_x", reinterpret_cast<void*>(&eos_coop_camera_tile_x)},
         {"eos_coop_camera_tile_y", reinterpret_cast<void*>(&eos_coop_camera_tile_y)},
