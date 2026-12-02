@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-12-02 (5): soft online design written
+
+**Done**
+- Design for "soft online" (invaders, bounties, party finder, auction house, item ledger):
+  `docs/superpowers/specs/2026-12-02-soft-online-design.md`. Docs only; nothing built.
+
+**Broken / open**
+- Awaiting the owner's approval of the design. Section (4)'s items are still open.
+
+**Next**
+- After approval: write the implementation plan for step 1, starting with the invader placement spike (section 1a); add the
+  online goals to `GOALS.md`.
+
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
 ## 2026-12-02 (4): the original pass of dump scenarios showed the native picture
