@@ -181,16 +181,18 @@ std::string rich_html(const Window& w, const std::array<uint16_t,256>& palette, 
             continue;
         }
         if (columns) {  // items that follow each other without a gap (a colour change) share one positioned line
-            // An amount in a column of its own at the right edge (the money boxes) ends where the game's does: right-aligned.
-            const auto& last = items.back();
-            const bool amount = last.text && last.plain.size() > 1 && is_number(last.plain) && w.width - last.end <= 12
-                && (items.size() == 1 || last.x > items[items.size()-2].end + 2);
-            for (size_t i = 0; i < items.size() - (amount ? 1 : 0); ++i) {
+            // An amount alone on its row at the right edge (the money box) ends where the game's does: right-aligned. Not in
+            // rows with more on them (price lists, "1/ 16"): there the game's end lies on the native window's border.
+            const auto& first = items.front();
+            if (items.size() == 1 && first.text && first.plain.size() > 1 && is_number(first.plain) && w.width - first.end <= 12) {
+                html += "<div class='run' style='left:0px;width:"+px(first.end)+";text-align:right;top:"+px(y-1)+";font-size:"+px(11)+"'>"+first.rml+"</div>";
+                continue;
+            }
+            for (size_t i = 0; i < items.size(); ++i) {
                 if (i == 0 || items[i].x > items[i-1].end + 2) html += std::string(i ? "</div>" : "")+"<div class='run' style='left:"+px(items[i].x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";
                 html += items[i].rml;
             }
-            if (items.size() > (amount ? 1u : 0u)) html += "</div>";
-            if (amount) html += "<div class='run' style='left:0px;width:"+px(last.end)+";text-align:right;top:"+px(y-1)+";font-size:"+px(11)+"'>"+last.rml+"</div>";
+            html += "</div>";
             continue;
         }
         html += "<div class='run' style='left:"+px(items.front().x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";

@@ -15,10 +15,10 @@ step 16000 press Down 2
 pair 16150 shop_row2
 step 16200 press Up 2
 step 16250 press A 2
-pair 16450 goods
+pair 16450 goods 0.05
 step 16500 press Down 2
-pair 16650 goods_row2
+pair 16650 goods_row2 0.05
 step 16700 press Down 2
-pair 16850 goods_row3
+pair 16850 goods_row3 0.05
 step 16900 press A 2
-pair 17100 goods_actions
+pair 17100 goods_actions 0.05

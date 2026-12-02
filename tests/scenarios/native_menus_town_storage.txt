@@ -13,8 +13,8 @@ step 16036 press A 8
 step 16206 press A 8
 pair 16400 storage_text
 step 16450 press A 2
-pair 16650 storage_menu
+pair 16650 storage_menu 0.05
 step 16700 press Down 2
-pair 16850 storage_row2
+pair 16850 storage_row2 0.05
 step 16900 press A 2
-pair 17100 storage_pick
+pair 17100 storage_pick 0.05
