@@ -32,6 +32,7 @@
 #include "app_icon.hpp"
 #include "cfie_game.hpp"
 #include "coop.hpp"
+#include "ledger.hpp"
 #include "crash_report.hpp"
 #include "game_module.hpp"
 #include "report.hpp"
@@ -1714,6 +1715,7 @@ public:
             presenter_.set_vsync(false);
             present_timed(&frame, shot_path, 0, 0, 0);
         }
+        ledger_tick();
         if (++frames_since_save_ > 120) flush_save();
         if (script_shot) script_shot_.clear();
         if (report_shot) {
@@ -1852,6 +1854,7 @@ public:
     void on_save(const uint8_t* data, size_t size) override {
         save_.assign(data, data + size);
         save_dirty_ = true;
+        ledger::on_save(save_);
     }
     // Kept beside the save (cfie.sav: cfie.wfc), so a save keeps its friend code in every instance.
     void on_wifi_settings(const uint8_t* data, size_t size) override {
@@ -3404,6 +3407,32 @@ private:
         }
     }
 
+    // The item ledger (ledger.hpp): attached to the save the game starts with (and again on a return to the title menu, by
+    // the save as it is then); looks at the items once a frame, a while after ground or dungeon mode is up (the save is read
+    // into the game's memory by then).
+    void ledger_tick() {
+        if (!runtime_) return;
+        const bool playing = title_seen_ && (ground_ || presenter_.dungeon());
+        if (!ledger_attached_) {
+            std::vector<uint8_t> save = save_;
+            if (save.empty() && !save_path_.empty()) {
+                std::ifstream in(save_path_, std::ios::binary);
+                save.assign(std::istreambuf_iterator<char>(in), {});
+            }
+            ledger::attach(save_path_, save, read_only_save);
+            ledger_attached_ = true;
+        }
+        if (!playing) {
+            if (ledger_playing_ > 60 && runtime_->overlay_loaded(1)) ledger_attached_ = false;  // (back at the title menu)
+            if (!ledger_attached_) ledger_playing_ = 0;
+            return;
+        }
+        if (++ledger_playing_ <= 60) return;
+        const ledger::Mem mem{[this](uint32_t a) { return runtime_->peek8(a); }, [this](uint32_t a) { return runtime_->peek16(a); },
+                              [this](uint32_t a) { return runtime_->peek32(a); }};
+        ledger::tick(mem, frames_);
+    }
+
     void flush_save() {
         frames_since_save_ = 0;
         if (!save_dirty_ || save_path_.empty() || read_only_save) return;
@@ -3412,6 +3441,8 @@ private:
         std::ofstream f(save_path_, std::ios::binary);
         f.write(reinterpret_cast<const char*>(save_.data()), std::streamsize(save_.size()));
         save_dirty_ = false;
+        f.close();
+        ledger::flushed(save_);
     }
 
     SDL_Window* window_ = nullptr;
@@ -3443,6 +3474,8 @@ private:
     double next_present_ = 0;      // variable refresh: when the next frame is to be presented (seconds)
     std::filesystem::path save_path_;
     std::vector<uint8_t> save_;
+    bool ledger_attached_ = false;
+    uint64_t ledger_playing_ = 0;  // frames in ground or dungeon mode since the ledger was attached
     bool save_dirty_ = false;
     int frames_since_save_ = 0;
     std::atomic<uint64_t> frames_{0};  // (the main thread reads it for --perf)

@@ -1,0 +1,23 @@
+#pragma once
+// The item ledger on the running game (item_ledger.hpp): reads the game's item places and keeps <save>.ledger beside the
+// save. It only reads guest memory. EOS_LEDGER_TRACE=1 logs every new, moved and ended item and each commit.
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <span>
+
+namespace ledger {
+
+// How guest memory is read: the host between frames, or a guest hook.
+struct Mem {
+    std::function<uint32_t(uint32_t)> r8, r16, r32;
+};
+
+// The save the game was started (or came back to the title) with: restores its snapshot, or the newest one. With
+// `read_only` no file is written.
+void attach(const std::filesystem::path& save_path, std::span<const uint8_t> save, bool read_only);
+void tick(const Mem& m, uint64_t frame);          // once per guest frame while a game is being played: read, observe, settle
+void on_save(std::span<const uint8_t> save);      // the game wrote its save: remembers what is held at this write
+void flushed(std::span<const uint8_t> save);      // the save went to disk: commits that under its hash, writes the ledger
+
+}  // namespace ledger

@@ -1,0 +1,12 @@
+# Item ledger: on the first look at a save every bag item gets an ID of unknown origin, and nothing is ended.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+step 1200 press X 2
+step 1300 press Down 2
+step 1400 press A 2
+frames 1501
+env EOS_LEDGER_TRACE=1
+setting interface.achievement_toasts=false
+expect ^ledger: new [0-9a-f]{32} kind \d+ origin unknown at bag:0$
+forbid ^ledger: end
+expect ^ledger: commit [0-9a-f]{16} held [1-9]\d* 
