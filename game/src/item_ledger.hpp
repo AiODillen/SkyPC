@@ -93,6 +93,8 @@ public:
     void leave_floor(uint64_t frame);
     // Where new items come into being from here on (an empty run: not in a dungeon).
     void context(uint16_t dungeon, uint8_t floor, std::string run);
+    // New items nothing else was said about come from `o` from here on (Origin{}: unknown again).
+    void new_items_come_from(Origin o) { default_origin_ = std::move(o); }
     // The state of items that vanish with nothing said about them, instead of "lost_track" ("" back to that).
     void vanished_as(std::string state) { fallback_ = std::move(state); }
     // What the covered boxes hold now.
@@ -154,6 +156,7 @@ private:
     uint16_t dungeon_ = 0;
     uint8_t floor_ = 0;
     std::string run_, fallback_;
+    Origin default_origin_;
 };
 
 std::string random_id();  // 128 random bits, 32 hex characters

@@ -167,7 +167,7 @@ void Ledger::observe(std::span<const Box> covered, const Snapshot& now, uint64_t
             }
             auto ev = event_for.find(kind);
             if (ev == event_for.end()) {
-                Origin o;
+                Origin o = default_origin_;
                 for (auto x = origins_.begin(); x != origins_.end(); ++x) {
                     if (x->kind != kind) continue;
                     o = x->origin;
@@ -244,6 +244,7 @@ void Ledger::restore(State s) {
     floor_ = 0;
     run_ = std::move(s.run);
     fallback_.clear();
+    default_origin_ = {};
     offers_.clear();
     where_.clear();
     limbo_.clear();

@@ -1,0 +1,33 @@
+# Item ledger: an item sold to Kecleon ends as sold.
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14 --poke-at-frame 14400 0x022A54F8 232 --poke-at-frame 14400 0x022A54F9 3 --poke-at-frame 14400 0x022A54FA 0
+setting interface.achievement_toasts=false
+env EOS_LEDGER_TRACE=1
+step 14500 press Left 825
+step 15365 press Up 150
+step 15605 press A 8
+step 15775 press A 8
+step 15945 press A 8
+step 16200 press Down 2
+step 16400 press Down 2
+step 16600 press A 2
+step 16850 press Down 2
+step 17050 press Up 2
+step 17150 press A 2
+step 17350 press A 2
+step 17600 press A 2
+step 17850 press B 2
+step 18100 press B 2
+step 18400 press Down 2
+step 18500 press A 2
+step 18750 press A 2
+step 19000 press A 2
+step 19250 press A 2
+step 19500 press A 2
+step 19750 press A 2
+step 20050 press A 2
+expect ^ledger: end \S+ sold at bag:0$
+forbid ^ledger: end \S+ lost_track
+shot 20300 after
+frames 20401

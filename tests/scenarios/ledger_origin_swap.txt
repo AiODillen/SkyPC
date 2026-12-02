@@ -1,0 +1,40 @@
+# Item ledger: a swap at Croagunk's: the received item has origin "swap".
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14 --poke-at-frame 14400 0x022A4164 1 --poke-at-frame 14400 0x022A4165 0 --poke-at-frame 14400 0x022A4166 0 --poke-at-frame 14400 0x022A4167 0 --poke-at-frame 14400 0x022A4168 130 --poke-at-frame 14400 0x022A4169 3 --poke-at-frame 14400 0x022A416A 1 --poke-at-frame 14400 0x022A416B 0 --poke-at-frame 14400 0x022A416C 0 --poke-at-frame 14400 0x022A416D 0 --poke-at-frame 14400 0x022A416E 131 --poke-at-frame 14400 0x022A416F 3 --poke-at-frame 14400 0x022A4170 1 --poke-at-frame 14400 0x022A4171 0 --poke-at-frame 14400 0x022A4172 0 --poke-at-frame 14400 0x022A4173 0 --poke-at-frame 14400 0x022A4174 129 --poke-at-frame 14400 0x022A4175 3 --poke-at-frame 14400 0x022A54F8 136 --poke-at-frame 14400 0x022A54F9 19 --poke-at-frame 14400 0x022A54FA 0
+setting interface.achievement_toasts=false
+step 14500 acting enter/G01P04A
+step 14900 press Down 64
+step 14980 press Left 95
+step 15100 press Up 30
+step 15210 press A 8
+step 15360 press A 2
+step 15510 press A 2
+step 15750 press Down 2
+step 15950 press Down 2
+step 16150 press Down 2
+step 16350 press Down 2
+step 16550 press A 2
+step 16700 press A 2
+shot 16920 swappable_list
+step 16950 press A 2
+shot 17210 actions
+step 17240 press A 2
+shot 17500 swap_question
+step 17530 press A 2
+shot 17790 price_question
+step 17820 press A 2
+step 18110 press A 2
+shot 18370 cauldron
+step 18400 press A 2
+step 18690 press A 2
+step 18980 press A 2
+step 19270 press A 2
+step 19560 press A 2
+shot 19820 result
+step 19850 press A 2
+step 20140 press A 2
+shot 20400 accepted
+frames 20451
+env EOS_LEDGER_TRACE=1
+expect ^ledger: new \S+ kind \d+ origin swap

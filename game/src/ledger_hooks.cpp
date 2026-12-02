@@ -10,6 +10,7 @@
 
 #include "item_ledger.hpp"
 #include "item_ledger_store.hpp"
+#include "ledger_origins.hpp"
 #include "ledger.hpp"
 #include "ntr/recomp.h"
 
@@ -18,6 +19,8 @@ namespace {
 
 constexpr uint32_t kBagPtr = 0x020AFF70, kItemTablePtr = 0x020AFF78;
 constexpr uint32_t kDungeonPtr = 0x02354138, kDungeonId = 0x748, kDungeonFloor = 0x749;
+// SpecialProcAddItemToBag and AddItemToBagNoHeld: wrappers around AddItemToBag; their callers are the sites.
+constexpr uint32_t kBagWrappers = 0x0200F8F4, kBagWrappersEnd = 0x0200F92C;
 constexpr uint32_t kEntityTypeMonster = 1;  // entity + 0
 constexpr uint32_t kEntityMonster = 0xB4, kMonsterLeader = 0x07, kMonsterHp = 0x10;
 constexpr uint32_t kBagSize = 50, kBags = 3, kStorageSize = 1000, kStorageIds = 0x38A, kStorageQuantities = 0xB5A;
@@ -35,6 +38,8 @@ struct Live {
     int floor_seen = -1;      // dungeon << 8 | floor of the last frame in a dungeon
     bool in_ground = false, defeated = false;
     uint32_t picking = 0;  // inside TryLeaderItemPickUp: its tile position's address
+    int slot_overlay = -1;  // the overlay in the slot the menus of town share (12-28)
+    uint32_t no_held_lr = 0;  // who called AddItemToBagNoHeld
     int throwing = 0;      // inside UseThrowableItem: the flight outlasts the settle time
     std::optional<std::pair<Place, Item>> lifted;  // the tile item a running AddItemToBag may be taking
     std::string unsaved_hash;  // the save on disk, while its snapshot is from before the first look (or missing)
@@ -141,6 +146,24 @@ void attach(const std::filesystem::path& save_path, std::span<const uint8_t> sav
 }
 
 namespace {
+const std::vector<CallSite>& sites() {
+    static const std::vector<CallSite> s = parse_origins(
+#include "ledger_origins.inc"
+    );
+    return s;
+}
+// The module an address belongs to: the arm9 program, the shared overlay 10, or the mode's overlay.
+int overlay_of(uint32_t a) {
+    if (a < 0x022BD3C0) return -1;
+    if (a < 0x022DCB80) return 10;
+    if (a >= 0x0238AC80) return live().slot_overlay;
+    return live().in_ground ? 11 : 29;
+}
+const CallSite* site(uint32_t lr) {
+    const CallSite* s = origin_for(sites(), lr, overlay_of(lr));
+    if (!s && tracing()) std::fprintf(stderr, "ledger: callsite %d %08x\n", overlay_of(lr), lr);
+    return s;
+}
 // What the game's item places hold right now.
 bool look(const Mem& m) {
     Live& l = live();
@@ -193,8 +216,9 @@ void follow_dungeon(const Mem& m, bool dungeon, bool ground) {
 Place tile(NtrCpu* c, uint32_t pos) { return {Box::Floor, uint32_t(ntr_rd16(c, pos)) | uint32_t(ntr_rd16(c, pos + 2)) << 16}; }
 }  // namespace
 
-void tick(const Mem& m, uint64_t frame, bool dungeon, bool ground) {
+void tick(const Mem& m, uint64_t frame, bool dungeon, bool ground, int slot_overlay) {
     Live& l = live();
+    l.slot_overlay = slot_overlay;
     l.frame = frame;
     follow_dungeon(m, dungeon, ground);
     if (!look(m)) return;
@@ -270,11 +294,46 @@ void thrown(NtrCpu* c) {
     look_now(c);
 }
 
-void picking(uint32_t pos) { live().picking = pos; }
+namespace {
+// New items nothing says otherwise about: picked up while a pickup runs, else unknown.
+Origin base_origin() { return live().picking ? Origin{"floor_pickup"} : Origin{}; }
+}  // namespace
+
+void picking(uint32_t pos) {
+    Live& l = live();
+    l.picking = pos;
+    l.ledger.new_items_come_from(base_origin());
+}
+
+void no_held(uint32_t lr) { live().no_held_lr = lr; }
+
+// Before a call that adds items: the call site says where they come from.
+void adding_from(NtrCpu* c) {
+    if (!live().looked) return;
+    look_now(c);
+    uint32_t lr = c->r[14];
+    if (lr >= kBagWrappers && lr < kBagWrappersEnd) lr = live().no_held_lr;
+    if (const CallSite* s = site(lr); s && !is_end_type(s->type)) live().ledger.new_items_come_from({s->type, s->detail});
+}
+void added_to(NtrCpu* c) {
+    look_now(c);
+    live().ledger.new_items_come_from(base_origin());
+}
+
+// Before a call that removes items: the call site may say what happens to them.
+void removing(NtrCpu* c) {
+    Live& l = live();
+    if (!l.looked) return;
+    if (const CallSite* s = site(c->r[14]); s && is_end_type(s->type)) {
+        look_now(c);
+        l.ledger.expect_end(0, s->type, l.frame);
+    }
+}
 
 // The pickup adds the item to the bag before it takes it off the floor: free it here, so the bag claims its ID.
 void adding(NtrCpu* c) {
     Live& l = live();
+    adding_from(c);
     if (!l.looked || !l.picking) return;
     const auto it = l.ledger.places().find(tile(c, l.picking));
     if (it == l.ledger.places().end()) return;
@@ -284,7 +343,7 @@ void adding(NtrCpu* c) {
 
 void added(NtrCpu* c, bool ok) {
     Live& l = live();
-    look_now(c);
+    added_to(c);
     if (!l.lifted) return;
     if (!ok) {  // (no room: it stays on the floor)
         l.ledger.offer(l.lifted->first, l.lifted->second, l.frame);
@@ -330,7 +389,10 @@ void fainted(NtrCpu* c, uint32_t entity) {
 extern "C" void eos_ledger_look(NtrCpu* c, const uint32_t*) { ledger::look_now(c); }
 // RemoveEmptyItems(items, count): most removals zero a bag slot and close the gap with it. Before: the gap shows which item
 // left. After: the rest moved up in order.
-extern "C" void eos_ledger_look_before(NtrCpu* c) { ledger::look_now(c); }
+extern "C" void eos_ledger_look_before(NtrCpu* c) {
+    ledger::look_now(c);
+    ledger::removing(c);
+}
 extern "C" void eos_ledger_compacted(NtrCpu* c, const uint32_t* entry) { ledger::compacted(c, entry[0]); }
 // RemoveUsedItem: what vanishes during it was used.
 extern "C" void eos_ledger_use(NtrCpu* c) { ledger::used(c); }
@@ -351,3 +413,8 @@ extern "C" void eos_ledger_added(NtrCpu* c, const uint32_t*) { ledger::added(c, 
 // UseThrowableItem: what leaves was used, unless it lands.
 extern "C" void eos_ledger_throwing(NtrCpu* c) { ledger::throwing(c); }
 extern "C" void eos_ledger_thrown(NtrCpu* c, const uint32_t*) { ledger::thrown(c); }
+// The adds and removes whose callers say where items come from and go to (ledger_origins.txt).
+extern "C" void eos_ledger_no_held(NtrCpu* c) { ledger::no_held(c->r[14]); }
+extern "C" void eos_ledger_storing(NtrCpu* c) { ledger::adding_from(c); }
+extern "C" void eos_ledger_stored(NtrCpu* c, const uint32_t*) { ledger::added_to(c); }
+extern "C" void eos_ledger_removing(NtrCpu* c) { ledger::removing(c); }

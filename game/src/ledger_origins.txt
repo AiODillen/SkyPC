@@ -1,0 +1,1 @@
+# Item origins: MODULE RETURN-ADDRESS TYPE [detail]   (Europe; see ledger_origins.hpp)

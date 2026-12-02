@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-12-02 (9): item origins, work in progress (branch `online`)
+
+**Done**
+- Origin table parser (`game/src/ledger_origins.{hpp,cpp,txt}`, unit test passes) and read-only hooks that find the call
+  behind each add and removal; unknown ones log `ledger: callsite <overlay> <address>` with `EOS_LEDGER_TRACE`.
+- Traced in town: Kecleon buy (ov022 0238b0dc), Kecleon sale (ov022 0238ed94), Croagunk swap (ov021 0238bb88 takes the
+  parts, ov021 0238bcc0 adds the result).
+
+**Broken / open**
+- The table is still empty, so `ledger_origin_shop`, `ledger_sell`, `ledger_origin_swap` and `ledger_origin_box` fail
+  (written first on purpose; the box run was still going at this commit). Floor pickup origin has no scenario yet.
+- Likely gaps without a test save that reaches them: mission rewards, enemy drops, gifts, recycle prizes, Wonder Mail.
+
+**Next**
+- Fill the table from the traces, add the pickup scenario, run `item_ledger|scenario_ledger`; then task 8 and the review.
+
 ## 2026-12-02 (8): item ledger follows items in dungeons (branch `online`)
 
 **Done**

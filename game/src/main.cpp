@@ -3430,7 +3430,10 @@ private:
         if (++ledger_playing_ <= 60) return;
         const ledger::Mem mem{[this](uint32_t a) { return runtime_->peek8(a); }, [this](uint32_t a) { return runtime_->peek16(a); },
                               [this](uint32_t a) { return runtime_->peek32(a); }};
-        ledger::tick(mem, frames_, presenter_.dungeon(), ground_);
+        int slot = -1;  // (the town menus' overlays share one address: which is in)
+        for (uint32_t id = 13; id <= 28 && slot < 0; ++id)  // (12 is empty)
+            if (runtime_->overlay_loaded(id)) slot = int(id);
+        ledger::tick(mem, frames_, presenter_.dungeon(), ground_, slot);
     }
 
     void flush_save() {

@@ -299,8 +299,10 @@ main 0200f92c after eos_ledger_added
 main 02010248 after eos_ledger_look               # RemoveItemAtIdxInStorage
 main 0201028c after eos_ledger_look               # RemoveBulkItemInStorage
 main 02010308 after eos_ledger_look               # RemoveItemInStorage
-main 020103c4 after eos_ledger_look               # AddBulkItemToStorage
-main 02010454 after eos_ledger_look               # AddItemToStorage
+main 020103c4 before eos_ledger_storing           # AddBulkItemToStorage
+main 020103c4 after eos_ledger_stored
+main 02010454 before eos_ledger_storing           # AddItemToStorage
+main 02010454 after eos_ledger_stored
 main 020104cc after eos_ledger_look               # SortItemsInStorage
 ov029 022ebfbc before eos_ledger_use              # RemoveUsedItem: what vanishes during it was used
 ov029 02346120 after eos_ledger_spawned           # SpawnItem
@@ -314,3 +316,15 @@ ov029 02345c40 before eos_ledger_picking          # TryLeaderItemPickUp
 ov029 02345c40 after eos_ledger_picked
 ov029 0230fbd8 before eos_ledger_picking_entity   # TryNonLeaderItemPickUp
 ov029 0230fbd8 after eos_ledger_picked
+main 0200f91c before eos_ledger_no_held           # AddItemToBagNoHeld
+main 0200f438 before eos_ledger_removing
+main 0200f4ac before eos_ledger_removing
+main 0200f4fc before eos_ledger_removing
+main 0200f57c before eos_ledger_removing
+main 0200f600 before eos_ledger_removing
+main 0200f6a8 before eos_ledger_removing
+main 0200f7c0 before eos_ledger_removing
+main 02010248 before eos_ledger_removing
+main 0201028c before eos_ledger_removing
+main 02010308 before eos_ledger_removing
+main 0200f8f4 before eos_ledger_no_held           # SpecialProcAddItemToBag

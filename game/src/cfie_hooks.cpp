@@ -1539,6 +1539,10 @@ extern "C" void eos_ledger_look_before(NtrCpu*);
 extern "C" void eos_ledger_compacted(NtrCpu*, const uint32_t*);
 extern "C" void eos_ledger_use(NtrCpu*);
 extern "C" void eos_ledger_picking(NtrCpu*);
+extern "C" void eos_ledger_no_held(NtrCpu*);
+extern "C" void eos_ledger_storing(NtrCpu*);
+extern "C" void eos_ledger_stored(NtrCpu*, const uint32_t*);
+extern "C" void eos_ledger_removing(NtrCpu*);
 extern "C" void eos_ledger_throwing(NtrCpu*);
 extern "C" void eos_ledger_thrown(NtrCpu*, const uint32_t*);
 extern "C" void eos_ledger_picking_entity(NtrCpu*);
@@ -1640,6 +1644,10 @@ void* find_hook(const char* name) {
         {"eos_ledger_compacted", reinterpret_cast<void*>(&eos_ledger_compacted)},
         {"eos_ledger_use", reinterpret_cast<void*>(&eos_ledger_use)},
         {"eos_ledger_picking", reinterpret_cast<void*>(&eos_ledger_picking)},
+        {"eos_ledger_no_held", reinterpret_cast<void*>(&eos_ledger_no_held)},
+        {"eos_ledger_storing", reinterpret_cast<void*>(&eos_ledger_storing)},
+        {"eos_ledger_stored", reinterpret_cast<void*>(&eos_ledger_stored)},
+        {"eos_ledger_removing", reinterpret_cast<void*>(&eos_ledger_removing)},
         {"eos_ledger_throwing", reinterpret_cast<void*>(&eos_ledger_throwing)},
         {"eos_ledger_thrown", reinterpret_cast<void*>(&eos_ledger_thrown)},
         {"eos_ledger_picking_entity", reinterpret_cast<void*>(&eos_ledger_picking_entity)},

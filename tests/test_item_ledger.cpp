@@ -8,6 +8,7 @@
 
 #include "item_ledger.hpp"
 #include "item_ledger_store.hpp"
+#include "ledger_origins.hpp"
 
 using namespace ledger;
 
@@ -236,6 +237,31 @@ int main() {
         l.observe(kBag, {{bag(0), berry()}}, 500, 100);
         l.settle(500 + Ledger::kSettleFrames);
         check(l.records().at(c).state == "lost", "defeat: lost");
+    }
+    {   // parse_origins: comments, a detail with spaces, a bad line named by number
+        const auto sites = parse_origins("# comment\n\nmain 0200F928 gift  \nov019 0238A140 shop Kecleon, in town # trailing\n");
+        check(sites.size() == 2 && sites[0].module == "main" && sites[0].lr == 0x0200F928 && sites[0].type == "gift" &&
+                  sites[0].detail.empty(), "origins: a plain line");
+        check(sites.size() == 2 && sites[1].module == "ov019" && sites[1].type == "shop" && sites[1].detail == "Kecleon, in town",
+              "origins: detail with spaces");
+        check(origin_for(sites, 0x0238A140, 19) == &sites[1] && !origin_for(sites, 0x0238A140, 29), "origins: by module");
+        check(origin_for(sites, 0x0200F928, -1) == &sites[0] && !origin_for(sites, 0x0200F92C, -1), "origins: by address");
+        for (const char* bad : {"main 0200F928\n", "main zz shop\n", "main 0200F928 stolen\n"}) {
+            try {
+                parse_origins(std::string("# one\n") + bad);
+                check(false, "origins: bad line rejected");
+            } catch (const std::runtime_error& e) {
+                check(std::string(e.what()).find("line 2") != std::string::npos, "origins: the bad line's number");
+            }
+        }
+    }
+    {   // default_origin: while the game is doing something, new items come from it
+        Ledger l = make();
+        l.new_items_come_from(Origin{"floor_pickup"});
+        l.observe(kBag, {{bag(0), berry()}}, 1, 100);
+        l.new_items_come_from({});
+        l.observe(kBag, {{bag(0), berry()}, {bag(1), other()}}, 2, 100);
+        check(origin_of(l, id_at(l, bag(0))) == "floor_pickup" && origin_of(l, id_at(l, bag(1))) == "unknown", "default origin");
     }
     namespace fs = std::filesystem;
     const fs::path dir = fs::temp_directory_path() / ("skypc-ledger-test-" + random_id());

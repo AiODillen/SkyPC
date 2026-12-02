@@ -18,7 +18,7 @@ struct Mem {
 // The save the game was started (or came back to the title) with: restores its snapshot, or the newest one. With
 // `read_only` no file is written.
 void attach(const std::filesystem::path& save_path, std::span<const uint8_t> save, bool read_only);
-void tick(const Mem& m, uint64_t frame, bool dungeon, bool ground);          // once per guest frame while a game is being played: read, observe, settle
+void tick(const Mem& m, uint64_t frame, bool dungeon, bool ground, int slot_overlay);          // once per guest frame while a game is being played: read, observe, settle
 void on_save(std::span<const uint8_t> save);      // the game wrote its save: remembers what is held at this write
 void flushed(std::span<const uint8_t> save);      // the save went to disk: commits that under its hash, writes the ledger
 
@@ -28,6 +28,10 @@ void used(NtrCpu* c);                       // an item is about to be used up
 void spawned(NtrCpu* c, uint32_t pos, uint32_t item);  // SpawnItem put the item at `item` on the tile at `pos`
 void throwing(NtrCpu* c);                   // UseThrowableItem, before and after
 void thrown(NtrCpu* c);
+void no_held(uint32_t lr);                  // AddItemToBagNoHeld, before
+void adding_from(NtrCpu* c);                // an add to bag or storage, before and after
+void added_to(NtrCpu* c);
+void removing(NtrCpu* c);                   // a call that removes items, before
 void picking(uint32_t pos);                // TryLeaderItemPickUp, before (0: after)
 void adding(NtrCpu* c);                     // AddItemToBag, before and after
 void added(NtrCpu* c, bool ok);
