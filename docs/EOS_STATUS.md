@@ -2,26 +2,28 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
-## 2026-12-02: 0.6.7-alpha published (menu fixes)
+## 2026-12-02: the rest of the menu tests; six native menu defects fixed
 
-**Done** (user: publish the next hotfix with the known broken UI components)
-- Tag `v0.6.7-alpha` on 86df460 = main (0.6.6) + the UI fix and test-suite commits only (no co-op code); main + tag pushed to origin
-  and gitea; GitHub pre-release https://github.com/AiODillen/SkyPC/releases/tag/v0.6.7-alpha with the AppImage (227.7 MB), the Windows
-  zip (94.3 MB, cross-built) and SHA256SUMS.txt; notes `../work/release-notes-0.6.7.md`.
-- Contents: Destination list cursor, job list bar follows the game's arrow, unavailable rows red, Game Hints fit the picture,
-  ghost titles behind submenus, the native UI checker and 16 menu scenarios (NATIVE_UI_TESTS.md).
-- Evidence: full ctest on the hotfix line 93/93 (before the Outlaw board scenario, which passes alone); Linux package tests 30/30,
-  SMOKE OK, start screen "Version 0.6.7-alpha" looked at; SOURCE.txt -> 86df460; game-data scan clean (496 files); the published
-  files match SHA256SUMS.txt.
-- Trap: a `git cherry-pick -X theirs` of commits from the co-op branch carried `src/coop_hooks.cpp` into game/CMakeLists.txt: check
-  the build list when cutting a hotfix from main.
+**Done** (user: "continue the work on the tests for native menus for the parts that we left out")
+- New scenarios: Croagunk (two), Spinda, Recycle, Xatu, Dojo, bank amount entry, Dojo maze results, title Wonder Mail S, title Other
+  (docs/NATIVE_UI_TESTS.md). New script command `acting enter/LEVEL`.
+- Fixed: Recycle "Item" list and Croagunk "Swap/Info/Exit" were drawn by the game (menu flag partial_menu 0x400000); Croagunk's team
+  list too (team selection menu 0x02031530, advanced-menu layout); the Dojo maze list ghosted behind the native one
+  (ResumeAdvancedMenu wipes the journal: a slot that was ours stays ours while it has no text). These write the guest's map list
+  differently: replay behaviour "menus N", off for older dumps.
+- Fixed (presentation): the bank's amount entry had no mark on the selected digit (now the green bar); the "Adventure Record" box
+  lost its title and lower labels (printed before "Name:", read as a page turn: a glyph filling an empty row below other text is
+  not one; unit test in tests/test_native_ui.cpp).
+- Full `ctest`: 109 tests (`../work/check-all4.log`), no `native check` line. Failures: `coop_fight` / `coop_two_players` pictures (known,
+  co-op camera) and two references that showed the old defects, refreshed and rerun to PASS: `native_menus_town_link` (the Link Shop's
+  team list is 0x02031530, now native) and `destination_cursor` (the faint "Destination" ghost noted 2026-12-01 is gone).
 
 **Broken / open**
-- Not covered by the suite: Dojo maze list, Xatu, Croagunk, Spinda, Wonder Mail/SOS menus, bank amount entry. The faint
-  "Destination" title in the bug-dump replay scenario. This version has not been run on Windows.
+- The "Adventure Record" box has no rule under its title (the original has one); not chased.
+- Not covered: see "Not covered yet" in docs/NATIVE_UI_TESTS.md.
 
 **Next**
-- Merge main into `coop` (the UI commits are on both), then the co-op work.
+- User checks in docs/USER_CHECKS.md; then Xatu/Spinda with items, SOS mail.
 
 ## 2026-12-01: Game Hints and ghost-title fixes, town menu scenarios
 

@@ -1,0 +1,31 @@
+# Native UI suite, Treasure Town (docs/NATIVE_UI_TESTS.md): Duskull Bank's amount entry: 5000 Poke carried and 1000 banked are poked in,
+# Store, the amount's digits (the selected one marked: a small mark, so these pictures allow only 0.05 %), Take, cancel. Walk as native_menus_town_bank.
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14 --poke-at-frame 14400 0x022A54F8 136 --poke-at-frame 14400 0x022A54F9 19 --poke-at-frame 14400 0x022A5504 232 --poke-at-frame 14400 0x022A5505 3
+setting interface.achievement_toasts=false
+step 14500 press Left 100
+step 14700 press Up 150
+step 14950 press Right 16
+step 15050 press Up 40
+step 15150 press A 8
+step 15300 press A 8
+pair 15500 bank_menu
+step 15550 press A 2
+pair 15750 deposit 0.05
+step 15800 press Down 2
+pair 15950 digit_down 0.05
+step 16000 press Left 2
+pair 16150 next_digit 0.05
+step 16200 press Down 2
+pair 16350 next_digit_down 0.05
+step 16400 press A 2
+pair 16600 stored
+step 16650 press A 2
+pair 16850 menu_after
+step 16900 press Down 2
+step 17000 press A 2
+pair 17200 take 0.05
+step 17250 press B 2
+pair 17450 take_cancelled
+frames 17501

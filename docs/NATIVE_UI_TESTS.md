@@ -44,6 +44,15 @@ checkpoint, then the steps; see HANDOFF).
 | Kecleon Wares (orbs, TMs) | Left 800, Up 150 | `native_menus_town_wares` |
 | Kangaskhan Storage (Treasure Bag list, Store/Info/Exit) | Left 1230, Right 66, Up 120 | `native_menus_town_storage` |
 | Chansey Day Care (Check Egg / Info / Cancel) | pokes: story 29.94 + an Egg (species at 0x022A5508, hatch timer 0x022A550C) | `native_menus_town_daycare` |
+| Croagunk Swap Shop (menu, received list, Swap/Info/Exit, item info; View List: team list 0x02031530, exclusive items) | `acting enter/G01P04A` | `native_menus_town_croagunk`, `native_menus_town_croagunk_list` |
+| Spinda's Juice Bar (Order / Info / Cancel, no food) | `acting enter/P01P04A` | `native_menus_town_spinda` |
+| Recycle Shop (menu, item list and actions) | `acting enter/P01P04A` | `native_menus_town_recycle` |
+| Xatu appraisal (menu, no boxes) | `acting enter/T01P02A`, story 18.1 | `native_menus_town_xatu` |
+| Marowak Dojo (menu, maze list and its pages, Yes/No) | `acting enter/T01P03A` | `native_menus_town_dojo` |
+| Dojo maze: entry question, defeat log, exploration results | the Dojo walk, Normal/Fly Maze, `skipfloors` | `native_menus_dungeon_results` |
+| Bank amount entry (digit input: selected digit, Take) | the bank walk, money poked | `native_menus_town_bank_amount` |
+| Title: Wonder Mail S (Send/Receive, ways, password keyboard) | A, A, Down on the title | `native_menus_title_wonder_mail` |
+| Title: Other (Adventure Log, Delete Save Data's record box and question) | A, A, Down, Down | `native_menus_title_other` |
 | Save prompt, quick tips | bedtime scene | `save_prompt_first_night` |
 | Title menu | boot | `boot_*`, `eos_native_ui_title*` fixtures |
 | Questionnaire, team-name keyboard, quiz | new game | `opening_layouts`, `chapter2_*` (pictures only) |
@@ -61,18 +70,23 @@ Chansey's menu needs the story at 29.92+ (script variable SCENARIO_MAIN at 0x022
 Egg in the game state (species s16 at 0x022A4164 + 0x13A4, hatch timer +0x13A8; a bag item does not count). Positions are within a
 tile: probe three values and look. The story point 14 start (a late story state) opens every shop.
 
+## Other ground maps
+
+`step F acting enter/LEVEL` (level name or number) walks into a ground map the way a town exit does (GROUND_ENTER + EVENT_DIVIDE);
+it waits for free walking with no script running. All new town scenarios enter at frame 14500 from the story-14 start, then walk
+from the map's entrance (positions are in each scenario). Levels: T01P01A (bank, Electivire, Chansey), T01P02A (shops, storage,
+Xatu), T01P03A (Dojo), P01P04A (Spinda's bar, Recycle), G01P04A (guild B1, Croagunk). Xatu needs story 18.1 (poke 0x022ABAA8 = 18,
+0x022ABAA9 = 1 at frame 14400): at 14 townsfolk block the path. Money: carried u24 at 0x022A54F8, bank at 0x022A5504.
+
+Scripted presses reach the game only, not the port's own dialogs; `EOS_TEST_WONDER_MAIL_AGREE=1` answers the achievements
+warning before the password screen.
+
 ## Not covered yet
 
-- Xatu (appraisal), Croagunk Swap Shop, Spinda's Juice Bar: the totem stalls at the town's south-east; the road was not found (the
-  roads east and south end at Chimecho at the crossroads).
-- The Dojo's own menu (the maze list behind the cave arch at the top of the Dojo). Marowak's first-visit talk is ~2400 frames and
-  restarts while A is held; the arch was not reached after it.
-- Chimecho's assembly (MENU_TEAM_ASSEMBLY) is the morning scene's team standing in line, not a menu window.
-- The post-dungeon screens of a story dungeon (Drenched Bluff finish) are reward talk boxes, no results menu; the exploration
-  results (MENU_DUNGEON_EXPLORATION_RESULTS) appear after a free dungeon or a job: needs a job-run scenario.
-- Wonder Mail / SOS menus, the bank's amount entry (needs money: patch the save's money).
-
-Add each from the pattern above (the save, a walk, `pair` pictures).
+- Xatu appraising with boxes and money; Spinda with food in the bag; Croagunk with a possible swap.
+- SOS Mail menus (need a defeat in a rescue-able dungeon with the option offered); sending Wonder Mail S (needs a job to send).
+- Chimecho's assembly (MENU_TEAM_ASSEMBLY) is the morning scene's team standing in line, not a menu window; Chimecho's own team
+  edit menu is not covered.
 
 ## Adding a menu
 

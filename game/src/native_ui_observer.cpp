@@ -62,7 +62,7 @@ void frame(ntr::Runtime& rt, uint64_t frame) {
         // Raw offsets are discovery evidence, not an assumed semantic model. Never follow nested pointers.
         if (!ptr || !ram(ptr, 4)) continue;
         const uint32_t update = rt.peek32(w);
-        const bool menu = update == 0x0202B8BC || update == 0x0202AEF0 || update == 0x0202C058
+        const bool menu = update == 0x0202B8BC || update == 0x0202AEF0 || update == 0x0202C058 || update == 0x02031530
             || update == 0x0202CAFC || update == 0x0202D90C || update == 0x0202E9FC || update == 0x02030DDC;
         const uint32_t bytes = menu ? 436 : update == 0x0202F77C ? 1320
             : update == 0x022BD7B4 && rt.overlay_loaded(10) ? 420

@@ -1,0 +1,25 @@
+# Native UI suite, title menu (docs/NATIVE_UI_TESTS.md): Other: the list, the Adventure Log (two of its pages), Delete Save Data's record box and question.
+save eos-board
+setting interface.achievement_toasts=false
+step 300 press A 2
+step 420 press A 2
+step 520 press Down 2
+step 620 press Down 2
+step 720 press A 2
+pair 870 other
+step 920 press A 2
+pair 1120 log_page1
+step 1170 press Right 2
+pair 1320 log_page2
+step 1370 press B 2
+step 1570 press Down 2
+step 1630 press Down 2
+step 1690 press Down 2
+step 1750 press Down 2
+pair 1850 delete_row
+step 1900 press A 2
+step 2100 press A 2
+pair 2300 delete_warning
+step 2350 press A 2
+pair 2550 delete_question
+frames 2601

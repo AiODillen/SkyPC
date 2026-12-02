@@ -23,7 +23,7 @@ Kind classify(uint32_t fn) {
     switch (fn) {
     case 0x0202B8BC: return Kind::SimpleMenu;
     case 0x0202AEF0: return Kind::ParentMenu;
-    case 0x0202C058: case 0x0202CAFC: case 0x0202D90C: case 0x02030DDC: return Kind::AdvancedMenu;
+    case 0x0202C058: case 0x02031530: case 0x0202CAFC: case 0x0202D90C: case 0x02030DDC: return Kind::AdvancedMenu;
     case 0x022BD7B4: return Kind::Inventory;
     case 0x0202F77C: return Kind::Dialogue;
     case 0x0202FA00: return Kind::Portrait;
@@ -68,7 +68,7 @@ const Window* Snapshot::menu() const {
 }
 const Window* Snapshot::advanced() const {
     for (const auto& w : windows)
-        if (w.fn == 0x0202C058 && w.kind == Kind::AdvancedMenu && w.drawable && w.key.screen == 0 && w.width > 0 && w.height > 0) return &w;
+        if ((w.fn == 0x0202C058 || w.fn == 0x02031530) && w.kind == Kind::AdvancedMenu && w.drawable && w.key.screen == 0 && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
 // Rows of an advanced menu's current page (the last page may be short); 0 if the context is not a sane paged list.
@@ -279,7 +279,11 @@ void Model::record_glyph(int i,uint32_t contents,uint32_t update,GlyphAtom atom)
     // of the old page's lines, e.g. centred narration): the earlier text goes. (Exactly the same place is a redraw, e.g. the play time.)
     const auto overlaps=[&](const GlyphAtom& g){return g.y==atom.y && g.x!=atom.x && g.x<atom.x+atom.advance && atom.x<g.x+g.advance;};
     auto& t=s.text;
-    if((update==0x0202F77C || update==0x0202FD50) && !t.glyphs.empty() && atom.y<t.glyphs.back().y && atom.x<=t.glyphs.back().x) {
+    // Not a page turn: a glyph in an empty row with text above it fills a gap (the "Adventure Record" box prints its title and lower labels
+    // first, then "Name:" between them).
+    const auto fills_gap=[&]{return std::any_of(t.glyphs.begin(),t.glyphs.end(),[&](const GlyphAtom& g){return g.y+12<=atom.y;})
+        && std::none_of(t.glyphs.begin(),t.glyphs.end(),[&](const GlyphAtom& g){return g.y<atom.y+12 && atom.y<g.y+12;});};
+    if((update==0x0202F77C || update==0x0202FD50) && !t.glyphs.empty() && atom.y<t.glyphs.back().y && atom.x<=t.glyphs.back().x && !fills_gap()) {
         if(left_of_all()) {t.column_glyphs=t.glyphs.size();t.column_icons=t.icons.size();}
         else {t.glyphs.clear();t.icons.clear();t.column_glyphs=t.column_icons=0;}
     } else if(t.column_glyphs && std::any_of(t.glyphs.begin(),t.glyphs.begin()+t.column_glyphs,overlaps)) {
@@ -421,7 +425,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             // EU IsMenuOptionActive reads input flags +0x10 and resolved option-state pointer +0xAC (ctx = contents+4).
             const uint32_t states = m.get(ptr+0xB0);
             if (std::getenv("EOS_UI_MENU_TRACE")) std::fprintf(stderr,"MENU f=%llu slot=%d kind=%d valid=%u state=%u count=%u visible=%u pages=%u page=%u sel=%u flags=%x items=%08x\n",(unsigned long long)frame,i,int(v.kind),valid,v.state,count,visible,v.pages,v.page,v.selected,flags,items);
-            // ParentMenu: +0xD0 is not a page count there (garbage seen), and flag 0x400000 only keeps the menu open after a pick.
+            // ParentMenu: +0xD0 is not a page count there (garbage seen). Flag 0x400000 (partial_menu) only keeps a menu open after a pick.
             if (std::getenv("EOS_UI_LABEL_TRACE") && count >= 1 && count <= kMaxRows && items >= 0x02000000 && items <= 0x02400000-(count+1)*260)
                 for (uint32_t r = 0; r < count; ++r) {
                     std::string t; for (uint32_t k = 0; k < 64; ++k) { const auto c = m.get(items+r*260+k,1); if (!c) break; char b[8]; std::snprintf(b,sizeof b,(c>=32&&c<127)?"%c":"\\x%02x",unsigned(c)); t += b; }
@@ -431,7 +435,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             if (parent) { v.pages = 1; v.page = 0; }
             // no_cursor (0x800000) / invisible_cursor (0x4000000, e.g. a menu shown while the talk box above it still prints): drawn
             // without the selection bar, no clicks.
-            const uint32_t bad_flags = 0x1000000 | 0x8000000 | 0x10000000 | (parent ? 0 : 0x400000);
+            const uint32_t bad_flags = 0x1000000 | 0x8000000 | 0x10000000;
             bool safe = valid == 2 && v.state <= 9 && count >= 1 && count <= kMaxRows && visible == count && v.pages == 1 && v.page == 0 && v.selected < count
                 && (flags & 1) && !(flags & bad_flags)
                 && items >= 0x02000000 && items <= 0x02400000 - (count+1)*260;
@@ -508,11 +512,14 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                 auto& ic = v.input_cursor;
                 ic.kind = m.get(ctx+4); ic.x = int32_t(m.get(ctx+0xC)); ic.y = int32_t(m.get(ctx+0x10));
                 ic.shown = m.get(ctx,1) != 0 && m.get(ctx+0x2A,1) == m.get(w+8,1) && (ic.kind == 1 || ic.kind == 2);
+                // A number entry in this kind of window (EU digit input menu: the bank's "Deposit?"): kind 7 at the selected digit.
+                if (ic.kind == 7 && m.get(ctx,1) != 0 && m.get(ctx+0x2A,1) == m.get(w+8,1)) v.digit_cursor = {true, ic.kind, ic.x, ic.y};
             }
             v.cursor = v.input_cursor.shown;
             if (std::getenv("EOS_UI_MOVES_TRACE")) std::fprintf(stderr,"MOVES f=%llu slot=%d state=%u sel=%u page=%u pages=%u count=%u flags=%x ic=%d,%u,%d,%d\n",(unsigned long long)frame,i,v.state,v.selected,v.page,v.pages,v.count,m.get(ptr+0x14),v.input_cursor.shown,v.input_cursor.kind,v.input_cursor.x,v.input_cursor.y);
-        } else if (v.kind == Kind::AdvancedMenu && fn == 0x0202C058) {
+        } else if (v.kind == Kind::AdvancedMenu && (fn == 0x0202C058 || fn == 0x02031530)) {
             // Advanced menu (EU UpdateAdvancedMenu 0x0202C058: partner list, IQ skills, ...): input context at contents+4 as the menus, state +0x19C.
+            // The team selection menu (EU UpdateTeamSelectionMenu 0x02031530) has the same layout.
             v.state = m.get(ptr+0x19C); v.selected = m.get(ptr+0xC0); v.visible = m.get(ptr+0xC4); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0); v.count = m.get(ptr+0xD4);
             // The menu's own flags (struct advanced_menu +0xFC), not the input context's copy (+0x14): ResumeAdvancedMenu clears no_cursor
             // (0x800000) only in the menu's, e.g. the crossroads Destination list, made as a display-only menu and then resumed for input

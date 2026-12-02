@@ -64,6 +64,7 @@ struct Window {
     // The same context read for every menu window (Simple/Parent/Advanced/Inventory kinds): where the game's own row arrow is (screen px).
     // The truth the native selection is checked against (native_ui_check) and that multi-line panels put their bar on.
     InputCursor game_cursor;
+    InputCursor digit_cursor; // a number entry (the bank's amount): the digit Up / Down changes (cursor kind 7, screen px)
     std::vector<Row> rows;
     // SimpleMenu result protocol (EU GetSimpleMenuResult 0x0202B870): contents+0x1A0 = a choice was made, +0x1A1 = it was a
     // cancel. A choice returns rows[selected].result; a cancel returns the terminator row's value (the row after the last, empty

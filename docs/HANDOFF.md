@@ -314,6 +314,12 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   `weather_from`, `ghosts_from` in main.cpp: 8 places), or bug dumps from older builds report a memory MISMATCH. Presentation-only
   changes (placement, colours, bar rule) need none.
 - Native UI test suite: docs/NATIVE_UI_TESTS.md (checker `EOS_UI_CHECK=1`, `pair` pictures, coverage table, how to add a menu).
+- Ground maps in tests: `acting enter/LEVEL` (a direct Enter request gives black screens; it sets GROUND_ENTER and runs common 60).
+- ResumeAdvancedMenu clears the window's journal before printing again: a port-drawn slot must stay claimed meanwhile
+  (`held_list` in native_ui_bridge.cpp, reset only when the window slot is made anew), or the game's list stays behind the panel.
+- Team selection menu 0x02031530 has the advanced menu's layout. Menu flag 0x400000 (partial_menu) is drawable. Both: "menus N".
+- Journal page-turn rule (record_glyph): a TextBox glyph above the last one restarts the journal, except a column to the left and
+  a row filling an empty gap below other text (the Adventure Record box prints "Name:" last).
 - A scene with no row (automatic) overlays the hidden screen's windows too (2026-12-01): without it, top-first play
   (`display.swap_screens=false`) lost the save prompt after the first night (both screens black, prompt on the bottom).
   Test `scenario_save_prompt_first_night`. To find a scene's frames: `EOS_SCENE_TRACE=1` and shots every 10 frames.

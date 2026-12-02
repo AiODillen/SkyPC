@@ -8,6 +8,7 @@
 #include <cstdlib>
 namespace eos::native_ui {
 namespace {
+std::atomic<uint32_t> held_list[20]; // advanced/team lists claimed in this window's life: kept through clears and ResumeAdvancedMenu (lifecycle_slot), reset by a new window
 std::atomic<uint32_t> claimed_fn[20]; // function pointer of the window the last claim decision suppressed in this slot (0 = none); cleared with the slot, read by EOS_UI_VANISH_TRACE
 std::atomic<bool> bad_glyph[20]; // an unmapped glyph was drawn in the slot (icons alone do not set this)
 std::atomic<bool> bad_icon[20]; // an icon without a usable asset (unknown or clipped) was drawn in the slot: the window stays original
@@ -71,7 +72,7 @@ void lifecycle_new(NtrCpu* c) {
 }
 void lifecycle_slot(int slot) { if(slot>=0&&slot<20){claimed_fn[slot]=0;bad_glyph[slot]=false;bad_icon[slot]=false;} model.invalidate(slot); }
 void lifecycle_clear(int slot) { if(slot>=0&&slot<20){claimed_fn[slot]=0;bad_glyph[slot]=false;bad_icon[slot]=false;} model.begin_clear(slot); }
-void lifecycle_reset() { model.reset();atlas.reset();icons.reset();enabled=false;draw_reset(); }
+void lifecycle_reset() { for(auto& h:held_list)h=0; model.reset();atlas.reset();icons.reset();enabled=false;draw_reset(); }
 std::optional<Key> current_key(NtrCpu* c,int slot){return model.key_for(reader(c),slot);}
 void glyph_completed(NtrCpu* c,const uint32_t* entry) {
     if(!enabled && !trace().file)return;
@@ -147,6 +148,8 @@ std::atomic<bool> sub_screen{true};
 std::atomic<bool> advanced_menus{true}; // advanced menus (0x0202C058) claimed (off while replaying a bug dump recorded before them)
 void set_suppression(bool on) { suppression.store(on,std::memory_order_relaxed); }
 void set_sub_screen(bool on) { sub_screen.store(on,std::memory_order_relaxed); }
+std::atomic<bool> more_menus{true}; // team selection menus, simple menus that stay open (partial_menu), a list being reprinted
+void set_more_menus(bool on) { more_menus.store(on,std::memory_order_relaxed); }
 std::atomic<bool> ghost_fix{true};
 void set_ghost_fix(bool on) { ghost_fix.store(on,std::memory_order_relaxed); }
 void set_advanced_menus(bool on) { advanced_menus.store(on,std::memory_order_relaxed); }
@@ -180,7 +183,7 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     {const uint32_t fn=ntr_rd32(c,window_list+slot*window_stride);
      const uint32_t bit=fn==0x0202F77C ? part::Dialogue : fn==0x0202FA00 ? part::Portrait
         : (fn==0x0202FD50 || fn==0x02030080 || fn==0x022FF944 || fn==0x0202E9FC) ? part::TextBoxes : fn==0x02030568 ? part::Alert
-        : fn==0x0202C058 ? part::Advanced : fn==0x02030DDC ? part::Moves : fn==0x0202CAFC ? part::Collection
+        : (fn==0x0202C058 || fn==0x02031530) ? part::Advanced : fn==0x02030DDC ? part::Moves : fn==0x0202CAFC ? part::Collection
         : fn==0x022BD7B4 ? part::Bag : part::Menus|part::RichMenus;  // (Simple/Parent menus: plain or rich, decided below)
      if(!(mask&bit)) return false;}
     const uint32_t w=window_list+slot*window_stride;
@@ -219,12 +222,21 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
         return st>=1 && st<=3 && !bad_glyph[slot] && !bad_icon[slot];}
     // Advanced menu (0x0202C058: partner list, IQ skills): drawn from its journal as Snapshot::advanced(): live, a sane paged context,
     // journal lines = the page's rows (+ a title line if flagged), no glyph/icon the port cannot draw.
-    if(ntr_rd32(c,w)==0x0202C058){
+    // The team selection menu (0x02031530: Croagunk's View List, the Link Shop and others) has the same layout (flags +0xFC, state +0x19C).
+    const bool more=more_menus.load(std::memory_order_relaxed);
+    if(ntr_rd32(c,w)==0x0202C058 || (more && ntr_rd32(c,w)==0x02031530)){
         if(!advanced_menus.load(std::memory_order_relaxed) || ntr_rd8(c,w+0xB6)!=2 || bad_glyph[slot] || bad_icon[slot]) return false;
         const uint32_t p=ntr_rd32(c,w+12);
         if(p<0x02000000 || p>=0x02400000-0x200) return false;
         const uint32_t rows=advanced_rows_on_page(ntr_rd32(c,p+0xC4),ntr_rd32(c,p+0xCC),ntr_rd32(c,p+0xD0),ntr_rd32(c,p+0xD4));
-        return rows>=1 && ntr_rd32(c,p+0xC0)<rows && model.text_lines(slot)==rows+((ntr_rd32(c,p+0x14)&0x800)?1:0);}
+        if(rows<1 || ntr_rd32(c,p+0xC0)>=rows) return false;
+        // No text at all: the list is being printed again (a page or a reopened list: the Dojo mazes, the Destination list). The map
+        // written now would show the game's text for as long as the window stays, so a slot that was ours stays ours.
+        const size_t lines=model.text_lines(slot);
+        if(!lines && more && held_list[slot]==ntr_rd32(c,w)) return true;
+        if(lines!=rows+((ntr_rd32(c,p+0x14)&0x800)?1:0)) return false;
+        held_list[slot]=ntr_rd32(c,w);
+        return true;}
     // Moves list (0x02030DDC): coloured text panel from the journal; its icons (page arrows, buttons) are replaced by native ones.
     if(ntr_rd32(c,w)==0x02030DDC) return !bad_glyph[slot] && !bad_icon[slot];
     // Collection menu (0x0202CAFC: shop goods, storage lists): drawn in the game's layout from the journal in every state while live.
@@ -238,7 +250,8 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     if(ptr<0x02000000 || ptr>=0x02400000-0x200) return false;
     const uint32_t flags=ntr_rd32(c,ptr+0x14);
     const bool parent=fn==0x0202AEF0;
-    if(!(flags&1) || (flags&(0x1000000|0x8000000|0x10000000|(parent?0:0x400000)))) return false;
+    // partial_menu (0x400000: stays open after a pick; Croagunk's Swap / Info / Exit, the Recycle Shop's item list).
+    if(!(flags&1) || (flags&(0x1000000|0x8000000|0x10000000|(parent||more?0:0x400000)))) return false;
     const uint32_t count=ntr_rd32(c,ptr+0xD4);
     if(!(count>=1 && count<=kMaxRows && ntr_rd32(c,ptr+0xC4)==count && (parent || ntr_rd32(c,ptr+0xD0)==1))) return false;
     // Same row-safety rule as the model (drawable): plain printable labels only, so a menu the model cannot draw stays original.

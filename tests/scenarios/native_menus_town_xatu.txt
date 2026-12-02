@@ -1,0 +1,31 @@
+# Native UI suite, town places (docs/NATIVE_UI_TESTS.md): Xatu Appraisal (south of the Kecleon shops): Get appraisal / Info / Cancel and the money box. Story 18.1 is poked in
+# before entering: at story 14 two townsfolk stand in the path.
+# Story point 14 from the job-board save (eos-board) ends in free walking at frame ~14284; `acting enter/LEVEL` then enters the
+# place's map the way a town exit does. Each state as a native picture and the game's own rendering of the same frame (pair).
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14 --poke-at-frame 14400 0x022ABAA8 18 --poke-at-frame 14400 0x022ABAA9 1
+setting interface.achievement_toasts=false
+step 14500 acting enter/T01P02A
+expect acting: frame 14500 enter level T01P02A
+frames 17101
+step 14900 press Left 138
+step 15060 press Down 240
+step 15330 press Left 100
+step 15450 press Down 30
+step 15500 press Left 52
+step 15580 press Up 30
+step 15620 press Right 12
+step 15660 press Up 20
+step 15730 press A 8
+step 15910 press A 2
+step 16060 press A 2
+pair 16200 xatu_menu
+step 16250 press Down 2
+pair 16400 info
+step 16450 press Down 2
+pair 16600 cancel
+step 16650 press Down 2
+pair 16800 wrapped
+step 16850 press A 2
+pair 17050 appraise_no_box

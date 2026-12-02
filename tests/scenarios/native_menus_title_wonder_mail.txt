@@ -1,0 +1,28 @@
+# Native UI suite, title menu (docs/NATIVE_UI_TESTS.md): Wonder Mail S: Send (not available: red) / Receive / Exit, the ways to receive,
+# the password screen (the port's achievements warning answered beforehand), two of its letters and the way out.
+env EOS_TEST_WONDER_MAIL_AGREE=1
+save eos-board
+setting interface.achievement_toasts=false
+step 300 press A 2
+step 420 press A 2
+pair 520 top
+step 570 press Down 2
+pair 690 wonder_mail
+step 740 press A 2
+pair 890 send_receive
+step 940 press Down 2
+pair 1060 receive
+step 1110 press A 2
+pair 1260 how
+step 1310 press Down 2
+pair 1430 how_password
+step 1480 press A 2
+pair 1680 password
+step 1731 press Right 2
+step 1851 press Down 2
+pair 1971 password_moved
+step 2021 press A 2
+pair 2171 password_letter
+step 2221 press B 2
+pair 2371 password_erased
+frames 2422
