@@ -1,5 +1,17 @@
 # Explorers of Sky port status
 
+## 2026-12-02 (6): soft online approved; first plan written
+
+**Done**
+- Owner approved the soft online design. Plan for the invader spike and the item ledger:
+  `docs/superpowers/plans/2026-12-02-item-ledger-and-invader-spike.md` (branch `online`). Docs only.
+
+**Broken / open**
+- Awaiting the owner's review of the plan and choice of how to execute it.
+
+**Next**
+- Task 1 of the plan (spike on branch `spike/invaders`), then Task 2.
+
 ## 2026-12-02 (5): soft online design written
 
 **Done**
