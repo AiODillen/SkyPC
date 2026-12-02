@@ -1,0 +1,24 @@
+# Native UI suite: Sunflora's diary list (menu 68).
+# Opened through Xatu's script with its menu number swapped (`acting menu/25/N`, docs/NATIVE_UI_TESTS.md); story 18.1 walk of native_menus_town_xatu.
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14 --poke-at-frame 14400 0x022ABAA8 18 --poke-at-frame 14400 0x022ABAA9 1
+setting interface.achievement_toasts=false
+step 14500 acting enter/T01P02A
+expect acting: frame 15850 menu 25 -> 68 in 1 places
+step 14900 press Left 138
+step 15060 press Down 240
+step 15330 press Left 100
+step 15450 press Down 30
+step 15500 press Left 52
+step 15580 press Up 30
+step 15620 press Right 12
+step 15660 press Up 20
+step 15730 press A 8
+step 15850 acting menu/25/68
+step 15910 press A 2
+step 16110 press A 2
+pair 16360 diary_list
+step 16410 press Down 2
+pair 16560 diary_row2
+frames 16620

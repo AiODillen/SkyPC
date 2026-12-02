@@ -51,6 +51,12 @@ checkpoint, then the steps; see HANDOFF).
 | Marowak Dojo (menu, maze list and its pages, Yes/No) | `acting enter/T01P03A` | `native_menus_town_dojo` |
 | Dojo maze: entry question, defeat log, exploration results | the Dojo walk, Normal/Fly Maze, `skipfloors` | `native_menus_dungeon_results` |
 | Bank amount entry (digit input: selected digit, Take) | the bank walk, money poked | `native_menus_town_bank_amount` |
+| Xatu appraising boxes (box list, actions, question, result, money) | boxes and money poked into the bag | `native_menus_town_xatu_boxes` |
+| Spinda order (ingredient list, who drinks, member actions, drink messages) | food poked into the bag | `native_menus_town_spinda_order` |
+| Croagunk swap (swappable rows, questions, cauldron, result) | exclusive items 898 + 899 and money poked | `native_menus_town_croagunk_swap` |
+| Chimecho Assembly (menu, member list, actions, moves, move info) | `acting menu/25/16` at Xatu | `native_menus_assembly` |
+| Guild Q&A list, Sunflora's diary, Bidoof's journal | `acting menu/25/69`, `/68`, `/67` | `native_menus_guild_faq`, `native_menus_diary_*` |
+| Accepting a recruit (question, nickname keyboard) | `acting menu/25/65` | `native_menus_accept_member` |
 | Title: Wonder Mail S (Send/Receive, ways, password keyboard) | A, A, Down on the title | `native_menus_title_wonder_mail` |
 | Title: Other (Adventure Log, Delete Save Data's record box and question) | A, A, Down, Down | `native_menus_title_other` |
 | Save prompt, quick tips | bedtime scene | `save_prompt_first_night` |
@@ -78,15 +84,25 @@ from the map's entrance (positions are in each scenario). Levels: T01P01A (bank,
 Xatu), T01P03A (Dojo), P01P04A (Spinda's bar, Recycle), G01P04A (guild B1, Croagunk). Xatu needs story 18.1 (poke 0x022ABAA8 = 18,
 0x022ABAA9 = 1 at frame 14400): at 14 townsfolk block the path. Money: carried u24 at 0x022A54F8, bank at 0x022A5504.
 
+`step F acting menu/OLD/NEW` rewrites every loaded script's `message_Menu(OLD)` to open menu NEW (script opcode 157; ids as
+SkyTemple's: 16 TeamAssembly, 35 SOSMailPicker, 65 AcceptTeamMember, 67/68 diaries, 69 guild Q&A, 4 TeamName, 13 Storage, 21
+evolution). A talk script is loaded only when the talk starts: patch after the A press that starts it and before the menu opens
+(Xatu: A at 15730, patch at 15850), and `expect` "in 1 places". The script gets the other menu's answer, so what follows a choice
+is not that menu's real follow-up (the diaries show nothing after an entry, in both renderings).
+
+Bag items for a test (EU): 6 bytes per slot from 0x022A4164: flags 1, held 0, quantity u16 (a box's content), item id u16.
+
 Scripted presses reach the game only, not the port's own dialogs; `EOS_TEST_WONDER_MAIL_AGREE=1` answers the achievements
 warning before the password screen.
 
 ## Not covered yet
 
-- Xatu appraising with boxes and money; Spinda with food in the bag; Croagunk with a possible swap.
-- SOS Mail menus (need a defeat in a rescue-able dungeon with the option offered); sending Wonder Mail S (needs a job to send).
-- Chimecho's assembly (MENU_TEAM_ASSEMBLY) is the morning scene's team standing in line, not a menu window; Chimecho's own team
-  edit menu is not covered.
+- SOS Mail: the title and in-town SOS menus and the "ask for rescue" prompt need a defeat in a rescue-able dungeon (the picker
+  returns at once without a mail).
+- Sending Wonder Mail S (needs an accepted job that qualifies).
+- The ticket lottery (menu 33 opens nothing through the Xatu patch, even with tickets in the bag).
+- Chimecho's assembly with recruits to add or remove (the test save has only the hero and partner); evolution at Luminous Spring
+  beyond its refusal message.
 
 ## Adding a menu
 

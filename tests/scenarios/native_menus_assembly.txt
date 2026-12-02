@@ -1,0 +1,40 @@
+# Native UI suite: Chimecho Assembly (menu 16): the menu, the member list, its actions, summary and moves.
+# Opened through Xatu's script with its menu number swapped (`acting menu/25/N`, docs/NATIVE_UI_TESTS.md); story 18.1 walk of native_menus_town_xatu.
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14 --poke-at-frame 14400 0x022ABAA8 18 --poke-at-frame 14400 0x022ABAA9 1
+setting interface.achievement_toasts=false
+step 14500 acting enter/T01P02A
+expect acting: frame 15850 menu 25 -> 16 in 1 places
+step 14900 press Left 138
+step 15060 press Down 240
+step 15330 press Left 100
+step 15450 press Down 30
+step 15500 press Left 52
+step 15580 press Up 30
+step 15620 press Right 12
+step 15660 press Up 20
+step 15730 press A 8
+step 15850 acting menu/25/16
+step 15910 press A 2
+step 16110 press A 2
+pair 16360 assembly_menu
+step 16410 press A 2
+pair 16660 members
+step 16710 press A 2
+pair 16910 member_actions
+step 16960 press Down 2
+pair 17110 actions_moves
+step 17160 press A 2
+pair 17410 moves
+step 17460 press A 2
+pair 17660 move_actions
+step 17710 press A 2
+pair 17960 move_info
+step 18010 press B 2
+step 18210 press B 2
+pair 18410 back_actions
+step 18460 press B 2
+step 18660 press Down 2
+pair 18810 row2
+frames 18861

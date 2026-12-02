@@ -333,6 +333,8 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
 - Ground maps in tests: `acting enter/LEVEL` (a direct Enter request gives black screens; it sets GROUND_ENTER and runs common 60).
 - ResumeAdvancedMenu clears the window's journal before printing again: a port-drawn slot must stay claimed meanwhile
   (`held_list` in native_ui_bridge.cpp, reset only when the window slot is made anew), or the game's list stays behind the panel.
+- Any service menu in a test: `acting menu/OLD/NEW` (docs/NATIVE_UI_TESTS.md). Rules reach the journal from two routines:
+  DrawHorizontalLine 0x02026034 and the [BAR] text tag's 0x02026354 (context r0: slot s8 +0, colour +0x110).
 - Team selection menu 0x02031530 has the advanced menu's layout. Menu flag 0x400000 (partial_menu) is drawable. Both: "menus N".
 - Journal page-turn rule (record_glyph): a TextBox glyph above the last one restarts the journal, except a column to the left and
   a row filling an empty gap below other text (the Adventure Record box prints "Name:" last).

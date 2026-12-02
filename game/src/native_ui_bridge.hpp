@@ -36,6 +36,7 @@ void sub_map_copied(NtrCpu* cpu,const uint32_t* entry); // (EU 0x0200B340 after)
 void window_created(NtrCpu* cpu,const uint32_t* entry);
 void icon_completed(NtrCpu* cpu,const uint32_t* entry);
 void rule_completed(NtrCpu* cpu,const uint32_t* entry); // alert box separator line (EU 02026034)
+void bar_completed(NtrCpu* cpu,const uint32_t* entry);  // the [BAR] text tag's line (EU 02026354): r0 = text context
 void scroll_completed(NtrCpu* cpu,const uint32_t* entry,int rows); // window pixel scroll up by `rows` (EU ITCM 01FF9128 = 1, 01FF929C = 2)
 void transfer_completed(NtrCpu* cpu,const uint32_t* entry);
 std::optional<Key> current_key(NtrCpu* cpu,int slot);

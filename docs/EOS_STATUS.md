@@ -2,6 +2,24 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-02 (2): paid services with items, assembly, guild books; the record box's rule
+
+**Done** (user: "alright continue with the rest")
+- Scenarios `native_menus_town_{xatu_boxes,spinda_order,croagunk_swap}`, `native_menus_{assembly,guild_faq,diary_sunflora,
+  diary_bidoof,accept_member}`: all native, checker silent, pictures looked at. New command `acting menu/OLD/NEW`.
+- Fixed: the [BAR] text tag's line (title rule of the "Adventure Record" box) was not observed: new hook 0x02026354
+  (`eos_ui_bar_completed`, presentation only).
+- Full `ctest`: 117 tests (`../work/check-all5.log`), no `native check` line; the only failures are the known `coop_fight` /
+  `coop_two_players` pictures (co-op camera).
+
+**Broken / open**
+- Seen, not changed: the money box's "5, 000" has a wider gap after the comma than the original (digits keep the game's x,
+  the native font is narrower).
+- Not covered: SOS mail, sending Wonder Mail S, the ticket lottery (docs/NATIVE_UI_TESTS.md).
+
+**Next**
+- SOS mail needs a way to lose in a rescue-able dungeon (a test command that faints the team).
+
 ## 2026-12-02: the rest of the menu tests; five native menu defects fixed
 
 **Done** (user: "continue the work on the tests for native menus for the parts that we left out")
