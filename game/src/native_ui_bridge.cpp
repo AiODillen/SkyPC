@@ -127,6 +127,15 @@ void rule_completed(NtrCpu* c,const uint32_t* entry) {
     },entry[13],r.colour))bad_glyph[slot]=true;
     model.record_rule(slot,ptr,fn,r);
 }
+void bar_completed(NtrCpu* c,const uint32_t* entry) {
+    if(!enabled && !trace().file)return;
+    const uint32_t text=entry[0];
+    if(text<0x02000000 || text>=0x02400000-0x114)return;  // (the game's text context: slot s8 +0, colour +0x110)
+    const int slot=int8_t(ntr_rd8(c,text));uint32_t ptr,fn;
+    if(!header(c,slot,ptr,fn))return;
+    RuleAtom r;r.x=int32_t(entry[1]);r.y=int32_t(entry[2]);r.width=int32_t(entry[3]);r.colour=uint8_t(ntr_rd32(c,text+0x110));
+    model.record_rule(slot,ptr,fn,r);
+}
 void scroll_completed(NtrCpu* c,const uint32_t* entry,int rows) {
     if(!enabled && !trace().file)return;
     const int slot=int32_t(entry[0]);uint32_t ptr,fn;

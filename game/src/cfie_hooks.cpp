@@ -1424,6 +1424,7 @@ extern "C" void eos_ui_clear_completed(NtrCpu* c,const uint32_t* entry) { eos::n
 extern "C" void eos_ui_window_created(NtrCpu* c,const uint32_t* entry) { eos::native_ui::window_created(c,entry); }
 extern "C" void eos_ui_icon_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::icon_completed(c,entry); }
 extern "C" void eos_ui_rule_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::rule_completed(c,entry); }
+extern "C" void eos_ui_bar_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::bar_completed(c,entry); }
 extern "C" void eos_ui_scroll1_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::scroll_completed(c,entry,1); }
 extern "C" void eos_ui_scroll2_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::scroll_completed(c,entry,2); }
 extern "C" void eos_ui_transfer_completed(NtrCpu* c,const uint32_t* entry) { eos::native_ui::transfer_completed(c,entry); eos::native_ui::draw_oam_transfer(c,entry); eos::sprites::transfer(c,entry); }
@@ -1640,6 +1641,7 @@ void* find_hook(const char* name) {
         {"eos_ui_clear_begin", reinterpret_cast<void*>(&eos_ui_clear_begin)},
         {"eos_ui_icon_completed", reinterpret_cast<void*>(&eos_ui_icon_completed)},
         {"eos_ui_rule_completed", reinterpret_cast<void*>(&eos_ui_rule_completed)},
+        {"eos_ui_bar_completed", reinterpret_cast<void*>(&eos_ui_bar_completed)},
         {"eos_ui_scroll1_completed", reinterpret_cast<void*>(&eos_ui_scroll1_completed)},
         {"eos_ui_scroll2_completed", reinterpret_cast<void*>(&eos_ui_scroll2_completed)},
         {"eos_ui_transfer_completed", reinterpret_cast<void*>(&eos_ui_transfer_completed)},

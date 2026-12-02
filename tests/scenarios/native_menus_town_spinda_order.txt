@@ -1,0 +1,39 @@
+# Native UI suite (docs/NATIVE_UI_TESTS.md): Spinda's Juice Bar with food: ingredient list and actions, who drinks (team list, member actions),
+# the question, the drink's messages. A White Gummi, an Apple and an Oran Berry are poked into the bag.
+save eos-board
+repeat 600 14290 45 press A 2
+setting interface.achievement_toasts=false
+arg --story-point 14 --poke-at-frame 14400 0x022A4164 1 --poke-at-frame 14400 0x022A4165 0 --poke-at-frame 14400 0x022A4166 0 --poke-at-frame 14400 0x022A4167 0 --poke-at-frame 14400 0x022A4168 119 --poke-at-frame 14400 0x022A4169 0 --poke-at-frame 14400 0x022A416A 1 --poke-at-frame 14400 0x022A416B 0 --poke-at-frame 14400 0x022A416C 0 --poke-at-frame 14400 0x022A416D 0 --poke-at-frame 14400 0x022A416E 109 --poke-at-frame 14400 0x022A416F 0 --poke-at-frame 14400 0x022A4170 1 --poke-at-frame 14400 0x022A4171 0 --poke-at-frame 14400 0x022A4172 0 --poke-at-frame 14400 0x022A4173 0 --poke-at-frame 14400 0x022A4174 70 --poke-at-frame 14400 0x022A4175 0
+step 14500 acting enter/P01P04A
+step 14900 press Up 110
+step 15030 press Left 92
+step 15140 press Up 30
+step 15260 press A 8
+pair 15500 menu
+step 15550 press A 2
+step 15800 press A 2
+pair 16000 ingredients
+step 16050 press A 2
+pair 16250 ingredient_actions
+step 16300 press A 2
+step 16550 press A 2
+pair 16750 who_list
+step 16800 press A 2
+pair 17000 who_actions
+step 17050 press A 2
+pair 17330 question
+step 17380 press A 2
+step 17710 press A 2
+step 18040 press A 2
+step 18370 press A 2
+step 18700 press A 2
+pair 18980 drank
+step 19030 press A 2
+step 19360 press A 2
+pair 19640 iq_up
+step 19690 press A 2
+step 20020 press A 2
+step 20350 press A 2
+step 20680 press A 2
+pair 20960 menu_after
+frames 21001

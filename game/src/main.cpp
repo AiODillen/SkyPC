@@ -3785,6 +3785,21 @@ public:
             std::fprintf(stderr, "acting: frame %llu common routine %s (%d)\n", (unsigned long long)frames_, want.c_str(), id);
             return true;
         }
+        if (spec.rfind("menu/", 0) == 0) {  // menu/OLD/NEW: every loaded script's message_Menu(OLD) opens menu NEW instead
+            int from = -1, to = -1;
+            if (std::sscanf(spec.c_str(), "menu/%d/%d", &from, &to) != 2) {
+                std::fprintf(stderr, "--acting-at-frame: menu/OLD/NEW expected: %s\n", spec.c_str());
+                return true;
+            }
+            constexpr uint32_t kMessageMenu = 157;  // script opcode; scripts are u16 words: opcode, menu id
+            int found = 0;
+            for (uint32_t a = 0x02000000; a < 0x02400000 - 4; a += 2)
+                if (runtime_->peek16(a) == kMessageMenu && runtime_->peek16(a + 2) == uint32_t(from))
+                    runtime_->poke8(a + 2, uint32_t(to) & 0xFF), runtime_->poke8(a + 3, uint32_t(to) >> 8), ++found;
+            achievements_casual("debug");
+            std::fprintf(stderr, "acting: frame %llu menu %d -> %d in %d places\n", (unsigned long long)frames_, from, to, found);
+            return true;
+        }
         if (spec.rfind("enter/", 0) == 0) {  // enter/LEVEL: walk into a ground map
             // A town reached by a story jump idles with accepted request 5 and no script: only "nothing pending, no script".
             if (runtime_->peek32(gs + 0x10C) || runtime_->peek32(gs + 0xF0) || runtime_->peek32(gs + 0xEC)) return false;

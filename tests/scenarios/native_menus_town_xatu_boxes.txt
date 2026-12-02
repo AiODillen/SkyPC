@@ -1,0 +1,38 @@
+# Native UI suite (docs/NATIVE_UI_TESTS.md): Xatu appraising: the box list, its actions, the question, the result and the money after.
+# Two treasure boxes (Nifty with an Oran Berry), food and 1000 Poke are poked into the bag.
+save eos-board
+repeat 600 14290 45 press A 2
+setting interface.achievement_toasts=false
+arg --story-point 14 --poke-at-frame 14400 0x022ABAA8 18 --poke-at-frame 14400 0x022ABAA9 1 --poke-at-frame 14400 0x022A4164 1 --poke-at-frame 14400 0x022A4165 0 --poke-at-frame 14400 0x022A4166 70 --poke-at-frame 14400 0x022A4167 0 --poke-at-frame 14400 0x022A4168 117 --poke-at-frame 14400 0x022A4169 1 --poke-at-frame 14400 0x022A416A 1 --poke-at-frame 14400 0x022A416B 0 --poke-at-frame 14400 0x022A416C 109 --poke-at-frame 14400 0x022A416D 0 --poke-at-frame 14400 0x022A416E 108 --poke-at-frame 14400 0x022A416F 1 --poke-at-frame 14400 0x022A4170 1 --poke-at-frame 14400 0x022A4171 0 --poke-at-frame 14400 0x022A4172 0 --poke-at-frame 14400 0x022A4173 0 --poke-at-frame 14400 0x022A4174 109 --poke-at-frame 14400 0x022A4175 0 --poke-at-frame 14400 0x022A54F8 232 --poke-at-frame 14400 0x022A54F9 3 --poke-at-frame 14400 0x022A54FA 0
+step 14500 acting enter/T01P02A
+step 14900 press Left 138
+step 15060 press Down 240
+step 15330 press Left 100
+step 15450 press Down 30
+step 15500 press Left 52
+step 15580 press Up 30
+step 15620 press Right 12
+step 15660 press Up 20
+step 15730 press A 8
+step 15910 press A 2
+step 16060 press A 2
+pair 16210 menu_money
+step 16260 press A 2
+pair 16460 box_list
+step 16510 press A 2
+pair 16710 box_actions
+step 16760 press A 2
+pair 16960 question
+step 17010 press A 2
+step 17260 press A 2
+step 17510 press A 2
+step 17760 press A 2
+step 18090 press A 2
+step 18420 press A 2
+step 18750 press A 2
+step 19080 press A 2
+pair 19360 result
+step 19410 press A 2
+pair 19690 menu_after
+step 19740 press A 2
+frames 19751

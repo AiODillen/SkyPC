@@ -100,6 +100,8 @@ main 02027e10 after eos_ui_clear_completed
 main 02026e00 after eos_ui_icon_completed
 # Alert box (battle log): separator lines and the 1/2-pixel window scrolls keep its journal in step with its pixels.
 main 02026034 after eos_ui_rule_completed
+# The [BAR] text tag's line (the "Adventure Record" title rule): slot and colour come from the text context in r0.
+main 02026354 after eos_ui_bar_completed
 itcm 01ff9128 after eos_ui_scroll1_completed
 itcm 01ff929c after eos_ui_scroll2_completed
 # Only the window consumer's copy return PC (02028F8C) is accepted by this passive hook.
