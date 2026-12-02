@@ -2,6 +2,21 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-02 (4): the original pass of dump scenarios showed the native picture
+
+**Done**
+- Cause: a `--load-bug-state` replay dropped every `--set-at-frame` dated before its checkpoint, including the comparison run's
+  `debug.show_original=true` (and scenario `setting` lines). They now apply on the first frame after the checkpoint (main.cpp).
+- `tools/scenario_test.py` fails a scenario whose original pass drew the same pictures as the native one. Dev build rebuilt.
+
+**Broken / open**
+- Not yet verified: `native_menus_dungeon_{sos,defeat}` are being rerun with `--update`; the references written for section (3)
+  had native pictures in the `_original` files.
+- Full `ctest` still not run since section (3).
+
+**Next**
+- Look at the new pairs (`../work/zz_ex/pairs.py`), then `./dev port test -j6 > ../work/check-all6.log`.
+
 ## 2026-12-02 (3): money numbers; defeat and SOS mail tests
 
 **Done** (user: "okay next. and do make the monex box nicer")

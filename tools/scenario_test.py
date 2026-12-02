@@ -40,6 +40,7 @@ Scenario file (one command per line, # comments):
 Exit code 0 pass, 1 fail, 77 skipped (the save or the ROM is not here: scenarios/ is git-ignored, game data never in git).
 No game data is in a scenario file; the reference pictures are game art and stay in scenarios/goldens/ (git-ignored).
 """
+import filecmp
 import argparse
 import os
 import re
@@ -301,6 +302,9 @@ def main():
         if orc != 0:
             fails.append(f"original pass: exit code {orc}")
         pair_pictures = [(f, label, pct, os.path.join(orig, label + ".png")) for f, label, pct in s["pairs"]]
+        shown = [(os.path.join(out, label + ".png"), got) for _, label, _, got in pair_pictures]
+        if all(os.path.exists(a_) and os.path.exists(b_) and filecmp.cmp(a_, b_, shallow=False) for a_, b_ in shown):
+            fails.append("the original pass drew the same pictures as the native one (debug.show_original did not apply)")
     text = open(log_path, encoding="utf-8", errors="replace").read()
     lines = text.splitlines()
     if s["launcher"]:
