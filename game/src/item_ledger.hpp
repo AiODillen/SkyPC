@@ -33,21 +33,32 @@ struct Origin {
     uint16_t dungeon = 0;
     uint8_t floor = 0;
     std::string run;
+    bool operator==(const Origin&) const = default;
 };
 struct Event {
     std::string id;
     Origin origin;
     int64_t time = 0;
+    bool operator==(const Event&) const = default;
 };
 struct Record {
     std::string id;
     uint16_t kind = 0;
     std::string event;
     std::string state = "held";  // held, used, lost, sold, given, lost_track
+    bool operator==(const Record&) const = default;
 };
 struct Entry {
     Item item;
     std::vector<std::string> units;
+    bool operator==(const Entry&) const = default;
+};
+// Everything the ledger holds at one moment: what is stored beside each save.
+struct State {
+    std::map<Place, Entry> places;
+    std::map<std::string, Record> records;
+    std::map<std::string, Event> events;
+    bool operator==(const State&) const = default;
 };
 struct Change {
     enum Type { New, Move, End };
@@ -79,6 +90,9 @@ public:
     const std::map<std::string, Record>& records() const { return records_; }
     const std::map<std::string, Event>& events() const { return events_; }
     std::vector<Change> take_changes();
+    State state() const { return {places_, records_, events_}; }
+    // Replaces what is held with `s` and forgets everything waiting. An item `s` calls held but places nowhere is lost track of.
+    void restore(State s);
 
 private:
     struct Limbo {

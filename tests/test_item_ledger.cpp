@@ -1,10 +1,13 @@
 // The item ledger (game/src/item_ledger.cpp): every item the player owns keeps one ID while the game moves it about.
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "item_ledger.hpp"
+#include "item_ledger_store.hpp"
 
 using namespace ledger;
 
@@ -164,6 +167,93 @@ int main() {
         l.observe(kBag, {}, 2, 100);
         check(id_at(l, storage(0)) == x && id_at(l, bag(0)).empty(), "uncovered box: storage unchanged");
     }
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / ("skypc-ledger-test-" + random_id());
+    fs::create_directories(dir);
+    const fs::path file = dir / "game.sav.ledger";
+    {   // round_trip
+        Ledger l = make();
+        l.expect_origin(kBerry, Origin{"shop", "Kecleon, in town", 3, 7, "run1"}, 1);
+        l.observe(kBoth, {{bag(0), berry()}, {storage(5), spikes(3)}}, 1, 1234);
+        Store s;
+        check(s.load(file) && !s.newest(), "round trip: a missing file is an empty store");
+        s.commit("aaaa", l.state());
+        check(s.write(file), "round trip: written");
+        Store r;
+        check(r.load(file), "round trip: loaded");
+        check(r.find("aaaa") && *r.find("aaaa") == l.state(), "round trip: same state");
+    }
+    {   // reload_older_save
+        Ledger l = make();
+        l.observe(kBag, {{bag(0), berry()}}, 1, 100);
+        const auto a = id_at(l, bag(0));
+        Store s;
+        s.commit("h1", l.state());
+        l.expect_end(kBerry, "used", 2);
+        l.observe(kBag, {}, 2, 100);
+        l.settle(2 + Ledger::kSettleFrames);
+        s.commit("h2", l.state());
+        fs::remove(file);
+        check(s.write(file), "reload: written");
+        Store r;
+        check(r.load(file), "reload: loaded");
+        check(r.find("h2")->records.at(a).state == "used" && r.find("h2")->places.empty(), "reload: h2 has A used");
+        Ledger back = make();
+        back.restore(*r.find("h1"));
+        check(back.records().at(a).state == "held" && id_at(back, bag(0)) == a, "reload: h1 has A held and placed");
+        check(back.take_changes().empty(), "reload: restoring is not a change");
+    }
+    {   // unknown_hash_uses_newest_then_reconciles
+        Ledger l = make();
+        l.observe(kBag, {{bag(0), berry()}, {bag(1), other()}}, 1, 100);
+        const auto a = id_at(l, bag(0)), x = id_at(l, bag(1));
+        Store s;
+        s.commit("h1", l.state());
+        check(!s.find("zzzz") && s.newest(), "unknown hash: only newest");
+        Ledger back = make();
+        back.restore(*s.newest());
+        back.observe(kBag, {{bag(0), berry()}, {bag(1), spikes(1)}}, 100, 100);
+        back.settle(100 + Ledger::kSettleFrames);
+        check(id_at(back, bag(0)) == a, "unknown hash: matching item keeps its ID");
+        check(origin_of(back, id_at(back, bag(1))) == "unknown", "unknown hash: new item unknown");
+        check(back.records().at(x).state == "lost_track", "unknown hash: missing item lost track");
+        no_duplicates(back, "unknown hash: no duplicates");
+    }
+    {   // truncated_file, garbage_file, newer_version
+        Ledger l = make();
+        l.observe(kBag, {{bag(0), berry()}}, 1, 100);
+        Store s;
+        s.commit("h1", l.state());
+        check(s.write(file), "bad files: written");
+        std::string good;
+        {
+            std::ifstream in(file, std::ios::binary);
+            good.assign(std::istreambuf_iterator<char>(in), {});
+        }
+        std::string newer = good;
+        newer.replace(0, newer.find('\n'), "skypc-ledger 2");
+        const std::pair<const char*, std::string> cases[] = {
+            {"truncated", good.substr(0, good.size() / 2)}, {"garbage", "\x01\x02 not a ledger\n"}, {"newer version", newer}};
+        for (const auto& [name, text] : cases) {
+            const fs::path bad = dir / "game.sav.ledger.bad";
+            fs::remove(bad);
+            std::ofstream(file, std::ios::binary) << text;
+            Store r;
+            check(!r.load(file), name);
+            check(fs::exists(bad) && !fs::exists(file), "bad file: kept aside");
+            check(!r.newest(), "bad file: empty store");
+        }
+    }
+    {   // keeps_16
+        Ledger l = make();
+        l.observe(kBag, {{bag(0), berry()}}, 1, 100);
+        Store s;
+        for (int i = 0; i < 20; ++i) s.commit("k" + std::to_string(i), l.state());
+        check(!s.find("k3") && s.find("k4") && s.find("k19"), "keeps 16: the oldest four are gone");
+        const uint8_t one[] = {1, 2, 3};
+        check(save_hash(one).size() == 16 && save_hash(one) != save_hash(std::span<const uint8_t>(one, 2)), "save hash");
+    }
+    fs::remove_all(dir);
     if (!failures) std::puts("item ledger: ok");
     return failures ? 1 : 0;
 }

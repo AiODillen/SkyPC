@@ -176,6 +176,22 @@ void Ledger::settle(uint64_t frame) {
     std::erase_if(ends_, [&](const ExpectEnd& x) { return frame >= x.frame + 2 * kSettleFrames; });
 }
 
+void Ledger::restore(State s) {
+    places_ = std::move(s.places);
+    records_ = std::move(s.records);
+    events_ = std::move(s.events);
+    where_.clear();
+    limbo_.clear();
+    hints_.clear();
+    origins_.clear();
+    ends_.clear();
+    changes_.clear();
+    for (const auto& [p, e] : places_)
+        for (const auto& id : e.units) where_[id] = p;
+    for (auto& [id, r] : records_)
+        if (r.state == "held" && !where_.count(id)) r.state = "lost_track";
+}
+
 std::vector<Change> Ledger::take_changes() { return std::exchange(changes_, {}); }
 
 std::string random_id() {
