@@ -2,6 +2,22 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-02 (5): right alignment limited to a lone amount
+
+**Done**
+- Full `ctest` after (4): 119 tests, only the known `coop_fight` / `coop_two_players` failures (`../work/check-all6.log`).
+  `native_menus_dungeon_{sos,defeat}` pairs looked at: the original pass shows the game's pictures, content matches.
+- Comparing pictures by eye found a regression from (3) that the default tolerance let pass: shop prices and the bag count
+  ("1/ 16") touched their window's right edge. Right alignment now applies only to a number alone on its row (money box).
+  Shop / wares / storage list pictures now have a 0.05 % limit. Dev build rebuilt.
+
+**Broken / open**
+- Not yet verified: the affected scenarios are being rerun (`../work/zz_ex/upd3.sh`).
+- To check: `dungeon_auto_explore` passed in ctest although its output pictures (256x192) and references (1280x720) differ in size.
+
+**Next**
+- Read the rerun's results; then receiving rescue mails, sending Wonder Mail S, the ticket lottery.
+
 ## 2026-12-02 (4): the original pass of dump scenarios showed the native picture
 
 **Done**
