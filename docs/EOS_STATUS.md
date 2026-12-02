@@ -2,7 +2,7 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
-## 2026-12-02: the rest of the menu tests; six native menu defects fixed
+## 2026-12-02: the rest of the menu tests; five native menu defects fixed
 
 **Done** (user: "continue the work on the tests for native menus for the parts that we left out")
 - New scenarios: Croagunk (two), Spinda, Recycle, Xatu, Dojo, bank amount entry, Dojo maze results, title Wonder Mail S, title Other
