@@ -107,6 +107,12 @@ public:
     const std::map<std::string, Record>& records() const { return records_; }
     const std::map<std::string, Event>& events() const { return events_; }
     std::vector<Change> take_changes();
+    // The items that left their place and are not claimed or ended yet, the latest last.
+    std::vector<std::string> waiting() const {
+        std::vector<std::string> out;
+        for (const Limbo& l : limbo_) out.push_back(l.id);
+        return out;
+    }
     const std::string& run() const { return run_; }
     uint16_t dungeon() const { return dungeon_; }
     State state() const { return {places_, records_, events_, dungeon_, run_}; }

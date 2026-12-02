@@ -263,6 +263,15 @@ int main() {
         l.observe(kBag, {{bag(0), berry()}, {bag(1), other()}}, 2, 100);
         check(origin_of(l, id_at(l, bag(0))) == "floor_pickup" && origin_of(l, id_at(l, bag(1))) == "unknown", "default origin");
     }
+    {   // waiting: what just left is named until it is claimed or settled
+        std::string a, b, c;
+        Ledger l = three(a, b, c);
+        l.hint(Hint::RemovedInPlace, bag(2));
+        l.observe(kBag, {{bag(0), berry()}, {bag(1), berry()}}, 5, 100);
+        check(l.waiting() == std::vector<std::string>{c}, "waiting: the item that left");
+        l.settle(5 + Ledger::kSettleFrames);
+        check(l.waiting().empty(), "waiting: settled");
+    }
     namespace fs = std::filesystem;
     const fs::path dir = fs::temp_directory_path() / ("skypc-ledger-test-" + random_id());
     fs::create_directories(dir);

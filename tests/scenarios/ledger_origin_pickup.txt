@@ -1,0 +1,30 @@
+# Item ledger: an item picked up off a floor (auto-explore over several floors) has origin "floor_pickup".
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+step 1100 explore 1
+repeat 1250 3900 250 press A 2
+repeat 1300 3900 250 explore 1
+step 4000 stairs
+repeat 4250 4750 100 press A 2
+repeat 5050 7700 250 press A 2
+repeat 5100 7700 250 explore 1
+step 7800 stairs
+repeat 8050 8550 100 press A 2
+repeat 8850 11500 250 press A 2
+repeat 8900 11500 250 explore 1
+step 11600 stairs
+repeat 11850 12350 100 press A 2
+repeat 12650 15300 250 press A 2
+repeat 12700 15300 250 explore 1
+step 15400 stairs
+repeat 15650 16150 100 press A 2
+repeat 16450 19100 250 press A 2
+repeat 16500 19100 250 explore 1
+step 19200 stairs
+repeat 19450 19950 100 press A 2
+frames 20101
+env EOS_LEDGER_TRACE=1
+setting interface.achievement_toasts=false
+setting game.no_tips=true
+expect ^ledger: new \S+ kind \d+ origin floor_pickup
+shot 20100 explored

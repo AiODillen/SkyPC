@@ -313,7 +313,12 @@ void adding_from(NtrCpu* c) {
     look_now(c);
     uint32_t lr = c->r[14];
     if (lr >= kBagWrappers && lr < kBagWrappersEnd) lr = live().no_held_lr;
-    if (const CallSite* s = site(lr); s && !is_end_type(s->type)) live().ledger.new_items_come_from({s->type, s->detail});
+    const CallSite* s = site(lr);
+    if (!s || is_end_type(s->type)) return;
+    Origin o{s->type, s->detail};
+    // What comes out of a box records which box it was: the item that has just left.
+    if (const auto left = live().ledger.waiting(); s->type == "box" && !left.empty()) o.detail = "box " + left.back();
+    live().ledger.new_items_come_from(std::move(o));
 }
 void added_to(NtrCpu* c) {
     look_now(c);

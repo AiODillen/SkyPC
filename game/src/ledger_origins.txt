@@ -1,1 +1,14 @@
 # Item origins: MODULE RETURN-ADDRESS TYPE [detail]   (Europe; see ledger_origins.hpp)
+# The address is where a call that adds or removes items returns to. With EOS_LEDGER_TRACE set, calls not listed here log
+# "ledger: callsite <overlay> <address>" (-1: the arm9 program). Floor pickups need no row (ledger_hooks.cpp knows them).
+#
+# Open gaps: no test save reaches these, so they stay "unknown" (or end "lost_track"):
+#   enemy_drop (picked up they read floor_pickup), mission_reward, gift, wonder_mail, Recycle Shop prizes (recycle),
+#   Kecleon "Sell All" and selling from storage, items given away, Kecleon's dungeon shop, invader_reward (not built).
+
+ov021 0238bb88 used  trade-in at Croagunk's
+ov021 0238bcc0 swap  Croagunk
+ov022 0238b0dc shop  Kecleon
+ov022 0238ed94 sold  Kecleon
+ov025 0238bae0 used  appraised by Xatu
+ov025 0238bb5c box
