@@ -159,6 +159,8 @@ void set_suppression(bool on) { suppression.store(on,std::memory_order_relaxed);
 void set_sub_screen(bool on) { sub_screen.store(on,std::memory_order_relaxed); }
 std::atomic<bool> more_menus{true}; // team selection menus, simple menus that stay open (partial_menu), a list being reprinted
 void set_more_menus(bool on) { more_menus.store(on,std::memory_order_relaxed); }
+std::atomic<bool> panel_menus{true}; // the options menus and Sky Jukebox windows
+void set_panel_menus(bool on) { panel_menus.store(on,std::memory_order_relaxed); }
 std::atomic<bool> ghost_fix{true};
 void set_ghost_fix(bool on) { ghost_fix.store(on,std::memory_order_relaxed); }
 void set_advanced_menus(bool on) { advanced_menus.store(on,std::memory_order_relaxed); }
@@ -191,8 +193,8 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     const uint32_t mask=parts.load(std::memory_order_relaxed);
     {const uint32_t fn=ntr_rd32(c,window_list+slot*window_stride);
      const uint32_t bit=fn==0x0202F77C ? part::Dialogue : fn==0x0202FA00 ? part::Portrait
-        : (fn==0x0202FD50 || fn==0x02030080 || fn==0x022FF944 || fn==0x0202E9FC) ? part::TextBoxes : fn==0x02030568 ? part::Alert
-        : (fn==0x0202C058 || fn==0x02031530) ? part::Advanced : fn==0x02030DDC ? part::Moves : fn==0x0202CAFC ? part::Collection
+        : (fn==0x0202FD50 || fn==0x02030080 || fn==0x022FF944 || fn==0x0202E9FC || fn==0x0233FB7C) ? part::TextBoxes : fn==0x02030568 ? part::Alert
+        : (fn==0x0202C058 || fn==0x02031530) ? part::Advanced : journal_panel(fn,~uint64_t(0)) ? part::Moves : fn==0x0202CAFC ? part::Collection
         : fn==0x022BD7B4 ? part::Bag : part::Menus|part::RichMenus;  // (Simple/Parent menus: plain or rich, decided below)
      if(!(mask&bit)) return false;}
     const uint32_t w=window_list+slot*window_stride;
@@ -201,6 +203,12 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     const uint8_t screen=ntr_rd8(c,w+8);
     if(screen>1 || (screen==1 && !sub_screen.load(std::memory_order_relaxed))) return false;
     if(screen==1 && ((ntr_rd32(c,w)!=0x0202F77C && ntr_rd32(c,w)!=0x0202FA00) || !sub_map(c))) return false;
+    // The port draws one talk box, the main screen's first (Snapshot::dialogue): beside a live one, the other screen's stays original.
+    if(screen==1 && panel_menus.load(std::memory_order_relaxed))
+        for(int i=0;i<20;++i){const uint32_t o=window_list+i*window_stride;
+            if(i==slot || ntr_rd8(c,o+0xB6)!=2 || ntr_rd8(c,o+8)!=0 || ntr_rd32(c,o)!=0x0202F77C)continue;
+            const uint32_t p=ntr_rd32(c,o+12);
+            if(p>=0x02000000 && p<0x02400000-8 && ntr_rd32(c,p+4)!=0)return false;}
     // +0x11 set: a mirrored portrait (speaker on the right; its map cells carry the h-flip bit inside the same rectangle) or a vertical window.
     const bool mirrored=ntr_rd8(c,w+0x11)!=0;
     if(mirrored && ntr_rd32(c,w)!=0x0202FA00) return false;
@@ -223,6 +231,8 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     if(ntr_rd32(c,w)==0x02030080) return !bad_glyph[slot] && !bad_icon[slot];
     // Scroll box (0x0202E9FC: the "Info" descriptions): drawn as a TextBox (title, rule, text, close icon) from its journal.
     if(ntr_rd32(c,w)==0x0202E9FC) return !bad_glyph[slot] && !bad_icon[slot];
+    // ov9 Sky Jukebox "Locked" box: a passive text box (Snapshot::textboxes).
+    if(ntr_rd32(c,w)==0x0233FB7C) return panel_menus.load(std::memory_order_relaxed) && ((loaded_overlays.load(std::memory_order_relaxed)>>9)&1) && !bad_glyph[slot] && !bad_icon[slot];
     if(ntr_rd32(c,w)==0x022FF944) return ((loaded_overlays.load(std::memory_order_relaxed)>>11)&1) && !bad_glyph[slot] && !bad_icon[slot];
     // Alert box / battle log (0x02030568): runs, icons and separators from the journal while shown (states 1-3, as Snapshot::alert()).
     if(ntr_rd32(c,w)==0x02030568){const uint32_t p=ntr_rd32(c,w+12);
@@ -248,6 +258,9 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
         return true;}
     // Moves list (0x02030DDC): coloured text panel from the journal; its icons (page arrows, buttons) are replaced by native ones.
     if(ntr_rd32(c,w)==0x02030DDC) return !bad_glyph[slot] && !bad_icon[slot];
+    // The other journal panels (options menus, Sky Jukebox): the same, once they have printed something.
+    if(journal_panel(ntr_rd32(c,w),loaded_overlays.load(std::memory_order_relaxed)))
+        return panel_menus.load(std::memory_order_relaxed) && ntr_rd8(c,w+0xB6)==2 && model.text_lines(slot) && !bad_glyph[slot] && !bad_icon[slot];
     // Collection menu (0x0202CAFC: shop goods, storage lists): drawn in the game's layout from the journal in every state while live.
     if(ntr_rd32(c,w)==0x0202CAFC) return !bad_glyph[slot] && !bad_icon[slot];
     // ov10 inventory list (0x022BD7B4): title/rows from the glyph journal.

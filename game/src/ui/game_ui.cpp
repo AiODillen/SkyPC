@@ -168,7 +168,13 @@ std::string rich_html(const Window& w, const std::array<uint16_t,256>& palette, 
         if (y == caret.row) {  // one line from the row's first item: runs, the caret at its place
             html += "<div class='run' style='left:"+px(items.front().x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";
             bool placed = false;
-            for (const auto& it : items) { if (!placed && it.x >= caret.x) { html += ibeam; placed = true; } html += it.rml; }
+            for (size_t i = 0; i < items.size(); ++i) {
+                const auto& it = items[i];
+                // (spaced entry places, the friend code's digits: each at the game's x; a name's letters touch and stay one line)
+                if (i && it.x > items[i-1].end + 3) html += "</div><div class='run' style='left:"+px(it.x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";
+                if (!placed && it.x >= caret.x) { html += ibeam; placed = true; }
+                html += it.rml;
+            }
             html += (placed ? "" : ibeam) + std::string("</div>");
             continue;
         }
@@ -189,7 +195,10 @@ std::string rich_html(const Window& w, const std::array<uint16_t,256>& palette, 
                 continue;
             }
             for (size_t i = 0; i < items.size(); ++i) {
-                if (i == 0 || items[i].x > items[i-1].end + 2) html += std::string(i ? "</div>" : "")+"<div class='run' style='left:"+px(items[i].x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";
+                // (an options menu's arrows stand at the game's x: a long value ("Use anywhere") reaches its right arrow, and the narrower
+                // host font would pull the arrow out of its column)
+                const bool pinned = w.fn == 0x0202D90C && items[i].icon >= 0;
+                if (i == 0 || pinned || items[i].x > items[i-1].end + 2) html += std::string(i ? "</div>" : "")+"<div class='run' style='left:"+px(items[i].x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";
                 html += items[i].rml;
             }
             html += "</div>";
@@ -239,8 +248,11 @@ Caret entry_caret(const Window& w, const Window::InputCursor& ic) {
     const int cx = ic.x - w.x, cy = ic.y - w.y;
     if (!w.interactive || !ic.shown || ic.kind != 5 || cx < 0 || cx >= w.width || cy - 4 < 0 || cy - 4 >= w.height) return {};
     int line = cy - 6;
-    for (const auto& r : w.text.rules) if (cx + 1 >= r.x && cx + 1 <= r.x + r.width) line = r.y;
-    Caret c; c.x = cx - 1; c.line = line; c.row = std::max(0, line - 11);
+    bool ruled = false;
+    for (const auto& r : w.text.rules) if (cx + 1 >= r.x && cx + 1 <= r.x + r.width) line = r.y, ruled = true;
+    // (without an entry line, the friend code's spaced digits, the triangle is under the middle of the digit it edits: the caret goes
+    // before that digit)
+    Caret c; c.x = ruled ? cx - 1 : cx - 5; c.line = line; c.row = std::max(0, line - 11);
     int best = -1;
     for (const auto& g : w.text.glyphs) if (g.y + 8 <= line && g.y > best) best = g.y;
     if (best >= 0 && line - best <= 16) c.row = best;
@@ -798,6 +810,16 @@ void Diagnostic::rich_panel(RichPanel& p, const Window* mv, const Placement& mp,
     }
     html += digit_cursor_html(*mv,s);  // (behind the digits)
     html += rich_html(*mv,shown_->palette,s,true);  // game colours, icons, separator rules, columns at the game's x
+    if (mv->jukebox_lock >= 0) {  // (centres in screen px, where the game puts its sprites: song list / playback controls)
+        const bool list = mv->fn == 0x0233EB5C;
+        const auto mark = [&](int cx, int cy, const char* glyph, const char* colour) {
+            html += "<div style='position:absolute;font-family:Material Symbols Rounded;font-weight:normal;text-align:center;left:"+std::to_string(int((cx-mv->x-8)*s))
+                +"px;top:"+std::to_string(int((cy-mv->y-7)*s))+"px;width:"+std::to_string(int(16*s))+"px;line-height:"+std::to_string(int(14*s))+"px;font-size:"
+                +std::to_string(int(14*s))+"px;color:"+colour+"'>"+glyph+"</div>";
+        };
+        mark(list ? 160 : 228, list ? 22 : 82, mv->jukebox_lock ? "&#xe897;" : "&#xe898;", "#ffe14a");
+        mark(list ? 180 : 228, list ? 22 : 96, mv->jukebox_repeat ? "&#xe040;" : "&#xe5c8;", "#ffffff");
+    }
     const auto* tgt = shown_->target();
     // Rows the router can select (the input target's parsed rows, one per glyph line after the title): click areas from the row's line
     // to the next (13 DS px per row in the collection menu).

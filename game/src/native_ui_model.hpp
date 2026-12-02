@@ -14,6 +14,10 @@ namespace eos::native_ui {
 constexpr uint32_t window_list = 0x022A921C, window_stride = 0xE0;
 constexpr int kTextBoxes = 6; // TextBoxes and passive boxes drawn at once (Snapshot::textboxes)
 bool passive_box(uint32_t fn); // a passive box drawn as a TextBox (area name, ov11 team info)
+// Windows drawn as a text panel from their glyph journal, their row arrow from the window's input cursor (Snapshot::moves()): the moves
+// lists (0x02030DDC), and the options menus (0x0202D90C: Options, Window Option) and the Sky Jukebox's song list (ov9 0x0233EB5C) and
+// playback controls (ov9 0x0233F504). The ov9 ones count only while overlay 9 is loaded (overlay code shares the address space).
+bool journal_panel(uint32_t fn, uint64_t overlays);
 uint32_t advanced_rows_on_page(uint32_t visible, uint32_t page, uint32_t pages, uint32_t count); // rows on an advanced menu's page (0: not a sane list)
 constexpr uint32_t kMaxRows = 8; // single-page SimpleMenus up to this many rows are supported by the pilot adapter
 enum class Kind { Unknown, SimpleMenu, ParentMenu, AdvancedMenu, Inventory, Dialogue, Portrait, Text, Passive, Alert, ScrollBox };
@@ -53,6 +57,7 @@ struct Window {
     // name as title): drawn in the game's layout from its glyph journal (rich_menu()), its rows' labels without the codes.
     bool rich = false;
     uint32_t row_line = 1;   // rich panels: the journal line of the first row (after a title line, if any)
+    int8_t jukebox_lock = -1, jukebox_repeat = -1; // Sky Jukebox windows: input lock and repeat on/off (-1: not a jukebox window)
     bool cursor = true;      // rich panels: the guest shows a row cursor (drawn as the selection bar)
     std::string fallback;
     uint32_t state = 0, page = 0, pages = 0, selected = 0, visible = 0, count = 0; // visible/count: Inventory list only

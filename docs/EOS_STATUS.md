@@ -2,6 +2,28 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-02 (menus 1): full menu coverage pass: friend code, Sky Jukebox, Options menus (branch `menus`, in progress)
+
+**Done** (user: "Try to get full coverage of all menus in the game"; worktree `../port-menus`, because `port/` is in use)
+- Friend code entry (title > Other > Nintendo WFC): the digit pad and the question box were hidden and never drawn. Causes: only
+  the first journal panel / talk box of a kind is drawn, while every one was claimed. Now the entry windows are drawn as text
+  boxes with their cursor, the main screen's talk box comes first, and the other screen's stays original beside it.
+- Sky Jukebox (song list, playback controls, "Buttons locked", "Locked"), Options (ground and dungeon) and Window Option were
+  game-drawn: native now (`journal_panel`, behaviour key `panels N`). Title "Other" with 8 entries kept inside the picture.
+- Script menus 0-95 opened through Xatu: those that open anything are native (before this change's build for ids 0-15).
+- New scenarios, pictures looked at: `native_menus_title_{jukebox,friend_code}`, `native_menus_{ground,dungeon}_options`.
+
+**Broken / open**
+- Not verified yet: the full ctest on the final code is still running (`../work/menus-full.log`, EOS_UI_VANISH_TRACE=1).
+  Menus clamped to the picture's top or bottom moved by the new rim margin: their references may need review.
+- Not in the `port/` dev build and not released: `port/` is on `online` with another session's uncommitted work.
+- Not checked: receiving rescue mails / A-OK / thank-you, sending Wonder Mail S, the ticket lottery, SOS picker, evolution
+  beyond the refusal, the other four menu styles. End credits and the debug menu are game-drawn on purpose.
+- The Window Option frame type has no visible effect on native panels (they use the menu style).
+
+**Next**
+- Read `../work/menus-full.log`; grep `VANISH` in `build/scenario_out/*/run.log`; look at changed pictures; then merge `menus`.
+
 ## 2026-12-02: 0.6.8-alpha published (menu fixes)
 
 **Done** (user: "Publish the new fixes and tests under a new version")

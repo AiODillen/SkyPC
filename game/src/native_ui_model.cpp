@@ -58,6 +58,9 @@ const char* kind_name(Kind k) {
     case Kind::Text: return "TextBox"; case Kind::Passive: return "Info"; case Kind::Alert: return "Alert"; case Kind::ScrollBox: return "ScrollBox"; default: return "Unknown";
     }
 }
+bool journal_panel(uint32_t fn, uint64_t overlays) {
+    return fn == 0x02030DDC || fn == 0x0202D90C || ((fn == 0x0233EB5C || fn == 0x0233F504) && (overlays & (uint64_t(1)<<9)));
+}
 const Window* Snapshot::menu() const {
     const Window* result = nullptr;
     for (const auto& w : windows) if ((w.kind == Kind::SimpleMenu || w.kind == Kind::ParentMenu) && w.drawable && !w.rich) {
@@ -99,7 +102,7 @@ const Window* Snapshot::list() const {
 // Passive boxes drawn like TextBoxes (text, colours, icons in the game's layout): the ground menu's area name (0x02030080) and the
 // ov11 team-info box under it (0x022FF944: rank, points, money). Scroll boxes (EU UpdateScrollBox 0x0202E9FC: the "Info" descriptions of
 // items, IQ skills, tactics, moves) too; they stay an input window (interactive, never actionable: no clicks reach the list under them).
-bool passive_box(uint32_t fn) { return fn == 0x02030080 || fn == 0x022FF944; }
+bool passive_box(uint32_t fn) { return fn == 0x02030080 || fn == 0x022FF944 || fn == 0x0233FB7C; }
 std::vector<const Window*> Snapshot::textboxes() const {
     std::vector<const Window*> out;
     for (const auto& w : windows)
@@ -123,7 +126,7 @@ const Window* Snapshot::portrait_changing() const {
 }
 const Window* Snapshot::moves() const {
     for (const auto& w : windows)
-        if (w.fn == 0x02030DDC && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
+        if (w.kind == Kind::AdvancedMenu && journal_panel(w.fn, ~uint64_t(0)) && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
 const Window* Snapshot::collection() const {
@@ -198,11 +201,14 @@ std::vector<TextRun> Snapshot::runs(const Window& w) {
     return out;
 }
 const Window* Snapshot::dialogue() const {
+    // The main screen's box first: with one on each screen (the friend code entry: instructions above, the question below) the other
+    // screen's came first in the list and the main one, claimed, was never drawn.
+    for (const int screen : {0, 1})
     for (const auto& w : windows)
         // (state 0 = DIALOGUE_BOX_STATE_INACTIVE: the box stays allocated but hidden, e.g. under the Kecleon shop's goods list.
         // An empty journal is a box just cleared for the next text (questionnaire: the frame between two questions): the game still
         // shows its frame, so the native box stays too; it vanished for that frame before.)
-        if (w.kind == Kind::Dialogue && w.key.screen <= 1 && w.state != 0 && !w.text.unsupported && w.width > 0 && w.height > 0) return &w;
+        if (w.kind == Kind::Dialogue && w.key.screen == screen && w.state != 0 && !w.text.unsupported && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
 std::vector<std::string> Snapshot::dialogue_lines(const Window& w) {
@@ -401,6 +407,9 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
         v.key = {session_, scene_, slot.generation, uint8_t(screen), uint8_t(i)};
         v.kind = classify(fn); v.fn = fn;
         if (v.kind == Kind::Inventory && !(overlays_ & (uint64_t(1)<<10))) v.kind = Kind::Unknown;
+        if (journal_panel(fn, overlays_) && fn != 0x02030DDC) v.kind = Kind::AdvancedMenu;
+        // ov9 Sky Jukebox "Locked" box, shown over the playback controls: a passive text box.
+        if (fn == 0x0233FB7C && (overlays_ & (uint64_t(1)<<9))) v.kind = Kind::Passive;
         // ov11 ground team-info box: display only. Overlay code shares the address space, so it counts only while overlay 11 is loaded.
         if (fn == 0x022FF944 && (overlays_ & (uint64_t(1)<<11))) v.kind = Kind::Passive;
         v.x = 8*m.get(w+4,1); v.y = 8*m.get(w+5,1); v.width = 8*m.get(w+6,1); v.height = 8*m.get(w+7,1);
@@ -497,12 +506,15 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                 }
                 v.actionable = true;
             }
-        } else if (v.kind == Kind::AdvancedMenu && fn == 0x02030DDC) {
-            // Same input-context layout as the other menus (contents+4): state +0x19C, selection +0xC0, page +0xCC, pages +0xD0.
+        } else if (v.kind == Kind::AdvancedMenu && journal_panel(fn, overlays_)) {
+            // Moves list: same input-context layout as the other menus (contents+4): state +0x19C, selection +0xC0, page +0xCC, pages +0xD0.
+            // The other panels have layouts of their own: only the arrow is read (no clicks: v.actionable stays false).
+            if (fn == 0x02030DDC) {
             v.state = m.get(ptr+0x19C); v.selected = m.get(ptr+0xC0); v.page = m.get(ptr+0xCC); v.pages = m.get(ptr+0xD0); v.count = m.get(ptr+0xD4);
             // Idle with one page-able list: the input target only while no other interactive window exists (target() requires exactly one), so page
             // presses can never reach an action submenu opened from it. Rows stay empty: only page actions match.
             v.actionable = v.state == 23 && v.pages >= 1 && v.pages <= 16 && v.page < v.pages;
+            }
             // The row arrow comes from the window's input cursor context (kind 1 = row arrow while choosing, 2 = while a submenu is open over
             // it; at the row's screen y): the selection bar follows that. The list's own selection (+0xC0) stays 0 in the moves list (the
             // pages are team members, count = pages), and the "forget a move" list after a level-up has no list input at all (count 0).
@@ -516,6 +528,23 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                 if (ic.kind == 7 && m.get(ctx,1) != 0 && m.get(ctx+0x2A,1) == m.get(w+8,1)) v.digit_cursor = {true, ic.kind, ic.x, ic.y};
             }
             v.cursor = v.input_cursor.shown;
+            if (fn == 0x0233F504) v.row_line = 0;  // (the playback controls have no title line: the first line is a row)
+            // Sky Jukebox: the lock and repeat symbols are the game's sprites (ov01 jukebox scene, EU work pointer 0x0233C8E4; its shown
+            // state +0x4C: locked +0x15, repeat +0x16), under the native panel: the port draws its own at the same places.
+            if ((fn == 0x0233EB5C || fn == 0x0233F504) && (overlays_ & (uint64_t(1)<<1))) {
+                const uint32_t work = m.get(0x0233C8E4);
+                if (work >= 0x02000000 && work <= 0x02400000-0x100) { v.jukebox_lock = m.get(work+0x61,1) != 0; v.jukebox_repeat = m.get(work+0x62,1) != 0; }
+            }
+            // An entry screen in this kind of window (the friend code: the code box and the digit pad beside it, cursor kinds 5 / 3, as the
+            // name-entry keyboard): drawn as interactive text boxes with their cursor. As "moves lists" only one of the two was drawn, and
+            // the other stayed blank: no digits to pick.
+            if (fn == 0x02030DDC) {
+                const uint32_t ctx = 0x022A845C + uint32_t(i) * 0x30;
+                auto& ic = v.input_cursor;
+                if (m.get(ctx,1) != 0 && m.get(ctx+0x2A,1) == m.get(w+8,1) && (ic.kind == 3 || ic.kind == 5)) {
+                    v.kind = Kind::Text; v.interactive = true; v.actionable = false; ic.shown = true;
+                }
+            }
             if (std::getenv("EOS_UI_MOVES_TRACE")) std::fprintf(stderr,"MOVES f=%llu slot=%d state=%u sel=%u page=%u pages=%u count=%u flags=%x ic=%d,%u,%d,%d\n",(unsigned long long)frame,i,v.state,v.selected,v.page,v.pages,v.count,m.get(ptr+0x14),v.input_cursor.shown,v.input_cursor.kind,v.input_cursor.x,v.input_cursor.y);
         } else if (v.kind == Kind::AdvancedMenu && (fn == 0x0202C058 || fn == 0x02031530)) {
             // Advanced menu (EU UpdateAdvancedMenu 0x0202C058: partner list, IQ skills, ...): input context at contents+4 as the menus, state +0x19C.
