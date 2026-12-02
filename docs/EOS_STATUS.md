@@ -10,12 +10,14 @@
 - Scenarios `ledger_drop_pickup`, `ledger_throw`, `ledger_held`, `ledger_defeat`, `ledger_quicksave` pass run one by one.
 
 **Broken / open**
-- The `ledger|coop|dungeon` test run was still going at this commit, so this step is not closed.
+- Step closed: all 11 ledger tests pass; in the `ledger|coop|dungeon` run only the known `coop_fight` /
+  `coop_two_players` pictures differ. `native_menus_dungeon_sos` hit its 900 s limit while another session's sweep loaded
+  the machine and passed when run without the limit (836 s): the limit has little room.
 - Not tested: a throw that hits a Pokemon, revival by a Reviver Seed, pickup by the leader's own walk, held items in town.
 - Where items come from and sales are not recorded yet.
 
 **Next**
-- Read that test run, close task 6, then task 7 (origins).
+- Task 7 (origins), then task 8 (full suite, docs) and the final review.
 
 ## 2026-12-02 (7): item ledger follows bag and storage moves (branch `online`)
 
