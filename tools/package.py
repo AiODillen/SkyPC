@@ -164,7 +164,7 @@ def write_source_and_launcher_files(stage: Path, version: str):
     (stage / "SOURCE.txt").write_text(SOURCE_TXT.format(
         version=version, repo=REPOSITORY, commit=git_commit(), melonds=git_commit(ROOT / "third_party" / "melonDS")),
         encoding="utf-8")
-    shutil.copy2(ROOT / "tools" / "recomplauncher.json", stage / "recomplauncher.json")
+    shutil.copy2(ROOT / "recomplauncher.json", stage / "recomplauncher.json")
 
 
 def llvm_source(target: str, llvm_dir: str | None) -> Path:

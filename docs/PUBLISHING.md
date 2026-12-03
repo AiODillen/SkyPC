@@ -18,11 +18,13 @@ Packaging mechanics themselves are in [PACKAGING.md](PACKAGING.md); licence rule
   - Env it sets: `RECOMPLAUNCHER=1`, `RECOMPLAUNCHER_MODE=bigpicture|desktop` (start fullscreen + skip our start screen in
     bigpicture), `RECOMPLAUNCHER_PAD=xbox|playstation` (button glyphs).
 - **The launcher supports Windows and Linux** (owner, 2026-11-24; this file once said Windows-only): ship both, the Windows zip and the Linux AppImage.
+- **It is also kept at the top of the repo** (2026-12-03): the developer page on recomplauncher.com asks for it there,
+  although the launcher itself reads GitHub games' copy from the release.
 - **Corrections (2026-11-28, from the launcher's docs/DEVELOPERS.md and its schema, recomplauncher.com/schema/recomplauncher.json):**
   - Where the manifest is read, first found wins: `/recomplauncher.json` at the **AppImage root** (ours was only in
     `usr/share/doc/skypc` until 0.5.3), the top of a release zip, the catalog copy, a Gitea/Forgejo repo (never GitHub).
   - A manifest that does not fit the schema is **skipped whole**: ours had `prepare.timeout` (no such key) from 904d091
-    to 0.5.2. Check with `work/validate_rl.py work/recomplauncher-schema.json port/tools/recomplauncher.json`
+    to 0.5.2. Check with `work/validate_rl.py work/recomplauncher-schema.json port/recomplauncher.json`
     (`./dev x uv run -q --no-project --with jsonschema python ...`).
   - Top-level `game` is deprecated: the ROM is `inputs[{id:"game"}]` (`check.ids: ["C2SP"]`, `dumps`), passed as
     `{input:game}` (`{game}` is not a placeholder). Places (`config[].file`, `folders.*`) are arrays of `{path, if}`.
@@ -82,7 +84,7 @@ EoS and nothing above is a drop-in. What is worth adopting first is release pres
 ## 3. Plan and state
 
 Owner's decisions (2026-11-05): name **SkyPC**, repo **github.com/AiODillen/SkyPC** (account inferred from
-`~/dev/infra/nix`'s remote: change `report::kRepositoryUrl`, `tools/recomplauncher.json`, `tools/package.py`,
+`~/dev/infra/nix`'s remote: change `report::kRepositoryUrl`, `recomplauncher.json`, `tools/package.py`,
 `.recomp.json` and the README if it is another one), author address **dillen@aio.rest**, **history kept**, all port docs
 public, **releases by hand only** (no release workflow).
 
@@ -108,7 +110,7 @@ public, **releases by hand only** (no release workflow).
    CI (`build.yml`, `guard.yml`) has never run on this fork: watch the first push.
 
 ### B. Adopted for the first release
-5. [x] `tools/recomplauncher.json` (schema-valid; ROM + verified-dump CRC, `prepare`, config paths per system and
+5. [x] `recomplauncher.json` (schema-valid; ROM + verified-dump CRC, `prepare`, config paths per system and
    portable, saves/logs folders, six settings); `--setup-only` prints `progress <f> <step>` on stdout;
    `RECOMPLAUNCHER=1` skips the start screen and our own update check; `RECOMPLAUNCHER_MODE=bigpicture` starts
    fullscreen. Not done: `RECOMPLAUNCHER_PAD` (our button names already follow the connected pad), `exit_codes`.
@@ -122,7 +124,7 @@ public, **releases by hand only** (no release workflow).
 - Push: `cd ~/dev/personal/SkyPC-public && git push -u origin main` (create the empty GitHub repo first, no README).
 - Release: tag `v0.4.0-alpha`, upload `dist/SkyPC-0.4.0-alpha-Linux-x64.AppImage` + `SHA256SUMS.txt` as a pre-release.
 - RecompLauncher: "Submit a Game" on recomplauncher.com with the repo; for the AppImage (no zip to carry it) send
-  `tools/recomplauncher.json` with the submission.
+  `recomplauncher.json` with the submission.
 - Merge `publish` into the port's working line once the other session's uncommitted edits are committed
   (`main.cpp` is touched by both), then make `../GOALS.md` point at `port/docs/GOALS.md` and update the skypc-port skill.
 

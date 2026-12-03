@@ -51,7 +51,7 @@ AppImage mount, `portable.txt` is looked for next to the `.AppImage` file.
 the worktree's `.git` points outside it): `git clone --branch vX.Y.Z-alpha port port-rel`, then the submodule with
 `git submodule update --init --reference ../port/third_party/melonDS --dissociate`.
 
-Every package holds `recomplauncher.json` (from `tools/`, RecompLauncher's setup and settings: [PUBLISHING.md](PUBLISHING.md);
+Every package holds `recomplauncher.json` (from the repo's top folder, where recomplauncher.com looks for it too, RecompLauncher's setup and settings: [PUBLISHING.md](PUBLISHING.md);
 in the AppImage also at the AppDir root, the one place the launcher reads it from there)
 and `SOURCE.txt` (the source commit and the melonDS commit: the GPL's source offer). Names follow RecompLauncher's
 rule, one file per system with the system and processor in it: `SkyPC-<version>-Windows-x64.zip`,
