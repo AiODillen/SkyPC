@@ -7,6 +7,10 @@
   per-account history cap, daily record budget per address, database size ceiling (deletion still works), IPv6 counted
   by /64, bounded limit tables. Five new server tests seen failing, then passing.
 
+- Tests: last full run on `86f9c18` was 151/154 (the two co-op pictures failing before this work, and the pickup
+  picture's wall-clock notice, since allowed for). After the server fix only `online_server` and `http` were run: the
+  full run was stopped, the user limits full runs to releases.
+
 **Broken / open**
 - Nothing deployed. Windows network code cross-compiled, not run.
 - Minor findings left (see `server/README.md` before deploying): add `--trust-forwarded` when running without Docker

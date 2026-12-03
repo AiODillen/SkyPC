@@ -7,6 +7,9 @@ Player docs: `README.md` is a short landing page; new player-visible features go
 Cutscene layouts (which screen each two-screen scene shows): the owner picks them on a private claude.ai page,
 https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` says how to apply the picks and remake the page.
 
+**Test policy (user, 2026-12-03):** the whole `./dev port test` suite is for release versions. Incremental work builds and
+runs the tests that cover the change (`./dev port test -R <regex>`).
+
 ## Automated tests (scenarios, screenshots) - 2026-11-29
 - **Rule (user, 2026-11-29): every feature and fix gets an automated test; the user does no manual review.** Add or update a
   scenario with each change; make its reference pictures with `--update`, look at every new picture yourself, run again.
