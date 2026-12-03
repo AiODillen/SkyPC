@@ -13,9 +13,11 @@
 `fix/rl-linux-start` now moves it from `tools/` to the top folder (`tools/package.py` copies it from there; schema 0
 errors, copyright guard clean). Picked onto `online`.
 
+**Pushed (same day, owner's yes)**: `main` = `origin/main` = `143b424`; the site's public check now says
+`in_repo: true`, no problems. `online` stays separate (owner). No new release.
+
 **Next**
-- With the owner's yes: fast-forward `main` to `fix/rl-linux-start` and push to GitHub; no release needed for the repo
-  copy. The `SkyPC.AppImage` entry reaches players with the next release.
+- Owner runs Check the Repo on the developer page. The `SkyPC.AppImage` entry reaches players with the next release.
 
 ## 2026-12-03: handover for a new session
 
