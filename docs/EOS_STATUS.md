@@ -7,7 +7,12 @@
   plus the new ones), `game/CMakeLists.txt` (online's co-op source kept) and `tools/scenario_test.py` (`again` and `VANISH` both).
 - `./dev port build` OK, unit tests 37/37. Changed menu references copied from `port-menus/scenarios/goldens`.
 
-**Next**: full ctest on `online` after the merge (result to be recorded here).
+- Full ctest on `online` after the merge: 140/143 (`../work/online-merge-full.log`). Failures: `coop_fight` /
+  `coop_two_players` pictures (known) and `ledger_origin_pickup`, whose only difference was the 3-second "Auto-explore stopped"
+  notice, which runs on wall-clock time: reference updated to the picture without it, rerun alone passed.
+
+**Broken / open**
+- Notices expire by wall-clock time, so a picture taken within seconds of one depends on the machine's speed.
 
 ## 2026-12-03: plan for the online server and account (branch `online`)
 
