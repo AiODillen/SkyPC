@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-12-03: RecompLauncher "can't use your recomplauncher.json" notice
+
+**Done**
+- Checked 0.6.9: the release's manifest = `tools/recomplauncher.json`, 0 schema errors; the site's public check
+  (`recomplauncher.com/api/submit.php?a=sdk-check&repo=AiODillen/SkyPC`) says Easy Setup, no problems; `pc-catalog.json`
+  lists `sdk: release`, set up by its developer.
+- Branch `fix/rl-linux-start` (from `main`, also picked onto `online`): `start`/`prepare` also name `SkyPC.AppImage`,
+  as the launcher's DEVELOPERS.md asks for Linux. Not merged to `main`, not pushed, not released.
+
+**Open**
+- The owner's notice ("needs format 1 and a start that works on every system you offer, and has to be for this game")
+  was not reproduced; the missing AppImage name is a guess at the cause. SDK > Check Your File needs the owner's login.
+
+**Next**
+- Owner pastes the file there; if clean, merge the branch to `main` and release (PACKAGING.md section 0).
+
 ## 2026-12-03: handover for a new session
 
 **State**
