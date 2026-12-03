@@ -9,6 +9,15 @@
 
 **Next**: full ctest on `online` after the merge (result to be recorded here).
 
+## 2026-12-03: plan for the online server and account (branch `online`)
+
+**Done**
+- Plan `docs/superpowers/plans/2026-12-03-online-server-and-account.md` (spec 1c). Nothing of it is built.
+- Cleanup: the finished `port-menus` worktree and branch `menus` (contained in `main`) are removed.
+
+**Next**
+- Owner reviews the plan; then Task 1. `online` lacks one docs commit of `main` (`b54fe74`): merge it first.
+
 ## 2026-12-03: item ledger finished (branch `online`)
 
 **Done**
