@@ -3239,11 +3239,13 @@ private:
         }
     }
 
-    // Another player's team is to appear ("TOKEN TEAM"): recorded as a script step, so that replays need no server.
+    // Another player's team is to appear ("TOKEN REWARD TEAM"): recorded as a script step, so that replays need no server.
     void invade(const std::string& what) {
         const size_t space = what.find(' ');
         if (space == std::string::npos) return;
-        invasion::request(what.substr(0, space), what.substr(space + 1));
+        const size_t second = what.find(' ', space + 1);
+        if (second == std::string::npos) return;
+        invasion::request(what.substr(0, space), uint16_t(std::atoi(what.c_str() + space + 1)), what.substr(second + 1));
         const std::string step = "invade " + what;
         recorder.command(frames_ + 1, step);
         checkpoint_recorder_.command(frames_ + 1, step);
@@ -3483,6 +3485,11 @@ private:
                               [this](uint32_t a) { return runtime_->peek32(a); }};
         invasion::tick(mem, presenter_.dungeon(), ground_);
         for (const invasion::Event& e : invasion::take_events()) {
+            if (e.type == invasion::Event::RewardGiven) {
+                const std::string item = item_text.loaded() ? eos::item_info::plain(item_text.raw(eos::item_info::kNameBase + e.item)) : "an item";
+                ui::push_toast({"info", "Reward: " + item, e.at_feet ? "Your bag is full: it lies at your feet." : "It is in your bag.",
+                                std::chrono::seconds(5)});
+            }
             if (e.type != invasion::Event::Spawned) continue;
             std::string name;  // (the game's bytes, read as Latin-1)
             for (const char ch : e.team_name)

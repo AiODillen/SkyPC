@@ -13,6 +13,7 @@
 #include "invasion.hpp"
 #include "invasion_model.hpp"
 #include "invasion_store.hpp"
+#include "item_ledger.hpp"  // ledger::Origin
 #include "item_ledger_store.hpp"  // ledger::save_hash
 #include "ntr/recomp.h"
 
@@ -29,11 +30,16 @@ constexpr uint32_t kEntityTypeMonster = 1;
 constexpr uint32_t kMoveDataPtr = 0x020AFFB0, kItemTablePtr = 0x020AFF78, kMonsterDataPtr = 0x020B12D0;
 constexpr uint32_t kGetTile = 0x02336CCC, kLoadMonsterSprite = 0x022F800C, kSpawnMonster = 0x022FDA80;
 constexpr uint32_t kLogMessageWithPopup = 0x0234C0BC;
-constexpr uint8_t kCategoryHeldItems = 4;
+constexpr uint8_t kCategoryHeldItems = 4, kCategoryMoney = 6;
+constexpr uint16_t kItemKinds = 1400;
+constexpr uint32_t kInitStandardItem = 0x0200CFE0, kAddItemToBagNoHeld = 0x0200F91C, kSpawnDroppedItem = 0x02346628;
 constexpr uint16_t kShayminLand = 534, kShayminSky = 535;
 
 struct Live {
     std::optional<std::pair<std::string, std::string>> pending;  // token, team
+    uint16_t pending_reward = 0;
+    uint16_t reward = 0;  // what beating this run's invaders pays
+    uint16_t owed = 0;    // beaten: given at the leader's next turn
     int pending_floor = -1;                                      // dungeon << 8 | floor it waits on (-1: not seen yet)
     bool used = false;                                           // this run's invasion has happened
     int dungeon_seen = -1;
@@ -184,8 +190,7 @@ std::optional<uint32_t> place(NtrCpu* c, const Member& m, int x, int y) {
     return ntr_rd32(c, info + kUniqueId);
 }
 
-void announce(NtrCpu* c, uint32_t leader, const std::string& team_name) {
-    const std::string text = "Team " + team_name + " has appeared!";
+void say(NtrCpu* c, uint32_t leader, const std::string& text) {
     const uint32_t sp = c->r[13];
     c->r[13] = sp - 64;
     for (size_t i = 0; i <= text.size(); ++i) ntr_wr8(c, c->r[13] + uint32_t(i), uint8_t(text.c_str()[i]));
@@ -193,11 +198,35 @@ void announce(NtrCpu* c, uint32_t leader, const std::string& team_name) {
     c->r[13] = sp;
 }
 
+// The reward for a beaten team, at once: into the bag, else dropped by the leader. The ledger records it as such.
+void give_reward(NtrCpu* c, uint32_t leader) {
+    Live& l = live();
+    const uint16_t id = std::exchange(l.owed, 0);
+    const uint32_t table = ntr_rd32(c, kItemTablePtr);
+    if (id >= kItemKinds || !in_ram(table) || ntr_rd8(c, table + id * 16u + 4) == kCategoryMoney) {
+        note("reward refused (item)");
+        return;
+    }
+    const uint32_t sp = c->r[13];
+    c->r[13] = sp - 32;
+    const uint32_t item = c->r[13] + 8;
+    for (int i = 0; i < 8; ++i) ntr_wr8(c, item + i, 0);
+    gcall(c, kInitStandardItem, item, id, 0);  // (0: not sticky)
+    ledger::next_items_from(c, ledger::Origin{"invader_reward", "invasion " + l.token});
+    const bool in_bag = gcall(c, kAddItemToBagNoHeld, item) & 0xff;
+    if (!in_bag) gcall(c, kSpawnDroppedItem, leader, leader + 4, item, 1);
+    ledger::items_done(c);
+    c->r[13] = sp;
+    std::fprintf(stderr, "invasion: reward %u %s\n", unsigned(id), in_bag ? "to bag" : "at the leader's feet");
+    l.events.push_back({Event::RewardGiven, l.token, id, l.team_name, !in_bag});
+    say(c, leader, in_bag ? "A reward for beating the team is in your bag." : "A reward for beating the team lies at your feet.");
+}
+
 RunState current() {
     const Live& l = live();
     if (l.resume) return *l.resume;  // (a write made while a quicksave is being resumed)
     if (!l.used) return {};
-    return {uint8_t(l.dungeon_seen), uint16_t(l.floor), l.token, l.team_name, l.invaders};
+    return {uint8_t(l.dungeon_seen), uint16_t(l.floor), l.token, l.team_name, l.reward, l.invaders};
 }
 
 }  // namespace
@@ -215,7 +244,7 @@ void attach(const std::filesystem::path& save_path, std::span<const uint8_t> sav
     }
     l.read_only = read_only;
     l.at_write.reset();
-    l.used = false, l.dungeon_seen = -1, l.floor = -1, l.leader_fainting = 0;
+    l.used = false, l.dungeon_seen = -1, l.floor = -1, l.leader_fainting = 0, l.owed = 0;
     l.invaders.clear();
     l.resume = l.store.find(ledger::save_hash(save));
     if (l.resume && l.resume->token.empty()) l.resume.reset();
@@ -235,7 +264,8 @@ void flushed(std::span<const uint8_t> save) {
     l.at_write.reset();
 }
 
-void request(const std::string& token, const std::string& team) {
+void request(const std::string& token, uint16_t reward, const std::string& team) {
+    live().pending_reward = reward;
     live().pending.emplace(token, team);
     live().pending_floor = -1;
 }
@@ -243,7 +273,7 @@ void request(const std::string& token, const std::string& team) {
 void tick(const ledger::Mem& m, bool dungeon, bool ground) {
     Live& l = live();
     if (ground) {  // (back in town: the run is over)
-        l.used = false, l.dungeon_seen = -1, l.floor = -1;
+        l.used = false, l.dungeon_seen = -1, l.floor = -1, l.owed = 0;
         l.invaders.clear();
         l.resume.reset();
     }
@@ -257,7 +287,7 @@ void tick(const ledger::Mem& m, bool dungeon, bool ground) {
     const int floor = there ? int(m.r8(d + kDungeonId) << 8 | m.r8(d + kDungeonFloor)) : -1;
     if (there && l.resume && floor == l.resume->floor_key) {  // (a quicksave's floor is up again)
         l.used = true, l.dungeon_seen = l.resume->dungeon, l.floor = floor;
-        l.token = l.resume->token, l.team_name = l.resume->name, l.invaders = l.resume->up;
+        l.token = l.resume->token, l.team_name = l.resume->name, l.reward = l.resume->reward, l.invaders = l.resume->up;
         l.resume.reset();
         std::fprintf(stderr, "invasion: resumed (%zu)\n", l.invaders.size());
     }
@@ -269,9 +299,11 @@ void tick(const ledger::Mem& m, bool dungeon, bool ground) {
 
 void leader_frame(NtrCpu* c) {
     Live& l = live();
-    if (!l.pending) return;
+    if (!l.pending && !l.owed) return;
     const uint32_t d = ntr_rd32(c, kDungeonPtr), leader = ntr_rd32(c, kLeaderPtr);
     if (!in_ram(d) || !in_ram(leader)) return;
+    if (l.owed) give_reward(c, leader);
+    if (!l.pending) return;
     const auto [token, text] = *l.pending;
     const std::optional<Team> team = parse(text);
     if (!team || !rom_knows(c, *team)) return refuse("bad team");
@@ -288,11 +320,11 @@ void leader_frame(NtrCpu* c) {
         if (const auto v = place(c, team->members[i], tiles[i].first, tiles[i].second)) placed.push_back(*v);
     if (placed.empty()) return refuse("no room");
     l.used = true;
-    l.invaders = placed, l.token = token, l.team_name = team->name;
+    l.invaders = placed, l.token = token, l.team_name = team->name, l.reward = l.pending_reward;
     l.floor = int(ntr_rd8(c, d + kDungeonId) << 8 | ntr_rd8(c, d + kDungeonFloor));
     std::fprintf(stderr, "invasion: team %s arrived (%zu)\n", token.c_str(), placed.size());
     l.events.push_back({Event::Spawned, token, 0, team->name});
-    announce(c, leader, team->name);
+    say(c, leader, "Team " + team->name + " has appeared!");
 }
 
 bool is_invader(NtrCpu* c, uint32_t monster) {
@@ -309,7 +341,8 @@ void fainting(NtrCpu* c, uint32_t entity) {
         std::erase(l.invaders, ntr_rd32(c, m + kUniqueId));
         if (!l.invaders.empty()) return;
         std::fprintf(stderr, "invasion: won\n");
-        l.events.push_back({Event::Won, l.token, 0, l.team_name});
+        l.owed = l.reward;
+        l.events.push_back({Event::Won, l.token, l.reward, l.team_name});
     } else if (ntr_rd8(c, m + kLeader)) {
         l.leader_fainting = entity;
     }

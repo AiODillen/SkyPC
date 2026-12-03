@@ -1,5 +1,23 @@
 # Explorers of Sky port status
 
+## 2026-12-03: invasions, Task 5 done, Task 6 (reward) in progress (branch `online`)
+
+**Done**
+- Loot drops and can be stolen (owner). Quicksave keeps the invaders (`<save>.invasion`, `invasion_store`); the wider run
+  `-R "invasion|ledger|bug_report"` passed 32/32 at `1d45cf2`.
+- Task 6 written: `/v1/candidates` sends the reward item, `invade TOKEN REWARD TEAM`, the reward goes to the bag or at the
+  leader's feet at the leader's next turn, ledger origin `invader_reward`. Server tests 32/32; dev build made.
+
+**Broken / open**
+- `invasion_reward`, `_full`, `_refused` failed in the first run: the scripts ended before the leader's next turn after
+  the win (still in level-up messages). Scripts lengthened, not yet rerun; their reference pictures do not exist yet.
+- The rest of that run (`-R "invasion|input_script|online"`, log `build/task6.log`) had passed up to `online_replay`
+  and was still running.
+
+**Next**
+- Rerun the three reward scenarios, make their pictures with `--update` and look at them, commit, mark Task 6; then
+  Task 7 (client: share, fetch, report) with the plan's "Owner change after Task 4" note.
+
 ## 2026-12-03: owner change to invasions: loot drops and is stealable (branch `online`)
 
 **Done**

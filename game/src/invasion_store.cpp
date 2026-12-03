@@ -1,6 +1,6 @@
 // The file is text:
 //   skypc-invasion 1
-//   S <save hash> <dungeon> <floor key> <token or -> <team name in hex or -> <unique ids with commas, or ->
+//   S <save hash> <dungeon> <floor key> <token or -> <team name in hex or -> <reward item> <unique ids with commas, or ->
 //   end
 #include "invasion_store.hpp"
 
@@ -44,8 +44,8 @@ bool Store::parse(std::istream& in) {
     while (std::getline(in, line)) {
         if (line == "end") return true;
         std::istringstream fields(line);
-        std::string tag, save, dungeon, floor, token, name, up, more;
-        if (!(fields >> tag >> save >> dungeon >> floor >> token >> name >> up) || (fields >> more) || tag != "S" || !hex(save, 16))
+        std::string tag, save, dungeon, floor, token, name, reward, up, more;
+        if (!(fields >> tag >> save >> dungeon >> floor >> token >> name >> reward >> up) || (fields >> more) || tag != "S" || !hex(save, 16))
             return false;
         RunState s;
         uint64_t v = 0;
@@ -58,6 +58,8 @@ bool Store::parse(std::istream& in) {
             s.token = token;
         }
         if (name != kNone && !from_hex(name, s.name)) return false;
+        if (!number(reward, 1399, v)) return false;
+        s.reward = uint16_t(v);
         if (up != kNone) {
             std::istringstream ids(up);
             for (std::string id; std::getline(ids, id, ',');) {
@@ -107,7 +109,7 @@ bool Store::write(const std::filesystem::path& file) const {
         out << kHeader << '\n';
         for (const auto& [save, s] : snapshots_) {
             out << "S " << save << ' ' << unsigned(s.dungeon) << ' ' << s.floor_key << ' ' << (s.token.empty() ? kNone : s.token)
-                << ' ' << (s.name.empty() ? std::string(kNone) : to_hex(s.name)) << ' ';
+                << ' ' << (s.name.empty() ? std::string(kNone) : to_hex(s.name)) << ' ' << s.reward << ' ';
             if (s.up.empty()) out << kNone;
             for (size_t i = 0; i < s.up.size(); ++i) out << (i ? "," : "") << s.up[i];
             out << '\n';

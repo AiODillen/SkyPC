@@ -328,7 +328,7 @@ class InvasionTest(Service):
         self.join(name="Asker")
         self.join(OTHER, name="Owner")
         self.assertEqual(self.share(plain(300), OTHER)[0], 200)
-        return self.ask(plain(300))[1][0][0]
+        return self.ask(plain(300))[1][0][0]  # (each line: token, reward, team)
 
     def test_team_stored_with_score(self):
         self.join()
@@ -373,9 +373,10 @@ class InvasionTest(Service):
                              (200, {"score": points}))
         chance, found = self.ask(plain(1000))
         self.assertEqual(chance, 40)
-        self.assertEqual(sorted(t for _, t in found), sorted([plain(800), plain(1200)]))
-        for token, _ in found:
+        self.assertEqual(sorted(t for _, _, t in found), sorted([plain(800), plain(1200)]))
+        for token, reward, _ in found:
             self.assertRegex(token, "^[0-9a-f]{32}$")
+            self.assertIn(int(reward), (73, 99, 88, 77, 89))
         self.call("POST", "/v1/join", {"secret": SIXTH, "name": "A"}, headers={"X-Forwarded-For": "192.0.2.9"})
         for secret, points in ((FOURTH, 1000), (FIFTH, 1001), (SIXTH, 999)):
             self.call("PUT", "/v1/team", {"team": plain(points)}, secret, headers={"X-Forwarded-For": "192.0.2.9"})
@@ -389,10 +390,13 @@ class InvasionTest(Service):
         self.assertEqual(self.call("POST", "/v1/candidates", {"team": plain(300)})[0], 401)
 
     def test_result_pays_once_and_repeats(self):
-        token = self.pair()
+        self.join(name="Asker")
+        self.join(OTHER, name="Owner")
+        self.assertEqual(self.share(plain(300), OTHER)[0], 200)
+        token, offered, _ = self.ask(plain(300))[1][0]
+        self.assertEqual(self.rows("SELECT result, reward FROM encounters"), [("", int(offered))])
         status, out = self.result(token)
-        self.assertEqual(status, 200, out)
-        self.assertIn(out["reward"], (73, 99, 88, 77, 89))
+        self.assertEqual((status, out), (200, {"reward": int(offered)}))
         for _ in range(5):
             self.assertEqual(self.result(token), (200, out))
         self.assertEqual(self.rows("SELECT result, reward FROM encounters"), [("won", out["reward"])])

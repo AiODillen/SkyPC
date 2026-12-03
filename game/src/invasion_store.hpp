@@ -15,6 +15,7 @@ struct RunState {
     uint16_t floor_key = 0;    // dungeon << 8 | floor the invaders are on
     std::string token;         // empty: no invasion in this run
     std::string name;          // the team's name, the game's bytes
+    uint16_t reward = 0;       // the item beating it pays (0: none)
     std::vector<uint32_t> up;  // unique ids (monster +0xB0) of the invaders still up
     bool operator==(const RunState&) const = default;
 };

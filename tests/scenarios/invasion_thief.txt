@@ -24,7 +24,7 @@ arg --poke-at-frame 1750 021baf9c 1
 arg --poke-at-frame 1750 021bafa0 209
 arg --poke-at-frame 1750 021bafa1 0
 arg --poke-at-frame 1750 021bafa2 30
-step 1300 invade aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1/5370696b65/6.30.999.0.0.255.255.500.000000000000000000.20..254-0-0-100
+step 1300 invade aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0 1/5370696b65/6.30.999.0.0.255.255.500.000000000000000000.20..254-0-0-100
 step 1400 press A+B 2
 step 1500 press A+B 2
 step 1600 press A+B 2

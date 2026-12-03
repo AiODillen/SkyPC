@@ -354,6 +354,15 @@ void added_to(NtrCpu* c) {
     live().ledger.new_items_come_from(base_origin());
 }
 
+void next_items_from(NtrCpu* c, Origin origin) {
+    if (!live().looked) return;
+    look_now(c);
+    live().ledger.new_items_come_from(std::move(origin));
+}
+void items_done(NtrCpu* c) {
+    if (live().looked) added_to(c);
+}
+
 // Before a call that removes items: the call site may say what happens to them.
 void removing(NtrCpu* c) {
     Live& l = live();

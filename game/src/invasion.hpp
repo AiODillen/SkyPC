@@ -19,9 +19,11 @@ struct Event {
     std::string token;
     uint16_t item = 0;
     std::string team_name;  // the game's bytes
+    bool at_feet = false;   // RewardGiven: the bag was full
 };
 
-void request(const std::string& token, const std::string& team);
+// `reward`: the item beating the whole team pays (0: none), into the bag, else at the leader's feet.
+void request(const std::string& token, uint16_t reward, const std::string& team);
 // The save the game was started (or came back to the title) with: the invasion it was left in, from <save>.invasion. With
 // `read_only` no file is written. on_save: the game wrote its save; flushed: that save went to disk.
 void attach(const std::filesystem::path& save_path, std::span<const uint8_t> save, bool read_only);

@@ -116,12 +116,17 @@ void test_invade() {
         std::string error;
         return input_script::load(path, s, error);
     };
-    input_script::Script s;
-    CHECK(read("700 invade " + token + " " + team, s));
-    CHECK(s.steps.size() == 1 && s.steps[0].frame == 700 && s.steps[0].invade == token + " " + team);
-    // (the team is checked in the game, which refuses a bad one; the line itself needs a token and a team)
-    for (const std::string& bad : {"700 invade " + token, "700 invade abc " + team, "700 invade " + std::string(32, 'g') + " " + team,
-                                   std::string("700 invade"), "700 invade " + token + " " + team + " more"}) {
+    for (const char* reward : {"0", "73", "1399"}) {
+        input_script::Script s;
+        CHECK(read("700 invade " + token + " " + reward + " " + team, s));
+        CHECK(s.steps.size() == 1 && s.steps[0].frame == 700 && s.steps[0].invade == token + " " + reward + " " + team);
+    }
+    // (the team is checked in the game, which refuses a bad one; the line itself needs a token, a reward item and a team)
+    for (const std::string& bad :
+         {"700 invade " + token, "700 invade abc 0 " + team, "700 invade " + std::string(32, 'g') + " 0 " + team,
+          std::string("700 invade"), "700 invade " + token + " " + team, "700 invade " + token + " 6000 " + team,
+          "700 invade " + token + " 1400 " + team, "700 invade " + token + " -1 " + team, "700 invade " + token + " 7x " + team,
+          "700 invade " + token + " 73 " + team + " more"}) {
         input_script::Script none;
         CHECK(!read(bad, none));
     }

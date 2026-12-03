@@ -329,9 +329,10 @@ def candidates(db, account, body, chance):
                        "ORDER BY RANDOM() LIMIT ?", (account, score * 4, score * 6, CANDIDATES)).fetchall()
     lines = []
     for owner, team in found:
-        token = secrets.token_hex(16)
-        db.execute("INSERT INTO encounters(token, asker, owner, created) VALUES(?,?,?,?)", (token, account, owner, now))
-        lines.append(f"{token} {team}\n")
+        token, reward = secrets.token_hex(16), draw_reward()  # (the game hands it over the moment the team is beaten)
+        db.execute("INSERT INTO encounters(token, asker, owner, created, reward) VALUES(?,?,?,?,?)",
+                   (token, account, owner, now, reward))
+        lines.append(f"{token} {reward} {team}\n")
     db.execute("DELETE FROM encounters WHERE asker = ?1 AND result = '' AND token NOT IN (SELECT token FROM encounters "
                "WHERE asker = ?1 AND result = '' ORDER BY rowid DESC LIMIT ?2)", (account, OPEN_TOKENS))
     return {"chance": chance, "candidates": "".join(lines)}
@@ -357,7 +358,7 @@ def results(db, account, body):
         if had[0] != result:
             raise Refuse(400, "changed")
         return {"reward": had[1]}
-    reward = draw_reward() if result == "won" else 0
+    reward = had[1] if result == "won" else 0
     db.execute("UPDATE encounters SET result = ?, reward = ? WHERE token = ?", (result, reward, token))
     return {"reward": reward}
 

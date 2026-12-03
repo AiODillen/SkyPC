@@ -11,6 +11,7 @@ struct NtrCpu;
 namespace ledger {
 
 struct State;  // item_ledger.hpp
+struct Origin;
 
 // How guest memory is read: the host between frames, or a guest hook.
 struct Mem {
@@ -44,5 +45,8 @@ void added(NtrCpu* c, bool ok);
 void lifting(NtrCpu* c, uint32_t pos);      // RemoveGroundItem is about to take the item off the tile at `pos`
 void fainting(NtrCpu* c, uint32_t entity);  // HandleFaint, before and after
 void fainted(NtrCpu* c, uint32_t entity);
+// For the host's own gifts: what appears between these two calls has this origin.
+void next_items_from(NtrCpu* c, Origin origin);
+void items_done(NtrCpu* c);
 
 }  // namespace ledger

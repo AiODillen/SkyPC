@@ -22,7 +22,8 @@
 //   acting SPEC            testing/debugging: start a story point at the frame loop of this frame, exactly as --acting-at-frame
 //                          does (SPEC: story:11, story:s:V05P01A/M05A0102, common/EVENT_M05_01, LEVEL/SCENE). Recorded by
 //                          the recorder and in bug dumps so a replay repeats the jump
-//   invade TOKEN TEAM      another player's team (invasion_model.hpp's string) appears on this floor if it may; recorded
+//   invade TOKEN REWARD TEAM  another player's team (invasion_model.hpp's string) appears on this floor if it may;
+//                          beating it pays item REWARD (0: none). Recorded
 //   quit                   exit
 //   pass N                 co-op free roam (recorded): team slot N passes its next turn (the other player walks alone)
 //   p2 press|tap|stick ... co-op: the same on player 2's controller (main.cpp: the input router gives it to the game on the

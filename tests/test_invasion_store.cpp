@@ -15,7 +15,7 @@ void check(bool ok, const char* what) {
 }
 RunState run(int n) {
     RunState s;
-    s.dungeon = 3, s.floor_key = 0x0302, s.token = std::string(32, 'a'), s.name = "Spike";
+    s.dungeon = 3, s.floor_key = 0x0302, s.token = std::string(32, 'a'), s.name = "Spike", s.reward = 73;
     s.up = {1033, 1034, uint32_t(2000 + n)};
     return s;
 }
@@ -59,8 +59,9 @@ int main() {
     }
     {   // damaged: kept as .bad, a new one started
         for (const char* text : {"rubbish\n", "skypc-invasion 1\nS 00 3\nend\n", "skypc-invasion 1\n",
-                                 "skypc-invasion 1\nS 0000000000000001 3 770 - - 1,x\nend\n",
-                                 "skypc-invasion 1\nS 0000000000000001 999 770 - - -\nend\n"}) {
+                                 "skypc-invasion 1\nS 0000000000000001 3 770 - - 0 1,x\nend\n",
+                                 "skypc-invasion 1\nS 0000000000000001 3 770 - - 1400 -\nend\n",
+                                 "skypc-invasion 1\nS 0000000000000001 999 770 - - 0 -\nend\n"}) {
             std::ofstream(file) << text;
             Store s;
             check(!s.load(file), "damaged: refused");

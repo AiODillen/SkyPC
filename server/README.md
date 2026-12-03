@@ -58,7 +58,7 @@ An account has at most 20 invasions without a result, each for 7 days; decided o
 | `DELETE /v1/account` (Bearer) | | `{"deleted": true}` |
 | `PUT /v1/team` (Bearer) | `{"team": team string}` | `{"score": n}` |
 | `DELETE /v1/team` (Bearer) | | `{"deleted": true}` |
-| `POST /v1/candidates` (Bearer) | `{"team": the asker's}` | `{"chance": 0-100, "candidates": "<token> <team>\n..."}` |
+| `POST /v1/candidates` (Bearer) | `{"team": the asker's}` | `{"chance": 0-100, "candidates": "<token> <reward item> <team>\n..."}` |
 | `POST /v1/results` (Bearer) | `{"token", "result": "won" or "lost"}` | `{"reward": item number or 0}` |
 | `POST /v1/news` (Bearer) | `{}` | `{"news": "<won or lost> <asker name hex>\n..."}` |
 
