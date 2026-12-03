@@ -91,6 +91,8 @@ public:
     // it takes units of that kind that are free at one of the next observes, if any (a natural item gets none). lift: the
     // item leaves tile `p`; its units are free for the next observe. leave_floor: what is still on the floor ends as lost.
     void offer(Place p, Item item, uint64_t frame);
+    // appeared: a new item the player is given on tile `p` (an invasion reward), with the origin in force.
+    void appeared(Place p, Item item, uint64_t frame, int64_t time);
     void lift(Place p, uint64_t frame);
     void leave_floor(uint64_t frame);
     // Where new items come into being from here on (an empty run: not in a dungeon).
@@ -123,6 +125,8 @@ public:
     void restore(State s);
 
 private:
+    std::string new_event(int64_t time, uint16_t kind);
+    std::string new_unit(uint16_t kind, const std::string& event, Place p);
     struct Limbo {
         std::string id;
         uint64_t since;

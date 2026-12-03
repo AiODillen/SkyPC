@@ -42,6 +42,7 @@ struct Live {
     uint32_t picking = 0;  // inside TryLeaderItemPickUp: its tile position's address
     int slot_overlay = -1;  // the overlay in the slot the menus of town share (12-28)
     uint32_t no_held_lr = 0;  // who called AddItemToBagNoHeld
+    std::optional<Origin> gift;  // while the host is giving an item (next_items_from)
     int throwing = 0;      // inside UseThrowableItem: the flight outlasts the settle time
     uint64_t thrown_at = 0;  // the frame that throw started
     std::optional<std::pair<Place, Item>> lifted;  // the tile item a running AddItemToBag may be taking
@@ -304,7 +305,8 @@ void spawned(NtrCpu* c, uint32_t pos, uint32_t at) {
     const uint32_t table = ntr_rd32(c, kItemTablePtr);
     if (!in_ram(table)) return;
     if (const auto it = item(guest(c), table, ntr_rd16(c, at + 4), ntr_rd16(c, at + 2), ntr_rd8(c, at))) {
-        l.ledger.offer(tile(c, pos), *it, l.frame);
+        if (l.gift) l.ledger.appeared(tile(c, pos), *it, l.frame, std::time(nullptr));  // (ours: it has an ID where it lies)
+        else l.ledger.offer(tile(c, pos), *it, l.frame);
         look(guest(c));
     }
 }
@@ -325,7 +327,10 @@ void thrown(NtrCpu* c) {
 
 namespace {
 // New items nothing says otherwise about: picked up while a pickup runs, else unknown.
-Origin base_origin() { return live().picking ? Origin{"floor_pickup"} : Origin{}; }
+Origin base_origin() {
+    if (live().gift) return *live().gift;  // (a failed add of ours must not lose it)
+    return live().picking ? Origin{"floor_pickup"} : Origin{};
+}
 }  // namespace
 
 void picking(uint32_t pos) {
@@ -357,10 +362,13 @@ void added_to(NtrCpu* c) {
 void next_items_from(NtrCpu* c, Origin origin) {
     if (!live().looked) return;
     look_now(c);
+    live().gift = origin;
     live().ledger.new_items_come_from(std::move(origin));
 }
 void items_done(NtrCpu* c) {
-    if (live().looked) added_to(c);
+    if (!live().looked) return;
+    live().gift.reset();
+    added_to(c);
 }
 
 // Before a call that removes items: the call site may say what happens to them.

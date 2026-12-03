@@ -54,6 +54,21 @@ Ledger three(std::string& a, std::string& b, std::string& c) {
 }  // namespace
 
 int main() {
+    {   // a_gift_on_the_floor_has_an_id (an invasion reward dropped for a full bag: not a natural floor item)
+        Ledger l = make();
+        l.context(3, 2, "run");
+        const Place tile{Box::Floor, 5};
+        l.new_items_come_from({"invader_reward", "invasion x"});
+        l.appeared(tile, berry(), 10, 100);
+        l.new_items_come_from({});
+        const auto id = id_at(l, tile);
+        check(!id.empty() && origin_of(l, id) == "invader_reward", "the reward on the floor has an ID and its origin");
+        const auto changes = l.take_changes();
+        check(changes.size() == 1 && changes[0].type == Change::New && changes[0].to == tile, "told as new on its tile");
+        l.lift(tile, 20);
+        l.observe(kBag, {{bag(0), berry()}}, 21, 101);
+        check(id_at(l, bag(0)) == id, "picked up, it is the same item");
+    }
     {   // first_sight_is_unknown
         Ledger l = make();
         l.observe(kBag, {{bag(0), berry()}, {bag(1), berry()}}, 1, 100);

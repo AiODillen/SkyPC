@@ -23,6 +23,37 @@ void Ledger::expect_end_between(const std::string& state, uint64_t from, uint64_
 
 void Ledger::offer(Place p, Item item, uint64_t frame) { offers_.push_back({p, item, frame}); }
 
+void Ledger::appeared(Place p, Item item, uint64_t, int64_t time) {
+    const size_t need = units_of(item);
+    if (!need || places_.count(p)) return;
+    Entry& e = places_[p] = Entry{item, {}};
+    const std::string event = new_event(time, item.kind);
+    for (size_t i = 0; i < need; ++i) e.units.push_back(new_unit(item.kind, event, p));
+    ++revision_;
+}
+
+std::string Ledger::new_event(int64_t time, uint16_t kind) {
+    Origin o = default_origin_;
+    for (auto x = origins_.begin(); x != origins_.end(); ++x) {
+        if (x->kind != kind) continue;
+        o = x->origin;
+        origins_.erase(x);
+        break;
+    }
+    if (o.run.empty() && !run_.empty()) o.dungeon = dungeon_, o.floor = floor_, o.run = run_;
+    const std::string id = ids_();
+    events_[id] = Event{id, o, time};
+    return id;
+}
+
+std::string Ledger::new_unit(uint16_t kind, const std::string& event, Place p) {
+    const std::string id = ids_();
+    records_[id] = Record{id, kind, event, "held"};
+    where_[id] = p;
+    changes_.push_back({Change::New, id, kind, {}, p, events_.at(event).origin.type, {}});
+    return id;
+}
+
 void Ledger::lift(Place p, uint64_t frame) {
     std::erase_if(offers_, [&](const Offer& o) { return o.place == p; });
     const auto it = places_.find(p);
@@ -159,8 +190,7 @@ void Ledger::observe(std::span<const Box> covered, const Snapshot& now, uint64_t
     }
     limbo_.clear();
 
-    std::map<uint16_t, Origin> origin_for;  // one event per kind per observe
-    std::map<uint16_t, std::string> event_for;
+    std::map<uint16_t, std::string> event_for;  // one event per kind per observe
     for (const auto& [p, need] : wanted) {
         Entry& e = places_.at(p);
         const uint16_t kind = e.item.kind;
@@ -175,24 +205,8 @@ void Ledger::observe(std::span<const Box> covered, const Snapshot& now, uint64_t
                 continue;
             }
             auto ev = event_for.find(kind);
-            if (ev == event_for.end()) {
-                Origin o = default_origin_;
-                for (auto x = origins_.begin(); x != origins_.end(); ++x) {
-                    if (x->kind != kind) continue;
-                    o = x->origin;
-                    origins_.erase(x);
-                    break;
-                }
-                if (o.run.empty() && !run_.empty()) o.dungeon = dungeon_, o.floor = floor_, o.run = run_;
-                const std::string id = ids_();
-                events_[id] = Event{id, o, time};
-                ev = event_for.emplace(kind, id).first;
-            }
-            const std::string id = ids_();
-            records_[id] = Record{id, kind, ev->second, "held"};
-            where_[id] = p;
-            e.units.push_back(id);
-            changes_.push_back({Change::New, id, kind, {}, p, events_.at(ev->second).origin.type, {}});
+            if (ev == event_for.end()) ev = event_for.emplace(kind, new_event(time, kind)).first;
+            e.units.push_back(new_unit(kind, ev->second, p));
         }
     }
     for (auto o = offers_.begin(); o != offers_.end();) {
