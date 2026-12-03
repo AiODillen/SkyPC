@@ -1,0 +1,21 @@
+# Friend rescue is removed (owner, 2026-12-04): a defeat in a dungeon whose data allows rescues asks nothing and ends the
+# outing. Uses the local dump scenarios/bug-destination-cursor to walk into Beach Cave, where `faint` defeats the leader.
+# Two pokes would make the original game ask: the dungeon's rescue count (DUNGEON_RESTRICTIONS[1].max_rescue_attempts) and
+# the performance progress flags (flag 4 unlocks Friend Rescue).
+dump bug-destination-cursor
+setting interface.achievement_toasts=false
+env EOS_RESCUE_TRACE=1
+arg --poke-at-frame 80600 0x020A11F8 10
+arg --poke-at-frame 80600 0x022ABB7B 0x12
+step 80230 press B 2
+step 80330 press Right 80
+step 80520 press A 2
+step 80650 press A 2
+repeat 80850 81700 100 press A 2
+step 81900 faint
+step 82050 press B 2
+step 82300 press B 2
+step 82550 press B 2
+shot 82700 after_defeat
+frames 82751
+expect ^rescue: none offered \(dungeon 1\)$

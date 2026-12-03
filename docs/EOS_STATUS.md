@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-04: removing friend rescue (owner), tests written, change not made yet (branch `online`)
+
+**Done**
+- Invasions reviewed and fixed (section below, commit `a4f8f12`).
+- Owner: remove the friend rescue altogether. Tests written: `no_rescue_defeat`, `no_rescue_title` (not yet run).
+
+**Open**
+- The completion run after the review fixes (`port/build/final_tests.log`) is still going.
+- The two new tests have no hook behind them yet and will fail.
+
+**Next**
+- After that run: `./dev x sh -c 'cd port && cmake build'`, see the two tests fail, then hooks: `main 020516b8`
+  GetMaxRescueAttempts returns -1; `ov001 02331d3c` AddMainMenuOption skips 0x0F (Friend Rescue) and 0x0C (Go Rescue).
+  Keep 0x0A/0x0B/0x0D/0x0E so a save already waiting for rescue can leave that state. Remove
+  `native_menus_dungeon_sos` (and its row in NATIVE_UI_TESTS.md), re-run `native_menus_title_*`, update FEATURES.md,
+  drop the rescue line from USER_CHECKS.
+
 ## 2026-12-04: invasions reviewed, three findings fixed (branch `online`, not merged)
 
 **Done**

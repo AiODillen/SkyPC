@@ -1,0 +1,14 @@
+# Friend rescue is removed (owner, 2026-12-04): the title menu has neither "Friend Rescue" nor "Go Rescue", even with every
+# entry unlocked (as native_menus_title_jukebox pokes them).
+save eos-board
+setting interface.achievement_toasts=false
+env EOS_RESCUE_TRACE=1
+arg --poke-at-frame 470 0x022ABB7B 0xFF --poke-at-frame 470 0x022ABB7C 0xFF --poke-at-frame 470 0x022ABB7D 0xFF --poke-at-frame 470 0x022ABB7E 0xFF
+step 300 press A 2
+step 420 press A 2
+shot 640 menu
+step 660 press Down 2
+step 720 press Down 2
+shot 800 menu_below
+frames 851
+expect ^rescue: menu entry 15 hidden$
