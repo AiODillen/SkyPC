@@ -1,0 +1,8 @@
+# Outside the launcher the Enhanced preset sets its own aspect ratio.
+save fresh
+arg --first-run
+setting display.aspect = 21:9
+ui eos_preset_enhanced_ui.txt
+frames 30000
+file data/settings.ini ^display\.aspect = 16:9$
+file data/settings.ini ^interface\.preset_chosen = true$

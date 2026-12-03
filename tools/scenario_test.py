@@ -33,6 +33,7 @@ Scenario file (one command per line, # comments):
   launcher                       a fake RecompLauncher: RL_SESSION points the game at a local socket; the launcher answers
                                  "quiet" and keeps every line the game sends (launcher.log). Not on Windows
   expect_launcher REGEX          the game sent the launcher a line matching it
+  file PATH REGEX                after the run, PATH (relative to the run's folder) has a line matching REGEX
   vram_growth MB [WARMUP [REGEX]] the game's graphics memory (Linux drm fdinfo) may grow at most MB after the WARMUP-th
                                  (default 1st) log line matching REGEX (default: dungeon or ground mode); skipped where not
                                  readable. The warm-up skips first-use allocations (driver caches) that are not a leak
@@ -59,7 +60,7 @@ ALWAYS_FORBID = [r"=== CRASH", r"^fatal:", r"layout: Controls chart shown", r"^n
 def parse(path):
     s = {"save": None, "scripts": [], "steps": [], "args": [], "settings": [], "env": [], "frames": None, "window": "1280x720",
          "expect": [], "forbid": list(ALWAYS_FORBID), "gaps": [], "shots": [], "vram": None, "ui": None,
-         "launcher": False, "expect_launcher": [], "dump": None, "pairs": []}
+         "launcher": False, "expect_launcher": [], "dump": None, "files": [], "pairs": []}
     for n, raw in enumerate(open(path, encoding="utf-8"), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -107,6 +108,8 @@ def parse(path):
         elif cmd == "expect_launcher":
             s["launcher"] = True
             s["expect_launcher"].append(rest)
+        elif cmd == "file":
+            s["files"].append((w[0], rest.partition(" ")[2].strip()))
         elif cmd == "vram_growth":
             s["vram"] = (float(w[0]), int(w[1]) if len(w) > 1 else 1, " ".join(w[2:]) or r"layout: (dungeon|ground mode)")
         else:
@@ -328,6 +331,13 @@ def main():
             if b_ - a_ < gap:
                 fails.append(f"two lines matching {rx} only {b_ - a_} frames apart (frames {a_}, {b_}; at least {gap})")
                 break
+    for path, rx in s["files"]:
+        full = os.path.join(out, path)
+        got_lines = open(full, encoding="utf-8", errors="replace").read().splitlines() if os.path.exists(full) else None
+        if got_lines is None:
+            fails.append(f"no file {path}")
+        elif not any(re.search(rx, l) for l in got_lines):
+            fails.append(f"no line of {path} matches: {rx}")
     goldens = os.path.join(ROOT, "scenarios", "goldens", name)
     pictures = [(frame, label, pct, os.path.join(out, label + ".png")) for frame, label, pct in s["shots"]] + pair_pictures
     if s["ui"]:

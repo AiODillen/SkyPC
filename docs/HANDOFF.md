@@ -695,6 +695,9 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
+- RecompLauncher `settings`: `defaults` must be the game's own (ctest `recomplauncher_settings`); native UI / world are
+  not offered (Off is debugging only); under the launcher the Welcome presets leave `display.aspect` alone (scenarios
+  `preset_*`).
 - RecompLauncher skips a `recomplauncher.json` that fails its schema *whole*: validate every edit (PUBLISHING.md §1
   corrections). It reads the AppImage's root copy, not `usr/share/doc`. Under it, data lives in `RECOMPLAUNCHER_DATA`.
 - `./dev x` keeps the cwd only under `/var/home/dillen/skypc` (WS); from the `/home/dillen/...` symlink path it runs at WS.

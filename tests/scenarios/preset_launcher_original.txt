@@ -1,0 +1,10 @@
+# The same for the Original preset.
+save fresh
+arg --first-run
+setting display.aspect = 21:9
+env RECOMPLAUNCHER=1
+ui eos_preset_original_ui.txt
+frames 30000
+file data/settings.ini ^display\.aspect = 21:9$
+file data/settings.ini ^graphics\.renderer = software$
+file data/settings.ini ^interface\.preset_chosen = true$

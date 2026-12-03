@@ -21,6 +21,7 @@ struct SaveSpot {
 struct App {
     Settings* settings = nullptr;  // edited in place; the program applies the changes when settings_changed is called
     bool compute_available = false;
+    bool from_launcher = false;  // started by RecompLauncher: its page picks the view (display.aspect)
     const ::input::Bindings* bindings = nullptr;  // the "Open menu" button and key (settings->controls)
 
     std::function<void()> settings_changed;

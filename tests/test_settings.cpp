@@ -2,6 +2,7 @@
 // swap rules of the controls window.
 #include <cstdio>
 #include <filesystem>
+#include <string>
 
 #include "settings.hpp"
 
@@ -233,7 +234,15 @@ void test_new_actions_from_old_file() {
 
 }  // namespace
 
-int main() {
+// (for tools/rl_manifest_test.py: what recomplauncher.json writes into settings.ini must be what the game reads)
+//   --defaults FILE      writes the default settings
+//   --accepts KEY VALUE  exit 0 if the game takes the value
+int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "--defaults") return save_settings(argv[2], Settings{}) ? 0 : 1;
+    if (argc == 4 && std::string(argv[1]) == "--accepts") {
+        Settings s;
+        return set_setting(s, argv[2], argv[3]) ? 0 : 1;
+    }
     test_shift_bindings();
     test_new_actions_from_old_file();
     test_eos_layout_defaults();

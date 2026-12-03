@@ -1,0 +1,11 @@
+# First run: close the greeting, pick the focused Welcome preset (Enhanced).
+timeout:120
+until:sel=.modal
+sleep:1500
+key:Return
+until:sel=preset-grid
+sleep:1000
+key:Return
+until:nosel=preset-grid
+wait:30
+quit
