@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-03: owner change to invasions: loot drops and is stealable (branch `online`)
+
+**Done**
+- Owner: invaders may drop their held item and be robbed; the reward comes "with no waiting" (bag, else at the leader's
+  feet; no storage, no reward side file). Plan, spec and the plan ledger updated.
+- `invasion_beaten` and `invasion_thief` rewritten for that (tests first).
+
+**Broken / open**
+- The code still blocks drops and stealing (`21b0914`), so those two rewritten scenarios fail until the hooks
+  `eos_invasion_{drop,takeaway,knock_off,swap}` are removed.
+- The wider run `-R "invasion|ledger|input_script"` was still going. So far the one failure is `invasion_thief` before
+  its rewrite: the `facing` picture differed (shot since removed; likely the toast, which is timed by the wall clock).
+
+**Next**
+- When the run ends: see `invasion_beaten`/`invasion_thief` fail, remove the four hooks, `./dev port build`, new
+  pictures (look at them), rerun, commit; then Task 5 with the plan's "Owner change after Task 4" note.
+
 ## 2026-12-03: invasions, Tasks 1-4 of 8 (branch `online`, not merged, not pushed)
 
 **Done**

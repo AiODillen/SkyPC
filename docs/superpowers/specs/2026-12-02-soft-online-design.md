@@ -142,10 +142,11 @@ number that fits is below 4, come back to the owner before building 1d.
   the server, with a player frequency setting. **(call)**
 - **Candidates** are fetched when entering the dungeon; the chosen snapshot goes on the timeline and into recordings and
   bug dumps, so replays need no server.
-- **On the floor:** announced by name; enemies with the normal enemy AI; cannot be recruited; do not drop their held
-  item (it would duplicate another player's item); normal experience. **(call)**
+- **On the floor:** announced by name; enemies with the normal enemy AI; cannot be recruited; their held item drops and can be
+  taken like any enemy's (owner, 2026-12-03); normal experience. **(call)**
 - **Stakes:** losing costs nothing beyond the game's normal defeat. Beating the whole team pays a reward item chosen by
-  the server's table, recorded as an invader-reward event. The absent player loses nothing and is told the result.
+  the server's table, recorded as an invader-reward event, into the bag or at the leader's feet when it is full (owner,
+  2026-12-03). The absent player loses nothing and is told the result.
   Floors left with invaders alive count as no result. **(call)**
 - **Achievements** stay on during invasions: they are part of the online feature, not a cheat. **(call)**
 - **Untrusted input:** every field of a received snapshot is range-checked against the player's own ROM data before it

@@ -30,7 +30,8 @@ $(git merge-base spike/invaders online) spike/invaders -- game`.
 - No invasion in a dungeon the save has not cleared yet, retries of a first clear included (owner, 2026-12-03). Each
   dungeon id counts for itself.
 - At most one invasion per dungeon run. The chance per floor comes from the server; the player picks rare/normal/often.
-- Invaders: normal enemy AI, cannot be recruited, never give up their held item, normal experience.
+- Invaders: normal enemy AI, cannot be recruited, do not evolve, normal experience. Their held item drops when they are
+  beaten and can be taken like any enemy's (owner, 2026-12-03).
 - Losing costs nothing beyond the normal defeat. Beating the whole team pays an item from the server's table, recorded
   in the ledger as `invader_reward`. Leaving the floor with invaders alive is no result.
 - Every field of a received team is range-checked before it reaches guest memory. A team that fails is dropped whole.
@@ -40,11 +41,12 @@ $(git merge-base spike/invaders online) spike/invaders -- game`.
 
 ## Calls made in this plan (owner: change any of these before execution)
 
-1. Invaders only carry items of category 4 (equipment: scarves, bands, specs). Berries, seeds, orbs, thrown items and
-   the rest are left off, so nothing of theirs can be thrown to the floor.
-2. Item-taking moves treat an invader as if it had Sticky Hold.
-3. The reward goes straight into the bag, else into storage. Both full: it is owed, kept in SkyPC's `<save>.invasion`
-   file (nothing in the game), with a message; tried again at each new floor and each return to town until it fits.
+1. Invaders only carry items of category 4 (equipment: scarves, bands, specs). Berries, seeds, orbs and thrown items
+   are left off.
+2. (Replaced by the owner, 2026-12-03.) The held item drops and can be taken with Thief, Knock Off, Trick and the rest.
+3. (Replaced by the owner, 2026-12-03: "reward, but no waiting".) The reward goes into the bag, or drops at the leader's
+   feet when the bag is full, at the moment of winning. No storage, nothing owed. So the server sends the reward item
+   with the candidate and the `invade` step carries it; the result is still reported.
 4. Every Pokémon a team can hold is shared and accepted, forms included (Castform, Cherrim, Deoxys, Shaymin, Kecleon).
    Only entries that are not Pokémon (the decoy, statues) are refused.
 5. Hidden Land to Temporal Pinnacle (`dungeon+0x75E`) count as story floors.
@@ -100,10 +102,8 @@ monster) to 0x0230B108. Move data `[0x020AFFB0]`, 26 bytes each: u16 power @0, u
 
 ## Review Focus
 
-- An item-taking move (Thief, Covet, Knock Off, Trick, Switcheroo) used on an invader: nothing of theirs ends up with
-  the player or on the floor. (Task 4)
 - Quicksave, quit and resume in the middle of an invasion: still invaders, still counted, no second invasion in the
-  run; reloading never pays a reward twice into one save; an owed reward survives a later invasion. (Tasks 5, 6)
+  run; reloading never pays a reward twice into one save. (Tasks 5, 6)
 - No room: fewer free enemy slots or tiles than the team has members: nobody spawns and the run's invasion is not used
   up. (Task 3)
 - A hostile or damaged team (species 0 or 9999, `[` in a name, 100 KB, five members): dropped, play unchanged. (Tasks 1, 3)
@@ -211,6 +211,12 @@ invader of the floor fainted) and `Lost` (the leader defeated, not revived, whil
   `ov029 0230b058 jump 0230b108` when r7 is an invader (covers `TrySpawnEnemyItemDrop` too); for each item-taking path
   a jump into that function's own Sticky Hold (or failure) branch; invaders' `should evolve` stays 0.
 - [ ] **Step 5:** `./dev port test -R "invasion|ledger"` passes. - [ ] **Step 6:** Commit `invasions: protections`.
+
+> **Owner change after Task 4 (2026-12-03), overrides Tasks 4-8 where they differ:** invaders' held items drop and can
+> be taken (the drop, Takeaway, Knock Off and Swap hooks go); the reward is given on the spot (bag, else at the leader's
+> feet). Task 5: no `Claim` list, only the run (with its reward item) and marks. Task 6: `invade TOKEN REWARD TEAM`,
+> `/v1/candidates` returns the reward, `/v1/results` only records; no `reward` step, no storage, no `invasion_reward_full`
+> waiting (it checks the item at the leader's feet instead). Task 7: no `take_rewards`, no re-reporting after a load.
 
 ### Task 5: Invaders survive a quicksave
 
