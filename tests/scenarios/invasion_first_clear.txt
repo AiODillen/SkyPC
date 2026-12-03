@@ -1,0 +1,9 @@
+# Invasions: none in a dungeon the save has not cleared.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+env EOS_INVASION_TRACE=1
+step 1300 invade aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1/5370696b65/6.30.150.20.20.20.20.500.000000000000000000.20..53-0-80-100_247-0-80-100_337-0-80-100_242-0-80-100/94.30.150.20.20.20.20.500.000000000000000000.70..53-0-80-100_247-0-80-100_337-0-80-100_242-0-80-100/149.30.150.20.20.20.20.500.000000000000000000.0..53-0-80-100_247-0-80-100_337-0-80-100_242-0-80-100/248.30.150.20.20.20.20.500.000000000000000000.0..53-0-80-100_247-0-80-100_337-0-80-100_242-0-80-100
+frames 1501
+expect ^invasion: refused \(first clear\)$
+forbid arrived

@@ -32,6 +32,7 @@
 #include "app_icon.hpp"
 #include "cfie_game.hpp"
 #include "coop.hpp"
+#include "invasion.hpp"
 #include "ledger.hpp"
 #include "online.hpp"
 #include "crash_report.hpp"
@@ -1729,6 +1730,7 @@ public:
         }
         online_tick();
         ledger_tick();
+        invasion_tick();
         if (++frames_since_save_ > 120) flush_save();
         if (script_shot) script_shot_.clear();
         if (report_shot) {
@@ -2428,6 +2430,7 @@ private:
             else if (step.rfind("explore ", 0) == 0) cfie::auto_explore = step[8] == '1';
             else if (step.rfind("move ", 0) == 0) cfie::request_move = std::atoi(step.c_str() + 5);
             else if (step.rfind("pass ", 0) == 0) cfie::coop_request_pass = std::atoi(step.c_str() + 5) + 1;
+            else if (step.rfind("invade ", 0) == 0) invade(step.substr(7));
         }
         cfie::stick = {in.ax, in.ay};
         cfie::analog_movement = cfie::AnalogMovement(in.analog);
@@ -3210,6 +3213,7 @@ private:
             if (s.faint && s.frame == f) cfie::request_faint = true, achievements_casual("debug");
             if (s.move && s.frame == f) cfie::request_move = s.move;
             if (s.pass && s.frame == f) cfie::coop_request_pass = s.pass;
+            if (!s.invade.empty() && s.frame == f) invade(s.invade);
             if (s.go) {
                 const bool active = f >= s.frame && f < s.frame + s.frames;
                 cfie::track_stairs = active;
@@ -3225,6 +3229,17 @@ private:
                 sy = float(s.touch_y);
             }
         }
+    }
+
+    // Another player's team is to appear ("TOKEN TEAM"): recorded as a script step, so that replays need no server.
+    void invade(const std::string& what) {
+        const size_t space = what.find(' ');
+        if (space == std::string::npos) return;
+        invasion::request(what.substr(0, space), what.substr(space + 1));
+        const std::string step = "invade " + what;
+        recorder.command(frames_ + 1, step);
+        checkpoint_recorder_.command(frames_ + 1, step);
+        if (compare_) compare_steps_.push_back(step);
     }
 
     // Auto-explore on/off, recorded as a script step (a replay repeats it; the stops in the game are the same then).
@@ -3451,6 +3466,23 @@ private:
                 else break;
         }
         online::configure(config);
+    }
+
+    // Other players' teams (invasion.hpp): the run is followed once a frame, and what happened is told.
+    void invasion_tick() {
+        if (!runtime_) return;
+        const ledger::Mem mem{[this](uint32_t a) { return runtime_->peek8(a); }, [this](uint32_t a) { return runtime_->peek16(a); },
+                              [this](uint32_t a) { return runtime_->peek32(a); }};
+        invasion::tick(mem, presenter_.dungeon(), ground_);
+        for (const invasion::Event& e : invasion::take_events()) {
+            if (e.type != invasion::Event::Spawned) continue;
+            std::string name;  // (the game's bytes, read as Latin-1)
+            for (const char ch : e.team_name)
+                if (const auto c = static_cast<unsigned char>(ch); c < 0x80) name += ch;
+                else name += char(0xc0 | c >> 6), name += char(0x80 | (c & 0x3f));
+            ui::push_toast({"info", "Team " + name + " has appeared!", "Another explorer's team is on this floor.",
+                            std::chrono::seconds(5)});
+        }
     }
 
     // The item ledger (ledger.hpp): attached to the save the game starts with (and again on a return to the title menu, by

@@ -130,6 +130,11 @@ bool load(const std::filesystem::path& path, Script& script, std::string& error)
             if (!arg.empty()) s.frames = std::max<std::uint64_t>(std::strtoull(arg.c_str(), nullptr, 10), 1);
         }
         else if (cmd == "acting") s.acting = arg, ok = !arg.empty();
+        else if (cmd == "invade") {
+            std::string team, more;
+            ok = arg.size() == 32 && arg.find_first_not_of("0123456789abcdef") == std::string::npos && (in >> team) && !(in >> more);
+            s.invade = arg + ' ' + team;
+        }
         else ok = false;
         if (cmd == "press" || cmd == "touch" || cmd == "stick" || cmd == "analog" || cmd == "rstick") {
             std::uint64_t n = 0;

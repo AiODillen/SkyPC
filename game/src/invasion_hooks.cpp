@@ -1,0 +1,220 @@
+// See invasion.hpp. Europe. A team is placed with the game's own SpawnMonster and then overwritten; the monsters are
+// ordinary enemies in the sixteen enemy slots (the spike: docs/superpowers/specs/2026-12-02-invader-spike-results.md).
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "coop.hpp"
+#include "invasion.hpp"
+#include "invasion_model.hpp"
+#include "ntr/recomp.h"
+
+namespace invasion {
+namespace {
+
+constexpr uint32_t kDungeonPtr = 0x02354138, kLeaderPtr = 0x0235415C;
+constexpr uint32_t kDungeonId = 0x748, kDungeonFloor = 0x749, kHiddenLand = 0x75E, kMissionFloor = 0x760;
+constexpr uint32_t kFixedRoom = 0x40DA, kTeamEntities = 0x12B28, kEnemyEntities = 0x12B38, kTeamSlots = 4, kEnemySlots = 16;
+constexpr uint32_t kConquestList = 0x022AB9EC + 0x1F7;  // DUNGEON_CONQUEST_LIST: bit id % 8 of byte id / 8
+constexpr uint32_t kEntityMonster = 0xB4, kCannotGiveItems = 0x161;  // (set for guests)
+constexpr uint32_t kMoveDataPtr = 0x020AFFB0, kItemTablePtr = 0x020AFF78, kMonsterDataPtr = 0x020B12D0;
+constexpr uint32_t kGetTile = 0x02336CCC, kLoadMonsterSprite = 0x022F800C, kSpawnMonster = 0x022FDA80;
+constexpr uint32_t kLogMessageWithPopup = 0x0234C0BC;
+constexpr uint8_t kCategoryHeldItems = 4;
+constexpr uint16_t kShayminLand = 534, kShayminSky = 535;
+
+struct Live {
+    std::optional<std::pair<std::string, std::string>> pending;  // token, team
+    int pending_floor = -1;                                      // dungeon << 8 | floor it waits on (-1: not seen yet)
+    bool used = false;                                           // this run's invasion has happened
+    int dungeon_seen = -1;
+    std::vector<Event> events;
+};
+Live& live() {
+    static Live l;
+    return l;
+}
+
+void refuse(const char* why) {
+    std::fprintf(stderr, "invasion: refused (%s)\n", why);
+    live().pending.reset();
+}
+
+uint32_t gcall(NtrCpu* c, uint32_t fn, uint32_t a0, uint32_t a1 = 0, uint32_t a2 = 0, uint32_t a3 = 0) {
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    c->r[0] = a0, c->r[1] = a1, c->r[2] = a2, c->r[3] = a3;
+    ntr_call(c, fn);
+    const uint32_t ret = c->r[0];
+    std::memcpy(c->r, saved, sizeof saved);
+    return ret;
+}
+bool in_ram(uint32_t a) { return a >= 0x02000000 && a < 0x02400000; }
+
+bool cleared_before(NtrCpu* c, uint8_t dungeon) { return ntr_rd8(c, kConquestList + dungeon / 8) >> (dungeon % 8) & 1; }
+
+// An ordinary random floor with no mission target and no guest or client in the team.
+bool floor_allows(NtrCpu* c, uint32_t d) {
+    if (cfie::coop || ntr_rd8(c, d + kFixedRoom) || ntr_rd8(c, d + kMissionFloor) || ntr_rd8(c, d + kHiddenLand)) return false;
+    for (uint32_t i = 0; i < kTeamSlots; ++i) {
+        const uint32_t e = ntr_rd32(c, d + kTeamEntities + 4 * i);
+        if (!in_ram(e) || ntr_rd32(c, e) != 1) continue;
+        const uint32_t m = ntr_rd32(c, e + kEntityMonster);
+        if (in_ram(m) && ntr_rd8(c, m + kCannotGiveItems)) return false;
+    }
+    return true;
+}
+
+// The team as the player's own ROM can hold it: every species and move has data.
+bool rom_knows(NtrCpu* c, const Team& t) {
+    const uint32_t monsters = ntr_rd32(c, kMonsterDataPtr), moves = ntr_rd32(c, kMoveDataPtr);
+    if (!in_ram(monsters) || !in_ram(moves)) return false;
+    for (const Member& m : t.members) {
+        if (!ntr_rd16(c, monsters + m.species * 0x44u + 0x20)) return false;  // (base HP)
+        for (const Move& v : m.moves)
+            if (!ntr_rd8(c, moves + v.id * 26u + 8)) return false;  // (PP)
+    }
+    return true;
+}
+
+size_t free_enemy_slots(NtrCpu* c, uint32_t d) {
+    size_t free = 0;
+    for (uint32_t i = 0; i < kEnemySlots; ++i) {
+        const uint32_t e = ntr_rd32(c, d + kEnemyEntities + 4 * i);
+        free += !in_ram(e) || ntr_rd32(c, e) != 1;
+    }
+    static const char* const cap = std::getenv("EOS_TEST_INVASION_ROOM");  // (testing: at most this many)
+    return cap ? std::min(free, size_t(std::atoi(cap))) : free;
+}
+
+// Empty floor tiles for `n` monsters: 3 to 6 steps from the leader, then 2.
+std::vector<std::pair<int, int>> free_tiles(NtrCpu* c, uint32_t leader, size_t n) {
+    std::vector<std::pair<int, int>> out;
+    const int lx = int16_t(ntr_rd16(c, leader + 4)), ly = int16_t(ntr_rd16(c, leader + 6));
+    for (const int r : {3, 4, 5, 6, 2})
+        for (int dy = -r; dy <= r && out.size() < n; ++dy)
+            for (int dx = -r; dx <= r && out.size() < n; ++dx) {
+                if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
+                const int x = lx + dx, y = ly + dy;
+                if (x < 1 || y < 1 || x > 54 || y > 30) continue;
+                const uint32_t tile = gcall(c, kGetTile, uint32_t(x), uint32_t(y));
+                if ((ntr_rd16(c, tile) & 3) == 1 && !ntr_rd32(c, tile + 0xC)) out.push_back({x, y});
+            }
+    return out;
+}
+
+// One member on the tile, made what the team string says. False: the game would not spawn it.
+bool place(NtrCpu* c, const Member& m, int x, int y) {
+    gcall(c, kLoadMonsterSprite, m.species, 1);  // (1: this very form, not the floor's Deoxys)
+    const uint16_t base = m.species % 600;
+    if (base == kShayminLand || base == kShayminSky) {  // (it can change back in a fight)
+        gcall(c, kLoadMonsterSprite, m.species - base + kShayminLand, 1);
+        gcall(c, kLoadMonsterSprite, m.species - base + kShayminSky, 1);
+    }
+    const uint32_t sp = c->r[13];
+    c->r[13] = sp - 64;
+    const uint32_t data = c->r[13] + 16;
+    for (int i = 0; i < 16; ++i) ntr_wr8(c, data + i, 0);
+    ntr_wr16(c, data, m.species);
+    ntr_wr16(c, data + 8, m.level);
+    ntr_wr16(c, data + 0xA, uint16_t(x));
+    ntr_wr16(c, data + 0xC, uint16_t(y));
+    ntr_wr8(c, data + 0xE, 1);
+    const uint32_t e = gcall(c, kSpawnMonster, data, 1);
+    c->r[13] = sp;
+    if (!in_ram(e) || ntr_rd32(c, e) != 1) return false;
+    const uint32_t info = ntr_rd32(c, e + kEntityMonster);
+    ntr_wr8(c, info + 0xA, m.level);
+    ntr_wr16(c, info + 0xE, m.iq);
+    ntr_wr16(c, info + 0x10, m.hp);
+    ntr_wr16(c, info + 0x12, m.hp);
+    ntr_wr16(c, info + 0x16, 0);
+    ntr_wr8(c, info + 0x1A, m.atk), ntr_wr8(c, info + 0x1B, m.spa);
+    ntr_wr8(c, info + 0x1C, m.def), ntr_wr8(c, info + 0x1D, m.spd);
+    for (uint32_t i = 0; i < m.skills.size(); ++i) ntr_wr8(c, info + 0x9C + i, m.skills[i]);
+    // The held item: equipment only (nothing of another player's can be used up, thrown or dropped).
+    const uint32_t items = ntr_rd32(c, kItemTablePtr);
+    const bool carried = m.item && in_ram(items) && ntr_rd8(c, items + m.item * 16u + 4) == kCategoryHeldItems;
+    ntr_wr8(c, info + 0x62, carried ? 1 : 0), ntr_wr8(c, info + 0x63, 0), ntr_wr16(c, info + 0x64, 0);
+    ntr_wr16(c, info + 0x66, carried ? m.item : 0);
+    const uint32_t moves = ntr_rd32(c, kMoveDataPtr);
+    for (uint32_t i = 0; i < kMaxMoves; ++i) {
+        const uint32_t at = info + 0x124 + 8 * i;
+        for (int k = 0; k < 8; ++k) ntr_wr8(c, at + k, 0);
+        if (i >= m.moves.size()) continue;
+        ntr_wr8(c, at, 0x05);  // (exists, and the AI may use it)
+        ntr_wr16(c, at + 4, m.moves[i].id);
+        ntr_wr8(c, at + 6, ntr_rd8(c, moves + m.moves[i].id * 26u + 8));
+        ntr_wr8(c, at + 7, m.moves[i].boost);
+    }
+    if (std::getenv("EOS_INVASION_TRACE"))
+        std::fprintf(stderr, "invasion: spawned %u as %u at %d,%d level %u hp %d item %u shop %u\n", unsigned(m.species),
+                     unsigned(ntr_rd16(c, info + 2)), x, y, unsigned(ntr_rd8(c, info + 0xA)), int(int16_t(ntr_rd16(c, info + 0x10))),
+                     unsigned(ntr_rd16(c, info + 0x66)), unsigned(ntr_rd8(c, info + 9)));
+    return true;
+}
+
+void announce(NtrCpu* c, uint32_t leader, const std::string& team_name) {
+    const std::string text = "Team " + team_name + " has appeared!";
+    const uint32_t sp = c->r[13];
+    c->r[13] = sp - 64;
+    for (size_t i = 0; i <= text.size(); ++i) ntr_wr8(c, c->r[13] + uint32_t(i), uint8_t(text.c_str()[i]));
+    gcall(c, kLogMessageWithPopup, leader, c->r[13]);
+    c->r[13] = sp;
+}
+
+}  // namespace
+
+void request(const std::string& token, const std::string& team) {
+    live().pending.emplace(token, team);
+    live().pending_floor = -1;
+}
+
+void tick(const ledger::Mem& m, bool dungeon, bool ground) {
+    Live& l = live();
+    if (ground) l.used = false, l.dungeon_seen = -1;
+    const uint32_t d = dungeon ? m.r32(kDungeonPtr) : 0;
+    const bool there = in_ram(d) && m.r8(d + kDungeonFloor);
+    if (there) {
+        const int id = int(m.r8(d + kDungeonId));
+        if (l.dungeon_seen >= 0 && l.dungeon_seen != id) l.used = false;  // (another dungeon straight away: another run)
+        l.dungeon_seen = id;
+    }
+    if (!l.pending) return;
+    const int floor = there ? int(m.r8(d + kDungeonId) << 8 | m.r8(d + kDungeonFloor)) : -1;
+    if (!there || (l.pending_floor >= 0 && l.pending_floor != floor)) refuse("floor");
+    else l.pending_floor = floor;
+}
+
+void leader_frame(NtrCpu* c) {
+    Live& l = live();
+    if (!l.pending) return;
+    const uint32_t d = ntr_rd32(c, kDungeonPtr), leader = ntr_rd32(c, kLeaderPtr);
+    if (!in_ram(d) || !in_ram(leader)) return;
+    const auto [token, text] = *l.pending;
+    const std::optional<Team> team = parse(text);
+    if (!team || !rom_knows(c, *team)) return refuse("bad team");
+    if (!floor_allows(c, d)) return refuse("floor");
+    if (!cleared_before(c, uint8_t(ntr_rd8(c, d + kDungeonId)))) return refuse("first clear");
+    if (l.used) return refuse("used");
+    const size_t n = team->members.size();
+    if (free_enemy_slots(c, d) < n) return refuse("no room");
+    const auto tiles = free_tiles(c, leader, n);
+    if (tiles.size() < n) return refuse("no room");
+    l.pending.reset();
+    size_t placed = 0;
+    for (size_t i = 0; i < n; ++i) placed += place(c, team->members[i], tiles[i].first, tiles[i].second);
+    if (!placed) return refuse("no room");
+    l.used = true;
+    std::fprintf(stderr, "invasion: team %s arrived (%zu)\n", token.c_str(), placed);
+    l.events.push_back({Event::Spawned, token, 0, team->name});
+    announce(c, leader, team->name);
+}
+
+std::vector<Event> take_events() { return std::exchange(live().events, {}); }
+
+}  // namespace invasion

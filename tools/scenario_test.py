@@ -28,6 +28,9 @@ Scenario file (one command per line, # comments):
                                  only, so the same input reaches the same moment
   again FRAMES                   after the run, a second one on the same save and data folder (what the first one wrote), with
                                  the same steps below FRAMES and without the `arg` lines; its log is run2.log
+  replay LABEL                   the first run is recorded (--record-input), then played again from the same save and
+                                 settings with the recording as its input (the `arg` lines kept): its picture LABEL (a
+                                 `shot` label) must equal the first run's; expect_again / forbid_again read its log
   expect_again REGEX             the second run's log must have a line matching it
   forbid_again REGEX             no line of the second run's log may match it (and the ones always forbidden)
   shot FRAME LABEL [PERCENT]     a picture at FRAME, compared with the reference; at most PERCENT of the pixels (default 1)
@@ -72,7 +75,7 @@ def parse(path):
          "expect": [], "forbid": list(ALWAYS_FORBID), "gaps": [], "shots": [], "vram": None, "ui": None,
          "launcher": False, "expect_launcher": [], "dump": None,
          "server": None, "expect_server": [], "forbid_server": [], "server_counts": [], "files": [], "absent": [], "pairs": [],
-         "again": None, "expect_again": [], "forbid_again": list(ALWAYS_FORBID)}
+         "again": None, "replay": None, "expect_again": [], "forbid_again": list(ALWAYS_FORBID)}
     for n, raw in enumerate(open(path, encoding="utf-8"), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -113,6 +116,8 @@ def parse(path):
             f, pct = int(w[0]), float(w[2]) if len(w) > 2 else 1.0
             s["shots"].append((f, w[1], pct))
             s["pairs"].append((f, w[1] + "_original", pct))
+        elif cmd == "replay":
+            s["replay"] = rest
         elif cmd == "again":
             s["again"] = int(rest)
         elif cmd == "expect_again":
@@ -348,6 +353,14 @@ def main():
         for f in ("game.sav", "game.wfc"):
             if os.path.exists(os.path.join(out, f)):
                 shutil.copy(os.path.join(out, f), os.path.join(orig, f))
+    if s["replay"]:  # (the replay starts from the same save and settings: copied before the first run changes them)
+        rep = os.path.join(out, "replay")
+        shutil.copytree(os.path.join(out, "data"), os.path.join(rep, "data"))
+        for f in ("game.sav", "game.wfc"):
+            if os.path.exists(os.path.join(out, f)):
+                shutil.copy(os.path.join(out, f), os.path.join(rep, f))
+        recording = os.path.join(out, "recording.txt")
+        cmd += ["--record-input", recording]
     log_path = os.path.join(out, "run.log")
     print("run:", " ".join(shlex.quote(c) for c in cmd), flush=True)
     with open(log_path, "w") as log:
@@ -414,6 +427,37 @@ def main():
             if b_ - a_ < gap:
                 fails.append(f"two lines matching {rx} only {b_ - a_} frames apart (frames {a_}, {b_}; at least {gap})")
                 break
+    if s["replay"]:
+        label = s["replay"]
+        frame = next(f for f, l, _ in s["shots"] if l == label)
+        again_picture = os.path.join(rep, label + ".png")
+        with open(recording, encoding="utf-8") as f:
+            recorded = f.read()
+        script2 = os.path.join(rep, "script.txt")
+        with open(script2, "w") as f:
+            f.write(recorded + f"{frame} shot {again_picture}\n")
+        rcmd = [rep if c == out else c for c in cmd[:cmd.index("--record-input")]]
+        rcmd = [c.replace(out + os.sep, rep + os.sep) if c.startswith(out + os.sep) else c for c in rcmd]
+        rcmd[rcmd.index("--input-script") + 1] = script2
+        print("replay:", " ".join(shlex.quote(c) for c in rcmd), flush=True)
+        log2 = os.path.join(rep, "run.log")
+        with open(log2, "w") as log:
+            rrc = subprocess.run(rcmd, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=ROOT).returncode
+        if rrc != 0:
+            fails.append(f"replay: exit code {rrc}")
+        lines2 = open(log2, encoding="utf-8", errors="replace").read().splitlines()
+        for rx in s["expect_again"]:
+            if not any(re.search(rx, l) for l in lines2):
+                fails.append(f"replay: no log line matches: {rx}")
+        for rx in s["forbid_again"]:
+            hit = next((l for l in lines2 if re.search(rx, l)), None)
+            if hit:
+                fails.append(f"replay: forbidden log line: {hit}")
+        first = os.path.join(out, label + ".png")
+        if not (os.path.exists(first) and os.path.exists(again_picture)):
+            fails.append(f"replay: no picture {label}")
+        elif subprocess.run([a.image_diff, first, again_picture, "9216", "255"], stdout=subprocess.DEVNULL).returncode != 0:
+            fails.append(f"replay: its picture {label} differs ({again_picture})")
     if s["again"]:
         script2 = os.path.join(out, "script2.txt")
         with open(script2, "w") as f:

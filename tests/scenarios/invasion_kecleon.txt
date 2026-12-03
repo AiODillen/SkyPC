@@ -1,0 +1,13 @@
+# Invasions: Kecleon (both entries) are ordinary enemies, not shopkeepers.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+env EOS_INVASION_TRACE=1
+# (Drenched Bluff, dungeon 3, counts as cleared before: bits 0-7 of the game's list)
+arg --poke-at-frame 900 022abbe3 255
+step 1300 invade aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1/5370696b65/383.30.150.20.20.20.20.500.000000000000000000.0..53-0-80-100_247-0-80-100_337-0-80-100_242-0-80-100/983.30.150.20.20.20.20.500.000000000000000000.0..53-0-80-100_247-0-80-100_337-0-80-100_242-0-80-100/381.30.150.20.20.20.20.500.000000000000000000.0..53-0-80-100_247-0-80-100_337-0-80-100_242-0-80-100/25.30.150.20.20.20.20.500.000000000000000000.0..53-0-80-100_247-0-80-100_337-0-80-100_242-0-80-100
+frames 1601
+expect arrived \(4\)$
+expect ^invasion: spawned 383 as 383 .* shop 0$
+expect ^invasion: spawned 983 as 983 .* shop 0$
+shot 1560 kecleon

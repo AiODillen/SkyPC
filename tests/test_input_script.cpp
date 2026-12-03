@@ -108,6 +108,26 @@ void test_comments() {
     std::filesystem::remove(path);
 }
 
+void test_invade() {
+    const auto path = temp_file("ffcc_test_invade.txt");
+    const std::string token(32, 'a'), team = "1/41/25.30.150.40.41.42.43.500.000000000000000000.0..53-0-0-0";
+    const auto read = [&](const std::string& line, input_script::Script& s) {
+        std::ofstream(path) << line << '\n';
+        std::string error;
+        return input_script::load(path, s, error);
+    };
+    input_script::Script s;
+    CHECK(read("700 invade " + token + " " + team, s));
+    CHECK(s.steps.size() == 1 && s.steps[0].frame == 700 && s.steps[0].invade == token + " " + team);
+    // (the team is checked in the game, which refuses a bad one; the line itself needs a token and a team)
+    for (const std::string& bad : {"700 invade " + token, "700 invade abc " + team, "700 invade " + std::string(32, 'g') + " " + team,
+                                   std::string("700 invade"), "700 invade " + token + " " + team + " more"}) {
+        input_script::Script none;
+        CHECK(!read(bad, none));
+    }
+    std::filesystem::remove(path);
+}
+
 void test_round_trip() {
     const auto path = temp_file("ffcc_test_recording.txt");
     std::filesystem::remove(path);
@@ -200,7 +220,8 @@ int main() {
     // Again with a decimal comma (a library may switch LC_NUMERIC while the program runs): the text must not change.
     if (std::setlocale(LC_NUMERIC, "de_DE.UTF-8")) {
         test_parse();
-        test_round_trip();
+        test_invade();
+    test_round_trip();
         std::setlocale(LC_NUMERIC, "C");
     }
     if (failures) std::fprintf(stderr, "%d check(s) failed\n", failures);
