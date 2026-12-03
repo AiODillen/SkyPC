@@ -69,6 +69,24 @@ const Window* Snapshot::menu() const {
     }
     return result;
 }
+// A second plain menu over an open one (the job list's Delete: Yes/No over Take Job / Delete / Exit, which stays): there is one
+// plain menu panel, so the one waiting for input (else the newest, in the higher slot) keeps it and the other is drawn from its
+// glyph journal as the rich menu beside it. Without this both were hidden and neither drawn.
+void stack_plain_menus(Snapshot& s) {
+    std::vector<Window*> plain;
+    for (auto& w : s.windows) if ((w.kind == Kind::SimpleMenu || w.kind == Kind::ParentMenu) && w.drawable) {
+        if (w.rich) return;  // (the rich panel is taken)
+        plain.push_back(&w);
+    }
+    if (plain.size() != 2) return;
+    Window* front = plain[plain[0]->actionable && !plain[1]->actionable ? 0 : 1];
+    Window* behind = plain[front == plain[0] ? 1 : 0];
+    const auto lines = Snapshot::dialogue_lines(*behind);
+    const size_t count = behind->rows.size();
+    if (behind->text.unsupported || (lines.size() != count && lines.size() != count+1)) return;
+    behind->rich = true; behind->row_line = uint32_t(lines.size() - count); behind->count = uint32_t(count);
+    behind->actionable = false;
+}
 const Window* Snapshot::advanced() const {
     for (const auto& w : windows)
         if ((w.fn == 0x0202C058 || w.fn == 0x02031530) && w.kind == Kind::AdvancedMenu && w.drawable && w.key.screen == 0 && w.width > 0 && w.height > 0) return &w;
@@ -696,6 +714,7 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
         if(decorate)decorate(v);
         out->windows.push_back(std::move(v));
     }
+    stack_plain_menus(*out);
     return out;
 }
 void Router::cancel() { pending_ = false; pulses_ = 0; }

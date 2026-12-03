@@ -1,0 +1,42 @@
+# Native UI suite, deleting an accepted job (player report: jobs could not be deleted from the job list): the Delete confirmation
+# is a second plain menu over the job's actions; the port hid both and drew neither.
+# Save and walk as native_menus_board_outlaw.
+save eos-board
+repeat 600 6450 45 press A 2
+arg --story-point 6
+env EOS_SCENE_TRACE=1
+step 6685 press Left 400
+repeat 6935 12985 45 press A 2
+step 13185 press Up 300
+step 13535 press Left 145
+step 13690 press Up 400
+repeat 13885 16535 45 press A 2
+step 16635 press Down 40
+step 16685 press Left 150
+step 16845 press Up 200
+setting interface.achievement_toasts=false
+frames 21801
+step 17085 press Right 25
+step 17135 press Up 60
+step 17250 press A 8
+env EOS_UI_VANISH_TRACE=1
+forbid ^VANISH
+step 17750 press A 2
+step 18150 press A 2
+step 18500 press B 2
+step 18850 press Down 2
+step 19000 press A 2
+pair 19300 job_list
+step 19350 press A 2
+pair 19650 job_actions
+step 19700 press Down 2
+step 19850 press A 2
+pair 20150 delete_confirm
+step 20200 press Up 2
+pair 20400 delete_yes
+step 20450 press A 2
+pair 20800 deleted
+step 20850 press A 2
+pair 21200 after
+step 21250 press B 2
+pair 21600 closed

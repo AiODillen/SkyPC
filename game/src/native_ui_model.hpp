@@ -163,6 +163,8 @@ constexpr uint32_t kClose = 0xFFFFFFFDu, kPagePrev = 0xFFFFFFFEu, kPageNext = 0x
 struct Action { Key key; uint32_t page = 0, row = 0; uint64_t identity = 0; };
 // Exactly the ordinary DS inputs recorded by the existing input recorder.
 struct Sample { uint32_t held = 0, pressed = 0; bool touch = false; float ax = 0, ay = 0; };
+// Two drawable plain menus: all but the one waiting for input is drawn as the rich menu (run at the end of Model::capture).
+void stack_plain_menus(Snapshot& s);
 class Router {
 public:
     bool request(const Snapshot& snapshot, const Action& action);
