@@ -1,5 +1,19 @@
 # Explorers of Sky port status
 
+## 2026-12-03: item ledger finished (branch `online`)
+
+**Done**
+- Full suite after the review fixes (`3e5fe96`): 135/137. `native_menus_dungeon_sos` passed within the limit. lost_track
+  appears only in `ledger_origin_box` and `ledger_origin_swap` (they poke items over one the save holds).
+
+**Broken / open**
+- `scenario_coop_fight` and `scenario_coop_two_players` fail on pictures, as before the review fixes.
+- Deferred ledger limits as listed in the entry below; a real play session watching lost_track is in USER_CHECKS.
+
+**Next**
+- Owner decides how to integrate `online` (branch `menus` adds replay key `panels N`; watch `main.cpp` on merge).
+- Then separate plans: server, then team snapshots and invasions.
+
 ## 2026-12-03: item ledger review fixes complete; full suite running (branch `online`)
 
 **Done**
