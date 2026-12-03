@@ -1,0 +1,26 @@
+# F1 > Settings > Online with no server address (scenario online_ui_address): switching it on asks for one.
+timeout:120
+until:frame=1200
+until:nosel=toast
+key:F1
+until:sel=[id=open-settings]
+wait:20
+click:[id=open-settings]
+until:sel=window
+wait:20
+key:5
+until:sel=[id=online-enabled]
+wait:20
+click:[id=online-enabled]
+sleep:1000
+wait:20
+shot:no_address
+click:[id=online-server]
+wait:10
+key:Ctrl+A
+text:https://online.example.invalid
+key:Return
+sleep:1000
+wait:20
+shot:address_typed
+quit

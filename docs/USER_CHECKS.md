@@ -6,6 +6,10 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+
+- Online, once a server of yours is running (`server/README.md`): Settings → Online, enter its https address, switch on,
+  play to a save; the status line should read "Up to date". Then "Delete my online data". Windows: the network code is
+  only cross-compiled, never run.
 - 2026-12-02 Item ledger (branch `online`): play a normal session (dungeon, town shops, storage, a quicksave), then look at
   the last lines with `EOS_LEDGER_TRACE=1 ./dev game`: each save logs `ledger: commit ... lost_track N`; N should stay 0.
   Report what you did before it rose. Expected for now to raise it: using items in

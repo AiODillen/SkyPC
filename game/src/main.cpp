@@ -3440,9 +3440,8 @@ private:
         }
     }
     void configure_online() {
-        if (online_may_send_ < 0) return;
         online::Config config;
-        config.enabled = online_may_send_ && settings.online_enabled;
+        config.enabled = online_may_send_ > 0 && settings.online_enabled;  // (not before the first frame)
         config.server = settings.online_server;
         config.data_dir = data_dir;
         config.save_path = save_path_;

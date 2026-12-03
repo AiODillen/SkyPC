@@ -1,0 +1,17 @@
+# The Online tab: switching it on sends the item history; deleting the online data switches it off and forgets the account.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+env EOS_ONLINE_LIVE=1
+# (a slow answer: whatever else happens while the deletion is on its way must not stop it)
+server slow
+# (the game runs on behind the window: the pictures allow for its animation)
+ui eos_online_ui.txt 8
+frames 30000
+expect ^online: sent [0-9]+, 0 left
+expect ^online: data deleted
+expect_server ^DELETE /v1/account auth=yes
+expect_server_count 1 ^DELETE
+absent data/online-account.txt
+absent game.sav.online
+file data/settings.ini ^online.enabled = false

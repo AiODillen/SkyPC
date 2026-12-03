@@ -1,0 +1,28 @@
+# F1 > Settings > Online while a game runs (scenario online_ui, with its fake server): off at first; switching it on sends
+# the item history; "Delete my online data", confirmed, switches it off again and deletes the account.
+timeout:120
+until:frame=1200
+until:nosel=toast
+key:F1
+until:sel=[id=open-settings]
+wait:20
+click:[id=open-settings]
+until:sel=window
+wait:20
+key:5
+until:sel=[id=online-enabled]
+wait:20
+shot:off
+click:[id=online-enabled]
+sleep:3000
+wait:20
+shot:sent
+click:[id=online-delete]
+until:sel=[id=online-delete-yes]
+wait:20
+shot:confirm
+click:[id=online-delete-yes]
+sleep:3000
+wait:20
+shot:deleted
+quit

@@ -109,17 +109,20 @@ public:
     void configure(const Config& c) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (c == config_) return;
-        if (c.server != config_.server || c.enabled != config_.enabled || c.save_path != config_.save_path) {
+        const bool moved = c.server != config_.server || c.enabled != config_.enabled || c.save_path != config_.save_path;
+        if (moved) {
             retry_at_ = {};
             wait_ = kFirstWait;
             dirty_ = true;
             if (c.save_path != config_.save_path) state_.reset();
-            if (config_.enabled && !c.enabled) cancel_ = true;  // (just switched off)
+            if (config_.enabled && !c.enabled && uploading_) cancel_ = true;  // (just switched off)
         }
         config_ = c;
-        if (!c.enabled) status_ = "Off";
-        else if (!http::allowed(c.server)) status_ = "Enter a server address (https)";
-        else if (c.server != reported_) status_ = "Waiting for the next save";
+        if (moved) {
+            if (!c.enabled) status_ = "Off";
+            else if (!http::allowed(c.server)) status_ = "Enter a server address (https)";
+            else status_ = "Waiting for the next save";
+        }
         wake();
     }
 
@@ -138,6 +141,10 @@ public:
     void delete_data() {
         std::lock_guard<std::mutex> lock(mutex_);
         delete_ = true;
+        // Off from here on: nothing is sent after the deletion, whenever the settings' change arrives; and that change
+        // must not read as a new switching off, which would stop the deletion itself.
+        config_.enabled = false;
+        if (uploading_) cancel_ = true;
         status_ = "Deleting your online data...";
         wake();
     }
@@ -183,17 +190,17 @@ private:
                 const std::string result = remove(config);
                 lock.lock();
                 status_ = result;
-                reported_ = config.server;
                 continue;
             }
             const ledger::State state = *state_;
             dirty_ = false;
+            uploading_ = true;
             lock.unlock();
             const std::optional<std::string> problem = upload(config, state);
             lock.lock();
+            uploading_ = false;
             if (stopping_) break;
             if (cancel_) continue;  // (switched off meanwhile)
-            reported_ = config.server;
             if (problem) {
                 std::fprintf(stderr, "online: %s\n", problem->c_str());
                 status_ = "Not sent: " + *problem;
@@ -274,14 +281,16 @@ private:
     }
 
     std::string remove(const Config& c) {
+        if (!http::allowed(c.server)) return "Enter a server address (https)";
         Accounts all = read_accounts(account_file(c));
         const auto it = all.find(c.server);
-        if (it != all.end()) {
+        if (it == all.end()) return "There is no online data for this server";
+        {
             const auto r = request(c, "DELETE", "/v1/account", it->second.secret, "");
             // (401: the server has no such account: there is nothing left to delete)
             if (!r || (r->status != 200 && r->status != 401)) {
                 std::fprintf(stderr, "online: not deleted, %s\n", refusal(r).c_str());
-                return "Your online data was not deleted: " + refusal(r);
+                return "Not deleted: " + refusal(r);
             }
             all.erase(it);
             write_accounts(account_file(c), all);
@@ -298,12 +307,12 @@ private:
     std::condition_variable changed_;
     std::thread thread_;
     std::atomic<bool> cancel_{false};
-    bool stopping_ = false, dirty_ = false, delete_ = false;
+    bool stopping_ = false, dirty_ = false, delete_ = false, uploading_ = false;
     Config config_;
     std::optional<ledger::State> state_;
     Clock::time_point retry_at_{};
     std::chrono::seconds wait_ = kFirstWait;
-    std::string status_ = "Off", reported_;
+    std::string status_ = "Off";
 };
 
 Client& client() {

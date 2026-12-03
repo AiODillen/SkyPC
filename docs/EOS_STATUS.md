@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-12-03: online server and account, all five tasks built (branch `online`)
+
+**Done**
+- F1 > Settings > Online: toggle, server address, the upload notice, status, "Delete my online data". Scenarios
+  `online_ui`, `online_ui_down`, `online_ui_address` (seen failing without the tab); pictures looked at. All
+  `scenario_online*` and `ui_smoke` pass (9/9).
+- Fixed: confirming the deletion cancelled its own request (the settings change arrives a frame later).
+
+**Broken / open**
+- The Online UI pictures allow 8 % difference: the game animates behind the window.
+- The Windows network code is cross-compiled, not run. Nothing is deployed.
+
+**Next**
+- Full suite, final review of the branch since `33cdeeb`, one fix pass.
+
 ## 2026-12-03: online server and account, tasks 1-4 of 5 (branch `online`)
 
 **Done**

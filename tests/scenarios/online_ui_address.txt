@@ -1,0 +1,11 @@
+# Online switched on with no server address: asked for one, and nothing is sent; a typed https address is taken.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+env EOS_ONLINE_LIVE=1
+# (the game runs on behind the window: the pictures allow for its animation)
+ui eos_online_ui_address.txt 8
+frames 30000
+forbid ^online: sent
+file data/settings.ini ^online.enabled = true
+file data/settings.ini ^online.server = https://online.example.invalid

@@ -37,11 +37,13 @@ Scenario file (one command per line, # comments):
   launcher                       a fake RecompLauncher: RL_SESSION points the game at a local socket; the launcher answers
                                  "quiet" and keeps every line the game sends (launcher.log). Not on Windows
   expect_launcher REGEX          the game sent the launcher a line matching it
-  server [rubbish|down]          a fake online service on this machine, put into the settings (online.server); every
+  server [rubbish|down|slow]     a fake online service on this machine, put into the settings (online.server); every
                                  request is a line "METHOD path [items=N] auth=yes|no" in server.log. rubbish: it
-                                 answers HTML; down: nothing listens there
+                                 answers HTML; down: nothing listens there; slow: DELETE is answered after 1.5 s
   expect_server REGEX / forbid_server REGEX      a line / no line of server.log matches
   expect_server_count N REGEX    exactly N lines of server.log match
+  file PATH REGEX                after the run, PATH (relative to the run's folder) has a line matching REGEX
+  absent PATH                    after the run there is no file PATH
   vram_growth MB [WARMUP [REGEX]] the game's graphics memory (Linux drm fdinfo) may grow at most MB after the WARMUP-th
                                  (default 1st) log line matching REGEX (default: dungeon or ground mode); skipped where not
                                  readable. The warm-up skips first-use allocations (driver caches) that are not a leak
@@ -69,7 +71,7 @@ def parse(path):
     s = {"save": None, "scripts": [], "steps": [], "args": [], "settings": [], "env": [], "frames": None, "window": "1280x720",
          "expect": [], "forbid": list(ALWAYS_FORBID), "gaps": [], "shots": [], "vram": None, "ui": None,
          "launcher": False, "expect_launcher": [], "dump": None,
-         "server": None, "expect_server": [], "forbid_server": [], "server_counts": [], "pairs": [],
+         "server": None, "expect_server": [], "forbid_server": [], "server_counts": [], "files": [], "absent": [], "pairs": [],
          "again": None, "expect_again": [], "forbid_again": list(ALWAYS_FORBID)}
     for n, raw in enumerate(open(path, encoding="utf-8"), 1):
         line = raw.strip()
@@ -132,6 +134,10 @@ def parse(path):
             s["forbid_server"].append(rest)
         elif cmd == "expect_server_count":
             s["server_counts"].append((int(w[0]), " ".join(w[1:])))
+        elif cmd == "file":
+            s["files"].append((w[0], rest.partition(" ")[2].strip()))
+        elif cmd == "absent":
+            s["absent"].append(rest)
         elif cmd == "vram_growth":
             s["vram"] = (float(w[0]), int(w[1]) if len(w) > 1 else 1, " ".join(w[2:]) or r"layout: (dungeon|ground mode)")
         else:
@@ -211,6 +217,8 @@ def fake_server(mode, log_path):
             with open(log_path, "a", encoding="utf-8") as log:
                 log.write(f"{self.command} {self.path}{items}{' bad-json' if body is None else ''} "
                           f"auth={'yes' if auth.startswith('Bearer ') else 'no'}\n")
+            if mode == "slow" and self.command == "DELETE":
+                time.sleep(1.5)
             if mode == "rubbish":
                 out = b"<html>502 Bad Gateway</html>"
             elif self.path == "/v1/join":
@@ -439,6 +447,16 @@ def main():
             got_n = sum(bool(re.search(rx, l)) for l in asked)
             if got_n != n:
                 fails.append(f"{got_n} requests match {rx}, expected {n}")
+    for path, rx in s["files"]:
+        full = os.path.join(out, path)
+        got_lines = open(full, encoding="utf-8", errors="replace").read().splitlines() if os.path.exists(full) else None
+        if got_lines is None:
+            fails.append(f"no file {path}")
+        elif not any(re.search(rx, l) for l in got_lines):
+            fails.append(f"no line of {path} matches: {rx}")
+    for path in s["absent"]:
+        if os.path.exists(os.path.join(out, path)):
+            fails.append(f"{path} is still there")
     goldens = os.path.join(ROOT, "scenarios", "goldens", name)
     pictures = [(frame, label, pct, os.path.join(out, label + ".png")) for frame, label, pct in s["shots"]] + pair_pictures
     if s["ui"]:

@@ -90,6 +90,12 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   a Unix socket, launcher.log), `expect_launcher REGEX`.
 
 ## Item ledger (branch `online`) - 2026-12-02
+- Online (spec 1c): `server/` (README there; ctest `online_server`), `online_sync` (pure; `<save>.online` = what the
+  server has), `http` (curl / WinHTTP; ctest `http`), `online.{hpp,cpp}` (thread; account in
+  `<data>/online-account.txt`). Settings `online.enabled` / `online.server`; F1 > Settings > Online. Scripts, replays,
+  dumps and read-only saves never send (`EOS_ONLINE_LIVE=1` for tests). Scenarios `online_*` use the runner's fake
+  server (`server`, `expect_server`, `file`, `absent`).
+- Trap: the UI's `settings_changed` is applied a frame later; anything started right after `commit()` runs before it.
 - `<save>.ledger` beside the save: an ID, origin and end state for every item (bags, storage, floor). Reads the game only;
   the save is unchanged. A damaged or newer file is kept as `.ledger.bad`. A snapshot per written save (the last 16),
   picked by the save's hash. File format 2 (snapshots after the first store only changed states); version 1 is read.
@@ -98,7 +104,7 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
 - `EOS_LEDGER_TRACE=1` logs `new` / `move` / `end` / `commit` / `run` lines and `callsite <overlay> <address>` for calls
   not in the table. Tests: ctest `item_ledger` and `scenario_ledger_*` (the `again` directive runs a second time on the
   same save).
-- Not done: server, sending anything, invasions. Held items in town were not looked at (in dungeons they are bag items).
+- Not done: deploying a server, team snapshots, invasions. Held items in town were not looked at (in dungeons they are bag items).
 
 ## Co-op (branch `coop`) - 2026-12-01
 - Design and state: `docs/COOP.md`. Hooks in `game/src/coop_hooks.cpp` (hooks.txt "Co-op"; every new hook also needs its
@@ -831,7 +837,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 ## Roadmap (tick as you go; details in GOALS.md)
 - [ ] Soft online (branch `online`, spec `docs/superpowers/specs/2026-12-02-soft-online-design.md`): [x] invader spike; item
   ledger (plan `docs/superpowers/plans/2026-12-02-item-ledger-and-invader-spike.md`): [x] logic, file, live bag/storage
-  [x] movers [x] dungeon items [x] origins (gaps listed) [x] final review (suite 135/137, coop pictures); then [ ] server and account (plan `docs/superpowers/plans/2026-12-03-online-server-and-account.md`): [x] service (`server/`) [x] sync [x] HTTP [x] client upload [ ] Online tab [ ] invasions
+  [x] movers [x] dungeon items [x] origins (gaps listed) [x] final review (suite 135/137, coop pictures); then [ ] server and account (plan `docs/superpowers/plans/2026-12-03-online-server-and-account.md`): [x] service (`server/`) [x] sync [x] HTTP [x] client upload [x] Online tab [ ] final review [ ] deployed [ ] invasions
 - [x] 2026-11-26 QoL tier 1 (GOALS.md): dungeon speed 1-4x (`game.dungeon_speed`, key D) and text speed 1-4x/instant (`game.text_speed`); fewer-pauses toggles (`game.no_tips`, `weather_no_stop`, `short_camera_pauses`, `fast_chimecho`); intro skip (`game.skip_intro`); move keys 1-4, Complete Team Control, Exp. Share, push allies, partner traps, pitfall tweak, no one-room Monster Houses, starter / same-type partner (tier 2 done); AppraiseAll (`game.appraise_all`; custom text ids 0xFF00+ via `eos_custom_string`); skip cutscenes already seen (`game.skip_seen_scenes`, tier 1 done); tier 3: [x] auto-explore (action `auto_explore`, key E) [x] move stats display (`game.move_stats`) [-] timer/FPS and soft reset (dropped, user 2026-11-27); [x] item / IQ details (`interface.item_info`) [ ] soft reset
 - [x] Cleanup 2026-10-27: Wii cutscene/disc code, FFCC site removed; CodeGraph index lives in `port/.codegraph` (git-ignored)
 - [x] Fork + licence audit, ROM registered, recompiler runs on EoS, hooks for threads/IRQ

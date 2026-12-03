@@ -1,0 +1,13 @@
+# Deleting the online data with the server gone: switched off, the account kept, and the player told it was not deleted.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+env EOS_ONLINE_LIVE=1
+server down
+# (the game runs on behind the window: the pictures allow for its animation)
+ui eos_online_ui.txt 8
+frames 30000
+expect ^online: not deleted
+forbid ^online: data deleted
+file data/online-account.txt ^http://127\.0\.0\.1:
+file data/settings.ini ^online.enabled = false

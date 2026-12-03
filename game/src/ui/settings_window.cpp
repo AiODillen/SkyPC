@@ -33,6 +33,7 @@ std::string story_selected_spec() {
 #include "controls_window.hpp"
 #include "hud_arrange.hpp"
 #include "host.hpp"
+#include "modal.hpp"
 #include "number_button.hpp"
 #include "pane.hpp"
 #include "slider.hpp"
@@ -40,6 +41,8 @@ std::string story_selected_spec() {
 #include "string_button.hpp"
 #include "ui.hpp"
 
+#include "../http.hpp"
+#include "../online.hpp"
 #include "../report.hpp"
 #include "../settings.hpp"
 #include "../setup.hpp"
@@ -292,6 +295,17 @@ constexpr Credit kCredits[] = {
     {"Cinzel and Alegreya Sans", "Fallback letters in the menus.", "SIL Open Font Licence 1.1", "https://fonts.google.com"},
     {"Material Symbols", "The icons of the menus.", "Apache-2.0", "https://fonts.google.com/icons"},
 };
+
+// The online client's line (online.hpp), or what keeps it from starting.
+Rml::String online_status() {
+    if (!cfg().online_enabled) {
+        const std::string s = online::status();
+        return s.empty() ? "Off" : s;
+    }
+    if (!http::allowed(cfg().online_server)) return "Enter a server address (https)";
+    const std::string s = online::status();
+    return s == "Off" ? "Starts when a game is being played" : s;
+}
 
 // Where a release package keeps the licence texts (next to the program, or in the AppImage's share folder).
 fs::path licences_dir() {
@@ -719,6 +733,75 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "Shows the DS buttons at the top right of the window with the key (and gamepad button) for each, lit "
             "while the game gets it, plus the touch position. The \"Show controls overlay\" key (default: the key left "
             "of 1) turns it on and off.");
+    });
+
+    add_tab("Online", [this](Rml::Element* content) {
+        auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
+        auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
+        const Rml::String what = "When on, your team name and the history of your items (which items you got, where, and what "
+                                 "happened to them) are sent to the server above. No save file or game data is sent.";
+
+        bool_row(leftPane, rightPane, "Online features", SETTING(online_enabled),
+            "Off by default. While on, the data described on the left is sent after the game saves; switching it off stops "
+            "that at once.")
+            .root()
+            ->SetId("online-enabled");
+        auto& server = leftPane.add_child<StringButton>(StringButton::Props{
+            .key = "Server address",
+            .getValue = [] { return Rml::String(cfg().online_server); },
+            .setValue =
+                [](Rml::String value) {
+                    while (!value.empty() && value.front() == ' ') value.erase(value.begin());
+                    while (!value.empty() && value.back() == ' ') value.pop_back();
+                    if (value != cfg().online_server && set_setting(cfg(), "online.server", value)) commit();
+                },
+            .isModified = [] { return !cfg().online_server.empty(); },
+            .maxLength = 200,
+        });
+        server.root()->SetId("online-server");
+        leftPane.register_control(server, rightPane, [](Pane& pane) {
+            pane.clear();
+            pane.add_text("The online service to use, for example https://online.example.org. https is required (plain http "
+                          "only for this computer).");
+        });
+        leftPane.add_text(what);
+        leftPane.register_control(leftPane.add_select_button({
+                                      .key = "Status",
+                                      .getValue = [] { return online_status(); },
+                                  }),
+            rightPane, [](Pane& pane) {
+                pane.clear();
+                pane.add_text(online_status());
+            });
+        auto& remove = leftPane.add_button("Delete my online data");
+        remove.root()->SetId("online-delete");
+        leftPane.register_control(remove.on_pressed([this] {
+            play_sound(kSoundClick);
+            push(std::make_unique<Modal>(Modal::Props{
+                .title = "Delete my online data",
+                .bodyText = "Online features are switched off, and the server above is asked to delete your account there, "
+                            "with its whole item history. Your save is not touched.",
+                .actions =
+                    {
+                        ModalAction{.label = "Cancel", .onPressed = [](Modal& m) { m.pop(); }},
+                        ModalAction{.label = "Delete",
+                                    .onPressed =
+                                        [](Modal& m) {
+                                            play_sound(kSoundClick);
+                                            m.pop();
+                                            cfg().online_enabled = false;
+                                            commit();
+                                            online::delete_data();
+                                        },
+                                    .id = "online-delete-yes"},
+                    },
+                .onDismiss = [](Modal& m) { m.pop(); },
+            }));
+        }),
+            rightPane, [](Pane& pane) {
+                pane.clear();
+                pane.add_text("Asks the server above to delete your account and item history.");
+            });
     });
 
     add_tab("About", [this](Rml::Element* content) {

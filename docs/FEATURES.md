@@ -78,8 +78,11 @@ save format are not changed.
 - **Choose your starter** and partner, including partners of the same type.
 - **Exact move power and accuracy** in move descriptions.
 - **Partners set off hidden traps**, **pitfalls drop you a floor** in towers, **no one-room Monster Houses**.
-- **Item history.** Where each of your items came from is recorded in a file beside the save. Nothing is sent anywhere,
-  and the save itself is unchanged.
+- **Item history.** Where each of your items came from is recorded in a file beside the save, and the save itself is
+  unchanged. Nothing is sent anywhere unless you switch online features on.
+- **Online (early).** Settings → Online, off by default. With a server address entered, your team name and item history
+  are sent to that server after the game saves; "Delete my online data" removes them there. There is no public server;
+  one can be run from `server/`.
 
 ## Achievements
 
