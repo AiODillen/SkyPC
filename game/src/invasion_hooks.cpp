@@ -22,7 +22,7 @@ constexpr uint32_t kDungeonId = 0x748, kDungeonFloor = 0x749, kHiddenLand = 0x75
 constexpr uint32_t kFixedRoom = 0x40DA, kTeamEntities = 0x12B28, kEnemyEntities = 0x12B38, kTeamSlots = 4, kEnemySlots = 16;
 constexpr uint32_t kConquestList = 0x022AB9EC + 0x1F7;  // DUNGEON_CONQUEST_LIST: bit id % 8 of byte id / 8
 constexpr uint32_t kEntityMonster = 0xB4, kCannotGiveItems = 0x161;  // (set for guests)
-constexpr uint32_t kNotTeamMember = 0x06, kLeader = 0x07, kHeldItem = 0x62, kUniqueId = 0xB0;
+constexpr uint32_t kNotTeamMember = 0x06, kLeader = 0x07, kUniqueId = 0xB0;
 constexpr uint32_t kEntityTypeMonster = 1;
 constexpr uint32_t kMoveDataPtr = 0x020AFFB0, kItemTablePtr = 0x020AFF78, kMonsterDataPtr = 0x020B12D0;
 constexpr uint32_t kGetTile = 0x02336CCC, kLoadMonsterSprite = 0x022F800C, kSpawnMonster = 0x022FDA80;
@@ -30,17 +30,12 @@ constexpr uint32_t kLogMessageWithPopup = 0x0234C0BC;
 constexpr uint8_t kCategoryHeldItems = 4;
 constexpr uint16_t kShayminLand = 534, kShayminSky = 535;
 
-struct Invader {
-    uint32_t id;    // monster +0xB0
-    uint16_t item;  // the held item it came with (0: none)
-};
-
 struct Live {
     std::optional<std::pair<std::string, std::string>> pending;  // token, team
     int pending_floor = -1;                                      // dungeon << 8 | floor it waits on (-1: not seen yet)
     bool used = false;                                           // this run's invasion has happened
     int dungeon_seen = -1;
-    std::vector<Invader> invaders;  // those still up, on the floor `floor`
+    std::vector<uint32_t> invaders;  // unique ids (monster +0xB0) of those still up, on the floor `floor`
     std::string token, team_name;
     int floor = -1;
     uint32_t leader_fainting = 0;
@@ -74,21 +69,8 @@ void note(const char* what) {
     if (tracing()) std::fprintf(stderr, "invasion: %s\n", what);
 }
 
-const Invader* invader(NtrCpu* c, uint32_t monster) {
-    if (live().invaders.empty() || !in_ram(monster) || !ntr_rd8(c, monster + kNotTeamMember)) return nullptr;
-    const uint32_t id = ntr_rd32(c, monster + kUniqueId);
-    for (const Invader& v : live().invaders)
-        if (v.id == id) return &v;
-    return nullptr;
-}
 uint32_t monster_of(NtrCpu* c, uint32_t entity) {
     return in_ram(entity) && ntr_rd32(c, entity) == kEntityTypeMonster ? ntr_rd32(c, entity + kEntityMonster) : 0;
-}
-// A move that takes items away meets this invader as it would meet Sticky Hold.
-int holds_on(NtrCpu* c, uint32_t entity, const char* move) {
-    if (!is_invader(c, monster_of(c, entity))) return 0;
-    if (tracing()) std::fprintf(stderr, "invasion: held on (%s)\n", move);
-    return 1;
 }
 
 bool cleared_before(NtrCpu* c, uint8_t dungeon) { return ntr_rd8(c, kConquestList + dungeon / 8) >> (dungeon % 8) & 1; }
@@ -144,7 +126,7 @@ std::vector<std::pair<int, int>> free_tiles(NtrCpu* c, uint32_t leader, size_t n
 }
 
 // One member on the tile, made what the team string says. Empty: the game would not spawn it.
-std::optional<Invader> place(NtrCpu* c, const Member& m, int x, int y) {
+std::optional<uint32_t> place(NtrCpu* c, const Member& m, int x, int y) {
     gcall(c, kLoadMonsterSprite, m.species, 1);  // (1: this very form, not the floor's Deoxys)
     const uint16_t base = m.species % 600;
     if (base == kShayminLand || base == kShayminSky) {  // (it can change back in a fight)
@@ -172,7 +154,7 @@ std::optional<Invader> place(NtrCpu* c, const Member& m, int x, int y) {
     ntr_wr8(c, info + 0x1A, m.atk), ntr_wr8(c, info + 0x1B, m.spa);
     ntr_wr8(c, info + 0x1C, m.def), ntr_wr8(c, info + 0x1D, m.spd);
     for (uint32_t i = 0; i < m.skills.size(); ++i) ntr_wr8(c, info + 0x9C + i, m.skills[i]);
-    // The held item: equipment only (nothing of another player's can be used up, thrown or dropped).
+    // The held item: equipment only (it drops and can be stolen like any enemy's).
     const uint32_t items = ntr_rd32(c, kItemTablePtr);
     const bool carried = m.item && in_ram(items) && ntr_rd8(c, items + m.item * 16u + 4) == kCategoryHeldItems;
     ntr_wr8(c, info + 0x62, carried ? 1 : 0), ntr_wr8(c, info + 0x63, 0), ntr_wr16(c, info + 0x64, 0);
@@ -191,7 +173,7 @@ std::optional<Invader> place(NtrCpu* c, const Member& m, int x, int y) {
         std::fprintf(stderr, "invasion: spawned %u as %u at %d,%d level %u hp %d item %u shop %u\n", unsigned(m.species),
                      unsigned(ntr_rd16(c, info + 2)), x, y, unsigned(ntr_rd8(c, info + 0xA)), int(int16_t(ntr_rd16(c, info + 0x10))),
                      unsigned(ntr_rd16(c, info + 0x66)), unsigned(ntr_rd8(c, info + 9)));
-    return Invader{ntr_rd32(c, info + kUniqueId), uint16_t(carried ? m.item : 0)};
+    return ntr_rd32(c, info + kUniqueId);
 }
 
 void announce(NtrCpu* c, uint32_t leader, const std::string& team_name) {
@@ -243,7 +225,7 @@ void leader_frame(NtrCpu* c) {
     const auto tiles = free_tiles(c, leader, n);
     if (tiles.size() < n) return refuse("no room");
     l.pending.reset();
-    std::vector<Invader> placed;
+    std::vector<uint32_t> placed;
     for (size_t i = 0; i < n; ++i)
         if (const auto v = place(c, team->members[i], tiles[i].first, tiles[i].second)) placed.push_back(*v);
     if (placed.empty()) return refuse("no room");
@@ -255,14 +237,18 @@ void leader_frame(NtrCpu* c) {
     announce(c, leader, team->name);
 }
 
-bool is_invader(NtrCpu* c, uint32_t monster) { return invader(c, monster) != nullptr; }
+bool is_invader(NtrCpu* c, uint32_t monster) {
+    const std::vector<uint32_t>& up = live().invaders;
+    if (up.empty() || !in_ram(monster) || !ntr_rd8(c, monster + kNotTeamMember)) return false;
+    return std::find(up.begin(), up.end(), ntr_rd32(c, monster + kUniqueId)) != up.end();
+}
 
 void fainting(NtrCpu* c, uint32_t entity) {
     Live& l = live();
     const uint32_t m = monster_of(c, entity);
     if (l.invaders.empty() || !in_ram(m)) return;
-    if (const Invader* v = invader(c, m)) {
-        l.invaders.erase(l.invaders.begin() + (v - l.invaders.data()));
+    if (is_invader(c, m)) {
+        std::erase(l.invaders, ntr_rd32(c, m + kUniqueId));
         if (!l.invaders.empty()) return;
         std::fprintf(stderr, "invasion: won\n");
         l.events.push_back({Event::Won, l.token, 0, l.team_name});
@@ -285,26 +271,7 @@ std::vector<Event> take_events() { return std::exchange(live().events, {}); }
 
 }  // namespace invasion
 
-// What invaders may not do (hooks.txt). The ways a monster's held item (monster +0x62) can leave it in play:
-//   0x0230B058  ApplyDamage's drop block (a defeat): the item is dropped, or an ordinary enemy drop is rolled
-//   0x0232CD80  DoMoveTakeaway (Thief, Covet): moved to the user
-//   0x0232B158  DoMoveKnockOff: thrown to the floor
-//   0x0232A7BC  DoMoveSwapItems (Trick, Switcheroo): exchanged
-// (The other writers set up monsters, use items up, change flags or serve the team's own bag.) An invader that came
-// without an item may come to hold one in play (a thrown item caught, Thief): that one is dropped as usual.
-extern "C" int eos_invasion_drop(NtrCpu* c) {  // r7: the defeated monster
-    const invasion::Invader* v = invasion::invader(c, c->r[7]);
-    if (!v) return 0;
-    const bool holds = ntr_rd8(c, c->r[7] + invasion::kHeldItem) & 1;
-    if (holds && ntr_rd16(c, c->r[7] + invasion::kHeldItem + 4) != v->item) return 0;
-    invasion::note("no drop");
-    return 1;
-}
-extern "C" int eos_invasion_takeaway(NtrCpu* c) { return invasion::holds_on(c, c->r[7], "takeaway"); }  // r7: the target
-extern "C" int eos_invasion_knock_off(NtrCpu* c) { return invasion::holds_on(c, c->r[6], "knock off"); }
-extern "C" int eos_invasion_swap(NtrCpu* c) {  // r7: the user, r6: the target (its item must not come to the other either)
-    return invasion::holds_on(c, c->r[7], "swap") || invasion::holds_on(c, c->r[6], "swap");
-}
+// What invaders may not do (hooks.txt). Their held item is an enemy's like any other: dropped, stolen, knocked off.
 extern "C" int eos_invasion_evolve(NtrCpu* c) { return invasion::is_invader(c, c->r[6]); }  // r6: the victor
 extern "C" int eos_invasion_recruit(NtrCpu* c) {  // RecruitCheck(leader, target)
     if (!invasion::is_invader(c, invasion::monster_of(c, c->r[1]))) return 0;
