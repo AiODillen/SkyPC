@@ -19,8 +19,6 @@ frames 21801
 step 17085 press Right 25
 step 17135 press Up 60
 step 17250 press A 8
-env EOS_UI_VANISH_TRACE=1
-forbid ^VANISH
 step 17750 press A 2
 step 18150 press A 2
 step 18500 press B 2

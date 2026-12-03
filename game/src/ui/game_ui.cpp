@@ -18,7 +18,8 @@ bool panel_visible = false;
 bool diagnostic = false;
 std::optional<Action> queued;
 PortraitView portrait_view;
-Placement moves_placement, alert_placement, collection_placement, rich_menu_placement, advanced_placement, info_placement;
+std::array<Placement, eos::native_ui::kRichPanels> rich_menu_placement;
+Placement moves_placement, alert_placement, collection_placement, advanced_placement, info_placement;
 std::string info_source;
 bool captured = false;
 bool backdrop = false;
@@ -33,7 +34,7 @@ const std::string source = [] { std::string s = R"(<rml><head><link type="text/r
 <div id="native-coll"></div><div id="native-coll-prev" class="native-moves-arrow">&lt;</div><div id="native-coll-next" class="native-moves-arrow">&gt;</div>
 <div id="native-moves-close" class="native-moves-arrow"/><div id="native-coll-close" class="native-moves-arrow"/>
 <div id="native-adv"></div><div id="native-adv-prev" class="native-moves-arrow">&lt;</div><div id="native-adv-next" class="native-moves-arrow">&gt;</div><div id="native-adv-close" class="native-moves-arrow"/>
-<div id="native-rmenu"></div><div id="native-rmenu-prev" class="native-moves-arrow">&lt;</div><div id="native-rmenu-next" class="native-moves-arrow">&gt;</div><div id="native-rmenu-close" class="native-moves-arrow"/>
+<div id="native-rmenu"></div><div id="native-rmenu-prev" class="native-moves-arrow">&lt;</div><div id="native-rmenu-next" class="native-moves-arrow">&gt;</div><div id="native-rmenu-close" class="native-moves-arrow"/><div id="native-rmenu1"></div><div id="native-rmenu1-prev" class="native-moves-arrow">&lt;</div><div id="native-rmenu1-next" class="native-moves-arrow">&gt;</div><div id="native-rmenu1-close" class="native-moves-arrow"/><div id="native-rmenu2"></div><div id="native-rmenu2-prev" class="native-moves-arrow">&lt;</div><div id="native-rmenu2-next" class="native-moves-arrow">&gt;</div><div id="native-rmenu2-close" class="native-moves-arrow"/>
 <div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/><div id="native-txt4" class="native-txt"/><div id="native-txt5" class="native-txt"/>
 <div id="native-yn">@@NROWS@@<div id="native-yn-cur">&#xe037;</div></div>
 </body></rml>)"; 
@@ -300,7 +301,7 @@ void set_smooth_font(bool smooth) { std::lock_guard lock(mutex); smooth_font = s
 void set_backdrop(bool shown) { std::lock_guard lock(mutex); backdrop = shown; }
 void set_moves_placement(const Placement& p) { std::lock_guard lock(mutex); moves_placement = p; }
 void set_collection_placement(const Placement& p) { std::lock_guard lock(mutex); collection_placement = p; }
-void set_rich_menu_placement(const Placement& p) { std::lock_guard lock(mutex); rich_menu_placement = p; }
+void set_rich_menu_placements(const std::array<Placement, eos::native_ui::kRichPanels>& p) { std::lock_guard lock(mutex); rich_menu_placement = p; }
 void set_advanced_placement(const Placement& p) { std::lock_guard lock(mutex); advanced_placement = p; }
 void set_item_info(const Placement& p, const std::string& html) { std::lock_guard lock(mutex); info_placement = p; info_source = html; }
 void set_alert_placement(const Placement& p) { std::lock_guard lock(mutex); alert_placement = p; }
@@ -338,7 +339,7 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
     dialogue_ = mDocument->GetElementById("native-dlg");
     dialogue_text_ = mDocument->GetElementById("native-dlg-text"); dialogue_name_ = mDocument->GetElementById("native-dlg-name"); dialogue_next_ = mDocument->GetElementById("native-dlg-next"); portrait_ = mDocument->GetElementById("native-portrait");
     alert_ = mDocument->GetElementById("native-alert");
-    for (auto [p, id] : {std::pair{&moves_panel_, "native-moves"}, std::pair{&coll_panel_, "native-coll"}, std::pair{&rmenu_panel_, "native-rmenu"}, std::pair{&adv_panel_, "native-adv"}}) {
+    for (auto [p, id] : {std::pair{&moves_panel_, "native-moves"}, std::pair{&coll_panel_, "native-coll"}, std::pair{&rmenu_panel_[0], "native-rmenu"}, std::pair{&rmenu_panel_[1], "native-rmenu1"}, std::pair{&rmenu_panel_[2], "native-rmenu2"}, std::pair{&adv_panel_, "native-adv"}}) {
         p->box = mDocument->GetElementById(id);
         p->prev = mDocument->GetElementById(std::string(id)+"-prev"); p->next = mDocument->GetElementById(std::string(id)+"-next");
         p->close = mDocument->GetElementById(std::string(id)+"-close");
@@ -737,10 +738,11 @@ void Diagnostic::update() {
         portrait_->SetProperty("decorator","image("+portrait_source(pv.key)+" contain)");
         portrait_->SetClass("cutin",pv.cutin);
     }
-    Placement mp, cp, rp, ap0; { std::lock_guard lock(mutex); mp = moves_placement; cp = collection_placement; rp = rich_menu_placement; ap0 = advanced_placement; }
+    Placement mp, cp, ap0; std::array<Placement, eos::native_ui::kRichPanels> rp; { std::lock_guard lock(mutex); mp = moves_placement; cp = collection_placement; rp = rich_menu_placement; ap0 = advanced_placement; }
     rich_panel(moves_panel_,shown_->moves(),mp,false);
     rich_panel(coll_panel_,shown_->collection(),cp,true);
-    rich_panel(rmenu_panel_,shown_->rich_menu(),rp,true);  // menus with coloured names (the team list)
+    const auto rich = shown_->rich_menus();  // menus with coloured names (the team list), and menus under another menu
+    for (size_t k = 0; k < rich.size() || k < rp.size(); ++k) if (k < rp.size()) rich_panel(rmenu_panel_[k], k < rich.size() ? rich[k] : nullptr, rp[k], true);
     rich_panel(adv_panel_,shown_->advanced(),ap0,true);    // advanced menus (partner list, IQ skills)
     const auto* al = shown_->alert();
     Placement ap; { std::lock_guard lock(mutex); ap = alert_placement; }

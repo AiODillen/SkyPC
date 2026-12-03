@@ -12,6 +12,7 @@
 
 namespace eos::native_ui {
 constexpr uint32_t window_list = 0x022A921C, window_stride = 0xE0;
+constexpr int kRichPanels = 3; // menus drawn from their journal at once (Snapshot::rich_menus)
 constexpr int kTextBoxes = 6; // TextBoxes and passive boxes drawn at once (Snapshot::textboxes)
 bool passive_box(uint32_t fn); // a passive box drawn as a TextBox (area name, ov11 team info)
 // Windows drawn as a text panel from their glyph journal, their row arrow from the window's input cursor (Snapshot::moves()): the moves
@@ -108,6 +109,7 @@ struct Snapshot {
     uint64_t frame = 0;
     std::vector<Window> windows;
     const Window* target() const; // only one unambiguous, fully verified pilot menu
+    std::vector<const Window*> drawn() const; // every window the port draws (a window it took from the game but not in here is lost)
     const Window* menu() const; // the one actionable Simple/ParentMenu the port draws; unlike target() other unknown windows do not block drawing (input still needs target())
     const Window* list() const; // the screen-0 ov10 inventory list the port draws itself: title + rows from its glyph journal
     std::vector<const Window*> textboxes() const; // first screen-0 TextBox (0x0202FD50, description/area name) with a plain glyph journal
@@ -117,7 +119,7 @@ struct Snapshot {
     const Window* portrait_changing() const;
     const Window* moves() const; // the dungeon moves list (0x02030DDC) drawn as a coloured text panel from its glyph journal
     const Window* advanced() const; // the advanced menu (EU UpdateAdvancedMenu 0x0202C058: partner list, IQ skills) in the game's layout from its journal
-    const Window* rich_menu() const; // a drawable Simple/Parent menu with rich labels (Window::rich) in the game's layout from its journal
+    std::vector<const Window*> rich_menus() const; // drawable Simple/Parent menus drawn in the game's layout from their journal (Window::rich)
     const Window* collection() const; // the collection menu (EU UpdateCollectionMenu 0x0202CAFC: shop goods, storage lists) in the game's layout from its journal
     const Window* alert() const; // the dungeon alert box / battle log (EU UpdateAlertBox 0x02030568) while shown (states 1-3): runs, icons and separators
     float fade = 0.0f; bool fade_white = false; // engine A master brightness: 0 = none, 1 = fully faded (to black, or white)

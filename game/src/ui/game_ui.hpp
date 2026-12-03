@@ -16,7 +16,7 @@ void set_portrait(const PortraitView& view);
 void set_moves_placement(const Placement& placement); // the coloured moves panel (supported mode)
 void set_alert_placement(const Placement& placement); // the dungeon alert box / battle log (supported mode)
 void set_collection_placement(const Placement& placement); // the collection menu: shop goods, storage lists (supported mode)
-void set_rich_menu_placement(const Placement& placement); // a menu with coloured names (Snapshot::rich_menu), in the game's layout
+void set_rich_menu_placements(const std::array<Placement, eos::native_ui::kRichPanels>& placements); // Snapshot::rich_menus, in the game's layout
 void set_advanced_placement(const Placement& placement);
 void set_item_info(const Placement& placement, const std::string& html); // the item details panel (item_info.hpp); invalid = hidden; pad = font px // the advanced menu (Snapshot::advanced), in the game's layout
 void set_menu_style(int style); // Settings > Interface > Menu style (MenuStyle; body class ms-classic/-soft/-cards/-rim/-glass)
@@ -47,7 +47,8 @@ private:
     // collection menu. Selection bar on row `selected` (line 0 = title); page buttons; with `rows` the list rows are click areas.
     struct RichPanel { Rml::Element *box = nullptr, *prev = nullptr, *next = nullptr, *close = nullptr; std::string html; };
     void rich_panel(RichPanel& p, const Window* w, const Placement& pl, bool rows);
-    RichPanel moves_panel_, coll_panel_, rmenu_panel_, adv_panel_;
+    RichPanel moves_panel_, coll_panel_, adv_panel_;
+    std::array<RichPanel, eos::native_ui::kRichPanels> rmenu_panel_;
     std::string alert_html_, dialogue_html_, dialogue_name_html_, textbox_html_[kTextBoxes];
     // The talk box's page as last drawn before it scrolls out (TextPage::scrolled): its text, its native height (measured on the first
     // scroll frame, -1 before) and the DS y where its last row ends.

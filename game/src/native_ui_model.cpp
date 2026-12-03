@@ -61,6 +61,25 @@ const char* kind_name(Kind k) {
 bool journal_panel(uint32_t fn, uint64_t overlays) {
     return fn == 0x02030DDC || fn == 0x0202D90C || ((fn == 0x0233EB5C || fn == 0x0233F504) && (overlays & (uint64_t(1)<<9)));
 }
+static bool list_window(const Window& w) {
+    return w.kind == Kind::Inventory && w.key.screen == 0 && !w.text.unsupported && w.text.glyphs.size() > 1 && w.width > 0 && w.height > 0
+        && w.visible >= 1 && w.visible <= 16 && w.selected < w.visible;
+}
+static bool journal_window(const Window& w) {
+    return w.kind == Kind::AdvancedMenu && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0;
+}
+static bool moves_window(const Window& w) { return journal_window(w) && journal_panel(w.fn, ~uint64_t(0)); }
+static bool collection_window(const Window& w) { return journal_window(w) && w.fn == 0x0202CAFC; }
+static bool advanced_window(const Window& w) {
+    return (w.fn == 0x0202C058 || w.fn == 0x02031530) && w.kind == Kind::AdvancedMenu && w.drawable && w.key.screen == 0 && w.width > 0 && w.height > 0;
+}
+static bool alert_window(const Window& w) {
+    return w.kind == Kind::Alert && w.key.screen == 0 && !w.text.unsupported && w.state >= 1 && w.state <= 3 && w.width > 0 && w.height > 0;
+}
+static bool panel_of_its_kind(const Window& w) {
+    return list_window(w) || moves_window(w) || collection_window(w) || advanced_window(w) || alert_window(w)
+        || (w.kind == Kind::Dialogue && w.state != 0);
+}
 const Window* Snapshot::menu() const {
     const Window* result = nullptr;
     for (const auto& w : windows) if ((w.kind == Kind::SimpleMenu || w.kind == Kind::ParentMenu) && w.drawable && !w.rich) {
@@ -69,27 +88,34 @@ const Window* Snapshot::menu() const {
     }
     return result;
 }
-// A second plain menu over an open one (the job list's Delete: Yes/No over Take Job / Delete / Exit, which stays): there is one
-// plain menu panel, so the one waiting for input (else the newest, in the higher slot) keeps it and the other is drawn from its
-// glyph journal as the rich menu beside it. Without this both were hidden and neither drawn.
+// A plain menu over open ones (the job list's Delete: Yes/No over Take Job / Delete / Exit, which stays): there is one plain menu
+// panel, so the one waiting for input (else the newest, in the highest slot) keeps it and the others are drawn from their glyph
+// journals as rich menus beside it. Without this all were hidden and none drawn.
 void stack_plain_menus(Snapshot& s) {
     std::vector<Window*> plain;
-    for (auto& w : s.windows) if ((w.kind == Kind::SimpleMenu || w.kind == Kind::ParentMenu) && w.drawable) {
-        if (w.rich) return;  // (the rich panel is taken)
-        plain.push_back(&w);
+    for (auto& w : s.windows) if ((w.kind == Kind::SimpleMenu || w.kind == Kind::ParentMenu) && w.drawable && !w.rich) plain.push_back(&w);
+    if (plain.size() < 2) return;
+    Window* front = plain.back();
+    for (Window* w : plain) if (w->actionable) { front = w; break; }
+    for (Window* w : plain) {
+        if (w == front) continue;
+        const auto lines = Snapshot::dialogue_lines(*w);
+        const size_t count = w->rows.size();
+        if (w->text.unsupported || (lines.size() != count && lines.size() != count+1)) continue;
+        w->rich = true; w->row_line = uint32_t(lines.size() - count); w->count = uint32_t(count);
+        w->actionable = false;
     }
-    if (plain.size() != 2) return;
-    Window* front = plain[plain[0]->actionable && !plain[1]->actionable ? 0 : 1];
-    Window* behind = plain[front == plain[0] ? 1 : 0];
-    const auto lines = Snapshot::dialogue_lines(*behind);
-    const size_t count = behind->rows.size();
-    if (behind->text.unsupported || (lines.size() != count && lines.size() != count+1)) return;
-    behind->rich = true; behind->row_line = uint32_t(lines.size() - count); behind->count = uint32_t(count);
-    behind->actionable = false;
+}
+std::vector<const Window*> Snapshot::drawn() const {
+    std::vector<const Window*> out;
+    for (const Window* w : {menu(), list(), dialogue(), portrait(), portrait_changing(), moves(), collection(), advanced(), alert()})
+        if (w) out.push_back(w);
+    for (const Window* w : rich_menus()) out.push_back(w);
+    for (const Window* w : textboxes()) out.push_back(w);
+    return out;
 }
 const Window* Snapshot::advanced() const {
-    for (const auto& w : windows)
-        if ((w.fn == 0x0202C058 || w.fn == 0x02031530) && w.kind == Kind::AdvancedMenu && w.drawable && w.key.screen == 0 && w.width > 0 && w.height > 0) return &w;
+    for (const auto& w : windows) if (advanced_window(w)) return &w;
     return nullptr;
 }
 // Rows of an advanced menu's current page (the last page may be short); 0 if the context is not a sane paged list.
@@ -102,30 +128,34 @@ uint32_t advanced_rows_on_page(uint32_t visible, uint32_t page, uint32_t pages, 
     if (visible < 1 || visible > 16 || pages < 1 || pages > 64 || page >= pages || count < 1 || count > pages*visible) return 0;
     return std::min(visible, count - std::min(count, page*visible));
 }
-const Window* Snapshot::rich_menu() const {
-    const Window* result = nullptr;
-    // (one at a time, beside at most one plain menu: the team list stays under its Summary/Moves submenu)
-    for (const auto& w : windows) if ((w.kind == Kind::SimpleMenu || w.kind == Kind::ParentMenu) && w.drawable && w.rich) {
-        if (result) return nullptr;
-        result = &w;
-    }
-    return result && result->key.screen == 0 && !result->text.unsupported && result->width > 0 && result->height > 0 ? result : nullptr;
+std::vector<const Window*> Snapshot::rich_menus() const {
+    std::vector<const Window*> out;
+    for (const auto& w : windows)
+        if ((w.kind == Kind::SimpleMenu || w.kind == Kind::ParentMenu) && w.drawable && w.rich && w.key.screen == 0 && !w.text.unsupported
+            && w.width > 0 && w.height > 0 && out.size() < kRichPanels) out.push_back(&w);
+    return out;
 }
 const Window* Snapshot::list() const {
-    for (const auto& w : windows)
-        if (w.kind == Kind::Inventory && w.key.screen == 0 && !w.text.unsupported && w.text.glyphs.size() > 1 && w.width > 0 && w.height > 0
-            && w.visible >= 1 && w.visible <= 16 && w.selected < w.visible) return &w;
+    for (const auto& w : windows) if (list_window(w)) return &w;
     return nullptr;
 }
 // Passive boxes drawn like TextBoxes (text, colours, icons in the game's layout): the ground menu's area name (0x02030080) and the
 // ov11 team-info box under it (0x022FF944: rank, points, money). Scroll boxes (EU UpdateScrollBox 0x0202E9FC: the "Info" descriptions of
 // items, IQ skills, tactics, moves) too; they stay an input window (interactive, never actionable: no clicks reach the list under them).
 bool passive_box(uint32_t fn) { return fn == 0x02030080 || fn == 0x022FF944 || fn == 0x0233FB7C; }
+// The panels of the other kinds draw one window each. A further one of a kind (which is taken from the game all the same) is drawn
+// as a text box in the game's layout: without its selection bar, but there.
 std::vector<const Window*> Snapshot::textboxes() const {
     std::vector<const Window*> out;
+    const auto add = [&](const Window& w) { if (out.size() < kTextBoxes && std::find(out.begin(), out.end(), &w) == out.end()) out.push_back(&w); };
+    const auto text = [](const Window& w) { return w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0; };
     for (const auto& w : windows)
-        if ((w.kind == Kind::Text || w.kind == Kind::ScrollBox || (w.kind == Kind::Passive && passive_box(w.fn))) && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0
-            && out.size() < kTextBoxes) out.push_back(&w);
+        if ((w.kind == Kind::Text || w.kind == Kind::ScrollBox || (w.kind == Kind::Passive && passive_box(w.fn))) && text(w)) add(w);
+    const Window* const shown[] = {list(), moves(), collection(), advanced(), alert(), dialogue()};
+    for (const auto& w : windows) {
+        if (!text(w) || std::find(std::begin(shown), std::end(shown), &w) != std::end(shown)) continue;
+        if (panel_of_its_kind(w)) add(w);
+    }
     return out;
 }
 const Window* Snapshot::portrait() const {
@@ -135,6 +165,8 @@ const Window* Snapshot::portrait() const {
         if (w.kind == Kind::Portrait && w.key.screen == d->key.screen && w.portrait_asset_candidate && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
+// The same window in its one-frame loading (2: expression change) or closing (4) state: the port keeps drawing the previous portrait
+// then (the original is claimed in those states too), so nothing flickers or jumps.
 const Window* Snapshot::portrait_changing() const {
     const auto* d = dialogue();
     if (!d) return nullptr;
@@ -143,18 +175,15 @@ const Window* Snapshot::portrait_changing() const {
     return nullptr;
 }
 const Window* Snapshot::moves() const {
-    for (const auto& w : windows)
-        if (w.kind == Kind::AdvancedMenu && journal_panel(w.fn, ~uint64_t(0)) && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
+    for (const auto& w : windows) if (moves_window(w)) return &w;
     return nullptr;
 }
 const Window* Snapshot::collection() const {
-    for (const auto& w : windows)
-        if (w.fn == 0x0202CAFC && w.kind == Kind::AdvancedMenu && w.key.screen == 0 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
+    for (const auto& w : windows) if (collection_window(w)) return &w;
     return nullptr;
 }
 const Window* Snapshot::alert() const {
-    for (const auto& w : windows)
-        if (w.kind == Kind::Alert && w.key.screen == 0 && !w.text.unsupported && w.state >= 1 && w.state <= 3 && w.width > 0 && w.height > 0) return &w;
+    for (const auto& w : windows) if (alert_window(w)) return &w;
     return nullptr;
 }
 // A raw glyph code as UTF-8. One-byte codes follow Windows-1252, as the ROM font (checked against its bitmaps), except BC/BD/BE,

@@ -536,6 +536,8 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   same drawing as the moves panel via `Diagnostic::rich_panel`, row clicks + page buttons + close icon = B). Mechanism: `claimed_window` (native_ui_bridge.cpp) gates three `instead` hooks (text map EU 02028758, backdrop pass
   0201F270, cursor 02029E00); drawing is `Snapshot::menu()/dialogue()/list()/textboxes()/portrait()/moves()` in `native_ui_model.cpp` + `ui/game_ui.cpp`; placement in `place_native_ui` (main.cpp;
   menu growth 1.6x stops at sibling windows); input stays with the guest (router injects D-pad/A presses; page actions = D-pad Left/Right).
+  **One panel per kind (2026-12-03):** a second window of a kind must get a place too (`stack_plain_menus`, `textboxes()`);
+  add every new draw accessor to `Snapshot::drawn()` and to `test_everything_drawn`.
   **Golden rule:** a claimed window with no native draw vanishes. Claim rules (raw memory, no journal) must mirror `drawable`/accessors exactly: menus need the same row checks (plain ASCII + 81A8-81AB arrows),
   TextBoxes, dialogue, alert and advanced text boxes are never claimed after an unmapped glyph (`bad_glyph[slot]`) or an icon without asset (`bad_icon[slot]`); both make the model's text `unsupported`. Run `EOS_UI_VANISH_TRACE=1` (logs claimed-but-undrawn
   windows persisting 20 captures, ignores empty ones) on every new save/scenario; it found the nickname-keyboard and move-actions-menu vanishes.
@@ -545,7 +547,7 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   (64500 frames) + Drenched Bluff + Crew Room scans clean. Waiting for background runs: use `while kill -0 $PID`, never `pgrep -f` on your own command text.
   **2026-11-01:** + alert box / battle log, icons, palette colours, cp1252 charset, Treasure Town bank via `tools/eos_dump_run.sh` (see EOS_STATUS top).
   **Next:** more town places via dump post-scripts (Kecleon, storage, day care, job boards); click-to-select on the moves panel; moves panel on `rich_html`;
-  native ring for the portrait; reuse rich rows for status/summary windows; two simultaneous Simple/ParentMenus (`menu()` returns null) not yet seen; real style pass (theme is placeholder).
+  native ring for the portrait; reuse rich rows for status/summary windows; real style pass (theme is placeholder).
 
 - **Native presentation N1 complete:** [Foundation/API/commands](NATIVE_UI_FOUNDATION.md). Owned immutable snapshots,
   allocation/activation generations and bounded two-row SimpleMenu input. Enable opt-in diagnostics with

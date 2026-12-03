@@ -37,6 +37,8 @@ checkpoint, then the steps; see HANDOFF).
 | Others > Options / Window / Game Hints (collection lists) | X > Others | `native_menus_ground_others` |
 | Job Bulletin Board menu + job list (0x0202CAFC collection, two lines per job) | story point 6 walk, `eos-board` save | `job_board_list` |
 | Outlaw Notice Board (menu, list of outlaw jobs, row changes, a job's accept) | `eos-board`, story point 6 walk, Right 25, Up 60 | `native_menus_board_outlaw` |
+| Deleting an accepted job (Job List, job actions, Yes/No, unavailable row after), from the board | as the board, accept a job | `native_menus_board_delete` |
+| The same from the main menu (X > Job List) | as the board, accept a job, close, X | `native_menus_x_job_delete` |
 | Crossroads Destination list (0x0202C058 advanced, resumed) | bug dump `bug-destination-cursor` | `destination_cursor` |
 | Duskull Bank (Store / Take / Info / Cancel, money box) | story point 14 walk, `eos-board` | `native_menus_town_bank` |
 | Electivire Link Shop (Proceed / Info / Cancel) | the same, Left 420 | `native_menus_town_link` |
@@ -89,8 +91,9 @@ built (A at 300 and 420): Friend Rescue, Trade Items, Trade Team and Sky Jukebox
 ## Finding menus that are not native
 
 - `EOS_UI_CLAIM_TRACE=1`: every window's native / game-drawn decision (`CLAIM ... orig` that stays on screen = the old menu).
-- `EOS_UI_VANISH_TRACE=1`: windows hidden by the port but not drawn (`VANISH`): the player sees nothing. The port draws one
-  talk box, one panel per kind and up to 6 text boxes: a second window of a kind needs a place of its own.
+- `EOS_UI_VANISH_TRACE=1`: windows hidden by the port but not drawn (`VANISH`): the player sees nothing. Every scenario runs
+  with it and fails on `VANISH`. The port draws one talk box, one panel per kind and up to 6 text boxes: a second window of a
+  kind needs a place of its own.
 - Window kinds the game can create: the `Create*Menu` / `Create*Box` functions (pmdsky-debug symbols). Each has its own update
   function; one the port does not know stays game-drawn. Not native on purpose: the debug menu, the end credits (ov28).
 - Script menus: all ids 0-95 were opened through the Xatu patch (2026-12-02); those that opened anything are native.

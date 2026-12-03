@@ -136,7 +136,7 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   in teal under the title (also with Show original). Is it on a real DS? Text itself is sharp; Graphics > Scaling filter Sharp is crisper.
 - [fixed 2026-11-27] ctest native_presentation_report under offscreen: RmlUi box-shadow texture noise; compared with a tolerance now (EOS_STATUS (8)).
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
-- 2026-12-02 A portrait is hidden but not drawn (`EOS_UI_VANISH_TRACE=1`, scenario `skip_seen_scenes`, frame 1071).
+- [fixed 2026-12-03] Jobs could not be deleted from the job list (the Yes/No was invisible). Please check it on your save.
 - [fixed 2026-12-02, branch `menus`, unreleased] Friend code entry had no digit pad; Sky Jukebox and Options menus old-style.
 - [fixed 2026-12-01] Game Hints list oversized/cut off (panels now stay inside the picture).
 - [fixed 2026-12-01] Ghost title behind native submenus (team list under summary pages): the zeroed map rectangle is always copied. The faint

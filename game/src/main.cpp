@@ -1087,12 +1087,14 @@ public:
             const float s = cr->h / 192.0f, extra = (cr->w / s - 256.0f) / 2.0f;
             cop.valid = true; cop.w = cow->width * s; cop.h = cow->height * s; cop.y = cr->y + cow->y * s; cop.x = cr->x + (cow->x + extra) * s;
         }
-        ui::game_ui::Placement rmp;
-        const auto* rmw = native_ui_snapshot_ && ui_part(Part::RichMenus) ? native_ui_snapshot_->rich_menu() : nullptr;
-        if (const auto* rr = rmw ? rect_for(rmw->key.screen) : nullptr; rr && rr->h > 0) {
+        std::array<ui::game_ui::Placement, eos::native_ui::kRichPanels> rmp;
+        const auto rmw = native_ui_snapshot_ && ui_part(Part::RichMenus) ? native_ui_snapshot_->rich_menus() : std::vector<const eos::native_ui::Window*>{};
+        for (size_t k = 0; k < rmw.size(); ++k) if (const auto* rr = rect_for(rmw[k]->key.screen); rr && rr->h > 0) {
             const float s = rr->h / 192.0f, extra = (rr->w / s - 256.0f) / 2.0f;
-            rmp.valid = true; rmp.w = rmw->width * s; rmp.h = rmw->height * s; rmp.y = rr->y + rmw->y * s; rmp.x = rr->x + (rmw->x + extra) * s;
+            auto& q = rmp[k];
+            q.valid = true; q.w = rmw[k]->width * s; q.h = rmw[k]->height * s; q.y = rr->y + rmw[k]->y * s; q.x = rr->x + (rmw[k]->x + extra) * s;
         }
+        const bool any_rich = std::any_of(rmp.begin(), rmp.end(), [](const ui::game_ui::Placement& q) { return q.valid; });
         ui::game_ui::Placement adp;
         const auto* adw = native_ui_snapshot_ && ui_part(Part::Advanced) ? native_ui_snapshot_->advanced() : nullptr;
         if (const auto* ar = adw ? rect_for(adw->key.screen) : nullptr; ar && ar->h > 0) {
@@ -1131,7 +1133,7 @@ public:
             if (!x_menu && !w && br) mr = br;
             if (ui_mode == NativeUiMode::Supported && !settings.show_original && runtime_->overlay_loaded(29) && (x_menu || (!w && name >= 0)) && mr && mr->h > 0
                 && info >= 0 && tbs.size() <= 2 && !l.valid && !mvp.valid
-                && !cop.valid && !rmp.valid && !adp.valid && !alp.valid && !d.valid && !std::getenv("EOS_NO_DUNGEON_MENU_LAYOUT")) {
+                && !cop.valid && !any_rich && !adp.valid && !alp.valid && !d.valid && !std::getenv("EOS_NO_DUNGEON_MENU_LAYOUT")) {
                 dungeon_menu = true;
                 const float W = float(presenter_.layout_width()), H = float(presenter_.layout_height());
                 const float s = mr->h / 192.0f, m = H * 0.02f;
@@ -1161,7 +1163,7 @@ public:
         // Other dungeon menus that open alone (Others, the team member's submenu, ...): in the middle too, scaled down to fit between
         // the HUD columns, so they never cover the cards or the map.
         if (!dungeon_menu && ui_mode == NativeUiMode::Supported && !settings.show_original && runtime_->overlay_loaded(29) && w && p.valid
-            && !l.valid && !mvp.valid && !cop.valid && !rmp.valid && !adp.valid && !alp.valid && !d.valid && !pv.valid
+            && !l.valid && !mvp.valid && !cop.valid && !any_rich && !adp.valid && !alp.valid && !d.valid && !pv.valid
             && std::none_of(t.begin(), t.end(), [](const ui::game_ui::Placement& q) { return q.valid; }) && hud_cards_box_.w > 0
             && !std::getenv("EOS_NO_DUNGEON_MENU_LAYOUT")) {
             const float W = float(presenter_.layout_width()), H = float(presenter_.layout_height()), m = H * 0.02f;
@@ -1212,7 +1214,8 @@ public:
             };
             using eos::menu_layout::Column;
             add(lst, &l, Column::List); add(mvw, &mvp, Column::List); add(cow, &cop, Column::List);
-            add(rmw, &rmp, Column::List); add(adw, &adp, Column::List);
+            for (size_t k = 0; k < rmw.size(); ++k) add(rmw[k], &rmp[k], Column::List);
+            add(adw, &adp, Column::List);
             add(w, &p, Column::Menu);
             const auto tbs = native_ui_snapshot_ && ui_part(Part::TextBoxes) ? native_ui_snapshot_->textboxes() : std::vector<const eos::native_ui::Window*>{};
             bool keyboard = false;
@@ -1256,7 +1259,8 @@ public:
         // them or below them, pushing the windows they meet, when everything still fits (menu_layout::clear_of). The talk box,
         // portrait and battle log stay; where nothing fits, team_update moves the cards to a free place instead.
         if (hud_cards_box_.w > 0 || hud_map_box_.w > 0) {
-            std::vector<ui::game_ui::Placement*> pls = {&p, &l, &mvp, &cop, &rmp, &adp};
+            std::vector<ui::game_ui::Placement*> pls = {&p, &l, &mvp, &cop, &adp};
+            for (auto& q : rmp) pls.push_back(&q);
             for (auto& q : t) pls.push_back(&q);
             if (!pv.valid) pls.push_back(&d);  // (a box without a speaker, e.g. the moves list's help, moves; a talk box with its portrait stays)
             const size_t movable_n = pls.size();
@@ -1283,12 +1287,12 @@ public:
         menu_columns_ = backdrop;
         // (no dimmed picture behind menus in a dungeon: the X menu has none, and switching between it and its submenus flashed)
         ui::game_ui::set_backdrop(backdrop && !runtime_->overlay_loaded(29));
-        item_details(ui_mode, l, lst, cop, cow, adp, adw, mvp, mvw, {&p, &d, &mvp, &alp, &rmp, &adp}, t);
+        item_details(ui_mode, l, lst, cop, cow, adp, adw, mvp, mvw, {&p, &d, &mvp, &alp, &rmp[0], &rmp[1], &rmp[2], &adp}, t);
         ui::game_ui::set_smooth_font(settings.game_font == GameFont::Smooth);
         ui::game_ui::set_menu_style(int(settings.menu_style));
         ui::game_ui::set_moves_placement(mvp);
         ui::game_ui::set_collection_placement(cop);
-        ui::game_ui::set_rich_menu_placement(rmp);
+        ui::game_ui::set_rich_menu_placements(rmp);
         ui::game_ui::set_advanced_placement(adp);
         ui::game_ui::set_portrait(pv);
         ui::game_ui::set_placement(p,d,l,t);
@@ -1299,7 +1303,8 @@ public:
             if (q.valid) native_ui_bounds_.push_back({q.x-rim, q.y-rim, q.w+2*rim, q.h+2*rim});
         };
         reserve(p); reserve(d, d.valid ? d.h * 0.10f : 0.0f); reserve(l);
-        reserve(mvp); reserve(cop); reserve(alp); reserve(rmp); reserve(adp);
+        reserve(mvp); reserve(cop); reserve(alp); reserve(adp);
+        for (const auto& q : rmp) reserve(q);
         for (const auto& q : t) reserve(q);
         // The game's windows the port draws itself (their guest rectangle is not where they show): under_window checks their
         // placement above instead, so a panel moved off the team cards no longer hides them.
@@ -1307,7 +1312,8 @@ public:
         const auto drawn = [&](const eos::native_ui::Window* win, const ui::game_ui::Placement& q) {
             if (win && q.valid && win->key.slot < 32) native_slots_ |= 1u << win->key.slot;
         };
-        drawn(w, p); drawn(dlg, d); drawn(lst, l); drawn(mvw, mvp); drawn(cow, cop); drawn(alw, alp); drawn(rmw, rmp); drawn(adw, adp);
+        drawn(w, p); drawn(dlg, d); drawn(lst, l); drawn(mvw, mvp); drawn(cow, cop); drawn(alw, alp); drawn(adw, adp);
+        for (size_t k = 0; k < rmw.size(); ++k) drawn(rmw[k], rmp[k]);
         {
             const auto tbs = native_ui_snapshot_ && ui_part(Part::TextBoxes) ? native_ui_snapshot_->textboxes() : std::vector<const eos::native_ui::Window*>{};
             for (size_t k = 0; k < tbs.size() && k < t.size(); ++k) drawn(tbs[k], t[k]);

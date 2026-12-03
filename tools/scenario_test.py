@@ -53,7 +53,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP = 77
-ALWAYS_FORBID = [r"=== CRASH", r"^fatal:", r"layout: Controls chart shown", r"^native check: FAIL"]  # (user: the game's Controls charts are never shown)
+ALWAYS_FORBID = [r"=== CRASH", r"^fatal:", r"layout: Controls chart shown", r"^native check: FAIL", r"^VANISH "]  # (user: the game's Controls charts are never shown)
 
 
 def parse(path):
@@ -249,6 +249,7 @@ def main():
     env["SDL_AUDIO_DRIVER"] = "dummy"  # (silent: agent and test runs never play sound)
     env["FFCC_NO_CRASH_DIALOG"] = "1"
     env["EOS_UI_CHECK"] = "1"  # (native_ui_check: the native menus' selection against the game's, a FAIL line fails the test)
+    env["EOS_UI_VANISH_TRACE"] = "1"  # (a window taken from the game and not drawn by the port: a "VANISH" line fails the test)
     for kv in s["env"]:
         k, _, v = kv.partition("=")
         env[k] = v

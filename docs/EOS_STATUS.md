@@ -2,6 +2,22 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-03 (menus 2): jobs could not be deleted; the same fault elsewhere
+
+**Done**
+- Job list > job > Delete showed neither menu: the Yes/No is a second plain menu over Take Job / Delete / Exit, both were taken
+  from the game and the port had one plain-menu panel, so it drew none (default "No": A cancelled). Reproduced from `eos-board`;
+  no player report file was found. Now the menu waiting for input has the panel and the others are drawn beside it
+  (`stack_plain_menus`). Both places checked against the original: notice board and main menu (X > Job List).
+- Same fault class for any two windows of one kind (3 rich menus; second list/collection/advanced/moves/talk box/alert): all
+  drawn now. Unit test `test_everything_drawn`; `Snapshot::drawn()` is the one list of what the port draws.
+- An unavailable row under the cursor ("Job List" with no job) looked selectable (pale text on the green bar): dull bar, red text.
+- Every scenario now runs with `EOS_UI_VANISH_TRACE=1` and forbids `VANISH`. The `skip_seen_scenes` portrait line was a false
+  alarm of the trace (a window the game had destroyed kept its claim; native and original frames 1055-1095 match): fixed.
+- New scenarios, pictures looked at: `native_menus_board_delete`, `native_menus_x_job_delete`.
+
+**Next**: see the newest section for the release; `online` needs `main` merged (`main.cpp` conflicts possible: behaviour keys).
+
 ## 2026-12-02 (menus 1): full menu coverage pass: friend code, Sky Jukebox, Options menus (branch `menus`)
 
 **Done** (user: "Try to get full coverage of all menus in the game"; worktree `../port-menus`, because `port/` is in use)
@@ -20,7 +36,6 @@
 - The updated and new references are in `port-menus/scenarios/goldens/` only (not in git): copy them to `port/scenarios/goldens/`
   at the merge (title_other, title_wonder_mail, ground_others, board_outlaw, job_board_list, opening_layouts, dungeon_sos, and the
   four new scenarios).
-- `skip_seen_scenes`: a portrait is hidden but not drawn for 20+ frames from frame 1071 (also with the build before this change).
 - Not checked: receiving rescue mails / A-OK / thank-you, sending Wonder Mail S, the ticket lottery, SOS picker, evolution
   beyond the refusal, the other four menu styles. End credits and the debug menu are game-drawn on purpose.
 - The Window Option frame type has no visible effect on native panels (they use the menu style).

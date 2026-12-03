@@ -402,17 +402,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame, const 
     static const bool vanish_trace=std::getenv("EOS_UI_VANISH_TRACE")!=nullptr,orig_trace=std::getenv("EOS_UI_ORIG_TRACE")!=nullptr;
     if(vanish_trace || orig_trace) {
         bool drawn[20]{};
-        if(auto* w=snapshot->menu())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->list())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->dialogue())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->portrait())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->portrait_changing())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->moves())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->collection())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->rich_menu())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->advanced())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->alert())drawn[w->key.slot]=true;
-        for(auto* w:snapshot->textboxes())drawn[w->key.slot]=true;
+        for(const Window* w:snapshot->drawn())drawn[w->key.slot]=true;
         bool empty[20]{};for(const auto& w:snapshot->windows)if((w.text.glyphs.empty()&&w.text.icons.empty())||(w.kind==Kind::Dialogue&&w.state==0))empty[w.key.slot]=true; // nothing to draw (or hidden by the game: inactive dialogue): not a loss
         // testing (N3 coverage survey): runs of a window with text that the port does not draw (the game's own window is shown).
         if(orig_trace){static uint32_t shown[20]{};static uint64_t since[20]{};
@@ -423,7 +413,9 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame, const 
                     shown[i]=now;since[i]=frame;}}}
         if(!vanish_trace) goto vanish_done;
         {static uint32_t last[20]{};static int run[20]{};static const int vanish_min=std::getenv("EOS_UI_VANISH_MIN")?std::max(1,std::atoi(std::getenv("EOS_UI_VANISH_MIN"))):20;
-        for(int i=0;i<20;++i){const uint32_t fn=claimed_fn[i];const uint32_t now=fn&&!drawn[i]&&!empty[i]?fn:0;
+        // Only windows the game still has: a window it destroyed without a lifecycle call leaves its claim behind, and nothing is hidden.
+        bool open[20]{};for(const auto& w:snapshot->windows)if(w.fn==claimed_fn[w.key.slot])open[w.key.slot]=true;
+        for(int i=0;i<20;++i){const uint32_t fn=claimed_fn[i];const uint32_t now=fn&&open[i]&&!drawn[i]&&!empty[i]?fn:0;
             run[i]=now&&now==last[i]?run[i]+1:(now?1:0);
             if(run[i]==vanish_min)std::fprintf(stderr,"VANISH f=%llu slot=%d fn=%08x (undrawn for %d captures)\n",(unsigned long long)(frame-vanish_min+1),i,now,vanish_min);
             last[i]=now;}}

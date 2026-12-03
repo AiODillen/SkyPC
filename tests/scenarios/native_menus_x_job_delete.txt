@@ -1,0 +1,40 @@
+# Native UI suite, deleting an accepted job from the main menu's job list (X > Job List > job > Delete): the confirmation over the
+# job's actions, and Job List unavailable afterwards. Save and walk as native_menus_board_outlaw.
+save eos-board
+repeat 600 6450 45 press A 2
+arg --story-point 6
+env EOS_SCENE_TRACE=1
+step 6685 press Left 400
+repeat 6935 12985 45 press A 2
+step 13185 press Up 300
+step 13535 press Left 145
+step 13690 press Up 400
+repeat 13885 16535 45 press A 2
+step 16635 press Down 40
+step 16685 press Left 150
+step 16845 press Up 200
+setting interface.achievement_toasts=false
+frames 21401
+step 17085 press Right 25
+step 17135 press Up 60
+step 17250 press A 8
+step 17750 press A 2
+step 18150 press A 2
+step 18500 press B 2
+step 18900 press B 2
+step 19400 press X 2
+pair 19600 xmenu
+step 19650 press Down 2
+step 19700 press Down 2
+step 19750 press A 2
+pair 20000 xjobs
+step 20050 press A 2
+pair 20300 xactions
+step 20350 press Down 2
+pair 20500 xactions_down
+step 20550 press A 2
+pair 20800 xconfirm
+step 20850 press Up 2
+pair 21000 xconfirm_yes
+step 21050 press A 2
+pair 21300 xafter
