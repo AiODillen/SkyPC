@@ -1,6 +1,6 @@
 # Explorers of Sky port status
 
-## 2026-12-03: RecompLauncher settings rehooked (on `main`, not pushed)
+## 2026-12-03: RecompLauncher settings rehooked (on `main`, pushed)
 
 **Done** (`main` `92ff8f2`, picked onto `online`)
 - `recomplauncher.json`: Native game menus / Native world removed; Language, Text speed, Dungeon speed, Skip logos,
@@ -14,7 +14,7 @@
   (F1 > Debug switches it back).
 - Changes reach players with the next release.
 
-**Next**: the owner's yes to push `main`.
+**Next**: pushed to GitHub with the owner's yes; players get it with the next release (PACKAGING.md section 0).
 
 ## 2026-12-03: RecompLauncher "can't use your recomplauncher.json" notice
 
