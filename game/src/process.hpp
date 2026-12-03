@@ -2,6 +2,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -15,8 +16,9 @@ struct Result {
 };
 
 // Runs `exe` with `args` (no shell, no console window) and waits for it. If `cancel` becomes true the program is
-// killed and the result's exit code is -1.
-Result run(const std::filesystem::path& exe, const std::vector<std::string>& args, const std::atomic<bool>* cancel = nullptr);
+// killed and the result's exit code is -1; so too once it has printed more than `max_output` bytes.
+Result run(const std::filesystem::path& exe, const std::vector<std::string>& args, const std::atomic<bool>* cancel = nullptr,
+           size_t max_output = static_cast<size_t>(-1));
 
 // This program's own executable.
 std::filesystem::path self_exe();

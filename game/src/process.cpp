@@ -57,7 +57,7 @@ std::wstring widen(const std::string& s) {
 
 }  // namespace
 
-Result run(const std::filesystem::path& exe, const std::vector<std::string>& args, const std::atomic<bool>* cancel) {
+Result run(const std::filesystem::path& exe, const std::vector<std::string>& args, const std::atomic<bool>* cancel, size_t max_output) {
     Result result;
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
     HANDLE read_end = nullptr, write_end = nullptr;
@@ -97,6 +97,11 @@ Result run(const std::filesystem::path& exe, const std::vector<std::string>& arg
             DWORD got = 0;
             if (!ReadFile(read_end, buf, sizeof buf, &got, nullptr) || !got) break;
             result.output.append(buf, got);
+            if (result.output.size() > max_output) {
+                TerminateProcess(pi.hProcess, 1);
+                killed = true;
+                break;
+            }
             continue;
         }
         if (WaitForSingleObject(pi.hProcess, 20) == WAIT_OBJECT_0) {
@@ -146,7 +151,7 @@ bool spawn(const std::filesystem::path& exe, const std::vector<std::string>& arg
 
 #else  // POSIX
 
-Result run(const std::filesystem::path& exe, const std::vector<std::string>& args, const std::atomic<bool>* cancel) {
+Result run(const std::filesystem::path& exe, const std::vector<std::string>& args, const std::atomic<bool>* cancel, size_t max_output) {
     Result result;
     int fds[2];
     if (pipe(fds) != 0) {
@@ -184,6 +189,11 @@ Result run(const std::filesystem::path& exe, const std::vector<std::string>& arg
         const ssize_t got = read(fds[0], buf, sizeof buf);
         if (got > 0) {
             result.output.append(buf, size_t(got));
+            if (result.output.size() > max_output) {
+                kill(pid, SIGKILL);
+                killed = true;
+                break;
+            }
             continue;
         }
         if (got == 0) break;  // end of file: the program closed its output

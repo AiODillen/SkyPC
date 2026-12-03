@@ -229,9 +229,20 @@ target_include_directories(test_mission_tracker PRIVATE ${PROJECT_SOURCE_DIR}/ga
 target_link_libraries(test_mission_tracker PRIVATE ntr_runtime)
 add_test(NAME mission_tracker COMMAND test_mission_tracker)
 
+# The HTTP helper (game/src/http.cpp) through a small command line, against a local server.
+add_executable(test_http_cli test_http.cpp ${PROJECT_SOURCE_DIR}/game/src/http.cpp ${PROJECT_SOURCE_DIR}/game/src/process.cpp)
+target_include_directories(test_http_cli PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+find_package(Threads REQUIRED)
+target_link_libraries(test_http_cli PRIVATE Threads::Threads)
+if(WIN32)
+  target_link_libraries(test_http_cli PRIVATE winhttp)
+endif()
+
 # The online service (server/skypc_online.py) against itself on a local port.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
+  add_test(NAME http COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_http.py $<TARGET_FILE:test_http_cli>)
+  set_tests_properties(http PROPERTIES SKIP_RETURN_CODE 77)
   add_test(NAME online_server COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/server/test_server.py)
 endif()
 
