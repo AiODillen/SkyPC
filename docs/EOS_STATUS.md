@@ -9,12 +9,13 @@
 - Branch `fix/rl-linux-start` (from `main`, also picked onto `online`): `start`/`prepare` also name `SkyPC.AppImage`,
   as the launcher's DEVELOPERS.md asks for Linux. Not merged to `main`, not pushed, not released.
 
-**Open**
-- The owner's notice ("needs format 1 and a start that works on every system you offer, and has to be for this game")
-  was not reproduced; the missing AppImage name is a guess at the cause. SDK > Check Your File needs the owner's login.
+**Update (same day)**: the owner found the cause: the developer page wants `recomplauncher.json` in the repo itself.
+`fix/rl-linux-start` now moves it from `tools/` to the top folder (`tools/package.py` copies it from there; schema 0
+errors, copyright guard clean). Picked onto `online`.
 
 **Next**
-- Owner pastes the file there; if clean, merge the branch to `main` and release (PACKAGING.md section 0).
+- With the owner's yes: fast-forward `main` to `fix/rl-linux-start` and push to GitHub; no release needed for the repo
+  copy. The `SkyPC.AppImage` entry reaches players with the next release.
 
 ## 2026-12-03: handover for a new session
 
