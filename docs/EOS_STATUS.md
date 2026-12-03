@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-12-03: plan for team snapshots and invasions (branch `online`)
+
+**Done**
+- Plan `docs/superpowers/plans/2026-12-03-team-snapshots-and-invasions.md` (spec 1d, 8 tasks). Nothing of it is built.
+
+**Open**
+- The plan's "Calls made in this plan" need the owner: invaders carry equipment items only, act as under Sticky Hold,
+  reward goes to bag or storage, form species left out, score formula, reward table.
+- To be measured in Task 5: whether a monster's unique id survives a quicksave; the "watching carefully" marker.
+
+**Next**
+- Owner reviews the plan and picks how to execute it; then Task 1.
+
 ## 2026-12-03: RecompLauncher settings rehooked (on `main`, pushed)
 
 **Done** (`main` `92ff8f2`, picked onto `online`)
