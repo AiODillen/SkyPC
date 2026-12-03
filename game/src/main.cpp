@@ -1870,6 +1870,7 @@ public:
         save_.assign(data, data + size);
         save_dirty_ = true;
         ledger::on_save(save_);
+        invasion::on_save();
     }
     // Kept beside the save (cfie.sav: cfie.wfc), so a save keeps its friend code in every instance.
     void on_wifi_settings(const uint8_t* data, size_t size) override {
@@ -2313,6 +2314,7 @@ private:
         const auto add = [&](std::string name, std::string text) { files.push_back({std::move(name), report::bytes(text)}); };
         files.push_back({"initial.sav", checkpoint_save_});
         files.push_back({"initial.wfc", checkpoint_wifi_});
+        if (!checkpoint_invasion_.empty()) files.push_back({"initial.sav.invasion", checkpoint_invasion_});  // (a quicksave's invaders)
         files.push_back({"inputs.txt", report::read_file(checkpoint_input_)});
         bool ok = checkpoint_recorder_.good() && !files.back().data.empty();
         std::ostringstream manifest;
@@ -2447,6 +2449,12 @@ public:
         checkpoint_rom_ = ntr::crc32(rom);
         checkpoint_save_ = options.save_data;
         checkpoint_wifi_ = options.wifi_settings;
+        if (!save_path_.empty()) {
+            std::filesystem::path beside = save_path_;
+            beside += ".invasion";
+            std::ifstream in(beside, std::ios::binary);
+            checkpoint_invasion_.assign(std::istreambuf_iterator<char>(in), {});
+        }
         checkpoint_settings_.push_back({0, settings});
         const auto dir = report::data_dir() / "sessions";
         std::error_code ec;
@@ -3498,6 +3506,7 @@ private:
                 save.assign(std::istreambuf_iterator<char>(in), {});
             }
             ledger::attach(save_path_, save, read_only_save);
+            invasion::attach(save_path_, save, read_only_save);
             ledger_attached_ = true;
         }
         if (!playing) {
@@ -3524,6 +3533,7 @@ private:
         save_dirty_ = false;
         f.close();
         ledger::flushed(save_);
+        invasion::flushed(save_);
     }
 
     SDL_Window* window_ = nullptr;
@@ -3600,7 +3610,7 @@ private:
     int report_countdown_ = 0;                 // frames until the screenshot for a problem report
     std::string report_shot_, report_stamp_, report_description_;
     std::filesystem::path report_dir_, checkpoint_input_;
-    std::vector<uint8_t> checkpoint_save_, checkpoint_wifi_;
+    std::vector<uint8_t> checkpoint_save_, checkpoint_wifi_, checkpoint_invasion_;
     uint32_t checkpoint_rom_ = 0;
     input_script::Recorder checkpoint_recorder_;
     std::vector<CheckpointSettings> checkpoint_settings_;

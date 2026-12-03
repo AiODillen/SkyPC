@@ -31,6 +31,8 @@ Scenario file (one command per line, # comments):
   replay LABEL                   the first run is recorded (--record-input), then played again from the same save and
                                  settings with the recording as its input (the `arg` lines kept): its picture LABEL (a
                                  `shot` label) must equal the first run's; expect_again / forbid_again read its log
+  again FRAMES UPTO              the same, taking the first run's steps before UPTO only
+  then step|repeat|shot|arg ...  for the second run only: the same as without `then`
   expect_again REGEX             the second run's log must have a line matching it
   forbid_again REGEX             no line of the second run's log may match it (and the ones always forbidden)
   shot FRAME LABEL [PERCENT]     a picture at FRAME, compared with the reference; at most PERCENT of the pixels (default 1)
@@ -75,7 +77,7 @@ def parse(path):
          "expect": [], "forbid": list(ALWAYS_FORBID), "gaps": [], "shots": [], "vram": None, "ui": None,
          "launcher": False, "expect_launcher": [], "dump": None,
          "server": None, "expect_server": [], "forbid_server": [], "server_counts": [], "files": [], "absent": [], "pairs": [],
-         "again": None, "replay": None, "expect_again": [], "forbid_again": list(ALWAYS_FORBID)}
+         "again": None, "again_upto": None, "then": [], "then_args": [], "then_shots": [], "replay": None, "expect_again": [], "forbid_again": list(ALWAYS_FORBID)}
     for n, raw in enumerate(open(path, encoding="utf-8"), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -119,7 +121,16 @@ def parse(path):
         elif cmd == "replay":
             s["replay"] = rest
         elif cmd == "again":
-            s["again"] = int(rest)
+            s["again"] = int(w[0])
+            s["again_upto"] = int(w[1]) if len(w) > 1 else int(w[0])
+        elif cmd == "then" and w[0] == "step":
+            s["then"].append((int(w[1]), " ".join(w[2:])))
+        elif cmd == "then" and w[0] == "repeat":
+            s["then"] += [(f, " ".join(w[4:])) for f in range(int(w[1]), int(w[2]), int(w[3]))]
+        elif cmd == "then" and w[0] == "shot":
+            s["then_shots"].append((int(w[1]), w[2], float(w[3]) if len(w) > 3 else 1.0))
+        elif cmd == "then" and w[0] == "arg":
+            s["then_args"] += shlex.split(rest.partition(" ")[2])
         elif cmd == "expect_again":
             s["expect_again"].append(rest)
         elif cmd == "forbid_again":
@@ -461,9 +472,11 @@ def main():
     if s["again"]:
         script2 = os.path.join(out, "script2.txt")
         with open(script2, "w") as f:
-            f.write("".join(f"{fr} {c}\n" for fr, c in steps if fr < s["again"] and not c.startswith("shot ")))
+            second = [(fr, c) for fr, c in steps if fr < s["again_upto"] and not c.startswith("shot ")] + s["then"]
+            second += [(fr, f"shot {os.path.join(out, label + '.png')}") for fr, label, _ in s["then_shots"]]
+            f.write("".join(f"{fr} {c}\n" for fr, c in sorted(second, key=lambda x: x[0])))
         cmd2 = [a.skypc, a.rom, "--data-dir", os.path.join(out, "data"), "--save-file", save, "--input-script", script2,
-                "--unpaced", "--window-size", s["window"], "--exit-after-frames", str(s["again"])]
+                "--unpaced", "--window-size", s["window"], "--exit-after-frames", str(s["again"])] + s["then_args"]
         log2 = os.path.join(out, "run2.log")
         print("again:", " ".join(shlex.quote(c) for c in cmd2), flush=True)
         with open(log2, "w") as log:
@@ -502,7 +515,7 @@ def main():
         if os.path.exists(os.path.join(out, path)):
             fails.append(f"{path} is still there")
     goldens = os.path.join(ROOT, "scenarios", "goldens", name)
-    pictures = [(frame, label, pct, os.path.join(out, label + ".png")) for frame, label, pct in s["shots"]] + pair_pictures
+    pictures = [(frame, label, pct, os.path.join(out, label + ".png")) for frame, label, pct in s["shots"] + s["then_shots"]] + pair_pictures
     if s["ui"]:
         names = sorted(f[:-4] for f in os.listdir(ui_dir) if f.endswith(".png"))
         pictures += [("ui", "ui_" + n, s["ui"][1], os.path.join(ui_dir, n + ".png")) for n in names]

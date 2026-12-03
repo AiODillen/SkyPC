@@ -43,3 +43,10 @@ the mission fallback.
   moves were disabled for the AI in that run); check with normal moves.
 - Not tried: fixed or special floors, Monster Houses, dark floors, species with form tables (Deoxys, Castform, Shaymin),
   invaders beside a full team of four.
+
+## Measured for the plan (2026-12-03)
+
+A quicksave keeps each monster's `unique_id` (+0xB0): four invaders were 1033-1036 before and after resuming, same
+species and HP, and the leader's monster struct was at the same address. Marks are matched on the id alone (not the
+species: forms change it).
+Resumed with their normal AI (Splash only), no arrow or "watching carefully" line showed (`scenarios/goldens/invasion_quicksave/resumed.png`, local).

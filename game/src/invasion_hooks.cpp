@@ -12,6 +12,8 @@
 #include "coop.hpp"
 #include "invasion.hpp"
 #include "invasion_model.hpp"
+#include "invasion_store.hpp"
+#include "item_ledger_store.hpp"  // ledger::save_hash
 #include "ntr/recomp.h"
 
 namespace invasion {
@@ -39,6 +41,12 @@ struct Live {
     std::string token, team_name;
     int floor = -1;
     uint32_t leader_fainting = 0;
+    // The file beside the save.
+    std::filesystem::path file;
+    Store store;
+    bool read_only = true;
+    std::optional<RunState> resume;    // the loaded save's invasion, until its floor is up again
+    std::optional<RunState> at_write;  // the run when the game last wrote its save
     std::vector<Event> events;
 };
 Live& live() {
@@ -185,7 +193,47 @@ void announce(NtrCpu* c, uint32_t leader, const std::string& team_name) {
     c->r[13] = sp;
 }
 
+RunState current() {
+    const Live& l = live();
+    if (l.resume) return *l.resume;  // (a write made while a quicksave is being resumed)
+    if (!l.used) return {};
+    return {uint8_t(l.dungeon_seen), uint16_t(l.floor), l.token, l.team_name, l.invaders};
+}
+
 }  // namespace
+
+void attach(const std::filesystem::path& save_path, std::span<const uint8_t> save, bool read_only) {
+    Live& l = live();
+    std::filesystem::path file = save_path;
+    file += ".invasion";
+    if (save_path.empty()) read_only = true;
+    if (file != l.file) {
+        l.file = file;
+        l.store = {};
+        if (!save_path.empty() && !l.store.load(file))
+            std::fprintf(stderr, "invasion: %s could not be read; kept as %s.bad\n", file.string().c_str(), file.string().c_str());
+    }
+    l.read_only = read_only;
+    l.at_write.reset();
+    l.used = false, l.dungeon_seen = -1, l.floor = -1, l.leader_fainting = 0;
+    l.invaders.clear();
+    l.resume = l.store.find(ledger::save_hash(save));
+    if (l.resume && l.resume->token.empty()) l.resume.reset();
+}
+
+void on_save() { live().at_write = current(); }
+
+void flushed(std::span<const uint8_t> save) {
+    Live& l = live();
+    if (!l.at_write) return;
+    std::error_code ec;
+    // (a player who never met an invader gets no file)
+    if (!l.at_write->token.empty() || std::filesystem::exists(l.file, ec)) {
+        l.store.commit(ledger::save_hash(save), *l.at_write);
+        if (!l.read_only && !l.store.write(l.file)) std::fprintf(stderr, "invasion: cannot write %s\n", l.file.string().c_str());
+    }
+    l.at_write.reset();
+}
 
 void request(const std::string& token, const std::string& team) {
     live().pending.emplace(token, team);
@@ -194,7 +242,11 @@ void request(const std::string& token, const std::string& team) {
 
 void tick(const ledger::Mem& m, bool dungeon, bool ground) {
     Live& l = live();
-    if (ground) l.used = false, l.dungeon_seen = -1;
+    if (ground) {  // (back in town: the run is over)
+        l.used = false, l.dungeon_seen = -1, l.floor = -1;
+        l.invaders.clear();
+        l.resume.reset();
+    }
     const uint32_t d = dungeon ? m.r32(kDungeonPtr) : 0;
     const bool there = in_ram(d) && m.r8(d + kDungeonFloor);
     if (there) {
@@ -203,7 +255,13 @@ void tick(const ledger::Mem& m, bool dungeon, bool ground) {
         l.dungeon_seen = id;
     }
     const int floor = there ? int(m.r8(d + kDungeonId) << 8 | m.r8(d + kDungeonFloor)) : -1;
-    if (floor != l.floor) l.invaders.clear(), l.floor = floor;  // (left behind)
+    if (there && l.resume && floor == l.resume->floor_key) {  // (a quicksave's floor is up again)
+        l.used = true, l.dungeon_seen = l.resume->dungeon, l.floor = floor;
+        l.token = l.resume->token, l.team_name = l.resume->name, l.invaders = l.resume->up;
+        l.resume.reset();
+        std::fprintf(stderr, "invasion: resumed (%zu)\n", l.invaders.size());
+    }
+    if (there && floor != l.floor) l.invaders.clear(), l.floor = floor;  // (left behind)
     if (!l.pending) return;
     if (!there || (l.pending_floor >= 0 && l.pending_floor != floor)) refuse("floor");
     else l.pending_floor = floor;

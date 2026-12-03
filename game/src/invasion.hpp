@@ -3,6 +3,8 @@
 // the leader's input loop puts it on the floor if the floor and the run allow it. Everything here runs on the game's thread,
 // and a request is on the input timeline (`invade`), so replays need no server. EOS_INVASION_TRACE=1 logs each invader.
 #include <cstdint>
+#include <filesystem>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -20,6 +22,11 @@ struct Event {
 };
 
 void request(const std::string& token, const std::string& team);
+// The save the game was started (or came back to the title) with: the invasion it was left in, from <save>.invasion. With
+// `read_only` no file is written. on_save: the game wrote its save; flushed: that save went to disk.
+void attach(const std::filesystem::path& save_path, std::span<const uint8_t> save, bool read_only);
+void on_save();
+void flushed(std::span<const uint8_t> save);
 // Once per guest frame, before the game runs it: follows the run (a trip to town ends it) and drops a request whose floor
 // has passed.
 void tick(const ledger::Mem& m, bool dungeon, bool ground);
