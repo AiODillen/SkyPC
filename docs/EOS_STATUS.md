@@ -1,17 +1,20 @@
 # Explorers of Sky port status
 
-## 2026-12-03: RecompLauncher settings block reviewed (nothing changed yet)
+## 2026-12-03: RecompLauncher settings rehooked (on `main`, not pushed)
 
-**Done**: the owner's Check the Repo runs fine. Keys and values of view / fullscreen / hud / speedup match
-`game/src/settings.cpp` and their defaults match `settings.hpp`.
+**Done** (`main` `92ff8f2`, picked onto `online`)
+- `recomplauncher.json`: Native game menus / Native world removed; Language, Text speed, Dungeon speed, Skip logos,
+  Skip intro, Volume added. Schema 0 errors.
+- Under the launcher the Welcome presets leave `display.aspect` alone (`ui/preset.cpp`).
+- Passed on `main`: settings, recomplauncher_settings, ui_smoke, hotkeys_ui, scenario_achievements_launcher,
+  scenario_preset_{launcher_enhanced,launcher_original,own_enhanced}.
 
-**Open** (read from code, not tried in the launcher)
-- `native_ui` / `native_world`: manifest says default `off`, "Experimental"; the game's default is `supported`, and
-  `settings.hpp` says Off/Shadow are debugging only (F1 > Debug). Proposed: remove both entries.
-- First run under the launcher still offers the Welcome presets (`ui/preset.cpp`), which overwrite `display.aspect`,
-  so a View picked in the launcher before the first Play can be lost.
+**Open**
+- Not tried in the launcher app. A player who picked "Off" there for native menus/world keeps it in settings.ini
+  (F1 > Debug switches it back).
+- Changes reach players with the next release.
 
-**Next**: the owner's decision; manifest changes reach players only with a release.
+**Next**: the owner's yes to push `main`.
 
 ## 2026-12-03: RecompLauncher "can't use your recomplauncher.json" notice
 
