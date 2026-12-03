@@ -1,0 +1,30 @@
+# Native UI suite, dungeon Others (docs/NATIVE_UI_TESTS.md): the Options menu (its first row with the long value "Use anywhere", a
+# changed value, a row with the pad icon) and the Window option box, both options menus (EU UpdateOptionsMenu 0x0202D90C).
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+step 1200 press X 2
+step 1300 press Down 2
+step 1350 press Down 2
+step 1400 press Down 2
+step 1450 press A 2
+pair 1600 others
+step 1630 press A 2
+pair 1780 options
+step 1810 press Down 2
+step 1870 press Right 2
+pair 2020 options_changed
+step 2050 press Down 2
+step 2110 press Down 2
+step 2170 press Down 2
+step 2230 press Down 2
+step 2290 press Down 2
+step 2350 press Down 2
+pair 2500 options_pad_row
+step 2530 press B 2
+step 2680 press Down 2
+step 2740 press A 2
+pair 2890 window_option
+step 2920 press Right 2
+pair 3070 window_frame2
+frames 3121

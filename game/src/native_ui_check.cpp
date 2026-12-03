@@ -82,7 +82,7 @@ void check_menu(std::vector<CheckIssue>& out, const Window& w) {
 std::vector<CheckIssue> check_snapshot(const Snapshot& s) {
     std::vector<CheckIssue> out;
     if (const auto* w = s.menu()) check_menu(out, *w);
-    if (const auto* w = s.rich_menu()) check_panel(out, *w, "rich menu");
+    for (const auto* w : s.rich_menus()) check_panel(out, *w, "rich menu");
     if (const auto* w = s.advanced()) check_panel(out, *w, "advanced menu");
     if (const auto* w = s.collection()) check_panel(out, *w, "collection menu");
     if (const auto* w = s.moves()) check_panel(out, *w, "moves list");

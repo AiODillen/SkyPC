@@ -869,7 +869,7 @@ public:
                       const std::vector<ui::game_ui::Placement>& boxes) {
         ui::game_ui::Placement ip;
         std::string html;
-        const eos::native_ui::Window* w = lst && l.valid ? lst : cow && cop.valid ? cow : adw && adp.valid ? adw : mvw && mvp.valid ? mvw : nullptr;
+        const eos::native_ui::Window* w = lst && l.valid ? lst : cow && cop.valid ? cow : adw && adp.valid ? adw : mvw && mvw->fn == 0x02030DDC && mvp.valid ? mvw : nullptr;
         const ui::game_ui::Placement& a = w == lst ? l : w == cow ? cop : w == adw ? adp : mvp;
         if (settings.item_info && mode == NativeUiMode::Supported && !settings.show_original && w && w->width > 0 && item_text.loaded()) {
             const auto lines = eos::native_ui::Snapshot::dialogue_lines(*w);
@@ -987,8 +987,11 @@ public:
                 float kWide = std::min(1.6f, std::max(1.0f, (256.0f + 2*extra - 8.0f) / float(w->width)));
                 while (kWide > kGrow && overlaps(kWide, kGrow)) kWide = std::max(kGrow, kWide - 0.1f);
                 p.pad = 0; p.x -= (kWide - 1) * p.w; p.y -= (kGrow - 1) * p.h; p.w *= kWide; p.h *= kGrow;
-                p.x = std::max(p.x, view.x); p.y = std::max(p.y, view.y);  // stay on the menu's own screen
-                p.x = std::min(p.x, std::max(view.x, view.x + view.w - p.w)); p.y = std::min(p.y, std::max(view.y, view.y + view.h - p.h));
+                // stay on the menu's own screen, with room above and below for the panel's rim, which is drawn outside it (the title's
+                // eight-entry "Other" menu lost its top rim)
+                const float rim = view.h * 0.016f;
+                p.x = std::max(p.x, view.x); p.y = std::max(p.y, view.y + rim);
+                p.x = std::min(p.x, std::max(view.x, view.x + view.w - p.w)); p.y = std::min(p.y, std::max(view.y + rim, view.y + view.h - p.h - rim));
             } else {
                 p.x += p.w + 12.0f;
                 if (p.x + p.w > presenter_.layout_width()) p.x = std::max(0.0f, view.x + (w->x + extra) * s - p.w - 12.0f);
@@ -1090,12 +1093,14 @@ public:
             const float s = cr->h / 192.0f, extra = (cr->w / s - 256.0f) / 2.0f;
             cop.valid = true; cop.w = cow->width * s; cop.h = cow->height * s; cop.y = cr->y + cow->y * s; cop.x = cr->x + (cow->x + extra) * s;
         }
-        ui::game_ui::Placement rmp;
-        const auto* rmw = native_ui_snapshot_ && ui_part(Part::RichMenus) ? native_ui_snapshot_->rich_menu() : nullptr;
-        if (const auto* rr = rmw ? rect_for(rmw->key.screen) : nullptr; rr && rr->h > 0) {
+        std::array<ui::game_ui::Placement, eos::native_ui::kRichPanels> rmp;
+        const auto rmw = native_ui_snapshot_ && ui_part(Part::RichMenus) ? native_ui_snapshot_->rich_menus() : std::vector<const eos::native_ui::Window*>{};
+        for (size_t k = 0; k < rmw.size(); ++k) if (const auto* rr = rect_for(rmw[k]->key.screen); rr && rr->h > 0) {
             const float s = rr->h / 192.0f, extra = (rr->w / s - 256.0f) / 2.0f;
-            rmp.valid = true; rmp.w = rmw->width * s; rmp.h = rmw->height * s; rmp.y = rr->y + rmw->y * s; rmp.x = rr->x + (rmw->x + extra) * s;
+            auto& q = rmp[k];
+            q.valid = true; q.w = rmw[k]->width * s; q.h = rmw[k]->height * s; q.y = rr->y + rmw[k]->y * s; q.x = rr->x + (rmw[k]->x + extra) * s;
         }
+        const bool any_rich = std::any_of(rmp.begin(), rmp.end(), [](const ui::game_ui::Placement& q) { return q.valid; });
         ui::game_ui::Placement adp;
         const auto* adw = native_ui_snapshot_ && ui_part(Part::Advanced) ? native_ui_snapshot_->advanced() : nullptr;
         if (const auto* ar = adw ? rect_for(adw->key.screen) : nullptr; ar && ar->h > 0) {
@@ -1134,7 +1139,7 @@ public:
             if (!x_menu && !w && br) mr = br;
             if (ui_mode == NativeUiMode::Supported && !settings.show_original && runtime_->overlay_loaded(29) && (x_menu || (!w && name >= 0)) && mr && mr->h > 0
                 && info >= 0 && tbs.size() <= 2 && !l.valid && !mvp.valid
-                && !cop.valid && !rmp.valid && !adp.valid && !alp.valid && !d.valid && !std::getenv("EOS_NO_DUNGEON_MENU_LAYOUT")) {
+                && !cop.valid && !any_rich && !adp.valid && !alp.valid && !d.valid && !std::getenv("EOS_NO_DUNGEON_MENU_LAYOUT")) {
                 dungeon_menu = true;
                 const float W = float(presenter_.layout_width()), H = float(presenter_.layout_height());
                 const float s = mr->h / 192.0f, m = H * 0.02f;
@@ -1164,7 +1169,7 @@ public:
         // Other dungeon menus that open alone (Others, the team member's submenu, ...): in the middle too, scaled down to fit between
         // the HUD columns, so they never cover the cards or the map.
         if (!dungeon_menu && ui_mode == NativeUiMode::Supported && !settings.show_original && runtime_->overlay_loaded(29) && w && p.valid
-            && !l.valid && !mvp.valid && !cop.valid && !rmp.valid && !adp.valid && !alp.valid && !d.valid && !pv.valid
+            && !l.valid && !mvp.valid && !cop.valid && !any_rich && !adp.valid && !alp.valid && !d.valid && !pv.valid
             && std::none_of(t.begin(), t.end(), [](const ui::game_ui::Placement& q) { return q.valid; }) && hud_cards_box_.w > 0
             && !std::getenv("EOS_NO_DUNGEON_MENU_LAYOUT")) {
             const float W = float(presenter_.layout_width()), H = float(presenter_.layout_height()), m = H * 0.02f;
@@ -1182,7 +1187,7 @@ public:
         bool backdrop = false;
         // (the dungeon moves list keeps the game's places: in columns it moved aside for its action menu and jumped back when that
         // closed, for the frames before Info opened)
-        const bool keep_moves = mvw && mvp.valid && runtime_->overlay_loaded(29);
+        const bool keep_moves = mvw && mvw->fn == 0x02030DDC && mvp.valid && runtime_->overlay_loaded(29);
         // (and smaller, user 2026-11-29: the list, its help box and its action menu at 3/4 of the picture's scale; the list and the move
         // details panel beside it (item_details: as wide as the list or 22 letters, from the list's width) centred as a pair between
         // the HUD column and the window's right edge)
@@ -1215,7 +1220,8 @@ public:
             };
             using eos::menu_layout::Column;
             add(lst, &l, Column::List); add(mvw, &mvp, Column::List); add(cow, &cop, Column::List);
-            add(rmw, &rmp, Column::List); add(adw, &adp, Column::List);
+            for (size_t k = 0; k < rmw.size(); ++k) add(rmw[k], &rmp[k], Column::List);
+            add(adw, &adp, Column::List);
             add(w, &p, Column::Menu);
             const auto tbs = native_ui_snapshot_ && ui_part(Part::TextBoxes) ? native_ui_snapshot_->textboxes() : std::vector<const eos::native_ui::Window*>{};
             bool keyboard = false;
@@ -1259,7 +1265,8 @@ public:
         // them or below them, pushing the windows they meet, when everything still fits (menu_layout::clear_of). The talk box,
         // portrait and battle log stay; where nothing fits, team_update moves the cards to a free place instead.
         if (hud_cards_box_.w > 0 || hud_map_box_.w > 0) {
-            std::vector<ui::game_ui::Placement*> pls = {&p, &l, &mvp, &cop, &rmp, &adp};
+            std::vector<ui::game_ui::Placement*> pls = {&p, &l, &mvp, &cop, &adp};
+            for (auto& q : rmp) pls.push_back(&q);
             for (auto& q : t) pls.push_back(&q);
             if (!pv.valid) pls.push_back(&d);  // (a box without a speaker, e.g. the moves list's help, moves; a talk box with its portrait stays)
             const size_t movable_n = pls.size();
@@ -1286,12 +1293,12 @@ public:
         menu_columns_ = backdrop;
         // (no dimmed picture behind menus in a dungeon: the X menu has none, and switching between it and its submenus flashed)
         ui::game_ui::set_backdrop(backdrop && !runtime_->overlay_loaded(29));
-        item_details(ui_mode, l, lst, cop, cow, adp, adw, mvp, mvw, {&p, &d, &mvp, &alp, &rmp, &adp}, t);
+        item_details(ui_mode, l, lst, cop, cow, adp, adw, mvp, mvw, {&p, &d, &mvp, &alp, &rmp[0], &rmp[1], &rmp[2], &adp}, t);
         ui::game_ui::set_smooth_font(settings.game_font == GameFont::Smooth);
         ui::game_ui::set_menu_style(int(settings.menu_style));
         ui::game_ui::set_moves_placement(mvp);
         ui::game_ui::set_collection_placement(cop);
-        ui::game_ui::set_rich_menu_placement(rmp);
+        ui::game_ui::set_rich_menu_placements(rmp);
         ui::game_ui::set_advanced_placement(adp);
         ui::game_ui::set_portrait(pv);
         ui::game_ui::set_placement(p,d,l,t);
@@ -1302,7 +1309,8 @@ public:
             if (q.valid) native_ui_bounds_.push_back({q.x-rim, q.y-rim, q.w+2*rim, q.h+2*rim});
         };
         reserve(p); reserve(d, d.valid ? d.h * 0.10f : 0.0f); reserve(l);
-        reserve(mvp); reserve(cop); reserve(alp); reserve(rmp); reserve(adp);
+        reserve(mvp); reserve(cop); reserve(alp); reserve(adp);
+        for (const auto& q : rmp) reserve(q);
         for (const auto& q : t) reserve(q);
         // The game's windows the port draws itself (their guest rectangle is not where they show): under_window checks their
         // placement above instead, so a panel moved off the team cards no longer hides them.
@@ -1310,7 +1318,8 @@ public:
         const auto drawn = [&](const eos::native_ui::Window* win, const ui::game_ui::Placement& q) {
             if (win && q.valid && win->key.slot < 32) native_slots_ |= 1u << win->key.slot;
         };
-        drawn(w, p); drawn(dlg, d); drawn(lst, l); drawn(mvw, mvp); drawn(cow, cop); drawn(alw, alp); drawn(rmw, rmp); drawn(adw, adp);
+        drawn(w, p); drawn(dlg, d); drawn(lst, l); drawn(mvw, mvp); drawn(cow, cop); drawn(alw, alp); drawn(adw, adp);
+        for (size_t k = 0; k < rmw.size(); ++k) drawn(rmw[k], rmp[k]);
         {
             const auto tbs = native_ui_snapshot_ && ui_part(Part::TextBoxes) ? native_ui_snapshot_->textboxes() : std::vector<const eos::native_ui::Window*>{};
             for (size_t k = 0; k < tbs.size() && k < t.size(); ++k) drawn(tbs[k], t[k]);
@@ -1451,6 +1460,7 @@ public:
         eos::native_ui::set_advanced_menus(frames_ > advanced_from);
         eos::native_ui::set_ghost_fix(frames_ > ghosts_from);
         eos::native_ui::set_more_menus(frames_ > menus_from);
+        eos::native_ui::set_panel_menus(frames_ > panels_from);
         if (std::getenv("EOS_BG_TRACE") && frames_ > restore_frame && frames_ % 20 == 0) {  // testing: both engines' DISPCNT, BG control and scroll, blend
             for (int eng = 0; eng < 2; ++eng) {
                 const uint32_t b = 0x04000000 + eng * 0x1000;
@@ -2315,7 +2325,7 @@ private:
         add("behaviours.txt", std::to_string(behaviour_from) + "\nentrances " + std::to_string(entrances_from) + "\nwraps " + std::to_string(wraps_from)
             + "\nsubwindows " + std::to_string(subwindows_from) + "\nsheets " + std::to_string(sheets_from)
             + "\nscreens " + std::to_string(screens_from) + "\npictures " + std::to_string(pictures_from) + "\nreach " + std::to_string(reach_from) + "\nexits " + std::to_string(exits_from) + "\nadvanced " + std::to_string(advanced_from) + "\nredraws " + std::to_string(redraws_from)
-            + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\nobjects " + std::to_string(objects_from) + "\nbubbles " + std::to_string(bubbles_from) + "\nweather " + std::to_string(weather_from) + "\nghosts " + std::to_string(ghosts_from) + "\nmenus " + std::to_string(menus_from) + "\n");
+            + "\nnativewide " + std::to_string(nativewide_from) + "\nedges " + std::to_string(edges_from) + "\nobjects " + std::to_string(objects_from) + "\nbubbles " + std::to_string(bubbles_from) + "\nweather " + std::to_string(weather_from) + "\nghosts " + std::to_string(ghosts_from) + "\nmenus " + std::to_string(menus_from) + "\npanels " + std::to_string(panels_from) + "\n");
         std::ostringstream widths;
         for (const auto& [frame, extra] : checkpoint_widths_) widths << frame << ' ' << extra << '\n';
         add("widths.txt", widths.str());
@@ -3587,6 +3597,8 @@ public:
     // Team selection menus and partial menus native, a native list kept while it is reprinted (eos::native_ui::set_more_menus;
     // behaviours.txt "menus N"): each changes which window maps the guest gets.
     uint64_t menus_from = 0;
+    // Options menus and the Sky Jukebox windows native (eos::native_ui::set_panel_menus; behaviours.txt "panels N"): as "menus".
+    uint64_t panels_from = 0;
     cfie::MapEdges shown_edges_;  // (the previous frame's map edges: what this frame's picture shows)
     bool verify_state_only = false, restore_ok = false, restore_was_unpaced = false;
     std::vector<CheckpointSettings> restore_settings;
@@ -4416,7 +4428,7 @@ int main(int argc, char** argv) {
     uint64_t perf_from_frame = 0;
     std::string dump_movie_dir;
     std::filesystem::path record_path, bug_state_path;
-    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, exits_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0, bubbles_from = 0, weather_from = 0, ghosts_from = 0, menus_from = 0;
+    uint64_t restore_frame = 0, restore_hash = 0, behaviour_from = 0, entrances_from = 0, wraps_from = 0, subwindows_from = 0, sheets_from = 0, screens_from = 0, pictures_from = 0, reach_from = 0, exits_from = 0, advanced_from = 0, redraws_from = 0, nativewide_from = 0, edges_from = 0, objects_from = 0, bubbles_from = 0, weather_from = 0, ghosts_from = 0, menus_from = 0, panels_from = 0;
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     bool follow_input = false;  // --follow-input
@@ -4731,7 +4743,7 @@ int main(int argc, char** argv) {
         }
         poke_at.erase(poke_at.begin(), poke_at.upper_bound(restore_frame));  // (testing pokes after the checkpoint stay)
         acting_at.clear();
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = ghosts_from = menus_from = restore_frame;
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = ghosts_from = menus_from = panels_from = restore_frame;
         if (std::ifstream behaviours(dir / "behaviours.txt"); behaviours) {
             std::string key;
             bool ok = behaviours >> behaviour_from && behaviour_from <= restore_frame;
@@ -4752,7 +4764,8 @@ int main(int argc, char** argv) {
                     || (key == "bubbles" && behaviours >> bubbles_from && bubbles_from <= restore_frame)
                     || (key == "weather" && behaviours >> weather_from && weather_from <= restore_frame)
                     || (key == "ghosts" && behaviours >> ghosts_from && ghosts_from <= restore_frame)
-                    || (key == "menus" && behaviours >> menus_from && menus_from <= restore_frame);
+                    || (key == "menus" && behaviours >> menus_from && menus_from <= restore_frame)
+                    || (key == "panels" && behaviours >> panels_from && panels_from <= restore_frame);
             if (!ok || !behaviours.eof()) {
                 std::fprintf(stderr, "invalid bug checkpoint behaviours.txt\n");
                 return 2;
@@ -4762,7 +4775,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "bug state: reconstructing %llu frames (ground behaviours after frame %llu)\n", (unsigned long long)restore_frame,
                      (unsigned long long)behaviour_from);
     } else if (const char* from = std::getenv("EOS_BEHAVIOURS_FROM")) {  // testing: every keyed guest change off until frame N (off-mode gate vs old builds)
-        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = ghosts_from = menus_from =
+        behaviour_from = entrances_from = wraps_from = subwindows_from = sheets_from = screens_from = pictures_from = reach_from = exits_from = advanced_from = redraws_from = nativewide_from = edges_from = objects_from = bubbles_from = weather_from = ghosts_from = menus_from = panels_from =
             std::strtoull(from, nullptr, 10);
     }
 
@@ -4878,6 +4891,7 @@ int main(int argc, char** argv) {
     host.weather_from = weather_from;
     host.ghosts_from = ghosts_from;
     host.menus_from = menus_from;
+    host.panels_from = panels_from;
     host.restore_settings = std::move(restore_settings);
     host.restore_widths = std::move(restore_widths);
     host.verify_state_only = verify_state_only;

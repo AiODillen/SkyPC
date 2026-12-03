@@ -28,7 +28,7 @@ struct Trace {
 };
 Trace& trace(){static Trace t;return t;}
 Read reader(NtrCpu* c) { return [c](uint32_t a,uint8_t* p,size_t n){
-    if(n>0x400000 || a<0x02000000 || a>0x02400000-n)return false;
+    if(!guest_data(a,n))return false;
     for(size_t i=0;i<n;++i)p[i]=ntr_rd8(c,a+uint32_t(i));
     return true;
 };}
@@ -159,6 +159,8 @@ void set_suppression(bool on) { suppression.store(on,std::memory_order_relaxed);
 void set_sub_screen(bool on) { sub_screen.store(on,std::memory_order_relaxed); }
 std::atomic<bool> more_menus{true}; // team selection menus, simple menus that stay open (partial_menu), a list being reprinted
 void set_more_menus(bool on) { more_menus.store(on,std::memory_order_relaxed); }
+std::atomic<bool> panel_menus{true}; // the options menus and Sky Jukebox windows
+void set_panel_menus(bool on) { panel_menus.store(on,std::memory_order_relaxed); }
 std::atomic<bool> ghost_fix{true};
 void set_ghost_fix(bool on) { ghost_fix.store(on,std::memory_order_relaxed); }
 void set_advanced_menus(bool on) { advanced_menus.store(on,std::memory_order_relaxed); }
@@ -191,8 +193,8 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     const uint32_t mask=parts.load(std::memory_order_relaxed);
     {const uint32_t fn=ntr_rd32(c,window_list+slot*window_stride);
      const uint32_t bit=fn==0x0202F77C ? part::Dialogue : fn==0x0202FA00 ? part::Portrait
-        : (fn==0x0202FD50 || fn==0x02030080 || fn==0x022FF944 || fn==0x0202E9FC) ? part::TextBoxes : fn==0x02030568 ? part::Alert
-        : (fn==0x0202C058 || fn==0x02031530) ? part::Advanced : fn==0x02030DDC ? part::Moves : fn==0x0202CAFC ? part::Collection
+        : (fn==0x0202FD50 || fn==0x02030080 || fn==0x022FF944 || fn==0x0202E9FC || fn==0x0233FB7C) ? part::TextBoxes : fn==0x02030568 ? part::Alert
+        : (fn==0x0202C058 || fn==0x02031530) ? part::Advanced : journal_panel(fn,~uint64_t(0)) ? part::Moves : fn==0x0202CAFC ? part::Collection
         : fn==0x022BD7B4 ? part::Bag : part::Menus|part::RichMenus;  // (Simple/Parent menus: plain or rich, decided below)
      if(!(mask&bit)) return false;}
     const uint32_t w=window_list+slot*window_stride;
@@ -201,6 +203,12 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     const uint8_t screen=ntr_rd8(c,w+8);
     if(screen>1 || (screen==1 && !sub_screen.load(std::memory_order_relaxed))) return false;
     if(screen==1 && ((ntr_rd32(c,w)!=0x0202F77C && ntr_rd32(c,w)!=0x0202FA00) || !sub_map(c))) return false;
+    // The port draws one talk box, the main screen's first (Snapshot::dialogue): beside a live one, the other screen's stays original.
+    if(screen==1 && panel_menus.load(std::memory_order_relaxed))
+        for(int i=0;i<20;++i){const uint32_t o=window_list+i*window_stride;
+            if(i==slot || ntr_rd8(c,o+0xB6)!=2 || ntr_rd8(c,o+8)!=0 || ntr_rd32(c,o)!=0x0202F77C)continue;
+            const uint32_t p=ntr_rd32(c,o+12);
+            if(p>=0x02000000 && p<0x02400000-8 && ntr_rd32(c,p+4)!=0)return false;}
     // +0x11 set: a mirrored portrait (speaker on the right; its map cells carry the h-flip bit inside the same rectangle) or a vertical window.
     const bool mirrored=ntr_rd8(c,w+0x11)!=0;
     if(mirrored && ntr_rd32(c,w)!=0x0202FA00) return false;
@@ -223,6 +231,8 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
     if(ntr_rd32(c,w)==0x02030080) return !bad_glyph[slot] && !bad_icon[slot];
     // Scroll box (0x0202E9FC: the "Info" descriptions): drawn as a TextBox (title, rule, text, close icon) from its journal.
     if(ntr_rd32(c,w)==0x0202E9FC) return !bad_glyph[slot] && !bad_icon[slot];
+    // ov9 Sky Jukebox "Locked" box: a passive text box (Snapshot::textboxes).
+    if(ntr_rd32(c,w)==0x0233FB7C) return panel_menus.load(std::memory_order_relaxed) && ((loaded_overlays.load(std::memory_order_relaxed)>>9)&1) && !bad_glyph[slot] && !bad_icon[slot];
     if(ntr_rd32(c,w)==0x022FF944) return ((loaded_overlays.load(std::memory_order_relaxed)>>11)&1) && !bad_glyph[slot] && !bad_icon[slot];
     // Alert box / battle log (0x02030568): runs, icons and separators from the journal while shown (states 1-3, as Snapshot::alert()).
     if(ntr_rd32(c,w)==0x02030568){const uint32_t p=ntr_rd32(c,w+12);
@@ -248,6 +258,9 @@ bool claimed_window_impl(NtrCpu* c,int slot) {
         return true;}
     // Moves list (0x02030DDC): coloured text panel from the journal; its icons (page arrows, buttons) are replaced by native ones.
     if(ntr_rd32(c,w)==0x02030DDC) return !bad_glyph[slot] && !bad_icon[slot];
+    // The other journal panels (options menus, Sky Jukebox): the same, once they have printed something.
+    if(journal_panel(ntr_rd32(c,w),loaded_overlays.load(std::memory_order_relaxed)))
+        return panel_menus.load(std::memory_order_relaxed) && ntr_rd8(c,w+0xB6)==2 && model.text_lines(slot) && !bad_glyph[slot] && !bad_icon[slot];
     // Collection menu (0x0202CAFC: shop goods, storage lists): drawn in the game's layout from the journal in every state while live.
     if(ntr_rd32(c,w)==0x0202CAFC) return !bad_glyph[slot] && !bad_icon[slot];
     // ov10 inventory list (0x022BD7B4): title/rows from the glyph journal.
@@ -357,7 +370,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame, const 
     for (int i = 0; i < 36; ++i) if (rt.overlay_loaded(i)) overlays |= uint64_t(1)<<i;
     model.scene(overlays);loaded_overlays.store(overlays,std::memory_order_relaxed);
     auto captured=model.capture([&](uint32_t a, uint8_t* dst, size_t n) {
-        if (n > 0x400000 || a < 0x02000000 || a > 0x02400000-n) return false;
+        if (!guest_data(a,n)) return false;
         for (size_t i = 0; i < n; ++i) dst[i] = rt.peek8(a+uint32_t(i));
         return true;
     },frame,[&](uint32_t a,uint8_t* dst,size_t n){
@@ -389,17 +402,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame, const 
     static const bool vanish_trace=std::getenv("EOS_UI_VANISH_TRACE")!=nullptr,orig_trace=std::getenv("EOS_UI_ORIG_TRACE")!=nullptr;
     if(vanish_trace || orig_trace) {
         bool drawn[20]{};
-        if(auto* w=snapshot->menu())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->list())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->dialogue())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->portrait())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->portrait_changing())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->moves())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->collection())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->rich_menu())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->advanced())drawn[w->key.slot]=true;
-        if(auto* w=snapshot->alert())drawn[w->key.slot]=true;
-        for(auto* w:snapshot->textboxes())drawn[w->key.slot]=true;
+        for(const Window* w:snapshot->drawn())drawn[w->key.slot]=true;
         bool empty[20]{};for(const auto& w:snapshot->windows)if((w.text.glyphs.empty()&&w.text.icons.empty())||(w.kind==Kind::Dialogue&&w.state==0))empty[w.key.slot]=true; // nothing to draw (or hidden by the game: inactive dialogue): not a loss
         // testing (N3 coverage survey): runs of a window with text that the port does not draw (the game's own window is shown).
         if(orig_trace){static uint32_t shown[20]{};static uint64_t since[20]{};
@@ -410,7 +413,9 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame, const 
                     shown[i]=now;since[i]=frame;}}}
         if(!vanish_trace) goto vanish_done;
         {static uint32_t last[20]{};static int run[20]{};static const int vanish_min=std::getenv("EOS_UI_VANISH_MIN")?std::max(1,std::atoi(std::getenv("EOS_UI_VANISH_MIN"))):20;
-        for(int i=0;i<20;++i){const uint32_t fn=claimed_fn[i];const uint32_t now=fn&&!drawn[i]&&!empty[i]?fn:0;
+        // Only windows the game still has: a window it destroyed without a lifecycle call leaves its claim behind, and nothing is hidden.
+        bool open[20]{};for(const auto& w:snapshot->windows)if(w.fn==claimed_fn[w.key.slot])open[w.key.slot]=true;
+        for(int i=0;i<20;++i){const uint32_t fn=claimed_fn[i];const uint32_t now=fn&&open[i]&&!drawn[i]&&!empty[i]?fn:0;
             run[i]=now&&now==last[i]?run[i]+1:(now?1:0);
             if(run[i]==vanish_min)std::fprintf(stderr,"VANISH f=%llu slot=%d fn=%08x (undrawn for %d captures)\n",(unsigned long long)(frame-vanish_min+1),i,now,vanish_min);
             last[i]=now;}}

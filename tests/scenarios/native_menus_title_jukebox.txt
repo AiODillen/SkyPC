@@ -1,0 +1,28 @@
+# Native UI suite, title menu (docs/NATIVE_UI_TESTS.md): Other with every entry unlocked (eight rows), the Sky Jukebox: the song list,
+# a second row, page 2, the playback controls, the lock row and the "Buttons locked" box. The four pokes at frame 470 set the
+# performance progress flags before the title menu is built.
+save eos-board
+setting interface.achievement_toasts=false
+arg --poke-at-frame 470 0x022ABB7B 0xFF --poke-at-frame 470 0x022ABB7C 0xFF --poke-at-frame 470 0x022ABB7D 0xFF --poke-at-frame 470 0x022ABB7E 0xFF
+step 300 press A 2
+step 420 press A 2
+step 650 press Up 2
+step 760 press A 2
+pair 910 other
+step 960 press Down 2
+step 1040 press A 2
+pair 1390 songs
+step 1440 press Down 2
+pair 1540 songs_row2
+step 1590 press Right 2
+pair 1690 songs_page2
+step 1740 press A 2
+pair 2040 playback
+step 2090 press Down 2
+step 2150 press Down 2
+step 2210 press Down 2
+pair 2310 lock_row
+step 2360 press A 2
+step 2600 press Down 2
+pair 2700 locked
+frames 2751

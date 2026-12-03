@@ -1,5 +1,14 @@
 # Explorers of Sky port status
 
+## 2026-12-03: main (0.6.9 menu fixes) merged into `online`
+
+**Done**
+- `main` (v0.6.9-alpha menu fixes) merged: conflicts in the native UI files (taken from main, which has the same earlier fixes
+  plus the new ones), `game/CMakeLists.txt` (online's co-op source kept) and `tools/scenario_test.py` (`again` and `VANISH` both).
+- `./dev port build` OK, unit tests 37/37. Changed menu references copied from `port-menus/scenarios/goldens`.
+
+**Next**: full ctest on `online` after the merge (result to be recorded here).
+
 ## 2026-12-03: item ledger finished (branch `online`)
 
 **Done**
@@ -141,6 +150,68 @@
   online goals to `GOALS.md`.
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
+
+## 2026-12-03 (menus 2): jobs could not be deleted; the same fault elsewhere
+
+**Done**
+- Job list > job > Delete showed neither menu: the Yes/No is a second plain menu over Take Job / Delete / Exit, both were taken
+  from the game and the port had one plain-menu panel, so it drew none (default "No": A cancelled). Reproduced from `eos-board`;
+  no player report file was found. Now the menu waiting for input has the panel and the others are drawn beside it
+  (`stack_plain_menus`). Both places checked against the original: notice board and main menu (X > Job List).
+- Same fault class for any two windows of one kind (3 rich menus; second list/collection/advanced/moves/talk box/alert): all
+  drawn now. Unit test `test_everything_drawn`; `Snapshot::drawn()` is the one list of what the port draws.
+- An unavailable row under the cursor ("Job List" with no job) looked selectable (pale text on the green bar): dull bar, red text.
+- Dungeon move actions (Use / Set / Shift) showed every entry unavailable and could not be clicked: the option states are on the
+  stack in DTCM, which the model refused to read; and only bit 0 means unavailable (EU IsMenuOptionActive). `guest_data` now.
+  The grey/red difference was under the default picture limit: give menu pictures a 0.05 limit.
+- Every scenario now runs with `EOS_UI_VANISH_TRACE=1` and forbids `VANISH`. The `skip_seen_scenes` portrait line was a false
+  alarm of the trace (a window the game had destroyed kept its claim; native and original frames 1055-1095 match): fixed.
+- New scenarios, pictures looked at: `native_menus_board_delete`, `native_menus_x_job_delete`.
+
+**Next**: see the newest section for the release; `online` needs `main` merged (`main.cpp` conflicts possible: behaviour keys).
+
+## 2026-12-02 (menus 1): full menu coverage pass: friend code, Sky Jukebox, Options menus (branch `menus`)
+
+**Done** (user: "Try to get full coverage of all menus in the game"; worktree `../port-menus`, because `port/` is in use)
+- Friend code entry (title > Other > Nintendo WFC): the digit pad and the question box were hidden and never drawn. Causes: only
+  the first journal panel / talk box of a kind is drawn, while every one was claimed. Now the entry windows are drawn as text
+  boxes with their cursor, the main screen's talk box comes first, and the other screen's stays original beside it.
+- Sky Jukebox (song list, playback controls, "Buttons locked", "Locked"), Options (ground and dungeon) and Window Option were
+  game-drawn: native now (`journal_panel`, behaviour key `panels N`). Title "Other" with 8 entries kept inside the picture.
+- Script menus 0-95 opened through Xatu: those that open anything are native (before this change's build for ids 0-15).
+- New scenarios, pictures looked at: `native_menus_title_{jukebox,friend_code}`, `native_menus_{ground,dungeon}_options`.
+- Full ctest on this code, hidden-window detector on: 111/118; the other 7 were pictures of menus that touched the top edge and
+  moved a few pixels down with the rim margin (compared by eye, references updated), rerun 7/7 (`../work/menus-{full,rerun}.log`).
+
+**Broken / open**
+- Not in the `port/` dev build and not released: `port/` is on `online` with another session's work.
+- The updated and new references are in `port-menus/scenarios/goldens/` only (not in git): copy them to `port/scenarios/goldens/`
+  at the merge (title_other, title_wonder_mail, ground_others, board_outlaw, job_board_list, opening_layouts, dungeon_sos, and the
+  four new scenarios).
+- Not checked: receiving rescue mails / A-OK / thank-you, sending Wonder Mail S, the ticket lottery, SOS picker, evolution
+  beyond the refusal, the other four menu styles. End credits and the debug menu are game-drawn on purpose.
+- The Window Option frame type has no visible effect on native panels (they use the menu style).
+
+**Next**
+- Merge `menus` into the branch the next release comes from (`main.cpp` also changes on `online`: behaviour keys), copy the
+  references, `./dev port build`, full ctest.
+
+## 2026-12-02: 0.6.8-alpha published (menu fixes)
+
+**Done** (user: "Publish the new fixes and tests under a new version")
+- Tag `v0.6.8-alpha` on 4c8ef49 = main (0.6.7) + six UI fix / test commits from `coop` (code identical) + version; no co-op
+  code. main + tag pushed to origin and gitea; GitHub pre-release
+  https://github.com/AiODillen/SkyPC/releases/tag/v0.6.8-alpha with AppImage (227.7 MB), Windows zip (94.3 MB, cross-built)
+  and SHA256SUMS.txt; notes `../work/release-notes-0.6.8.md`.
+- Evidence: full ctest on the release code 114/114; Linux package tests 30/30, SMOKE OK, start screen "Version 0.6.8-alpha"
+  looked at; SOURCE.txt in both packages -> 4c8ef49; downloaded assets match SHA256SUMS.txt.
+- The release also carries testing aids (`faint`, `acting enter/menu`, EOS_TEST_WONDER_MAIL_AGREE); inactive in normal play.
+
+**Broken / open**
+- Not run on Windows. Older player bug dumps not all replayed against this version.
+
+**Next**
+- Merge main into `coop`. Menus not covered: receiving rescue mails, sending Wonder Mail S, the ticket lottery.
 
 ## 2026-12-02 (5): right alignment limited to a lone amount
 
@@ -488,6 +559,7 @@
 1. COOP.md build order step 2: per-member ownership + simultaneous turns, two pads, local
    (`eos_tc_*` in speed_hooks.cpp; router before `runtime_->set_buttons` in main.cpp `update_input`).
 2. Extend `coop_camera_test.py` to a dark floor and a fight when a save with one exists.
+- (done: 0.6.6-alpha, section above)
 
 ## 2026-12-01 (45): co-op design agreed (both players lead)
 

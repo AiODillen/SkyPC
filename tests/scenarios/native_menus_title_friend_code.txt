@@ -1,0 +1,32 @@
+# Native UI suite, title menu (docs/NATIVE_UI_TESTS.md): Other > Nintendo WFC > Register > Enter Friend Code: the code box, the digit
+# pad and the question box together (two of the three were hidden and never drawn), a digit under the cursor, two digits typed. The
+# other screen has its own talk box meanwhile. Pokes at frame 470: the title entries unlocked (native_menus_title_jukebox).
+save eos-board
+setting interface.achievement_toasts=false
+arg --poke-at-frame 470 0x022ABB7B 0xFF --poke-at-frame 470 0x022ABB7C 0xFF --poke-at-frame 470 0x022ABB7D 0xFF --poke-at-frame 470 0x022ABB7E 0xFF
+step 300 press A 2
+step 420 press A 2
+step 650 press Up 2
+step 760 press A 2
+step 940 press Down 2
+step 1000 press Down 2
+step 1060 press Down 2
+step 1120 press Down 2
+step 1180 press Down 2
+step 1240 press Down 2
+pair 1330 wfc_row
+step 1360 press A 2
+pair 1610 wfc
+step 1640 press A 2
+step 1890 press Down 2
+pair 1990 enter_code_row
+step 2020 press A 2
+pair 2400 code 0.05
+step 2430 press Right 2
+step 2540 press Right 2
+pair 2620 pad_row2 0.05
+step 2650 press A 2
+step 2760 press Down 2
+step 2870 press A 2
+pair 2950 two_digits 0.05
+frames 3001

@@ -21,7 +21,45 @@ struct Fixture {
 };
 Action action(const Snapshot& s,int row=0) { const auto& w=*s.target();return {w.key,w.page,uint32_t(row),w.rows[row].identity}; }
 }
+// A window the port took from the game must be among those it draws, however many of its kind are open at once.
+static Window panel_window(int slot, Kind kind, uint32_t fn, bool rich = false) {
+    Window w; w.key.slot = uint8_t(slot); w.kind = kind; w.fn = fn; w.width = 80; w.height = 48; w.state = kind == Kind::Alert ? 2 : 4; w.visible = 2; w.selected = 0;
+    const bool menu = kind == Kind::SimpleMenu || kind == Kind::ParentMenu;
+    w.drawable = menu || fn == 0x0202C058 || fn == 0x02031530; w.rich = rich;
+    for (int line = 0; line < 2; ++line) { GlyphAtom g; g.requested_code = 'A'; g.x = 8; g.y = 4 + 13 * line; g.advance = 6; w.text.glyphs.push_back(g); }
+    for (int r = 0; r < 2 && menu; ++r) { Row row; row.label = "A"; row.enabled = true; w.rows.push_back(row); }
+    return w;
+}
+static bool all_drawn(Snapshot s) {
+    stack_plain_menus(s);
+    const auto d = s.drawn();
+    bool ok = true;
+    for (const auto& w : s.windows)
+        if (std::none_of(d.begin(), d.end(), [&](const Window* o) { return o->key.slot == w.key.slot; })) {
+            std::fprintf(stderr, "not drawn: slot %d %s\n", w.key.slot, kind_name(w.kind)); ok = false;
+        }
+    return ok;
+}
+static void test_everything_drawn() {
+    const auto two = [](Window a, Window b) { Snapshot s; s.windows = {a, b}; return s; };
+    // the job list's Delete: Yes/No over the job's actions
+    CHECK(all_drawn(two(panel_window(0, Kind::ParentMenu, 0x0202AEF0), panel_window(1, Kind::ParentMenu, 0x0202AEF0))));
+    {   // a coloured list under an action menu and its question (team list, member submenu, Yes/No)
+        Snapshot s; s.windows = {panel_window(0, Kind::ParentMenu, 0x0202AEF0, true), panel_window(1, Kind::ParentMenu, 0x0202AEF0),
+                                 panel_window(2, Kind::SimpleMenu, 0x0202B8BC)};
+        CHECK(all_drawn(s));
+    }
+    CHECK(all_drawn(two(panel_window(0, Kind::ParentMenu, 0x0202AEF0, true), panel_window(1, Kind::SimpleMenu, 0x0202B8BC, true))));
+    CHECK(all_drawn(two(panel_window(0, Kind::Inventory, 0x022BD7B4), panel_window(1, Kind::Inventory, 0x022BD7B4))));
+    CHECK(all_drawn(two(panel_window(0, Kind::AdvancedMenu, 0x0202CAFC), panel_window(1, Kind::AdvancedMenu, 0x0202CAFC))));
+    CHECK(all_drawn(two(panel_window(0, Kind::AdvancedMenu, 0x0202C058), panel_window(1, Kind::AdvancedMenu, 0x02031530))));
+    CHECK(all_drawn(two(panel_window(0, Kind::AdvancedMenu, 0x02030DDC), panel_window(1, Kind::AdvancedMenu, 0x0202D90C))));
+    CHECK(all_drawn(two(panel_window(0, Kind::Dialogue, 0x0202F77C), panel_window(1, Kind::Dialogue, 0x0202F77C))));
+    CHECK(all_drawn(two(panel_window(0, Kind::Alert, 0x02030568), panel_window(1, Kind::Alert, 0x02030568))));
+}
+
 int main() {
+    test_everything_drawn();
     Fixture f; Model model; f.window(0,0);
     auto s=model.capture(f.reader(),1); CHECK(s->target());CHECK(s->target()->rows[1].result==72);
     CHECK(model.key_for(f.reader(),0)==s->target()->key);
@@ -82,6 +120,13 @@ int main() {
     // Disabled-state pointer comes from the resolved input context, not guessed cfg padding.
     f.put(0x02100014,0x00308213);f.put(0x021000B0,0x02100800);f.put(0x02100800,3,1);s=model.capture(f.reader(),17);CHECK(s->target()&&!s->target()->rows[0].enabled);CHECK(!router.request(*s,action(*s,0)));
     f.put(0x02100800,0,1);s=model.capture(f.reader(),18);CHECK(router.request(*s,action(*s)));
+    {   // The dungeon's move actions keep the option states on the stack, in DTCM; only bit 0 means unavailable (EU IsMenuOptionActive).
+        auto main_ram=f.reader();uint8_t dtcm[2]={2,1};
+        Read both=[&](uint32_t a,uint8_t* p,size_t n){if(a>=0x027E1C14&&a+n<=0x027E1C16){std::copy_n(dtcm+(a-0x027E1C14),n,p);return true;}return main_ram(a,p,n);};
+        f.put(0x021000B0,0x027E1C14);auto r=model.capture(both,18);
+        CHECK(r->target()&&r->target()->rows[0].enabled&&!r->target()->rows[1].enabled);
+        f.put(0x021000B0,0x02100800);s=model.capture(f.reader(),18);
+    }
     CHECK(!router.resolve(*s,{1,1,true,1,1},true,false,false).held&&!router.pending()); // F1 intercept
     CHECK(!router.resolve(*s,{1,1,true},false,true,false).touch); // held closing input released
     CHECK(router.request(*s,action(*s)));output=router.resolve(*s,{128,128,false},false,false,true);CHECK(output.held==128&&!router.pending()); // exclusive replay
