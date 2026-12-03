@@ -1,0 +1,51 @@
+# Invasions: an invader's held item cannot be taken. The leader's moves are made Thief (214), Knock Off (249) and
+# Trick (209) and used on a Charizard with 999 HP that holds item 20 and only has Splash.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+env EOS_INVASION_TRACE=1
+env EOS_LEDGER_TRACE=1
+# (Drenched Bluff, dungeon 3, counts as cleared before: bits 0-7 of the game's list)
+arg --poke-at-frame 900 022abbe3 255
+arg --poke-at-frame 900 021bae78 231
+arg --poke-at-frame 900 021bae79 3
+arg --poke-at-frame 900 021bae7a 231
+arg --poke-at-frame 900 021bae7b 3
+arg --poke-at-frame 1750 021baf8c 1
+arg --poke-at-frame 1750 021baf90 214
+arg --poke-at-frame 1750 021baf91 0
+arg --poke-at-frame 1750 021baf92 30
+arg --poke-at-frame 1750 021baf94 1
+arg --poke-at-frame 1750 021baf98 249
+arg --poke-at-frame 1750 021baf99 0
+arg --poke-at-frame 1750 021baf9a 30
+arg --poke-at-frame 1750 021baf9c 1
+arg --poke-at-frame 1750 021bafa0 209
+arg --poke-at-frame 1750 021bafa1 0
+arg --poke-at-frame 1750 021bafa2 30
+step 1300 invade aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1/5370696b65/6.30.999.0.0.255.255.500.000000000000000000.20..254-0-0-100
+step 1400 press A+B 2
+step 1500 press A+B 2
+step 1600 press A+B 2
+step 1700 press A+B 2
+step 1800 press Y+Up+Left 6
+shot 1850 facing
+step 1900 move 3
+repeat 1960 2060 50 press B 2
+step 2100 move 1
+repeat 2160 2260 50 press B 2
+step 2300 move 1
+repeat 2360 2460 50 press B 2
+step 2500 move 2
+repeat 2560 2660 50 press B 2
+step 2700 move 2
+repeat 2760 2860 50 press B 2
+step 2900 move 3
+repeat 2960 3060 50 press B 2
+shot 3200 after
+frames 3201
+expect ^invasion: held on \(takeaway\)$
+expect ^invasion: held on \(knock off\)$
+expect ^invasion: held on \(swap\)$
+forbid ^ledger: new .* kind 20 
+forbid ^ledger: callsite 29 0234626c$

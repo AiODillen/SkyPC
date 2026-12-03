@@ -1510,6 +1510,12 @@ extern "C" void eos_tc_team_menu(NtrCpu*);
 extern "C" void eos_tc_rest_menu(NtrCpu*);
 extern "C" int eos_tc_partners(NtrCpu*);
 extern "C" int eos_tc_partners_skip(NtrCpu*);
+extern "C" int eos_invasion_drop(NtrCpu*);
+extern "C" int eos_invasion_takeaway(NtrCpu*);
+extern "C" int eos_invasion_knock_off(NtrCpu*);
+extern "C" int eos_invasion_swap(NtrCpu*);
+extern "C" int eos_invasion_evolve(NtrCpu*);
+extern "C" int eos_invasion_recruit(NtrCpu*);
 extern "C" int eos_tc_skip(NtrCpu*);
 extern "C" int eos_tc_wind(NtrCpu*);
 extern "C" int eos_move_key(NtrCpu*);
@@ -1617,6 +1623,12 @@ void* find_hook(const char* name) {
         {"eos_tc_rest_menu", reinterpret_cast<void*>(&eos_tc_rest_menu)},
         {"eos_tc_partners", reinterpret_cast<void*>(&eos_tc_partners)},
         {"eos_tc_partners_skip", reinterpret_cast<void*>(&eos_tc_partners_skip)},
+        {"eos_invasion_drop", reinterpret_cast<void*>(&eos_invasion_drop)},
+        {"eos_invasion_takeaway", reinterpret_cast<void*>(&eos_invasion_takeaway)},
+        {"eos_invasion_knock_off", reinterpret_cast<void*>(&eos_invasion_knock_off)},
+        {"eos_invasion_swap", reinterpret_cast<void*>(&eos_invasion_swap)},
+        {"eos_invasion_evolve", reinterpret_cast<void*>(&eos_invasion_evolve)},
+        {"eos_invasion_recruit", reinterpret_cast<void*>(&eos_invasion_recruit)},
         {"eos_tc_skip", reinterpret_cast<void*>(&eos_tc_skip)},
         {"eos_tc_wind", reinterpret_cast<void*>(&eos_tc_wind)},
         {"eos_move_key", reinterpret_cast<void*>(&eos_move_key)},

@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "invasion.hpp"
 #include "item_ledger.hpp"
 #include "item_ledger_store.hpp"
 #include "ledger_origins.hpp"
@@ -438,8 +439,14 @@ extern "C" void eos_ledger_spawned(NtrCpu* c, const uint32_t* entry) {
 }
 extern "C" void eos_ledger_lift(NtrCpu* c) { ledger::lifting(c, c->r[0]); }
 // HandleFaint(fainted, ...): the leader's defeat loses what vanishes from then on.
-extern "C" void eos_ledger_fainting(NtrCpu* c) { ledger::fainting(c, c->r[0]); }
-extern "C" void eos_ledger_fainted(NtrCpu* c, const uint32_t* entry) { ledger::fainted(c, entry[0]); }
+extern "C" void eos_ledger_fainting(NtrCpu* c) {
+    ledger::fainting(c, c->r[0]);
+    invasion::fainting(c, c->r[0]);
+}
+extern "C" void eos_ledger_fainted(NtrCpu* c, const uint32_t* entry) {
+    ledger::fainted(c, entry[0]);
+    invasion::fainted(c, entry[0]);
+}
 // TryLeaderItemPickUp(pos, ...), TryNonLeaderItemPickUp(entity) (its tile: the position at entity + 4) and AddItemToBag.
 extern "C" void eos_ledger_picking_entity(NtrCpu* c) { ledger::picking(c->r[0] + 4); }
 extern "C" void eos_ledger_picking(NtrCpu* c) { ledger::picking(c->r[0]); }

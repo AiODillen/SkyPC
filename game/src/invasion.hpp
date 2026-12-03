@@ -24,6 +24,11 @@ void request(const std::string& token, const std::string& team);
 // has passed.
 void tick(const ledger::Mem& m, bool dungeon, bool ground);
 void leader_frame(NtrCpu* c);  // from the leader's input loop (speed_hooks.cpp)
+bool is_invader(NtrCpu* c, uint32_t monster);  // a monster struct of the floor's invaders
+// HandleFaint (ledger_hooks.cpp's hook), before and after: Won once every invader has fainted, Lost when the leader is
+// defeated (not revived) while one is still up.
+void fainting(NtrCpu* c, uint32_t entity);
+void fainted(NtrCpu* c, uint32_t entity);
 std::vector<Event> take_events();
 
 }  // namespace invasion

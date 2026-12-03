@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-12-03: invasions, Tasks 1-4 of 8 (branch `online`, not merged, not pushed)
+
+**Done**
+- Team string (`invasion_model`), server (`teams`, `candidates`, `results`, `news`; 32 server tests OK).
+- A team named by the input step `invade TOKEN TEAM` appears on a cleared random floor (`invasion_hooks.cpp`);
+  refusals, forms, Kecleon and record/replay have scenarios; pictures looked at.
+- Protections: no drop of the invader's own item, no recruit, Thief/Covet, Knock Off and Trick/Switcheroo fail as under
+  Sticky Hold, no evolution hook; `invasion: won` / `lost` events. Scenarios `invasion_beaten`, `invasion_thief` pass;
+  `invasion_lost` failed with its call disabled and passes with it. Dev build made after the last edit.
+
+**Open**
+- The wider run `./dev port test -R "invasion|ledger|input_script"` had not finished when this was written: Task 4 is
+  not yet marked complete in the plan ledger.
+- No scenario reaches the evolution hook, or the fixed-room, mission-floor and guest refusals.
+- Not client-facing yet: nothing fetches or shares a team, no settings or UI.
+
+**Next**
+- Read the wider run's result; then Task 5 of `docs/superpowers/plans/2026-12-03-team-snapshots-and-invasions.md`
+  (quicksave marks, `invasion_store`). Progress: `.superpowers/sdd/2026-12-03-team-snapshots-and-invasions/progress.md`.
+
 ## 2026-12-03: plan for team snapshots and invasions (branch `online`)
 
 **Done**
