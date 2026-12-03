@@ -120,6 +120,13 @@ int main() {
     // Disabled-state pointer comes from the resolved input context, not guessed cfg padding.
     f.put(0x02100014,0x00308213);f.put(0x021000B0,0x02100800);f.put(0x02100800,3,1);s=model.capture(f.reader(),17);CHECK(s->target()&&!s->target()->rows[0].enabled);CHECK(!router.request(*s,action(*s,0)));
     f.put(0x02100800,0,1);s=model.capture(f.reader(),18);CHECK(router.request(*s,action(*s)));
+    {   // The dungeon's move actions keep the option states on the stack, in DTCM; only bit 0 means unavailable (EU IsMenuOptionActive).
+        auto main_ram=f.reader();uint8_t dtcm[2]={2,1};
+        Read both=[&](uint32_t a,uint8_t* p,size_t n){if(a>=0x027E1C14&&a+n<=0x027E1C16){std::copy_n(dtcm+(a-0x027E1C14),n,p);return true;}return main_ram(a,p,n);};
+        f.put(0x021000B0,0x027E1C14);auto r=model.capture(both,18);
+        CHECK(r->target()&&r->target()->rows[0].enabled&&!r->target()->rows[1].enabled);
+        f.put(0x021000B0,0x02100800);s=model.capture(f.reader(),18);
+    }
     CHECK(!router.resolve(*s,{1,1,true,1,1},true,false,false).held&&!router.pending()); // F1 intercept
     CHECK(!router.resolve(*s,{1,1,true},false,true,false).touch); // held closing input released
     CHECK(router.request(*s,action(*s)));output=router.resolve(*s,{128,128,false},false,false,true);CHECK(output.held==128&&!router.pending()); // exclusive replay

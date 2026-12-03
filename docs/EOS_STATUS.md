@@ -12,6 +12,9 @@
 - Same fault class for any two windows of one kind (3 rich menus; second list/collection/advanced/moves/talk box/alert): all
   drawn now. Unit test `test_everything_drawn`; `Snapshot::drawn()` is the one list of what the port draws.
 - An unavailable row under the cursor ("Job List" with no job) looked selectable (pale text on the green bar): dull bar, red text.
+- Dungeon move actions (Use / Set / Shift) showed every entry unavailable and could not be clicked: the option states are on the
+  stack in DTCM, which the model refused to read; and only bit 0 means unavailable (EU IsMenuOptionActive). `guest_data` now.
+  The grey/red difference was under the default picture limit: give menu pictures a 0.05 limit.
 - Every scenario now runs with `EOS_UI_VANISH_TRACE=1` and forbids `VANISH`. The `skip_seen_scenes` portrait line was a false
   alarm of the trace (a window the game had destroyed kept its claim; native and original frames 1055-1095 match): fixed.
 - New scenarios, pictures looked at: `native_menus_board_delete`, `native_menus_x_job_delete`.

@@ -13,7 +13,7 @@ struct Memory {
     bool ok = true;
     uint32_t get(uint32_t a, size_t n = 4) {
         uint8_t b[4]{};
-        if (a < 0x02000000 || a > 0x02400000 - n || !read(a, b, n)) { ok = false; return 0; }
+        if (!guest_data(a, n) || !read(a, b, n)) { ok = false; return 0; }
         uint32_t v = 0;
         for (size_t i = 0; i < n; ++i) v |= uint32_t(b[i]) << (8*i);
         return v;
@@ -517,7 +517,8 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
                 }
                 safe &= ended && !row.label.empty();
                 row.result = int32_t(m.get(items+r*260+256));
-                row.enabled = !(flags & 0x200) || (states >= 0x02000000 && states <= 0x02400000-count && m.get(states+r,1) == 0);
+                // States: main RAM, or the stack in DTCM (the dungeon's move actions). Only bit 0 means unavailable.
+                row.enabled = !(flags & 0x200) || (guest_data(states,count) && !(m.get(states+r,1) & 1));
                 row.identity = identity(row); v.rows.push_back(std::move(row));
             }
             // The result is read in any state (it becomes valid as the menu leaves state 4), independent of row safety.

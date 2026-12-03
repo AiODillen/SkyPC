@@ -7,4 +7,4 @@ step 1400 press A 2
 step 1600 press A 2
 frames 1701
 shot 1500 moves_list
-shot 1700 move_actions
+shot 1700 move_actions 0.05

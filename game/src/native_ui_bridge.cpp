@@ -28,7 +28,7 @@ struct Trace {
 };
 Trace& trace(){static Trace t;return t;}
 Read reader(NtrCpu* c) { return [c](uint32_t a,uint8_t* p,size_t n){
-    if(n>0x400000 || a<0x02000000 || a>0x02400000-n)return false;
+    if(!guest_data(a,n))return false;
     for(size_t i=0;i<n;++i)p[i]=ntr_rd8(c,a+uint32_t(i));
     return true;
 };}
@@ -370,7 +370,7 @@ std::shared_ptr<const Snapshot> capture(ntr::Runtime& rt, uint64_t frame, const 
     for (int i = 0; i < 36; ++i) if (rt.overlay_loaded(i)) overlays |= uint64_t(1)<<i;
     model.scene(overlays);loaded_overlays.store(overlays,std::memory_order_relaxed);
     auto captured=model.capture([&](uint32_t a, uint8_t* dst, size_t n) {
-        if (n > 0x400000 || a < 0x02000000 || a > 0x02400000-n) return false;
+        if (!guest_data(a,n)) return false;
         for (size_t i = 0; i < n; ++i) dst[i] = rt.peek8(a+uint32_t(i));
         return true;
     },frame,[&](uint32_t a,uint8_t* dst,size_t n){

@@ -105,6 +105,10 @@ struct Window {
     std::shared_ptr<const TextMap> text_map;
     bool text_map_current = false;
 };
+// Guest data the model may read: main RAM and the DTCM (stack of the game's modal menu loops).
+constexpr bool guest_data(uint32_t a, size_t n) {
+    return n <= 0x400000 && ((a >= 0x02000000 && a <= 0x02400000-n) || (n <= 0x4000 && a >= 0x027E0000 && a <= 0x027E4000-n));
+}
 struct Snapshot {
     uint64_t frame = 0;
     std::vector<Window> windows;

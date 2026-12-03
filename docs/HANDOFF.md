@@ -538,6 +538,7 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   menu growth 1.6x stops at sibling windows); input stays with the guest (router injects D-pad/A presses; page actions = D-pad Left/Right).
   **One panel per kind (2026-12-03):** a second window of a kind must get a place too (`stack_plain_menus`, `textboxes()`);
   add every new draw accessor to `Snapshot::drawn()` and to `test_everything_drawn`.
+  **Guest reads:** menu data can live in DTCM (0x027E0000, the stack of modal loops): use `guest_data`, not a main-RAM check.
   **Golden rule:** a claimed window with no native draw vanishes. Claim rules (raw memory, no journal) must mirror `drawable`/accessors exactly: menus need the same row checks (plain ASCII + 81A8-81AB arrows),
   TextBoxes, dialogue, alert and advanced text boxes are never claimed after an unmapped glyph (`bad_glyph[slot]`) or an icon without asset (`bad_icon[slot]`); both make the model's text `unsupported`. Run `EOS_UI_VANISH_TRACE=1` (logs claimed-but-undrawn
   windows persisting 20 captures, ignores empty ones) on every new save/scenario; it found the nickname-keyboard and move-actions-menu vanishes.
