@@ -1,5 +1,6 @@
-# Invasions: beaten invaders drop their loot like any enemy (owner, 2026-12-03) and cannot be recruited. The leader's
-# move 1 is made Heat Wave (230: every enemy in the room); the invaders have 1 HP, only Splash and a held item (20) each.
+# Invasions: beaten invaders leave nothing behind (their held item cannot be obtained; the reward is the prize, owner
+# 2026-12-03) and cannot be recruited. The leader's move 1 is made Heat Wave (230: every enemy in the room); the
+# invaders have 1 HP, only Splash and a held item (20) each.
 save eos-drenched-bluff
 repeat 600 870 45 press A 2
 setting interface.achievement_toasts=false
@@ -22,6 +23,7 @@ shot 3000 after
 frames 3001
 expect ^invasion: team aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa arrived \(4\)$
 expect ^invasion: no recruit$
+expect ^invasion: no drop$
 expect ^invasion: won$
 # (an item put on the floor by a defeat is a SpawnItem from SpawnDroppedItem)
-expect ^ledger: callsite 29 0234626c$
+forbid ^ledger: callsite 29 0234626c$

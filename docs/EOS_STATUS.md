@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-12-03: invasions: held items unobtainable again; reward works (branch `online`)
+
+**Done**
+- Owner: with a reward, invaders' held items must be unobtainable by any means. Drop, Thief/Covet, Knock Off,
+  Trick/Switcheroo and recruiting are all blocked (also no ordinary random drop); the item each came with is kept across
+  a quicksave (`<save>.invasion`). `invasion_beaten`, `_thief`, `_quicksave` failed first, pass now.
+- Reward: bag, else dropped at the leader's feet, ledger origin `invader_reward` in both places (`Ledger::appeared`);
+  money refused. `invasion_reward`, `_full`, `_refused` pass, pictures looked at. Dev build made.
+
+**Open**
+- The Task 6 completion run `-R "invasion|ledger|input_script|online_server"` had not finished when this was written.
+
+**Next**
+- Read that run; Task 7 (client: share, fetch, report; plan note "Owner changes after Task 4").
+
 ## 2026-12-03: invasions, Task 5 done, Task 6 (reward) in progress (branch `online`)
 
 **Done**

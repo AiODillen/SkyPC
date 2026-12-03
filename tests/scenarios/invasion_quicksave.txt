@@ -4,6 +4,7 @@ save eos-drenched-bluff
 repeat 600 870 45 press A 2
 setting interface.achievement_toasts=false
 env EOS_INVASION_TRACE=1
+env EOS_LEDGER_TRACE=1
 arg --poke-at-frame 900 022abbe3 255
 step 1300 invade aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0 1/5370696b65/6.30.1.0.0.255.255.500.000000000000000000.20..254-0-0-100/94.30.1.0.0.255.255.500.000000000000000000.20..254-0-0-100/149.30.1.0.0.255.255.500.000000000000000000.20..254-0-0-100/248.30.1.0.0.255.255.500.000000000000000000.20..254-0-0-100
 step 1600 press X 2
@@ -37,3 +38,6 @@ expect_again ^invasion: resumed \(4\)$
 expect_again ^invasion: refused \(used\)$
 expect_again ^invasion: no recruit$
 expect_again ^invasion: won$
+# (what each invader came with is kept too: still nothing to be had from them)
+expect_again ^invasion: no drop$
+forbid_again ^ledger: callsite 29 0234626c$

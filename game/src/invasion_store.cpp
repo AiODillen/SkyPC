@@ -1,6 +1,6 @@
 // The file is text:
 //   skypc-invasion 1
-//   S <save hash> <dungeon> <floor key> <token or -> <team name in hex or -> <reward item> <unique ids with commas, or ->
+//   S <save hash> <dungeon> <floor key> <token or -> <team name in hex or -> <reward item> <unique id:held item, with commas, or ->
 //   end
 #include "invasion_store.hpp"
 
@@ -63,8 +63,11 @@ bool Store::parse(std::istream& in) {
         if (up != kNone) {
             std::istringstream ids(up);
             for (std::string id; std::getline(ids, id, ',');) {
-                if (!number(id, 0xffffffff, v)) return false;
-                s.up.push_back(uint32_t(v));
+                const size_t colon = id.find(':');
+                uint64_t item = 0;
+                if (colon == std::string::npos || !number(id.substr(0, colon), 0xffffffff, v) || !number(id.substr(colon + 1), 1399, item))
+                    return false;
+                s.up.push_back({uint32_t(v), uint16_t(item)});
             }
         }
         snapshots_.emplace_back(save, std::move(s));
@@ -111,7 +114,7 @@ bool Store::write(const std::filesystem::path& file) const {
             out << "S " << save << ' ' << unsigned(s.dungeon) << ' ' << s.floor_key << ' ' << (s.token.empty() ? kNone : s.token)
                 << ' ' << (s.name.empty() ? std::string(kNone) : to_hex(s.name)) << ' ' << s.reward << ' ';
             if (s.up.empty()) out << kNone;
-            for (size_t i = 0; i < s.up.size(); ++i) out << (i ? "," : "") << s.up[i];
+            for (size_t i = 0; i < s.up.size(); ++i) out << (i ? "," : "") << s.up[i].id << ':' << s.up[i].item;
             out << '\n';
         }
         out << "end\n";

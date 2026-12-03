@@ -30,8 +30,8 @@ $(git merge-base spike/invaders online) spike/invaders -- game`.
 - No invasion in a dungeon the save has not cleared yet, retries of a first clear included (owner, 2026-12-03). Each
   dungeon id counts for itself.
 - At most one invasion per dungeon run. The chance per floor comes from the server; the player picks rare/normal/often.
-- Invaders: normal enemy AI, cannot be recruited, do not evolve, normal experience. Their held item drops when they are
-  beaten and can be taken like any enemy's (owner, 2026-12-03).
+- Invaders: normal enemy AI, cannot be recruited, do not evolve, normal experience. Their held item cannot be obtained
+  by any means: the reward is the prize (owner, 2026-12-03, after trying it the other way).
 - Losing costs nothing beyond the normal defeat. Beating the whole team pays an item from the server's table, recorded
   in the ledger as `invader_reward`. Leaving the floor with invaders alive is no result.
 - Every field of a received team is range-checked before it reaches guest memory. A team that fails is dropped whole.
@@ -43,7 +43,7 @@ $(git merge-base spike/invaders online) spike/invaders -- game`.
 
 1. Invaders only carry items of category 4 (equipment: scarves, bands, specs). Berries, seeds, orbs and thrown items
    are left off.
-2. (Replaced by the owner, 2026-12-03.) The held item drops and can be taken with Thief, Knock Off, Trick and the rest.
+2. Item-taking moves treat an invader as if it had Sticky Hold (owner confirmed 2026-12-03).
 3. (Replaced by the owner, 2026-12-03: "reward, but no waiting".) The reward goes into the bag, or drops at the leader's
    feet when the bag is full, at the moment of winning. No storage, nothing owed. So the server sends the reward item
    with the candidate and the `invade` step carries it; the result is still reported.
@@ -212,9 +212,9 @@ invader of the floor fainted) and `Lost` (the leader defeated, not revived, whil
   a jump into that function's own Sticky Hold (or failure) branch; invaders' `should evolve` stays 0.
 - [ ] **Step 5:** `./dev port test -R "invasion|ledger"` passes. - [ ] **Step 6:** Commit `invasions: protections`.
 
-> **Owner change after Task 4 (2026-12-03), overrides Tasks 4-8 where they differ:** invaders' held items drop and can
-> be taken (the drop, Takeaway, Knock Off and Swap hooks go); the reward is given on the spot (bag, else at the leader's
-> feet). Task 5: no `Claim` list, only the run (with its reward item) and marks. Task 6: `invade TOKEN REWARD TEAM`,
+> **Owner changes after Task 4 (2026-12-03), override Tasks 4-8 where they differ:** the reward is given on the spot (bag,
+> else at the leader's feet); invaders' held items stay unobtainable (Task 4 as written; the item each came with is kept
+> across a quicksave). Task 5: no `Claim` list, only the run (with its reward item) and marks. Task 6: `invade TOKEN REWARD TEAM`,
 > `/v1/candidates` returns the reward, `/v1/results` only records; no `reward` step, no storage, no `invasion_reward_full`
 > waiting (it checks the item at the leader's feet instead). Task 7: no `take_rewards`, no re-reporting after a load.
 

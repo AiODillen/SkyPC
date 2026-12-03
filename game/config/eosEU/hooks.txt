@@ -331,6 +331,10 @@ main 0201028c before eos_ledger_removing
 main 02010308 before eos_ledger_removing
 main 0200f8f4 before eos_ledger_no_held           # SpecialProcAddItemToBag
 
-# Invasions (invasion_hooks.cpp): another player's team can be beaten and robbed like any enemy, not recruited.
+# Invasions (invasion_hooks.cpp): another player's team can be beaten, not robbed or recruited.
+ov029 0230b058 jump eos_invasion_drop 0230b108       # ApplyDamage: the defeated monster's drop block
+ov029 0232cdfc jump eos_invasion_takeaway 0232ce08   # DoMoveTakeaway: to the Sticky Hold branch
+ov029 0232b1a0 jump eos_invasion_knock_off 0232b1ac  # DoMoveKnockOff: the same
+ov029 0232a808 jump eos_invasion_swap 0232a814       # DoMoveSwapItems: the same
 ov029 0230b24c jump eos_invasion_evolve 0230b268     # ApplyDamage: no evolution for a victorious invader
 ov029 0230e644 instead eos_invasion_recruit          # RecruitCheck

@@ -10,13 +10,19 @@
 
 namespace invasion {
 
+struct Invader {
+    uint32_t id = 0;    // monster +0xB0
+    uint16_t item = 0;  // the held item it came with (0: none), which cannot be obtained
+    bool operator==(const Invader&) const = default;
+};
+
 struct RunState {
     uint8_t dungeon = 0;
     uint16_t floor_key = 0;    // dungeon << 8 | floor the invaders are on
     std::string token;         // empty: no invasion in this run
     std::string name;          // the team's name, the game's bytes
     uint16_t reward = 0;       // the item beating it pays (0: none)
-    std::vector<uint32_t> up;  // unique ids (monster +0xB0) of the invaders still up
+    std::vector<Invader> up;   // the invaders still up
     bool operator==(const RunState&) const = default;
 };
 

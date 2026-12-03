@@ -1,6 +1,5 @@
-# Invasions: an invader's held item can be stolen like any enemy's (owner, 2026-12-03). The leader's moves are made
-# Thief (214), Knock Off (249) and Trick (209) and used on a Charizard with 999 HP that holds item 20 and only has
-# Splash. Trick fails by itself (the leader holds nothing); Thief then takes the item.
+# Invasions: an invader's held item cannot be taken. The leader's moves are made Thief (214), Knock Off (249) and
+# Trick (209) and used on a Charizard with 999 HP that holds item 20 and only has Splash.
 save eos-drenched-bluff
 repeat 600 870 45 press A 2
 setting interface.achievement_toasts=false
@@ -44,5 +43,8 @@ step 2900 move 3
 repeat 2960 3060 50 press B 2
 shot 3200 after
 frames 3201
-expect ^invasion: team a{32} arrived \(1\)$
-expect ^ledger: new [0-9a-f]+ kind 20 origin [a-z_]+ at bag:2$
+expect ^invasion: held on \(takeaway\)$
+expect ^invasion: held on \(knock off\)$
+expect ^invasion: held on \(swap\)$
+forbid ^ledger: new [0-9a-f]+ kind 20 
+forbid ^ledger: callsite 29 0234626c$
