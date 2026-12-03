@@ -82,7 +82,8 @@ save format are not changed.
   unchanged. Nothing is sent anywhere unless you switch online features on.
 - **Invasions (early, with online on).** *Let other teams invade*: another player's team may appear as enemies in a
   dungeon you have cleared before, at most once per visit; beat all of them for a reward (their own items cannot be
-  taken, and they cannot be recruited). *Share my team* lets others meet yours. Both are off by default.
+  taken, and they cannot be recruited). *Share my team* lets others meet yours. Both are off by default; switch sharing off (not
+  just online features) to take your team back from the server.
 - **Online (early).** Settings → Online, off by default. With a server address entered, your team name and item history
   are sent to that server after the game saves; "Delete my online data" removes them there. There is no public server;
   one can be run from `server/`.

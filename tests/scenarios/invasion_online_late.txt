@@ -15,7 +15,7 @@ step 1300 faint
 repeat 1450 9000 250 press B 2
 repeat 1575 9000 250 press A 2
 frames 9201
-expect_server ^POST /v1/candidates auth=yes$
+expect_server ^POST /v1/candidates auth=yes nameless$
 expect ^invasion: candidate dropped \(run over\)$
 forbid ^invasion: team
 forbid ^invasion: refused

@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-04: invasions reviewed, three findings fixed (branch `online`, not merged)
+
+**Done**
+- Whole-branch review: no critical findings. Fixed, each with a test that failed first: a reward that cannot be put
+  down is said to be lost (`invasion_reward_lost`); a shared team is taken back also after sharing was switched off
+  with the game closed (`online_take_back`, `shared` flag in `online-account.txt`); the question for opponents sends
+  no names (`invasion_online`). Dev build made.
+
+**Open**
+- Minor, left: `test_invade()` runs only with a German locale; result retries have no backoff; a resumed quicksave
+  asks the server again; server opens 3 tokens per question; co-op sharing includes player 2's partner; invaders may
+  stand on stairs; news carries an unused name.
+- Not run: rescue after a defeat by invaders, Monster House / dark floor / full team, a real server (USER_CHECKS).
+
+**Next**
+- Owner decides: deploy the server, merge `online` or keep it, release.
+
 ## 2026-12-03: team snapshots and invasions built, tasks 1-8 (branch `online`, review pending)
 
 **Done**

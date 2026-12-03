@@ -1,0 +1,122 @@
+# Invasions: the bag is full and the reward cannot be put down either: the player is told it is lost, not that it lies there.
+save eos-drenched-bluff
+# (testing: the drop finds no place)
+env EOS_TEST_DROP_FAILS=1
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+env EOS_INVASION_TRACE=1
+env EOS_LEDGER_TRACE=1
+# (Drenched Bluff, dungeon 3, counts as cleared before: bits 0-7 of the game's list)
+arg --poke-at-frame 900 022abbe3 255
+arg --poke-at-frame 1500 021baf8c 1
+arg --poke-at-frame 1500 021baf90 230
+arg --poke-at-frame 1500 021baf91 0
+arg --poke-at-frame 1500 021baf92 30
+arg --poke-at-frame 1000 022a4170 1
+arg --poke-at-frame 1000 022a4174 70
+arg --poke-at-frame 1000 022a4176 1
+arg --poke-at-frame 1000 022a417a 70
+arg --poke-at-frame 1000 022a417c 1
+arg --poke-at-frame 1000 022a4180 70
+arg --poke-at-frame 1000 022a4182 1
+arg --poke-at-frame 1000 022a4186 70
+arg --poke-at-frame 1000 022a4188 1
+arg --poke-at-frame 1000 022a418c 70
+arg --poke-at-frame 1000 022a418e 1
+arg --poke-at-frame 1000 022a4192 70
+arg --poke-at-frame 1000 022a4194 1
+arg --poke-at-frame 1000 022a4198 70
+arg --poke-at-frame 1000 022a419a 1
+arg --poke-at-frame 1000 022a419e 70
+arg --poke-at-frame 1000 022a41a0 1
+arg --poke-at-frame 1000 022a41a4 70
+arg --poke-at-frame 1000 022a41a6 1
+arg --poke-at-frame 1000 022a41aa 70
+arg --poke-at-frame 1000 022a41ac 1
+arg --poke-at-frame 1000 022a41b0 70
+arg --poke-at-frame 1000 022a41b2 1
+arg --poke-at-frame 1000 022a41b6 70
+arg --poke-at-frame 1000 022a41b8 1
+arg --poke-at-frame 1000 022a41bc 70
+arg --poke-at-frame 1000 022a41be 1
+arg --poke-at-frame 1000 022a41c2 70
+arg --poke-at-frame 1000 022a41c4 1
+arg --poke-at-frame 1000 022a41c8 70
+arg --poke-at-frame 1000 022a41ca 1
+arg --poke-at-frame 1000 022a41ce 70
+arg --poke-at-frame 1000 022a41d0 1
+arg --poke-at-frame 1000 022a41d4 70
+arg --poke-at-frame 1000 022a41d6 1
+arg --poke-at-frame 1000 022a41da 70
+arg --poke-at-frame 1000 022a41dc 1
+arg --poke-at-frame 1000 022a41e0 70
+arg --poke-at-frame 1000 022a41e2 1
+arg --poke-at-frame 1000 022a41e6 70
+arg --poke-at-frame 1000 022a41e8 1
+arg --poke-at-frame 1000 022a41ec 70
+arg --poke-at-frame 1000 022a41ee 1
+arg --poke-at-frame 1000 022a41f2 70
+arg --poke-at-frame 1000 022a41f4 1
+arg --poke-at-frame 1000 022a41f8 70
+arg --poke-at-frame 1000 022a41fa 1
+arg --poke-at-frame 1000 022a41fe 70
+arg --poke-at-frame 1000 022a4200 1
+arg --poke-at-frame 1000 022a4204 70
+arg --poke-at-frame 1000 022a4206 1
+arg --poke-at-frame 1000 022a420a 70
+arg --poke-at-frame 1000 022a420c 1
+arg --poke-at-frame 1000 022a4210 70
+arg --poke-at-frame 1000 022a4212 1
+arg --poke-at-frame 1000 022a4216 70
+arg --poke-at-frame 1000 022a4218 1
+arg --poke-at-frame 1000 022a421c 70
+arg --poke-at-frame 1000 022a421e 1
+arg --poke-at-frame 1000 022a4222 70
+arg --poke-at-frame 1000 022a4224 1
+arg --poke-at-frame 1000 022a4228 70
+arg --poke-at-frame 1000 022a422a 1
+arg --poke-at-frame 1000 022a422e 70
+arg --poke-at-frame 1000 022a4230 1
+arg --poke-at-frame 1000 022a4234 70
+arg --poke-at-frame 1000 022a4236 1
+arg --poke-at-frame 1000 022a423a 70
+arg --poke-at-frame 1000 022a423c 1
+arg --poke-at-frame 1000 022a4240 70
+arg --poke-at-frame 1000 022a4242 1
+arg --poke-at-frame 1000 022a4246 70
+arg --poke-at-frame 1000 022a4248 1
+arg --poke-at-frame 1000 022a424c 70
+arg --poke-at-frame 1000 022a424e 1
+arg --poke-at-frame 1000 022a4252 70
+arg --poke-at-frame 1000 022a4254 1
+arg --poke-at-frame 1000 022a4258 70
+arg --poke-at-frame 1000 022a425a 1
+arg --poke-at-frame 1000 022a425e 70
+arg --poke-at-frame 1000 022a4260 1
+arg --poke-at-frame 1000 022a4264 70
+arg --poke-at-frame 1000 022a4266 1
+arg --poke-at-frame 1000 022a426a 70
+arg --poke-at-frame 1000 022a426c 1
+arg --poke-at-frame 1000 022a4270 70
+arg --poke-at-frame 1000 022a4272 1
+arg --poke-at-frame 1000 022a4276 70
+arg --poke-at-frame 1000 022a4278 1
+arg --poke-at-frame 1000 022a427c 70
+arg --poke-at-frame 1000 022a427e 1
+arg --poke-at-frame 1000 022a4282 70
+arg --poke-at-frame 1000 022a4284 1
+arg --poke-at-frame 1000 022a4288 70
+arg --poke-at-frame 1000 022a428a 1
+arg --poke-at-frame 1000 022a428e 70
+step 1300 invade aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 73 1/5370696b65/6.30.1.0.0.255.255.500.000000000000000000.20..254-0-0-100/94.30.1.0.0.255.255.500.000000000000000000.20..254-0-0-100/149.30.1.0.0.255.255.500.000000000000000000.20..254-0-0-100/248.30.1.0.0.255.255.500.000000000000000000.20..254-0-0-100
+step 1600 move 1
+repeat 1750 1950 50 press B 2
+step 2000 move 1
+repeat 2150 2350 50 press B 2
+step 2400 move 1
+repeat 2550 3750 40 press B 2
+shot 3800 after
+frames 3801
+expect ^invasion: reward 73 lost \(no room\)$
+forbid ^invasion: reward 73 (to bag|at the leader's feet)$
+forbid ^ledger: new [0-9a-f]+ kind 73 

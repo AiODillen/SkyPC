@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "http.hpp"
+#include "invasion_model.hpp"
 #include "online_sync.hpp"
 
 namespace online {
@@ -30,6 +31,7 @@ constexpr const char* kUserAgent = "skypc";
 // <data dir>/online-account.txt: for each server, the secret made for it and the account it gave ("-": not yet).
 struct Account {
     std::string secret, id;
+    bool shared = false;  // a team of ours may be on that server (set before it is sent, cleared once taken back)
 };
 using Accounts = std::map<std::string, Account>;
 
@@ -44,7 +46,11 @@ Accounts read_accounts(const std::filesystem::path& file) {
         std::istringstream l(line);
         std::string server;
         Account a;
-        if (l >> server >> a.secret >> a.id) out[server] = a.id == "-" ? Account{a.secret, ""} : a;
+        if (!(l >> server >> a.secret >> a.id)) continue;
+        if (a.id == "-") a.id.clear();
+        std::string flag;
+        a.shared = l >> flag && flag == "shared";
+        out[server] = a;
     }
     return out;
 }
@@ -65,7 +71,8 @@ bool write_accounts(const std::filesystem::path& file, const Accounts& all) {
     {
         std::ofstream out(temporary, std::ios::trunc);
         out << kAccountHeader << '\n';
-        for (const auto& [server, a] : all) out << server << ' ' << a.secret << ' ' << (a.id.empty() ? "-" : a.id) << '\n';
+        for (const auto& [server, a] : all)
+            out << server << ' ' << a.secret << ' ' << (a.id.empty() ? "-" : a.id) << (a.shared ? " shared" : "") << '\n';
         out.close();
         if (!out) return false;
     }
@@ -122,7 +129,11 @@ public:
         }
         const bool took_back = !moved && config_.share_team && !c.share_team && c.enabled;
         config_ = c;
-        if (took_back) {
+        if (c.share_team) std::erase_if(tasks_, [](const Task& t) { return t.kind == Task::Unshare; });
+        // Sharing is off: take back what was switched off just now, or what the account file says is still there (switched
+        // off while the game was not running, or before the server could be told).
+        else if (c.enabled && http::allowed(c.server) && (took_back || shared_on_server(c))) {
+            std::erase_if(tasks_, [](const Task& t) { return t.kind == Task::Share || t.kind == Task::Unshare; });
             tasks_.push_back({Task::Unshare, "", "", false});
             task_retry_at_ = {};
         }
@@ -207,6 +218,19 @@ private:
         std::string run, text;  // text: the team, or a result's token
         bool won = false;
     };
+
+    static bool shared_on_server(const Config& c) {
+        const Accounts all = read_accounts(account_file(c));
+        const auto it = all.find(c.server);
+        return it != all.end() && it->second.shared;
+    }
+    static void set_shared(const Config& c, bool shared) {
+        Accounts all = read_accounts(account_file(c));
+        const auto it = all.find(c.server);
+        if (it == all.end() || it->second.shared == shared) return;
+        it->second.shared = shared;
+        write_accounts(account_file(c), all);
+    }
 
     // (mutex_ held)
     bool upload_ready() const {
@@ -339,6 +363,7 @@ private:
             if (!r || r->status != 401) return r;
             Accounts all = read_accounts(account_file(c));  // (the server has forgotten us)
             all[c.server].id.clear();
+            all[c.server].shared = false;  // (and with it our team)
             write_accounts(account_file(c), all);
         }
         return std::nullopt;
@@ -349,9 +374,17 @@ private:
         const std::string team = "{\"team\":" + json_string(t.text) + "}";
         std::optional<http::Response> r;
         switch (t.kind) {
-        case Task::Share: r = ask(c, "PUT", "/v1/team", team); break;
+        case Task::Share: {
+            Account account;
+            if (!join(c, account)) set_shared(c, true);  // (noted first: a lost answer still gets taken back)
+            r = ask(c, "PUT", "/v1/team", team);
+            if (r && r->status == 200) set_shared(c, true);  // (the account may have been made anew)
+            break;
+        }
         case Task::Unshare: r = ask(c, "DELETE", "/v1/team", ""); break;
-        case Task::Candidates: r = ask(c, "POST", "/v1/candidates", team); break;
+        case Task::Candidates:  // (the strength needs numbers only: no names unless the team is shared)
+            r = ask(c, "POST", "/v1/candidates", "{\"team\":" + json_string(invasion::without_names(t.text)) + "}");
+            break;
         case Task::News: r = ask(c, "POST", "/v1/news", "{}"); break;
         case Task::Result:
             r = ask(c, "POST", "/v1/results", "{\"token\":" + json_string(t.text) + ",\"result\":\"" + (t.won ? "won" : "lost") + "\"}");
@@ -363,6 +396,7 @@ private:
             out.again = (t.kind == Task::Result || t.kind == Task::Unshare) && (!r || r->status != 400);
             return out;
         }
+        if (t.kind == Task::Unshare) set_shared(c, false);
         if (t.kind == Task::Candidates) {
             auto found = parse_candidates(r->body);
             if (!found.empty()) {  // (the server sends them in random order)

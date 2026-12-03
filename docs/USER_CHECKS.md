@@ -11,6 +11,8 @@ with the native work. Tick/remove items when the user confirms them.
   with *Share my team* and *Let other teams invade* on. Check: an invader that defeats a team member does not evolve;
   none appears on a boss or fixed floor, a mission-target floor or with a guest in the team; one in a Monster House, on a
   dark floor and beside a full team of four (not tried in the spike); the reward and the news lines read well.
+- Invasions: be defeated by invaders, send an SOS and get rescued: the floor should be new, with no leftover invaders
+  (from the code's floor seed; not run).
 - Invasions: open a save made with invaders on the floor (quicksave) in melonDS or on hardware (not tried).
 
 - Online, once a server of yours is running (`server/README.md`): Settings → Online, enter its https address, switch on,

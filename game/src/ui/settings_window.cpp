@@ -741,7 +741,8 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         const Rml::String what = "When on, your team name and the history of your items (which items you got, where, and what "
                                  "happened to them) are sent to the server above. With \"Share my team\", your dungeon team "
                                  "is sent too: the Pok\xc3\xa9mon, their nicknames, levels, stats, moves, IQ skills and held "
-                                 "equipment. No save file or game data is sent.";
+                                 "equipment. With \"Let other teams invade\", its numbers without any names are sent to find "
+                                 "teams of similar strength, and not kept. No save file or game data is sent.";
 
         bool_row(leftPane, rightPane, "Online features", SETTING(online_enabled),
             "Off by default. While on, the data described on the left is sent after the game saves; switching it off stops "
@@ -770,7 +771,8 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         const auto off = [] { return !cfg().online_enabled; };
         bool_row(leftPane, rightPane, "Share my team", SETTING(online_share_team),
             "Off by default. Your team is sent when you enter a dungeon, and other players may meet it as invaders. "
-            "Switching this off takes it back from the server.",
+            "Switching this off takes it back from the server, at once or as soon as it can be reached with online "
+            "features on. Switching online features off alone leaves it there.",
             off)
             .root()
             ->SetId("online-share-team");

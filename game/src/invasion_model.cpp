@@ -135,4 +135,12 @@ std::optional<Team> parse(std::string_view text) {
     return t;
 }
 
+std::string without_names(std::string_view text) {
+    std::optional<Team> t = parse(text);
+    if (!t) return {};
+    t->name = "Team";
+    for (Member& m : t->members) m.nick.clear();
+    return encode(*t);
+}
+
 }  // namespace invasion

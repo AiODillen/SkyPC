@@ -77,7 +77,7 @@ def parse(path):
          "expect": [], "forbid": list(ALWAYS_FORBID), "gaps": [], "shots": [], "vram": None, "ui": None,
          "launcher": False, "expect_launcher": [], "dump": None,
          "server": None, "expect_server": [], "forbid_server": [], "server_counts": [], "files": [], "absent": [], "pairs": [],
-         "again": None, "again_upto": None, "then": [], "then_args": [], "then_shots": [], "replay": None, "expect_again": [], "forbid_again": list(ALWAYS_FORBID)}
+         "seeds": [], "again": None, "again_upto": None, "then": [], "then_args": [], "then_shots": [], "replay": None, "expect_again": [], "forbid_again": list(ALWAYS_FORBID)}
     for n, raw in enumerate(open(path, encoding="utf-8"), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -150,6 +150,8 @@ def parse(path):
             s["forbid_server"].append(rest)
         elif cmd == "expect_server_count":
             s["server_counts"].append((int(w[0]), " ".join(w[1:])))
+        elif cmd == "seed":  # seed NAME TEXT: a file of the data folder before the run; \n, and {server} for its address
+            s["seeds"].append((w[0], rest.partition(" ")[2]))
         elif cmd == "file":
             s["files"].append((w[0], rest.partition(" ")[2].strip()))
         elif cmd == "absent":
@@ -236,9 +238,14 @@ def fake_server(mode, log_path, run_log=None):
                 body = None
             auth = self.headers.get("Authorization", "")
             items = f" items={len(body['items'])}" if body and "items" in body else ""
+            named = ""
+            if self.path == "/v1/candidates" and body and "team" in body:  # (the question needs numbers, not names)
+                parts = body["team"].split("/")
+                nameless = parts[1:2] == ["5465616d"] and all(m.split(".")[10] == "" for m in parts[2:])
+                named = " nameless" if nameless else " named"
             with open(log_path, "a", encoding="utf-8") as log:
                 log.write(f"{self.command} {self.path}{items}{' bad-json' if body is None else ''} "
-                          f"auth={'yes' if auth.startswith('Bearer ') else 'no'}\n")
+                          f"auth={'yes' if auth.startswith('Bearer ') else 'no'}{named}\n")
             if mode == "slow" and self.command == "DELETE":
                 time.sleep(1.5)
             late = mode == "invader-late" and self.path == "/v1/candidates"
@@ -339,6 +346,9 @@ def main():
     if s["server"]:
         url, _ = fake_server(s["server"], server_log, os.path.join(out, "run.log"))
         s["settings"].append("online.server=" + url)
+        for seed_name, text in s["seeds"]:
+            with open(os.path.join(out, "data", seed_name), "w", encoding="utf-8") as f:
+                f.write(text.replace("\\n", "\n").replace("{server}", url))
     if s["settings"]:
         with open(os.path.join(out, "data", "settings.ini"), "w") as f:
             f.write("\n".join(s["settings"]) + "\n")

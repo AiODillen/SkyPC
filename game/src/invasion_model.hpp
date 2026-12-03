@@ -41,6 +41,8 @@ constexpr size_t kMaxText = 2048, kMaxMembers = 4, kMaxMoves = 4, kMaxName = 10;
 // range (the plan's table), nothing longer than kMaxText and nothing it did not use up.
 std::string encode(const Team& t);
 std::optional<Team> parse(std::string_view text);
+// The same team with a fixed team name and no nicknames: for a question that needs only its strength. Not a team: "".
+std::string without_names(std::string_view text);
 bool excluded_species(uint16_t species);  // entries of the monster table that are not Pokemon
 bool name_ok(std::string_view bytes);     // printable in the game's set, no text tags, at most kMaxName
 

@@ -20,6 +20,7 @@ struct Event {
     uint16_t item = 0;
     std::string team_name;  // the game's bytes
     bool at_feet = false;   // RewardGiven: the bag was full
+    bool lost = false;      // RewardGiven: the bag was full and there was nowhere to put it down either
 };
 
 // `reward`: the item beating the whole team pays (0: none), into the bag, else at the leader's feet.

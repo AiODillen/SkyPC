@@ -1,0 +1,14 @@
+# Sharing was switched off while the game was not running (or before the server could be told): the team the account
+# file says is on the server is taken back.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+setting online.enabled=true
+env EOS_ONLINE_LIVE=1
+server
+seed online-account.txt skypc-account 1\n{server} aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb shared\n
+frames 3001
+expect_server ^DELETE /v1/team auth=yes$
+expect_server_count 1 ^DELETE
+forbid_server /v1/join
+file data/online-account.txt ^http://\S+ a{64} b{32}$

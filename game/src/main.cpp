@@ -3496,7 +3496,10 @@ private:
             if (e.type == invasion::Event::Won || e.type == invasion::Event::Lost) online::result(e.token, e.type == invasion::Event::Won);
             if (e.type == invasion::Event::RewardGiven) {
                 const std::string item = item_text.loaded() ? eos::item_info::plain(item_text.raw(eos::item_info::kNameBase + e.item)) : "an item";
-                ui::push_toast({"info", "Reward: " + item, e.at_feet ? "Your bag is full: it lies at your feet." : "It is in your bag.",
+                ui::push_toast({"info", (e.lost ? "Reward lost: " : "Reward: ") + item,
+                                e.lost      ? "Your bag is full and there was no room to put it down."
+                                : e.at_feet ? "Your bag is full: it lies at your feet."
+                                            : "It is in your bag.",
                                 std::chrono::seconds(5)});
             }
             if (e.type != invasion::Event::Spawned) continue;

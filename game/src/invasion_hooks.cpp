@@ -227,12 +227,16 @@ void give_reward(NtrCpu* c, uint32_t leader) {
     gcall(c, kInitStandardItem, item, id, 0);  // (0: not sticky)
     ledger::next_items_from(c, ledger::Origin{"invader_reward", "invasion " + l.token});
     const bool in_bag = gcall(c, kAddItemToBagNoHeld, item) & 0xff;
-    if (!in_bag) gcall(c, kSpawnDroppedItem, leader, leader + 4, item, 1);
+    static const bool drop_fails = std::getenv("EOS_TEST_DROP_FAILS") != nullptr;  // (testing: no place to drop)
+    const bool dropped = !in_bag && !drop_fails && (gcall(c, kSpawnDroppedItem, leader, leader + 4, item, 1) & 0xff);
     ledger::items_done(c);
     c->r[13] = sp;
-    std::fprintf(stderr, "invasion: reward %u %s\n", unsigned(id), in_bag ? "to bag" : "at the leader's feet");
-    l.events.push_back({Event::RewardGiven, l.token, id, l.team_name, !in_bag});
-    say(c, leader, in_bag ? "A reward for beating the team is in your bag." : "A reward for beating the team lies at your feet.");
+    const bool lost = !in_bag && !dropped;
+    std::fprintf(stderr, "invasion: reward %u %s\n", unsigned(id), in_bag ? "to bag" : dropped ? "at the leader's feet" : "lost (no room)");
+    l.events.push_back({Event::RewardGiven, l.token, id, l.team_name, dropped, lost});
+    say(c, leader, in_bag    ? "A reward for beating the team is in your bag."
+                   : dropped ? "A reward for beating the team lies at your feet."
+                             : "There was no room for the reward: it is lost.");
 }
 
 RunState current() {

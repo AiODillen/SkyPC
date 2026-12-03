@@ -17,7 +17,8 @@ To use it you need your own legally obtained copy of the game.
 ## Online data
 
 The online features (off by default) send a player's own team name, item history and, with *Share my team* on, a team
-description made of numbers (species, moves, stats, item numbers) and the names the player typed. No ROM content: names
+description made of numbers (species, moves, stats, item numbers) and the names the player typed (with only invasions on, the numbers without names, which the server does not keep). A shared
+team is taken back when sharing is switched off, as soon as the server can be told. No ROM content: names
 of Pokémon, moves and items are read from each player's own ROM.
 
 ## What must never be committed

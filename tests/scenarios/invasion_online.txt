@@ -25,7 +25,8 @@ repeat 3050 4250 40 press B 2
 shot 4300 after
 frames 4301
 expect_server ^PUT /v1/team auth=yes$
-expect_server ^POST /v1/candidates auth=yes$
+expect_server ^POST /v1/candidates auth=yes nameless$
+file data/online-account.txt ^http://\S+ \S+ \S+ shared$
 expect_server ^POST /v1/results auth=yes$
 expect_server_count 1 ^PUT /v1/team
 expect_server_count 1 ^POST /v1/candidates

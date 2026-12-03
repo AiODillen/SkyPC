@@ -151,6 +151,18 @@ int main() {
         for (int id : {379, 380, 381, 382, 383, 384, 418, 419, 420, 421, 460, 461, 534, 535, 536, 552})
             for (int s : {id, id + 600}) check(taken(with([&](Member& m) { m.species = uint16_t(s); })), "accepted species " + std::to_string(s));
     }
+    {   // without_names: what a question about opponents sends (the score needs only numbers)
+        Team t = team(2);
+        const auto bare = parse(without_names(encode(t)));
+        check(bare && bare->name == "Team" && bare->members.size() == 2 && bare->members[0].nick.empty() && bare->members[1].nick.empty(),
+              "no team name, no nicknames");
+        if (bare) {
+            for (Member& m : t.members) m.nick.clear();
+            t.name = "Team";
+            check(*bare == t, "everything else as it was");
+        }
+        check(without_names("nonsense").empty(), "not a team: nothing");
+    }
     if (failures) return 1;
     std::puts("invasion_model: ok");
     return 0;
