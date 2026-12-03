@@ -62,6 +62,9 @@ An account has at most 20 invasions without a result, each for 7 days; decided o
 | `POST /v1/results` (Bearer) | `{"token", "result": "won" or "lost"}` | `{"reward": item number or 0}` |
 | `POST /v1/news` (Bearer) | `{}` | `{"news": "<won or lost> <asker name hex>\n..."}` |
 
+Results are reported by the player who was invaded; news tells the team's owner once. The client asks for
+candidates once per dungeon run and rolls the chance itself, once per floor.
+
 The team string is described in `docs/superpowers/plans/2026-12-03-team-snapshots-and-invasions.md`.
 
 Errors are `{"error": word}` with status 400, 401, 404, 413, 429, 500 or 503.

@@ -11,7 +11,12 @@ frames 30000
 expect ^online: sent [0-9]+, 0 left
 expect ^online: data deleted
 expect_server ^DELETE /v1/account auth=yes
-expect_server_count 1 ^DELETE
+expect_server ^PUT /v1/team auth=yes
+expect_server_count 1 ^DELETE /v1/team
+expect_server_count 1 ^DELETE /v1/account
+file data/settings.ini ^online.share_team = false
+file data/settings.ini ^online.invasions = true
+file data/settings.ini ^online.invasion_rate = 2
 absent data/online-account.txt
 absent game.sav.online
 file data/settings.ini ^online.enabled = false

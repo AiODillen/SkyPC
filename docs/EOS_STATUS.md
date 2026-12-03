@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-03: team snapshots and invasions built, tasks 1-8 (branch `online`, review pending)
+
+**Done**
+- Client: team shared at a dungeon run's first floor (`invasion_director`), another team fetched in cleared dungeons,
+  one roll per floor, `invade` recorded; results reported, news toasts. `invasion_online`, `_off`, `_late` pass.
+- Settings > Online: "Share my team", "Let other teams invade", "Invasions" (Rare/Normal/Often), off by default,
+  disabled while online is off; the notice and delete dialog name the shared team. `online_ui` passes, pictures looked at.
+- Windows: the changed game objects compile in `build/wintest` (the full cross build stops at `after_fixture`, which
+  runs a Windows host tool; not new). Dev build made.
+
+**Open**
+- The Task 8 completion run (online, invasion, ledger, settings, input_script, bug_report, ui_smoke), then one
+  whole-branch review. Nothing deployed, nothing merged or pushed.
+
+**Next**
+- Read that run; review (superpowers:executing-plans final review); owner decides merge/deploy.
+
 ## 2026-12-03: invasions: held items unobtainable again; reward works (branch `online`)
 
 **Done**

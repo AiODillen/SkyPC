@@ -14,6 +14,12 @@ To use it you need your own legally obtained copy of the game.
 - Original art, fonts, sounds and UI made for this project, or third-party assets under a compatible free licence. Every
   picture, font or sound is listed with its source in `tools/media_allowlist.txt`.
 
+## Online data
+
+The online features (off by default) send a player's own team name, item history and, with *Share my team* on, a team
+description made of numbers (species, moves, stats, item numbers) and the names the player typed. No ROM content: names
+of Pokémon, moves and items are read from each player's own ROM.
+
 ## What must never be committed
 
 - The ROM or any part of it: binaries (`arm9.bin`, overlays, `arm7.bin`), NitroFS files (`*.sdat`, `*.narc`, sprite,

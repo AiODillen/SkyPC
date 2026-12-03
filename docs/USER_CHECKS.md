@@ -7,8 +7,11 @@ with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
 
-- Invasions (branch `online`, once the client can fetch teams): an invader that defeats a team member does not evolve;
-  none appears on a boss or fixed floor, a mission-target floor or with a guest in the team.
+- Invasions (branch `online`): with a server of yours deployed and a second account sharing a team, play a real session
+  with *Share my team* and *Let other teams invade* on. Check: an invader that defeats a team member does not evolve;
+  none appears on a boss or fixed floor, a mission-target floor or with a guest in the team; one in a Monster House, on a
+  dark floor and beside a full team of four (not tried in the spike); the reward and the news lines read well.
+- Invasions: open a save made with invaders on the floor (quicksave) in melonDS or on hardware (not tried).
 
 - Online, once a server of yours is running (`server/README.md`): Settings → Online, enter its https address, switch on,
   play to a save; the status line should read "Up to date". Then "Delete my online data". Windows: the network code is

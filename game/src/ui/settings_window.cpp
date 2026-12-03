@@ -739,7 +739,9 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         auto& leftPane = add_child<Pane>(content, Pane::Type::Controlled);
         auto& rightPane = add_child<Pane>(content, Pane::Type::Uncontrolled);
         const Rml::String what = "When on, your team name and the history of your items (which items you got, where, and what "
-                                 "happened to them) are sent to the server above. No save file or game data is sent.";
+                                 "happened to them) are sent to the server above. With \"Share my team\", your dungeon team "
+                                 "is sent too: the Pok\xc3\xa9mon, their nicknames, levels, stats, moves, IQ skills and held "
+                                 "equipment. No save file or game data is sent.";
 
         bool_row(leftPane, rightPane, "Online features", SETTING(online_enabled),
             "Off by default. While on, the data described on the left is sent after the game saves; switching it off stops "
@@ -765,6 +767,24 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                           "only for this computer).");
         });
         leftPane.add_text(what);
+        const auto off = [] { return !cfg().online_enabled; };
+        bool_row(leftPane, rightPane, "Share my team", SETTING(online_share_team),
+            "Off by default. Your team is sent when you enter a dungeon, and other players may meet it as invaders. "
+            "Switching this off takes it back from the server.",
+            off)
+            .root()
+            ->SetId("online-share-team");
+        bool_row(leftPane, rightPane, "Let other teams invade", SETTING(online_invasions),
+            "Off by default. Another player's team may appear as enemies in a dungeon you have cleared before, at most once "
+            "per visit. Beating the whole team pays a reward; their own items cannot be taken. Starts with the next dungeon.",
+            off)
+            .root()
+            ->SetId("online-invasions");
+        enum_row(leftPane, rightPane, "Invasions", SETTING(online_invasion_rate), {0, 1, 2}, {"Rare", "Normal", "Often"},
+            "How often another team appears: half as often as the server suggests, as often, or twice as often.",
+            [] { return !cfg().online_enabled || !cfg().online_invasions; })
+            .root()
+            ->SetId("online-invasion-rate");
         leftPane.register_control(leftPane.add_select_button({
                                       .key = "Status",
                                       .getValue = [] { return online_status(); },
@@ -780,7 +800,7 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             push(std::make_unique<Modal>(Modal::Props{
                 .title = "Delete my online data",
                 .bodyText = "Online features are switched off, and the server above is asked to delete your account there, "
-                            "with its whole item history. Your save is not touched.",
+                            "with its whole item history and your shared team. Your save is not touched.",
                 .actions =
                     {
                         ModalAction{.label = "Cancel", .onPressed = [](Modal& m) { m.pop(); }},
@@ -800,7 +820,7 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         }),
             rightPane, [](Pane& pane) {
                 pane.clear();
-                pane.add_text("Asks the server above to delete your account and item history.");
+                pane.add_text("Asks the server above to delete your account, item history and shared team.");
             });
     });
 
