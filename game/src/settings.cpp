@@ -244,6 +244,13 @@ const Field kFields[] = {
               s.speedup = n;
               return true;
           }},
+    BOOL_FIELD("online.enabled", online_enabled),
+    Field{"online.server", [](const Settings& s) { return s.online_server; },
+          [](Settings& s, const std::string& v) {
+              if (v.size() > 200 || v.find_first_of(" \t\r\n") != std::string::npos) return false;
+              s.online_server = v;
+              return true;
+          }},
     BOOL_FIELD("controls.stick_moves", controls.stick_moves),
     BOOL_FIELD("controls.pad_stylus", controls.pad_stylus),
     ENUM_FIELD("controls.analog_movement", controls.analog_movement, kAnalogMovements),

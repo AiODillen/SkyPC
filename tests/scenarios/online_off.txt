@@ -1,0 +1,22 @@
+# Online off (the default): nothing is ever sent, even to a configured server.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+arg --poke-at-frame 900 022a4170 1 --poke-at-frame 900 022a4174 70 --poke-at-frame 900 022a4176 1 --poke-at-frame 900 022a417a 70
+step 1300 press X 2
+step 1340 press Down 2
+step 1360 press Down 2
+step 1380 press Down 2
+step 1400 press Down 2
+step 1420 press Down 2
+step 1460 press A 2
+step 1580 press A 2
+step 1720 press Up 2
+step 1760 press A 2
+frames 2401
+setting interface.achievement_toasts=false
+env EOS_LEDGER_TRACE=1
+env EOS_ONLINE_LIVE=1
+server
+forbid_server .
+forbid ^online:
+expect ^ledger: commit

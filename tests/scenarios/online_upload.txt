@@ -1,0 +1,30 @@
+# Online on: the account is made and the item history of the save is sent once; a second run has nothing to send.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+arg --poke-at-frame 900 022a4170 1 --poke-at-frame 900 022a4174 70 --poke-at-frame 900 022a4176 1 --poke-at-frame 900 022a417a 70
+step 1300 press X 2
+step 1340 press Down 2
+step 1360 press Down 2
+step 1380 press Down 2
+step 1400 press Down 2
+step 1420 press Down 2
+step 1460 press A 2
+step 1580 press A 2
+step 1720 press Up 2
+step 1760 press A 2
+frames 2401
+setting interface.achievement_toasts=false
+env EOS_LEDGER_TRACE=1
+setting online.enabled=true
+env EOS_ONLINE_LIVE=1
+server
+expect_server ^POST /v1/join auth=no
+expect_server ^POST /v1/records items=4 auth=yes
+expect ^online: sent 4, 0 left
+forbid ^online: server
+shot 2300 saved
+again 1100
+expect_again ^ledger: bags at
+forbid_again ^online:
+expect_server_count 1 ^POST /v1/records
+expect_server_count 1 ^POST /v1/join

@@ -1,5 +1,23 @@
 # Explorers of Sky port status
 
+## 2026-12-03: online server and account, tasks 1-4 of 5 (branch `online`)
+
+**Done**
+- `server/` (accounts and item histories, Python standard library, SQLite; ctest `online_server`).
+- `online_sync` (what to send, `<save>.online`), `http` (system curl / WinHTTP, cross-compiled for Windows only).
+- `online.{hpp,cpp}`: settings `online.enabled` (off) and `online.server` (empty), account in
+  `<data>/online-account.txt` (0600), upload after each ledger commit. Scenarios `online_upload`, `online_off`,
+  `online_replay`, `online_down`, `online_rubbish` (fake server in `scenario_test.py`); they passed with
+  `ledger_save_reload` and `settings`.
+
+**Broken / open**
+- A wider test run (`-R "online|ledger|settings|http|release_info|crash|report"`) had not finished at this commit.
+- No Online tab yet: the settings are set in settings.ini. Nothing is deployed.
+
+**Next**
+- Read that run, then Task 5 of `docs/superpowers/plans/2026-12-03-online-server-and-account.md` (Online tab,
+  deletion, docs), full suite, final review.
+
 ## 2026-12-03: main (0.6.9 menu fixes) merged into `online`
 
 **Done**

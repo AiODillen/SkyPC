@@ -104,10 +104,16 @@ bool read_bags(const Mem& m, Snapshot& out) {
 
 constexpr Box kBagBoxes[] = {Box::Bag, Box::BagEpisode, Box::BagRescue, Box::Storage};
 
+std::function<void(const State&)>& listener() {
+    static std::function<void(const State&)> told;
+    return told;
+}
+
 void commit(Live& l, const std::string& hash, const State& s) {
     if (l.read_only) return;
     l.store.commit(hash, s);
     if (!l.store.write(l.file)) std::fprintf(stderr, "ledger: cannot write %s\n", l.file.string().c_str());
+    else if (listener()) listener()(s);
     if (!tracing()) return;
     unsigned held = 0, unknown = 0, lost = 0;
     for (const auto& [id, r] : s.records) {
@@ -241,8 +247,11 @@ void tick(const Mem& m, uint64_t frame, bool dungeon, bool ground, int slot_over
     // rewrites the save) gets what is really held.
     if (l.at_write) capture(l);
     else if (!l.unsaved_hash.empty()) commit(l, l.unsaved_hash, l.ledger.state());
+    else if (!l.read_only && listener()) listener()(l.ledger.state());
     l.unsaved_hash.clear();
 }
+
+void on_commit(std::function<void(const State&)> told) { listener() = std::move(told); }
 
 void on_save(std::span<const uint8_t>) {
     Live& l = live();

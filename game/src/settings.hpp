@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <string>
 
 #include "cfie_game.hpp"
 #include "input.hpp"
@@ -148,6 +149,9 @@ struct Settings {
     bool same_type_partner = false;  // SameTypePartner
     bool appraise_all = false;    // AppraiseAll: Xatu's appraisal opens every box in the bag at once
     int text_speed = 1;        // characters shown per step 1-4 times the game's, 5 = whole pages at once
+    // Online (online.hpp). Off, and with no server, until the player says otherwise.
+    bool online_enabled = false;
+    std::string online_server;  // https://...
     // Controls
     input::Bindings controls = input::Bindings::defaults();
 };

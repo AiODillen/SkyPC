@@ -37,6 +37,11 @@ Scenario file (one command per line, # comments):
   launcher                       a fake RecompLauncher: RL_SESSION points the game at a local socket; the launcher answers
                                  "quiet" and keeps every line the game sends (launcher.log). Not on Windows
   expect_launcher REGEX          the game sent the launcher a line matching it
+  server [rubbish|down]          a fake online service on this machine, put into the settings (online.server); every
+                                 request is a line "METHOD path [items=N] auth=yes|no" in server.log. rubbish: it
+                                 answers HTML; down: nothing listens there
+  expect_server REGEX / forbid_server REGEX      a line / no line of server.log matches
+  expect_server_count N REGEX    exactly N lines of server.log match
   vram_growth MB [WARMUP [REGEX]] the game's graphics memory (Linux drm fdinfo) may grow at most MB after the WARMUP-th
                                  (default 1st) log line matching REGEX (default: dungeon or ground mode); skipped where not
                                  readable. The warm-up skips first-use allocations (driver caches) that are not a leak
@@ -63,7 +68,8 @@ ALWAYS_FORBID = [r"=== CRASH", r"^fatal:", r"layout: Controls chart shown", r"^n
 def parse(path):
     s = {"save": None, "scripts": [], "steps": [], "args": [], "settings": [], "env": [], "frames": None, "window": "1280x720",
          "expect": [], "forbid": list(ALWAYS_FORBID), "gaps": [], "shots": [], "vram": None, "ui": None,
-         "launcher": False, "expect_launcher": [], "dump": None, "pairs": [],
+         "launcher": False, "expect_launcher": [], "dump": None,
+         "server": None, "expect_server": [], "forbid_server": [], "server_counts": [], "pairs": [],
          "again": None, "expect_again": [], "forbid_again": list(ALWAYS_FORBID)}
     for n, raw in enumerate(open(path, encoding="utf-8"), 1):
         line = raw.strip()
@@ -118,6 +124,14 @@ def parse(path):
         elif cmd == "expect_launcher":
             s["launcher"] = True
             s["expect_launcher"].append(rest)
+        elif cmd == "server":
+            s["server"] = rest or "normal"
+        elif cmd == "expect_server":
+            s["expect_server"].append(rest)
+        elif cmd == "forbid_server":
+            s["forbid_server"].append(rest)
+        elif cmd == "expect_server_count":
+            s["server_counts"].append((int(w[0]), " ".join(w[1:])))
         elif cmd == "vram_growth":
             s["vram"] = (float(w[0]), int(w[1]) if len(w) > 1 else 1, " ".join(w[2:]) or r"layout: (dungeon|ground mode)")
         else:
@@ -172,6 +186,55 @@ def fake_launcher(path, log_path):
     return srv
 
 
+def fake_server(mode, log_path):
+    """The online service as far as the client can tell (docs/superpowers/plans/2026-12-03-online-server-and-account.md),
+    on a local port; each request is a line of log_path. Returns (url, server or None)."""
+    import hashlib
+    import json
+    import socket
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    open(log_path, "w").close()
+    if mode == "down":
+        with socket.socket() as s:  # (a port just freed: nothing listens there)
+            s.bind(("127.0.0.1", 0))
+            return f"http://127.0.0.1:{s.getsockname()[1]}", None
+
+    class Handler(BaseHTTPRequestHandler):
+        def any(self):
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            try:
+                body = json.loads(raw) if raw else {}
+            except ValueError:
+                body = None
+            auth = self.headers.get("Authorization", "")
+            items = f" items={len(body['items'])}" if body and "items" in body else ""
+            with open(log_path, "a", encoding="utf-8") as log:
+                log.write(f"{self.command} {self.path}{items}{' bad-json' if body is None else ''} "
+                          f"auth={'yes' if auth.startswith('Bearer ') else 'no'}\n")
+            if mode == "rubbish":
+                out = b"<html>502 Bad Gateway</html>"
+            elif self.path == "/v1/join":
+                out = json.dumps({"account": hashlib.sha256(body["secret"].encode()).hexdigest()[:32]}).encode()
+            elif self.command == "DELETE":
+                out = b'{"deleted": true}'
+            else:
+                out = b'{"refused": []}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+        do_GET = do_POST = do_DELETE = any
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_address[1]}", server
+
+
 def vram_kib(pid):
     """The process's VRAM (KiB) from its DRM file descriptors' fdinfo, or None where the driver does not say."""
     total, seen = {}, False
@@ -221,6 +284,10 @@ def main():
     if dump and not os.path.exists(os.path.join(dump, "state.sky")):
         print(f"skip: no bug dump {dump} (scenarios/ is local, never in git)")
         return SKIP
+    server_log = os.path.join(out, "server.log")
+    if s["server"]:
+        url, _ = fake_server(s["server"], server_log)
+        s["settings"].append("online.server=" + url)
     if s["settings"]:
         with open(os.path.join(out, "data", "settings.ini"), "w") as f:
             f.write("\n".join(s["settings"]) + "\n")
@@ -359,6 +426,19 @@ def main():
             hit = next((l for l in lines2 if re.search(rx, l)), None)
             if hit:
                 fails.append(f"second run: forbidden log line: {hit}")
+    if s["server"]:
+        asked = open(server_log, encoding="utf-8").read().splitlines()
+        for rx in s["expect_server"]:
+            if not any(re.search(rx, l) for l in asked):
+                fails.append(f"the server got no request matching: {rx}")
+        for rx in s["forbid_server"]:
+            hit = next((l for l in asked if re.search(rx, l)), None)
+            if hit:
+                fails.append(f"forbidden request: {hit}")
+        for n, rx in s["server_counts"]:
+            got_n = sum(bool(re.search(rx, l)) for l in asked)
+            if got_n != n:
+                fails.append(f"{got_n} requests match {rx}, expected {n}")
     goldens = os.path.join(ROOT, "scenarios", "goldens", name)
     pictures = [(frame, label, pct, os.path.join(out, label + ".png")) for frame, label, pct in s["shots"]] + pair_pictures
     if s["ui"]:

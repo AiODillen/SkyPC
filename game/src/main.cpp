@@ -33,6 +33,7 @@
 #include "cfie_game.hpp"
 #include "coop.hpp"
 #include "ledger.hpp"
+#include "online.hpp"
 #include "crash_report.hpp"
 #include "game_module.hpp"
 #include "report.hpp"
@@ -252,6 +253,7 @@ public:
         compare_.reset();  // (the DS window quits at the pipe's end)
         world_shadow_.shutdown();
         flush_save();
+        online::shutdown();  // (what that last write committed is sent next time)
         if (settings_dirty_ && !settings_path.empty()) save_settings(settings_path, settings);
         if (ui_ready_) {
             ui::shutdown();
@@ -1725,6 +1727,7 @@ public:
             presenter_.set_vsync(false);
             present_timed(&frame, shot_path, 0, 0, 0);
         }
+        online_tick();
         ledger_tick();
         if (++frames_since_save_ > 120) flush_save();
         if (script_shot) script_shot_.clear();
@@ -2317,7 +2320,9 @@ private:
         std::ostringstream timeline;
         for (size_t i = 0; i < checkpoint_settings_.size(); ++i) {
             const auto path = dir / ("settings-" + std::to_string(i) + ".ini");
-            ok = save_settings(path, checkpoint_settings_[i].value) && ok;
+            Settings shared = checkpoint_settings_[i].value;
+            shared.online_enabled = false, shared.online_server.clear();  // (dumps are passed around)
+            ok = save_settings(path, shared) && ok;
             files.push_back({path.filename().string(), report::read_file(path)});
             timeline << checkpoint_settings_[i].frame << ' ' << checkpoint_settings_[i].kind << '\n';
         }
@@ -2452,6 +2457,7 @@ private:
     // Puts edited settings into effect as they are changed (the game is running behind the menu).
     void apply_settings() {
         settings_dirty_ = true;
+        configure_online();  // (switched off: nothing more is sent from now on)
         if (checkpoint_recorder_.is_open()) checkpoint_settings_.push_back({uint64_t(frames_), settings});
         // A setting that changes the emulation, changed during a recording: the replay drifts from here.
         if (recorder.is_open()) {
@@ -3417,6 +3423,37 @@ private:
         }
     }
 
+    // The online service (online.hpp): told the settings and the team's name now and then. Runs that are not the player
+    // playing (scripts, UI scripts, replays, dumps, the DS comparison follower, read-only saves) never send.
+    void online_tick() {
+        if (online_may_send_ < 0) {
+            static const bool live_test = std::getenv("EOS_ONLINE_LIVE") != nullptr;  // (testing: a scripted run counts as play)
+            const bool played = script.empty() && !restore_frame && !follow_input && !scripted_ui;
+            online_may_send_ = (played || live_test) && !read_only_save;
+            ledger::on_commit([this](const ledger::State& s) {
+                configure_online();  // (with the team's name as it is now)
+                online::committed(s);
+            });
+            configure_online();
+        } else if (frames_ % 30 == 0) {
+            configure_online();
+        }
+    }
+    void configure_online() {
+        if (online_may_send_ < 0) return;
+        online::Config config;
+        config.enabled = online_may_send_ && settings.online_enabled;
+        config.server = settings.online_server;
+        config.data_dir = data_dir;
+        config.save_path = save_path_;
+        if (runtime_ && ledger_playing_ > 60) {  // (TEAM_NAME, EU)
+            for (uint32_t i = 0; i < 10; ++i)
+                if (const char c = char(runtime_->peek8(0x022AC258 + i)); c) config.team_name += c;
+                else break;
+        }
+        online::configure(config);
+    }
+
     // The item ledger (ledger.hpp): attached to the save the game starts with (and again on a return to the title menu, by
     // the save as it is then); looks at the items once a frame, a while after ground or dungeon mode is up (the save is read
     // into the game's memory by then).
@@ -3632,6 +3669,8 @@ public:
     std::map<std::string, std::string> emulation_last_;  // emulation_settings() as the recording last saw them
     bool mark_down_ = false;          // F12 (marks the recording) was down last frame
     bool read_only_save = false;     // testing: the game may save, but nothing is written to disk
+    bool scripted_ui = false;        // testing: --ui-script drives the menus
+    int online_may_send_ = -1;       // decided at the first frame (-1: not yet)
     bool unpaced = false;            // testing: run as fast as possible
     bool show_prelaunch = false;     // the start screen is shown over the window
     std::filesystem::path data_dir, toolchain_dir, ui_shot_dir;
@@ -4948,6 +4987,7 @@ int main(int argc, char** argv) {
         host.recorder.comment(require);
     }
     host.read_only_save = read_only_save;
+    host.scripted_ui = !ui_script_path.empty();
     host.dump_movie_dir = dump_movie_dir;
     host.unpaced = !bug_state_path.empty() || unpaced;
     host.virtual_display_hz = virtual_display_hz;

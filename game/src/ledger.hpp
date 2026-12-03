@@ -10,6 +10,8 @@ struct NtrCpu;
 
 namespace ledger {
 
+struct State;  // item_ledger.hpp
+
 // How guest memory is read: the host between frames, or a guest hook.
 struct Mem {
     std::function<uint32_t(uint32_t)> r8, r16, r32;
@@ -19,6 +21,8 @@ struct Mem {
 // `read_only` no file is written.
 void attach(const std::filesystem::path& save_path, std::span<const uint8_t> save, bool read_only);
 void tick(const Mem& m, uint64_t frame, bool dungeon, bool ground, int slot_overlay);          // once per guest frame while a game is being played: read, observe, settle
+// Told what the ledger holds: after each write of its file, and after the first look at a save already in it.
+void on_commit(std::function<void(const State&)> told);
 void on_save(std::span<const uint8_t> save);      // the game wrote its save: remembers what is held at this write
 void flushed(std::span<const uint8_t> save);      // the save went to disk: commits that under its hash, writes the ledger
 

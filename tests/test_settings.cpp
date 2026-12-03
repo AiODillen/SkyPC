@@ -148,6 +148,18 @@ void test_set_setting() {
     CHECK(set_setting(s, "display.hud_map_at", "250,1200") && s.hud_map_at[0] == 250 && s.hud_map_at[1] == 1000);
     CHECK(!set_setting(s, "display.hud_map_at", "250") && s.hud_map_at[0] == 250);
     CHECK(set_setting(s, "display.hud_map_at", "auto") && s.hud_map_at[0] == -1 && s.hud_map_at[1] == -1);
+    // Online is off and has no server until the player says so.
+    CHECK(!s.online_enabled && s.online_server.empty());
+    CHECK(set_setting(s, "online.enabled", "true") && s.online_enabled);
+    CHECK(set_setting(s, "online.server", "https://online.example.org") && s.online_server == "https://online.example.org");
+    CHECK(!set_setting(s, "online.server", "https://a b") && s.online_server == "https://online.example.org");
+    CHECK(!set_setting(s, "online.server", std::string(201, 'a')));
+    const auto file = std::filesystem::temp_directory_path() / "skypc_test_settings_online.ini";
+    CHECK(save_settings(file, s));
+    Settings back;
+    CHECK(load_settings(file, back) && back.online_enabled && back.online_server == s.online_server);
+    CHECK(set_setting(s, "online.server", "") && s.online_server.empty());
+    std::filesystem::remove(file);
 }
 
 void test_assign_key_swaps() {

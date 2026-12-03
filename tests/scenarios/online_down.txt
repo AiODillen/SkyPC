@@ -1,0 +1,29 @@
+# Online on with the server gone: play and the ledger are as without online.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+arg --poke-at-frame 900 022a4170 1 --poke-at-frame 900 022a4174 70 --poke-at-frame 900 022a4176 1 --poke-at-frame 900 022a417a 70
+step 1300 press X 2
+step 1340 press Down 2
+step 1360 press Down 2
+step 1380 press Down 2
+step 1400 press Down 2
+step 1420 press Down 2
+step 1460 press A 2
+step 1580 press A 2
+step 1720 press Up 2
+step 1760 press A 2
+frames 2401
+setting interface.achievement_toasts=false
+env EOS_LEDGER_TRACE=1
+setting online.enabled=true
+env EOS_ONLINE_LIVE=1
+server down
+expect ^online: server not reachable
+expect ^ledger: captured for a save
+min_gap 60 ^ledger: captured for a save
+expect ^ledger: commit [0-9a-f]{16} held 4 unknown 4 lost_track 0
+forbid ^ledger: end
+shot 2300 saved
+again 1100
+expect_again ^ledger: bags at
+forbid_again ^ledger: (new|end)
