@@ -226,6 +226,12 @@ target_include_directories(test_mission_tracker PRIVATE ${PROJECT_SOURCE_DIR}/ga
 target_link_libraries(test_mission_tracker PRIVATE ntr_runtime)
 add_test(NAME mission_tracker COMMAND test_mission_tracker)
 
+# The online service (server/skypc_online.py) against itself on a local port.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+  add_test(NAME online_server COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/server/test_server.py)
+endif()
+
 # Scenario tests (tools/scenario_test.py, one per tests/scenarios/*.txt): headless play from a test save in scenarios/
 # with scripted input, then log lines, pictures against references in scenarios/goldens/ and graphics memory are checked.
 # Skipped (77) where the save is missing (scenarios/ is local). `ctest -L scenario` runs only these.
