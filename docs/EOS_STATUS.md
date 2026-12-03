@@ -21,7 +21,7 @@
 - Cleanup: the finished `port-menus` worktree and branch `menus` (contained in `main`) are removed.
 
 **Next**
-- Owner reviews the plan; then Task 1. `online` lacks one docs commit of `main` (`b54fe74`): merge it first.
+- Owner reviews the plan; then Task 1. `main` (`b54fe74`) is merged into `online`.
 
 ## 2026-12-03: item ledger finished (branch `online`)
 
@@ -164,6 +164,24 @@
   online goals to `GOALS.md`.
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
+
+## 2026-12-03: 0.6.9-alpha published (jobs can be deleted; menu fixes)
+
+**Done** (user: "merge the fixes we did ... then publish a new version with all the fixes")
+- Tag `v0.6.9-alpha` on 34bd69e (`main`). main + tag pushed to origin and gitea; GitHub pre-release
+  https://github.com/AiODillen/SkyPC/releases/tag/v0.6.9-alpha with AppImage, Windows zip (cross-built) and SHA256SUMS.txt;
+  notes `../work/release-notes-0.6.9.md`.
+- Evidence: full ctest on the release code 118/120, the 2 failures being the intended picture changes (references updated after
+  looking, rerun passed); Linux package tests 30/30, SMOKE OK, start screen "Version 0.6.9-alpha" looked at; SOURCE.txt in both
+  packages -> 34bd69e; downloaded assets match SHA256SUMS.txt.
+- `main` merged into `online` (dev build).
+
+**Broken / open**
+- Not run on Windows. Older player bug dumps not all replayed against this version.
+- Menus not covered: receiving rescue mails, sending Wonder Mail S, the ticket lottery, menu styles other than the tested one.
+
+**Next**
+- Full ctest result of `online` after the merge: see that branch.
 
 ## 2026-12-03 (menus 2): jobs could not be deleted; the same fault elsewhere
 
