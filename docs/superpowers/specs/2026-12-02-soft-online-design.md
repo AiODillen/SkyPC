@@ -1,6 +1,6 @@
 # Soft online: design (2026-12-02)
 
-Status: **approved by the owner 2026-12-02. Nothing built.** Plan for 1a and 1b: `../plans/2026-12-02-item-ledger-and-invader-spike.md`. Related: `docs/COOP.md` (live co-op), `docs/LEGAL.md`,
+Status: **approved by the owner 2026-12-02. Built: 1a (spike, results beside this file), 1b, 1c. Next: 1d.** Plan for 1a and 1b: `../plans/2026-12-02-item-ledger-and-invader-spike.md`. Related: `docs/COOP.md` (live co-op), `docs/LEGAL.md`,
 `docs/LICENSING.md`. Lines marked **(call)** were decided by the writer of this document, not by the owner.
 
 ## Intent

@@ -1,5 +1,28 @@
 # Explorers of Sky port status
 
+## 2026-12-03: handover for a new session
+
+**State**
+- `main` = `origin/main` = `b54fe74` (0.6.9-alpha, published). `online` (this checkout, local only) contains `main` and
+  `coop`. Nothing from either is on `main`.
+- Soft online, step 1: 1a invader spike, 1b item ledger and 1c server and account are built. Nothing deployed.
+- Dev build is current with `online`.
+
+**Rules from the owner**
+- Co-op and online stay off `main` until the owner says; fixes come first and are made from `main`.
+- The full test suite is for release versions; otherwise run the tests that cover the change.
+- No merge or push without the owner.
+
+**Next (the owner picks)**
+- Spec 1d, team snapshots and invasions: needs its own plan. Read the spec
+  (`docs/superpowers/specs/2026-12-02-soft-online-design.md`) and `2026-12-02-invader-spike-results.md` (open there: an
+  invader mark that survives a quicksave, the "watching carefully" marker after resume, fixed floors, form species).
+- Or deploy the server (`server/README.md`; read the open items in the section below first).
+- Before an auction house: account deletion must not free item IDs for re-registration.
+- Open cleanup, not approved by the owner: `work/` (15 GB, workspace root), `dist/` (7 GB), `build-ctr/` (612 MB). Keep
+  branch `spike/invaders`.
+- Known test failures on this branch: `coop_fight` and `coop_two_players` pictures (co-op camera).
+
 ## 2026-12-03: online server and account reviewed (branch `online`)
 
 **Done**
