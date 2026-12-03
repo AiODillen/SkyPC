@@ -152,6 +152,9 @@ struct Settings {
     // Online (online.hpp). Off, and with no server, until the player says otherwise.
     bool online_enabled = false;
     std::string online_server;  // https://...
+    bool online_share_team = false;  // others may meet your dungeon team
+    bool online_invasions = false;   // another player's team may appear on a floor
+    int online_invasion_rate = 1;    // 0 rare, 1 normal, 2 often
     // Controls
     input::Bindings controls = input::Bindings::defaults();
 };

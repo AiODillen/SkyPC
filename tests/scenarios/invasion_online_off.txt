@@ -1,0 +1,17 @@
+# Online on, but neither sharing nor invasions: nobody's team goes out, nobody is asked for, nobody appears.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+setting online.enabled=true
+env EOS_ONLINE_LIVE=1
+env EOS_INVASION_TRACE=1
+env EOS_LEDGER_TRACE=1
+# (Drenched Bluff, dungeon 3, counts as cleared before: bits 0-7 of the game's list)
+arg --poke-at-frame 900 022abbe3 255
+server invader
+frames 3001
+forbid_server /v1/team
+forbid_server /v1/candidates
+forbid_server /v1/news
+forbid ^invasion: team
+expect ^ledger: commit

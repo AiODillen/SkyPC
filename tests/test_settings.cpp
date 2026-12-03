@@ -160,6 +160,16 @@ void test_set_setting() {
     Settings back;
     CHECK(load_settings(file, back) && back.online_enabled && back.online_server == s.online_server);
     CHECK(set_setting(s, "online.server", "") && s.online_server.empty());
+    // Sharing the team and being invaded are separate, and both off until asked for.
+    CHECK(!s.online_share_team && !s.online_invasions && s.online_invasion_rate == 1);
+    CHECK(set_setting(s, "online.share_team", "true") && s.online_share_team && !s.online_invasions);
+    CHECK(set_setting(s, "online.invasions", "true") && s.online_invasions);
+    CHECK(set_setting(s, "online.invasion_rate", "2") && s.online_invasion_rate == 2);
+    CHECK(!set_setting(s, "online.invasion_rate", "often") && s.online_invasion_rate == 2);
+    CHECK(set_setting(s, "online.invasion_rate", "7") && s.online_invasion_rate == 2);
+    CHECK(save_settings(file, s));
+    Settings invaded;
+    CHECK(load_settings(file, invaded) && invaded.online_share_team && invaded.online_invasions && invaded.online_invasion_rate == 2);
     std::filesystem::remove(file);
 }
 

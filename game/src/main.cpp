@@ -22,6 +22,7 @@
 #include <fstream>
 #include <map>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <cctype>
 #include <set>
@@ -33,6 +34,7 @@
 #include "cfie_game.hpp"
 #include "coop.hpp"
 #include "invasion.hpp"
+#include "invasion_director.hpp"
 #include "ledger.hpp"
 #include "online.hpp"
 #include "crash_report.hpp"
@@ -3468,6 +3470,8 @@ private:
         online::Config config;
         config.enabled = online_may_send_ > 0 && settings.online_enabled;  // (not before the first frame)
         config.server = settings.online_server;
+        config.share_team = settings.online_share_team;
+        config.invasions = settings.online_invasions;
         config.data_dir = data_dir;
         config.save_path = save_path_;
         if (runtime_ && ledger_playing_ > 60) {  // (TEAM_NAME, EU)
@@ -3484,7 +3488,12 @@ private:
         const ledger::Mem mem{[this](uint32_t a) { return runtime_->peek8(a); }, [this](uint32_t a) { return runtime_->peek16(a); },
                               [this](uint32_t a) { return runtime_->peek32(a); }};
         invasion::tick(mem, presenter_.dungeon(), ground_);
+        if (online_may_send_ > 0 && settings.online_enabled) invade_online(mem);  // (never in a replay)
+        for (const std::string& line : online::take_news())
+            ui::push_toast({"info", line, "News of your shared team.", std::chrono::seconds(5)});
         for (const invasion::Event& e : invasion::take_events()) {
+            if (e.type == invasion::Event::Spawned) director_.arrived(e.token);
+            if (e.type == invasion::Event::Won || e.type == invasion::Event::Lost) online::result(e.token, e.type == invasion::Event::Won);
             if (e.type == invasion::Event::RewardGiven) {
                 const std::string item = item_text.loaded() ? eos::item_info::plain(item_text.raw(eos::item_info::kNameBase + e.item)) : "an item";
                 ui::push_toast({"info", "Reward: " + item, e.at_feet ? "Your bag is full: it lies at your feet." : "It is in your bag.",
@@ -3498,6 +3507,29 @@ private:
             ui::push_toast({"info", "Team " + name + " has appeared!", "Another explorer's team is on this floor.",
                             std::chrono::seconds(5)});
         }
+    }
+
+    // The online side of invasions (invasion_director.hpp): shares the team at a run's first floor, holds the team the
+    // server names, and now and then asks for it to appear.
+    void invade_online(const ledger::Mem& mem) {
+        invasion::Director::Seen seen;
+        seen.run = ledger::run_id();
+        const uint32_t d = presenter_.dungeon() && !ground_ ? mem.r32(0x02354138) : 0;  // (DUNGEON_PTR, EU)
+        if (d >= 0x02000000 && d < 0x02400000 && mem.r8(d + 0x749)) {
+            seen.dungeon = true;
+            seen.floor = int(mem.r8(d + 0x748) << 8 | mem.r8(d + 0x749));
+            seen.cleared = invasion::cleared(mem, uint8_t(mem.r8(d + 0x748)));
+        }
+        seen.coop = cfie::coop;
+        const auto ask = director_.entry(seen, settings.online_share_team, settings.online_invasions, [&]() -> std::optional<std::string> {
+            if (const auto team = invasion::read_own_team(mem)) return invasion::encode(*team);
+            return std::nullopt;
+        });
+        if (ask) online::entered_dungeon(ask->run, ask->team, ask->candidates);
+        if (auto c = online::take_candidate()) director_.offer(std::move(*c));
+        static std::mt19937 random{std::random_device{}()};  // (the host's own: the outcome is on the input timeline)
+        if (const auto what = director_.roll(seen, settings.online_invasions, settings.online_invasion_rate, uint32_t(random())))
+            invade(*what);
     }
 
     // The item ledger (ledger.hpp): attached to the save the game starts with (and again on a return to the title menu, by
@@ -3543,6 +3575,7 @@ private:
         invasion::flushed(save_);
     }
 
+    invasion::Director director_;
     SDL_Window* window_ = nullptr;
     video::Presenter presenter_;
     float pixel_ratio_ = 1;  // window pixels per window coordinate (high-DPI displays)

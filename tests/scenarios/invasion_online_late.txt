@@ -1,0 +1,21 @@
+# The server's answer comes when the dungeon has already been left (the leader is defeated at once): nothing arrives.
+save eos-beach-cave
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+setting online.enabled=true
+setting online.share_team=true
+setting online.invasions=true
+env EOS_ONLINE_LIVE=1
+env EOS_INVASION_TRACE=1
+env EOS_LEDGER_TRACE=1
+arg --poke-at-frame 900 022abbe3 255
+arg --poke-at-frame 900 022a4164 1 --poke-at-frame 900 022a4168 70 --poke-at-frame 900 022a416a 1 --poke-at-frame 900 022a416e 70
+server invader-late
+step 1300 faint
+repeat 1450 9000 250 press B 2
+repeat 1575 9000 250 press A 2
+frames 9201
+expect_server ^POST /v1/candidates auth=yes$
+expect ^invasion: candidate dropped \(run over\)$
+forbid ^invasion: team
+forbid ^invasion: refused

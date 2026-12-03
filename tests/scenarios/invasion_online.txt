@@ -1,0 +1,37 @@
+# Invasions with the online service: the team is shared, another is fetched and appears, beating it pays the reward and
+# the result is reported; news of one's own team is told.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+setting online.enabled=true
+setting online.share_team=true
+setting online.invasions=true
+env EOS_ONLINE_LIVE=1
+env EOS_INVASION_TRACE=1
+env EOS_LEDGER_TRACE=1
+# (Drenched Bluff, dungeon 3, counts as cleared before: bits 0-7 of the game's list)
+arg --poke-at-frame 900 022abbe3 255
+server invader
+arg --poke-at-frame 2000 021baf8c 1
+arg --poke-at-frame 2000 021baf90 230
+arg --poke-at-frame 2000 021baf91 0
+arg --poke-at-frame 2000 021baf92 30
+step 2100 move 1
+repeat 2250 2450 50 press B 2
+step 2500 move 1
+repeat 2650 2850 50 press B 2
+step 2900 move 1
+repeat 3050 4250 40 press B 2
+shot 4300 after
+frames 4301
+expect_server ^PUT /v1/team auth=yes$
+expect_server ^POST /v1/candidates auth=yes$
+expect_server ^POST /v1/results auth=yes$
+expect_server_count 1 ^PUT /v1/team
+expect_server_count 1 ^POST /v1/candidates
+expect_server_count 1 ^POST /v1/results
+expect ^invasion: team c{32} arrived \(4\)$
+expect ^invasion: won$
+expect ^invasion: reward 73 to bag$
+expect ^ledger: new [0-9a-f]{32} kind 73 origin invader_reward at bag:2$
+expect ^online: news: Your team beat an explorer!$

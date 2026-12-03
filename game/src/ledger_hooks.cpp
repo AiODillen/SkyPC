@@ -234,6 +234,8 @@ void follow_dungeon(const Mem& m, bool dungeon, bool ground) {
 Place tile(NtrCpu* c, uint32_t pos) { return {Box::Floor, uint32_t(ntr_rd16(c, pos)) | uint32_t(ntr_rd16(c, pos + 2)) << 16}; }
 }  // namespace
 
+std::string run_id() { return live().ledger.run(); }
+
 void tick(const Mem& m, uint64_t frame, bool dungeon, bool ground, int slot_overlay) {
     Live& l = live();
     l.slot_overlay = slot_overlay;

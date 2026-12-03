@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -13,6 +14,7 @@
 #include <random>
 #include <sstream>
 #include <thread>
+#include <utility>
 
 #include "http.hpp"
 #include "online_sync.hpp"
@@ -116,14 +118,51 @@ public:
             dirty_ = true;
             if (c.save_path != config_.save_path) state_.reset();
             if (config_.enabled && !c.enabled && uploading_) cancel_ = true;  // (just switched off)
+            forget_tasks();
         }
+        const bool took_back = !moved && config_.share_team && !c.share_team && c.enabled;
         config_ = c;
+        if (took_back) {
+            tasks_.push_back({Task::Unshare, "", "", false});
+            task_retry_at_ = {};
+        }
         if (moved) {
             if (!c.enabled) status_ = "Off";
             else if (!http::allowed(c.server)) status_ = "Enter a server address (https)";
             else status_ = "Waiting for the next save";
         }
         wake();
+    }
+
+    void entered_dungeon(std::string run, std::string team, bool ask_candidates) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!config_.enabled || !http::allowed(config_.server)) return;
+        // (the last run's questions are of no use now)
+        std::erase_if(tasks_, [](const Task& t) { return t.kind == Task::Share || t.kind == Task::Candidates || t.kind == Task::News; });
+        candidate_.reset();
+        if (config_.share_team) tasks_.push_back({Task::Share, run, team, false});
+        if (config_.invasions && ask_candidates) tasks_.push_back({Task::Candidates, run, team, false});
+        if (config_.share_team || config_.invasions) tasks_.push_back({Task::News, run, "", false});
+        task_retry_at_ = {};
+        wake();
+    }
+
+    std::optional<Candidate> take_candidate() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return std::exchange(candidate_, std::nullopt);
+    }
+
+    void result(const std::string& token, bool won) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!config_.enabled || !http::allowed(config_.server)) return;
+        tasks_.push_back({Task::Result, "", token, won});
+        task_retry_at_ = {};
+        wake();
+    }
+
+    std::vector<std::string> take_news() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return std::exchange(news_, {});
     }
 
     void committed(ledger::State state) {
@@ -141,6 +180,7 @@ public:
     void delete_data() {
         std::lock_guard<std::mutex> lock(mutex_);
         delete_ = true;
+        forget_tasks();
         // Off from here on: nothing is sent after the deletion, whenever the settings' change arrives; and that change
         // must not read as a new switching off, which would stop the deletion itself.
         config_.enabled = false;
@@ -162,9 +202,23 @@ public:
     }
 
 private:
+    struct Task {
+        enum Kind { Share, Unshare, Candidates, News, Result } kind;
+        std::string run, text;  // text: the team, or a result's token
+        bool won = false;
+    };
+
     // (mutex_ held)
-    bool ready() const {
-        return delete_ || (dirty_ && state_ && config_.enabled && !config_.save_path.empty() && http::allowed(config_.server));
+    bool upload_ready() const {
+        return dirty_ && state_ && config_.enabled && !config_.save_path.empty() && http::allowed(config_.server);
+    }
+    bool tasks_ready() const { return !tasks_.empty() && config_.enabled && http::allowed(config_.server); }
+    bool ready() const { return delete_ || upload_ready() || tasks_ready(); }
+    void forget_tasks() {
+        tasks_.clear();
+        candidate_.reset();
+        news_.clear();
+        task_retry_at_ = {};
     }
     void wake() {
         if (!thread_.joinable() && ready()) thread_ = std::thread([this] { run(); });
@@ -178,8 +232,12 @@ private:
                 changed_.wait(lock);
                 continue;
             }
-            if (!delete_ && Clock::now() < retry_at_) {
-                changed_.wait_until(lock, retry_at_);
+            const bool task_due = tasks_ready() && Clock::now() >= task_retry_at_;
+            if (!delete_ && !task_due && !(upload_ready() && Clock::now() >= retry_at_)) {
+                Clock::time_point next = Clock::time_point::max();
+                if (upload_ready()) next = retry_at_;
+                if (tasks_ready()) next = std::min(next, task_retry_at_);
+                changed_.wait_until(lock, next);
                 continue;
             }
             const Config config = config_;
@@ -190,6 +248,24 @@ private:
                 const std::string result = remove(config);
                 lock.lock();
                 status_ = result;
+                continue;
+            }
+            if (task_due) {
+                const Task task = tasks_.front();
+                tasks_.pop_front();
+                uploading_ = true;
+                lock.unlock();
+                Answer answer = perform(config, task);
+                lock.lock();
+                uploading_ = false;
+                if (stopping_) break;
+                if (cancel_) continue;
+                if (answer.candidate) candidate_ = std::move(answer.candidate);
+                news_.insert(news_.end(), answer.news.begin(), answer.news.end());
+                if (answer.again) {  // (a result or a taking back: they must arrive)
+                    tasks_.push_front(task);
+                    task_retry_at_ = Clock::now() + kFirstWait;
+                }
                 continue;
             }
             const ledger::State state = *state_;
@@ -246,6 +322,59 @@ private:
         }
         account = a;
         return std::nullopt;
+    }
+
+    struct Answer {
+        std::optional<Candidate> candidate;
+        std::vector<std::string> news;
+        bool again = false;
+    };
+
+    // One request about teams and invasions, as the account (made, or made again, as needed).
+    std::optional<http::Response> ask(const Config& c, const char* method, const char* path, const std::string& body) {
+        for (int tries = 0; tries < 2; ++tries) {
+            Account account;
+            if (join(c, account)) return std::nullopt;
+            const auto r = request(c, method, path, account.secret, body);
+            if (!r || r->status != 401) return r;
+            Accounts all = read_accounts(account_file(c));  // (the server has forgotten us)
+            all[c.server].id.clear();
+            write_accounts(account_file(c), all);
+        }
+        return std::nullopt;
+    }
+
+    Answer perform(const Config& c, const Task& t) {
+        Answer out;
+        const std::string team = "{\"team\":" + json_string(t.text) + "}";
+        std::optional<http::Response> r;
+        switch (t.kind) {
+        case Task::Share: r = ask(c, "PUT", "/v1/team", team); break;
+        case Task::Unshare: r = ask(c, "DELETE", "/v1/team", ""); break;
+        case Task::Candidates: r = ask(c, "POST", "/v1/candidates", team); break;
+        case Task::News: r = ask(c, "POST", "/v1/news", "{}"); break;
+        case Task::Result:
+            r = ask(c, "POST", "/v1/results", "{\"token\":" + json_string(t.text) + ",\"result\":\"" + (t.won ? "won" : "lost") + "\"}");
+            break;
+        }
+        if (!r || r->status != 200) {
+            std::fprintf(stderr, "online: %s\n", refusal(r).c_str());
+            // (a 400 would only be answered the same way again)
+            out.again = (t.kind == Task::Result || t.kind == Task::Unshare) && (!r || r->status != 400);
+            return out;
+        }
+        if (t.kind == Task::Candidates) {
+            auto found = parse_candidates(r->body);
+            if (!found.empty()) {  // (the server sends them in random order)
+                out.candidate = std::move(found.front());
+                out.candidate->run = t.run;
+            }
+        }
+        if (t.kind == Task::News) {
+            out.news = parse_news(r->body);
+            for (const std::string& line : out.news) std::fprintf(stderr, "online: news: %s\n", line.c_str());
+        }
+        return out;
     }
 
     // Sends everything the server does not have. No value: nothing is left.
@@ -310,6 +439,10 @@ private:
     bool stopping_ = false, dirty_ = false, delete_ = false, uploading_ = false;
     Config config_;
     std::optional<ledger::State> state_;
+    std::deque<Task> tasks_;
+    std::optional<Candidate> candidate_;
+    std::vector<std::string> news_;
+    Clock::time_point task_retry_at_{};
     Clock::time_point retry_at_{};
     std::chrono::seconds wait_ = kFirstWait;
     std::string status_ = "Off";
@@ -326,6 +459,12 @@ void configure(const Config& c) { client().configure(c); }
 void committed(ledger::State state) { client().committed(std::move(state)); }
 std::string status() { return client().status(); }
 void delete_data() { client().delete_data(); }
+void entered_dungeon(std::string run, std::string team, bool ask_candidates) {
+    client().entered_dungeon(std::move(run), std::move(team), ask_candidates);
+}
+std::optional<Candidate> take_candidate() { return client().take_candidate(); }
+void result(const std::string& token, bool won) { client().result(token, won); }
+std::vector<std::string> take_news() { return client().take_news(); }
 void shutdown() { client().stop(); }
 
 }  // namespace online

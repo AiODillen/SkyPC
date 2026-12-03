@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <span>
+#include <string>
 
 struct NtrCpu;
 
@@ -20,6 +21,7 @@ struct Mem {
 
 // The save the game was started (or came back to the title) with: restores its snapshot, or the newest one. With
 // `read_only` no file is written.
+std::string run_id();  // the dungeon visit being played (empty: none)
 void attach(const std::filesystem::path& save_path, std::span<const uint8_t> save, bool read_only);
 void tick(const Mem& m, uint64_t frame, bool dungeon, bool ground, int slot_overlay);          // once per guest frame while a game is being played: read, observe, settle
 // Told what the ledger holds: after each write of its file, and after the first look at a save already in it.

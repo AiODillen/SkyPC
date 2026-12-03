@@ -340,6 +340,8 @@ void leader_frame(NtrCpu* c) {
     say(c, leader, "Team " + team->name + " has appeared!");
 }
 
+bool cleared(const ledger::Mem& m, uint8_t dungeon) { return m.r8(kConquestList + dungeon / 8) >> (dungeon % 8) & 1; }
+
 bool is_invader(NtrCpu* c, uint32_t monster) { return invader(c, monster) != nullptr; }
 
 void fainting(NtrCpu* c, uint32_t entity) {

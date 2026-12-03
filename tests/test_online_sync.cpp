@@ -35,6 +35,23 @@ const std::string kAll = "{\"refused\": []}";
 }  // namespace
 
 int main() {
+    {   // candidates_from_the_answer: only well formed ones, only with a team that passes the same checks
+        const std::string team = "1/41/25.30.150.40.41.42.43.500.000000000000000000.0..53-0-0-0";
+        const std::string a(32, 'a'), b(32, 'b');
+        const auto got = parse_candidates("{\"chance\": 15, \"candidates\": \"" + a + " 73 " + team + "\\n" + b + " 1400 " + team + "\\nshort 73 " +
+                                          team + "\\n" + b + " 99 1/41/9999.1\\n" + b + " 99 " + team + "\\n\"}");
+        check(got.size() == 2 && got[0].token == a && got[0].reward == 73 && got[0].team == team && got[0].chance == 15 && got[1].token == b &&
+                  got[1].reward == 99,
+              "the two good lines");
+        check(parse_candidates("{\"chance\": 15, \"candidates\": \"\"}").empty(), "no candidates");
+        for (const char* bad : {"", "nonsense", "{\"candidates\": \"x\"}", "{\"chance\": 101, \"candidates\": \"\"}", "{\"chance\": 15, \"candidates\": \""})
+            check(parse_candidates(bad).empty(), "rubbish: nobody");
+    }
+    {   // news_from_the_answer, in the words shown (the result is the other player's)
+        const auto got = parse_news("{\"news\": \"lost 4142\\nwon 43\\ndrawn 41\\n\"}");
+        check(got.size() == 2 && got[0] == "Your team beat an explorer!" && got[1] == "Your team was beaten.", "two lines of news");
+        check(parse_news("{\"news\": \"\"}").empty() && parse_news("junk").empty(), "none");
+    }
     {   // nothing_to_send
         check(!next_batch({}, {}), "empty ledger: nothing to send");
     }

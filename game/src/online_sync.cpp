@@ -1,5 +1,7 @@
 #include "online_sync.hpp"
 
+#include "invasion_model.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -205,6 +207,74 @@ bool save(const std::filesystem::path& file, const Acked& a) {
     std::error_code ec;
     std::filesystem::rename(temporary, file, ec);
     return !ec;
+}
+
+namespace {
+// The text of the string field `name`; only the escapes these answers can hold (\n).
+std::optional<std::string> string_field(const std::string& body, const std::string& name) {
+    size_t at = body.find("\"" + name + "\"");
+    if (at == std::string::npos) return std::nullopt;
+    at = body.find(':', at + name.size() + 2);
+    if (at == std::string::npos) return std::nullopt;
+    at = body.find_first_not_of(" \t\r\n", at + 1);
+    if (at == std::string::npos || body[at] != '"') return std::nullopt;
+    std::string out;
+    for (++at; at < body.size(); ++at) {
+        if (body[at] == '"') return out;
+        if (body[at] != '\\') out += body[at];
+        else if (at + 1 < body.size() && body[at + 1] == 'n') out += '\n', ++at;
+        else return std::nullopt;
+    }
+    return std::nullopt;
+}
+int number_field(const std::string& body, const std::string& name, int high) {
+    size_t at = body.find("\"" + name + "\"");
+    if (at == std::string::npos) return -1;
+    at = body.find(':', at + name.size() + 2);
+    if (at == std::string::npos) return -1;
+    at = body.find_first_not_of(" \t\r\n", at + 1);
+    int v = -1;
+    for (; at < body.size() && body[at] >= '0' && body[at] <= '9'; ++at) {
+        v = (v < 0 ? 0 : v * 10) + (body[at] - '0');
+        if (v > high) return -1;
+    }
+    return v;
+}
+std::vector<std::string> lines_of(const std::string& text) {
+    std::vector<std::string> out;
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);) out.push_back(line);
+    return out;
+}
+}  // namespace
+
+std::vector<Candidate> parse_candidates(const std::string& body) {
+    std::vector<Candidate> out;
+    const int chance = number_field(body, "chance", 100);
+    const auto text = string_field(body, "candidates");
+    if (chance < 0 || !text) return out;
+    for (const std::string& line : lines_of(*text)) {
+        std::istringstream l(line);
+        std::string token, reward, team, more;
+        if (!(l >> token >> reward >> team) || (l >> more)) continue;
+        if (token.size() != 32 || token.find_first_not_of("0123456789abcdef") != std::string::npos) continue;
+        if (reward.empty() || reward.size() > 4 || reward.find_first_not_of("0123456789") != std::string::npos || std::stoi(reward) > 1399)
+            continue;
+        if (!invasion::parse(team)) continue;
+        out.push_back({"", token, team, uint16_t(std::stoi(reward)), chance});
+    }
+    return out;
+}
+
+std::vector<std::string> parse_news(const std::string& body) {
+    std::vector<std::string> out;
+    const auto text = string_field(body, "news");
+    if (!text) return out;
+    for (const std::string& line : lines_of(*text)) {  // (the result is the other player's: theirs lost, ours won)
+        if (line.rfind("lost ", 0) == 0) out.push_back("Your team beat an explorer!");
+        if (line.rfind("won ", 0) == 0) out.push_back("Your team was beaten.");
+    }
+    return out;
 }
 
 }  // namespace online

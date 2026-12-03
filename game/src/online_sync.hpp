@@ -7,8 +7,10 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "item_ledger.hpp"
+#include "online.hpp"  // Candidate
 
 namespace online {
 
@@ -30,5 +32,9 @@ void for_account(Acked& a, const std::string& account);  // forgets what another
 bool load(const std::filesystem::path& file, Acked& a);
 bool save(const std::filesystem::path& file, const Acked& a);  // a temporary file, then renamed over it
 std::string json_string(std::string_view bytes);               // quoted; bytes outside ASCII as Latin-1
+// The answers of POST /v1/candidates and /v1/news (server/README.md). Anything not as documented is left out; `run` is
+// left empty. News comes back as the lines to show.
+std::vector<Candidate> parse_candidates(const std::string& body);
+std::vector<std::string> parse_news(const std::string& body);
 
 }  // namespace online

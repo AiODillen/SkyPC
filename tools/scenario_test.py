@@ -208,7 +208,11 @@ def fake_launcher(path, log_path):
     return srv
 
 
-def fake_server(mode, log_path):
+# The one team the fake server offers: four members with 1 HP that only have Splash.
+INVADER_TEAM = "1/5370696b65/" + "/".join(f"{species}.30.1.0.0.255.255.500.000000000000000000.20..254-0-0-100" for species in (6, 94, 149, 248))
+
+
+def fake_server(mode, log_path, run_log=None):
     """The online service as far as the client can tell (docs/superpowers/plans/2026-12-03-online-server-and-account.md),
     on a local port; each request is a line of log_path. Returns (url, server or None)."""
     import hashlib
@@ -220,6 +224,8 @@ def fake_server(mode, log_path):
         with socket.socket() as s:  # (a port just freed: nothing listens there)
             s.bind(("127.0.0.1", 0))
             return f"http://127.0.0.1:{s.getsockname()[1]}", None
+
+    held_back = []  # (invader-late: only the first question gets a team)
 
     class Handler(BaseHTTPRequestHandler):
         def any(self):
@@ -235,12 +241,33 @@ def fake_server(mode, log_path):
                           f"auth={'yes' if auth.startswith('Bearer ') else 'no'}\n")
             if mode == "slow" and self.command == "DELETE":
                 time.sleep(1.5)
+            late = mode == "invader-late" and self.path == "/v1/candidates"
+            first = late and not held_back
+            if first:  # (answers once the dungeon has been left)
+                held_back.append(True)
+                end = time.time() + 25
+                while time.time() < end:
+                    text = open(run_log, errors="replace").read() if os.path.exists(run_log) else ""
+                    if "ledger: end " in text and " lost at bag:" in text:
+                        time.sleep(4)  # (the defeat's way back to town)
+                        break
+                    time.sleep(0.2)
             if mode == "rubbish":
                 out = b"<html>502 Bad Gateway</html>"
             elif self.path == "/v1/join":
                 out = json.dumps({"account": hashlib.sha256(body["secret"].encode()).hexdigest()[:32]}).encode()
             elif self.command == "DELETE":
                 out = b'{"deleted": true}'
+            elif self.path == "/v1/team":
+                out = b'{"score": 100}'
+            elif late and not first:
+                out = b'{"chance": 100, "candidates": ""}'
+            elif mode.startswith("invader") and self.path == "/v1/candidates":
+                out = json.dumps({"chance": 100, "candidates": f"{'c' * 32} 73 {INVADER_TEAM}\n"}).encode()
+            elif mode.startswith("invader") and self.path == "/v1/results":
+                out = b'{"reward": 73}'
+            elif mode.startswith("invader") and self.path == "/v1/news":
+                out = b'{"news": "lost 4142\\n"}'
             else:
                 out = b'{"refused": []}'
             self.send_response(200)
@@ -248,7 +275,7 @@ def fake_server(mode, log_path):
             self.end_headers()
             self.wfile.write(out)
 
-        do_GET = do_POST = do_DELETE = any
+        do_GET = do_POST = do_DELETE = do_PUT = any
 
         def log_message(self, *args):
             pass
@@ -310,7 +337,7 @@ def main():
         return SKIP
     server_log = os.path.join(out, "server.log")
     if s["server"]:
-        url, _ = fake_server(s["server"], server_log)
+        url, _ = fake_server(s["server"], server_log, os.path.join(out, "run.log"))
         s["settings"].append("online.server=" + url)
     if s["settings"]:
         with open(os.path.join(out, "data", "settings.ini"), "w") as f:
