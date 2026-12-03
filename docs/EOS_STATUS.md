@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-12-03: RecompLauncher settings block reviewed (nothing changed yet)
+
+**Done**: the owner's Check the Repo runs fine. Keys and values of view / fullscreen / hud / speedup match
+`game/src/settings.cpp` and their defaults match `settings.hpp`.
+
+**Open** (read from code, not tried in the launcher)
+- `native_ui` / `native_world`: manifest says default `off`, "Experimental"; the game's default is `supported`, and
+  `settings.hpp` says Off/Shadow are debugging only (F1 > Debug). Proposed: remove both entries.
+- First run under the launcher still offers the Welcome presets (`ui/preset.cpp`), which overwrite `display.aspect`,
+  so a View picked in the launcher before the first Play can be lost.
+
+**Next**: the owner's decision; manifest changes reach players only with a release.
+
 ## 2026-12-03: RecompLauncher "can't use your recomplauncher.json" notice
 
 **Done**
