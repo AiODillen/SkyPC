@@ -27,4 +27,5 @@ env EOS_LEDGER_TRACE=1
 setting interface.achievement_toasts=false
 setting game.no_tips=true
 expect ^ledger: new \S+ kind \d+ origin floor_pickup
-shot 20100 explored
+# (the 3-second "Auto-explore stopped" notice runs on wall-clock time and may still be up: about 6 % of the picture)
+shot 20100 explored 7
