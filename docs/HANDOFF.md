@@ -832,7 +832,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Real snapshots: step 1 [x] threads resume from guest state (resume points, `EOS_SNAP_REBUILD`); step 2 [ ] serialize
   melonDS + runtime + port state, restore, F1 > Load dump from a cached snapshot (EOS_STATUS 2026-11-03 Snapshots step 1)
 - [x] Controls overlay for testing (2026-10-29: DS buttons with keys/pad, lit while held, touch/stick/frame; Grave key or Settings > Interface)
-- [ ] 2026-12-02 Native menus, full coverage (branch `menus`): friend code entry, Sky Jukebox, Options / Window Option native; [x] full ctest on it (118/118 with the 7 rerun); [ ] merge; [ ] rescue mails received, Wonder Mail S sending, lottery, other menu styles (EOS_STATUS "menus 1")
+- [ ] 2026-12-02 Native menus, full coverage (branch `menus`): friend code entry, Sky Jukebox, Options / Window Option native; [x] full ctest on it (118/118 with the 7 rerun); [x] merged, released as 0.6.9-alpha 2026-12-03; [ ] rescue mails received, Wonder Mail S sending, lottery, other menu styles (EOS_STATUS "menus 1")
 - [x] Native presentation N0: passive window/text/portrait/draw inventory, repeatable fixtures, unchanged observer hashes (docs/NATIVE_UI_INVENTORY.md)
 - [x] Native presentation N1: owned snapshots/lifecycle, passive diagnostics, bounded ordinary-input router, F1/replay guards (docs/NATIVE_UI_FOUNDATION.md)
 - [x] Native presentation N2 portrait asset portion: expressions, dedicated/hardware flips, bounded asset lookup and texture keys (docs/NATIVE_UI_ASSETS.md)
