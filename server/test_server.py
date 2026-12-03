@@ -32,7 +32,7 @@ def item(n, ev, **over):
     return i
 
 
-class ServiceTest(unittest.TestCase):
+class Service(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.db = os.path.join(self.dir.name, "online.sqlite")
@@ -82,6 +82,8 @@ class ServiceTest(unittest.TestCase):
         c.close()
         return out
 
+
+class ServiceTest(Service):
     def test_health(self):
         self.assertEqual(self.call("GET", "/v1/health"), (200, {"ok": True, "api": 1}))
         self.assertEqual(self.call("GET", "/nothing")[0], 404)
@@ -279,6 +281,194 @@ class ServiceTest(unittest.TestCase):
         missing = subprocess.run([sys.executable, SERVICE, "backup", copy + ".none", copy + ".2"], capture_output=True)
         self.assertNotEqual(missing.returncode, 0)
         self.assertFalse(os.path.exists(copy + ".2"))
+
+
+SKILLS = "0" * 18
+THIRD, FOURTH, FIFTH, SIXTH = "c3" * 32, "d4" * 32, "e5" * 32, "f6" * 32
+
+
+def member(**over):
+    m = dict(species=25, level=30, hp=150, atk=40, spa=41, df=42, spd=43, iq=500, skills=SKILLS, item=0, nick="41",
+             moves="53-7-90-100_127-0-80-95")
+    m.update(over)
+    return ".".join(str(m[k]) for k in ("species", "level", "hp", "atk", "spa", "df", "spd", "iq", "skills", "item", "nick", "moves"))
+
+
+def team(*members, name="4142"):
+    return "/".join(["1", name, *(members or [member()])])
+
+
+def plain(points):
+    """A one-member team whose score is exactly `points` (points >= 15, a multiple of nothing in particular)."""
+    level = max(1, min(100, (points - 5) // 10))
+    hp = points - level * 10
+    assert 1 <= hp <= 999, points
+    return team(member(level=level, hp=hp, atk=0, spa=0, df=0, spd=0, iq=1, moves="1-0-0-0"))
+
+
+class InvasionTest(Service):
+    def share(self, t, secret=SECRET):
+        return self.call("PUT", "/v1/team", {"team": t}, secret)
+
+    def ask(self, t, secret=SECRET):
+        status, out = self.call("POST", "/v1/candidates", {"team": t}, secret)
+        self.assertEqual(status, 200, out)
+        return out["chance"], [line.split(" ") for line in out["candidates"].splitlines()]
+
+    def result(self, token, result="won", secret=SECRET):
+        return self.call("POST", "/v1/results", {"token": token, "result": result}, secret)
+
+    def news(self, secret):
+        status, out = self.call("POST", "/v1/news", {}, secret)
+        self.assertEqual(status, 200, out)
+        return out["news"]
+
+    def pair(self):
+        """OTHER shares a team of 300; SECRET (name Asker) has an encounter with it: its token."""
+        self.join(name="Asker")
+        self.join(OTHER, name="Owner")
+        self.assertEqual(self.share(plain(300), OTHER)[0], 200)
+        return self.ask(plain(300))[1][0][0]
+
+    def test_team_stored_with_score(self):
+        self.join()
+        # 30*10 + 150 + 40+41+42+43 + 500//20 + ((90*100//100 + 7) + (80*95//100 + 0))//4
+        self.assertEqual(self.share(team()), (200, {"score": 300 + 150 + 166 + 25 + (97 + 76) // 4}))
+        # (accuracy above 100 counts as 100; two members add up)
+        two = team(member(moves="1-0-100-125"), member(moves="1-0-100-100"))
+        self.assertEqual(self.share(two), (200, {"score": 2 * (300 + 150 + 166 + 25 + 25)}))
+        self.assertEqual(self.rows("SELECT team, score FROM teams"), [(two, 1332)])
+        self.assertEqual(self.call("PUT", "/v1/team", {"team": two})[0], 401)
+
+    def test_team_checked(self):
+        self.stop()
+        self.start(self.db, "--trust-forwarded")
+        self.join()
+        good = [team(member(species=1)), team(member(species=1152)), team(member(species=383)), team(member(level=100, hp=999)),
+                team(member(item=1399, nick="", moves="558-99-999-125")), team(*[member(species=n) for n in (1, 2, 3, 4)])]
+        bad = [team(member(**over)) for over in (
+            {"species": 0}, {"species": 600}, {"species": 555}, {"species": 1155}, {"species": 9999}, {"species": 553},
+            {"species": 1137}, {"species": 65561}, {"level": 0}, {"level": 101}, {"level": 286}, {"hp": 0}, {"hp": 1000},
+            {"atk": 256}, {"iq": 0}, {"iq": 1000}, {"item": 1400}, {"level": "+30"}, {"level": "-30"}, {"level": " 30"},
+            {"level": "\u0663\u0660"}, {"skills": "0" * 16}, {"skills": "0" * 17 + "g"}, {"nick": "41" * 11}, {"nick": "5b"},
+            {"nick": "0a"}, {"nick": "80"}, {"nick": "4"}, {"nick": "4A"}, {"moves": "0-0-0-0"}, {"moves": "559-0-0-0"},
+            {"moves": "1-100-0-0"}, {"moves": "1-0-1000-0"}, {"moves": "1-0-0-126"}, {"moves": "1-0-0-0_1-0-0-0"},
+            {"moves": "_".join("%d-0-0-0" % n for n in range(1, 6))}, {"moves": ""}, {"moves": "1-0-0"})]
+        bad += [team(name=""), team(name="5b"), team(name="41" * 11), "1/41", "1/41/", team() + "/", team() + "\n",
+                "2" + team()[1:], "1/41/" + member() + ".0", team(*[member()] * 5), team() + "0" * 2048, "", 7, None, [team()]]
+        for n, (t, want) in enumerate([(t, 200) for t in good] + [(t, 400) for t in bad]):
+            got = self.call("PUT", "/v1/team", {"team": t}, SECRET, headers={"X-Forwarded-For": "192.0.2.%d" % n})[0]
+            self.assertEqual(got, want, t)
+        self.assertEqual(self.rows("SELECT team FROM teams"), [(good[-1],)])
+        self.assertEqual(self.call("POST", "/v1/candidates", {"team": "1/41"}, SECRET)[0], 400)
+
+    def test_candidates_by_score(self):
+        self.stop()
+        self.start(self.db, "--trust-forwarded", "--invasion-chance", "40")
+        accounts = {SECRET: 1000, OTHER: 800, THIRD: 1200, FOURTH: 799, FIFTH: 1201}
+        for n, (secret, points) in enumerate(accounts.items()):
+            where = {"X-Forwarded-For": "192.0.2.%d" % n}
+            self.assertEqual(self.call("POST", "/v1/join", {"secret": secret, "name": "A"}, headers=where)[0], 200)
+            self.assertEqual(self.call("PUT", "/v1/team", {"team": plain(points)}, secret, headers=where),
+                             (200, {"score": points}))
+        chance, found = self.ask(plain(1000))
+        self.assertEqual(chance, 40)
+        self.assertEqual(sorted(t for _, t in found), sorted([plain(800), plain(1200)]))
+        for token, _ in found:
+            self.assertRegex(token, "^[0-9a-f]{32}$")
+        self.call("POST", "/v1/join", {"secret": SIXTH, "name": "A"}, headers={"X-Forwarded-For": "192.0.2.9"})
+        for secret, points in ((FOURTH, 1000), (FIFTH, 1001), (SIXTH, 999)):
+            self.call("PUT", "/v1/team", {"team": plain(points)}, secret, headers={"X-Forwarded-For": "192.0.2.9"})
+        self.assertEqual(len(self.ask(plain(1000))[1]), 3)
+
+    def test_no_candidates(self):
+        self.join()
+        self.share(plain(300))  # (one's own team is never offered)
+        self.assertEqual(self.call("POST", "/v1/candidates", {"team": plain(300)}, SECRET),
+                         (200, {"chance": 15, "candidates": ""}))
+        self.assertEqual(self.call("POST", "/v1/candidates", {"team": plain(300)})[0], 401)
+
+    def test_result_pays_once_and_repeats(self):
+        token = self.pair()
+        status, out = self.result(token)
+        self.assertEqual(status, 200, out)
+        self.assertIn(out["reward"], (73, 99, 88, 77, 89))
+        for _ in range(5):
+            self.assertEqual(self.result(token), (200, out))
+        self.assertEqual(self.rows("SELECT result, reward FROM encounters"), [("won", out["reward"])])
+
+    def test_result_needs_own_token(self):
+        token = self.pair()
+        for bad, secret in ((token, OTHER), (hx(5), SECRET), ("zz", SECRET), (None, SECRET)):
+            self.assertEqual(self.result(bad, secret=secret)[0], 400, bad)
+        self.assertEqual(self.result(token, "draw")[0], 400)
+        self.assertEqual(self.rows("SELECT result FROM encounters"), [("",)])
+
+    def test_changed_result_refused(self):
+        token = self.pair()
+        self.assertEqual(self.result(token, "lost")[0], 200)
+        self.assertEqual(self.result(token, "won"), (400, {"error": "changed"}))
+
+    def test_lost_pays_nothing(self):
+        self.assertEqual(self.result(self.pair(), "lost"), (200, {"reward": 0}))
+
+    def test_news_once_to_owner(self):
+        token = self.pair()
+        self.assertEqual(self.news(OTHER), "")  # (nothing decided yet)
+        self.result(token, "won")
+        self.assertEqual(self.news(SECRET), "")
+        self.assertEqual(self.news(OTHER), "won 41736b6572\n")  # (the asker's name)
+        self.assertEqual(self.news(OTHER), "")
+        self.result(token, "won")
+        self.assertEqual(self.news(OTHER), "")
+
+    def test_unshare_and_delete_account_remove_everything(self):
+        token = self.pair()
+        self.assertEqual(self.call("DELETE", "/v1/team", secret=OTHER), (200, {"deleted": True}))
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM teams"), [(0,)])
+        self.assertEqual(self.ask(plain(300))[1], [])
+        self.assertEqual(self.rows("SELECT owner FROM encounters"), [("",)])
+        self.assertEqual(self.result(token)[0], 200)  # (the asker still gets what was won)
+        self.assertEqual(self.news(OTHER), "")
+        self.share(plain(300), OTHER)
+        self.share(plain(300))
+        self.ask(plain(300))
+        self.assertEqual(self.call("DELETE", "/v1/account", secret=OTHER)[0], 200)
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM teams"), [(1,)])
+        self.assertEqual(self.rows("SELECT DISTINCT owner FROM encounters"), [("",)])
+        self.assertEqual(self.call("DELETE", "/v1/account", secret=SECRET)[0], 200)
+        for table in ("teams", "encounters", "accounts"):
+            self.assertEqual(self.rows("SELECT COUNT(*) FROM " + table), [(0,)], table)
+
+    def test_open_tokens_bounded(self):
+        first = self.pair()
+        for _ in range(25):
+            self.ask(plain(300))
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM encounters WHERE result = ''"), [(20,)])
+        self.assertEqual(self.result(first)[0], 400)
+        # (an open token older than seven days is no more)
+        newest = self.ask(plain(300))[1][0][0]
+        self.stop()
+        c = sqlite3.connect(self.db)
+        c.execute("UPDATE encounters SET created = created - 8 * 86400")
+        c.commit()
+        c.close()
+        self.start(self.db)
+        self.assertEqual(self.result(newest)[0], 400)
+
+    def test_daily_and_size_limits_apply_to_new_routes(self):
+        self.stop()
+        self.start(self.db, "--daily-records", "3")
+        self.join()
+        self.assertEqual(self.share(team())[0], 200)
+        self.assertEqual(self.ask(team())[1], [])
+        self.assertEqual(self.call("POST", "/v1/news", {}, SECRET)[0], 200)
+        self.assertEqual(self.share(team()), (429, {"error": "slow_down"}))
+        self.assertEqual(self.call("DELETE", "/v1/team", secret=SECRET)[0], 200)
+        self.stop()
+        self.start(self.db, "--max-db-mb", "0")
+        self.assertEqual(self.share(team()), (503, {"error": "server_full"}))
+        self.assertEqual(self.call("DELETE", "/v1/team", secret=SECRET)[0], 200)
 
 
 if __name__ == "__main__":

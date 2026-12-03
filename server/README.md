@@ -1,6 +1,6 @@
 # SkyPC online service
 
-Accounts and item histories for SkyPC's online features. One Python file, standard library only, SQLite database.
+Accounts, item histories, shared teams and invasions for SkyPC's online features. One Python file, standard library only, SQLite database.
 
 ## Run
 
@@ -33,15 +33,20 @@ To restore, stop the service and put the copy in place of `online.sqlite` (remov
 - Per item: its random ID, item kind number, state, and every state change with the time it arrived.
 - Per event: its random ID, type, a short detail text, dungeon and floor numbers, run ID, the time the client gave.
 
+- Per shared team: its team string (species, names, levels, stats, moves, held item numbers) and strength score.
+- Per invasion: its random token, who asked and whose team it was, the result and the reward's item number.
+
 No save files, no game data, no e-mail addresses, passwords or stored network addresses (the log lines on stderr do name
-the address of each request). `DELETE /v1/account` removes an account with all its items and events.
+the address of each request). `DELETE /v1/account` removes an account with all its items, events and team.
 
 ## Limits
 
 Request body 1 MiB, 2000 records per request, 200000 items and 600000 item state changes per account
 (`--max-items`, `--max-history`). Per address: 60 requests a minute, 5 joins an hour, 500000 records a day
 (`--daily-records`); an IPv6 /64 counts as one address. Above 2048 MiB of data (`--max-db-mb`) nothing more is stored
-(`503 server_full`); accounts can still be deleted. The counts are forgotten when the service restarts.
+(`503 server_full`); accounts and teams can still be deleted. A team or a question counts as one daily record.
+An account has at most 20 invasions without a result, each for 7 days; decided ones are forgotten after 30.
+`--invasion-chance` (default 15) is the percent per floor told to clients. The counts are forgotten when the service restarts.
 
 ## API
 
@@ -51,5 +56,12 @@ Request body 1 MiB, 2000 records per request, 200000 items and 600000 item state
 | `POST /v1/join` | `{"secret": 64 hex, "name": 1-20 characters}` | `{"account": 32 hex}` |
 | `POST /v1/records` (`Authorization: Bearer <secret>`) | `{"events": [...], "items": [...]}` | `{"refused": [{"id", "why"}]}` |
 | `DELETE /v1/account` (Bearer) | | `{"deleted": true}` |
+| `PUT /v1/team` (Bearer) | `{"team": team string}` | `{"score": n}` |
+| `DELETE /v1/team` (Bearer) | | `{"deleted": true}` |
+| `POST /v1/candidates` (Bearer) | `{"team": the asker's}` | `{"chance": 0-100, "candidates": "<token> <team>\n..."}` |
+| `POST /v1/results` (Bearer) | `{"token", "result": "won" or "lost"}` | `{"reward": item number or 0}` |
+| `POST /v1/news` (Bearer) | `{}` | `{"news": "<won or lost> <asker name hex>\n..."}` |
+
+The team string is described in `docs/superpowers/plans/2026-12-03-team-snapshots-and-invasions.md`.
 
 Errors are `{"error": word}` with status 400, 401, 404, 413, 429, 500 or 503.

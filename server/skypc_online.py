@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""SkyPC online service (docs/superpowers/specs/2026-12-02-soft-online-design.md, 1c): accounts and item histories over
-HTTP+JSON, kept in SQLite. Standard library only. It stores numbers and player-chosen names, no game code or data. It
+"""SkyPC online service (docs/superpowers/specs/2026-12-02-soft-online-design.md, 1c and 1d): accounts, item histories,
+shared teams and invasions over HTTP+JSON, kept in SQLite. Standard library only. It stores numbers and player-chosen names, no game code or data. It
 speaks plain HTTP: put a TLS reverse proxy in front of it (README.md).
 
   skypc_online.py serve --db PATH --port N [--bind 127.0.0.1] [--trust-forwarded] [--max-items 200000]
-                        [--max-history 600000] [--daily-records 500000] [--max-db-mb 2048]
+                        [--max-history 600000] [--daily-records 500000] [--max-db-mb 2048] [--invasion-chance 15]
   skypc_online.py backup DB DEST
 """
 import argparse
@@ -35,6 +35,17 @@ STATES = ("held", "used", "lost", "sold", "given", "lost_track")
 ID = re.compile(r"[0-9a-f]{32}")
 SECRET = re.compile(r"[0-9a-f]{64}")
 TYPE = re.compile(r"[a-z_]{1,32}")
+INVASION_CHANCE = 15       # percent per floor
+OPEN_TOKENS = 20           # encounters an account may have without a result
+TOKEN_DAYS = 7             # an encounter without a result lasts this long
+TOLD_DAYS = 30             # a decided and told one is forgotten after this long
+CANDIDATES = 3
+MAX_TEAM = 2048
+REWARDS = ((73, 30), (99, 30), (88, 15), (77, 15), (89, 10))  # (item id, weight): Reviver Seed, Max Elixir, Ginseng,
+                                                              # Life Seed, Joy Seed
+NUMBER = re.compile(r"[0-9]{1,6}")
+HEX_BYTES = re.compile(r"(?:[0-9a-f]{2}){0,10}")
+SKILLS = re.compile(r"[0-9a-f]{18}")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
@@ -49,6 +60,13 @@ CREATE TABLE IF NOT EXISTS history(seq INTEGER PRIMARY KEY AUTOINCREMENT, item T
 CREATE INDEX IF NOT EXISTS events_account ON events(account);
 CREATE INDEX IF NOT EXISTS items_account ON items(account);
 CREATE INDEX IF NOT EXISTS history_item ON history(item);
+CREATE TABLE IF NOT EXISTS teams(account TEXT PRIMARY KEY, team TEXT NOT NULL, score INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS encounters(token TEXT PRIMARY KEY, asker TEXT NOT NULL, owner TEXT NOT NULL,
+                                      result TEXT NOT NULL DEFAULT '', reward INTEGER NOT NULL DEFAULT 0,
+                                      created INTEGER NOT NULL, told INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS teams_score ON teams(score);
+CREATE INDEX IF NOT EXISTS encounters_asker ON encounters(asker);
+CREATE INDEX IF NOT EXISTS encounters_owner ON encounters(owner);
 """
 
 
@@ -236,6 +254,124 @@ def records(db, account, body, max_items, max_history):
     return {"refused": refused}
 
 
+def numbers(fields, ranges):
+    """The fields as numbers, each within its (low, high); else None."""
+    if len(fields) != len(ranges) or not all(NUMBER.fullmatch(f) for f in fields):
+        return None
+    out = [int(f) for f in fields]
+    return out if all(low <= v <= high for v, (low, high) in zip(out, ranges)) else None
+
+
+def name_ok(text):
+    """Hex of at most ten game bytes: printable in the game's set, and no text tags."""
+    if not HEX_BYTES.fullmatch(text):
+        return False
+    return all((0x20 <= b <= 0x7e or b >= 0xa1) and b not in b"[]" for b in bytes.fromhex(text))
+
+
+def pokemon(species):
+    base = species - 600 if species >= 600 else species
+    return 1 <= base <= 554 and not 537 <= base <= 551 and base not in (553, 554)
+
+
+def member_score(text):
+    """The strength of one member of a team string, else None."""
+    f = text.split(".")
+    if len(f) != 12:
+        return None
+    head = numbers(f[:8], ((1, 1154), (1, 100), (1, 999), (0, 255), (0, 255), (0, 255), (0, 255), (1, 999)))
+    if head is None or not pokemon(head[0]) or not SKILLS.fullmatch(f[8]) or numbers(f[9:10], ((0, 1399),)) is None:
+        return None
+    if not name_ok(f[10]):
+        return None
+    moves = [numbers(m.split("-"), ((1, 558), (0, 99), (0, 999), (0, 125))) for m in f[11].split("_")]
+    if not 1 <= len(moves) <= 4 or None in moves or len({m[0] for m in moves}) != len(moves):
+        return None
+    _, level, hp, atk, spa, df, spd, iq = head
+    strength = sum(power * min(accuracy, 100) // 100 + boost for _, boost, power, accuracy in moves)
+    return level * 10 + hp + atk + spa + df + spd + iq // 20 + strength // 4
+
+
+def team_score(team):
+    """The strength of a team string (the client's invasion_model.hpp, checked again here); 400 if it is not one."""
+    if isinstance(team, str) and len(team) <= MAX_TEAM:
+        parts = team.split("/")
+        if 3 <= len(parts) <= 6 and parts[0] == "1" and parts[1] and name_ok(parts[1]):
+            scores = [member_score(m) for m in parts[2:]]
+            if None not in scores:
+                return sum(scores)
+    raise Refuse(400, "bad_team")
+
+
+def share_team(db, account, body):
+    score = team_score(body.get("team"))
+    db.execute("INSERT OR REPLACE INTO teams(account, team, score) VALUES(?,?,?)", (account, body["team"], score))
+    return {"score": score}
+
+
+def forget_owner(db, account):
+    """Takes `account` out of the encounters as the one invading; the invaded keep their token and what they won."""
+    db.execute("UPDATE encounters SET owner = '', told = 1 WHERE owner = ?", (account,))
+
+
+def unshare_team(db, account):
+    db.execute("DELETE FROM teams WHERE account = ?", (account,))
+    forget_owner(db, account)
+    return {"deleted": True}
+
+
+def candidates(db, account, body, chance):
+    score = team_score(body.get("team"))
+    now = int(time.time())
+    db.execute("DELETE FROM encounters WHERE result = '' AND created < ?", (now - TOKEN_DAYS * 86400,))
+    db.execute("DELETE FROM encounters WHERE told = 1 AND result != '' AND created < ?", (now - TOLD_DAYS * 86400,))
+    found = db.execute("SELECT account, team FROM teams WHERE account != ? AND score * 5 BETWEEN ? AND ? "
+                       "ORDER BY RANDOM() LIMIT ?", (account, score * 4, score * 6, CANDIDATES)).fetchall()
+    lines = []
+    for owner, team in found:
+        token = secrets.token_hex(16)
+        db.execute("INSERT INTO encounters(token, asker, owner, created) VALUES(?,?,?,?)", (token, account, owner, now))
+        lines.append(f"{token} {team}\n")
+    db.execute("DELETE FROM encounters WHERE asker = ?1 AND result = '' AND token NOT IN (SELECT token FROM encounters "
+               "WHERE asker = ?1 AND result = '' ORDER BY rowid DESC LIMIT ?2)", (account, OPEN_TOKENS))
+    return {"chance": chance, "candidates": "".join(lines)}
+
+
+def draw_reward():
+    left = secrets.randbelow(sum(weight for _, weight in REWARDS))
+    for item, weight in REWARDS:
+        left -= weight
+        if left < 0:
+            return item
+
+
+def results(db, account, body):
+    token, result = body.get("token"), body.get("result")
+    if not matches(ID, token) or result not in ("won", "lost"):
+        raise Refuse(400, "bad_request")
+    had = db.execute("SELECT result, reward, created FROM encounters WHERE token = ? AND asker = ?",
+                     (token, account)).fetchone()
+    if had is None or (not had[0] and had[2] < time.time() - TOKEN_DAYS * 86400):
+        raise Refuse(400, "unknown_token")
+    if had[0]:
+        if had[0] != result:
+            raise Refuse(400, "changed")
+        return {"reward": had[1]}
+    reward = draw_reward() if result == "won" else 0
+    db.execute("UPDATE encounters SET result = ?, reward = ? WHERE token = ?", (result, reward, token))
+    return {"reward": reward}
+
+
+def news(db, account):
+    """What happened to the invasions by one's team since last asked; the result is the invaded player's."""
+    found = db.execute("SELECT e.token, e.result, a.name FROM encounters e LEFT JOIN accounts a ON a.id = e.asker "
+                       "WHERE e.owner = ? AND e.result != '' AND e.told = 0 ORDER BY e.rowid LIMIT 20",
+                       (account,)).fetchall()
+    for token, _, _ in found:
+        db.execute("UPDATE encounters SET told = 1 WHERE token = ?", (token,))
+    return {"news": "".join(f"{result} {(name or '').encode('latin-1', 'replace').hex()}\n" for _, result, name in found)}
+
+
 def used_bytes(db):
     pages, free, size = (db.execute("PRAGMA " + n).fetchone()[0] for n in ("page_count", "freelist_count", "page_size"))
     return (pages - free) * size
@@ -245,8 +381,15 @@ def delete_account(db, account):
     db.execute("DELETE FROM history WHERE item IN (SELECT id FROM items WHERE account = ?)", (account,))
     for table in ("items", "events"):
         db.execute(f"DELETE FROM {table} WHERE account = ?", (account,))
+    forget_owner(db, account)
+    db.execute("DELETE FROM encounters WHERE asker = ?", (account,))
+    db.execute("DELETE FROM teams WHERE account = ?", (account,))
     db.execute("DELETE FROM accounts WHERE id = ?", (account,))
     return {"deleted": True}
+
+
+ROUTES = (("POST", "/v1/join"), ("POST", "/v1/records"), ("DELETE", "/v1/account"), ("PUT", "/v1/team"),
+          ("DELETE", "/v1/team"), ("POST", "/v1/candidates"), ("POST", "/v1/results"), ("POST", "/v1/news"))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -259,6 +402,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.answer("POST")
+
+    def do_PUT(self):
+        self.answer("PUT")
 
     def do_DELETE(self):
         self.answer("DELETE")
@@ -305,13 +451,15 @@ class Handler(BaseHTTPRequestHandler):
         route = (method, self.path)
         if route == ("GET", "/v1/health"):
             return {"ok": True, "api": API}
-        if route not in (("POST", "/v1/join"), ("POST", "/v1/records"), ("DELETE", "/v1/account")):
+        if route not in ROUTES:
             raise Refuse(404, "not_found")
-        body = self.body() if method == "POST" else None
+        body = None if method == "DELETE" else self.body()
         if self.path == "/v1/join" and not self.server.joins.allow(address):
             raise Refuse(429, "slow_down")
-        if self.path == "/v1/records":
-            sent = sum(len(v) for v in (body.get("events"), body.get("items")) if isinstance(v, list))
+        if method != "DELETE" and self.path != "/v1/join":
+            sent = 1  # (a team, a question or a result)
+            if self.path == "/v1/records":
+                sent = sum(len(v) for v in (body.get("events"), body.get("items")) if isinstance(v, list))
             if not self.server.daily.take(address, sent):
                 raise Refuse(429, "slow_down")
         db = connect(self.server.db)
@@ -321,8 +469,18 @@ class Handler(BaseHTTPRequestHandler):
                 out = join(db, body)
             else:
                 account = account_of(db, self.headers.get("Authorization"))
-                if method == "DELETE":
+                if route == ("DELETE", "/v1/account"):
                     out = delete_account(db, account)
+                elif route == ("DELETE", "/v1/team"):
+                    out = unshare_team(db, account)
+                elif self.path == "/v1/team":
+                    out = share_team(db, account, body)
+                elif self.path == "/v1/candidates":
+                    out = candidates(db, account, body, self.server.chance)
+                elif self.path == "/v1/results":
+                    out = results(db, account, body)
+                elif self.path == "/v1/news":
+                    out = news(db, account)
                 else:
                     out = records(db, account, body, self.server.max_items, self.server.max_history)
             # (deleting is always possible; anything else that leaves the database too large is rolled back)
@@ -348,6 +506,7 @@ def serve(args):
     server.max_history, server.max_bytes = args.max_history, args.max_db_mb << 20
     server.requests, server.joins = Limiter(REQUESTS_PER_MINUTE, 60), Limiter(JOINS_PER_HOUR, 3600)
     server.daily = Budget(args.daily_records, 86400)
+    server.chance = min(max(args.invasion_chance, 0), 100)
     print(f"listening on {server.server_address[1]}", flush=True)
     try:
         server.serve_forever()
@@ -377,6 +536,7 @@ def main():
     s.add_argument("--max-history", type=int, default=MAX_HISTORY, help="item state changes per account")
     s.add_argument("--daily-records", type=int, default=DAILY_RECORDS, help="records per address and day")
     s.add_argument("--max-db-mb", type=int, default=MAX_DB_MB, help="size at which nothing more is stored")
+    s.add_argument("--invasion-chance", type=int, default=INVASION_CHANCE, help="percent per floor, as told to clients")
     s.set_defaults(run=serve)
     b = sub.add_parser("backup")
     b.add_argument("db")
