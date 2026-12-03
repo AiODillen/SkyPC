@@ -15,13 +15,13 @@
     }
   ],
   "prepare": {
-    "program": ["skypc.exe", "AppRun", "skypc"],
+    "program": ["skypc.exe", "SkyPC.AppImage", "AppRun", "skypc"],
     "args": ["--setup-only", "--setup-rom", "{input:game}"],
     "label": "Building the game from your ROM",
     "done": ["{data}/game/manifest.ini"]
   },
   "start": {
-    "program": ["skypc.exe", "AppRun", "skypc"]
+    "program": ["skypc.exe", "SkyPC.AppImage", "AppRun", "skypc"]
   },
   "config": [
     {
