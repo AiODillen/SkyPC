@@ -7,7 +7,8 @@
 
 **Open**
 - The plan's "Calls made in this plan" need the owner: invaders carry equipment items only, act as under Sticky Hold,
-  reward goes to bag or storage, form species left out, score formula, reward table.
+  reward goes to bag or storage (owed if both full), score formula, reward table.
+- Owner, same day: no invasions before a dungeon's first clear; forms must work (plan changed: all Pokémon shared).
 - To be measured in Task 5: whether a monster's unique id survives a quicksave; the "watching carefully" marker.
 
 **Next**

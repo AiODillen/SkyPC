@@ -136,6 +136,7 @@ number that fits is below 4, come back to the owner before building 1d.
   the formula can be tuned without a client release. Candidates are drawn from roughly 0.8 to 1.2 times the player's own
   score **(call)**. No candidate, no invasion.
 - **Opt in** separately to sharing your team and to being invaded. **(call)**
+- **First clear (owner, 2026-12-03):** no invasions in a dungeon the player has not cleared yet.
 - **When:** ordinary random floors only: never story, boss, fixed or special floors, escort-type situations that the
   spike shows to break, or co-op sessions for now. At most one invasion per dungeon run; the chance per floor is set by
   the server, with a player frequency setting. **(call)**
