@@ -184,6 +184,67 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(self.send([], [item(12, 1)]), (413, {"error": "full"}))
         self.assertEqual(self.send([], [item(10, 1, state="used")])[0], 200)
 
+    def test_history_is_capped_per_account(self):
+        self.stop()
+        self.start(self.db, "--max-history", "5")
+        self.join()
+        self.assertEqual(self.send([event(1)], [item(2, 1), item(3, 1)])[0], 200)           # 2 rows
+        self.assertEqual(self.send([], [item(2, 1, state="used")])[0], 200)                 # 3
+        flips = [item(3, 1, state="used"), item(3, 1), item(3, 1, state="used")]            # would be 6
+        self.assertEqual(self.send([], flips), (413, {"error": "full"}))
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM history"), [(3,)])
+        self.assertEqual(self.rows("SELECT state FROM items WHERE id = '%s'" % hx(3)), [("held",)])
+        self.assertEqual(self.send([], flips[:2])[0], 200)                                  # exactly 5
+        self.join(OTHER)
+        self.assertEqual(self.send([event(11)], [item(12, 11)], OTHER)[0], 200)
+
+    def test_daily_record_budget_per_address(self):
+        self.stop()
+        self.start(self.db, "--daily-records", "10", "--trust-forwarded")
+        self.join()
+        def send(address, first):
+            return self.call("POST", "/v1/records", {"events": [event(first + n) for n in range(6)], "items": []},
+                             SECRET, headers={"X-Forwarded-For": address})
+        self.assertEqual(send("192.0.2.1", 100)[0], 200)
+        self.assertEqual(send("192.0.2.1", 200), (429, {"error": "slow_down"}))
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM events"), [(6,)])
+        self.assertEqual(send("192.0.2.2", 300)[0], 200)
+
+    def test_full_database_refuses_writes_but_not_deletion(self):
+        self.stop()
+        self.start(self.db, "--max-db-mb", "1")
+        self.join()
+        answers = []
+        for batch in range(8):
+            events = [event(1000 + batch * 1000 + n, detail="x" * 120) for n in range(1000)]
+            answers.append(self.send(events, []))
+        self.assertEqual(answers[0][0], 200)
+        self.assertEqual(answers[-1], (503, {"error": "server_full"}))
+        stored = sum(1 for a in answers if a[0] == 200)
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM events"), [(stored * 1000,)])
+        self.assertEqual(self.call("DELETE", "/v1/account", secret=SECRET), (200, {"deleted": True}))
+        self.join(OTHER)  # (the freed room is usable again)
+        self.assertEqual(self.send([event(50000 + n, detail="x" * 120) for n in range(1000)], [], OTHER)[0], 200)
+
+    def test_ipv6_addresses_count_by_their_64(self):
+        self.stop()
+        self.start(self.db, "--trust-forwarded")
+        def join(address):
+            return self.call("POST", "/v1/join", {"secret": SECRET, "name": "A"},
+                             headers={"X-Forwarded-For": address})[0]
+        self.assertEqual([join("2001:db8:1:2::%d" % n) for n in range(1, 6)], [200] * 5)
+        self.assertEqual(join("2001:db8:1:2:ffff::9"), 429)
+        self.assertEqual(join("2001:db8:1:3::1"), 200)
+
+    def test_limiter_memory_is_bounded(self):
+        sys.path.insert(0, HERE)
+        import skypc_online
+        limiter = skypc_online.Limiter(1, 3600)
+        for n in range(25000):
+            self.assertTrue(limiter.allow(str(n)))
+        self.assertLessEqual(len(limiter.calls), skypc_online.MAX_ADDRESSES)
+        self.assertFalse(limiter.allow("24999"))
+
     def test_delete_removes_everything(self):
         self.join()
         self.join(OTHER)

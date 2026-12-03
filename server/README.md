@@ -38,8 +38,10 @@ the address of each request). `DELETE /v1/account` removes an account with all i
 
 ## Limits
 
-Request body 1 MiB, 2000 records per request, 200000 items per account, 60 requests a minute and 5 joins an hour per
-address.
+Request body 1 MiB, 2000 records per request, 200000 items and 600000 item state changes per account
+(`--max-items`, `--max-history`). Per address: 60 requests a minute, 5 joins an hour, 500000 records a day
+(`--daily-records`); an IPv6 /64 counts as one address. Above 2048 MiB of data (`--max-db-mb`) nothing more is stored
+(`503 server_full`); accounts can still be deleted. The counts are forgotten when the service restarts.
 
 ## API
 
@@ -50,4 +52,4 @@ address.
 | `POST /v1/records` (`Authorization: Bearer <secret>`) | `{"events": [...], "items": [...]}` | `{"refused": [{"id", "why"}]}` |
 | `DELETE /v1/account` (Bearer) | | `{"deleted": true}` |
 
-Errors are `{"error": word}` with status 400, 401, 404, 413, 429 or 500.
+Errors are `{"error": word}` with status 400, 401, 404, 413, 429, 500 or 503.

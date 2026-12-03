@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-03: online server and account reviewed (branch `online`)
+
+**Done**
+- Final review of `33cdeeb..86f9c18`: no critical finding, one important: server storage had no effective bound. Fixed:
+  per-account history cap, daily record budget per address, database size ceiling (deletion still works), IPv6 counted
+  by /64, bounded limit tables. Five new server tests seen failing, then passing.
+
+**Broken / open**
+- Nothing deployed. Windows network code cross-compiled, not run.
+- Minor findings left (see `server/README.md` before deploying): add `--trust-forwarded` when running without Docker
+  behind a proxy and limit connections there; server log prints control characters; backups keep deleted accounts; a
+  crash mid-request can leave a `.http-*` file with the secret in the data folder; address spellings with and without
+  a trailing slash are separate accounts; display name fixed at first join; a full account is retried for ever.
+
+**Next**
+- Owner: decide about merging or deploying; then spec 1d (team snapshots and invasions) needs its own plan.
+
 ## 2026-12-03: online server and account, all five tasks built (branch `online`)
 
 **Done**

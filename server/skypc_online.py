@@ -4,11 +4,13 @@ HTTP+JSON, kept in SQLite. Standard library only. It stores numbers and player-c
 speaks plain HTTP: put a TLS reverse proxy in front of it (README.md).
 
   skypc_online.py serve --db PATH --port N [--bind 127.0.0.1] [--trust-forwarded] [--max-items 200000]
+                        [--max-history 600000] [--daily-records 500000] [--max-db-mb 2048]
   skypc_online.py backup DB DEST
 """
 import argparse
 import collections
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -25,6 +27,10 @@ MAX_RECORDS = 2000       # events and items in one request
 MAX_ITEMS = 200000       # per account (and as many events)
 REQUESTS_PER_MINUTE = 60  # per address
 JOINS_PER_HOUR = 5
+MAX_HISTORY = 600000     # state changes per account (three for every item it may have)
+DAILY_RECORDS = 500000   # per address: one first upload of the largest account fits
+MAX_DB_MB = 2048         # the whole database: above this nothing more is stored
+MAX_ADDRESSES = 10000    # remembered by each limit; the longest quiet one is forgotten first
 STATES = ("held", "used", "lost", "sold", "given", "lost_track")
 ID = re.compile(r"[0-9a-f]{32}")
 SECRET = re.compile(r"[0-9a-f]{64}")
@@ -32,7 +38,7 @@ TYPE = re.compile(r"[a-z_]{1,32}")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-                                    created INTEGER NOT NULL);
+                                    created INTEGER NOT NULL, history INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, account TEXT NOT NULL, type TEXT NOT NULL, detail TEXT NOT NULL,
                                   dungeon INTEGER NOT NULL, floor INTEGER NOT NULL, run TEXT NOT NULL,
                                   time INTEGER NOT NULL);
@@ -52,26 +58,67 @@ class Refuse(Exception):
         self.status, self.word = status, word
 
 
+def recall(table, key, new):
+    """The entry of `key` in an address table that stays at most MAX_ADDRESSES long."""
+    entry = table.get(key)
+    if entry is None:
+        entry = table[key] = new()
+        while len(table) > MAX_ADDRESSES:
+            table.popitem(last=False)
+    else:
+        table.move_to_end(key)
+    return entry
+
+
 class Limiter:
     """At most `count` calls per `seconds` for each key."""
 
     def __init__(self, count, seconds):
         self.count, self.seconds = count, seconds
-        self.calls = {}
+        self.calls = collections.OrderedDict()
         self.lock = threading.Lock()
 
     def allow(self, key):
         now = time.monotonic()
         with self.lock:
-            if len(self.calls) > 10000:  # (forget addresses that have been quiet)
-                self.calls = {k: v for k, v in self.calls.items() if now - v[-1] < self.seconds}
-            q = self.calls.setdefault(key, collections.deque())
+            q = recall(self.calls, key, collections.deque)
             while q and now - q[0] >= self.seconds:
                 q.popleft()
             if len(q) >= self.count:
                 return False
             q.append(now)
             return True
+
+
+class Budget:
+    """At most `total` units in each window of `seconds` for each key."""
+
+    def __init__(self, total, seconds):
+        self.total, self.seconds = total, seconds
+        self.spent = collections.OrderedDict()
+        self.lock = threading.Lock()
+
+    def take(self, key, units):
+        now = time.monotonic()
+        with self.lock:
+            window = recall(self.spent, key, lambda: [now, 0])  # [began, used]
+            if now - window[0] >= self.seconds:
+                window[:] = [now, 0]
+            if window[1] + units > self.total:
+                return False
+            window[1] += units
+            return True
+
+
+def limit_key(address):
+    """What an address counts as: an IPv6 host is given a whole /64, so all of it counts as one."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address[:64]
+    if ip.version == 4:
+        return str(ip)
+    return str(ip.ipv4_mapped) if ip.ipv4_mapped else "%x/64" % (int(ip) >> 64)
 
 
 def connect(path):
@@ -122,7 +169,7 @@ def join(db, body):
     if not matches(SECRET, secret) or not text(name, 1, 20):
         raise Refuse(400, "bad_request")
     hashed = hashlib.sha256(secret.encode()).hexdigest()
-    db.execute("INSERT OR IGNORE INTO accounts VALUES(?,?,?,?)", (secrets.token_hex(16), hashed, name, int(time.time())))
+    db.execute("INSERT OR IGNORE INTO accounts(id, secret_hash, name, created) VALUES(?,?,?,?)", (secrets.token_hex(16), hashed, name, int(time.time())))
     return {"account": db.execute("SELECT id FROM accounts WHERE secret_hash = ?", (hashed,)).fetchone()[0]}
 
 
@@ -136,13 +183,14 @@ def account_of(db, authorization):
     raise Refuse(401, "unknown_account")
 
 
-def records(db, account, body, max_items):
+def records(db, account, body, max_items, max_history):
     events, items = body.get("events"), body.get("items")
     if not isinstance(events, list) or not isinstance(items, list):
         raise Refuse(400, "bad_request")
     if len(events) + len(items) > MAX_RECORDS:
         raise Refuse(413, "too_many")
     refused = []
+    changes = 0
     now = int(time.time())
     for record in events:
         row = event_row(record)
@@ -177,10 +225,20 @@ def records(db, account, body, max_items):
             else:
                 db.execute("UPDATE items SET state = ? WHERE id = ?", (state, i))
             db.execute("INSERT INTO history(item, state, received) VALUES(?,?,?)", (i, state, now))
+            changes += 1
     for table in ("events", "items"):
         if db.execute(f"SELECT COUNT(*) FROM {table} WHERE account = ?", (account,)).fetchone()[0] > max_items:
             raise Refuse(413, "full")  # (the transaction is rolled back: nothing of this request is kept)
+    if changes:
+        db.execute("UPDATE accounts SET history = history + ? WHERE id = ?", (changes, account))
+        if db.execute("SELECT history FROM accounts WHERE id = ?", (account,)).fetchone()[0] > max_history:
+            raise Refuse(413, "full")
     return {"refused": refused}
+
+
+def used_bytes(db):
+    pages, free, size = (db.execute("PRAGMA " + n).fetchone()[0] for n in ("page_count", "freelist_count", "page_size"))
+    return (pages - free) * size
 
 
 def delete_account(db, account):
@@ -241,7 +299,7 @@ class Handler(BaseHTTPRequestHandler):
         return body
 
     def handle_api(self, method):
-        address = self.address()
+        address = limit_key(self.address())
         if not self.server.requests.allow(address):
             raise Refuse(429, "slow_down")
         route = (method, self.path)
@@ -252,6 +310,10 @@ class Handler(BaseHTTPRequestHandler):
         body = self.body() if method == "POST" else None
         if self.path == "/v1/join" and not self.server.joins.allow(address):
             raise Refuse(429, "slow_down")
+        if self.path == "/v1/records":
+            sent = sum(len(v) for v in (body.get("events"), body.get("items")) if isinstance(v, list))
+            if not self.server.daily.take(address, sent):
+                raise Refuse(429, "slow_down")
         db = connect(self.server.db)
         try:
             db.execute("BEGIN IMMEDIATE")
@@ -262,7 +324,10 @@ class Handler(BaseHTTPRequestHandler):
                 if method == "DELETE":
                     out = delete_account(db, account)
                 else:
-                    out = records(db, account, body, self.server.max_items)
+                    out = records(db, account, body, self.server.max_items, self.server.max_history)
+            # (deleting is always possible; anything else that leaves the database too large is rolled back)
+            if method != "DELETE" and used_bytes(db) > self.server.max_bytes:
+                raise Refuse(503, "server_full")
             db.execute("COMMIT")
             return out
         finally:
@@ -280,7 +345,9 @@ def serve(args):
     server = ThreadingHTTPServer((args.bind, args.port), Handler)
     server.daemon_threads = True
     server.db, server.trust_forwarded, server.max_items = args.db, args.trust_forwarded, args.max_items
+    server.max_history, server.max_bytes = args.max_history, args.max_db_mb << 20
     server.requests, server.joins = Limiter(REQUESTS_PER_MINUTE, 60), Limiter(JOINS_PER_HOUR, 3600)
+    server.daily = Budget(args.daily_records, 86400)
     print(f"listening on {server.server_address[1]}", flush=True)
     try:
         server.serve_forever()
@@ -307,6 +374,9 @@ def main():
     s.add_argument("--bind", default="127.0.0.1")
     s.add_argument("--trust-forwarded", action="store_true", help="count addresses by X-Forwarded-For (behind a proxy)")
     s.add_argument("--max-items", type=int, default=MAX_ITEMS, help="items per account")
+    s.add_argument("--max-history", type=int, default=MAX_HISTORY, help="item state changes per account")
+    s.add_argument("--daily-records", type=int, default=DAILY_RECORDS, help="records per address and day")
+    s.add_argument("--max-db-mb", type=int, default=MAX_DB_MB, help="size at which nothing more is stored")
     s.set_defaults(run=serve)
     b = sub.add_parser("backup")
     b.add_argument("db")
