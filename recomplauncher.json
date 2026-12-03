@@ -66,24 +66,6 @@
       "defaults": { "display.team_overlay": "true" }
     },
     {
-      "id": "native_ui", "label": "Native game menus", "group": "Interface",
-      "help": "Experimental: menus, dialogue, shops and lists redrawn by the port at full resolution.",
-      "choices": [
-        { "label": "Off", "set": { "interface.native_ui": "off" } },
-        { "label": "On (experimental)", "set": { "interface.native_ui": "supported" } }
-      ],
-      "defaults": { "interface.native_ui": "off" }
-    },
-    {
-      "id": "native_world", "label": "Native world", "group": "Interface",
-      "help": "Experimental: backgrounds and sprites drawn by the port instead of the DS's graphics chip.",
-      "choices": [
-        { "label": "Off", "set": { "graphics.native_world": "off" } },
-        { "label": "On (experimental)", "set": { "graphics.native_world": "supported" } }
-      ],
-      "defaults": { "graphics.native_world": "off" }
-    },
-    {
       "id": "speedup", "label": "Speed-up", "group": "Game",
       "help": "How fast the game runs while the speed-up (Tab) is on.",
       "choices": [
@@ -94,6 +76,64 @@
         { "label": "As fast as possible", "set": { "game.speedup": "0" } }
       ],
       "defaults": { "game.speedup": "4" }
+    },
+    {
+      "id": "language", "label": "Language", "group": "Game",
+      "help": "German needs the European release.",
+      "choices": [
+        { "label": "English", "set": { "game.language": "english" } },
+        { "label": "French", "set": { "game.language": "french" } },
+        { "label": "German", "set": { "game.language": "german" } },
+        { "label": "Spanish", "set": { "game.language": "spanish" } }
+      ],
+      "defaults": { "game.language": "english" }
+    },
+    {
+      "id": "text_speed", "label": "Text speed", "group": "Game",
+      "help": "How fast dialogue appears.",
+      "choices": [
+        { "label": "1x (DS)", "set": { "game.text_speed": "1" } },
+        { "label": "2x", "set": { "game.text_speed": "2" } },
+        { "label": "3x", "set": { "game.text_speed": "3" } },
+        { "label": "4x", "set": { "game.text_speed": "4" } },
+        { "label": "Instant", "set": { "game.text_speed": "instant" } }
+      ],
+      "defaults": { "game.text_speed": "1" }
+    },
+    {
+      "id": "dungeon_speed", "label": "Dungeon speed", "group": "Game",
+      "help": "How fast walking, pauses, animations and the battle log run in dungeons.",
+      "choices": [
+        { "label": "1x (DS)", "set": { "game.dungeon_speed": "1" } },
+        { "label": "2x", "set": { "game.dungeon_speed": "2" } },
+        { "label": "3x", "set": { "game.dungeon_speed": "3" } },
+        { "label": "4x", "set": { "game.dungeon_speed": "4" } }
+      ],
+      "defaults": { "game.dungeon_speed": "1" }
+    },
+    {
+      "id": "skip_logos", "label": "Skip the company logos", "group": "Game",
+      "help": "Go past the logos shown at start.",
+      "choices": [
+        { "label": "Off", "set": { "game.skip_logos": "false" } },
+        { "label": "On", "set": { "game.skip_logos": "true" } }
+      ],
+      "defaults": { "game.skip_logos": "true" }
+    },
+    {
+      "id": "skip_intro", "label": "Skip the intro", "group": "Game",
+      "help": "Go past the opening movie before the title.",
+      "choices": [
+        { "label": "Off", "set": { "game.skip_intro": "false" } },
+        { "label": "On", "set": { "game.skip_intro": "true" } }
+      ],
+      "defaults": { "game.skip_intro": "true" }
+    },
+    {
+      "id": "volume", "label": "Volume", "group": "Sound",
+      "help": "How loud the game is, in percent.",
+      "slider": { "key": "audio.volume", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
+      "defaults": { "audio.volume": "100" }
     }
   ],
   "actions": [

@@ -43,6 +43,12 @@ add_executable(test_settings test_settings.cpp ${PROJECT_SOURCE_DIR}/game/src/se
 target_include_directories(test_settings PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
 target_link_libraries(test_settings PRIVATE ntr_runtime ntr_common SDL3::SDL3-static)
 add_test(NAME settings COMMAND test_settings)
+# RecompLauncher's settings (recomplauncher.json) name values the game takes and show its defaults.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+  add_test(NAME recomplauncher_settings COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/rl_manifest_test.py
+           $<TARGET_FILE:test_settings> ${PROJECT_SOURCE_DIR}/recomplauncher.json)
+endif()
 
 # The UI on its own: first run, prelaunch and the settings tabs; any "ui:" warning fails it (tests/ui_smoke.cmake).
 if(TARGET skypc)

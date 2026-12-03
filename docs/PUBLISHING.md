@@ -111,7 +111,7 @@ public, **releases by hand only** (no release workflow).
 
 ### B. Adopted for the first release
 5. [x] `recomplauncher.json` (schema-valid; ROM + verified-dump CRC, `prepare`, config paths per system and
-   portable, saves/logs folders, six settings); `--setup-only` prints `progress <f> <step>` on stdout;
+   portable, saves/logs folders, settings); `--setup-only` prints `progress <f> <step>` on stdout;
    `RECOMPLAUNCHER=1` skips the start screen and our own update check; `RECOMPLAUNCHER_MODE=bigpicture` starts
    fullscreen. Not done: `RECOMPLAUNCHER_PAD` (our button names already follow the connected pad), `exit_codes`.
 6. [x] Asset names `SkyPC-<ver>-Windows-x64.zip` / `SkyPC-<ver>-Linux-x64.AppImage`; `SOURCE.txt` and

@@ -1,0 +1,13 @@
+# First run: close the greeting, pick the Original preset (left of the focused one).
+timeout:120
+until:sel=.modal
+sleep:1500
+key:Return
+until:sel=preset-grid
+sleep:1000
+key:Left
+sleep:300
+key:Return
+until:nosel=preset-grid
+wait:30
+quit

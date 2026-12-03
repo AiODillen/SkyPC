@@ -5011,6 +5011,7 @@ int main(int argc, char** argv) {
     const char* launcher_mode = std::getenv("RECOMPLAUNCHER_MODE");
     const bool from_launcher = launcher_env && std::string_view(launcher_env) == "1";
     const bool big_picture = from_launcher && launcher_mode && std::string_view(launcher_mode) == "bigpicture";
+    ui::app().from_launcher = from_launcher;
     // The start screen is shown on every launch (Dusklight's prelaunch), unless the settings skip it (or RecompLauncher
     // started us) and a game is ready to run, or a ROM was given on the command line.
     const bool skip_start = host.settings.skip_prelaunch || from_launcher;

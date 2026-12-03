@@ -1,0 +1,10 @@
+# Under RecompLauncher a Welcome preset keeps the View picked on the launcher's page (display.aspect).
+save fresh
+arg --first-run
+setting display.aspect = 21:9
+env RECOMPLAUNCHER=1
+ui eos_preset_enhanced_ui.txt
+frames 30000
+file data/settings.ini ^display\.aspect = 21:9$
+file data/settings.ini ^graphics\.display_rate = true$
+file data/settings.ini ^interface\.preset_chosen = true$

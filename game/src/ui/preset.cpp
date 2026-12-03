@@ -13,12 +13,17 @@
 namespace ui {
 namespace {
 
+// Under RecompLauncher the aspect ratio is the player's View on the game's page there: a preset leaves it alone.
+void set_preset_aspect(Settings& s, Aspect a) {
+    if (!app().from_launcher) s.aspect = a;
+}
+
 void applyPresetOriginal() {
     auto& s = *app().settings;
     s.renderer = ntr::Renderer::Software;
     s.interpolate = false;
     s.display_rate = false;
-    s.aspect = Aspect::Original;
+    set_preset_aspect(s, Aspect::Original);
     s.hud_edges = false;
     s.filter = video::Filter::Sharp;
     s.scale = 1;
@@ -32,7 +37,7 @@ void applyPresetEnhanced() {
     s.renderer = ntr::Renderer::OpenGL;
     s.scale = 0;
     s.interpolate = true;
-    s.aspect = Aspect::W16x9;
+    set_preset_aspect(s, Aspect::W16x9);
     s.hud_edges = true;
     s.filter = video::Filter::Linear;
     s.display_rate = true;
