@@ -12,9 +12,9 @@ runs start from `eos-drenched-bluff`, a story visit: the spike wrote the job and
 tracker, the floor's "Knocked out outlaw <species>!". The one real arrest job compared had flavour text that names nobody and stays right
 (`flav_orig` / `flav_swap`). The Wonder Mail S code in the summary changes with it. Female ids show the plain name.
 Not verified: the reward dialogue in town (no run reached it: the dungeon save is a story visit).
-**Found:** in the default single-screen layout the Job Summary is not shown on the bulletin board, and "Job List" from
-the board menu showed nothing; the summary appears with `--layout side`. The Outlaw Notice Board itself was not walked
-to; its list (`+0x200`) was filled by the game in `eos-board` and one of its jobs was shown through the bulletin board.
+**Found:** in the default single-screen layout the Job Summary (on the DS bottom screen) is not shown on the bulletin
+board; `--layout side` and `stacked` show it. The board menu's "Job List" does work once a job is accepted (an earlier
+reading that it showed nothing was a mis-driven test).
 
 **Q2, whole team.** Works. An `instead` hook on `MissionTargetEnemyIsDefeated` (0x0234A070) returning 0 while a follower
 stands holds the job back; with followers spawned by the invasion placement. Leader first: no prompt until the followers
