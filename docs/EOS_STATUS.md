@@ -1,37 +1,69 @@
 # Explorers of Sky port status
 
-## 2026-12-04: friend rescue removed (branch `online`); wider test run still going
+## 2026-12-04: HANDOVER. Invasions done, friend rescue removed (branch `online`, not merged, not pushed)
 
 **Done**
-- `no_rescue_hooks.cpp`: no dungeon allows rescue attempts; title menu without "Friend Rescue" / "Go Rescue".
-  `no_rescue_defeat` and `no_rescue_title` failed first (rescue question, menu entry shown), pass now, pictures looked
-  at. `native_menus_dungeon_sos` removed. Dev build made.
-- Kept: job board rescue jobs, Wonder Mail S, the title entries of a save already in a rescue state.
-- The run after the invasion review fixes: 55/55.
+- Friend rescue removed (`no_rescue_hooks.cpp`). Wider run after it: 15/15 (title menu, defeat, no_rescue, boot,
+  opening, wonder mail, invasion_lost, ledger_defeat, online_off). After the invasion review fixes: 55/55.
+- Team snapshots and invasions: all tasks, one branch review, fix pass. The rescue finding from that review is moot now.
+- Dev build current. Full suite not run (releases only).
 
 **Open**
-- `-R "native_menus_title|native_menus_dungeon_defeat|no_rescue|boot_skip|opening|wonder_mail|invasion_lost|ledger_defeat|online_off"`
-  (`port/build/nr_tests.log`) not finished. The shorter title menu may move rows in title menu tests.
+- Nothing failing. `online` is not merged into `main`, nothing pushed, the server is not deployed: owner's call.
+- Owner checks: `docs/USER_CHECKS.md`. `port/build/scratch` can be deleted by hand (a safety check refused it here).
+- The Windows `skypc.exe` link is unchecked with these changes (objects before the rescue removal compiled).
 
 **Next**
-- Read that log; fix key presses or re-make pictures where the menu moved.
+- Owner reads the decisions below and says what to change, merge or release.
 
-## 2026-12-04: removing friend rescue (owner), tests written, change not made yet (branch `online`)
+**Decisions taken on the owner's behalf in the invasions plan (with cost if wrong)**
+- Ruling: work in place in port/ on branch online, no separate worktree — the dev build must stay current (owner rule) and online is already the unmerged feature branch — cost: none unless the owner works in port/ at the same time
+- Task 3: Ruling: invasion_no_room uses a test cap EOS_TEST_INVASION_ROOM instead of poking 16 slots (slot pointers are heap addresses) — cost: the real count path is only exercised with free slots
+- Task 3: Ruling: the scenario runner gained `replay LABEL` (record, then replay the recording) because `again` replays the script, not the recording — cost: none
+- Task 3: Ruling: one invasion per run means forms and Kecleon are two scenarios, not two steps — cost: none
+- Task 3: Ruling: invasion::tick(mem,dungeon,ground) added to follow the run and drop stale requests (not named in Interfaces) — cost: none
+- Task 4: Ruling: invasion_recruit is not a separate scenario: RecruitCheck is reached by invasion_beaten's kills (`invasion: no recruit`) — cost: no proof a recruit prompt would otherwise have appeared in this dungeon
+- Task 4: Ruling: the drop block is skipped only while the invader holds its own item or none; an item it came to hold in play drops as usual (plan said skip for any invader) — cost: an invader with no item then gets no random drop but returns what it caught or stole
+- Task 4: Ruling: Trick/Switcheroo fail when either side is an invader (an invader user would hand its item over) — cost: invaders cannot use Trick
+- Task 4: Ruling: added scenario invasion_lost for the Lost event (no test named for it) — cost: none
+- Task 6: Ruling: the reward item is sent with the candidate and carried by `invade` (given on the spot at the win) — a drop at the leader's feet needs the item while still on the floor — cost: the server's results answer no longer decides the reward; /v1/candidates changes
+- Task 5: Ruling: marks are the unique ids alone (measured: kept across a quicksave; forms change species), so RunState = {dungeon, floor_key, token, name, up}: no Mark struct, no run id, no Claim list (owner: no waiting) — cost: Task 7 tags candidates with the ledger's run id itself
+- Task 5: Ruling: the dump file is initial.sav.invasion (the path attach reads), not initial.invasion — cost: none
+- Task 5: Ruling: runner gained `again FRAMES UPTO` and `then step|repeat|shot|arg` for second-run steps — cost: none
+- Task 6: Ruling: the ledger gained Ledger::appeared: a reward dropped at the leader's feet gets its ID and origin on the floor (the floor is otherwise not observed) — cost: none; leaving it there ends it as lost
+- Task 6: Ruling: a reward owed when the run ends before the leader's next turn (an ally's kill with the leader already on the stairs) is lost — owner: no waiting — cost: rare lost reward
+- Ruling: restored Task 4's hooks; the ordinary random enemy drop stays off for invaders too (original plan: "covers TrySpawnEnemyItemDrop") — cost: beaten invaders leave nothing at all; RunState.up keeps each invader's item (id:item)
+- Task 7: Ruling: read_own_team takes ledger::Mem (not ntr::Runtime) and lives with a pure invasion::Director in invasion_director.{hpp,cpp}, unit tested on a fake memory — cost: none
+- Task 7: Ruling: online::take_candidate() takes no run; Candidate carries run and reward; the Director drops answers of other runs — cost: none
+- Task 7: Ruling: a held team stays held until it has arrived, so a floor the game refuses (boss, mission) does not use it up; one roll per floor, the first being the floor the answer arrives on — cost: invaders can appear mid-floor
+- Task 7: Ruling: results are queued in memory and retried until answered (400: dropped); not kept across a quit (owner change removed claims) — cost: an owner misses a news line
+- Task 7: Ruling: the team is shared in uncleared dungeons too (only fetching is limited to cleared ones); read after 60 frames on the first floor — cost: team strength shared from story runs without guests' members
+- Task 7: Ruling: news asked only with sharing or invasions on; toast title is the line, body "News of your shared team." — cost: none
+- Task 8: Ruling: Windows check = every changed game object compiles in build/wintest; the full cross build stops at tests/after_fixture (a Windows host tool cannot run on Linux; not from this branch) — cost: skypc.exe link not checked
+- Task 8: Ruling: tests/eos_online_ui.txt also covers disabled rows, sharing (PUT) and taking back (DELETE /v1/team); delete dialog and help text name the shared team — cost: none
+- Task 8: Ruling: first completion run 51/53; the two failures were stale Online-tab pictures (online_ui_address, _down), re-made and looked at; code unchanged, so the completion run repeats only the online/settings/ui group, not the 40-minute ledger/invasion part — cost: none expected
+- Final: Ruling: review range starts at the plan's first commit, not merge-base with main (earlier plans on `online` had their own final reviews) — cost: nothing new looked at older code
+- Final: fixed failed reward drop reported as at the feet — invasion_reward_lost RED→GREEN; Ruling: it is said to be lost, not kept for later (owner: no waiting) — cost: a rare lost reward
+- Final: fixed shared team not taken back (switched off while not running, quit before retry) — online_take_back RED→GREEN, account file flag `shared`; Ruling: switching online features off alone sends nothing and leaves the team there, said in the help text — cost: a player must switch sharing off while online
+- Final: Ruling: not fixed "protection ends at a defeat" — a rescue regenerates the floor from the dungeon's saved PRNG preseed (dungeon_init +0x18 -> rescue_prng_preseed), so invaders are not brought back; keeping marks by unique id could instead protect ordinary monsters of the new floor; not run headless, in USER_CHECKS — cost if wrong: after a rescue, invaders recruitable and their equipment drops
+- Final: Ruling: (declined to judge) a hostile server can hand out any non-money item — cheat prevention is a spec non-goal — cost: a bad server gives free items to its own users
+- Final: Ruling: (declined) guest stack frames not 8-byte aligned — recompiled code does not need it, tests pass — cost: none on this runtime
+- Final: Ruling: (declined) sprite memory on a busy floor with four new species — spike question, in USER_CHECKS — cost: possible crash or missing sprite there
+- Final: Ruling: (declined) partial placement uses up the run — room is counted first — cost: a smaller team
+- Final: Ruling: (declined) earlier rulings on recruit scenario, Trick, owed reward, mid-floor arrival, results across a quit, sharing in uncleared dungeons stand — costs as recorded
+- Final: Ruling: (declined) Latin-1 team names in toasts are cosmetic — cost: odd letters
+- Final: Ruling: (declined) Windows skypc.exe link unchecked — objects compile; CI/release builds link — cost: a link error found at release
 
-**Done**
-- Invasions reviewed and fixed (section below, commit `a4f8f12`).
-- Owner: remove the friend rescue altogether. Tests written: `no_rescue_defeat`, `no_rescue_title` (not yet run).
+(The "protection ends at a defeat" finding is moot: there is no rescue any more.)
 
-**Open**
-- The completion run after the review fixes (`port/build/final_tests.log`) is still going.
-- The two new tests have no hook behind them yet and will fail.
-
-**Next**
-- After that run: `./dev x sh -c 'cd port && cmake build'`, see the two tests fail, then hooks: `main 020516b8`
-  GetMaxRescueAttempts returns -1; `ov001 02331d3c` AddMainMenuOption skips 0x0F (Friend Rescue) and 0x0C (Go Rescue).
-  Keep 0x0A/0x0B/0x0D/0x0E so a save already waiting for rescue can leave that state. Remove
-  `native_menus_dungeon_sos` (and its row in NATIVE_UI_TESTS.md), re-run `native_menus_title_*`, update FEATURES.md,
-  drop the rescue line from USER_CHECKS.
+**Deferred minors**
+- test_invade() runs only when the de_DE locale exists
+- a failed result/take-back is retried every 30 s without backoff and holds later requests
+- a resumed quicksave after a restart asks and rolls again; refused "(used)"
+- server opens 3 tokens per question, client uses 1
+- co-op sharing includes player 2's partner
+- invaders can appear on stairs or traps
+- news lines carry the invaded player's name, unused by the client
 
 ## 2026-12-04: invasions reviewed, three findings fixed (branch `online`, not merged)
 
