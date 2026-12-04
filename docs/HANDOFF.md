@@ -699,6 +699,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
+- Full release ctest takes about 64 min with `-j4` (2026-12-04); a release worktree needs `scenarios/` (saves and
+  goldens, git-ignored) copied in, and `package.py` a plain clone (copy `build/pkgcache` into it to save the downloads).
 - RecompLauncher `settings`: `defaults` must be the game's own (ctest `recomplauncher_settings`); native UI / world are
   not offered (Off is debugging only); under the launcher the Welcome presets leave `display.aspect` alone (scenarios
   `preset_*`).

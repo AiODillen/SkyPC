@@ -2,7 +2,35 @@
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
-## 2026-12-04: the Job Summary beside the job lists (branch `fix/job-summary`, not merged)
+## 2026-12-04: 0.6.9-1-alpha published (job board fix)
+
+**Done** (user: "please publish the fix for the mission boards via an agent as 0.6.9-1")
+- Tag `v0.6.9-1-alpha` on 227d538 (`main`): `fix/job-summary` (fast-forward) + the version commit; also on `main` since
+  0.6.9: the three RecompLauncher commits (manifest at the repo's top, AppImage name in start/prepare, settings that match
+  the game). No online / bounty work.
+- Fix releases of one version: `SKYPC_VERSION_REVISION` (CMakeLists.txt) gives `x.y.z-N-alpha`; empty it at the next
+  version bump. RecompLauncher's `version_key` and our `is_newer` order it after `x.y.z-alpha` (strict SemVer would not).
+- main + tag pushed to origin and gitea; GitHub pre-release
+  https://github.com/AiODillen/SkyPC/releases/tag/v0.6.9-1-alpha with AppImage, Windows zip (cross-built) and
+  SHA256SUMS.txt; notes `../work/release-notes-0.6.9-1.md`.
+  AppImage `04b6922cb444962d0d0bccf6622511aaf6c1f623ca399a699b3c4aad47a083cd`,
+  zip `17085acf7f0165fc62e6da7a920c0c58e5567bba63f78c188bd662a27a19c77e`.
+- Evidence: full ctest on the release code 127/127 (`../work/release-0.6.9-1-ctest.log`, -j4; worktree
+  `../wt/port-release`); job board pictures looked at; Linux package tests 31/31, SMOKE OK, start screen "Version
+  0.6.9-1-alpha" looked at; SOURCE.txt in both packages -> 227d538; recomplauncher.json schema-valid; downloaded assets
+  match SHA256SUMS.txt.
+
+**Broken / open**
+- Not run on Windows. Older player bug dumps not replayed against this version.
+- The in-game update check does nothing in any release so far: `kReleasesUrl` in `game/src/update_check.cpp` is still
+  empty (since 0.4.0), so players are not told about new versions by the game itself.
+- `main` not merged into `online` (the `port/` dev build): `port/` was in use.
+
+**Next**
+- Merge `main` into `online` (version commit: `CMakeLists.txt`, `game/CMakeLists.txt`, `release_info.cpp`), `./dev port build`.
+- Decide about the update check (set `kReleasesUrl` to the repository's releases API).
+
+## 2026-12-04: the Job Summary beside the job lists (branch `fix/job-summary`; released as 0.6.9-1-alpha, above)
 
 **Done** (user: single-screen play showed the job list but never what a job asks or pays)
 - The DS's lower-screen "Job Summary" is drawn right of the list and follows the highlighted job: Job Bulletin Board, Outlaw
