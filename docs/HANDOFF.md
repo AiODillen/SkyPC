@@ -735,6 +735,10 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
+
+- Scripted dungeon play (2026-12-04): repeated `press B` with no message up opens the Treasure Bag; the X menu remembers its
+  cursor (after X > Ground, one Down is Rest > Quicksave); the game's LEADER_PTR (0x0235415C) is empty outside the
+  leader's own turn (seen in HandleFaint); a settings picture comparison can pass or fail on a few changed text lines.
 - RecompLauncher `settings`: `defaults` must be the game's own (ctest `recomplauncher_settings`); native UI / world are
   not offered (Off is debugging only); under the launcher the Welcome presets leave `display.aspect` alone (scenarios
   `preset_*`).
