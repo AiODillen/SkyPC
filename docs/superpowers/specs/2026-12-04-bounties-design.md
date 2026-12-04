@@ -47,7 +47,7 @@ How the job names the other team:
 
 | | Idea | Trade-off | Result |
 |---|---|---|---|
-| Write the species into the job | The game draws names and portraits itself; the original game shows an ordinary job against that species | Teams whose species the game refuses in jobs cannot be used | **Chosen (call)** |
+| Write the species into the job | The game draws names and portraits itself; the original game shows an ordinary job against that species | Forms the game refuses in jobs show as their ordinary form on the poster | **Chosen (call)** |
 | Override the display only | Save stays exactly vanilla; any species | Every screen and line naming the villain needs a hook | Rejected (call) |
 
 ## Design
@@ -63,8 +63,11 @@ How the job names the other team:
 - The client asks the server in town and keeps a few teams ready, so a new day's board can be filled at once; a team
   arriving later may still take a job the player has not accepted **(call)**.
 - Matching: strength 0.8 to 1.2 of the player's own team, as for invasions.
-- The leader's species is written as the job's villain (challenge: leader and two members), only if the game's own job
-  check accepts it; otherwise another team is tried **(call)**. Dungeon, floor, client, rank and reward stay the game's.
+- The leader's species is written as the job's villain (challenge: leader and two members). The game's job check
+  (`CheckMonsterForMissionType`) refuses alternate forms and a few IDs (`IsMonsterIllegalForMissions`: shiny Celebi,
+  purple Kecleon, Shaymin Sky, Giratina Origin, Primal Dialga, unused Arceus forms, invalid IDs). For those the job
+  stores the ordinary form and the floor shows the real one; a team is skipped only if no ordinary form passes
+  **(call)**. Dungeon, floor, client, rank and reward stay the game's.
 
 ### Remembering it
 - `<save>.bounty` beside the save, one snapshot per written save as for `<save>.invasion`: the job's fields and the
@@ -77,9 +80,10 @@ How the job names the other team:
 - The villain and the other members are placed with the invasion code and their snapshot; the members the job does not
   provide for (all three followers of a wanted team, the fourth of a challenge) are added.
 - Normal enemy AI; announced by team name; no recruiting, no evolving, held items cannot be obtained by any means.
-- Winning is the game's own rule for the job: arresting the leader for a wanted team (followers need not fall), the
-  boss room's own condition for a challenge.
-- Losing is the game's normal defeat; the job can be tried again against the same team **(call)**.
+- Winning, both kinds: every member of the team must be defeated (owner, 2026-12-04). A wanted team's job is not
+  complete while a follower stands.
+- Losing is the game's normal defeat. **Open (asked 2026-12-04):** whether retrying against the same team applies to
+  both kinds (as written until answered) or only to challenge letters.
 - No bounties in co-op sessions; achievements stay on **(call, as for invasions)**.
 - A team challenge does not mark any of the game's challenge letters as cleared differently from vanilla.
 
