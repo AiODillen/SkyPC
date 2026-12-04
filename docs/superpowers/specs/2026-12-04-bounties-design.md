@@ -80,6 +80,7 @@ How the job names the other team:
 - Winning is the game's own rule for the job: arresting the leader for a wanted team (followers need not fall), the
   boss room's own condition for a challenge.
 - Losing is the game's normal defeat; the job can be tried again against the same team **(call)**.
+- No bounties in co-op sessions; achievements stay on **(call, as for invasions)**.
 - A team challenge does not mark any of the game's challenge letters as cleared differently from vanilla.
 
 ### Reward
@@ -91,6 +92,10 @@ How the job names the other team:
 - `POST /v1/bounties` with the asker's team: up to 3 teams with tokens and their score relative to the asker
   **(call)**. Results and news as for invasions, worded for a bounty. A bounty token stays open 30 days **(call)**.
 - The result is reported once, on the first win or defeat **(call)**.
+
+## Later (owner, 2026-12-04)
+- Team challenges can be made harder once a strength-scaling calculation exists. Not part of this build, which matches
+  both kinds at 0.8 to 1.2 with the existing invasion score. Keep the matching range per kind so it can differ later.
 
 ## Build order
 
