@@ -9,7 +9,7 @@ runs start from `eos-drenched-bluff`, a story visit: the spike wrote the job and
 ## Outlaw jobs (wanted team)
 
 **Q1, names.** Writing the species into a job changes: the board's Job Summary "Objective: Arrest <species>", the X-menu
-tracker, the floor's "Knocked out outlaw <species>!". A real arrest job's flavour text names nobody and stays right
+tracker, the floor's "Knocked out outlaw <species>!". The one real arrest job compared had flavour text that names nobody and stays right
 (`flav_orig` / `flav_swap`). The Wonder Mail S code in the summary changes with it. Female ids show the plain name.
 Not verified: the reward dialogue in town (no run reached it: the dungeon save is a story visit).
 **Found:** in the default single-screen layout the Job Summary is not shown on the bulletin board, and "Job List" from
