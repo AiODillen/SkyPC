@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-12-04: bounty spike done (branch `online`; spike code only on `spike/bounties`)
+
+**Done**
+- Spike plan run. Results: `docs/superpowers/specs/2026-12-04-bounty-spike-results.md`. Both bounty kinds can be built;
+  the challenge boss room takes a fourth. Spike pictures: `../work/bounty-spike/pictures/` (local).
+- Dev build rebuilt from `online` (no spike code).
+
+**Open**
+- Owner calls: teams of 1-2 in challenge letters; the board's Job Summary is not shown in single-screen layout.
+- Not tried: see the results file's "Not tried" (a job from a real board, cafe dialogue, reward dialogue, ...). Needed
+  from the owner or a story walk: a save with Spinda's Cafe open.
+
+**Next**
+- Owner answers the two calls; then the wanted-team plan (superpowers:writing-plans).
+
 ## 2026-12-04: bounties design drafted (branch `online`)
 
 **Done**
