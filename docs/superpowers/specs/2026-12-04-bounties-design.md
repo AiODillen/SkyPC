@@ -1,6 +1,6 @@
 # Bounties: design (2026-12-04)
 
-Status: **draft, waiting for the owner's approval.** Step 2 of `2026-12-02-soft-online-design.md`. Lines marked
+Status: **approved by the owner 2026-12-04.** Step 2 of `2026-12-02-soft-online-design.md`. Lines marked
 **(call)** were decided by the writer, not the owner.
 
 ## Intent
@@ -82,8 +82,11 @@ How the job names the other team:
 - Normal enemy AI; announced by team name; no recruiting, no evolving, held items cannot be obtained by any means.
 - Winning, both kinds: every member of the team must be defeated (owner, 2026-12-04). A wanted team's job is not
   complete while a follower stands.
-- Losing is the game's normal defeat. **Open (asked 2026-12-04):** whether retrying against the same team applies to
-  both kinds (as written until answered) or only to challenge letters.
+- Losing is the game's normal defeat. Only a team challenge can be tried again against the same team. A wanted team has
+  one attempt: "no retries in dungeons, only challenge" (owner, 2026-12-04). Its job is removed from the job list.
+- The attempt counts once the team has appeared on the floor: from then on, leaving the dungeon without beating them
+  (defeat, escape, giving up) removes a wanted team's job. A run ending before that floor keeps it **(call)**. A
+  quicksave and resume is the same attempt.
 - No bounties in co-op sessions; achievements stay on **(call, as for invasions)**.
 - A team challenge does not mark any of the game's challenge letters as cleared differently from vanilla.
 
