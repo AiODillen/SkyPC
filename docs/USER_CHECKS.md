@@ -144,6 +144,8 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   so small boxes can clip their text at the bottom in small windows (job list screens: fixed with `Placement::outside`).
 - 2026-12-04 (agent) A job's actions menu (Take Job / Delete / Exit) has much smaller text than the same menu once the Yes/No is
   open over it (`scenario_native_menus_x_job_delete`, `xactions` / `xconfirm`).
+- 2026-12-04 (agent) Stacked layout, job board walk: two runs of the same build give equal state hashes but different picture
+  hashes from about frame 750 on, and the job list shots differ by 30-70 pixels (max delta 25) around y=306 at 1280x720.
 - [fixed 2026-12-03] Dungeon move menu greyed out every entry (mouse clicks did nothing).
 - [fixed 2026-12-03] Jobs could not be deleted from the job list (the Yes/No was invisible). Please check it on your save.
 - [fixed 2026-12-02, branch `menus`, unreleased] Friend code entry had no digit pad; Sky Jukebox and Options menus old-style.

@@ -12,6 +12,8 @@
 - New scenarios, pictures looked at: `job_summary` (16:9), `job_summary_4_3` (menu and HUD size 200%), `job_summary_21_9`.
   Units: `native_ui`, `menu_layout`. The pictures of `job_board_list`, `native_menus_board_outlaw`, `native_menus_board_delete`
   and `native_menus_x_job_delete` change (the summary is there now).
+- Against the commit before: native UI off gives identical pictures and frame hashes (20801 lines compared); stacked layout
+  gives identical state hashes (18900 frames), pictures equal up to the run-to-run noise noted in USER_CHECKS (Bugs).
 
 **Broken / open**
 - Not covered: a summary shown without a list (Wonder Mail S received by password, ov06 accept screens): still hidden there.
