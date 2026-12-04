@@ -1,0 +1,42 @@
+# Bounties: the job is done only when every member is beaten (outlaw first here), then the bonus item is paid; no
+# recruiting. The recording replays to the same picture.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+env EOS_INVASION_TRACE=1
+env EOS_LEDGER_TRACE=1
+env EOS_TEST_BOUNTY_JOB=3:2
+step 1000 bounty aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 73 1/5370696b65/94.30.1.1.1.0.0.500.000000000000000000.20..254-0-0-100/6.30.1.1.1.0.0.500.000000000000000000.0..254-0-0-100/149.30.1.1.1.0.0.500.000000000000000000.0..254-0-0-100/248.30.1.1.1.0.0.500.000000000000000000.0..254-0-0-100
+# to B2F: the stairs, then X > Ground > Proceed
+step 1200 warp
+step 1700 press A 2
+step 1900 press A 2
+step 2100 press X 2
+step 2300 press Down 2
+step 2380 press Down 2
+step 2460 press Down 2
+step 2540 press Down 2
+step 2640 press A 2
+step 2900 press A 2
+repeat 3500 4800 90 press B 2
+# the outlaw, next to the leader, with an ordinary attack
+step 5000 press Y+Up 6
+step 5100 press A 2
+repeat 5160 5300 50 press B 2
+arg --poke-at-frame 5350 021baf8c 1
+arg --poke-at-frame 5350 021baf90 230
+arg --poke-at-frame 5350 021baf91 0
+arg --poke-at-frame 5350 021baf92 30
+shot 5340 outlaw_down
+step 5450 move 1
+repeat 5600 5850 50 press B 2
+shot 5900 all_down
+repeat 6000 9000 120 press A 2
+frames 9001
+replay all_down
+expect ^bounty: beaten \(3 left\)$
+expect ^bounty: won$
+expect ^invasion: no recruit$
+expect ^invasion: reward 73 to bag$
+forbid ^bounty: job removed
+forbid ^bounty: lost

@@ -48,6 +48,9 @@ std::vector<std::pair<int, int>> free_tiles(NtrCpu* c, uint32_t leader, size_t n
 std::optional<Invader> place(NtrCpu* c, const Member& m, int x, int y);
 Invader dress(NtrCpu* c, uint32_t monster, const Member& m);
 void load_sprites(NtrCpu* c, uint16_t species);
+// The reward for a beaten team, at once: into the bag, else at the leader's feet; `detail` is the ledger's note.
+// The event is a RewardGiven without token and team name.
+Event pay(NtrCpu* c, uint32_t leader, uint16_t item, const std::string& detail);
 void also_guard(std::vector<Invader> monsters);  // these obey every invader rule too; replaces the list before
 void say(NtrCpu* c, uint32_t leader, const std::string& text);  // a message with the dungeon log
 // HandleFaint (ledger_hooks.cpp's hook), before and after: Won once every invader has fainted, Lost when the leader is

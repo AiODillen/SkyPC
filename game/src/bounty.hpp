@@ -27,6 +27,10 @@ void ground_frame(NtrCpu* c);  // from the ground loop (speed_hooks.cpp)
 // EOS_TEST_BOUNTY_JOB=dungeon:floor accepts a requested team as an outlaw job for that floor (test saves in a dungeon).
 void leader_frame(NtrCpu* c);
 std::vector<invasion::Event> take_events();
+// HandleFaint (ledger_hooks.cpp's hook), before and after: won once every member has fainted (the bounty is over and
+// the job is the game's), lost when the leader is defeated (not revived) while one is up.
+void fainting(NtrCpu* c, uint32_t entity);
+void fainted(NtrCpu* c, uint32_t entity);
 const State& state();
 // Teams the server has named that no job carries yet ("<token> <item> <team>"), kept in the file beside the save.
 void set_ready(std::vector<std::string> ready);

@@ -3517,14 +3517,7 @@ private:
         for (const invasion::Event& e : invasion::take_events()) {
             if (e.type == invasion::Event::Spawned) director_.arrived(e.token);
             if (e.type == invasion::Event::Won || e.type == invasion::Event::Lost) online::result(e.token, e.type == invasion::Event::Won);
-            if (e.type == invasion::Event::RewardGiven) {
-                const std::string item = item_text.loaded() ? eos::item_info::plain(item_text.raw(eos::item_info::kNameBase + e.item)) : "an item";
-                ui::push_toast({"info", (e.lost ? "Reward lost: " : "Reward: ") + item,
-                                e.lost      ? "Your bag is full and there was no room to put it down."
-                                : e.at_feet ? "Your bag is full: it lies at your feet."
-                                            : "It is in your bag.",
-                                std::chrono::seconds(5)});
-            }
+            if (e.type == invasion::Event::RewardGiven) reward_toast(e);
             if (e.type != invasion::Event::Spawned) continue;
             std::string name;  // (the game's bytes, read as Latin-1)
             for (const char ch : e.team_name)
@@ -3544,8 +3537,19 @@ private:
         return out;
     }
 
+    void reward_toast(const invasion::Event& e) {
+        const std::string item = item_text.loaded() ? eos::item_info::plain(item_text.raw(eos::item_info::kNameBase + e.item)) : "an item";
+        ui::push_toast({"info", (e.lost ? "Reward lost: " : "Reward: ") + item,
+                        e.lost      ? "Your bag is full and there was no room to put it down."
+                        : e.at_feet ? "Your bag is full: it lies at your feet."
+                                    : "It is in your bag.",
+                        std::chrono::seconds(5)});
+    }
+
     // What happened to a wanted team (bounty.hpp).
     void bounty_news(const invasion::Event& e) {
+        if (e.type == invasion::Event::Won || e.type == invasion::Event::Lost) online::result(e.token, e.type == invasion::Event::Won);
+        if (e.type == invasion::Event::RewardGiven) reward_toast(e);
         if (e.type == invasion::Event::Spawned)
             ui::push_toast({"info", "Wanted team " + latin1(e.team_name) + " is here!", "Beat every member to finish the job.",
                             std::chrono::seconds(5)});

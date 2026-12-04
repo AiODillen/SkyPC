@@ -1,5 +1,27 @@
 # Explorers of Sky port status
 
+## 2026-12-04: wanted-team bounties, steps 1-4 of 7 (branch `online`); step 5 is unbuilt work in progress
+
+**Done** (plan `docs/superpowers/plans/2026-12-04-wanted-team-bounties.md`)
+- Model + sidecar `<save>.bounty` (ctest `bounty_model`), server `POST /v1/bounties` (ctest `online_server`), `bounty`
+  timeline step writing a team's leader into an Outlaw Notice Board job (`scenario_bounty_board`, picture shows "Arrest
+  Gengar"), and the team on the job's floor: outlaw dressed, followers placed, held item cannot be taken, a form no job
+  may name spawns as itself (`scenario_bounty_floor`, `_form`, `_rules`; passed one by one, pictures looked at).
+- Rulings so far: `.superpowers/sdd/2026-12-04-wanted-team-bounties/progress.md` (local).
+
+**Broken / open**
+- **Step 5 (win, loss, job removal, quicksave) is committed as WIP: never compiled or run.** Scenarios
+  `bounty_win`, `_lose`, `_before`, `_quicksave` are written, with no reference pictures.
+- Step 4's closing run (`-R '^scenario_(bounty|invasion)' -j3`, checks the invasion refactor) had not finished when this
+  was written. The dev build is the step 4 build.
+- Not built yet: client, setting "Bounties", director (step 6); a job played from a real board (step 7).
+- Job Summary on the boards: fixed on branch `fix/job-summary` (commit 4817d9c, worktree `../wt/port-job-summary`), by
+  a separate agent whose report is still outstanding; not merged anywhere.
+
+**Next**
+- Read the step 4 run; `./dev port build`; `./dev port test -R '^scenario_bounty'`; fix step 5; look at its pictures.
+  Step 5's range starts at commit 80a0251. Then steps 6 and 7.
+
 ## 2026-12-04: bounty spike done (branch `online`; spike code only on `spike/bounties`)
 
 **Done**

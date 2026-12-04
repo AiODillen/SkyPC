@@ -1,0 +1,17 @@
+# Bounties: a defeat before the team's floor keeps the job.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+env EOS_INVASION_TRACE=1
+env EOS_LEDGER_TRACE=1
+env EOS_TEST_BOUNTY_JOB=3:2
+step 1000 bounty aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0 1/5370696b65/94.30.500.1.1.200.200.500.000000000000000000.0..254-0-0-100/6.30.500.1.1.200.200.500.000000000000000000.0..254-0-0-100
+step 1100 faint
+repeat 1250 5000 90 press B 2
+repeat 5100 10000 250 press B 2
+repeat 5225 10000 250 press A 2
+frames 10001
+expect ^bounty: job accepted for testing
+forbid arrived
+forbid ^bounty: job removed
+forbid ^bounty: forgot

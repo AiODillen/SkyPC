@@ -27,6 +27,9 @@ constexpr uint32_t kDungeonPtr = 0x02354138, kLeaderPtr = 0x0235415C, kEnemyEnti
 constexpr uint32_t kDungeonId = 0x748, kDungeonFloor = 0x749, kDestinationFloor = 0x760, kDestinationSpecies = 0x76E;
 constexpr uint32_t kOrdinaryVisit = 0x798, kEntityMonster = 0xB4, kSpecies = 0x02, kBehaviour = 0xBC;
 constexpr uint8_t kBehaviourOutlaw = 1;
+constexpr uint32_t kNotTeamMember = 0x06, kLeader = 0x07, kUniqueId = 0xB0, kPendingCompletion = 0x01;
+constexpr uint32_t kClearMissionData = 0x0205FD34, kCloseUpJobs = 0x0205E808;
+constexpr int kResumeTurns = 5;  // frames of the leader's turn before a resumed floor is taken as up
 // The town counts as playing (its job lists are the save's) after this many passes of the ground loop.
 constexpr int kSettledPasses = 300;
 
@@ -40,6 +43,12 @@ struct Live {
     std::optional<Request> pending;
     int passes = 0;
     std::vector<invasion::Event> events;
+    bool resumed = false;  // the loaded save's run, until its floor is up again
+    int resume_turns = 0;
+    uint32_t leader_fainting = 0;
+    // A beaten team: paid at the leader's next turn.
+    uint16_t owed = 0;
+    std::string owed_token, owed_name;
     // The file beside the save.
     std::filesystem::path file;
     Store store;
@@ -142,6 +151,8 @@ void attach_team(NtrCpu* c, uint32_t jobs) {
 uint32_t monster_of(NtrCpu* c, uint32_t entity) {
     return in_ram(entity) && ntr_rd32(c, entity) == 1 ? ntr_rd32(c, entity + kEntityMonster) : 0;
 }
+
+uint16_t floor_of(NtrCpu* c, uint32_t d) { return uint16_t(ntr_rd8(c, d + kDungeonId) << 8 | ntr_rd8(c, d + kDungeonFloor)); }
 
 // The bounty whose accepted job is for this floor, on an ordinary visit.
 Bounty* floor_bounty(NtrCpu* c, uint32_t d) {
@@ -246,9 +257,11 @@ void attach(const std::filesystem::path& save_path, std::span<const uint8_t> sav
     l.at_write.reset(), l.pending.reset();
     l.passes = 0;
     l.state = {};
+    l.resumed = false, l.resume_turns = 0, l.leader_fainting = 0, l.owed = 0;
     l.ready = l.store.ready();
     if (const auto text = l.store.find(ledger::save_hash(save))) {
         if (const auto s = parse(*text)) l.state = *s;
+        l.resumed = l.state.run.has_value();
         if (!l.state.list.empty()) std::fprintf(stderr, "bounty: restored (%zu)\n", l.state.list.size());
     }
 }
@@ -274,29 +287,94 @@ void flushed(std::span<const uint8_t> save) {
 void ground_frame(NtrCpu* c) {
     Live& l = live();
     if (l.passes < kSettledPasses) ++l.passes;
-    if (!l.pending && l.state.list.empty()) return;
+    if (!l.pending && l.state.list.empty() && !l.state.run) return;
     const uint32_t jobs = ntr_rd32(c, kJobsPtr);
     if (!in_ram(jobs)) return;
-    if (l.passes >= kSettledPasses) {
+    // The town is playing and no quicksave waits to be resumed (a start passes through here too): a run is over.
+    if (l.passes >= kSettledPasses && !l.resumed) {
+        l.state.run.reset();
+        const auto slots = failed(l.state, read_jobs(c, jobs + kAccepted));
+        for (const size_t slot : slots) {
+            gcall(c, kClearMissionData, jobs + kAccepted + uint32_t(slot) * kJobSize);
+            std::fprintf(stderr, "bounty: job removed (slot %zu)\n", slot);
+        }
+        if (!slots.empty()) gcall(c, kCloseUpJobs, kSlots, jobs + kAccepted);
         const size_t before = l.state.list.size();
         prune(l.state, read_jobs(c, jobs + kBoard), read_jobs(c, jobs + kAccepted));
-        if (l.state.list.size() != before) std::fprintf(stderr, "bounty: forgot %zu\n", before - l.state.list.size());
+        if (l.state.list.size() != before && slots.empty()) std::fprintf(stderr, "bounty: forgot %zu\n", before - l.state.list.size());
     }
     if (l.pending) attach_team(c, jobs);
 }
 
 void leader_frame(NtrCpu* c) {
     Live& l = live();
-    if (!l.pending && l.state.list.empty()) return;
+    if (!l.pending && l.state.list.empty() && !l.state.run && !l.owed) return;
     const uint32_t d = ntr_rd32(c, kDungeonPtr), leader = ntr_rd32(c, kLeaderPtr);
     if (!in_ram(d) || !in_ram(leader) || cfie::coop) return;
+    if (l.owed) {
+        invasion::Event e = invasion::pay(c, leader, std::exchange(l.owed, 0), "bounty " + l.owed_token);
+        if (e.item) e.token = l.owed_token, e.team_name = l.owed_name, l.events.push_back(e);
+    }
     testing_job(c, d);
-    const uint16_t floor_key = uint16_t(ntr_rd8(c, d + kDungeonId) << 8 | ntr_rd8(c, d + kDungeonFloor));
-    Bounty* b = floor_bounty(c, d);
-    if (!b) return invasion::also_guard({});
-    if (!l.state.run || l.state.run->floor_key != floor_key || l.state.run->token != b->token) arrive(c, d, leader, *b, floor_key);
-    else if (const auto team = invasion::parse(b->team)) place_waiting(c, d, leader, *team, *l.state.run);
+    const uint16_t floor_key = floor_of(c, d);
+    if (l.state.run && l.state.run->floor_key == floor_key) {
+        Run& run = *l.state.run;
+        invasion::also_guard(run.up);
+        if (l.resumed) {
+            if (++l.resume_turns < kResumeTurns) return;
+            if (run.pending) ntr_wr8(c, d + kPendingCompletion, 1);  // (a quicksave does not keep it)
+            l.resumed = false;
+            std::fprintf(stderr, "bounty: resumed (%zu)\n", run.up.size());
+        }
+        for (const Bounty& b : l.state.list)
+            if (b.token == run.token)
+                if (const auto team = invasion::parse(b.team)) place_waiting(c, d, leader, *team, run);
+        run.pending = ntr_rd8(c, d + kPendingCompletion) != 0;
+        invasion::also_guard(run.up);
+        return;
+    }
+    if (Bounty* b = floor_bounty(c, d)) arrive(c, d, leader, *b, floor_key);
     if (l.state.run && l.state.run->floor_key == floor_key) invasion::also_guard(l.state.run->up);
+    else invasion::also_guard({});
+}
+
+void fainting(NtrCpu* c, uint32_t entity) {
+    Live& l = live();
+    const uint32_t d = ntr_rd32(c, kDungeonPtr), m = monster_of(c, entity);
+    if (!l.state.run || !in_ram(d) || !in_ram(m) || l.state.run->floor_key != floor_of(c, d)) return;
+    Run& run = *l.state.run;
+    if (!ntr_rd8(c, m + kNotTeamMember)) {
+        if (ntr_rd8(c, m + kLeader)) l.leader_fainting = entity;
+        return;
+    }
+    const uint32_t id = ntr_rd32(c, m + kUniqueId);
+    if (!std::erase_if(run.up, [&](const invasion::Invader& v) { return v.id == id; })) return;
+    if (!run.up.empty() || run.waiting) {
+        std::fprintf(stderr, "bounty: beaten (%zu left)\n", run.up.size() + run.waiting);
+        return;
+    }
+    // Every one: the job is the game's from here (its completion, its reward).
+    const std::string token = run.token;
+    for (const Bounty& b : l.state.list)
+        if (b.token == token) {
+            const auto team = invasion::parse(b.team);
+            l.owed = b.item, l.owed_token = token, l.owed_name = team ? team->name : "";
+        }
+    std::erase_if(l.state.list, [&](const Bounty& b) { return b.token == token; });
+    l.state.run.reset();
+    std::fprintf(stderr, "bounty: won\n");
+    l.events.push_back({invasion::Event::Won, token, l.owed, l.owed_name});
+}
+
+void fainted(NtrCpu* c, uint32_t entity) {
+    Live& l = live();
+    if (!l.leader_fainting || l.leader_fainting != entity) return;
+    l.leader_fainting = 0;
+    if (!l.state.run || ntr_rd32(c, entity) == 1) return;  // (still there: revived)
+    const std::string token = l.state.run->token;
+    l.state.run.reset();  // (the job stays marked as tried: gone back in town)
+    std::fprintf(stderr, "bounty: lost\n");
+    l.events.push_back({invasion::Event::Lost, token});
 }
 
 std::vector<invasion::Event> take_events() { return std::exchange(live().events, {}); }
@@ -314,7 +392,7 @@ extern "C" int eos_bounty_defeated(NtrCpu* c) {
     const auto& run = bounty::live().state.run;
     const uint32_t d = ntr_rd32(c, bounty::kDungeonPtr);
     if (!run || !bounty::in_ram(d) || (run->up.empty() && !run->waiting)) return 0;
-    if (run->floor_key != (ntr_rd8(c, d + bounty::kDungeonId) << 8 | ntr_rd8(c, d + bounty::kDungeonFloor))) return 0;
+    if (run->floor_key != bounty::floor_of(c, d)) return 0;
     c->r[0] = 0;
     return 1;
 }

@@ -120,32 +120,14 @@ bool floor_allows(NtrCpu* c, uint32_t d) {
     return true;
 }
 
-// The reward for a beaten team, at once: into the bag, else dropped by the leader. The ledger records it as such.
+// What beating this run's invaders pays, at the leader's turn.
 void give_reward(NtrCpu* c, uint32_t leader) {
     Live& l = live();
     const uint16_t id = std::exchange(l.owed, 0);
-    const uint32_t table = ntr_rd32(c, kItemTablePtr);
-    if (id >= kItemKinds || !in_ram(table) || ntr_rd8(c, table + id * 16u + 4) == kCategoryMoney) {
-        note("reward refused (item)");
-        return;
-    }
-    const uint32_t sp = c->r[13];
-    c->r[13] = sp - 32;
-    const uint32_t item = c->r[13] + 8;
-    for (int i = 0; i < 8; ++i) ntr_wr8(c, item + i, 0);
-    gcall(c, kInitStandardItem, item, id, 0);  // (0: not sticky)
-    ledger::next_items_from(c, ledger::Origin{"invader_reward", "invasion " + l.token});
-    const bool in_bag = gcall(c, kAddItemToBagNoHeld, item) & 0xff;
-    static const bool drop_fails = std::getenv("EOS_TEST_DROP_FAILS") != nullptr;  // (testing: no place to drop)
-    const bool dropped = !in_bag && !drop_fails && (gcall(c, kSpawnDroppedItem, leader, leader + 4, item, 1) & 0xff);
-    ledger::items_done(c);
-    c->r[13] = sp;
-    const bool lost = !in_bag && !dropped;
-    std::fprintf(stderr, "invasion: reward %u %s\n", unsigned(id), in_bag ? "to bag" : dropped ? "at the leader's feet" : "lost (no room)");
-    l.events.push_back({Event::RewardGiven, l.token, id, l.team_name, dropped, lost});
-    say(c, leader, in_bag    ? "A reward for beating the team is in your bag."
-                   : dropped ? "A reward for beating the team lies at your feet."
-                             : "There was no room for the reward: it is lost.");
+    Event e = pay(c, leader, id, "invasion " + l.token);
+    if (!e.item) return;
+    e.token = l.token, e.team_name = l.team_name;
+    l.events.push_back(e);
 }
 
 RunState current() {
@@ -249,6 +231,32 @@ void say(NtrCpu* c, uint32_t leader, const std::string& text) {
     for (size_t i = 0; i <= text.size(); ++i) ntr_wr8(c, c->r[13] + uint32_t(i), uint8_t(text.c_str()[i]));
     gcall(c, kLogMessageWithPopup, leader, c->r[13]);
     c->r[13] = sp;
+}
+
+Event pay(NtrCpu* c, uint32_t leader, uint16_t id, const std::string& detail) {
+    Event e{Event::RewardGiven};
+    const uint32_t table = ntr_rd32(c, kItemTablePtr);
+    if (id >= kItemKinds || !in_ram(table) || ntr_rd8(c, table + id * 16u + 4) == kCategoryMoney) {
+        note("reward refused (item)");
+        return e;
+    }
+    const uint32_t sp = c->r[13];
+    c->r[13] = sp - 32;
+    const uint32_t item = c->r[13] + 8;
+    for (int i = 0; i < 8; ++i) ntr_wr8(c, item + i, 0);
+    gcall(c, kInitStandardItem, item, id, 0);  // (0: not sticky)
+    ledger::next_items_from(c, ledger::Origin{"invader_reward", detail});
+    const bool in_bag = gcall(c, kAddItemToBagNoHeld, item) & 0xff;
+    static const bool drop_fails = std::getenv("EOS_TEST_DROP_FAILS") != nullptr;  // (testing: no place to drop)
+    const bool dropped = !in_bag && !drop_fails && (gcall(c, kSpawnDroppedItem, leader, leader + 4, item, 1) & 0xff);
+    ledger::items_done(c);
+    c->r[13] = sp;
+    e.item = id, e.at_feet = dropped, e.lost = !in_bag && !dropped;
+    std::fprintf(stderr, "invasion: reward %u %s\n", unsigned(id), in_bag ? "to bag" : dropped ? "at the leader's feet" : "lost (no room)");
+    say(c, leader, in_bag    ? "A reward for beating the team is in your bag."
+                   : dropped ? "A reward for beating the team lies at your feet."
+                             : "There was no room for the reward: it is lost.");
+    return e;
 }
 
 void also_guard(std::vector<Invader> monsters) { live().guarded = std::move(monsters); }
