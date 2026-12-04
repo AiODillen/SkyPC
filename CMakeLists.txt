@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.28)
 # The program carries its C/C++ runtime (no Visual C++ redistributable to install), for every target including the fetched ones.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 project(SkyPC VERSION 0.6.9 LANGUAGES C CXX)
+# A fix release of the same version has a revision after the number (1: "0.6.9-1-alpha"). Empty for the version itself:
+# clear it with the next VERSION bump.
+set(SKYPC_VERSION_REVISION "1")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -18,7 +18,8 @@ struct Release {
 bool parse_releases(const std::string& json, std::vector<Release>& out);
 
 // Whether `candidate` (a tag such as "v0.3.0-alpha") is a newer version than `current` (this build's "0.2.0-alpha",
-// possibly followed by a space and a revision). Versions are major.minor.patch with an optional -alpha, -beta or -rc.
+// possibly followed by a space and a revision). Versions are major.minor.patch with an optional fix number (-1) and an
+// optional -alpha, -beta or -rc.
 // False if either cannot be read.
 bool is_newer(const std::string& candidate, const std::string& current);
 
