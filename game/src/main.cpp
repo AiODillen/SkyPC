@@ -2435,6 +2435,7 @@ private:
             else if (step == "skipfloors") cfie::request_skip = true;
             else if (step.rfind("sceneskip ", 0) == 0) cfie::scene_repeat = std::atoi(step.c_str() + 10);
             else if (step.rfind("explore ", 0) == 0) cfie::auto_explore = step[8] == '1';
+            else if (step == "warp") cfie::request_warp = true;
             else if (step.rfind("move ", 0) == 0) cfie::request_move = std::atoi(step.c_str() + 5);
             else if (step.rfind("pass ", 0) == 0) cfie::coop_request_pass = std::atoi(step.c_str() + 5) + 1;
             else if (step.rfind("invade ", 0) == 0) invade(step.substr(7));
@@ -3222,14 +3223,14 @@ private:
             if (s.frame > f) break;
             if (s.player != 1) continue;  // (player 2's steps: coop_route)
             if (s.quit && !script_quit_) script_quit_ = s.frame;
-            if (s.warp && s.frame == f) cfie::request_warp = true;
+            if (s.warp && s.frame == f) cfie::request_warp = true, record_step("warp");
             if (s.stairs && s.frame == f) cfie::request_stairs = true;
             if (s.levels && s.frame == f) cfie::request_levels = s.levels;
             if (s.scene_skip >= 0 && s.frame == f) cfie::scene_repeat = s.scene_skip;
             if (s.explore >= 0 && s.frame == f) cfie::auto_explore = s.explore != 0;
             if (s.skip && s.frame == f) cfie::request_skip = true;
             if (s.faint && s.frame == f) cfie::request_faint = true, achievements_casual("debug");
-            if (s.move && s.frame == f) cfie::request_move = s.move;
+            if (s.move && s.frame == f) cfie::request_move = s.move, record_step("move " + std::to_string(s.move));
             if (s.pass && s.frame == f) cfie::coop_request_pass = s.pass;
             if (!s.invade.empty() && s.frame == f) invade(s.invade);
             if (!s.bounty.empty() && s.frame == f) wanted(s.bounty);
@@ -3248,6 +3249,13 @@ private:
                 sy = float(s.touch_y);
             }
         }
+    }
+
+    // A command that changes the game goes on the timeline, so that a recording of this run repeats it.
+    void record_step(const std::string& step) {
+        recorder.command(frames_ + 1, step);
+        checkpoint_recorder_.command(frames_ + 1, step);
+        if (compare_) compare_steps_.push_back(step);
     }
 
     // Another player's team is to be wanted ("TOKEN ITEM TEAM"): recorded like `invade`.

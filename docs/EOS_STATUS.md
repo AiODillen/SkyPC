@@ -1,5 +1,24 @@
 # Explorers of Sky port status
 
+## 2026-12-04 (2): wanted-team bounties, step 5 in progress (branch `online`)
+
+**Done**
+- Step 4 closed: `-R '^scenario_(bounty|invasion)'` passed (22 scenarios). Step 5 builds; `scenario_bounty_before` passes.
+- Script `warp` and `move N` are now recorded on the timeline (the win scenario's replay stopped differing in a run).
+- The reward is now paid from the last member's faint (the leader gets no turn before the game offers to leave).
+- Job summary on boards: finished on `fix/job-summary` (4817d9c, c0995a6; worktree `../wt/port-job-summary`), not
+  merged into any branch yet, so not in the dev build.
+
+**Broken / open**
+- `bounty_win`: "won" logged, reward line not yet seen; the run was still in level-up messages at its end (a run with
+  faster A presses was in progress). `bounty_quicksave`: the quicksave menu steps have not saved yet (shots `m0`..`m6`
+  added to see why). `bounty_lose`: win/loss lines pass, but no save is made after the defeat, so its sidecar check
+  fails. No reference pictures for `bounty_win`, `_lose`, `_quicksave`.
+
+**Next**
+- Read `build/scenario_out/bounty_quicksave/m*.png` and `bounty_win/run.log`, fix, finish step 5; merge
+  `fix/job-summary` into `online` (its report lists the references to copy); then steps 6 and 7.
+
 ## 2026-12-04: wanted-team bounties, steps 1-4 of 7 (branch `online`); step 5 is unbuilt work in progress
 
 **Done** (plan `docs/superpowers/plans/2026-12-04-wanted-team-bounties.md`)

@@ -46,7 +46,7 @@ struct Live {
     bool resumed = false;  // the loaded save's run, until its floor is up again
     int resume_turns = 0;
     uint32_t leader_fainting = 0;
-    // A beaten team: paid at the leader's next turn.
+    // A beaten team: paid when its last member has fainted.
     uint16_t owed = 0;
     std::string owed_token, owed_name;
     // The file beside the save.
@@ -308,13 +308,9 @@ void ground_frame(NtrCpu* c) {
 
 void leader_frame(NtrCpu* c) {
     Live& l = live();
-    if (!l.pending && l.state.list.empty() && !l.state.run && !l.owed) return;
+    if (!l.pending && l.state.list.empty() && !l.state.run) return;
     const uint32_t d = ntr_rd32(c, kDungeonPtr), leader = ntr_rd32(c, kLeaderPtr);
     if (!in_ram(d) || !in_ram(leader) || cfie::coop) return;
-    if (l.owed) {
-        invasion::Event e = invasion::pay(c, leader, std::exchange(l.owed, 0), "bounty " + l.owed_token);
-        if (e.item) e.token = l.owed_token, e.team_name = l.owed_name, l.events.push_back(e);
-    }
     testing_job(c, d);
     const uint16_t floor_key = floor_of(c, d);
     if (l.state.run && l.state.run->floor_key == floor_key) {
@@ -368,6 +364,13 @@ void fainting(NtrCpu* c, uint32_t entity) {
 
 void fainted(NtrCpu* c, uint32_t entity) {
     Live& l = live();
+    // (at once: the game offers to leave before the leader's next turn)
+    if (l.owed) {
+        if (const uint32_t leader = ntr_rd32(c, kLeaderPtr); in_ram(leader)) {
+            invasion::Event e = invasion::pay(c, leader, std::exchange(l.owed, 0), "bounty " + l.owed_token);
+            if (e.item) e.token = l.owed_token, e.team_name = l.owed_name, l.events.push_back(e);
+        }
+    }
     if (!l.leader_fainting || l.leader_fainting != entity) return;
     l.leader_fainting = 0;
     if (!l.state.run || ntr_rd32(c, entity) == 1) return;  // (still there: revived)
