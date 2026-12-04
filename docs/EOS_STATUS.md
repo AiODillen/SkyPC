@@ -1,5 +1,28 @@
 # Explorers of Sky port status
 
+## 2026-12-04: wanted-team bounties built (branch `online`, not merged, not pushed, not deployed)
+
+**Done** (plan `docs/superpowers/plans/2026-12-04-wanted-team-bounties.md`, spec `.../specs/2026-12-04-bounties-design.md`)
+- Setting Online > **Bounties** (off): wanted teams are fetched at a dungeon's first floor (`POST /v1/bounties`), kept in
+  `<save>.bounty`, and in town one a day is written into a plain arrest job in a cleared dungeon on the Outlaw Notice
+  Board. On the job's floor the outlaw is the team's leader (real form too) and the others appear; the invaders' rules
+  hold; the job completes only when all are down; the bonus (stronger teams only) goes to the bag. One attempt: after a
+  defeat the job leaves the list. Quicksave and resume keep the attempt. Result and news reach the team's owner.
+- Evidence: scenarios `bounty_board`, `_real`, `_floor`, `_form`, `_rules`, `_win` (with replay), `_lose`, `_before`,
+  `_quicksave`, `_online`, `_online_off`; ctests `bounty_model`, `bounty_director`, `online_sync`, `online_server`.
+  `bounty_real` pictures: board, taking the job and the Job List all name the team's leader.
+- Also merged: `fix/job-summary` (Job Summary beside job lists in single-screen play); 8 job/board scenarios pass.
+- Recordings now hold scripted `warp` and `move N`.
+
+**Broken / open**
+- Not driven: a job taken from a real board **played** (walk to the dungeon, tracker, floor, reward dialogue); floor and
+  win are tested from a dungeon save with `EOS_TEST_BOUNTY_JOB`. The director's own attach in town runs only in live play.
+- `bounty_lose` does not save and reboot after the removal (the story save reaches no save point).
+- Team challenge (part B) has no plan yet. No server deployed.
+
+**Next**
+- Final review of the bounty branch work (range from 594d755), fixes; then part B's plan.
+
 ## 2026-12-04 (2): wanted-team bounties, step 5 in progress (branch `online`)
 
 **Done**

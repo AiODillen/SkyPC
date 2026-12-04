@@ -1,0 +1,41 @@
+# Bounties from a real board: a wanted team is put on the Outlaw Notice Board, and the player reads and takes the job
+# through the game's own screens; it is then on the Job List under the leader's name. (eos-board's only cleared outlaw
+# job is a fleeing one: its subtype is made 0, a plain arrest.)
+save eos-board
+repeat 600 6450 45 press A 2
+arg --story-point 6
+env EOS_SCENE_TRACE=1
+step 6685 press Left 400
+repeat 6935 12985 45 press A 2
+step 13185 press Up 300
+step 13535 press Left 145
+step 13690 press Up 400
+repeat 13885 16535 45 press A 2
+step 16635 press Down 40
+step 16685 press Left 150
+step 16845 press Up 200
+setting interface.achievement_toasts=false
+step 17085 press Right 25
+step 17135 press Up 60
+arg --poke-at-frame 16990 022b7a52 0
+step 17000 bounty aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 73 1/5370696b65/94.30.150.40.41.42.43.500.000000000000000000.0..53-0-80-100/6.30.150.40.41.42.43.500.000000000000000000.0..53-0-80-100
+step 17250 press A 8
+step 17750 press A 2
+shot 18100 outlaw_list
+step 18150 press A 2
+shot 18400 taken
+step 18450 press A 2
+step 19050 press B 2
+step 19300 press B 2
+step 19550 press B 2
+step 19900 press X 2
+step 20150 press Down 2
+step 20250 press Down 2
+step 20350 press A 2
+shot 20700 job_list
+step 20750 press A 2
+shot 21050 job_actions
+step 21100 press A 2
+shot 21400 active
+frames 21401
+expect ^bounty: job 0 \(dungeon 4 floor 7, outlaw 94\) is team a{32}$

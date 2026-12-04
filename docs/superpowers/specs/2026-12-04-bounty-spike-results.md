@@ -76,3 +76,11 @@ pending completion (`dungeon+1`, not saved, as in Q5) written back, defeating th
 A job accepted from a real board and played from town; the reward and cafe dialogue; walking to the Outlaw Notice Board;
 the no-recruit and held-item rules on the game's own outlaw and challenge monsters (the build must mark them like
 invaders); an Escape Orb or a removal in the boss room; melonDS or hardware.
+
+## Corrections (found while building, 2026-12-04)
+
+- Spinda's Juice Bar and the Outlaw Notice Board **are** reachable headless: `tests/scenarios/native_menus_town_spinda.txt`
+  (`acting enter/P01P04A` from `eos-board`) and `native_menus_board_outlaw.txt`. The cafe's challenge **offer** is still
+  not seen.
+- The outlaw's species in the dungeon's mission destination is at `dungeon+0x76E`.
+- Job summaries beside the lists are shown in single-screen play since `fix/job-summary` (merged into `online`).

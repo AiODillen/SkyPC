@@ -7,6 +7,11 @@ with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
 
+- Wanted teams (branch `online`; needs your server and a second account with *Share my team*): switch on Online >
+  *Bounties*, enter a dungeon once, go back to town. A plain arrest job in a cleared dungeon should name the other team's
+  leader. Take it (off "Suspended"), play it: tracker and messages name the leader; the others appear on the floor; the
+  job completes only when all are down; the reward is paid. Lose one on purpose: the job is gone afterwards, also after
+  saving and restarting.
 - Invasions (branch `online`): with a server of yours deployed and a second account sharing a team, play a real session
   with *Share my team* and *Let other teams invade* on. Check: an invader that defeats a team member does not evolve;
   none appears on a boss or fixed floor, a mission-target floor or with a guest in the team; one in a Monster House, on a
