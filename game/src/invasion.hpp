@@ -4,11 +4,14 @@
 // and a request is on the input timeline (`invade`), so replays need no server. EOS_INVASION_TRACE=1 logs each invader.
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "invasion_model.hpp"
+#include "invasion_store.hpp"  // Invader
 #include "ledger.hpp"  // ledger::Mem
 
 struct NtrCpu;
@@ -37,7 +40,16 @@ void tick(const ledger::Mem& m, bool dungeon, bool ground);
 void leader_frame(NtrCpu* c);  // from the leader's input loop (speed_hooks.cpp)
 bool cleared(const ledger::Mem& m, uint8_t dungeon);  // cleared before, by the game's own list
 bool rom_knows(NtrCpu* c, const Team& t);              // every species and move of the team has data in this ROM
-bool is_invader(NtrCpu* c, uint32_t monster);  // a monster struct of the floor's invaders
+bool is_invader(NtrCpu* c, uint32_t monster);  // a monster struct of the floor's invaders (or guarded, below)
+// Placing members of a team, for invasions and bounties. free_tiles: empty floor tiles near the leader, at most `n`.
+// place: one member spawned on the tile. dress: an existing monster (its struct) made what the member says.
+size_t free_enemy_slots(NtrCpu* c, uint32_t dungeon);
+std::vector<std::pair<int, int>> free_tiles(NtrCpu* c, uint32_t leader, size_t n);
+std::optional<Invader> place(NtrCpu* c, const Member& m, int x, int y);
+Invader dress(NtrCpu* c, uint32_t monster, const Member& m);
+void load_sprites(NtrCpu* c, uint16_t species);
+void also_guard(std::vector<Invader> monsters);  // these obey every invader rule too; replaces the list before
+void say(NtrCpu* c, uint32_t leader, const std::string& text);  // a message with the dungeon log
 // HandleFaint (ledger_hooks.cpp's hook), before and after: Won once every invader has fainted, Lost when the leader is
 // defeated (not revived) while one is still up.
 void fainting(NtrCpu* c, uint32_t entity);

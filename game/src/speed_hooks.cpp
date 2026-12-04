@@ -178,6 +178,7 @@ namespace { uint16_t combo_prev_held = 0; }
 extern "C" void eos_move_combo(NtrCpu* c) {
     coop::note_leader_frame(c);
     invasion::leader_frame(c);
+    bounty::leader_frame(c);
     constexpr uint32_t kInput = 0x0237D294;  // DUNGEON_BUTTON_INPUT: +0 held, +2 pressed, +4, +6/+8 released
     constexpr uint16_t kL = 0x200, kFace[4] = {0x001, 0x002, 0x400, 0x800};  // A, B, X, Y
     if (ntr_rd16(c, kInput) & kL) cfie::l_held_frame.store(ntr_rd32(c, 0x022A3E8C), std::memory_order_relaxed);  // (FRAMES_SINCE_LAUNCH)

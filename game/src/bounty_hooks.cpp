@@ -1,5 +1,6 @@
 // See bounty.hpp. Europe. The job lists are the game's own (struct mission, 32 bytes each); the facts are in
 // docs/superpowers/specs/2026-12-04-bounty-spike-results.md.
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +23,10 @@ namespace {
 
 constexpr uint32_t kJobsPtr = 0x020B13BC, kAccepted = 0x100, kBoard = 0x200, kSlots = 8, kJobSize = 32;
 constexpr uint32_t kCheckMonsterForMissionType = 0x0205D384;
+constexpr uint32_t kDungeonPtr = 0x02354138, kLeaderPtr = 0x0235415C, kEnemyEntities = 0x12B38, kEnemySlots = 16;
+constexpr uint32_t kDungeonId = 0x748, kDungeonFloor = 0x749, kDestinationFloor = 0x760, kDestinationSpecies = 0x76E;
+constexpr uint32_t kOrdinaryVisit = 0x798, kEntityMonster = 0xB4, kSpecies = 0x02, kBehaviour = 0xBC;
+constexpr uint8_t kBehaviourOutlaw = 1;
 // The town counts as playing (its job lists are the save's) after this many passes of the ground loop.
 constexpr int kSettledPasses = 300;
 
@@ -34,6 +39,7 @@ struct Live {
     std::vector<std::string> ready;
     std::optional<Request> pending;
     int passes = 0;
+    std::vector<invasion::Event> events;
     // The file beside the save.
     std::filesystem::path file;
     Store store;
@@ -88,6 +94,11 @@ uint16_t job_species(NtrCpu* c, uint16_t species, uint16_t client) {
     return found;
 }
 
+bool tracing() {
+    static const bool on = std::getenv("EOS_BOUNTY_TRACE") != nullptr;
+    return on;
+}
+
 void refuse(const char* why) {
     std::fprintf(stderr, "bounty: ignored (%s)\n", why);
     live().pending.reset();
@@ -104,9 +115,8 @@ void attach_team(NtrCpu* c, uint32_t jobs) {
     auto board = read_jobs(c, jobs + kBoard);
     const ledger::Mem mem{[c](uint32_t a) { return ntr_rd8(c, a); }, [c](uint32_t a) { return ntr_rd16(c, a); },
                           [c](uint32_t a) { return ntr_rd32(c, a); }};
-    static const bool trace = std::getenv("EOS_BOUNTY_TRACE") != nullptr;
     for (const Job& j : board)
-        if (trace)
+        if (tracing())
             std::fprintf(stderr, "bounty: board status %u type %u subtype %u dungeon %u floor %u client %u target %u cleared %d\n", j.status,
                          j.type, j.subtype, j.dungeon, j.floor, j.client, j.target, int(invasion::cleared(mem, j.dungeon)));
     for (Job& j : board)  // (a job that has a team keeps it)
@@ -126,6 +136,95 @@ void attach_team(NtrCpu* c, uint32_t jobs) {
     l.pending.reset();
     std::fprintf(stderr, "bounty: job %zu (dungeon %u floor %u, outlaw %u) is team %s\n", *slot, unsigned(job.dungeon),
                  unsigned(job.floor), unsigned(species), r.token.c_str());
+}
+
+
+uint32_t monster_of(NtrCpu* c, uint32_t entity) {
+    return in_ram(entity) && ntr_rd32(c, entity) == 1 ? ntr_rd32(c, entity + kEntityMonster) : 0;
+}
+
+// The bounty whose accepted job is for this floor, on an ordinary visit.
+Bounty* floor_bounty(NtrCpu* c, uint32_t d) {
+    const uint32_t jobs = ntr_rd32(c, kJobsPtr);
+    if (!in_ram(jobs) || ntr_rd8(c, d + kOrdinaryVisit) != 1) return nullptr;
+    const uint8_t dungeon = uint8_t(ntr_rd8(c, d + kDungeonId)), floor = uint8_t(ntr_rd8(c, d + kDungeonFloor));
+    for (const Job& j : read_jobs(c, jobs + kAccepted))
+        if (j.status == kStatusAccepted && j.dungeon == dungeon && j.floor == floor)
+            for (Bounty& b : live().state.list)
+                if (b.job.same(j)) return &b;
+    return nullptr;
+}
+
+// Testing (a save already in a dungeon has no board): the requested team as an accepted arrest job for a floor ahead.
+void testing_job(NtrCpu* c, uint32_t d) {
+    static const char* const spec = std::getenv("EOS_TEST_BOUNTY_JOB");
+    Live& l = live();
+    int dungeon = 0, floor = 0;
+    if (!spec || !l.pending || !l.state.list.empty() || std::sscanf(spec, "%d:%d", &dungeon, &floor) != 2) return;
+    const uint32_t jobs = ntr_rd32(c, kJobsPtr);
+    const auto team = invasion::parse(l.pending->team);
+    if (!in_ram(jobs) || !team || ntr_rd8(c, d + kDungeonFloor) >= floor) return;
+    constexpr uint16_t kClient = 81;  // Magnemite
+    const uint16_t species = job_species(c, team->members.front().species, kClient);
+    if (!species) return refuse("species");
+    const uint32_t at = jobs + kAccepted;
+    for (uint32_t i = 0; i < kJobSize; ++i) ntr_wr8(c, at + i, 0);
+    ntr_wr8(c, at, kStatusAccepted), ntr_wr8(c, at + 1, kTypeArrest);
+    ntr_wr8(c, at + 4, uint8_t(dungeon)), ntr_wr8(c, at + 5, uint8_t(floor));
+    ntr_wr32(c, at + 8, 12345);
+    ntr_wr16(c, at + 0xE, kClient), ntr_wr16(c, at + 0x10, species);
+    ntr_wr8(c, d + kOrdinaryVisit, 1);  // (the test save is a story visit, where jobs do not count)
+    Job job = read_job(c, at);
+    job.status = 0;
+    l.state.list.push_back({job, l.pending->token, l.pending->item, false, l.pending->team});
+    l.pending.reset();
+    std::fprintf(stderr, "bounty: job accepted for testing (dungeon %d floor %d, outlaw %u)\n", dungeon, floor, unsigned(species));
+}
+
+// As many of the waiting followers (the team's last members) as the floor has room for.
+void place_waiting(NtrCpu* c, uint32_t d, uint32_t leader, const invasion::Team& team, Run& run) {
+    if (!run.waiting) return;
+    const size_t want = std::min<size_t>(run.waiting, invasion::free_enemy_slots(c, d));
+    if (!want) return;
+    for (const auto& [x, y] : invasion::free_tiles(c, leader, want)) {
+        const invasion::Member& m = team.members[team.members.size() - run.waiting];
+        --run.waiting;
+        if (const auto v = invasion::place(c, m, x, y)) run.up.push_back(*v);
+    }
+}
+
+// The floor's outlaw becomes the team's leader and the others join it.
+void arrive(NtrCpu* c, uint32_t d, uint32_t leader, Bounty& b, uint16_t floor_key) {
+    Live& l = live();
+    const auto team = invasion::parse(b.team);
+    if (!team || !invasion::rom_knows(c, *team)) return;
+    const uint16_t wanted = uint16_t(ntr_rd16(c, d + kDestinationSpecies)), real = team->members.front().species;
+    uint32_t outlaw = 0;
+    for (uint32_t i = 0; i < kEnemySlots && !outlaw; ++i) {
+        const uint32_t m = monster_of(c, ntr_rd32(c, d + kEnemyEntities + 4 * i));
+        if (!in_ram(m) || ntr_rd8(c, m + kBehaviour) != kBehaviourOutlaw) continue;
+        if (const uint16_t s = uint16_t(ntr_rd16(c, m + kSpecies)); s == wanted || s == real) outlaw = m;
+    }
+    if (tracing()) {
+        static uint32_t said = 0;
+        if (said != d + floor_key)
+            for (uint32_t i = 0; (said = d + floor_key) && i < kEnemySlots; ++i)
+                if (const uint32_t m = monster_of(c, ntr_rd32(c, d + kEnemyEntities + 4 * i)); in_ram(m))
+                    std::fprintf(stderr, "bounty: enemy %u species %u behaviour %u (destination %u, leader %u)\n", unsigned(i),
+                                 unsigned(ntr_rd16(c, m + kSpecies)), unsigned(ntr_rd8(c, m + kBehaviour)), unsigned(wanted), unsigned(real));
+    }
+    if (!outlaw) return;
+    invasion::Member boss = team->members.front();
+    boss.species = uint16_t(ntr_rd16(c, outlaw + kSpecies));  // (what the game spawned)
+    Run run{floor_key, false, b.token, {invasion::dress(c, outlaw, boss)}, uint8_t(team->members.size() - 1)};
+    std::fprintf(stderr, "bounty: outlaw dressed (%u, level %u, hp %u, item %u)\n", unsigned(boss.species), unsigned(boss.level),
+                 unsigned(boss.hp), unsigned(boss.item));
+    place_waiting(c, d, leader, *team, run);
+    std::fprintf(stderr, "bounty: team %s arrived (%zu)\n", b.token.c_str(), run.up.size());
+    b.attempted = true;
+    l.state.run = std::move(run);
+    l.events.push_back({invasion::Event::Spawned, b.token, 0, team->name});
+    invasion::say(c, leader, "Wanted team " + team->name + " is here!");
 }
 
 }  // namespace
@@ -186,6 +285,22 @@ void ground_frame(NtrCpu* c) {
     if (l.pending) attach_team(c, jobs);
 }
 
+void leader_frame(NtrCpu* c) {
+    Live& l = live();
+    if (!l.pending && l.state.list.empty()) return;
+    const uint32_t d = ntr_rd32(c, kDungeonPtr), leader = ntr_rd32(c, kLeaderPtr);
+    if (!in_ram(d) || !in_ram(leader) || cfie::coop) return;
+    testing_job(c, d);
+    const uint16_t floor_key = uint16_t(ntr_rd8(c, d + kDungeonId) << 8 | ntr_rd8(c, d + kDungeonFloor));
+    Bounty* b = floor_bounty(c, d);
+    if (!b) return invasion::also_guard({});
+    if (!l.state.run || l.state.run->floor_key != floor_key || l.state.run->token != b->token) arrive(c, d, leader, *b, floor_key);
+    else if (const auto team = invasion::parse(b->team)) place_waiting(c, d, leader, *team, *l.state.run);
+    if (l.state.run && l.state.run->floor_key == floor_key) invasion::also_guard(l.state.run->up);
+}
+
+std::vector<invasion::Event> take_events() { return std::exchange(live().events, {}); }
+
 const State& state() { return live().state; }
 void set_ready(std::vector<std::string> ready) { live().ready = std::move(ready); }
 const std::vector<std::string>& ready() { return live().ready; }
@@ -193,3 +308,30 @@ const std::vector<std::string>& ready() { return live().ready; }
 }  // namespace bounty
 
 extern "C" void eos_bounty_new_day(NtrCpu*) { bounty::live().state.made_today = false; }  // GenerateDailyMissions
+
+// MissionTargetEnemyIsDefeated: not while anyone of the team is up (or still to come).
+extern "C" int eos_bounty_defeated(NtrCpu* c) {
+    const auto& run = bounty::live().state.run;
+    const uint32_t d = ntr_rd32(c, bounty::kDungeonPtr);
+    if (!run || !bounty::in_ram(d) || (run->up.empty() && !run->waiting)) return 0;
+    if (run->floor_key != (ntr_rd8(c, d + bounty::kDungeonId) << 8 | ntr_rd8(c, d + bounty::kDungeonFloor))) return 0;
+    c->r[0] = 0;
+    return 1;
+}
+
+// GetOutlawSpawnData(out): a leader of a form the job could not name spawns as itself.
+extern "C" void eos_bounty_outlaw(NtrCpu* c, const uint32_t* entry) {
+    const uint32_t d = ntr_rd32(c, bounty::kDungeonPtr), out = entry[0];
+    if (!bounty::in_ram(d)) return;  // (`out` is on the stack)
+    const bounty::Bounty* b = bounty::floor_bounty(c, d);
+    if (bounty::tracing())
+        std::fprintf(stderr, "bounty: outlaw spawn data %u floor %u visit %u job %s\n", unsigned(ntr_rd16(c, out)),
+                     unsigned(ntr_rd8(c, d + bounty::kDungeonFloor)), unsigned(ntr_rd8(c, d + bounty::kOrdinaryVisit)), b ? "yes" : "no");
+    if (!b || ntr_rd16(c, out) != b->job.target) return;
+    const auto team = invasion::parse(b->team);
+    if (!team || team->members.front().species == b->job.target || !invasion::rom_knows(c, *team)) return;
+    const uint16_t real = team->members.front().species;
+    invasion::load_sprites(c, real);
+    ntr_wr16(c, out, real);
+    std::fprintf(stderr, "bounty: outlaw spawns as %u\n", unsigned(real));
+}

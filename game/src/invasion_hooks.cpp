@@ -44,6 +44,7 @@ struct Live {
     bool used = false;                                           // this run's invasion has happened
     int dungeon_seen = -1;
     std::vector<Invader> invaders;   // those still up, on the floor `floor`
+    std::vector<Invader> guarded;    // others the rules hold for (a bounty's team)
     std::string token, team_name;
     int floor = -1;
     uint32_t leader_fainting = 0;
@@ -86,12 +87,17 @@ void note(const char* what) {
 uint32_t monster_of(NtrCpu* c, uint32_t entity) {
     return in_ram(entity) && ntr_rd32(c, entity) == kEntityTypeMonster ? ntr_rd32(c, entity + kEntityMonster) : 0;
 }
-const Invader* invader(NtrCpu* c, uint32_t monster) {
-    if (live().invaders.empty() || !in_ram(monster) || !ntr_rd8(c, monster + kNotTeamMember)) return nullptr;
+const Invader* listed(NtrCpu* c, const std::vector<Invader>& list, uint32_t monster) {
+    if (list.empty() || !in_ram(monster) || !ntr_rd8(c, monster + kNotTeamMember)) return nullptr;
     const uint32_t id = ntr_rd32(c, monster + kUniqueId);
-    for (const Invader& v : live().invaders)
+    for (const Invader& v : list)
         if (v.id == id) return &v;
     return nullptr;
+}
+// An invader of this run, or a monster guarded for someone else (a bounty's team).
+const Invader* invader(NtrCpu* c, uint32_t monster) {
+    const Invader* v = listed(c, live().invaders, monster);
+    return v ? v : listed(c, live().guarded, monster);
 }
 // A move that takes items away meets this invader as it would meet Sticky Hold.
 int holds_on(NtrCpu* c, uint32_t entity, const char* move) {
@@ -112,91 +118,6 @@ bool floor_allows(NtrCpu* c, uint32_t d) {
         if (in_ram(m) && ntr_rd8(c, m + kCannotGiveItems)) return false;
     }
     return true;
-}
-
-size_t free_enemy_slots(NtrCpu* c, uint32_t d) {
-    size_t free = 0;
-    for (uint32_t i = 0; i < kEnemySlots; ++i) {
-        const uint32_t e = ntr_rd32(c, d + kEnemyEntities + 4 * i);
-        free += !in_ram(e) || ntr_rd32(c, e) != 1;
-    }
-    static const char* const cap = std::getenv("EOS_TEST_INVASION_ROOM");  // (testing: at most this many)
-    return cap ? std::min(free, size_t(std::atoi(cap))) : free;
-}
-
-// Empty floor tiles for `n` monsters: 3 to 6 steps from the leader, then 2.
-std::vector<std::pair<int, int>> free_tiles(NtrCpu* c, uint32_t leader, size_t n) {
-    std::vector<std::pair<int, int>> out;
-    const int lx = int16_t(ntr_rd16(c, leader + 4)), ly = int16_t(ntr_rd16(c, leader + 6));
-    for (const int r : {3, 4, 5, 6, 2})
-        for (int dy = -r; dy <= r && out.size() < n; ++dy)
-            for (int dx = -r; dx <= r && out.size() < n; ++dx) {
-                if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
-                const int x = lx + dx, y = ly + dy;
-                if (x < 1 || y < 1 || x > 54 || y > 30) continue;
-                const uint32_t tile = gcall(c, kGetTile, uint32_t(x), uint32_t(y));
-                if ((ntr_rd16(c, tile) & 3) == 1 && !ntr_rd32(c, tile + 0xC)) out.push_back({x, y});
-            }
-    return out;
-}
-
-// One member on the tile, made what the team string says. Empty: the game would not spawn it.
-std::optional<Invader> place(NtrCpu* c, const Member& m, int x, int y) {
-    gcall(c, kLoadMonsterSprite, m.species, 1);  // (1: this very form, not the floor's Deoxys)
-    const uint16_t base = m.species % 600;
-    if (base == kShayminLand || base == kShayminSky) {  // (it can change back in a fight)
-        gcall(c, kLoadMonsterSprite, m.species - base + kShayminLand, 1);
-        gcall(c, kLoadMonsterSprite, m.species - base + kShayminSky, 1);
-    }
-    const uint32_t sp = c->r[13];
-    c->r[13] = sp - 64;
-    const uint32_t data = c->r[13] + 16;
-    for (int i = 0; i < 16; ++i) ntr_wr8(c, data + i, 0);
-    ntr_wr16(c, data, m.species);
-    ntr_wr16(c, data + 8, m.level);
-    ntr_wr16(c, data + 0xA, uint16_t(x));
-    ntr_wr16(c, data + 0xC, uint16_t(y));
-    ntr_wr8(c, data + 0xE, 1);
-    const uint32_t e = gcall(c, kSpawnMonster, data, 1);
-    c->r[13] = sp;
-    if (!in_ram(e) || ntr_rd32(c, e) != kEntityTypeMonster) return std::nullopt;
-    const uint32_t info = ntr_rd32(c, e + kEntityMonster);
-    ntr_wr8(c, info + 0xA, m.level);
-    ntr_wr16(c, info + 0xE, m.iq);
-    ntr_wr16(c, info + 0x10, m.hp);
-    ntr_wr16(c, info + 0x12, m.hp);
-    ntr_wr16(c, info + 0x16, 0);
-    ntr_wr8(c, info + 0x1A, m.atk), ntr_wr8(c, info + 0x1B, m.spa);
-    ntr_wr8(c, info + 0x1C, m.def), ntr_wr8(c, info + 0x1D, m.spd);
-    for (uint32_t i = 0; i < m.skills.size(); ++i) ntr_wr8(c, info + 0x9C + i, m.skills[i]);
-    // The held item: equipment only, and never to be had (the hooks below).
-    const uint32_t items = ntr_rd32(c, kItemTablePtr);
-    const bool carried = m.item && in_ram(items) && ntr_rd8(c, items + m.item * 16u + 4) == kCategoryHeldItems;
-    ntr_wr8(c, info + 0x62, carried ? 1 : 0), ntr_wr8(c, info + 0x63, 0), ntr_wr16(c, info + 0x64, 0);
-    ntr_wr16(c, info + 0x66, carried ? m.item : 0);
-    const uint32_t moves = ntr_rd32(c, kMoveDataPtr);
-    for (uint32_t i = 0; i < kMaxMoves; ++i) {
-        const uint32_t at = info + 0x124 + 8 * i;
-        for (int k = 0; k < 8; ++k) ntr_wr8(c, at + k, 0);
-        if (i >= m.moves.size()) continue;
-        ntr_wr8(c, at, 0x05);  // (exists, and the AI may use it)
-        ntr_wr16(c, at + 4, m.moves[i].id);
-        ntr_wr8(c, at + 6, ntr_rd8(c, moves + m.moves[i].id * 26u + 8));
-        ntr_wr8(c, at + 7, m.moves[i].boost);
-    }
-    if (tracing())
-        std::fprintf(stderr, "invasion: spawned %u as %u at %d,%d level %u hp %d item %u shop %u\n", unsigned(m.species),
-                     unsigned(ntr_rd16(c, info + 2)), x, y, unsigned(ntr_rd8(c, info + 0xA)), int(int16_t(ntr_rd16(c, info + 0x10))),
-                     unsigned(ntr_rd16(c, info + 0x66)), unsigned(ntr_rd8(c, info + 9)));
-    return Invader{ntr_rd32(c, info + kUniqueId), uint16_t(carried ? m.item : 0)};
-}
-
-void say(NtrCpu* c, uint32_t leader, const std::string& text) {
-    const uint32_t sp = c->r[13];
-    c->r[13] = sp - 64;
-    for (size_t i = 0; i <= text.size(); ++i) ntr_wr8(c, c->r[13] + uint32_t(i), uint8_t(text.c_str()[i]));
-    gcall(c, kLogMessageWithPopup, leader, c->r[13]);
-    c->r[13] = sp;
 }
 
 // The reward for a beaten team, at once: into the bag, else dropped by the leader. The ledger records it as such.
@@ -236,6 +157,103 @@ RunState current() {
 
 }  // namespace
 
+void load_sprites(NtrCpu* c, uint16_t species) {
+    gcall(c, kLoadMonsterSprite, species, 1);  // (1: this very form, not the floor's Deoxys)
+    const uint16_t base = species % 600;
+    if (base == kShayminLand || base == kShayminSky) {  // (it can change back in a fight)
+        gcall(c, kLoadMonsterSprite, species - base + kShayminLand, 1);
+        gcall(c, kLoadMonsterSprite, species - base + kShayminSky, 1);
+    }
+}
+
+Invader dress(NtrCpu* c, uint32_t info, const Member& m) {
+    ntr_wr8(c, info + 0xA, m.level);
+    ntr_wr16(c, info + 0xE, m.iq);
+    ntr_wr16(c, info + 0x10, m.hp);
+    ntr_wr16(c, info + 0x12, m.hp);
+    ntr_wr16(c, info + 0x16, 0);
+    ntr_wr8(c, info + 0x1A, m.atk), ntr_wr8(c, info + 0x1B, m.spa);
+    ntr_wr8(c, info + 0x1C, m.def), ntr_wr8(c, info + 0x1D, m.spd);
+    for (uint32_t i = 0; i < m.skills.size(); ++i) ntr_wr8(c, info + 0x9C + i, m.skills[i]);
+    // The held item: equipment only, and never to be had (the hooks below).
+    const uint32_t items = ntr_rd32(c, kItemTablePtr);
+    const bool carried = m.item && in_ram(items) && ntr_rd8(c, items + m.item * 16u + 4) == kCategoryHeldItems;
+    ntr_wr8(c, info + 0x62, carried ? 1 : 0), ntr_wr8(c, info + 0x63, 0), ntr_wr16(c, info + 0x64, 0);
+    ntr_wr16(c, info + 0x66, carried ? m.item : 0);
+    const uint32_t moves = ntr_rd32(c, kMoveDataPtr);
+    for (uint32_t i = 0; i < kMaxMoves; ++i) {
+        const uint32_t at = info + 0x124 + 8 * i;
+        for (int k = 0; k < 8; ++k) ntr_wr8(c, at + k, 0);
+        if (i >= m.moves.size()) continue;
+        ntr_wr8(c, at, 0x05);  // (exists, and the AI may use it)
+        ntr_wr16(c, at + 4, m.moves[i].id);
+        ntr_wr8(c, at + 6, ntr_rd8(c, moves + m.moves[i].id * 26u + 8));
+        ntr_wr8(c, at + 7, m.moves[i].boost);
+    }
+    return Invader{ntr_rd32(c, info + kUniqueId), uint16_t(carried ? m.item : 0)};
+}
+
+size_t free_enemy_slots(NtrCpu* c, uint32_t d) {
+    size_t free = 0;
+    for (uint32_t i = 0; i < kEnemySlots; ++i) {
+        const uint32_t e = ntr_rd32(c, d + kEnemyEntities + 4 * i);
+        free += !in_ram(e) || ntr_rd32(c, e) != 1;
+    }
+    static const char* const cap = std::getenv("EOS_TEST_INVASION_ROOM");  // (testing: at most this many)
+    return cap ? std::min(free, size_t(std::atoi(cap))) : free;
+}
+
+// Empty floor tiles for `n` monsters: 3 to 6 steps from the leader, then 2.
+std::vector<std::pair<int, int>> free_tiles(NtrCpu* c, uint32_t leader, size_t n) {
+    std::vector<std::pair<int, int>> out;
+    const int lx = int16_t(ntr_rd16(c, leader + 4)), ly = int16_t(ntr_rd16(c, leader + 6));
+    for (const int r : {3, 4, 5, 6, 2})
+        for (int dy = -r; dy <= r && out.size() < n; ++dy)
+            for (int dx = -r; dx <= r && out.size() < n; ++dx) {
+                if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
+                const int x = lx + dx, y = ly + dy;
+                if (x < 1 || y < 1 || x > 54 || y > 30) continue;
+                const uint32_t tile = gcall(c, kGetTile, uint32_t(x), uint32_t(y));
+                if ((ntr_rd16(c, tile) & 3) == 1 && !ntr_rd32(c, tile + 0xC)) out.push_back({x, y});
+            }
+    return out;
+}
+
+// One member on the tile, made what the team string says. Empty: the game would not spawn it.
+std::optional<Invader> place(NtrCpu* c, const Member& m, int x, int y) {
+    load_sprites(c, m.species);
+    const uint32_t sp = c->r[13];
+    c->r[13] = sp - 64;
+    const uint32_t data = c->r[13] + 16;
+    for (int i = 0; i < 16; ++i) ntr_wr8(c, data + i, 0);
+    ntr_wr16(c, data, m.species);
+    ntr_wr16(c, data + 8, m.level);
+    ntr_wr16(c, data + 0xA, uint16_t(x));
+    ntr_wr16(c, data + 0xC, uint16_t(y));
+    ntr_wr8(c, data + 0xE, 1);
+    const uint32_t e = gcall(c, kSpawnMonster, data, 1);
+    c->r[13] = sp;
+    if (!in_ram(e) || ntr_rd32(c, e) != kEntityTypeMonster) return std::nullopt;
+    const uint32_t info = ntr_rd32(c, e + kEntityMonster);
+    const Invader out = dress(c, info, m);
+    if (tracing())
+        std::fprintf(stderr, "invasion: spawned %u as %u at %d,%d level %u hp %d item %u shop %u\n", unsigned(m.species),
+                     unsigned(ntr_rd16(c, info + 2)), x, y, unsigned(ntr_rd8(c, info + 0xA)), int(int16_t(ntr_rd16(c, info + 0x10))),
+                     unsigned(ntr_rd16(c, info + 0x66)), unsigned(ntr_rd8(c, info + 9)));
+    return out;
+}
+
+void say(NtrCpu* c, uint32_t leader, const std::string& text) {
+    const uint32_t sp = c->r[13];
+    c->r[13] = sp - 64;
+    for (size_t i = 0; i <= text.size(); ++i) ntr_wr8(c, c->r[13] + uint32_t(i), uint8_t(text.c_str()[i]));
+    gcall(c, kLogMessageWithPopup, leader, c->r[13]);
+    c->r[13] = sp;
+}
+
+void also_guard(std::vector<Invader> monsters) { live().guarded = std::move(monsters); }
+
+
 // The team as the player's own ROM can hold it: every species and move has data.
 bool rom_knows(NtrCpu* c, const Team& t) {
     const uint32_t monsters = ntr_rd32(c, kMonsterDataPtr), moves = ntr_rd32(c, kMoveDataPtr);
@@ -262,7 +280,7 @@ void attach(const std::filesystem::path& save_path, std::span<const uint8_t> sav
     l.read_only = read_only;
     l.at_write.reset();
     l.used = false, l.dungeon_seen = -1, l.floor = -1, l.leader_fainting = 0, l.owed = 0;
-    l.invaders.clear();
+    l.invaders.clear(), l.guarded.clear();
     l.resume = l.store.find(ledger::save_hash(save));
     if (l.resume && l.resume->token.empty()) l.resume.reset();
 }
@@ -290,6 +308,7 @@ void request(const std::string& token, uint16_t reward, const std::string& team)
 void tick(const ledger::Mem& m, bool dungeon, bool ground) {
     Live& l = live();
     if (ground) {  // (back in town: the run is over)
+        l.guarded.clear();
         l.used = false, l.dungeon_seen = -1, l.floor = -1, l.owed = 0;
         l.invaders.clear();
         l.resume.reset();
@@ -352,7 +371,7 @@ void fainting(NtrCpu* c, uint32_t entity) {
     Live& l = live();
     const uint32_t m = monster_of(c, entity);
     if (l.invaders.empty() || !in_ram(m)) return;
-    if (const Invader* v = invader(c, m)) {
+    if (const Invader* v = listed(c, l.invaders, m)) {
         l.invaders.erase(l.invaders.begin() + (v - l.invaders.data()));
         if (!l.invaders.empty()) return;
         std::fprintf(stderr, "invasion: won\n");

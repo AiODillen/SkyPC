@@ -3513,6 +3513,7 @@ private:
         if (online_may_send_ > 0 && settings.online_enabled) invade_online(mem);  // (never in a replay)
         for (const std::string& line : online::take_news())
             ui::push_toast({"info", line, "News of your shared team.", std::chrono::seconds(5)});
+        for (const invasion::Event& e : bounty::take_events()) bounty_news(e);
         for (const invasion::Event& e : invasion::take_events()) {
             if (e.type == invasion::Event::Spawned) director_.arrived(e.token);
             if (e.type == invasion::Event::Won || e.type == invasion::Event::Lost) online::result(e.token, e.type == invasion::Event::Won);
@@ -3532,6 +3533,22 @@ private:
             ui::push_toast({"info", "Team " + name + " has appeared!", "Another explorer's team is on this floor.",
                             std::chrono::seconds(5)});
         }
+    }
+
+    // A game's bytes read as Latin-1, for the host's own text.
+    static std::string latin1(const std::string& bytes) {
+        std::string out;
+        for (const char ch : bytes)
+            if (const auto c = static_cast<unsigned char>(ch); c < 0x80) out += ch;
+            else out += char(0xc0 | c >> 6), out += char(0x80 | (c & 0x3f));
+        return out;
+    }
+
+    // What happened to a wanted team (bounty.hpp).
+    void bounty_news(const invasion::Event& e) {
+        if (e.type == invasion::Event::Spawned)
+            ui::push_toast({"info", "Wanted team " + latin1(e.team_name) + " is here!", "Beat every member to finish the job.",
+                            std::chrono::seconds(5)});
     }
 
     // The online side of invasions (invasion_director.hpp): shares the team at a run's first floor, holds the team the

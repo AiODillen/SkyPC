@@ -344,3 +344,5 @@ ov029 0230e644 instead eos_invasion_recruit          # RecruitCheck
 
 # Bounties (bounty_hooks.cpp): another player's team as an outlaw job.
 main 0205e94c before eos_bounty_new_day            # GenerateDailyMissions: a new day may have a new bounty
+ov029 0234a070 instead eos_bounty_defeated         # MissionTargetEnemyIsDefeated: the whole team
+ov029 022fee1c after eos_bounty_outlaw             # GetOutlawSpawnData: the leader's real form

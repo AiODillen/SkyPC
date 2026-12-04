@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "bounty_model.hpp"
+#include "invasion.hpp"  // Event
 
 struct NtrCpu;
 
@@ -22,6 +23,10 @@ void attach(const std::filesystem::path& save_path, std::span<const uint8_t> sav
 void on_save();
 void flushed(std::span<const uint8_t> save);
 void ground_frame(NtrCpu* c);  // from the ground loop (speed_hooks.cpp)
+// From the leader's input loop: on a bounty job's floor the outlaw is made the team's leader and the others appear.
+// EOS_TEST_BOUNTY_JOB=dungeon:floor accepts a requested team as an outlaw job for that floor (test saves in a dungeon).
+void leader_frame(NtrCpu* c);
+std::vector<invasion::Event> take_events();
 const State& state();
 // Teams the server has named that no job carries yet ("<token> <item> <team>"), kept in the file beside the save.
 void set_ready(std::vector<std::string> ready);
