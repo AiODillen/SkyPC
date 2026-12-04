@@ -58,7 +58,8 @@ How the job names the other team:
 - Wanted team: at most one on the Outlaw Notice Board per day **(call)**; a plain arrest job (no escort, fleeing,
   hideout or Monster House variant) in a dungeon the save has cleared **(call, after the invasion first-clear rule)**.
 - Team challenge: when the game itself offers a normal (non-legendary) challenge letter, a team takes its places
-  **(call)**. The port does not make the cafe offer them more often **(call)**.
+  **(call)**. Only teams of three or four: a letter needs three villains, so smaller teams are only ever wanted teams
+  (owner, 2026-12-04, after the spike). The port does not make the cafe offer them more often **(call)**.
 - A job already accepted is never changed.
 - The client asks the server in town and keeps a few teams ready, so a new day's board can be filled at once; a team
   arriving later may still take a job the player has not accepted **(call)**.

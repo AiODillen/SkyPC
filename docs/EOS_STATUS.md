@@ -8,7 +8,8 @@
 - Dev build rebuilt from `online` (no spike code).
 
 **Open**
-- Owner calls: teams of 1-2 in challenge letters; the board's Job Summary is not shown in single-screen layout.
+- Owner (2026-12-04): challenge letters take only teams of 3-4. Open: the Job Summary is on the DS bottom screen and
+  single-screen layout does not show it on the job boards (all jobs, not only bounties); owner to say when to build it.
 - Not tried: see the results file's "Not tried" (a job from a real board, cafe dialogue, reward dialogue, ...). Needed
   from the owner or a story walk: a save with Spinda's Cafe open.
 
