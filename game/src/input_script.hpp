@@ -22,6 +22,7 @@
 //   acting SPEC            testing/debugging: start a story point at the frame loop of this frame, exactly as --acting-at-frame
 //                          does (SPEC: story:11, story:s:V05P01A/M05A0102, common/EVENT_M05_01, LEVEL/SCENE). Recorded by
 //                          the recorder and in bug dumps so a replay repeats the jump
+//   bounty TOKEN ITEM TEAM    another player's team is wanted: written into an outlaw job in town (bounty.hpp)
 //   invade TOKEN REWARD TEAM  another player's team (invasion_model.hpp's string) appears on this floor if it may;
 //                          beating it pays item REWARD (0: none). Recorded
 //   quit                   exit
@@ -70,6 +71,7 @@ struct Step {
     int move = 0;         // move key: the leader uses move slot 1-4 (cfie::request_move)
     int player = 1;       // co-op: 2 = player 2's controller (`p2 press ...`)
     std::string invade;   // invade TOKEN TEAM: another player's team is to appear (invasion.hpp); recorded
+    std::string bounty;   // bounty TOKEN ITEM TEAM: another player's team is to be a wanted team (bounty.hpp); recorded
     std::string acting;   // acting SPEC: a story point started at the frame loop of this frame (main.cpp queue_acting)
 };
 

@@ -33,6 +33,7 @@
 #include "app_icon.hpp"
 #include "cfie_game.hpp"
 #include "coop.hpp"
+#include "bounty.hpp"
 #include "invasion.hpp"
 #include "invasion_director.hpp"
 #include "ledger.hpp"
@@ -1873,6 +1874,7 @@ public:
         save_dirty_ = true;
         ledger::on_save(save_);
         invasion::on_save();
+        bounty::on_save();
     }
     // Kept beside the save (cfie.sav: cfie.wfc), so a save keeps its friend code in every instance.
     void on_wifi_settings(const uint8_t* data, size_t size) override {
@@ -2317,6 +2319,7 @@ private:
         files.push_back({"initial.sav", checkpoint_save_});
         files.push_back({"initial.wfc", checkpoint_wifi_});
         if (!checkpoint_invasion_.empty()) files.push_back({"initial.sav.invasion", checkpoint_invasion_});  // (a quicksave's invaders)
+        if (!checkpoint_bounty_.empty()) files.push_back({"initial.sav.bounty", checkpoint_bounty_});
         files.push_back({"inputs.txt", report::read_file(checkpoint_input_)});
         bool ok = checkpoint_recorder_.good() && !files.back().data.empty();
         std::ostringstream manifest;
@@ -2435,6 +2438,7 @@ private:
             else if (step.rfind("move ", 0) == 0) cfie::request_move = std::atoi(step.c_str() + 5);
             else if (step.rfind("pass ", 0) == 0) cfie::coop_request_pass = std::atoi(step.c_str() + 5) + 1;
             else if (step.rfind("invade ", 0) == 0) invade(step.substr(7));
+            else if (step.rfind("bounty ", 0) == 0) wanted(step.substr(7));
         }
         cfie::stick = {in.ax, in.ay};
         cfie::analog_movement = cfie::AnalogMovement(in.analog);
@@ -2456,6 +2460,10 @@ public:
             beside += ".invasion";
             std::ifstream in(beside, std::ios::binary);
             checkpoint_invasion_.assign(std::istreambuf_iterator<char>(in), {});
+            std::filesystem::path wanted = save_path_;
+            wanted += ".bounty";
+            std::ifstream bounties(wanted, std::ios::binary);
+            checkpoint_bounty_.assign(std::istreambuf_iterator<char>(bounties), {});
         }
         checkpoint_settings_.push_back({0, settings});
         const auto dir = report::data_dir() / "sessions";
@@ -3224,6 +3232,7 @@ private:
             if (s.move && s.frame == f) cfie::request_move = s.move;
             if (s.pass && s.frame == f) cfie::coop_request_pass = s.pass;
             if (!s.invade.empty() && s.frame == f) invade(s.invade);
+            if (!s.bounty.empty() && s.frame == f) wanted(s.bounty);
             if (s.go) {
                 const bool active = f >= s.frame && f < s.frame + s.frames;
                 cfie::track_stairs = active;
@@ -3239,6 +3248,19 @@ private:
                 sy = float(s.touch_y);
             }
         }
+    }
+
+    // Another player's team is to be wanted ("TOKEN ITEM TEAM"): recorded like `invade`.
+    void wanted(const std::string& what) {
+        const size_t space = what.find(' ');
+        if (space == std::string::npos) return;
+        const size_t second = what.find(' ', space + 1);
+        if (second == std::string::npos) return;
+        bounty::request(what.substr(0, space), uint16_t(std::atoi(what.c_str() + space + 1)), what.substr(second + 1));
+        const std::string step = "bounty " + what;
+        recorder.command(frames_ + 1, step);
+        checkpoint_recorder_.command(frames_ + 1, step);
+        if (compare_) compare_steps_.push_back(step);
     }
 
     // Another player's team is to appear ("TOKEN REWARD TEAM"): recorded as a script step, so that replays need no server.
@@ -3549,6 +3571,7 @@ private:
             }
             ledger::attach(save_path_, save, read_only_save);
             invasion::attach(save_path_, save, read_only_save);
+            bounty::attach(save_path_, save, read_only_save);
             ledger_attached_ = true;
         }
         if (!playing) {
@@ -3576,6 +3599,7 @@ private:
         f.close();
         ledger::flushed(save_);
         invasion::flushed(save_);
+        bounty::flushed(save_);
     }
 
     invasion::Director director_;
@@ -3653,7 +3677,7 @@ private:
     int report_countdown_ = 0;                 // frames until the screenshot for a problem report
     std::string report_shot_, report_stamp_, report_description_;
     std::filesystem::path report_dir_, checkpoint_input_;
-    std::vector<uint8_t> checkpoint_save_, checkpoint_wifi_, checkpoint_invasion_;
+    std::vector<uint8_t> checkpoint_save_, checkpoint_wifi_, checkpoint_invasion_, checkpoint_bounty_;
     uint32_t checkpoint_rom_ = 0;
     input_script::Recorder checkpoint_recorder_;
     std::vector<CheckpointSettings> checkpoint_settings_;

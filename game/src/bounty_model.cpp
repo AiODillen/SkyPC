@@ -128,7 +128,7 @@ std::vector<uint16_t> species_candidates(uint16_t species) {
 std::optional<size_t> choose(std::span<const Job> board, const std::function<bool(uint8_t)>& cleared) {
     for (size_t i = 0; i < board.size(); ++i) {
         const Job& j = board[i];
-        if (j.status == kStatusBoard && j.type == kTypeArrest && !j.subtype && j.dungeon && j.floor && cleared(j.dungeon)) return i;
+        if (j.status == kStatusBoard && j.type == kTypeArrest && j.subtype <= kLastPlainArrest && j.dungeon && j.floor && cleared(j.dungeon)) return i;
     }
     return std::nullopt;
 }

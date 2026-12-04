@@ -25,6 +25,7 @@ struct Job {  // the fields of the game's struct mission that bounties look at
     bool operator==(const Job&) const = default;
 };
 constexpr uint8_t kStatusBoard = 4, kStatusAccepted = 5, kStatusCompleted = 7, kTypeArrest = 10;
+constexpr uint8_t kLastPlainArrest = 3;  // 4-7: escort, fleeing, hideout, Monster House
 
 struct Bounty {
     Job job;           // status and subtype are not kept

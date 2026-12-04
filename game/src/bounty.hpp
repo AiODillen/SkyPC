@@ -1,0 +1,30 @@
+#pragma once
+// Wanted-team bounties on the running game (bounty_model.hpp is the state). A request names a team; the next pass of the
+// ground loop writes its leader into an outlaw job. Everything runs on the game's thread, and a request is on the input
+// timeline (`bounty`), so replays need no server.
+#include <cstdint>
+#include <filesystem>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "bounty_model.hpp"
+
+struct NtrCpu;
+
+namespace bounty {
+
+// `item`: the bonus beating the team pays (0: none).
+void request(const std::string& token, uint16_t item, const std::string& team);
+// The save the game was started (or came back to the title) with: its bounties, from <save>.bounty. With `read_only` no
+// file is written. on_save: the game wrote its save; flushed: that save went to disk.
+void attach(const std::filesystem::path& save_path, std::span<const uint8_t> save, bool read_only);
+void on_save();
+void flushed(std::span<const uint8_t> save);
+void ground_frame(NtrCpu* c);  // from the ground loop (speed_hooks.cpp)
+const State& state();
+// Teams the server has named that no job carries yet ("<token> <item> <team>"), kept in the file beside the save.
+void set_ready(std::vector<std::string> ready);
+const std::vector<std::string>& ready();
+
+}  // namespace bounty

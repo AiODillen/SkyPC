@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "invasion_model.hpp"
 #include "ledger.hpp"  // ledger::Mem
 
 struct NtrCpu;
@@ -35,6 +36,7 @@ void flushed(std::span<const uint8_t> save);
 void tick(const ledger::Mem& m, bool dungeon, bool ground);
 void leader_frame(NtrCpu* c);  // from the leader's input loop (speed_hooks.cpp)
 bool cleared(const ledger::Mem& m, uint8_t dungeon);  // cleared before, by the game's own list
+bool rom_knows(NtrCpu* c, const Team& t);              // every species and move of the team has data in this ROM
 bool is_invader(NtrCpu* c, uint32_t monster);  // a monster struct of the floor's invaders
 // HandleFaint (ledger_hooks.cpp's hook), before and after: Won once every invader has fainted, Lost when the leader is
 // defeated (not revived) while one is still up.

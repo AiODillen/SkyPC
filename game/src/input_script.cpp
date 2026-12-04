@@ -130,12 +130,12 @@ bool load(const std::filesystem::path& path, Script& script, std::string& error)
             if (!arg.empty()) s.frames = std::max<std::uint64_t>(std::strtoull(arg.c_str(), nullptr, 10), 1);
         }
         else if (cmd == "acting") s.acting = arg, ok = !arg.empty();
-        else if (cmd == "invade") {
+        else if (cmd == "invade" || cmd == "bounty") {
             std::string reward, team, more;  // (the reward: an item number, 0 for none)
             const auto digits = [](const std::string& t) { return !t.empty() && t.size() <= 4 && t.find_first_not_of("0123456789") == std::string::npos; };
             ok = arg.size() == 32 && arg.find_first_not_of("0123456789abcdef") == std::string::npos && (in >> reward >> team) &&
                  !(in >> more) && digits(reward) && std::stoi(reward) < 1400;
-            if (ok) s.invade = arg + ' ' + reward + ' ' + team;
+            if (ok) (cmd == "invade" ? s.invade : s.bounty) = arg + ' ' + reward + ' ' + team;
         }
         else ok = false;
         if (cmd == "press" || cmd == "touch" || cmd == "stick" || cmd == "analog" || cmd == "rstick") {

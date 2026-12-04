@@ -1,0 +1,34 @@
+# Bounties: a `bounty` step in town puts a team on the first plain arrest job of the Outlaw Notice Board: the leader
+# (Gengar) is written as its outlaw, and the board's list and summary name it. Walk as native_menus_board_outlaw.
+
+save eos-board
+repeat 600 6450 45 press A 2
+arg --story-point 6
+arg --layout side
+setting interface.achievement_toasts=false
+env EOS_BOUNTY_TRACE=1
+
+# (the save's one cleared outlaw job is a fleeing one: made an ordinary arrest, slot 0 of the outlaw board)
+arg --poke-at-frame 16990 022b7a52 0
+step 6685 press Left 400
+repeat 6935 12985 45 press A 2
+step 13185 press Up 300
+step 13535 press Left 145
+step 13690 press Up 400
+repeat 13885 16535 45 press A 2
+step 16635 press Down 40
+step 16685 press Left 150
+step 16845 press Up 200
+step 17000 bounty aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 73 1/5370696b65/94.30.100.40.50.30.30.200.000000000000000000.20..254-0-0-100/6.30.100.40.50.30.30.200.000000000000000000.0..254-0-0-100
+step 17050 bounty bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 0 1/5370696b65/25.30.100.40.50.30.30.200.000000000000000000.0..254-0-0-100
+step 17085 press Right 25
+step 17135 press Up 60
+step 17250 press A 8
+step 17750 press A 2
+step 18150 press Down 2
+step 18350 press Up 2
+shot 18600 outlaw_list
+frames 18701
+expect ^bounty: job [0-7] \(dungeon [0-9]+ floor [0-9]+, outlaw 94\) is team a{32}$
+expect ^bounty: ignored \(today\)$
+forbid is team b{32}

@@ -114,18 +114,6 @@ bool floor_allows(NtrCpu* c, uint32_t d) {
     return true;
 }
 
-// The team as the player's own ROM can hold it: every species and move has data.
-bool rom_knows(NtrCpu* c, const Team& t) {
-    const uint32_t monsters = ntr_rd32(c, kMonsterDataPtr), moves = ntr_rd32(c, kMoveDataPtr);
-    if (!in_ram(monsters) || !in_ram(moves)) return false;
-    for (const Member& m : t.members) {
-        if (!ntr_rd16(c, monsters + m.species * 0x44u + 0x20)) return false;  // (base HP)
-        for (const Move& v : m.moves)
-            if (!ntr_rd8(c, moves + v.id * 26u + 8)) return false;  // (PP)
-    }
-    return true;
-}
-
 size_t free_enemy_slots(NtrCpu* c, uint32_t d) {
     size_t free = 0;
     for (uint32_t i = 0; i < kEnemySlots; ++i) {
@@ -247,6 +235,18 @@ RunState current() {
 }
 
 }  // namespace
+
+// The team as the player's own ROM can hold it: every species and move has data.
+bool rom_knows(NtrCpu* c, const Team& t) {
+    const uint32_t monsters = ntr_rd32(c, kMonsterDataPtr), moves = ntr_rd32(c, kMoveDataPtr);
+    if (!in_ram(monsters) || !in_ram(moves)) return false;
+    for (const Member& m : t.members) {
+        if (!ntr_rd16(c, monsters + m.species * 0x44u + 0x20)) return false;  // (base HP)
+        for (const Move& v : m.moves)
+            if (!ntr_rd8(c, moves + v.id * 26u + 8)) return false;  // (PP)
+    }
+    return true;
+}
 
 void attach(const std::filesystem::path& save_path, std::span<const uint8_t> save, bool read_only) {
     Live& l = live();

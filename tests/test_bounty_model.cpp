@@ -80,10 +80,10 @@ void candidates() {
 
 void choose_first_plain_arrest_in_cleared_dungeon() {
     const std::vector<Job> board = {{4, 10, 0, 9, 1, 1, 81, 25},   // not cleared
-                                    {4, 10, 1, 3, 1, 1, 81, 25},   // a variant
+                                    {4, 10, 4, 3, 1, 1, 81, 25},   // an escort (4-7: escort, fleeing, hideout, Monster House)
                                     {4, 11, 0, 3, 1, 1, 81, 25},   // a challenge
                                     {5, 10, 0, 3, 1, 1, 81, 25},   // not on the board
-                                    {4, 10, 0, 3, 2, 1, 81, 25},
+                                    {4, 10, 3, 3, 2, 1, 81, 25},   // (0-3 are the ordinary arrest, by difficulty)
                                     {4, 10, 0, 3, 3, 1, 81, 25}};
     assert(choose(board, [](uint8_t d) { return d == 3; }) == 4u);
 }
@@ -92,7 +92,7 @@ void choose_none() {
     const auto cleared = [](uint8_t d) { return d == 3; };
     assert(!choose(std::vector<Job>{}, cleared));
     assert(!choose(std::vector<Job>(8), cleared));
-    assert(!choose(std::vector<Job>{{4, 11, 0, 3, 1, 1, 81, 25}, {4, 10, 1, 3, 1, 1, 81, 25}, {4, 10, 0, 9, 1, 1, 81, 25}}, cleared));
+    assert(!choose(std::vector<Job>{{4, 11, 0, 3, 1, 1, 81, 25}, {4, 10, 7, 3, 1, 1, 81, 25}, {4, 10, 0, 9, 1, 1, 81, 25}}, cleared));
 }
 
 void prune_keeps_job_on_either_list() {

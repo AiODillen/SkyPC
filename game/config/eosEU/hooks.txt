@@ -341,3 +341,6 @@ ov029 0232b1a0 jump eos_invasion_knock_off 0232b1ac  # DoMoveKnockOff: the same
 ov029 0232a808 jump eos_invasion_swap 0232a814       # DoMoveSwapItems: the same
 ov029 0230b24c jump eos_invasion_evolve 0230b268     # ApplyDamage: no evolution for a victorious invader
 ov029 0230e644 instead eos_invasion_recruit          # RecruitCheck
+
+# Bounties (bounty_hooks.cpp): another player's team as an outlaw job.
+main 0205e94c before eos_bounty_new_day            # GenerateDailyMissions: a new day may have a new bounty

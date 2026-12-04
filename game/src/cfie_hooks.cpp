@@ -1510,6 +1510,7 @@ extern "C" void eos_tc_team_menu(NtrCpu*);
 extern "C" void eos_tc_rest_menu(NtrCpu*);
 extern "C" int eos_tc_partners(NtrCpu*);
 extern "C" int eos_tc_partners_skip(NtrCpu*);
+extern "C" void eos_bounty_new_day(NtrCpu*);
 extern "C" int eos_invasion_drop(NtrCpu*);
 extern "C" int eos_invasion_takeaway(NtrCpu*);
 extern "C" int eos_invasion_knock_off(NtrCpu*);
@@ -1625,6 +1626,7 @@ void* find_hook(const char* name) {
         {"eos_tc_rest_menu", reinterpret_cast<void*>(&eos_tc_rest_menu)},
         {"eos_tc_partners", reinterpret_cast<void*>(&eos_tc_partners)},
         {"eos_tc_partners_skip", reinterpret_cast<void*>(&eos_tc_partners_skip)},
+        {"eos_bounty_new_day", reinterpret_cast<void*>(&eos_bounty_new_day)},
         {"eos_invasion_drop", reinterpret_cast<void*>(&eos_invasion_drop)},
         {"eos_invasion_takeaway", reinterpret_cast<void*>(&eos_invasion_takeaway)},
         {"eos_invasion_knock_off", reinterpret_cast<void*>(&eos_invasion_knock_off)},
