@@ -42,7 +42,7 @@ Scenario file (one command per line, # comments):
   launcher                       a fake RecompLauncher: RL_SESSION points the game at a local socket; the launcher answers
                                  "quiet" and keeps every line the game sends (launcher.log). Not on Windows
   expect_launcher REGEX          the game sent the launcher a line matching it
-  server [rubbish|down|slow]     a fake online service on this machine, put into the settings (online.server); every
+  server [rubbish|down|slow|bounty]     a fake online service on this machine, put into the settings (online.server); every
                                  request is a line "METHOD path [items=N] auth=yes|no" in server.log. rubbish: it
                                  answers HTML; down: nothing listens there; slow: DELETE is answered after 1.5 s
   expect_server REGEX / forbid_server REGEX      a line / no line of server.log matches
@@ -211,6 +211,8 @@ def fake_launcher(path, log_path):
 
 
 # The one team the fake server offers: four members with 1 HP that only have Splash.
+# A wanted team of two that a Heat Wave beats (1 HP, no defence, only Splash).
+BOUNTY_TEAM = "1/5370696b65/" + "/".join(f"{m}.30.1.1.1.0.0.500.000000000000000000.0..254-0-0-100" for m in (94, 6))
 INVADER_TEAM = "1/5370696b65/" + "/".join(f"{species}.30.1.0.0.255.255.500.000000000000000000.20..254-0-0-100" for species in (6, 94, 149, 248))
 
 
@@ -239,7 +241,7 @@ def fake_server(mode, log_path, run_log=None):
             auth = self.headers.get("Authorization", "")
             items = f" items={len(body['items'])}" if body and "items" in body else ""
             named = ""
-            if self.path == "/v1/candidates" and body and "team" in body:  # (the question needs numbers, not names)
+            if self.path in ("/v1/candidates", "/v1/bounties") and body and "team" in body:  # (numbers, not names)
                 parts = body["team"].split("/")
                 nameless = parts[1:2] == ["5465616d"] and all(m.split(".")[10] == "" for m in parts[2:])
                 named = " nameless" if nameless else " named"
@@ -269,6 +271,12 @@ def fake_server(mode, log_path, run_log=None):
                 out = b'{"score": 100}'
             elif late and not first:
                 out = b'{"chance": 100, "candidates": ""}'
+            elif mode == "bounty" and self.path == "/v1/bounties":
+                out = json.dumps({"bounties": f"{'d' * 32} 73 {BOUNTY_TEAM}\n"}).encode()
+            elif mode == "bounty" and self.path == "/v1/results":
+                out = b'{"reward": 0}'
+            elif mode == "bounty" and self.path == "/v1/news":
+                out = b'{"news": "won 4142 bounty\\n"}'
             elif mode.startswith("invader") and self.path == "/v1/candidates":
                 out = json.dumps({"chance": 100, "candidates": f"{'c' * 32} 73 {INVADER_TEAM}\n"}).encode()
             elif mode.startswith("invader") and self.path == "/v1/results":

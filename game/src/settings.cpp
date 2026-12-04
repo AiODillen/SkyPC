@@ -247,6 +247,7 @@ const Field kFields[] = {
     BOOL_FIELD("online.enabled", online_enabled),
     BOOL_FIELD("online.share_team", online_share_team),
     BOOL_FIELD("online.invasions", online_invasions),
+    BOOL_FIELD("online.bounties", online_bounties),
     Field{"online.invasion_rate", [](const Settings& s) { return std::to_string(s.online_invasion_rate); },
           [](Settings& s, const std::string& v) { return parse_int(v, 0, 2, s.online_invasion_rate); }},
     Field{"online.server", [](const Settings& s) { return s.online_server; },

@@ -145,15 +145,16 @@ public:
         wake();
     }
 
-    void entered_dungeon(std::string run, std::string team, bool ask_candidates) {
+    void entered_dungeon(std::string run, std::string team, bool ask_candidates, bool ask_bounties) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!config_.enabled || !http::allowed(config_.server)) return;
         // (the last run's questions are of no use now)
-        std::erase_if(tasks_, [](const Task& t) { return t.kind == Task::Share || t.kind == Task::Candidates || t.kind == Task::News; });
+        std::erase_if(tasks_, [](const Task& t) { return t.kind == Task::Share || t.kind == Task::Candidates || t.kind == Task::Bounties || t.kind == Task::News; });
         candidate_.reset();
         if (config_.share_team) tasks_.push_back({Task::Share, run, team, false});
         if (config_.invasions && ask_candidates) tasks_.push_back({Task::Candidates, run, team, false});
-        if (config_.share_team || config_.invasions) tasks_.push_back({Task::News, run, "", false});
+        if (config_.bounties && ask_bounties) tasks_.push_back({Task::Bounties, run, team, false});
+        if (config_.share_team || config_.invasions || config_.bounties) tasks_.push_back({Task::News, run, "", false});
         task_retry_at_ = {};
         wake();
     }
@@ -161,6 +162,11 @@ public:
     std::optional<Candidate> take_candidate() {
         std::lock_guard<std::mutex> lock(mutex_);
         return std::exchange(candidate_, std::nullopt);
+    }
+
+    std::vector<Candidate> take_bounties() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return std::exchange(bounties_, {});
     }
 
     void result(const std::string& token, bool won) {
@@ -214,7 +220,7 @@ public:
 
 private:
     struct Task {
-        enum Kind { Share, Unshare, Candidates, News, Result } kind;
+        enum Kind { Share, Unshare, Candidates, Bounties, News, Result } kind;
         std::string run, text;  // text: the team, or a result's token
         bool won = false;
     };
@@ -241,6 +247,7 @@ private:
     void forget_tasks() {
         tasks_.clear();
         candidate_.reset();
+        bounties_.clear();
         news_.clear();
         task_retry_at_ = {};
     }
@@ -286,6 +293,7 @@ private:
                 if (cancel_) continue;
                 if (answer.candidate) candidate_ = std::move(answer.candidate);
                 news_.insert(news_.end(), answer.news.begin(), answer.news.end());
+                bounties_.insert(bounties_.end(), answer.bounties.begin(), answer.bounties.end());
                 if (answer.again) {  // (a result or a taking back: they must arrive)
                     tasks_.push_front(task);
                     task_retry_at_ = Clock::now() + kFirstWait;
@@ -351,6 +359,7 @@ private:
     struct Answer {
         std::optional<Candidate> candidate;
         std::vector<std::string> news;
+        std::vector<Candidate> bounties;
         bool again = false;
     };
 
@@ -385,6 +394,9 @@ private:
         case Task::Candidates:  // (the strength needs numbers only: no names unless the team is shared)
             r = ask(c, "POST", "/v1/candidates", "{\"team\":" + json_string(invasion::without_names(t.text)) + "}");
             break;
+        case Task::Bounties:
+            r = ask(c, "POST", "/v1/bounties", "{\"team\":" + json_string(invasion::without_names(t.text)) + "}");
+            break;
         case Task::News: r = ask(c, "POST", "/v1/news", "{}"); break;
         case Task::Result:
             r = ask(c, "POST", "/v1/results", "{\"token\":" + json_string(t.text) + ",\"result\":\"" + (t.won ? "won" : "lost") + "\"}");
@@ -404,6 +416,7 @@ private:
                 out.candidate->run = t.run;
             }
         }
+        if (t.kind == Task::Bounties) out.bounties = parse_bounties(r->body);
         if (t.kind == Task::News) {
             out.news = parse_news(r->body);
             for (const std::string& line : out.news) std::fprintf(stderr, "online: news: %s\n", line.c_str());
@@ -475,6 +488,7 @@ private:
     std::optional<ledger::State> state_;
     std::deque<Task> tasks_;
     std::optional<Candidate> candidate_;
+    std::vector<Candidate> bounties_;
     std::vector<std::string> news_;
     Clock::time_point task_retry_at_{};
     Clock::time_point retry_at_{};
@@ -493,9 +507,10 @@ void configure(const Config& c) { client().configure(c); }
 void committed(ledger::State state) { client().committed(std::move(state)); }
 std::string status() { return client().status(); }
 void delete_data() { client().delete_data(); }
-void entered_dungeon(std::string run, std::string team, bool ask_candidates) {
-    client().entered_dungeon(std::move(run), std::move(team), ask_candidates);
+void entered_dungeon(std::string run, std::string team, bool ask_candidates, bool ask_bounties) {
+    client().entered_dungeon(std::move(run), std::move(team), ask_candidates, ask_bounties);
 }
+std::vector<Candidate> take_bounties() { return client().take_bounties(); }
 std::optional<Candidate> take_candidate() { return client().take_candidate(); }
 void result(const std::string& token, bool won) { client().result(token, won); }
 std::vector<std::string> take_news() { return client().take_news(); }

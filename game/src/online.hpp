@@ -23,7 +23,7 @@ struct Config {
     bool enabled = false;  // the setting, and this run may send (not a script, replay or dump)
     std::string server;    // https://... (http only for this machine)
     std::string team_name;  // the game's bytes; empty: "Team"
-    bool share_team = false, invasions = false;  // switching share_team off takes the shared team back
+    bool share_team = false, invasions = false, bounties = false;  // switching share_team off takes the shared team back
     std::filesystem::path data_dir, save_path;
     bool operator==(const Config&) const = default;
 };
@@ -34,8 +34,9 @@ std::string status();                 // one line for the settings window
 void delete_data();                   // "delete my online data": asks the server, then forgets the account
 // A dungeon run's first floor: shares `team` if that is on, asks for a team to be invaded by if `ask_candidates`, and
 // asks for news. One attempt each: a late answer is of no use.
-void entered_dungeon(std::string run, std::string team, bool ask_candidates);
+void entered_dungeon(std::string run, std::string team, bool ask_candidates, bool ask_bounties);
 std::optional<Candidate> take_candidate();
+std::vector<Candidate> take_bounties();  // wanted teams the server named; `reward`: the bonus; no run, no chance
 void result(const std::string& token, bool won);  // `won`: the invaders were all beaten; tried until the server answers
 std::vector<std::string> take_news();             // lines to show
 void shutdown();                      // stops the thread; a request in flight is cancelled

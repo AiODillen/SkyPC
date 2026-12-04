@@ -12,6 +12,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <atomic>
 #include <chrono>
@@ -34,6 +35,7 @@
 #include "cfie_game.hpp"
 #include "coop.hpp"
 #include "bounty.hpp"
+#include "bounty_director.hpp"
 #include "invasion.hpp"
 #include "invasion_director.hpp"
 #include "ledger.hpp"
@@ -3552,6 +3554,7 @@ private:
         config.server = settings.online_server;
         config.share_team = settings.online_share_team;
         config.invasions = settings.online_invasions;
+        config.bounties = settings.online_bounties;
         config.data_dir = data_dir;
         config.save_path = save_path_;
         if (runtime_ && ledger_playing_ > 60) {  // (TEAM_NAME, EU)
@@ -3613,6 +3616,33 @@ private:
                             std::chrono::seconds(5)});
     }
 
+    // Wanted teams from the server (bounty_director.hpp): kept beside the save, and in town one is put on a job.
+    void wanted_online(const ledger::Mem& mem) {
+        std::vector<std::string> lines;
+        for (const online::Candidate& c : online::take_bounties()) lines.push_back(c.token + " " + std::to_string(c.reward) + " " + c.team);
+        bounty_director_.offer(lines);
+        if (settings.online_bounties && !cfie::coop && ledger_attached_) {
+            // (testing: a save in a dungeon has no board; bounty.hpp makes the job)
+            static const bool testing = std::getenv("EOS_TEST_BOUNTY_JOB") != nullptr;
+            bool town = testing, eligible = testing;
+            if (!testing && ground_ && ledger_playing_ > 60) {
+                town = true;
+                const uint32_t jobs = mem.r32(0x020B13BC);  // (the game's job lists, EU; the outlaw board)
+                if (jobs >= 0x02000000 && jobs < 0x02400000) {
+                    std::array<bounty::Job, 8> board;
+                    for (uint32_t i = 0; i < board.size(); ++i) {
+                        const uint32_t at = jobs + 0x200 + 32 * i;
+                        board[i] = {uint8_t(mem.r8(at)), uint8_t(mem.r8(at + 1)), uint8_t(mem.r8(at + 2)), uint8_t(mem.r8(at + 4)),
+                                    uint8_t(mem.r8(at + 5)), int32_t(mem.r32(at + 8)), uint16_t(mem.r16(at + 0xE)), uint16_t(mem.r16(at + 0x10))};
+                    }
+                    eligible = bounty::choose(board, [&](uint8_t dungeon) { return invasion::cleared(mem, dungeon); }).has_value();
+                }
+            }
+            if (const auto what = bounty_director_.next(town, eligible, bounty::state().made_today)) wanted(*what);
+        }
+        bounty::set_ready(bounty_director_.ready());
+    }
+
     // The online side of invasions (invasion_director.hpp): shares the team at a run's first floor, holds the team the
     // server names, and now and then asks for it to appear.
     void invade_online(const ledger::Mem& mem) {
@@ -3628,8 +3658,9 @@ private:
         const auto ask = director_.entry(seen, settings.online_share_team, settings.online_invasions, [&]() -> std::optional<std::string> {
             if (const auto team = invasion::read_own_team(mem)) return invasion::encode(*team);
             return std::nullopt;
-        });
-        if (ask) online::entered_dungeon(ask->run, ask->team, ask->candidates);
+        }, settings.online_bounties);
+        if (ask) online::entered_dungeon(ask->run, ask->team, ask->candidates, ask->bounties);
+        wanted_online(mem);
         if (auto c = online::take_candidate()) director_.offer(std::move(*c));
         static std::mt19937 random{std::random_device{}()};  // (the host's own: the outcome is on the input timeline)
         if (const auto what = director_.roll(seen, settings.online_invasions, settings.online_invasion_rate, uint32_t(random())))
@@ -3651,6 +3682,8 @@ private:
             ledger::attach(save_path_, save, read_only_save);
             invasion::attach(save_path_, save, read_only_save);
             bounty::attach(save_path_, save, read_only_save);
+            bounty_director_ = {};
+            bounty_director_.offer(bounty::ready());
             ledger_attached_ = true;
         }
         if (!playing) {
@@ -3682,6 +3715,7 @@ private:
     }
 
     invasion::Director director_;
+    bounty::Director bounty_director_;
     SDL_Window* window_ = nullptr;
     video::Presenter presenter_;
     float pixel_ratio_ = 1;  // window pixels per window coordinate (high-DPI displays)

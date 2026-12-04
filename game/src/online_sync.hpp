@@ -36,5 +36,6 @@ std::string json_string(std::string_view bytes);               // quoted; bytes 
 // left empty. News comes back as the lines to show.
 std::vector<Candidate> parse_candidates(const std::string& body);
 std::vector<std::string> parse_news(const std::string& body);
+std::vector<Candidate> parse_bounties(const std::string& body);  // POST /v1/bounties; `chance` stays 0
 
 }  // namespace online

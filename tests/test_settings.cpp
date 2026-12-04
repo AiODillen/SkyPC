@@ -167,9 +167,10 @@ void test_set_setting() {
     CHECK(set_setting(s, "online.invasion_rate", "2") && s.online_invasion_rate == 2);
     CHECK(!set_setting(s, "online.invasion_rate", "often") && s.online_invasion_rate == 2);
     CHECK(set_setting(s, "online.invasion_rate", "7") && s.online_invasion_rate == 2);
+    CHECK(!s.online_bounties && set_setting(s, "online.bounties", "true") && s.online_bounties);
     CHECK(save_settings(file, s));
     Settings invaded;
-    CHECK(load_settings(file, invaded) && invaded.online_share_team && invaded.online_invasions && invaded.online_invasion_rate == 2);
+    CHECK(load_settings(file, invaded) && invaded.online_share_team && invaded.online_invasions && invaded.online_invasion_rate == 2 && invaded.online_bounties);
     std::filesystem::remove(file);
 }
 

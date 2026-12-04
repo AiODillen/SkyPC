@@ -83,19 +83,19 @@ std::optional<Team> read_own_team(const ledger::Mem& m) {
 }
 
 std::optional<Director::Ask> Director::entry(const Seen& s, bool share, bool invasions,
-                                             const std::function<std::optional<std::string>()>& team) {
+                                             const std::function<std::optional<std::string>()>& team, bool bounties) {
     if (s.run != run_) {
         run_ = s.run;
         frames_ = 0, rolled_floor_ = -1;
         if (held_) std::fprintf(stderr, "invasion: candidate dropped (run over)\n");
         held_.reset();
     }
-    if (run_.empty() || run_ == asked_ || !s.dungeon || (!share && !invasions)) return std::nullopt;
+    if (run_.empty() || run_ == asked_ || !s.dungeon || (!share && !invasions && !bounties)) return std::nullopt;
     if (++frames_ <= kSettleFrames) return std::nullopt;
     const std::optional<std::string> t = team();
     if (!t) return std::nullopt;
     asked_ = run_;
-    return Ask{run_, *t, invasions && s.cleared && !s.coop};
+    return Ask{run_, *t, invasions && s.cleared && !s.coop, bounties && !s.coop};
 }
 
 void Director::offer(online::Candidate c) {

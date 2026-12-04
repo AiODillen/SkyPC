@@ -124,6 +124,19 @@ int main() {
             if (const auto a = d.entry(on("r2", 769, false), true, true, some_team)) asks++, candidates = a->candidates;
         check(asks == 2 && !candidates, "the next run asks again; an uncleared dungeon asks for nobody");
     }
+    {   // bounties_alone_ask_too_and_not_in_coop
+        Director d;
+        std::optional<Director::Ask> ask;
+        for (int f = 0; f < 200; ++f)
+            if (const auto a = d.entry(on("r1", 769, false), false, false, some_team, true)) ask = a;
+        check(ask && ask->bounties && !ask->candidates, "asked for wanted teams, in any dungeon");
+        Director e;
+        auto seen = on("r2", 769);
+        seen.coop = true, ask.reset();
+        for (int f = 0; f < 200; ++f)
+            if (const auto a = e.entry(seen, true, false, some_team, true)) ask = a;
+        check(ask && !ask->bounties, "not in co-op");
+    }
     {   // nothing_is_asked_with_both_settings_off
         Director d;
         bool read = false, asked = false;

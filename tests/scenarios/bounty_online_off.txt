@@ -1,0 +1,15 @@
+# Bounties off (the default), sharing on: no wanted team is asked for and nothing is put anywhere.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+setting online.enabled=true
+setting online.share_team=true
+env EOS_ONLINE_LIVE=1
+env EOS_TEST_BOUNTY_JOB=3:2
+server bounty
+step 1200 warp
+step 1700 press A 2
+frames 2401
+expect_server ^PUT /v1/team auth=yes$
+forbid_server ^POST /v1/bounties
+forbid ^bounty: 

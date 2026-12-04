@@ -52,6 +52,21 @@ int main() {
         check(got.size() == 2 && got[0] == "Your team beat an explorer!" && got[1] == "Your team was beaten.", "two lines of news");
         check(parse_news("{\"news\": \"\"}").empty() && parse_news("junk").empty(), "none");
     }
+    {   // parses_bounties_and_drops_bad_lines
+        const std::string team = "1/41/25.30.150.40.41.42.43.500.000000000000000000.0..53-0-0-0";
+        const std::string a(32, 'a'), b(32, 'b');
+        const auto got = parse_bounties("{\"bounties\": \"" + a + " 73 " + team + "\\n" + b + " 1400 " + team + "\\n" + b + " 0 1/41/9999.1\\n" +
+                                        b + " 0 " + team + "\\n\"}");
+        check(got.size() == 2 && got[0].token == a && got[0].reward == 73 && got[0].team == team && got[1].reward == 0, "the two good bounties");
+        check(parse_bounties("{\"bounties\": \"\"}").empty() && parse_bounties("junk").empty() && parse_bounties("{\"candidates\": \"x\"}").empty(),
+              "no bounties");
+    }
+    {   // bounty_news_wording (the result is the other player's)
+        const auto got = parse_news("{\"news\": \"lost 4142 bounty\\nwon 43 bounty\\nwon 43\\n\"}");
+        check(got.size() == 3 && got[0] == "Your wanted team got away with it!" && got[1] == "Your wanted team was caught." &&
+                  got[2] == "Your team was beaten.",
+              "bounty news");
+    }
     {   // nothing_to_send
         check(!next_batch({}, {}), "empty ledger: nothing to send");
     }

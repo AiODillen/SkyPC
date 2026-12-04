@@ -248,12 +248,11 @@ std::vector<std::string> lines_of(const std::string& text) {
 }
 }  // namespace
 
-std::vector<Candidate> parse_candidates(const std::string& body) {
+namespace {
+// "<token> <item> <team>", one a line; a line that is not as documented is left out.
+std::vector<Candidate> team_lines(const std::string& text, int chance) {
     std::vector<Candidate> out;
-    const int chance = number_field(body, "chance", 100);
-    const auto text = string_field(body, "candidates");
-    if (chance < 0 || !text) return out;
-    for (const std::string& line : lines_of(*text)) {
+    for (const std::string& line : lines_of(text)) {
         std::istringstream l(line);
         std::string token, reward, team, more;
         if (!(l >> token >> reward >> team) || (l >> more)) continue;
@@ -265,14 +264,28 @@ std::vector<Candidate> parse_candidates(const std::string& body) {
     }
     return out;
 }
+}  // namespace
+
+std::vector<Candidate> parse_candidates(const std::string& body) {
+    const int chance = number_field(body, "chance", 100);
+    const auto text = string_field(body, "candidates");
+    if (chance < 0 || !text) return {};
+    return team_lines(*text, chance);
+}
+
+std::vector<Candidate> parse_bounties(const std::string& body) {
+    const auto text = string_field(body, "bounties");
+    return text ? team_lines(*text, 0) : std::vector<Candidate>{};
+}
 
 std::vector<std::string> parse_news(const std::string& body) {
     std::vector<std::string> out;
     const auto text = string_field(body, "news");
     if (!text) return out;
     for (const std::string& line : lines_of(*text)) {  // (the result is the other player's: theirs lost, ours won)
-        if (line.rfind("lost ", 0) == 0) out.push_back("Your team beat an explorer!");
-        if (line.rfind("won ", 0) == 0) out.push_back("Your team was beaten.");
+        const bool bounty = line.size() > 7 && line.compare(line.size() - 7, 7, " bounty") == 0;
+        if (line.rfind("lost ", 0) == 0) out.push_back(bounty ? "Your wanted team got away with it!" : "Your team beat an explorer!");
+        if (line.rfind("won ", 0) == 0) out.push_back(bounty ? "Your wanted team was caught." : "Your team was beaten.");
     }
     return out;
 }
