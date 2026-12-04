@@ -739,6 +739,8 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Scripted dungeon play (2026-12-04): repeated `press B` with no message up opens the Treasure Bag; the X menu remembers its
   cursor (after X > Ground, one Down is Rest > Quicksave); the game's LEADER_PTR (0x0235415C) is empty outside the
   leader's own turn (seen in HandleFaint); a settings picture comparison can pass or fail on a few changed text lines.
+- Full release ctest takes about 64 min with `-j4` (2026-12-04); a release worktree needs `scenarios/` (saves and
+  goldens, git-ignored) copied in, and `package.py` a plain clone (copy `build/pkgcache` into it to save the downloads).
 - RecompLauncher `settings`: `defaults` must be the game's own (ctest `recomplauncher_settings`); native UI / world are
   not offered (Off is debugging only); under the launcher the Welcome presets leave `display.aspect` alone (scenarios
   `preset_*`).

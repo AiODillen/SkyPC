@@ -160,10 +160,15 @@ if(GIT_FOUND)
                   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} OUTPUT_VARIABLE FFCC_GIT_REV OUTPUT_STRIP_TRAILING_WHITESPACE
                   ERROR_QUIET)
 endif()
+set(FFCC_RELEASE "${PROJECT_VERSION}")
+if(NOT SKYPC_VERSION_REVISION STREQUAL "")
+  string(APPEND FFCC_RELEASE "-${SKYPC_VERSION_REVISION}")
+endif()
+string(APPEND FFCC_RELEASE "-alpha")
 # A build of exactly the release tag is just the version, with no revision after it.
-if(FFCC_GIT_REV STREQUAL "v${PROJECT_VERSION}-alpha")
+if(FFCC_GIT_REV STREQUAL "v${FFCC_RELEASE}")
   set(FFCC_GIT_REV "")
 endif()
-target_compile_definitions(skypc PRIVATE FFCC_VERSION="${PROJECT_VERSION}-alpha" FFCC_GIT_REV="${FFCC_GIT_REV}")
+target_compile_definitions(skypc PRIVATE FFCC_VERSION="${FFCC_RELEASE}" FFCC_GIT_REV="${FFCC_GIT_REV}")
 
 target_sources(skypc PRIVATE src/native_sprites.cpp src/native_sprites_bridge.cpp src/native_sprites_renderer.cpp src/native_sprites_wan.cpp src/native_sprites_pass.cpp)

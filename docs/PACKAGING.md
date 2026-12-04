@@ -41,7 +41,9 @@ AppImage mount, `portable.txt` is looked for next to the `.AppImage` file.
 
 **Releases are made by hand only** (owner's decision, 2026-11-05: there is no release workflow). The steps:
 
-1. Bump `project(SkyPC VERSION x.y.z)` in `CMakeLists.txt`, commit, tag `vx.y.z-alpha`.
+1. Bump `project(SkyPC VERSION x.y.z)` in `CMakeLists.txt`, commit, tag `vx.y.z-alpha`. A fix release of the same
+   version instead sets `SKYPC_VERSION_REVISION` (empty again at the next bump) and is tagged `vx.y.z-N-alpha`
+   (RecompLauncher and our own `is_newer` order it after `vx.y.z-alpha`; strict SemVer would not).
 2. `python tools/package.py linux` and `windows` (on Windows, or on Linux in the dev container: `./dev x python tools/package.py windows --accept-ms-license`), then `python tools/package.py linux --smoke <ROM>`
    and look at `dist/smoke-linux.png`.
 3. `cd dist && sha256sum SkyPC-*.AppImage SkyPC-*.zip > SHA256SUMS.txt`.

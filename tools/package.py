@@ -123,23 +123,28 @@ def sha256(path: Path) -> str:
 
 
 def cmake_version() -> str:
-    """The version in CMakeLists.txt's project() call, as an alpha ("0.5.1-alpha")."""
+    """The version in CMakeLists.txt's project() call, with SKYPC_VERSION_REVISION if set, as an alpha ("0.5.1-alpha",
+    "0.6.9-1-alpha")."""
     import re
-    m = re.search(r"project\(SkyPC VERSION (\d+\.\d+\.\d+)", (ROOT / "CMakeLists.txt").read_text())
+    text = (ROOT / "CMakeLists.txt").read_text()
+    m = re.search(r"project\(SkyPC VERSION (\d+\.\d+\.\d+)", text)
     if not m:
         sys.exit("no project(SkyPC VERSION x.y.z) in CMakeLists.txt")
-    return m.group(1) + "-alpha"
+    rev = re.search(r'set\(SKYPC_VERSION_REVISION "(\d*)"\)', text)
+    return m.group(1) + (f"-{rev.group(1)}" if rev and rev.group(1) else "") + "-alpha"
 
 
 def version_from_git() -> str:
     """The tag on HEAD if there is one, else CMakeLists.txt's version. A tag that disagrees with CMakeLists.txt stops the
     package: the program reports CMakeLists.txt's version to the update check and in problem reports."""
+    import re
     try:
         out = subprocess.run(["git", "describe", "--tags", "--exact-match"], cwd=ROOT, capture_output=True, text=True)
         tag = out.stdout.strip()
         if out.returncode == 0 and tag:
             tag = tag[1:] if tag.startswith("v") else tag
-            if tag.split("-")[0] != cmake_version().split("-")[0]:
+            number = lambda v: re.sub(r"-(alpha|beta|rc).*$", "", v)  # (the tag may name a later stage)
+            if number(tag) != number(cmake_version()):
                 sys.exit(f"tag {tag} does not match CMakeLists.txt's version {cmake_version()}")
             return tag
     except OSError:

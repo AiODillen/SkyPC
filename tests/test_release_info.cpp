@@ -29,6 +29,14 @@ int main() {
     CHECK(!is_newer("v0.2.0-alpha", "0.2.0-alpha (v0.2.0-3-gabc123-dirty)"));  // a build past the tag is not older than it
     CHECK(is_newer("v0.3.0-alpha", "0.2.0-alpha (v0.2.0-3-gabc123)"));
     CHECK(!is_newer("nightly", "0.2.0-alpha"));
+    // Fix releases of one version ("0.6.9-1-alpha").
+    CHECK(is_newer("v0.6.9-1-alpha", "0.6.9-alpha"));
+    CHECK(!is_newer("v0.6.9-alpha", "0.6.9-1-alpha"));
+    CHECK(!is_newer("v0.6.9-1-alpha", "0.6.9-1-alpha"));
+    CHECK(is_newer("v0.6.9-2-alpha", "0.6.9-1-alpha"));
+    CHECK(is_newer("v0.6.10-alpha", "0.6.9-1-alpha"));
+    CHECK(is_newer("v0.6.9-beta", "0.6.9-1-alpha"));
+    CHECK(!is_newer("v0.6.9-1x", "0.6.9-alpha"));
     CHECK(!is_newer("v0.3.0-alpha", "unknown"));
     CHECK(display_version("v0.3.0-alpha") == "0.3.0-alpha");
     CHECK(display_version("0.3.0") == "0.3.0");

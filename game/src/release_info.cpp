@@ -185,6 +185,7 @@ const std::string& string_field(const Json& o, const char* key) {
 struct Version {
     int major = 0, minor = 0, patch = 0;
     int stage = 3;  // alpha 0, beta 1, rc 2, a release 3
+    int revision = 0;  // a fix release of the same version: the 1 of "0.6.9-1-alpha"
 };
 
 bool parse_version(std::string s, Version& v) {
@@ -201,6 +202,12 @@ bool parse_version(std::string s, Version& v) {
             if (*p != '.') return false;
             p++;
         }
+    }
+    if (*p == '-' && std::isdigit(static_cast<unsigned char>(p[1]))) {
+        char* end;
+        v.revision = int(std::strtol(p + 1, &end, 10));
+        p = end;
+        if (*p != '\0' && *p != '-') return false;
     }
     if (*p == '-') {
         const std::string tail(p + 1);
@@ -257,7 +264,7 @@ bool parse_releases(const std::string& json, std::vector<Release>& out) {
 bool is_newer(const std::string& candidate, const std::string& current) {
     Version a, b;
     if (!parse_version(candidate, a) || !parse_version(current, b)) return false;
-    const int x[4] = {a.major, a.minor, a.patch, a.stage}, y[4] = {b.major, b.minor, b.patch, b.stage};
+    const int x[5] = {a.major, a.minor, a.patch, a.stage, a.revision}, y[5] = {b.major, b.minor, b.patch, b.stage, b.revision};
     return std::lexicographical_compare(std::begin(y), std::end(y), std::begin(x), std::end(x));
 }
 
