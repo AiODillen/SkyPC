@@ -161,8 +161,8 @@ baseline: `docs/superpowers/plans/2026-12-04-wanted-team-bounties.md`.
   whether `GetOutlawSpawnData` runs for the room and with what, and which call spawns the other two challengers. Record
   the answers under "Corrections" in the spike results. If no hook can make a challenger spawn as another species,
   rule: it appears as the written form, and say so in the final report.
-- [ ] **Step 2: Failing scenarios.** `challenge_win.txt` (team of four, `kFour` species 6 94 130 149, faint forced with
-  `EOS_TEST_FAINT` as `bounty_win.txt` does, leader first): expects `^bounty: challengers dressed \(6 94 130\)$`,
+- [ ] **Step 2: Failing scenarios.** `challenge_win.txt` (team of four, `kFour` species 6 94 130 149, members poked to low HP and
+  attacked as `bounty_win.txt` does, leader first): expects `^bounty: challengers dressed \(6 94 130\)$`,
   `^bounty: team a{32} arrived \(4\)$`, `^bounty: beaten \(1 left\)$`, `^bounty: won$`; `forbid ^bounty: lost`; shots of
   the room with all four and of the completion prompt; replay as `bounty_win.txt`.
   `challenge_retry.txt`: defeat in the room, back to town, walk in again (warp), win: expects `lost`, a second
