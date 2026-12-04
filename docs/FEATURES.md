@@ -84,6 +84,8 @@ save format are not changed.
   dungeon you have cleared before, at most once per visit; beat all of them for a reward (their own items cannot be
   taken, and they cannot be recruited). *Share my team* lets others meet yours. Both are off by default; switch sharing off (not
   just online features) to take your team back from the server.
+- **No friend rescue.** A defeat never asks to send for a rescue, and the title menu has no "Friend Rescue". (Rescue
+  jobs from the job board and Wonder Mail S are as before.)
 - **Online (early).** Settings → Online, off by default. With a server address entered, your team name and item history
   are sent to that server after the game saves; "Delete my online data" removes them there. There is no public server;
   one can be run from `server/`.

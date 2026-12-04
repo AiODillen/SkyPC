@@ -121,7 +121,7 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/achievements.inc CONTENT "
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ledger_origins.txt)
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/src/ledger_origins.txt SKYPC_ORIGINS)
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/ledger_origins.inc CONTENT "R\"ORIG(@SKYPC_ORIGINS@)ORIG\"\n" @ONLY)
-target_sources(skypc PRIVATE src/online.cpp src/http.cpp src/online_sync.cpp src/item_ledger.cpp src/item_ledger_store.cpp src/ledger_origins.cpp src/ledger_hooks.cpp src/invasion_model.cpp src/invasion_hooks.cpp src/invasion_store.cpp src/invasion_director.cpp)
+target_sources(skypc PRIVATE src/online.cpp src/http.cpp src/online_sync.cpp src/item_ledger.cpp src/item_ledger_store.cpp src/ledger_origins.cpp src/ledger_hooks.cpp src/invasion_model.cpp src/invasion_hooks.cpp src/invasion_store.cpp src/invasion_director.cpp src/no_rescue_hooks.cpp)
 target_sources(skypc PRIVATE src/scene_layout.cpp src/menu_layout.cpp src/mission_tracker.cpp src/ds_compare.cpp src/story_jump.cpp src/achievements.cpp src/rl_channel.cpp)
 target_include_directories(skypc PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
 if(FFCC_ROM)

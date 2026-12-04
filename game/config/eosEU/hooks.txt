@@ -331,6 +331,9 @@ main 0201028c before eos_ledger_removing
 main 02010308 before eos_ledger_removing
 main 0200f8f4 before eos_ledger_no_held           # SpecialProcAddItemToBag
 
+# Friend rescue is removed (no_rescue_hooks.cpp).
+main 020516b8 instead eos_no_rescue_attempts        # GetMaxRescueAttempts
+ov001 02331d3c instead eos_no_rescue_menu           # AddMainMenuOption
 # Invasions (invasion_hooks.cpp): another player's team can be beaten, not robbed or recruited.
 ov029 0230b058 jump eos_invasion_drop 0230b108       # ApplyDamage: the defeated monster's drop block
 ov029 0232cdfc jump eos_invasion_takeaway 0232ce08   # DoMoveTakeaway: to the Sticky Hold branch

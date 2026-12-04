@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-12-04: friend rescue removed (branch `online`); wider test run still going
+
+**Done**
+- `no_rescue_hooks.cpp`: no dungeon allows rescue attempts; title menu without "Friend Rescue" / "Go Rescue".
+  `no_rescue_defeat` and `no_rescue_title` failed first (rescue question, menu entry shown), pass now, pictures looked
+  at. `native_menus_dungeon_sos` removed. Dev build made.
+- Kept: job board rescue jobs, Wonder Mail S, the title entries of a save already in a rescue state.
+- The run after the invasion review fixes: 55/55.
+
+**Open**
+- `-R "native_menus_title|native_menus_dungeon_defeat|no_rescue|boot_skip|opening|wonder_mail|invasion_lost|ledger_defeat|online_off"`
+  (`port/build/nr_tests.log`) not finished. The shorter title menu may move rows in title menu tests.
+
+**Next**
+- Read that log; fix key presses or re-make pictures where the menu moved.
+
 ## 2026-12-04: removing friend rescue (owner), tests written, change not made yet (branch `online`)
 
 **Done**
