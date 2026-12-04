@@ -45,7 +45,7 @@ Request body 1 MiB, 2000 records per request, 200000 items and 600000 item state
 (`--max-items`, `--max-history`). Per address: 60 requests a minute, 5 joins an hour, 500000 records a day
 (`--daily-records`); an IPv6 /64 counts as one address. Above 2048 MiB of data (`--max-db-mb`) nothing more is stored
 (`503 server_full`); accounts and teams can still be deleted. A team or a question counts as one daily record.
-An account has at most 20 invasions without a result, each for 7 days, and 10 bounties, each for 30; decided ones are
+An account has at most 20 invasions without a result, each for 7 days, and 40 bounties, each for 30; decided ones are
 forgotten after 30.
 `--invasion-chance` (default 15) is the percent per floor told to clients. The counts are forgotten when the service restarts.
 
@@ -60,7 +60,7 @@ forgotten after 30.
 | `PUT /v1/team` (Bearer) | `{"team": team string}` | `{"score": n}` |
 | `DELETE /v1/team` (Bearer) | | `{"deleted": true}` |
 | `POST /v1/candidates` (Bearer) | `{"team": the asker's}` | `{"chance": 0-100, "candidates": "<token> <reward item> <team>\n..."}` |
-| `POST /v1/bounties` (Bearer) | `{"team": the asker's}` | `{"bounties": "<token> <bonus item or 0> <team>\n..."}`, the item only for a stronger team |
+| `POST /v1/bounties` (Bearer) | `{"team": the asker's, "count": 1-3 (left out: 3)}` | `{"bounties": "<token> <bonus item or 0> <team>\n..."}`, the item only for a stronger team |
 | `POST /v1/results` (Bearer) | `{"token", "result": "won" or "lost"}` | `{"reward": item number or 0}` |
 | `POST /v1/news` (Bearer) | `{}` | `{"news": "<won or lost> <asker name hex>[ bounty]\n..."}` |
 

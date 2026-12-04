@@ -542,15 +542,32 @@ class BountyTest(Service):
         self.assertEqual(self.call("POST", "/v1/candidates", {"team": plain(300)}, SECRET)[0], 200)
         self.assertEqual([self.result(t)[0] for t in tokens], [200, 200, 400])
 
+    def test_bounties_only_as_many_as_asked_for(self):
+        self.stop()
+        self.start(self.db, "--trust-forwarded")
+        self.owners({SECRET: 1000, OTHER: 1000, THIRD: 1000, FOURTH: 1000})
+        for count, got in ((1, 1), (2, 2), (3, 3), (9, 3), (0, 3), ("1", 3), (None, 3)):
+            body = {"team": plain(1000)} if count is None else {"team": plain(1000), "count": count}
+            status, out = self.call("POST", "/v1/bounties", body, SECRET)
+            self.assertEqual((status, len(out["bounties"].splitlines())), (200, got), count)
+
+    def test_a_taken_bounty_outlasts_later_questions(self):
+        first, _ = self.pair()
+        for _ in range(30):  # (a month of one a day)
+            self.hunt(plain(300))
+        self.assertEqual(self.result(first)[0], 200)
+
     def test_open_bounties_bounded_apart_from_invasions(self):
         first, _ = self.pair()
         for _ in range(25):
             self.call("POST", "/v1/candidates", {"team": plain(300)}, SECRET)
         count = "SELECT COUNT(*) FROM encounters WHERE result = '' AND kind = "
         self.assertEqual(self.rows(count + "'bounty'"), [(1,)])
-        for _ in range(15):
-            self.hunt(plain(300))
-        self.assertEqual(self.rows(count + "'bounty'"), [(10,)])
+        self.stop()
+        self.start(self.db, "--trust-forwarded")
+        for n in range(45):  # (from many addresses: not what the request limit is about)
+            self.call("POST", "/v1/bounties", {"team": plain(300)}, SECRET, headers={"X-Forwarded-For": "198.51.100.%d" % n})
+        self.assertEqual(self.rows(count + "'bounty'"), [(40,)])
         self.assertEqual(self.rows(count + "'invasion'"), [(20,)])
         self.assertEqual(self.result(first)[0], 400)
 

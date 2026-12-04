@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-12-04: bounty branch reviewed, four findings fixed (branch `online`)
+
+**Done** (fresh review of 594d755..bc1c6ba; each fix with a test seen failing first)
+- A quicksave below the team's floor left the run stuck: now cleared at the first dungeon turn, and a defeat anywhere is
+  "lost" (`scenario_bounty_elsewhere`).
+- The server dropped tokens of jobs taken days earlier: the client asks only for what is missing (`count`), 40 may be
+  open (`online_server`, `bounty_director`).
+- An ordinary arrest job on the same floor could have its outlaw dressed as the team (`scenario_bounty_two_jobs`).
+- A damaged sidecar with more followers waiting than the team has is refused (`bounty_model`).
+
+**Open, minor:** bonus lost if the leader entity is stale at the last faint; the leader's real form spawns in co-op
+(undressed); a refused team is used up; a hand-made `--record-input` of a session with stored bounties needs the sidecar
+beside the save.
+
+**Next:** your check of a real bounty with a deployed server (`USER_CHECKS.md`); then the plan for team challenges.
+
 ## 2026-12-04: wanted-team bounties built (branch `online`, not merged, not pushed, not deployed)
 
 **Done** (plan `docs/superpowers/plans/2026-12-04-wanted-team-bounties.md`, spec `.../specs/2026-12-04-bounties-design.md`)

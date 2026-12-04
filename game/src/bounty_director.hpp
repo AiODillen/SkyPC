@@ -15,6 +15,7 @@ public:
     // which is no longer ready.
     std::optional<std::string> next(bool town, bool eligible, bool made_today);
     const std::vector<std::string>& ready() const { return ready_; }
+    int wanted() const { return 3 - int(ready_.size()); }  // how many more the server is to be asked for
 
 private:
     std::vector<std::string> ready_, used_;  // used_: tokens

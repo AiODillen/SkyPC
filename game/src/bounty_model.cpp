@@ -111,6 +111,9 @@ std::optional<State> parse(std::string_view text) {
     if (!parts[3].empty()) {
         Run r;
         if (!parse_run(parts[3], r)) return std::nullopt;
+        for (const Bounty& b : s.list)
+            if (b.token == r.token)
+                if (const auto team = invasion::parse(b.team); !team || r.waiting >= team->members.size()) return std::nullopt;
         s.run = std::move(r);
     }
     return s;

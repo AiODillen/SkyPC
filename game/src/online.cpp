@@ -145,7 +145,7 @@ public:
         wake();
     }
 
-    void entered_dungeon(std::string run, std::string team, bool ask_candidates, bool ask_bounties) {
+    void entered_dungeon(std::string run, std::string team, bool ask_candidates, int ask_bounties) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!config_.enabled || !http::allowed(config_.server)) return;
         // (the last run's questions are of no use now)
@@ -153,7 +153,7 @@ public:
         candidate_.reset();
         if (config_.share_team) tasks_.push_back({Task::Share, run, team, false});
         if (config_.invasions && ask_candidates) tasks_.push_back({Task::Candidates, run, team, false});
-        if (config_.bounties && ask_bounties) tasks_.push_back({Task::Bounties, run, team, false});
+        if (config_.bounties && ask_bounties > 0) tasks_.push_back({Task::Bounties, run, team, false, ask_bounties});
         if (config_.share_team || config_.invasions || config_.bounties) tasks_.push_back({Task::News, run, "", false});
         task_retry_at_ = {};
         wake();
@@ -223,6 +223,7 @@ private:
         enum Kind { Share, Unshare, Candidates, Bounties, News, Result } kind;
         std::string run, text;  // text: the team, or a result's token
         bool won = false;
+        int count = 0;  // Bounties: how many
     };
 
     static bool shared_on_server(const Config& c) {
@@ -395,7 +396,8 @@ private:
             r = ask(c, "POST", "/v1/candidates", "{\"team\":" + json_string(invasion::without_names(t.text)) + "}");
             break;
         case Task::Bounties:
-            r = ask(c, "POST", "/v1/bounties", "{\"team\":" + json_string(invasion::without_names(t.text)) + "}");
+            r = ask(c, "POST", "/v1/bounties",
+                    "{\"team\":" + json_string(invasion::without_names(t.text)) + ",\"count\":" + std::to_string(t.count) + "}");
             break;
         case Task::News: r = ask(c, "POST", "/v1/news", "{}"); break;
         case Task::Result:
@@ -507,7 +509,7 @@ void configure(const Config& c) { client().configure(c); }
 void committed(ledger::State state) { client().committed(std::move(state)); }
 std::string status() { return client().status(); }
 void delete_data() { client().delete_data(); }
-void entered_dungeon(std::string run, std::string team, bool ask_candidates, bool ask_bounties) {
+void entered_dungeon(std::string run, std::string team, bool ask_candidates, int ask_bounties) {
     client().entered_dungeon(std::move(run), std::move(team), ask_candidates, ask_bounties);
 }
 std::vector<Candidate> take_bounties() { return client().take_bounties(); }

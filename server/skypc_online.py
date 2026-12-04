@@ -39,7 +39,7 @@ INVASION_CHANCE = 15       # percent per floor
 OPEN_TOKENS = 20           # encounters an account may have without a result
 TOKEN_DAYS = 7             # an encounter without a result lasts this long
 BOUNTY_DAYS = 30           # a bounty waits on a job list for longer
-OPEN_BOUNTIES = 10
+OPEN_BOUNTIES = 40         # over a month of one a day: a job taken weeks ago still reports
 TOLD_DAYS = 30             # a decided and told one is forgotten after this long
 CANDIDATES = 3
 MAX_TEAM = 2048
@@ -326,7 +326,7 @@ def lifetime(kind):
     return (BOUNTY_DAYS if kind == "bounty" else TOKEN_DAYS) * 86400
 
 
-def encounters(db, account, body, kind, reward_for, open_most):
+def encounters(db, account, body, kind, reward_for, open_most, most=CANDIDATES):
     """Up to CANDIDATES teams near the asker's strength, each under a token of its own: "<token> <reward> <team>" lines.
     `reward_for` (asker score, owner score) is the item beating that team pays."""
     score = team_score(body.get("team"))
@@ -334,7 +334,7 @@ def encounters(db, account, body, kind, reward_for, open_most):
     db.execute("DELETE FROM encounters WHERE result = '' AND kind = ? AND created < ?", (kind, now - lifetime(kind)))
     db.execute("DELETE FROM encounters WHERE told = 1 AND result != '' AND created < ?", (now - TOLD_DAYS * 86400,))
     found = db.execute("SELECT account, team, score FROM teams WHERE account != ? AND score * 5 BETWEEN ? AND ? "
-                       "ORDER BY RANDOM() LIMIT ?", (account, score * 4, score * 6, CANDIDATES)).fetchall()
+                       "ORDER BY RANDOM() LIMIT ?", (account, score * 4, score * 6, most)).fetchall()
     lines = []
     for owner, team, theirs in found:
         token, reward = secrets.token_hex(16), reward_for(score, theirs)
@@ -355,8 +355,10 @@ def candidates(db, account, body, chance):
 
 def bounties(db, account, body):
     # (the game's own job reward is paid anyway: only a stronger team adds an item)
+    count = body.get("count")  # how many the asker still has room for
+    most = count if type(count) is int and 1 <= count <= CANDIDATES else CANDIDATES
     return {"bounties": encounters(db, account, body, "bounty",
-                                   lambda mine, theirs: draw_reward() if theirs > mine else 0, OPEN_BOUNTIES)}
+                                   lambda mine, theirs: draw_reward() if theirs > mine else 0, OPEN_BOUNTIES, most)}
 
 
 def draw_reward():

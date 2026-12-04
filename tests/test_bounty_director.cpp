@@ -50,6 +50,14 @@ int main() {
         d.offer({line('a')});
         check(d.ready().empty(), "a team used is not taken back");
     }
+    {   // asks_only_for_what_is_missing
+        bounty::Director d;
+        check(d.wanted() == 3, "three when empty");
+        d.offer({line('a'), line('b')});
+        check(d.wanted() == 1, "one");
+        d.offer({line('c')});
+        check(d.wanted() == 0, "none when full");
+    }
     if (failures) return 1;
     std::puts("ok");
 }

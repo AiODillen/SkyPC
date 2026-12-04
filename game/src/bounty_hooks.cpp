@@ -163,7 +163,7 @@ Bounty* floor_bounty(NtrCpu* c, uint32_t d) {
     for (const Job& j : read_jobs(c, jobs + kAccepted))
         if (j.status == kStatusAccepted && j.dungeon == dungeon && j.floor == floor)
             for (Bounty& b : live().state.list)
-                if (b.job.same(j)) return &b;
+                if (b.job.same(j) && ntr_rd16(c, d + kDestinationSpecies) == b.job.target) return &b;
     return nullptr;
 }
 
@@ -179,12 +179,17 @@ void testing_job(NtrCpu* c, uint32_t d) {
     constexpr uint16_t kClient = 81;  // Magnemite
     const uint16_t species = job_species(c, team->members.front().species, kClient);
     if (!species) return refuse("species");
-    const uint32_t at = jobs + kAccepted;
+    static const char* const other = std::getenv("EOS_TEST_BOUNTY_OTHER");  // (an ordinary job before it: species)
+    const auto write = [&](uint32_t at, uint16_t target, uint32_t description) {
     for (uint32_t i = 0; i < kJobSize; ++i) ntr_wr8(c, at + i, 0);
     ntr_wr8(c, at, kStatusAccepted), ntr_wr8(c, at + 1, kTypeArrest);
     ntr_wr8(c, at + 4, uint8_t(dungeon)), ntr_wr8(c, at + 5, uint8_t(floor));
-    ntr_wr32(c, at + 8, 12345);
-    ntr_wr16(c, at + 0xE, kClient), ntr_wr16(c, at + 0x10, species);
+    ntr_wr32(c, at + 8, description);
+    ntr_wr16(c, at + 0xE, kClient), ntr_wr16(c, at + 0x10, target);
+    };
+    const uint32_t at = jobs + kAccepted + (other ? kJobSize : 0);
+    if (other) write(jobs + kAccepted, uint16_t(std::atoi(other)), 12346);
+    write(at, species, 12345);
     ntr_wr8(c, d + kOrdinaryVisit, 1);  // (the test save is a story visit, where jobs do not count)
     Job job = read_job(c, at);
     job.status = 0;
@@ -315,15 +320,20 @@ void leader_frame(NtrCpu* c) {
     l.leader = leader;
     testing_job(c, d);
     const uint16_t floor_key = floor_of(c, d);
+    if (l.resumed && l.state.run) {  // (a quicksave, resumed on the team's floor or on another)
+        const bool here = l.state.run->floor_key == floor_key;
+        invasion::also_guard(here ? l.state.run->up : std::vector<invasion::Invader>{});
+        if (++l.resume_turns < kResumeTurns) return;
+        l.resumed = false;
+        if (!here) std::fprintf(stderr, "bounty: resumed elsewhere\n");
+        else {
+            if (l.state.run->pending) ntr_wr8(c, d + kPendingCompletion, 1);  // (a quicksave does not keep it)
+            std::fprintf(stderr, "bounty: resumed (%zu)\n", l.state.run->up.size());
+        }
+    }
     if (l.state.run && l.state.run->floor_key == floor_key) {
         Run& run = *l.state.run;
         invasion::also_guard(run.up);
-        if (l.resumed) {
-            if (++l.resume_turns < kResumeTurns) return;
-            if (run.pending) ntr_wr8(c, d + kPendingCompletion, 1);  // (a quicksave does not keep it)
-            l.resumed = false;
-            std::fprintf(stderr, "bounty: resumed (%zu)\n", run.up.size());
-        }
         for (const Bounty& b : l.state.list)
             if (b.token == run.token)
                 if (const auto team = invasion::parse(b.team)) place_waiting(c, d, leader, *team, run);
@@ -339,12 +349,13 @@ void leader_frame(NtrCpu* c) {
 void fainting(NtrCpu* c, uint32_t entity) {
     Live& l = live();
     const uint32_t d = ntr_rd32(c, kDungeonPtr), m = monster_of(c, entity);
-    if (!l.state.run || !in_ram(d) || !in_ram(m) || l.state.run->floor_key != floor_of(c, d)) return;
-    Run& run = *l.state.run;
-    if (!ntr_rd8(c, m + kNotTeamMember)) {
+    if (!l.state.run || !in_ram(d) || !in_ram(m)) return;
+    if (!ntr_rd8(c, m + kNotTeamMember)) {  // (the attempt is lost wherever the leader falls)
         if (ntr_rd8(c, m + kLeader)) l.leader_fainting = entity;
         return;
     }
+    if (l.state.run->floor_key != floor_of(c, d)) return;
+    Run& run = *l.state.run;
     const uint32_t id = ntr_rd32(c, m + kUniqueId);
     if (!std::erase_if(run.up, [&](const invasion::Invader& v) { return v.id == id; })) return;
     if (!run.up.empty() || run.waiting) {

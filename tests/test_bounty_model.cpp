@@ -16,6 +16,8 @@ using namespace bounty;
 
 namespace {
 const std::string kTeam = "1/5370696b65/94.30.100.40.50.30.30.200.000000000000000000.20..254-0-0-100";
+// a leader and two followers
+const std::string kThree = kTeam + "/6.30.100.40.50.30.30.200.000000000000000000.0..53-0-80-100/149.30.100.40.50.30.30.200.000000000000000000.0..53-0-80-100";
 const std::string kToken(32, 'a');
 const Job kJob{4, 10, 0, 3, 5, 12345, 81, 94};
 const Job kKept{0, 10, 0, 3, 5, 12345, 81, 94};  // (a stored job keeps no status)
@@ -23,7 +25,7 @@ const Job kKept{0, 10, 0, 3, 5, 12345, 81, 94};  // (a stored job keeps no statu
 State full() {
     State s;
     s.made_today = true;
-    s.list.push_back({kKept, kToken, 73, true, kTeam});
+    s.list.push_back({kKept, kToken, 73, true, kThree});
     s.list.push_back({{0, 10, 0, 7, 2, -4, 25, 694}, std::string(32, 'b'), 0, false, kTeam});
     s.run = Run{uint16_t(3 << 8 | 5), true, kToken, {{4000000000u, 20}, {7, 0}}, 2};
     return s;
@@ -43,7 +45,7 @@ void state_round_trip() {
 }
 
 void state_rejects() {
-    const std::string good = "1;1;10,3,5,81,94,12345," + kToken + ",73,1," + kTeam + ";773,1," + kToken + ",7:0,2";
+    const std::string good = "1;1;10,3,5,81,94,12345," + kToken + ",73,1," + kThree + ";773,1," + kToken + ",7:0,2";
     assert(parse(good));
     const auto with = [&](const std::string& from, const std::string& to) {
         std::string t = good;
@@ -55,7 +57,7 @@ void state_rejects() {
              std::string(), std::string("1;0;"), with("1;1;", "2;1;"), with("1;1;", "1;2;"), with("10,3,5", "11,3,5"),
              with("10,3,5", "10,0,5"), with("10,3,5", "10,256,5"), with("10,3,5", "10,3,0"), with("81,94", "81,0"),
              with("81,94", "81,1155"), with("81,94", "0,94"), with("12345", "2147483648"), with(kToken + ",73", "ab,73"),
-             with(",73,1,", ",1400,1,"), with(",73,1,", ",73,2,"), with(kTeam, "1/00"), with("773,1", "65536,1"),
+             with(",73,1,", ",1400,1,"), with(",73,1,", ",73,2,"), with(kThree, "1/00"), with(kThree, kTeam)  /* two waiting in a team of one */, with("773,1", "65536,1"),
              with("773,1", "773,2"), with("7:0,2", "7:1400,2"), with("7:0,2", "7,2"), with("7:0,2", "1:0*2:0*3:0*4:0*5:0,0"),
              with("7:0,2", "7:0,4"), good + ";", good + " ", " " + good}) {
         if (parse(bad)) std::fprintf(stderr, "accepted: %s\n", bad.c_str()), assert(false);

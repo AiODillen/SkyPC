@@ -3659,7 +3659,7 @@ private:
             if (const auto team = invasion::read_own_team(mem)) return invasion::encode(*team);
             return std::nullopt;
         }, settings.online_bounties);
-        if (ask) online::entered_dungeon(ask->run, ask->team, ask->candidates, ask->bounties);
+        if (ask) online::entered_dungeon(ask->run, ask->team, ask->candidates, ask->bounties ? bounty_director_.wanted() : 0);
         wanted_online(mem);
         if (auto c = online::take_candidate()) director_.offer(std::move(*c));
         static std::mt19937 random{std::random_device{}()};  // (the host's own: the outcome is on the input timeline)

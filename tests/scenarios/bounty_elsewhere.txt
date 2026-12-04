@@ -1,0 +1,50 @@
+# Bounties: past the team, quicksave a floor below, reboot, and be defeated there: lost, and the job is gone.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+env EOS_INVASION_TRACE=1
+env EOS_LEDGER_TRACE=1
+env EOS_BOUNTY_TRACE=1
+env EOS_TEST_BOUNTY_JOB=3:2
+step 1000 bounty aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0 1/5370696b65/94.30.500.1.1.200.200.500.000000000000000000.0..254-0-0-100/6.30.500.1.1.200.200.500.000000000000000000.0..254-0-0-100
+# to B2F: the stairs, then X > Ground > Proceed
+step 1200 warp
+step 1700 press A 2
+step 1900 press A 2
+step 2100 press X 2
+step 2300 press Down 2
+step 2380 press Down 2
+step 2460 press Down 2
+step 2540 press Down 2
+step 2640 press A 2
+step 2900 press A 2
+repeat 3500 4800 90 press B 2
+# on to B3F (the menu's cursor is still on Ground)
+step 5000 warp
+step 5600 press X 2
+step 5800 press A 2
+step 6000 press A 2
+shot 7400 below
+step 7500 press B 2
+step 7750 press B 2
+# quicksave (X: Rest is one below Ground; Quicksave; Yes)
+step 8200 press X 2
+step 8240 press Down 2
+step 8360 press A 2
+step 8480 press A 2
+step 8620 press Up 2
+step 8660 press A 2
+shot 9100 saved
+frames 9201
+expect ^bounty: team a{32} arrived \(2\)$
+forbid ^bounty: lost
+again 14000 900
+then shot 1450 resumed
+then step 1600 faint
+then repeat 1700 5600 90 press B 2
+then repeat 5700 13900 250 press B 2
+then repeat 5825 13900 250 press A 2
+expect_again ^bounty: resumed elsewhere$
+expect_again ^bounty: lost$
+expect_again ^bounty: job removed \(slot 0\)$
+forbid_again arrived

@@ -34,7 +34,7 @@ std::string status();                 // one line for the settings window
 void delete_data();                   // "delete my online data": asks the server, then forgets the account
 // A dungeon run's first floor: shares `team` if that is on, asks for a team to be invaded by if `ask_candidates`, and
 // asks for news. One attempt each: a late answer is of no use.
-void entered_dungeon(std::string run, std::string team, bool ask_candidates, bool ask_bounties);
+void entered_dungeon(std::string run, std::string team, bool ask_candidates, int ask_bounties);  // how many (0: none)
 std::optional<Candidate> take_candidate();
 std::vector<Candidate> take_bounties();  // wanted teams the server named; `reward`: the bonus; no run, no chance
 void result(const std::string& token, bool won);  // `won`: the invaders were all beaten; tried until the server answers
