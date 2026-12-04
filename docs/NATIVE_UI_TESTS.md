@@ -36,6 +36,7 @@ checkpoint, then the steps; see HANDOFF).
 | Team list, member, summary, Check IQ (0x0202C058 advanced) | X > Team | `native_menus_ground_team` |
 | Others > Options / Window / Game Hints (collection lists) | X > Others | `native_menus_ground_others` |
 | Job Bulletin Board menu + job list (0x0202CAFC collection, two lines per job) | story point 6 walk, `eos-board` save | `job_board_list` |
+| Job Summary beside the job lists (the DS's lower screen): outlaw list, accept, X > Job List, actions, Yes/No; 16:9, 4:3 with 200% menu and HUD sizes, 21:9 | the walk of `native_menus_board_outlaw` | `job_summary`, `job_summary_4_3`, `job_summary_21_9` |
 | Outlaw Notice Board (menu, list of outlaw jobs, row changes, a job's accept) | `eos-board`, story point 6 walk, Right 25, Up 60 | `native_menus_board_outlaw` |
 | Deleting an accepted job (Job List, job actions, Yes/No, unavailable row after), from the board | as the board, accept a job | `native_menus_board_delete` |
 | The same from the main menu (X > Job List) | as the board, accept a job, close, X | `native_menus_x_job_delete` |

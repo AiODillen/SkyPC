@@ -305,6 +305,10 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   with `--story-point 6`: `../work/jobboard_probe/route_eos_board.txt` (~18000 frames). DUNGEON_REQUEST_LIST (var +0x237, save +0x26F) decides which dungeons get jobs.
   Save file patching: script vars at save offset table+0x38 in both copies (0x0, 0xC800); checksum u32 at the copy's
   start = sum of u32 words from +4 to +0xB65C. `--poke-at-frame F ADDR VAL` writes a guest byte (after Continue: ~780).
+- Job Summary (2026-12-04): job lists are a collection menu on screen 0 plus a TextBox on screen 1 (28x20 tiles; its callback
+  at contents+4 is 0x0206A058 or 0x02069E84, Window::mission_details). Single layout draws a copy beside the list
+  (menu_layout::beside_summary, main.cpp place_native_ui; `EOS_JOB_SUMMARY_TRACE=1`, `EOS_NO_JOB_SUMMARY=1`); no guest writes.
+  The dungeon's Others > Mission objectives has no lower-screen summary.
 - Trap (2026-12-01): menu flags. Advanced (0x0202C058) and collection menus keep their window flags at contents+0xFC; the input
   context's copy at +0x14 is not updated when Resume*Menu clears no_cursor (0x800000). Read cursor bits from +0xFC.
 - Scenario tests can replay a bug dump: `dump NAME` (scenarios/NAME = the whole dump folder), steps at the dump's absolute

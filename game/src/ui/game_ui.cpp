@@ -20,6 +20,7 @@ std::optional<Action> queued;
 PortraitView portrait_view;
 std::array<Placement, eos::native_ui::kRichPanels> rich_menu_placement;
 Placement moves_placement, alert_placement, collection_placement, advanced_placement, info_placement;
+JobSummary job_summary;
 std::string info_source;
 bool captured = false;
 bool backdrop = false;
@@ -35,7 +36,7 @@ const std::string source = [] { std::string s = R"(<rml><head><link type="text/r
 <div id="native-moves-close" class="native-moves-arrow"/><div id="native-coll-close" class="native-moves-arrow"/>
 <div id="native-adv"></div><div id="native-adv-prev" class="native-moves-arrow">&lt;</div><div id="native-adv-next" class="native-moves-arrow">&gt;</div><div id="native-adv-close" class="native-moves-arrow"/>
 <div id="native-rmenu"></div><div id="native-rmenu-prev" class="native-moves-arrow">&lt;</div><div id="native-rmenu-next" class="native-moves-arrow">&gt;</div><div id="native-rmenu-close" class="native-moves-arrow"/><div id="native-rmenu1"></div><div id="native-rmenu1-prev" class="native-moves-arrow">&lt;</div><div id="native-rmenu1-next" class="native-moves-arrow">&gt;</div><div id="native-rmenu1-close" class="native-moves-arrow"/><div id="native-rmenu2"></div><div id="native-rmenu2-prev" class="native-moves-arrow">&lt;</div><div id="native-rmenu2-next" class="native-moves-arrow">&gt;</div><div id="native-rmenu2-close" class="native-moves-arrow"/>
-<div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/><div id="native-txt4" class="native-txt"/><div id="native-txt5" class="native-txt"/>
+<div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/><div id="native-txt4" class="native-txt"/><div id="native-txt5" class="native-txt"/><div id="native-job" class="native-txt"/>
 <div id="native-yn">@@NROWS@@<div id="native-yn-cur">&#xe037;</div></div>
 </body></rml>)"; 
   std::string d, n; for (uint32_t i = 0; i < kMaxRows; ++i) { d += "<div id=\"native-ui-row-"+std::to_string(i)+"\" class=\"native-ui-row\"/>"; n += "<div id=\"native-yn-"+std::to_string(i)+"\" class=\"native-yn-row\"/>"; }
@@ -165,7 +166,14 @@ std::string rich_html(const Window& w, const std::array<uint16_t,256>& palette, 
     const auto rows = rich_rows(w, palette, s, columns ? 2 : 6, {caret.row, caret.x});
     if (caret.row >= 0 && !rows.count(caret.row))
         html += "<div class='run' style='left:"+px(caret.x)+";top:"+px(caret.line-12)+";font-size:"+px(11)+"'>"+ibeam+"</div>";
+    // The Job Summary's password rows: every letter centred on its own place, as the player has to read and copy them.
+    const auto spaced = w.mission_details ? Snapshot::spaced_rows(w) : std::set<int>{};
+    for (const auto& g : w.text.glyphs)
+        if (spaced.count(g.y) && g.requested_code > 0x20 && g.requested_code != 0x7F)
+            html += "<div class='run' style='left:"+px(g.x + (g.advance - 12) / 2.0f)+";width:"+px(12)+";text-align:center;top:"+px(g.y-1)+";font-size:"+px(11)
+                + ";color:"+css_colour(palette[g.colour])+"'>"+escape(glyph_utf8(g.requested_code))+"</div>";
     for (const auto& [y, items] : rows) {
+        if (spaced.count(y)) continue;
         if (y == caret.row) {  // one line from the row's first item: runs, the caret at its place
             html += "<div class='run' style='left:"+px(items.front().x)+";top:"+px(y-1)+";font-size:"+px(11)+"'>";
             bool placed = false;
@@ -278,6 +286,12 @@ std::string wait_arrow(bool down) {
     }
     return std::string("uiimg:") + id;
 }
+// A window panel at its placement (Placement::outside: grown by its frame, known once the element has been laid out).
+void place_box(Rml::Element* e, const Placement& p) {
+    const float b = p.outside ? e->GetClientLeft() : 0.0f;
+    e->SetProperty("left",std::to_string(int(p.x-b))+"px"); e->SetProperty("top",std::to_string(int(p.y-b))+"px");
+    e->SetProperty("width",std::to_string(int(p.w+2*b))+"px"); e->SetProperty("height",std::to_string(int(p.h+2*b))+"px");
+}
 void queue_page(const std::shared_ptr<const Snapshot>& s, bool next) {
     if (!s) return;
     const auto* w = s->target();
@@ -305,6 +319,7 @@ void set_rich_menu_placements(const std::array<Placement, eos::native_ui::kRichP
 void set_advanced_placement(const Placement& p) { std::lock_guard lock(mutex); advanced_placement = p; }
 void set_item_info(const Placement& p, const std::string& html) { std::lock_guard lock(mutex); info_placement = p; info_source = html; }
 void set_alert_placement(const Placement& p) { std::lock_guard lock(mutex); alert_placement = p; }
+void set_job_summary(const JobSummary& s) { std::lock_guard lock(mutex); job_summary = s; }
 void set_portrait(const PortraitView& v) { std::lock_guard lock(mutex); portrait_view = v; }
 void set_diagnostic(bool shown) { std::lock_guard lock(mutex); diagnostic = shown; }
 void publish(std::shared_ptr<const Snapshot> s) { std::lock_guard lock(mutex); latest = std::move(s); if (!latest) queued.reset(); }
@@ -354,6 +369,7 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
         });
     }
     for (int i = 0; i < kTextBoxes; ++i) textbox_[i] = mDocument->GetElementById("native-txt"+std::to_string(i));
+    job_ = mDocument->GetElementById("native-job");
     list_ = mDocument->GetElementById("native-list"); list_cursor_ = mDocument->GetElementById("native-list-cur"); list_title_ = mDocument->GetElementById("native-list-title");
     list_page_ = mDocument->GetElementById("native-list-page");
     list_prev_ = mDocument->GetElementById("native-list-prev"); list_next_ = mDocument->GetElementById("native-list-next");
@@ -761,8 +777,7 @@ void Diagnostic::update() {
         set_display(textbox_[k],on ? Rml::Style::Display::Block : Rml::Style::Display::None);
         if (!on) continue;
         const auto& tp = tps[k];
-        textbox_[k]->SetProperty("left",std::to_string(int(tp.x))+"px"); textbox_[k]->SetProperty("top",std::to_string(int(tp.y))+"px");
-        textbox_[k]->SetProperty("width",std::to_string(int(tp.w))+"px"); textbox_[k]->SetProperty("height",std::to_string(int(tp.h))+"px");
+        place_box(textbox_[k],tp);
         // Game layout: colours, icons and columns at the game's positions (e.g. the shop's "Money" box with the amount right-aligned below it).
         const float ts = tp.w / float(tbs[k]->width);
         std::string html;
@@ -771,6 +786,16 @@ void Diagnostic::update() {
             if (const auto c = entry_caret(*tbs[k],o->input_cursor); c.row >= 0) caret = c; }
         html += rich_html(*tbs[k],shown_->palette,ts,true,true,caret);
         if (html != textbox_html_[k]) { textbox_html_[k] = html; textbox_[k]->SetInnerRML(html); }
+    }
+    {   // The Job Summary beside a job list (main.cpp).
+        JobSummary js; { std::lock_guard lock(mutex); js = job_summary; }
+        const bool on = js.window && js.place.valid && !any_document_visible();
+        set_display(job_,on ? Rml::Style::Display::Block : Rml::Style::Display::None);
+        if (on) {
+            place_box(job_,js.place);
+            const auto html = rich_html(*js.window,js.palette,js.place.w / float(js.window->width),true,true);
+            if (html != job_html_) { job_html_ = html; job_->SetInnerRML(html); }
+        }
     }
     std::string result;
     if (w && w->has_cancel_result) {
@@ -789,8 +814,7 @@ void Diagnostic::rich_panel(RichPanel& p, const Window* mv, const Placement& mp,
     const bool on = mv && mp.valid && !any_document_visible();
     set_display(p.box,on ? Rml::Style::Display::Block : Rml::Style::Display::None);
     if (!on) { for (auto* e : {p.prev,p.next,p.close}) set_display(e,Rml::Style::Display::None); return; }
-    p.box->SetProperty("left",std::to_string(int(mp.x))+"px"); p.box->SetProperty("top",std::to_string(int(mp.y))+"px");
-    p.box->SetProperty("width",std::to_string(int(mp.w))+"px"); p.box->SetProperty("height",std::to_string(int(mp.h))+"px");
+    place_box(p.box,mp);
     const float s = mp.w / float(mv->width);  // DS px -> window px
     const auto runs = Snapshot::runs(*mv);
     std::set<int> yset; for (const auto& r : runs) yset.insert(r.y);

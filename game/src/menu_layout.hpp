@@ -26,6 +26,19 @@ struct Result {
 // closed, so they do not jump back to the game's places); otherwise such a set keeps the game's places.
 Result arrange(const std::vector<Item>& items, Box view, float win_w, float win_h, float bottom = 0, bool boxes_alone = false);
 
+// A job list with its Job Summary, which the DS shows on the other screen: single-screen play puts it right of the list.
+// `ds`: the list screen's windows (DS px, the game's places: the list, its hint box, the job's actions over it), which keep their
+// places relative to each other; `summary_w` x `summary_h`: the summary (DS px); `area`: the window px the pair may use (above a
+// talk box, right of the HUD column); `max_scale`: window px per DS px at most (the picture's own). The scale and places come from
+// the room the game's job screens take, so a submenu opening moves nothing.
+struct Beside {
+    bool ok = false;
+    float scale = 0;
+    std::vector<Box> boxes; // window px, one per `ds` item
+    Box summary;
+};
+Beside beside_summary(const std::vector<Box>& ds, float summary_w, float summary_h, Box area, float max_scale);
+
 // Keep the dungeon's team cards in view (user, 2026-11-29): the windows that cover `keep` (window px) move right of it, or below
 // it, pushing the windows they then run into the same way (windows that overlapped before move together), or else right of it and
 // narrower (proportions and bottom kept, at least 60%), as long as all stay inside win_w x win_h and no fixed window (movable[i]

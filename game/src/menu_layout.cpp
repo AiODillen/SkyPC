@@ -84,6 +84,25 @@ Result arrange(const std::vector<Item>& items, Box view, float win_w, float win_
 }
 
 
+Beside beside_summary(const std::vector<Box>& ds, float summary_w, float summary_h, Box area, float max_scale) {
+    Beside r;
+    if (ds.empty() || summary_w <= 0 || summary_h <= 0 || area.w <= 0 || area.h <= 0 || max_scale <= 0) return r;
+    // The job screens' own room (DS px): list at 16,16 (208x136), its hint box under it, the job's actions reaching 16 past its right.
+    float x0 = 16, y0 = 16, x1 = 240, y1 = 176;
+    for (const auto& b : ds)
+        if (b.w > 0) x0 = std::min(x0, b.x), y0 = std::min(y0, b.y), x1 = std::max(x1, b.x + b.w), y1 = std::max(y1, b.y + b.h);
+    constexpr float kGap = 10; // DS px between the two (room for both frames' rims and shadows)
+    const float w = x1 - x0 + kGap + summary_w, h = std::max(y1 - y0, summary_h), margin = area.h * 0.025f;
+    const float s = std::min({max_scale, (area.w - 2 * margin) / w, (area.h - 2 * margin) / h});
+    if (s <= 0) return r;
+    const float left = area.x + (area.w - w * s) / 2, top = area.y + (area.h - h * s) / 2;
+    for (const auto& b : ds) r.boxes.push_back({left + (b.x - x0) * s, top + (b.y - y0) * s, b.w * s, b.h * s});
+    r.summary = {left + (x1 - x0 + kGap) * s, top, summary_w * s, summary_h * s};
+    r.scale = s;
+    r.ok = true;
+    return r;
+}
+
 namespace {
 bool hits(const Box& a, const Box& b, float m) {  // the boxes come closer than m
     return a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;

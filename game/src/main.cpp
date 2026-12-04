@@ -1112,6 +1112,14 @@ public:
         // whole window (menus | list | boxes) over a dimmed picture. Not with a battle log or a name-entry keyboard (laid out as one
         // piece), not beside a talk box unless a list is open (a shop: the columns end above the talk box), and only where they
         // fit (else the game's places above stay).
+        // The job lists (the guild's boards, the accepted jobs) show the Job Summary of the highlighted job on the other DS screen,
+        // which single-screen play hides: a copy goes beside the list (user, 2026-12-04; arranged below, instead of the menu
+        // columns). Presentation only. EOS_NO_JOB_SUMMARY=1 (testing): none.
+        const eos::native_ui::Window* job = nullptr;
+        if (ui_mode == NativeUiMode::Supported && !settings.show_original && settings.layout.layout == video::Layout::Single && cow && cop.valid
+            && ui_part(Part::TextBoxes) && !std::getenv("EOS_NO_JOB_SUMMARY"))
+            job = native_ui_snapshot_->job_summary();
+        if (job && presenter_.rect_of_screen(runtime_->engine_a_on_top() == (job->key.screen == 0) ? 0 : 1)) job = nullptr;
         // The dungeon menu (X; user, 2026-11-29): the character is in the middle of the screen, so the menu opens there: the menu in
         // the middle with the area name over it, the team info box at the bottom middle, the HUD (cards, map) left as always and the
         // mission tracker in the right column (team_update fills it). Matched by the game's places (menu at DS 16,16, team info box
@@ -1203,7 +1211,7 @@ public:
                 p.x = std::min(mvp.x + mw + gap, W - m - p.w); p.y = mvp.y;
             }
         }
-        if (!dungeon_menu && !keep_moves && ui_mode == NativeUiMode::Supported && settings.native_parts.menu_columns && !settings.show_original && !alp.valid
+        if (!job && !dungeon_menu && !keep_moves && ui_mode == NativeUiMode::Supported && settings.native_parts.menu_columns && !settings.show_original && !alp.valid
             && !std::getenv("EOS_NO_MENU_COLUMNS")) {
             struct Slot { const eos::native_ui::Window* w; ui::game_ui::Placement* pl; eos::menu_layout::Column c; };
             std::vector<Slot> slots;
@@ -1284,10 +1292,51 @@ public:
             if (mb.w > 0 && eos::menu_layout::clear_of(boxes, movable, {mb.x, mb.y, mb.w, mb.h}, float(presenter_.layout_width()), sh, sh * 0.012f, sh * 0.01f))
                 for (size_t k = 0; k < movable_n; ++k) if (pls[k]->valid) pls[k]->x = boxes[k].x, pls[k]->y = boxes[k].y, pls[k]->w = boxes[k].w, pls[k]->h = boxes[k].h;
         }
+        // The job list's screen keeps the game's relative places (list, hint box, the job's actions over it), scaled as a whole so
+        // that the summary fits at its right, clear of the HUD column and a talk box under them.
+        ui::game_ui::JobSummary summary;
+        if (job) {
+            struct Slot { const eos::native_ui::Window* w; ui::game_ui::Placement* pl; };
+            std::vector<Slot> slots;
+            const auto add = [&](const eos::native_ui::Window* win, ui::game_ui::Placement* pl) {
+                if (!win || !pl->valid || win->key.screen != cow->key.screen) return;
+                for (const auto& o : slots) if (o.w == win) return;  // (a rich menu is also the menu)
+                slots.push_back({win, pl});
+            };
+            add(cow, &cop); add(lst, &l); add(mvw, &mvp); add(adw, &adp);
+            for (size_t k = 0; k < rmw.size(); ++k) add(rmw[k], &rmp[k]);
+            add(w, &p);
+            const auto tbs = ui_part(Part::TextBoxes) ? native_ui_snapshot_->textboxes() : std::vector<const eos::native_ui::Window*>{};
+            for (size_t k = 0; k < tbs.size() && k < t.size(); ++k) add(tbs[k], &t[k]);
+            std::vector<eos::menu_layout::Box> ds;
+            for (const auto& o : slots) ds.push_back({float(o.w->x), float(o.w->y), float(o.w->width), float(o.w->height)});
+            const float W = float(presenter_.layout_width()), H = float(presenter_.layout_height());
+            const float left = hud_cards_box_.w > 0 || hud_map_box_.w > 0 ? std::max({hud_column_, hud_cards_box_.right(), hud_map_box_.right()}) : 0.0f;
+            float bottom = H;
+            if (d.valid && !dlg->frameless && d.y > H / 2) bottom = pv.valid && pv.cutin ? std::min(d.y, pv.place.y) : d.y;
+            const auto r = eos::menu_layout::beside_summary(ds, float(job->width), float(job->height), {left, 0, W - left, bottom}, H / 192.0f);
+            if (r.ok) {
+                for (size_t k = 0; k < slots.size(); ++k) {
+                    auto& q = *slots[k].pl;
+                    q.x = r.boxes[k].x; q.y = r.boxes[k].y; q.w = r.boxes[k].w; q.h = r.boxes[k].h; q.pad = 0; q.outside = true;
+                }
+                summary.place = {true, r.summary.x, r.summary.y, r.summary.w, r.summary.h, 0, true};
+                summary.window = std::shared_ptr<const eos::native_ui::Window>(native_ui_snapshot_, job);
+                summary.palette = native_ui_snapshot_->palette_of(*job);
+                backdrop = true;
+            }
+        }
+        if (std::getenv("EOS_JOB_SUMMARY_TRACE") && cow) {  // testing: each frame with a collection list: the summary beside it
+            if (summary.place.valid)
+                std::fprintf(stderr, "JOBSUM f=%llu shown glyphs=%zu at=%.0f,%.0f,%.0fx%.0f list=%.0f,%.0f,%.0fx%.0f\n", (unsigned long long)frames_,
+                             job->text.glyphs.size(), summary.place.x, summary.place.y, summary.place.w, summary.place.h, cop.x, cop.y, cop.w, cop.h);
+            else std::fprintf(stderr, "JOBSUM f=%llu none\n", (unsigned long long)frames_);
+        }
+        ui::game_ui::set_job_summary(summary);
         menu_columns_ = backdrop;
         // (no dimmed picture behind menus in a dungeon: the X menu has none, and switching between it and its submenus flashed)
         ui::game_ui::set_backdrop(backdrop && !runtime_->overlay_loaded(29));
-        item_details(ui_mode, l, lst, cop, cow, adp, adw, mvp, mvw, {&p, &d, &mvp, &alp, &rmp[0], &rmp[1], &rmp[2], &adp}, t);
+        item_details(ui_mode, l, lst, cop, job ? nullptr : cow, adp, adw, mvp, mvw, {&p, &d, &mvp, &alp, &rmp[0], &rmp[1], &rmp[2], &adp}, t);  // (a job row may name an item)
         ui::game_ui::set_smooth_font(settings.game_font == GameFont::Smooth);
         ui::game_ui::set_menu_style(int(settings.menu_style));
         ui::game_ui::set_moves_placement(mvp);
@@ -1306,6 +1355,7 @@ public:
         reserve(mvp); reserve(cop); reserve(alp); reserve(adp);
         for (const auto& q : rmp) reserve(q);
         for (const auto& q : t) reserve(q);
+        reserve(summary.place);
         // The game's windows the port draws itself (their guest rectangle is not where they show): under_window checks their
         // placement above instead, so a panel moved off the team cards no longer hides them.
         native_slots_ = 0;

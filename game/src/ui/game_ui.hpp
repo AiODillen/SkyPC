@@ -10,11 +10,17 @@ void set_diagnostic(bool shown); // the N1 observer panel (window list, row butt
 // Shadow mode: where the original two-row menu sits in host pixels (window px). The native copy is drawn beside it, so the
 // original stays visible for comparison. Supported mode places it where the original was; the original is suppressed (native_ui_bridge claimed_window) and the guest still
 // owns input. `valid` false (or mode off) hides the native panel.
-struct Placement { bool valid = false; float x = 0, y = 0, w = 0, h = 0, pad = 0; };
+// `outside` (text panels drawn from a journal): the style's frame goes around the box, so the box itself holds the DS window's
+// content; otherwise it takes its width from the content, which a small box at a large menu size cannot spare (job lists).
+struct Placement { bool valid = false; float x = 0, y = 0, w = 0, h = 0, pad = 0; bool outside = false; };
 struct PortraitView { bool valid = false; Placement place; eos::PortraitKey key; bool cutin = false; /* beside the talk box */ };
 void set_portrait(const PortraitView& view);
 void set_moves_placement(const Placement& placement); // the coloured moves panel (supported mode)
 void set_alert_placement(const Placement& placement); // the dungeon alert box / battle log (supported mode)
+// The job lists' Job Summary (Snapshot::job_summary, a window of the other DS screen) drawn beside the list in single-screen play,
+// as a text box in the game's layout with that screen's palette. No window = hidden. `window` keeps its snapshot alive.
+struct JobSummary { Placement place; std::shared_ptr<const Window> window; std::array<uint16_t,256> palette{}; };
+void set_job_summary(const JobSummary& summary);
 void set_collection_placement(const Placement& placement); // the collection menu: shop goods, storage lists (supported mode)
 void set_rich_menu_placements(const std::array<Placement, eos::native_ui::kRichPanels>& placements); // Snapshot::rich_menus, in the game's layout
 void set_advanced_placement(const Placement& placement);
@@ -38,7 +44,7 @@ protected:
     bool handle_nav_command(Rml::Event&, NavCommand) override { return false; }
 private:
     std::shared_ptr<const Snapshot> shown_;
-    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *dialogue_text_ = nullptr, *dialogue_name_ = nullptr, *dialogue_next_ = nullptr, *portrait_ = nullptr, *alert_ = nullptr, *textbox_[kTextBoxes]{}, *native_ = nullptr, *native_rows_[kMaxRows]{}, *native_cursor_ = nullptr, *list_cursor_ = nullptr, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
+    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *dialogue_text_ = nullptr, *dialogue_name_ = nullptr, *dialogue_next_ = nullptr, *portrait_ = nullptr, *alert_ = nullptr, *textbox_[kTextBoxes]{}, *job_ = nullptr, *native_ = nullptr, *native_rows_[kMaxRows]{}, *native_cursor_ = nullptr, *list_cursor_ = nullptr, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
     Rml::Element* rows_[kMaxRows]{};
     Rml::Element* backdrop_ = nullptr;
     Rml::Element* info_ = nullptr;
@@ -49,7 +55,7 @@ private:
     void rich_panel(RichPanel& p, const Window* w, const Placement& pl, bool rows);
     RichPanel moves_panel_, coll_panel_, adv_panel_;
     std::array<RichPanel, eos::native_ui::kRichPanels> rmenu_panel_;
-    std::string alert_html_, dialogue_html_, dialogue_name_html_, textbox_html_[kTextBoxes];
+    std::string alert_html_, dialogue_html_, dialogue_name_html_, textbox_html_[kTextBoxes], job_html_;
     // The talk box's page as last drawn before it scrolls out (TextPage::scrolled): its text, its native height (measured on the first
     // scroll frame, -1 before) and the DS y where its last row ends.
     std::string dialogue_page_html_;

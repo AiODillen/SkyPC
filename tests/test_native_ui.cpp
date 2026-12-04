@@ -58,8 +58,44 @@ static void test_everything_drawn() {
     CHECK(all_drawn(two(panel_window(0, Kind::Alert, 0x02030568), panel_window(1, Kind::Alert, 0x02030568))));
 }
 
+// The job lists' Job Summary: the DS's other screen holds a TextBox filled by the mission-details callbacks (EU 0x0206A058 /
+// 0x02069E84); other text boxes (the board's "A: Receive" hint, descriptions) are not summaries.
+static void test_job_summary() {
+    const auto capture = [](uint32_t callback, int screen, bool printed) {
+        Fixture f; Model model;
+        const uint32_t w = window_list, p = 0x02100000;
+        f.put(w, 0x0202FD50); f.put(w+4, 2, 1); f.put(w+5, 2, 1); f.put(w+6, 28, 1); f.put(w+7, 20, 1); f.put(w+8, screen, 1);
+        f.put(w+12, p); f.put(w+0xB6, 2, 1); f.put(p+4, callback);
+        if (printed) { GlyphAtom g; g.requested_code = 'J'; g.x = 8; g.y = 4; g.advance = 6; g.asset = std::make_shared<GlyphAsset>(); model.record_glyph(0, p, 0x0202FD50, g); }
+        return model.capture(f.reader(), 1);
+    };
+    for (const uint32_t callback : {0x0206A058u, 0x02069E84u}) {
+        const auto s = capture(callback, 1, true);
+        CHECK(s->job_summary() && s->job_summary()->width == 224 && s->job_summary()->height == 160);
+        CHECK(s->textboxes().empty()); // (the other screen's box: only the job layout draws it)
+    }
+    CHECK(!capture(0x02069A80, 1, true)->job_summary()); // another text box
+    CHECK(!capture(0x0206A058, 1, false)->job_summary()); // not printed yet
+    CHECK(!capture(0x0206A058, 0, true)->job_summary()); // on the list's own screen it is an ordinary text box
+    CHECK(capture(0x0206A058, 0, true)->textboxes().size() == 1);
+}
+
+// A password's letters (each in a place of its own) against ordinary text.
+static void test_spaced_rows() {
+    Window w;
+    const auto row = [&](int y, std::initializer_list<std::pair<int,char>> glyphs) {
+        for (const auto& [x, c] : glyphs) { GlyphAtom g; g.requested_code = uint32_t(c); g.x = x; g.y = y; g.advance = 6; w.text.glyphs.push_back(g); }
+    };
+    row(4, {{8,'J'},{14,'o'},{20,'b'},{30,'S'},{36,'u'},{42,'m'},{50,'m'},{58,'a'},{64,'r'},{70,'y'},{76,'!'}});
+    row(130, {{20,'J'},{30,'N'},{40,'0'},{50,'9'},{60,'3'},{70,'9'},{80,'='},{90,'&'},{100,'W'},{110,'M'},{124,'1'}});
+    row(150, {{20,'A'},{40,'B'}});
+    CHECK(Snapshot::spaced_rows(w) == std::set<int>{130});
+}
+
 int main() {
     test_everything_drawn();
+    test_spaced_rows();
+    test_job_summary();
     Fixture f; Model model; f.window(0,0);
     auto s=model.capture(f.reader(),1); CHECK(s->target());CHECK(s->target()->rows[1].result==72);
     CHECK(model.key_for(f.reader(),0)==s->target()->key);
