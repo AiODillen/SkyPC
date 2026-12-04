@@ -38,6 +38,8 @@ TYPE = re.compile(r"[a-z_]{1,32}")
 INVASION_CHANCE = 15       # percent per floor
 OPEN_TOKENS = 20           # encounters an account may have without a result
 TOKEN_DAYS = 7             # an encounter without a result lasts this long
+BOUNTY_DAYS = 30           # a bounty waits on a job list for longer
+OPEN_BOUNTIES = 10
 TOLD_DAYS = 30             # a decided and told one is forgotten after this long
 CANDIDATES = 3
 MAX_TEAM = 2048
@@ -63,7 +65,7 @@ CREATE INDEX IF NOT EXISTS history_item ON history(item);
 CREATE TABLE IF NOT EXISTS teams(account TEXT PRIMARY KEY, team TEXT NOT NULL, score INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS encounters(token TEXT PRIMARY KEY, asker TEXT NOT NULL, owner TEXT NOT NULL,
                                       result TEXT NOT NULL DEFAULT '', reward INTEGER NOT NULL DEFAULT 0,
-                                      created INTEGER NOT NULL, told INTEGER NOT NULL DEFAULT 0);
+                                      created INTEGER NOT NULL, told INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'invasion');
 CREATE INDEX IF NOT EXISTS teams_score ON teams(score);
 CREATE INDEX IF NOT EXISTS encounters_asker ON encounters(asker);
 CREATE INDEX IF NOT EXISTS encounters_owner ON encounters(owner);
@@ -320,22 +322,41 @@ def unshare_team(db, account):
     return {"deleted": True}
 
 
-def candidates(db, account, body, chance):
+def lifetime(kind):
+    return (BOUNTY_DAYS if kind == "bounty" else TOKEN_DAYS) * 86400
+
+
+def encounters(db, account, body, kind, reward_for, open_most):
+    """Up to CANDIDATES teams near the asker's strength, each under a token of its own: "<token> <reward> <team>" lines.
+    `reward_for` (asker score, owner score) is the item beating that team pays."""
     score = team_score(body.get("team"))
     now = int(time.time())
-    db.execute("DELETE FROM encounters WHERE result = '' AND created < ?", (now - TOKEN_DAYS * 86400,))
+    db.execute("DELETE FROM encounters WHERE result = '' AND kind = ? AND created < ?", (kind, now - lifetime(kind)))
     db.execute("DELETE FROM encounters WHERE told = 1 AND result != '' AND created < ?", (now - TOLD_DAYS * 86400,))
-    found = db.execute("SELECT account, team FROM teams WHERE account != ? AND score * 5 BETWEEN ? AND ? "
+    found = db.execute("SELECT account, team, score FROM teams WHERE account != ? AND score * 5 BETWEEN ? AND ? "
                        "ORDER BY RANDOM() LIMIT ?", (account, score * 4, score * 6, CANDIDATES)).fetchall()
     lines = []
-    for owner, team in found:
-        token, reward = secrets.token_hex(16), draw_reward()  # (the game hands it over the moment the team is beaten)
-        db.execute("INSERT INTO encounters(token, asker, owner, created, reward) VALUES(?,?,?,?,?)",
-                   (token, account, owner, now, reward))
+    for owner, team, theirs in found:
+        token, reward = secrets.token_hex(16), reward_for(score, theirs)
+        db.execute("INSERT INTO encounters(token, asker, owner, created, reward, kind) VALUES(?,?,?,?,?,?)",
+                   (token, account, owner, now, reward, kind))
         lines.append(f"{token} {reward} {team}\n")
-    db.execute("DELETE FROM encounters WHERE asker = ?1 AND result = '' AND token NOT IN (SELECT token FROM encounters "
-               "WHERE asker = ?1 AND result = '' ORDER BY rowid DESC LIMIT ?2)", (account, OPEN_TOKENS))
-    return {"chance": chance, "candidates": "".join(lines)}
+    db.execute("DELETE FROM encounters WHERE asker = ?1 AND kind = ?2 AND result = '' AND token NOT IN (SELECT token "
+               "FROM encounters WHERE asker = ?1 AND kind = ?2 AND result = '' ORDER BY rowid DESC LIMIT ?3)",
+               (account, kind, open_most))
+    return "".join(lines)
+
+
+def candidates(db, account, body, chance):
+    # (the game hands the reward over the moment the team is beaten)
+    return {"chance": chance,
+            "candidates": encounters(db, account, body, "invasion", lambda mine, theirs: draw_reward(), OPEN_TOKENS)}
+
+
+def bounties(db, account, body):
+    # (the game's own job reward is paid anyway: only a stronger team adds an item)
+    return {"bounties": encounters(db, account, body, "bounty",
+                                   lambda mine, theirs: draw_reward() if theirs > mine else 0, OPEN_BOUNTIES)}
 
 
 def draw_reward():
@@ -350,9 +371,9 @@ def results(db, account, body):
     token, result = body.get("token"), body.get("result")
     if not matches(ID, token) or result not in ("won", "lost"):
         raise Refuse(400, "bad_request")
-    had = db.execute("SELECT result, reward, created FROM encounters WHERE token = ? AND asker = ?",
+    had = db.execute("SELECT result, reward, created, kind FROM encounters WHERE token = ? AND asker = ?",
                      (token, account)).fetchone()
-    if had is None or (not had[0] and had[2] < time.time() - TOKEN_DAYS * 86400):
+    if had is None or (not had[0] and had[2] < time.time() - lifetime(had[3])):
         raise Refuse(400, "unknown_token")
     if had[0]:
         if had[0] != result:
@@ -364,13 +385,14 @@ def results(db, account, body):
 
 
 def news(db, account):
-    """What happened to the invasions by one's team since last asked; the result is the invaded player's."""
-    found = db.execute("SELECT e.token, e.result, a.name FROM encounters e LEFT JOIN accounts a ON a.id = e.asker "
+    """What happened to the invasions and bounties with one's team since last asked; the result is the other player's."""
+    found = db.execute("SELECT e.token, e.result, a.name, e.kind FROM encounters e LEFT JOIN accounts a ON a.id = e.asker "
                        "WHERE e.owner = ? AND e.result != '' AND e.told = 0 ORDER BY e.rowid LIMIT 20",
                        (account,)).fetchall()
-    for token, _, _ in found:
+    for token, _, _, _ in found:
         db.execute("UPDATE encounters SET told = 1 WHERE token = ?", (token,))
-    return {"news": "".join(f"{result} {(name or '').encode('latin-1', 'replace').hex()}\n" for _, result, name in found)}
+    return {"news": "".join(f"{result} {(name or '').encode('latin-1', 'replace').hex()}{' bounty' if kind == 'bounty' else ''}\n"
+                            for _, result, name, kind in found)}
 
 
 def used_bytes(db):
@@ -390,7 +412,8 @@ def delete_account(db, account):
 
 
 ROUTES = (("POST", "/v1/join"), ("POST", "/v1/records"), ("DELETE", "/v1/account"), ("PUT", "/v1/team"),
-          ("DELETE", "/v1/team"), ("POST", "/v1/candidates"), ("POST", "/v1/results"), ("POST", "/v1/news"))
+          ("DELETE", "/v1/team"), ("POST", "/v1/candidates"), ("POST", "/v1/bounties"), ("POST", "/v1/results"),
+          ("POST", "/v1/news"))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -478,6 +501,8 @@ class Handler(BaseHTTPRequestHandler):
                     out = share_team(db, account, body)
                 elif self.path == "/v1/candidates":
                     out = candidates(db, account, body, self.server.chance)
+                elif self.path == "/v1/bounties":
+                    out = bounties(db, account, body)
                 elif self.path == "/v1/results":
                     out = results(db, account, body)
                 elif self.path == "/v1/news":

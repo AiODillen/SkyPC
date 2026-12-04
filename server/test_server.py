@@ -475,5 +475,101 @@ class InvasionTest(Service):
         self.assertEqual(self.call("DELETE", "/v1/team", secret=SECRET)[0], 200)
 
 
+class BountyTest(Service):
+    def hunt(self, t, secret=SECRET):
+        status, out = self.call("POST", "/v1/bounties", {"team": t}, secret)
+        self.assertEqual(status, 200, out)
+        return [line.split(" ") for line in out["bounties"].splitlines()]  # (token, bonus item, team)
+
+    def result(self, token, result="won", secret=SECRET):
+        return self.call("POST", "/v1/results", {"token": token, "result": result}, secret)
+
+    def owners(self, accounts):
+        for n, (secret, points) in enumerate(accounts.items()):
+            where = {"X-Forwarded-For": "192.0.2.%d" % n}
+            self.assertEqual(self.call("POST", "/v1/join", {"secret": secret, "name": "A"}, headers=where)[0], 200)
+            self.assertEqual(self.call("PUT", "/v1/team", {"team": plain(points)}, secret, headers=where)[0], 200)
+
+    def age(self, token, days):
+        c = sqlite3.connect(self.db)
+        c.execute("UPDATE encounters SET created = created - ? * 86400 WHERE token = ?", (days, token))
+        c.commit()
+        c.close()
+
+    def pair(self, points=330):
+        """OTHER shares a team; SECRET (name Asker, team of 300) hunts it: its token and bonus item."""
+        self.join(name="Asker")
+        self.join(OTHER, name="Owner")
+        self.assertEqual(self.call("PUT", "/v1/team", {"team": plain(points)}, OTHER)[0], 200)
+        token, item, _ = self.hunt(plain(300))[0]
+        return token, int(item)
+
+    def test_bounties_by_score(self):
+        self.stop()
+        self.start(self.db, "--trust-forwarded")
+        self.owners({SECRET: 1000, OTHER: 800, THIRD: 1200, FOURTH: 799, FIFTH: 1201})
+        found = self.hunt(plain(1000))
+        self.assertEqual(sorted(t for _, _, t in found), sorted([plain(800), plain(1200)]))
+        for token, _, _ in found:
+            self.assertRegex(token, "^[0-9a-f]{32}$")
+        self.assertEqual(self.rows("SELECT DISTINCT kind FROM encounters"), [("bounty",)])
+        self.call("POST", "/v1/join", {"secret": SIXTH, "name": "A"}, headers={"X-Forwarded-For": "192.0.2.9"})
+        for secret, points in ((FOURTH, 1000), (FIFTH, 1001), (SIXTH, 999)):
+            self.call("PUT", "/v1/team", {"team": plain(points)}, secret, headers={"X-Forwarded-For": "192.0.2.9"})
+        self.assertEqual(len(self.hunt(plain(1000))), 3)
+        self.assertEqual(self.call("POST", "/v1/bounties", {"team": "1/41"}, SECRET)[0], 400)
+
+    def test_item_only_for_stronger_team(self):
+        self.stop()
+        self.start(self.db, "--trust-forwarded")
+        self.owners({SECRET: 1000, OTHER: 1000, THIRD: 1001, FOURTH: 900})
+        items = {t: int(item) for _, item, t in self.hunt(plain(1000))}
+        self.assertEqual((items[plain(1000)], items[plain(900)]), (0, 0))
+        self.assertIn(items[plain(1001)], (73, 99, 88, 77, 89))
+
+    def test_result_pays_once(self):
+        token, item = self.pair()
+        self.assertIn(item, (73, 99, 88, 77, 89))
+        for _ in range(3):
+            self.assertEqual(self.result(token), (200, {"reward": item}))
+        self.assertEqual(self.result(token, "lost"), (400, {"error": "changed"}))
+
+    def test_bounty_token_lasts_30_days(self):
+        self.pair()
+        tokens = [self.hunt(plain(300))[0][0] for _ in range(3)]
+        for token, days in zip(tokens, (8, 29, 31)):
+            self.age(token, days)
+        self.assertEqual(self.call("POST", "/v1/candidates", {"team": plain(300)}, SECRET)[0], 200)
+        self.assertEqual([self.result(t)[0] for t in tokens], [200, 200, 400])
+
+    def test_open_bounties_bounded_apart_from_invasions(self):
+        first, _ = self.pair()
+        for _ in range(25):
+            self.call("POST", "/v1/candidates", {"team": plain(300)}, SECRET)
+        count = "SELECT COUNT(*) FROM encounters WHERE result = '' AND kind = "
+        self.assertEqual(self.rows(count + "'bounty'"), [(1,)])
+        for _ in range(15):
+            self.hunt(plain(300))
+        self.assertEqual(self.rows(count + "'bounty'"), [(10,)])
+        self.assertEqual(self.rows(count + "'invasion'"), [(20,)])
+        self.assertEqual(self.result(first)[0], 400)
+
+    def test_news_says_bounty(self):
+        token, _ = self.pair()
+        self.result(token, "lost")
+        self.assertEqual(self.call("POST", "/v1/news", {}, OTHER), (200, {"news": "lost 41736b6572 bounty\n"}))
+
+    def test_limits_apply(self):
+        self.assertEqual(self.call("POST", "/v1/bounties", {"team": team()})[0], 401)
+        self.stop()
+        self.start(self.db, "--daily-records", "1")
+        self.join()
+        self.assertEqual(self.hunt(team()), [])
+        self.assertEqual(self.call("POST", "/v1/bounties", {"team": team()}, SECRET), (429, {"error": "slow_down"}))
+        self.stop()
+        self.start(self.db, "--max-db-mb", "0")
+        self.assertEqual(self.call("POST", "/v1/bounties", {"team": team()}, SECRET), (503, {"error": "server_full"}))
+
+
 if __name__ == "__main__":
     unittest.main()

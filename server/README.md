@@ -1,6 +1,6 @@
 # SkyPC online service
 
-Accounts, item histories, shared teams and invasions for SkyPC's online features. One Python file, standard library only, SQLite database.
+Accounts, item histories, shared teams, invasions and bounties for SkyPC's online features. One Python file, standard library only, SQLite database.
 
 ## Run
 
@@ -34,7 +34,7 @@ To restore, stop the service and put the copy in place of `online.sqlite` (remov
 - Per event: its random ID, type, a short detail text, dungeon and floor numbers, run ID, the time the client gave.
 
 - Per shared team: its team string (species, names, levels, stats, moves, held item numbers) and strength score.
-- Per invasion: its random token, who asked and whose team it was, the result and the reward's item number.
+- Per invasion or bounty: its random token, who asked and whose team it was, the result and the reward's item number.
 
 No save files, no game data, no e-mail addresses, passwords or stored network addresses (the log lines on stderr do name
 the address of each request). `DELETE /v1/account` removes an account with all its items, events and team.
@@ -45,7 +45,8 @@ Request body 1 MiB, 2000 records per request, 200000 items and 600000 item state
 (`--max-items`, `--max-history`). Per address: 60 requests a minute, 5 joins an hour, 500000 records a day
 (`--daily-records`); an IPv6 /64 counts as one address. Above 2048 MiB of data (`--max-db-mb`) nothing more is stored
 (`503 server_full`); accounts and teams can still be deleted. A team or a question counts as one daily record.
-An account has at most 20 invasions without a result, each for 7 days; decided ones are forgotten after 30.
+An account has at most 20 invasions without a result, each for 7 days, and 10 bounties, each for 30; decided ones are
+forgotten after 30.
 `--invasion-chance` (default 15) is the percent per floor told to clients. The counts are forgotten when the service restarts.
 
 ## API
@@ -59,8 +60,9 @@ An account has at most 20 invasions without a result, each for 7 days; decided o
 | `PUT /v1/team` (Bearer) | `{"team": team string}` | `{"score": n}` |
 | `DELETE /v1/team` (Bearer) | | `{"deleted": true}` |
 | `POST /v1/candidates` (Bearer) | `{"team": the asker's}` | `{"chance": 0-100, "candidates": "<token> <reward item> <team>\n..."}` |
+| `POST /v1/bounties` (Bearer) | `{"team": the asker's}` | `{"bounties": "<token> <bonus item or 0> <team>\n..."}`, the item only for a stronger team |
 | `POST /v1/results` (Bearer) | `{"token", "result": "won" or "lost"}` | `{"reward": item number or 0}` |
-| `POST /v1/news` (Bearer) | `{}` | `{"news": "<won or lost> <asker name hex>\n..."}` |
+| `POST /v1/news` (Bearer) | `{}` | `{"news": "<won or lost> <asker name hex>[ bounty]\n..."}` |
 
 Results are reported by the player who was invaded; news tells the team's owner once. The client asks for
 candidates once per dungeon run and rolls the chance itself, once per floor.
