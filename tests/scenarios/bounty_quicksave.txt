@@ -23,24 +23,12 @@ repeat 3500 4800 90 press B 2
 step 5000 press Y+Up 6
 step 5100 press A 2
 repeat 5160 5300 50 press B 2
-repeat 5400 5900 50 press B 2
-shot 5990 m0
-step 6000 press X 2
-shot 6030 m1
-shot 6140 m2
-shot 6260 m3
-shot 6400 m4
-shot 6445 m5
-shot 6600 m6
-step 6040 press Down 2
-step 6060 press Down 2
-step 6080 press Down 2
-step 6100 press Down 2
-step 6120 press Down 2
-step 6160 press A 2
-step 6280 press A 2
-step 6420 press Up 2
-step 6460 press A 2
+step 6100 press X 2
+step 6140 press Down 2
+step 6260 press A 2
+step 6380 press A 2
+step 6520 press Up 2
+step 6560 press A 2
 shot 7000 saved
 frames 7101
 expect ^bounty: beaten \(3 left\)$

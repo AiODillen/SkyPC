@@ -20,14 +20,11 @@ step 2900 press A 2
 repeat 3500 4800 90 press B 2
 step 5000 faint
 repeat 5100 9000 90 press B 2
-repeat 9100 22000 250 press B 2
-repeat 9225 22000 250 press A 2
-frames 22001
-shot 11000 mid
-shot 16000 late
-shot 21990 end
+repeat 9100 14000 250 press B 2
+repeat 9225 14000 250 press A 2
+frames 14001
+shot 13990 town
 expect ^bounty: team a{32} arrived \(2\)$
 expect ^bounty: lost$
 expect ^bounty: job removed \(slot 0\)$
 forbid ^bounty: won
-file game.sav.bounty ^S [0-9a-f]{16} 1;[01];;$

@@ -31,10 +31,8 @@ shot 5340 outlaw_down
 step 5450 move 1
 repeat 5600 5850 50 press B 2
 shot 5900 all_down
-shot 6100 prompt
 repeat 6000 9000 30 press A 2
-shot 7500 later
-shot 8990 last
+shot 8990 leave_prompt
 frames 9001
 replay all_down
 expect ^bounty: beaten \(3 left\)$

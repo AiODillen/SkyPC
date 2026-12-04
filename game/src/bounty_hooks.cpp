@@ -46,6 +46,7 @@ struct Live {
     bool resumed = false;  // the loaded save's run, until its floor is up again
     int resume_turns = 0;
     uint32_t leader_fainting = 0;
+    uint32_t leader = 0;  // the leader's entity, as last seen at its turn (the game's pointer is empty outside it)
     // A beaten team: paid when its last member has fainted.
     uint16_t owed = 0;
     std::string owed_token, owed_name;
@@ -257,7 +258,7 @@ void attach(const std::filesystem::path& save_path, std::span<const uint8_t> sav
     l.at_write.reset(), l.pending.reset();
     l.passes = 0;
     l.state = {};
-    l.resumed = false, l.resume_turns = 0, l.leader_fainting = 0, l.owed = 0;
+    l.resumed = false, l.resume_turns = 0, l.leader_fainting = 0, l.leader = 0, l.owed = 0;
     l.ready = l.store.ready();
     if (const auto text = l.store.find(ledger::save_hash(save))) {
         if (const auto s = parse(*text)) l.state = *s;
@@ -311,6 +312,7 @@ void leader_frame(NtrCpu* c) {
     if (!l.pending && l.state.list.empty() && !l.state.run) return;
     const uint32_t d = ntr_rd32(c, kDungeonPtr), leader = ntr_rd32(c, kLeaderPtr);
     if (!in_ram(d) || !in_ram(leader) || cfie::coop) return;
+    l.leader = leader;
     testing_job(c, d);
     const uint16_t floor_key = floor_of(c, d);
     if (l.state.run && l.state.run->floor_key == floor_key) {
@@ -366,8 +368,8 @@ void fainted(NtrCpu* c, uint32_t entity) {
     Live& l = live();
     // (at once: the game offers to leave before the leader's next turn)
     if (l.owed) {
-        if (const uint32_t leader = ntr_rd32(c, kLeaderPtr); in_ram(leader)) {
-            invasion::Event e = invasion::pay(c, leader, std::exchange(l.owed, 0), "bounty " + l.owed_token);
+        if (const uint32_t m = monster_of(c, l.leader); in_ram(m) && ntr_rd8(c, m + kLeader)) {
+            invasion::Event e = invasion::pay(c, l.leader, std::exchange(l.owed, 0), "bounty " + l.owed_token);
             if (e.item) e.token = l.owed_token, e.team_name = l.owed_name, l.events.push_back(e);
         }
     }
