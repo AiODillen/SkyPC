@@ -158,6 +158,11 @@ std::vector<const Window*> Snapshot::textboxes() const {
     }
     return out;
 }
+const Window* Snapshot::job_summary() const {
+    for (const auto& w : windows)
+        if (w.mission_details && w.key.screen == 1 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
+    return nullptr;
+}
 const Window* Snapshot::portrait() const {
     const auto* d = dialogue();
     if (!d) return nullptr;
@@ -227,6 +232,18 @@ int Snapshot::bar_line(const Window& w) {
         return -1;
     }
     return w.count > 0 && w.cursor && w.selected+w.row_line < ys.size() ? ys[w.selected+w.row_line] : -1;
+}
+std::set<int> Snapshot::spaced_rows(const Window& w) {
+    std::map<int,std::vector<int>> rows;
+    for (const auto& g : w.text.glyphs) if (g.requested_code > 0x20 && g.requested_code != 0x7F) rows[g.y].push_back(g.x);
+    std::set<int> out;
+    for (auto& [y,xs] : rows) {
+        std::sort(xs.begin(),xs.end());
+        bool spaced = xs.size() >= 10;
+        for (size_t i = 1; spaced && i < xs.size(); ++i) spaced = xs[i]-xs[i-1] >= 8;
+        if (spaced) out.insert(y);
+    }
+    return out;
 }
 std::vector<TextRun> Snapshot::runs(const Window& w) {
     std::map<int,std::vector<const GlyphAtom*>> rows;
@@ -716,6 +733,9 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             // DigitInputMenuInit 0x0203975C), set at creation. Drawn natively like other TextBoxes, plus their cursor from the input context.
             const uint32_t cb = m.get(ptr+4);
             v.interactive = cb >= 0x02036AA8 && cb < 0x0203975C;
+            // The job lists' summary box (EU CreateJobSummary 0x02069B98 -> callback 0x0206A058; the other job details box, EU
+            // 0x02069B28 -> 0x02069E84).
+            v.mission_details = cb == 0x0206A058 || cb == 0x02069E84;
             if (v.interactive) {
                 const uint32_t ctx = 0x022A845C + uint32_t(i) * 0x30;
                 auto& ic = v.input_cursor;

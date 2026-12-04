@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,6 +64,7 @@ struct Window {
     std::string fallback;
     uint32_t state = 0, page = 0, pages = 0, selected = 0, visible = 0, count = 0; // visible/count: Inventory list only
     bool interactive = false; // name-entry keyboard / field TextBox (the port draws its letter cursor and entry caret from `input_cursor`)
+    bool mission_details = false; // a TextBox filled by the job lists' mission-details callbacks: the "Job Summary"
     // The window's input cursor context (EU 0x022A845C + slot*0x30: +0 active, +4 kind, +0xC/+0x10 screen px, +0x2A screen), read for the
     // name-entry boxes: kind 3 = the letter arrow (left of the selected key), 5 = the entry caret (up-triangle under the insertion point).
     // The context is not the box it points into (the field's context holds the keyboard's arrow and vice versa): positions are screen px.
@@ -117,6 +119,9 @@ struct Snapshot {
     const Window* menu() const; // the one actionable Simple/ParentMenu the port draws; unlike target() other unknown windows do not block drawing (input still needs target())
     const Window* list() const; // the screen-0 ov10 inventory list the port draws itself: title + rows from its glyph journal
     std::vector<const Window*> textboxes() const; // first screen-0 TextBox (0x0202FD50, description/area name) with a plain glyph journal
+    // The Job Summary the job lists put on the other DS screen (screen 1), once printed. Not in drawn(): it is never taken from the
+    // game; single-screen play, which hides that screen, shows a copy beside the list.
+    const Window* job_summary() const;
     const Window* portrait() const; // portrait window on the dialogue's screen with a stable asset while a dialogue is shown (supported mode)
     // The same window in its one-frame loading (2: expression change) or closing (4) state, while a dialogue is shown: the port keeps
     // drawing the previous portrait then (the original is claimed in those states too), so nothing flickers or jumps.
@@ -133,6 +138,9 @@ struct Snapshot {
     std::array<uint16_t,256> palette_sub{}; // engine B BG palette (screen-1 windows: the questionnaire's aura reading)
     const std::array<uint16_t,256>& palette_of(const Window& w) const { return w.key.screen == 1 ? palette_sub : palette; }
     static std::vector<TextRun> runs(const Window& w); // journal -> positioned runs (one per contiguous same-colour stretch of a row)
+    // Rows (glyph y) of letters set in places of their own (the Job Summary's Wonder Mail S password: 10+ glyphs, each at least 8 px
+    // from the next): drawn glyph by glyph, since the host font's wider letters ran into each other in a flowing run.
+    static std::set<int> spaced_rows(const Window& w);
     // Panels drawn from the journal (rich, advanced, collection, moves): the journal line (its glyph-top y in window px) the native
     // selection bar is on, or -1 for none. The line under the game's own arrow when it shows one, else the selected row's line.
     static int bar_line(const Window& w);

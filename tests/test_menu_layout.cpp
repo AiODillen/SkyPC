@@ -2,6 +2,7 @@
 // everything inside the visible picture, no overlaps; the game's own places when there is no room.
 #include <cmath>
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 #include "menu_layout.hpp"
@@ -20,6 +21,33 @@ bool overlap(const eos::menu_layout::Box& a, const eos::menu_layout::Box& b) {
 }  // namespace
 
 int main() {
+    {   // beside_summary: a job list (26x17 tiles), its hint box, the job's actions and the Yes/No over them, with the Job Summary
+        // (28x20 tiles) the DS shows on its other screen, at 16:9, 4:3, 21:9 and a small window
+        const eos::menu_layout::Box list{16, 16, 208, 136}, hint{16, 160, 208, 16}, actions{176, 40, 64, 48}, yesno{176, 112, 64, 32};
+        for (const auto [W, H] : {std::pair{1280.0f, 720.0f}, std::pair{960.0f, 720.0f}, std::pair{1680.0f, 720.0f}, std::pair{640.0f, 480.0f}, std::pair{2560.0f, 1440.0f}}) {
+            const eos::menu_layout::Box area{0, 0, W, H};
+            const auto alone = eos::menu_layout::beside_summary({list, hint}, 224, 160, area, H / 192.0f);
+            const auto menus = eos::menu_layout::beside_summary({list, hint, actions, yesno}, 224, 160, area, H / 192.0f);
+            check(alone.ok && menus.ok && menus.boxes.size() == 4, "job summary: arranged");
+            if (!alone.ok || !menus.ok) continue;
+            auto all = menus.boxes; all.push_back(menus.summary);
+            for (const auto& b : all) check(b.x >= 0 && b.y >= 0 && b.x + b.w <= W + 0.5f && b.y + b.h <= H + 0.5f, "job summary: inside the window");
+            for (const auto& b : menus.boxes) check(!overlap(b, menus.summary), "job summary: covers neither the list nor a menu");
+            check(std::fabs(menus.summary.w - 224 * menus.scale) < 0.5f && std::fabs(menus.summary.h - 160 * menus.scale) < 0.5f, "job summary: DS proportions");
+            check(menus.summary.x > menus.boxes[0].x + menus.boxes[0].w, "job summary: right of the list");
+            check(std::fabs(menus.summary.y - menus.boxes[0].y) < 0.5f, "job summary: level with the list's top");
+            // the list's screen keeps the game's own relative places (a submenu lies where the game puts it)
+            check(std::fabs(menus.boxes[2].x - menus.boxes[0].x - 160 * menus.scale) < 0.5f && std::fabs(menus.boxes[1].y - menus.boxes[0].y - 144 * menus.scale) < 0.5f, "job summary: the game's places");
+            // a submenu opening moves nothing
+            check(std::fabs(alone.boxes[0].x - menus.boxes[0].x) < 0.5f && std::fabs(alone.summary.x - menus.summary.x) < 0.5f && alone.scale == menus.scale, "job summary: stable with submenus");
+            check(menus.scale <= H / 192.0f + 1e-3f, "job summary: never larger than the picture's scale");
+        }
+        // a talk box under it: the area ends above the box
+        const auto cut = eos::menu_layout::beside_summary({list, hint}, 224, 160, {0, 0, 1280, 500}, 3.75f);
+        check(cut.ok && cut.summary.y + cut.summary.h <= 500.5f, "job summary: above a talk box");
+        check(!eos::menu_layout::beside_summary({}, 224, 160, {0, 0, 1280, 720}, 3.75f).ok, "job summary: no list, nothing");
+    }
+
     using namespace eos::menu_layout;
     {   // clear_of: the dungeon's X menu at 4:3 (960x720, 3.75 px per DS px) and team cards at the top left (2 members)
         const Box cards{10, 10, 170, 120};

@@ -532,6 +532,29 @@ errors, copyright guard clean). Picked onto `online`.
 
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
+## 2026-12-04: the Job Summary beside the job lists (branch `fix/job-summary`, not merged)
+
+**Done** (user: single-screen play showed the job list but never what a job asks or pays)
+- The DS's lower-screen "Job Summary" is drawn right of the list and follows the highlighted job: Job Bulletin Board, Outlaw
+  Notice Board, the board's Job List, X > Job List, also with the actions menu and Delete's Yes/No open (nothing covered).
+  Only in the single-screen layout with native UI on; presentation only (no guest writes). `menu_layout::beside_summary`,
+  `Snapshot::job_summary`, main.cpp `place_native_ui`; the Wonder Mail S letters are placed one by one (`spaced_rows`).
+- New scenarios, pictures looked at: `job_summary` (16:9), `job_summary_4_3` (menu and HUD size 200%), `job_summary_21_9`.
+  Units: `native_ui`, `menu_layout`. The pictures of `job_board_list`, `native_menus_board_outlaw`, `native_menus_board_delete`
+  and `native_menus_x_job_delete` change (the summary is there now).
+- Against the commit before: native UI off gives identical pictures and frame hashes (20801 lines compared); stacked layout
+  gives identical state hashes (18900 frames), pictures equal up to the run-to-run noise noted in USER_CHECKS (Bugs).
+
+**Broken / open**
+- Not covered: a summary shown without a list (Wonder Mail S received by password, ov06 accept screens): still hidden there.
+- The dungeon's Others > Mission objectives has no lower-screen summary: unchanged.
+- References are in this worktree's `scenarios/goldens/` only (git-ignored): copy the seven job folders to `port/scenarios/goldens/`
+  at the merge. Full ctest not run. Not in the `port/` dev build (another branch is checked out there).
+
+**Next**
+- Merge `fix/job-summary` into the branch the next release comes from (`main.cpp` and `game_ui.cpp` also change on `online`),
+  copy the references, `./dev port build`, run `ctest -R 'job_|native_menus_board|native_menus_x_job|menu_layout|native_ui'`.
+
 ## 2026-12-03: 0.6.9-alpha published (jobs can be deleted; menu fixes)
 
 **Done** (user: "merge the fixes we did ... then publish a new version with all the fixes")

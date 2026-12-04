@@ -22,6 +22,10 @@ with the native work. Tick/remove items when the user confirms them.
   town (Gummis, TMs, evolution items), giving up a quicksaved adventure, a defeat caused by a partner or escort fainting.
   Known gaps, which read "unknown" or "lost_track": enemy drops (read as floor
   pickups), mission rewards, gifts, Wonder Mail, Recycle Shop prizes, Sell All, selling from storage, the dungeon shop.
+- 2026-12-04 Job Summary (in `online`, not yet in `main`): on the Job Bulletin Board, the Outlaw Notice Board, the board's Job List
+  and X > Job List (single-screen layout) the summary stands right of the list and follows the highlighted job. Is the size
+  comfortable on your screen (the pair is centred; at 16:9 the list is a little smaller than before, at 4:3 clearly smaller)?
+  Can you read and copy the Wonder Mail S code? If you swap to the bottom screen by hand it stays as before.
 - 2026-12-01 Save prompt after the first night (after Wigglytuff registers the team and you sleep): "Would you like to save
   your adventure?" and the Quick Tip lines now show on the main screen with either screen first (Settings > Display swap).
 - 2026-12-01 0.6.5-alpha (published): run the Windows zip on a real PC (this version has not been run on Windows or Proton); after loading an older save, is it a problem that its achievement pop-up (5-6 s) holds back other notes, e.g. "Team control: Manual"?
@@ -148,11 +152,16 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Saves: save in bed, quit, restart, continue (and an original-game save loads).
 
 ## Bugs (collected, parked until the native work is done)
-- 2026-12-04 Job boards, default single layout (headless, `eos-board`): the Job Summary (description, client, objective, reward, restrictions) is on the DS bottom screen and is not shown, on the bulletin board's list (`--layout side`/`stacked` show it). The board menu's "Job List" works once a job is accepted (the earlier note that it showed nothing was a mis-driven test).
 - 2026-11-27 Chapter card ("Chapter 2" after Beach Cave): the previous screen's "The Pokemon Company / CHUNSOFT / PRESENTS" shows
   in teal under the title (also with Show original). Is it on a real DS? Text itself is sharp; Graphics > Scaling filter Sharp is crisper.
 - [fixed 2026-11-27] ctest native_presentation_report under offscreen: RmlUi box-shadow texture noise; compared with a tolerance now (EOS_STATUS (8)).
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
+- 2026-12-04 (agent) Interface size 200% (Settings > Interface): a native text panel takes its frame's width out of its own box,
+  so small boxes can clip their text at the bottom in small windows (job list screens: fixed with `Placement::outside`).
+- 2026-12-04 (agent) A job's actions menu (Take Job / Delete / Exit) has much smaller text than the same menu once the Yes/No is
+  open over it (`scenario_native_menus_x_job_delete`, `xactions` / `xconfirm`).
+- 2026-12-04 (agent) Stacked layout, job board walk: two runs of the same build give equal state hashes but different picture
+  hashes from about frame 750 on, and the job list shots differ by 30-70 pixels (max delta 25) around y=306 at 1280x720.
 - [fixed 2026-12-03] Dungeon move menu greyed out every entry (mouse clicks did nothing).
 - [fixed 2026-12-03] Jobs could not be deleted from the job list (the Yes/No was invisible). Please check it on your save.
 - [fixed 2026-12-02, branch `menus`, unreleased] Friend code entry had no digit pad; Sky Jukebox and Options menus old-style.
