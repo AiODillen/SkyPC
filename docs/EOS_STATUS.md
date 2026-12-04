@@ -1,5 +1,17 @@
 # Explorers of Sky port status
 
+## 2026-12-04: bounties design drafted (branch `online`)
+
+**Done**
+- Owner: bounties are vanilla jobs with a shared leader and team as the villains, both as outlaw jobs and as cafe
+  challenge letters. Design: `docs/superpowers/specs/2026-12-04-bounties-design.md`. No code changed.
+
+**Open**
+- Owner has not approved the design. Spike not started; floor and boss-room behaviour unverified.
+
+**Next**
+- On approval: write the plan (superpowers:writing-plans), spike first.
+
 ## 2026-12-04: HANDOVER. Invasions done, friend rescue removed (branch `online`, not merged, not pushed)
 
 **Done**
