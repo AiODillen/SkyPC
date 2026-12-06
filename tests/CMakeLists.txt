@@ -88,6 +88,12 @@ if(NOT MSVC)
 endif()
 add_test(NAME layout COMMAND test_layout)
 
+# Which roster row the team panel reads its names from (header only).
+add_executable(test_team_overlay test_team_overlay.cpp)
+target_include_directories(test_team_overlay PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+target_link_libraries(test_team_overlay PRIVATE ntr_runtime ntr_common)
+add_test(NAME team_overlay COMMAND test_team_overlay)
+
 # The dungeon overlays' layout (team cards, floor, map) at every window size and aspect setting; geometry only.
 add_executable(test_overlay_layout test_overlay_layout.cpp ${PROJECT_SOURCE_DIR}/game/src/overlay_layout.cpp ${PROJECT_SOURCE_DIR}/game/src/video.cpp)
 target_include_directories(test_overlay_layout PRIVATE ${PROJECT_SOURCE_DIR}/game/src)

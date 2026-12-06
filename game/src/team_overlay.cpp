@@ -14,9 +14,10 @@ bool in_ram(uint32_t a) { return a >= 0x02000000 && a < 0x02400000; }
 constexpr uint32_t kEntityTable = 0x12B28, kInfoOffset = 0xB4;
 // The nickname is in the team table: struct team_member active_team_rosters[3][4] at +0x936C (104 bytes each; the main team is the
 // first row), name[10] at +0x5E.
-constexpr uint32_t kRosterOffset = 0x936C, kRosterStride = 104, kRosterName = 0x5E;
+constexpr uint32_t kRosterName = 0x5E;
 
 }  // namespace
+
 
 int read_team(ntr::Runtime& rt, TeamMember out[4]) {
     const uint32_t dungeon = rt.peek32(kDungeonPtr);
@@ -38,8 +39,11 @@ int read_team(ntr::Runtime& rt, TeamMember out[4]) {
         m.leader = rt.peek8(info + 0x7) != 0;
         const uint32_t table = rt.peek32(kTeamMemberTablePtr);
         if (in_ram(table)) {
+            // The team in play: the main team, or a special episode's (Bidoof and Snover are not the hero and partner of the
+            // main story; issue #2 showed the main team's names on their cards).
+            const uint32_t row = active_roster_row(table, rt.peek32(table + kActiveRosterPtr));
             for (int k = 0; k < 10; k++) {
-                const uint8_t c = rt.peek8(table + kRosterOffset + kRosterStride * uint32_t(slot) + kRosterName + uint32_t(k));
+                const uint8_t c = rt.peek8(row + kRosterStride * uint32_t(slot) + kRosterName + uint32_t(k));
                 if (!c) break;
                 m.name[k] = (c >= 0x20 && c < 0x7F) ? char(c) : '?';
             }

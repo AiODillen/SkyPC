@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-12-06: GitHub issues #2 and #3 fixed (branch `fix/issues-2-3` from main; also on `online` for the dev build)
+
+**Done**
+- #3 (Start/R shows the game's Controls chart, then L3 flips between it and the world): R in town is "talk with partner";
+  the game puts its chart on one screen. The single layout only avoided a chart when the preferred screen was blank
+  (`Presenter::compute_layout`); now a chart screen is never the main view or the inset while the other screen is not blank
+  or a chart too, whatever the swap setting. Test: `scenario_partner_talk_chart` (the reporter's inputs and settings from
+  the bug dump, local save `scenarios/issue3-town`, seen failing with `Controls chart shown (frame 1311)` first) and
+  `test_layout` `test_chart_screen_is_never_main`.
+- #2 (special episodes: Bidoof and Snover cards read "<hero>" and "<partner>" of the main story): the dungeon team panel
+  (`team_overlay.cpp read_team`) read nicknames from `active_team_rosters` row 0 (main team). It now follows the team table's
+  `active_roster` pointer (+0x984C), checked to be the start of one of the three rows (`active_roster_row`, ctest
+  `team_overlay`). Checked by replaying the reporter's recording (see below).
+
+**Open**
+- Other port code that names team members from the main team's table: only `invasion_director` (already uses `active_roster`)
+  and `speed_hooks` (Exp. Share skips special episodes) were found; no others looked at.
+
+**Next**
+- The user's release decision; the two issues can be closed once a build with these commits is published.
+
 - 2026-11-25: dump replay that differs (MISMATCH, e.g. after a viewport fix) now offers "Continue anyway" in the dialog instead of only Close (which quit the game). Use it to verify fixes against an old dump.
 
 ## 2026-12-04: 0.6.9-1-alpha published (job board fix)
