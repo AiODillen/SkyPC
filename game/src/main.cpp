@@ -35,6 +35,7 @@
 #include "game_module.hpp"
 #include "report.hpp"
 #include "input.hpp"
+#include "menu_chord.hpp"
 #include "input_script.hpp"
 #include "main_thread.hpp"
 #include "ntr/rom.hpp"
@@ -2926,6 +2927,13 @@ private:
         uint32_t b = 0;
         for (int i = 0; i < input::kFirstAppAction; i++)
             if (down[i]) b |= kDsBits[i];
+        // The gamepad's menu chord (R + Start, ui/input.cpp) is the interface's: the game must not read its R (talk with partner)
+        // in the frames before the menu opens (issue #3).
+        if (gamepad_ && !exclusive) {
+            const bool r_held = SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) ||
+                                SDL_GetGamepadAxis(gamepad_, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) >= 16384;
+            if (menu_chord_.update(SDL_GetGamepadButton(gamepad_, SDL_GAMEPAD_BUTTON_START), r_held)) b &= ~(ntr::KeyR | ntr::KeyStart);
+        }
         // The left stick: the D-pad direction nearest its own (one of eight), and for analog movement its direction
         // and how far it is pushed past the deadzone.
         float lx = 0, ly = 0;
@@ -3993,6 +4001,7 @@ public:
     std::multimap<uint64_t, std::string> acting_at;        // debugging: --acting-at-frame: "LEVEL/SCENE" story scenes to start
     std::vector<std::string> acting_pending_;              // (waiting for ground mode to take a request)
     std::string acting_waiting_;                           // the request last logged as waiting for ground mode
+    input::MenuChordFilter menu_chord_;                    // R + Start on the gamepad: the interface's, not the game's
     bool chart_shown_ = false;                             // a Controls chart is on a shown screen (logged on change)
     std::multimap<uint64_t, std::pair<int, int>> resize_at;  // debugging: --resize-at-frame: window sizes
     bool title_seen_ = false;  // the title menu has been up: the intro movie is over
