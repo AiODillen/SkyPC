@@ -1,5 +1,27 @@
 # Explorers of Sky port status
 
+## 2026-12-06 (4): 0.6.9-2-alpha published (issues #2, #3)
+
+**Done**
+- Published: `main` + tag `v0.6.9-2-alpha` (17ab294) pushed to origin and gitea; GitHub pre-release
+  https://github.com/AiODillen/SkyPC/releases/tag/v0.6.9-2-alpha with AppImage, Windows zip (cross-built), SHA256SUMS.txt;
+  notes `../work/release-notes-0.6.9-2.md`. Only the fix commits went to main; `online` is unchanged and unpushed.
+  AppImage `37381972490cfa8ed0c9b9c8492e401d1792cc8fa3712b317311fb9556c00961`,
+  zip `a6d94066aa863024b6fbc29da75458eb732d82d081506011cf42e3fd54aadf37`; downloaded assets match SHA256SUMS.txt.
+- Evidence: full ctest on 17ab294 129/129 (`../work/release-0.6.9-2-ctest.log`, worktree `../wt/port-release`); Linux package
+  smoke OK, start screen "Version 0.6.9-2-alpha" looked at; SOURCE.txt -> 17ab294; no ROM/save in the zip.
+- Trap: run the release suite on the UNTAGGED commit. At an exact tag `FFCC_GIT_REV` is empty and the build acts as a release
+  build, which pauses achievements for scripted runs: 7 `scenario_achievements_*` fail (log line "paused until the next start
+  (release build)"). Tag after the suite passes.
+
+**Open**
+- The two GitHub issues are still open (owner closes them). Not run on Windows; the gamepad R + Start fix needs a real pad
+  (USER_CHECKS).
+- Special-episode layout survey still running (entry below); the picker page is not republished yet.
+
+**Next**
+- Survey finished -> build page data, republish the picker page, owner picks, `apply_picks.py`, rows in the next release.
+
 ## 2026-12-06 (3): survey widened to every special-episode routine (branch `online`)
 
 **Done**
