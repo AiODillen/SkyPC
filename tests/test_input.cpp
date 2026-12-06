@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "input_latch.hpp"
+#include "menu_chord.hpp"
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -122,7 +123,23 @@ void test_fast_mashing_lag_is_bounded() {
 
 }  // namespace
 
+// Issue #3: R + Start (the menu chord) is not game input from the moment both are down until both are up.
+void test_menu_chord_filter() {
+    input::MenuChordFilter f;
+    CHECK(!f.update(false, false));
+    CHECK(!f.update(true, false));   // Start alone: the game's
+    CHECK(f.update(true, true));     // R joins: the chord
+    CHECK(f.update(true, false));    // Start let go first: R is still the chord's
+    CHECK(f.update(false, true));
+    CHECK(!f.update(false, false));  // both up
+    CHECK(!f.update(false, true));   // R alone afterwards: the game's (talk with partner)
+    CHECK(f.update(true, true));
+    CHECK(f.update(false, true));    // R held on after Start: still the chord
+    CHECK(!f.update(false, false));
+}
+
 int main() {
+    test_menu_chord_filter();
     test_tap_is_seen();
     test_mashing_is_seen();
     test_stall_keeps_presses();

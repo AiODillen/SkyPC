@@ -35,7 +35,7 @@ add_test(NAME gx COMMAND test_gx)
 
 # What the DS sees of the host's buttons (taps, mashing) against a game that reads them every second frame.
 add_executable(test_input test_input.cpp)
-target_include_directories(test_input PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
+target_include_directories(test_input PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src ${PROJECT_SOURCE_DIR}/game/src)
 add_test(NAME input COMMAND test_input)
 
 # settings.ini round trip and the controls window's binding rules.
