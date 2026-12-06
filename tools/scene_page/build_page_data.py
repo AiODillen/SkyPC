@@ -36,7 +36,10 @@ def run_label(name):
     if name in RUN_LABEL:
         return RUN_LABEL[name]
     m = re.match(r"EVENT_M(\d\d)_", name)
-    return f"Story M{m.group(1)} ({name})" if m else name
+    if m:
+        return f"Story M{m.group(1)} ({name})"
+    m = re.match(r"EVENT_S(\d\d)_", name)
+    return f"Special episodes S{m.group(1)} ({name})" if m else name
 
 
 # --- scene_layouts.txt rows -------------------------------------------------------------------------------------------

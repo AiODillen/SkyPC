@@ -1,5 +1,28 @@
 # Explorers of Sky port status
 
+## 2026-12-06 (2): 0.6.9-2 release in progress; special-episode layout survey started (branch `online`)
+
+**Done**
+- 0.6.9-2 (issues #2, #3) is on local `main` (17ab294) with tag `v0.6.9-2-alpha`, NOT pushed, NOT published yet. First full
+  suite on the code before the chord fix: 129/129. The suite is re-running on 17ab294 (`../work/release-0.6.9-2-ctest.log`,
+  worktree `../wt/port-release`); then package linux/windows from a plain clone (`../work/rel-069-2`), smoke, SHA256SUMS,
+  push main + tag, GitHub pre-release. The Linux AppImage of the earlier tag commit was built and smoke-tested (start screen
+  "Version 0.6.9-2-alpha"); it must be rebuilt, the tag moved after it.
+- Root cause of #3 found late: the gamepad menu chord R + Start also reached the game (R = talk with partner): `MenuChordFilter`
+  (`game/src/menu_chord.hpp`, `update_input`), unit test in ctest `input`; the pad wiring cannot be tested headless.
+- Special episodes have no rows in `scene_layouts.txt` (only dungeons, `ovl=29`, are covered). Survey started for the picker page:
+  `tools/scene_page/jobs_special.txt` (first routine of each S group, 13 runs, `run_one.sh`, frozen binary `../work/survey/bin`,
+  log `../work/survey/special.log`); `build_page_data.py` labels `EVENT_S*` runs. The `EVENT_N*` "other stories" are not surveyed.
+
+**Broken / open**
+- Not known yet whether the `common/EVENT_S*` routines run from the main-story save (`scenarios/eos-town`): check `runs/EVENT_S*/run.log`.
+- The page (https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo) is not republished with the new scenes yet.
+
+**Next**
+- When the survey ends: `python3 tools/scene_page/build_page_data.py ../work/survey/page`, publish the page from `../work/survey/page`
+  with `capabilities: {db: {}}` (same artifact, keeps the picks); the owner picks; `apply_picks.py`.
+- Finish the 0.6.9-2 release as above. Layout rows for special episodes are a later release, not 0.6.9-2.
+
 ## 2026-12-06: GitHub issues #2 and #3 fixed (branch `fix/issues-2-3` from main; also on `online` for the dev build)
 
 **Done**
