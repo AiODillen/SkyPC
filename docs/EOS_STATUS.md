@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-06 (3): survey widened to every special-episode routine (branch `online`)
+
+**Done**
+- User decision: do not limit the special-episode scenes to save runtime; every scene gets a pick. `tools/scene_page/jobs_special.txt`
+  (13 first routines) and `jobs_special_rest.txt` (all other `EVENT_S*`, ~135, names taken from the game's strings; `EVENT_STATION`
+  left out) run with `run_one.sh` (4 + 4 parallel, logs `../work/survey/special.log`, `special_rest.log`). The first runs play from
+  the main save (chapter 29.x, scripts `S01P0101`...), so the routines work from `scenarios/eos-town`.
+
+**Broken / open**
+- The runs were still going when this was written; consecutive routines replay shared scenes (the page builder groups by script).
+- `EVENT_N*` ("other stories", 170 names) are not surveyed; ask the owner whether to.
+
+**Next**
+- When both logs end with `finished`: `python3 tools/scene_page/build_page_data.py ../work/survey/page`, copy `index.html`, publish to
+  the same artifact (keeps picks, `capabilities: {db: {}}`), owner picks, `apply_picks.py`.
+- 0.6.9-2 release steps are unchanged (see the entry below).
+
 ## 2026-12-06 (2): 0.6.9-2 release in progress; special-episode layout survey started (branch `online`)
 
 **Done**
