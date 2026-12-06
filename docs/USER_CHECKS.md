@@ -6,6 +6,10 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- 2026-12-06 Issues #2 and #3 (0.6.9-2): with a gamepad, open the menu with R + Start while walking in town: no partner talk
+  starts and the screen does not change (R alone still talks to the partner; the pad wiring cannot be tested headless).
+  Keyboard: R in town opens the partner's talk box over the world, never the game's Controls chart. In a special episode
+  (Bidoof's Wish, Star Cave) the team cards on the left read Bidoof and Snover, not your names.
 - 2026-12-04 Job Summary (released as 0.6.9-1-alpha; the Windows zip has not been run on Windows): on the Job Bulletin Board, the Outlaw Notice Board, the board's Job List
   and X > Job List (single-screen layout) the summary stands right of the list and follows the highlighted job. Is the size
   comfortable on your screen (the pair is centred; at 16:9 the list is a little smaller than before, at 4:3 clearly smaller)?
