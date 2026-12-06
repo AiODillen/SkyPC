@@ -98,7 +98,35 @@ void test_touch_follows_the_layout() {
 
 }  // namespace
 
+// Issue #3: a screen with the game's Controls chart is never the main view or the inset in the single layout, whichever
+// screen the player's swap picks; with a chart on both (or the other screen blank) nothing is switched.
+void test_chart_screen_is_never_main() {
+    for (const bool swap : {false, true}) {
+        for (const bool second : {false, true}) {
+            video::Presenter p;
+            video::LayoutSettings l;
+            l.swap = swap;
+            l.second_screen = second;
+            p.layout(1920, 1080, l);
+            p.set_chart_screens(1);  // the top screen shows the chart
+            CHECK(p.main_screen() == 1);
+            for (int i = 0; i < p.view_count(); i++) CHECK(p.view(i).screen == 1);
+            p.set_chart_screens(2);  // the bottom screen
+            CHECK(p.main_screen() == 0);
+            for (int i = 0; i < p.view_count(); i++) CHECK(p.view(i).screen == 0);
+            p.set_chart_screens(0);
+            CHECK(p.main_screen() == (swap ? 1 : 0));  // gone: the player's choice again
+        }
+    }
+    video::Presenter p;
+    video::LayoutSettings l;
+    p.layout(1920, 1080, l);
+    p.set_chart_screens(3);  // both: nothing better to show
+    CHECK(p.main_screen() == 0);
+}
+
 int main() {
+    test_chart_screen_is_never_main();
     test_default_is_one_screen();
     test_wide_window_uses_the_pillar();
     test_tall_window_uses_the_bar();

@@ -7,6 +7,9 @@ with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
 
+- 2026-12-06 Issues #2 and #3 (branch `fix/issues-2-3`): in town press R (talk with partner) with a gamepad or the keyboard: the
+  world stays on screen with the partner's talk box, and the swap key (L3 / F2) no longer shows the game's Controls chart.
+  In a special episode (Bidoof's Wish, Star Cave) the team cards on the left read Bidoof and Snover, not your names.
 - Wanted teams (branch `online`; needs your server and a second account with *Share my team*): switch on Online >
   *Bounties*, enter a dungeon once, go back to town. A plain arrest job in a cleared dungeon should name the other team's
   leader. Take it (off "Suspended"), play it: tracker and messages name the leader; the others appear on the floor; the

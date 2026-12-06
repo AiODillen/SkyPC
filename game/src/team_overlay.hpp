@@ -23,6 +23,17 @@ struct TeamMember {
 constexpr uint32_t kDungeonPtr = 0x02354138;        // DUNGEON_PTR (overlay 29)
 constexpr uint32_t kTeamMemberTablePtr = 0x020B138C;  // TEAM_MEMBER_TABLE_PTR (arm9)
 
+// The address of the roster row (4 team_member of 104 bytes) the names are read from: `active_roster` (the team table's pointer
+// at +0x984C) when it is the start of one of the three rows of active_team_rosters, else the main team's row.
+constexpr uint32_t kRosterOffset = 0x936C, kRosterStride = 104;  // active_team_rosters in the team table; sizeof(team_member)
+constexpr uint32_t kActiveRosterPtr = 0x984C;                    // team_member* active_roster: the row of the team in play
+inline uint32_t active_roster_row(uint32_t table, uint32_t active_roster) {
+    const uint32_t first = table + kRosterOffset, end = first + 3 * 4 * kRosterStride;
+    // (a pointer that is not at the start of one of the three rows is not trusted: the main team's row)
+    if (active_roster < first || active_roster >= end || (active_roster - first) % (4 * kRosterStride) != 0) return first;
+    return active_roster;
+}
+
 // The team members of the running dungeon (up to four), from the monster slots of the entity table. Returns how many.
 int read_team(ntr::Runtime& rt, TeamMember out[4]);
 

@@ -1,0 +1,111 @@
+# Issue #3: R in town (talk with partner) makes the game put its Controls chart on one screen. The single layout must keep
+# the world as the main screen (the always-forbidden "Controls chart shown"). The reporter's own inputs (bug dump of #3).
+save issue3-town
+step 241 press Start 2
+step 324 press B 11
+step 469 press B 10
+step 536 press A 9
+step 595 press A 10
+step 663 press A 9
+step 794 press Left 2
+step 796 press B+Left 26
+step 822 press B 1
+step 823 press B 1
+step 824 press B+Up 24
+step 848 press B 3
+step 887 press B+Up 10
+step 897 press B 21
+step 918 press B+Down 25
+step 943 press B+Down 11
+step 1309 press R 3
+shot 1330 partner_talk
+shot 1500 partner_talk_later
+frames 1560
+setting interface.achievement_toasts=false
+# the reporter's settings
+setting display.layout=single
+setting display.swap_screens=false
+setting display.second_screen=false
+setting display.auto_main_screen=true
+setting display.dungeon_inset=false
+setting display.inset_in_margin=true
+setting display.fill_bars=true
+setting display.pip_size=30
+setting display.side_align=bottom
+setting display.aspect=16:9
+setting display.fit_maps=true
+setting display.team_overlay=true
+setting display.team_size=100
+setting display.minimap_size=100
+setting display.hud_cards_at=auto
+setting display.hud_map_at=auto
+setting interface.native_ui=supported
+setting graphics.native_world=supported
+setting debug.show_original=false
+setting debug.native.menus=true
+setting debug.native.rich_menus=true
+setting debug.native.advanced_menus=true
+setting debug.native.collection=true
+setting debug.native.bag=true
+setting debug.native.moves=true
+setting debug.native.dialogue=true
+setting debug.native.portrait=true
+setting debug.native.textboxes=true
+setting debug.native.alert=true
+setting debug.native.sub_screen=true
+setting debug.native.hud_cards=true
+setting debug.native.hud_map=true
+setting debug.native.floors=true
+setting debug.native.sprites=true
+setting debug.native.scene_layouts=true
+setting debug.native.menu_columns=true
+setting display.hud_edges=true
+setting display.hud_size=100
+setting graphics.renderer=opengl
+setting graphics.scale=auto
+setting graphics.filter=linear
+setting graphics.better_polygons=true
+setting graphics.hires_coordinates=true
+setting graphics.stable_textures=true
+setting graphics.sprite_smoothing=pixel-art
+setting graphics.texture_smoothing=smooth
+setting graphics.interpolate=true
+setting graphics.display_rate=true
+setting graphics.pacing=vsync
+setting graphics.rate_cap=0
+setting audio.volume=100
+setting audio.menu_sounds=true
+setting interface.ui_scale=0
+setting interface.game_font=pixel
+setting interface.menu_style=rim
+setting interface.item_info=true
+setting interface.talk_size=100
+setting interface.skip_prelaunch=false
+setting interface.check_updates=true
+setting interface.preset_chosen=true
+setting interface.greeting_shown=true
+setting game.language=english
+setting game.skip_logos=true
+setting game.fast_loading=true
+setting game.fast_saving=true
+setting game.skip_intro=true
+setting game.skip_seen_scenes=false
+setting game.no_tips=false
+setting game.weather_no_stop=false
+setting game.short_camera_pauses=false
+setting game.fast_chimecho=true
+setting game.team_control=true
+setting game.push_allies=false
+setting game.move_combo=false
+setting game.partner_traps=false
+setting game.pitfall_tweak=false
+setting game.no_one_room_mh=false
+setting game.same_type_partner=false
+setting game.appraise_all=false
+setting game.move_stats=false
+setting game.starter=0
+setting game.exp_share=50
+setting game.dungeon_speed=2
+setting game.text_speed=2
+setting game.cpu_speed=4
+setting game.speedup=4

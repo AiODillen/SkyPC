@@ -465,6 +465,14 @@ void Presenter::compute_layout(int w, int h, const LayoutSettings& s) {
         if (blank_[first] && !blank_[second] && !chart_other) std::swap(first, second);  // the preferred screen is blank: show the other
         if (blank_[second] || blank_[first]) show_second = false;        // a blank screen is not worth an inset
     }
+    if (s.layout == Layout::Single) {
+        // The game's Controls chart is never shown (user, issue #3: R, "talk with partner", puts the chart on a screen and the
+        // swap key then flipped between it and the world). The other screen takes over unless it is blank or a chart too, and
+        // a chart is no inset either. (A scene's own screen, below, makes the same choice.)
+        const bool chart_first = chart_screens_ >> first & 1, chart_second = chart_screens_ >> second & 1;
+        if (chart_first && !chart_second && !blank_[second]) std::swap(first, second);
+        if (chart_screens_ >> second & 1) show_second = false;
+    }
     stacked_now_ = false;
     if (both_ && s.layout == Layout::Single) {
         // show=both: stacked while both screens are in use (both blank too: a fade keeps the layout); else the one in use.
