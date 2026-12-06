@@ -3,7 +3,10 @@
 ## 2026-12-06: GitHub issues #2 and #3 fixed (branch `fix/issues-2-3` from main; also on `online` for the dev build)
 
 **Done**
-- #3 (Start/R shows the game's Controls chart, then L3 flips between it and the world): R in town is "talk with partner";
+- #3 (Start/R shows the game's Controls chart, then L3 flips between it and the world): root cause: the gamepad menu chord
+  R + Start also reached the game, which read R ("talk with partner" in town) before the menu opened (`MenuChordFilter`,
+  `main.cpp update_input`, ctest `input`; the pad wiring itself is not testable headless: USER_CHECKS). Then the game
+  puts its chart on one screen:
   the game puts its chart on one screen. The single layout only avoided a chart when the preferred screen was blank
   (`Presenter::compute_layout`); now a chart screen is never the main view or the inset while the other screen is not blank
   or a chart too, whatever the swap setting. Test: `scenario_partner_talk_chart` (the reporter's inputs and settings from
