@@ -111,7 +111,10 @@ bool hits(const Box& a, const Box& b, float m) {  // the boxes come closer than 
 
 Box full_view(Box screen, float win_w, float win_h) {
     if (screen.w <= 0 || screen.h <= 0 || win_w <= 0 || win_h <= 0) return screen;
-    const float s = std::min(win_w / screen.w, win_h / screen.h), w = screen.w * s, h = screen.h * s;
+    // (the height one screen alone gets: the window's, unless even a 4:3 picture would be wider than the window; a wider
+    // picture is cut at the sides, as unstacked)
+    const float s = std::min(win_h / screen.h, win_w / std::min(screen.w, screen.h * 4.0f / 3.0f)), h = screen.h * s;
+    const float w = std::min(screen.w * s, win_w);
     return {(win_w - w) / 2, (win_h - h) / 2, w, h};
 }
 

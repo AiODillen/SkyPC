@@ -1,5 +1,10 @@
 # Explorers of Sky port status
 
+## 2026-12-07 (5): full-size talk box fixed for wide stacked pictures; talk box options A-E for the owner
+
+- `full_view` keeps the window height for screens wider than 4:3 (the box came out about a third too small there).
+- Trial variants B-E are not committed (`../work/talk/variants.patch`); the owner picks on a private claude.ai page.
+
 ## 2026-12-07 (4): talk boxes full size over stacked screens; S30A0701 back to automatic (branch `recycle-columns`)
 
 **Done**

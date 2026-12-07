@@ -55,6 +55,8 @@ int main() {
         check(a.x == 160 && a.y == 0 && a.w == 960 && a.h == 720, "full view: window height, centred, the screen's shape");
         const Box wide = full_view({320, 360, 640, 360}, 1280, 720);
         check(wide.x == 0 && wide.w == 1280 && wide.h == 720, "full view: a wide screen fills the window");
+        const Box very_wide = full_view({130, 360, 1020, 360}, 1280, 720);  // (a wide stacked pair, cut at the sides unstacked)
+        check(very_wide.h == 720 && very_wide.w == 1280 && very_wide.x == 0, "full view: a very wide screen keeps the window height");
         const Box narrow = full_view({0, 400, 480, 360}, 480, 800);
         check(narrow.w == 480 && narrow.h == 360 && narrow.y == 220, "full view: a narrow window limits it by its width");
         check(full_view(half, 0, 0).w == half.w, "full view: no window, unchanged");
