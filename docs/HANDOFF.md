@@ -866,7 +866,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Scene layouts (2026-11-07): per-scene table picks the shown screen, hidden screen's native windows over it; opening, guild
   registration, walking/talking, dungeons (`game/src/scene_layouts.txt`, survey `EOS_SCREEN_SURVEY`); [x] menu styles setting (Classic/Soft/Cards/Double rim/Glass, 2026-11-28); [x] `show=both` stacked
   scenic scenes with a glide (2026-11-27: beach rows, guild front at sunset; more rows to pick); [x] first routine of chapters
-  M04-M26 (2026-11-19, `tools/eos_story_survey.sh`); [x] all later main-story routines (2026-11-19, 25 rows); [ ] special episodes
+  M04-M26 (2026-11-19, `tools/eos_story_survey.sh`); [x] all later main-story routines (2026-11-19, 25 rows); [ ] special episodes (36 owner picks in, 2026-12-07, branch `recycle-columns`; unpicked scenes keep automatic)
 - [x] Custom menu layouts: [x] menus in columns over the whole window (2026-11-07, `menu_layout.{hpp,cpp}`, user choice: menus | list | boxes, dimmed picture), [x] dungeon HUD/minimap placement: drag to place (2026-11-07, Arrange dungeon HUD)
 - [x] Clearer / larger text (2026-11-07): Settings > Interface > Game text Pixel/Smooth (`interface.game_font`), Talk box size 100-150% (`interface.talk_size`)
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)
