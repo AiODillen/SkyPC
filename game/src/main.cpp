@@ -727,6 +727,7 @@ public:
         if (std::getenv("EOS_SCENE_TRACE") && (!(k == scene_key_) || row != scene_row_))
             std::fprintf(stderr, "SCENE f=%llu %s -> %s\n", (unsigned long long)frames_, eos::scene::describe(k).c_str(),
                          row ? ("line " + std::to_string(row->line) + " " + row->note).c_str() : "automatic");
+        if (k.script != scene_key_.script) talk_aside_ = false;  // (a talk box beside the stacked screens: until the cutscene ends)
         scene_key_ = k;
         scene_row_ = row;
         cfie::free_walking = k.script.rfind("request/3/", 0) == 0 || k.script.rfind("request/5/", 0) == 0;
@@ -739,7 +740,10 @@ public:
         const bool boxed_list = !off && native_ui_mode(settings) == NativeUiMode::Supported && settings.layout.layout == video::Layout::Single
             && native_ui_snapshot_ && !runtime_->overlay_loaded(29) && !native_ui_snapshot_->side_boxes().empty()
             && (native_ui_snapshot_->menu() || native_ui_snapshot_->list() || native_ui_snapshot_->advanced());
-        presenter_.set_scene_both(!boxed_list && row && row->show == eos::scene::Show::Both);
+        const bool both = !boxed_list && row && row->show == eos::scene::Show::Both;
+        if (!both) talk_aside_ = false;
+        if (!talk_aside_) presenter_.set_scene_aside(-1);
+        presenter_.set_scene_both(both);
         presenter_.set_forced_main(boxed_list ? (runtime_->engine_a_on_top() ? 0 : 1)
                                    : !row || row->show == eos::scene::Show::Auto || row->show == eos::scene::Show::Both ? -1
                                    : row->show == eos::scene::Show::Top ? 0 : 1);
@@ -1024,20 +1028,32 @@ public:
         const auto* dlg = native_ui_snapshot_ && ui_part(Part::Dialogue) ? native_ui_snapshot_->dialogue() : nullptr;
         if (dlg && dlg->key.screen == 1 && !sub_screen_) dlg = nullptr;
         const auto* dlg_rect = dlg ? rect_for(dlg->key.screen,true) : nullptr;
+        // (Settings > Interface > Talk box size: box and text larger; the text is re-wrapped to the box)
+        const float grow = 1.12f * std::clamp(settings.talk_size, 100, 150) / 100.0f;
+        const float win_w = float(presenter_.layout_width()), win_h = float(presenter_.layout_height());
+        const bool framed = dlg_rect && dlg_rect->h > 0 && !dlg->frameless;
+        eos::menu_layout::SideTalk talk_side;
+        if (presenter_.scene_stacked()) {
+            talk_side = eos::menu_layout::side_talk(presenter_.stacked_width(), grow, win_w, win_h);
+            talk_aside_ = eos::menu_layout::keep_aside(talk_aside_, true, talk_side.fits, framed,
+                                                       presenter_.screen_blank(0) && presenter_.screen_blank(1));
+            presenter_.set_scene_aside(talk_aside_ ? talk_side.picture_x : -1);
+            if (dlg) dlg_rect = rect_for(dlg->key.screen,true);
+        }
         if (dlg_rect && dlg_rect->h > 0) {
             // Talk box (the original is suppressed): anchored to the bottom (or top) of its screen's picture, a little larger than the DS box and
             // centred; with a portrait, the portrait becomes a cut-in at its left end (the pair is centred together).
-            // (two screens stacked: laid out as over one screen alone, so it is not half size)
+            // (two screens stacked: laid out as over one screen alone, so it is not half size; a slim box at the window's bottom, or
+            // beside the pair where it moved aside)
             auto view = *dlg_rect;
-            if (presenter_.scene_stacked() || settings.layout.layout == video::Layout::Stacked) {
-                const auto f = eos::menu_layout::full_view({view.x, view.y, view.w, view.h}, float(presenter_.layout_width()), float(presenter_.layout_height()));
+            const bool stacked = presenter_.scene_stacked() || settings.layout.layout == video::Layout::Stacked;
+            if (stacked) {
+                const auto f = eos::menu_layout::full_view({view.x, view.y, view.w, view.h}, win_w, win_h);
                 view.x = f.x; view.y = f.y; view.w = f.w; view.h = f.h;
             }
             const float s = view.h / 192.0f, margin = std::max(12.0f, view.h * 0.055f);  // (room for the slanted layers)
             // (only the part of the picture inside the window: a wide picture can be cropped at the sides)
             const float vx = std::max(view.x, 0.0f), vw = std::min(view.x + view.w, float(presenter_.layout_width())) - vx;
-            // (Settings > Interface > Talk box size: box and text larger; the text is re-wrapped to the box)
-            const float grow = 1.12f * std::clamp(settings.talk_size, 100, 150) / 100.0f;
             d.valid = true; d.h = dlg->height * s * grow;
             if (dlg->frameless) {  // narration without a frame: plain text at the game's own place (screen centre)
                 const float extra = (view.w / s - 256.0f) / 2.0f;
@@ -1053,6 +1069,21 @@ public:
                 if (pv.valid) {
                     pv.cutin = true;
                     pv.place.w = pv.place.h = cut; pv.place.x = d.x - reserve; pv.place.y = top ? d.y - cut * 0.08f : d.y + d.h - cut * 0.92f;
+                }
+                if (talk_aside_ && presenter_.scene_stacked()) {
+                    d.x = talk_side.box.x; d.w = talk_side.box.w;
+                    d.y = talk_side.box.y + talk_side.box.h - d.h;  // (the game's box height: the same bottom)
+                    if (pv.valid) {
+                        pv.cutin = false;
+                        pv.place.x = talk_side.face.x; pv.place.y = talk_side.face.y - (talk_side.box.y - d.y); pv.place.w = talk_side.face.w; pv.place.h = talk_side.face.h;
+                    }
+                } else if (stacked) {
+                    d.slim = true;
+                    d.h *= ui::game_ui::kSlimTalk; d.y = win_h - win_h * 0.012f - d.h;
+                    if (pv.valid) {
+                        const float slim_cut = d.h * 1.45f;
+                        pv.place.w = pv.place.h = slim_cut; pv.place.x = d.x - slim_cut * 0.95f; pv.place.y = d.y + d.h - slim_cut;
+                    }
                 }
             }
         }
@@ -3490,6 +3521,7 @@ private:
     bool scene_fit_ = false;  // a "fit" row matches the scene (scene_layouts.txt)
     const bool ui_check_ = std::getenv("EOS_UI_CHECK") != nullptr;  // testing: native_ui_check (the scenario runner sets it)
     eos::native_ui::Checker ui_checker_;
+    bool talk_aside_ = false;  // a stacked cutscene pair moved left for the talk box (menu_layout::side_talk)
     const eos::scene::Row* scene_row_ = nullptr;  // (points into scene_table_, loaded once)         // screen-1 talk boxes claimed (and so drawn) this frame
     bool minimap_native_ = false;    // the game's map layer holds blanks (the port draws the map)
     uint32_t claims_ = 0;            // claim_config() last frame

@@ -44,6 +44,20 @@ Beside beside_summary(const std::vector<Box>& ds, float summary_w, float summary
 // the talk box and its portrait are laid out so that they are as large as unstacked.
 Box full_view(Box screen, float win_w, float win_h);
 
+// A stacked cutscene pair that leaves room beside it moves left, and the talk box goes into the free area with the portrait above
+// its left end (user, 2026-12-07: option "H"). It fits only where that box keeps at least the text width of the centred box, so
+// messages wrap no more than unstacked; part of the gap left of the picture is given up first. `picture_w`: the stacked screens'
+// width, `grow`: the talk box size factor; the rest in window px.
+struct SideTalk {
+    bool fits = false;
+    float picture_x = 0;  // where the stacked pair goes
+    Box box, face;        // the talk box and its portrait
+};
+SideTalk side_talk(float picture_w, float grow, float win_w, float win_h);
+// Whether the pair is moved aside this frame: from the first message of a cutscene to its end, as long as the window has room;
+// never over black screens (nothing to make room for: the box is centred there).
+inline bool keep_aside(bool aside, bool cutscene, bool fits, bool talk, bool black) { return cutscene && fits && !black && (aside || talk); }
+
 // Keep the dungeon's team cards in view (user, 2026-11-29): the windows that cover `keep` (window px) move right of it, or below
 // it, pushing the windows they then run into the same way (windows that overlapped before move together), or else right of it and
 // narrower (proportions and bottom kept, at least 60%), as long as all stay inside win_w x win_h and no fixed window (movable[i]

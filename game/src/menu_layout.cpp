@@ -118,6 +118,24 @@ Box full_view(Box screen, float win_w, float win_h) {
     return {(win_w - w) / 2, (win_h - h) / 2, w, h};
 }
 
+SideTalk side_talk(float picture_w, float grow, float win_w, float win_h) {
+    SideTalk r;
+    if (picture_w <= 0 || win_w <= 0 || win_h <= 0) return r;
+    // (the centred box of main.cpp for the game's story box, 224 x 40 DS px, with its portrait cut-in)
+    const float s = win_h / 192.0f, h = 40 * s * grow, margin = std::max(12.0f, win_h * 0.055f), reserve = h * 1.5f * 0.95f;
+    const float centred = std::min(std::min(2 * picture_w, win_w) - 2 * margin, 224 * s * grow + reserve) - reserve;
+    const float needed = centred - (h * 0.14f + 14);  // (the box beside has no cut-in: game_ui's text starts further left)
+    const float mg = win_h * 0.035f, spare = win_w - picture_w - 2 * mg - needed;
+    if (needed <= 0 || spare < 0) return r;
+    r.fits = true;
+    r.picture_x = std::min(win_h * 0.06f, spare);
+    r.box.x = r.picture_x + picture_w + mg;
+    r.box = {r.box.x, win_h - mg - h, win_w - mg - r.box.x, h};
+    const float face = win_h * 0.26f;
+    r.face = {r.box.x, r.box.y - win_h * 0.07f - face, face, face};
+    return r;
+}
+
 bool clear_of(std::vector<Box>& boxes, const std::vector<bool>& movable, Box keep, float win_w, float win_h, float rim, float gap) {
     const size_t n = boxes.size();
     if (movable.size() != n || keep.w <= 0 || keep.h <= 0) return false;

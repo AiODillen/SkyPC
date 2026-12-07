@@ -61,6 +61,30 @@ int main() {
         check(narrow.w == 480 && narrow.h == 360 && narrow.y == 220, "full view: a narrow window limits it by its width");
         check(full_view(half, 0, 0).w == half.w, "full view: no window, unchanged");
     }
+    {   // side_talk: a stacked cutscene pair moves left and the talk box goes beside it, where it keeps the centred box's text width
+        const auto near = [](float a, float b) { return a > b - 1 && a < b + 1; };
+        const SideTalk a = side_talk(480, 1.12f, 1280, 720);  // 16:9
+        check(a.fits && near(a.picture_x, 43.2f), "side talk 16:9: fits, a small gap left of the picture");
+        check(near(a.box.x, 548.4f) && near(a.box.w, 706.4f) && near(a.box.h, 168) && near(a.box.y + a.box.h, 694.8f), "side talk: the box fills the room, at the bottom");
+        check(near(a.face.x, a.box.x) && near(a.face.w, 187.2f) && near(a.face.h, a.face.w) && a.face.y + a.face.h < a.box.y, "side talk: the portrait above the box's left end");
+        const SideTalk deck = side_talk(533.33f, 1.12f, 1280, 800);
+        check(deck.fits && deck.picture_x >= 0 && deck.picture_x < 48, "side talk 16:10: fits by giving up part of the gap");
+        check(near(deck.box.x + deck.box.w, 1280 - 28), "side talk 16:10: inside the window");
+        check(side_talk(240, 1.12f, 640, 360).fits, "side talk: a small 16:9 window");
+        check(!side_talk(480, 1.12f, 1080, 720).fits, "side talk 3:2: the text would wrap more, stays centred");
+        check(!side_talk(480, 1.12f, 960, 720).fits, "side talk 4:3: no room");
+        check(!side_talk(1020, 1.12f, 1280, 720).fits, "side talk: a wide pair stays centred");
+        check(!side_talk(0, 1.12f, 1280, 720).fits, "side talk: no picture");
+    }
+    {   // keep_aside: moves at the first message and stays until the cutscene ends
+        check(keep_aside(false, true, true, true, false), "aside: a message in a cutscene with room");
+        check(!keep_aside(false, true, true, false, false), "aside: not before the first message");
+        check(!keep_aside(false, true, true, true, true), "aside: not for a message over black screens");
+        check(keep_aside(true, true, true, false, false), "aside: stays between messages");
+        check(!keep_aside(true, true, true, true, true), "aside: black screens keep the box centred");
+        check(!keep_aside(true, false, true, true, false), "aside: over with the cutscene");
+        check(!keep_aside(true, true, false, true, false), "aside: back when the window no longer has room");
+    }
     {   // clear_of: the dungeon's X menu at 4:3 (960x720, 3.75 px per DS px) and team cards at the top left (2 members)
         const Box cards{10, 10, 170, 120};
         std::vector<Box> b = {{60, 60, 210, 360}, {330, 120, 570, 60}, {60, 480, 840, 180}};  // menu, area name, team info

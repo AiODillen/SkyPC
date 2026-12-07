@@ -125,7 +125,34 @@ void test_chart_screen_is_never_main() {
     CHECK(p.main_screen() == 0);
 }
 
+// A talk box beside a stacked cutscene pair (set_scene_aside): the pair glides to the left and back.
+void test_stacked_pair_moves_aside() {
+    video::Presenter p;
+    video::LayoutSettings l;
+    p.layout(1280, 720, l);
+    p.set_scene_both(true);
+    p.step_glide(10);
+    CHECK(p.scene_stacked() && p.view_count() == 2);
+    const float centred = p.view(0).rect.x, w = p.view(0).rect.w;
+    p.set_scene_aside(40);
+    CHECK(p.view(0).rect.x == centred);  // (a glide, no jump)
+    p.step_glide(0.4f);
+    CHECK(p.view(0).rect.x < centred && p.view(0).rect.x > 40);
+    p.step_glide(10);
+    CHECK(p.view(0).rect.x == 40 && p.view(1).rect.x == 40 && p.view(0).rect.w == w);
+    p.layout(1280, 720, l);  // (laid out every frame: stays)
+    CHECK(p.view(0).rect.x == 40);
+    p.set_scene_aside(-1);
+    p.step_glide(10);
+    CHECK(p.view(0).rect.x == centred);
+    p.set_scene_both(false);
+    p.set_scene_aside(40);  // (one screen alone is never moved)
+    p.step_glide(10);
+    CHECK(p.view_count() == 1 && p.view(0).rect.x != 40);
+}
+
 int main() {
+    test_stacked_pair_moves_aside();
     test_chart_screen_is_never_main();
     test_default_is_one_screen();
     test_wide_window_uses_the_pillar();

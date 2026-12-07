@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-07 (7): talk box beside a stacked cutscene (owner's pick "H")
+
+**Done** (branch `recycle-columns`)
+- A narrow stacked cutscene pair glides left at the first message and stays until the cutscene ends; box beside it, portrait above
+  (`menu_layout::side_talk`/`keep_aside`, `Presenter::set_scene_aside`). Only where the box keeps the centred box's text width:
+  16:9 and 16:10 move, 3:2 and 4:3 do not; black screens do not.
+- Every other stacked talk box (wide pairs, the stacked window layout) is slim at the bottom (0.85 high, usual text size).
+- Checked: tests `menu_layout`, `layout`, `native_ui`; scenarios `layouts_ground`, `layouts_dungeon`, `opening_layouts`,
+  `talk_box_large_smooth`; pictures of 22 scenes, four window shapes, a three-line message at 150%. `scene_layout_table`: 4 rows
+  differed as meant (references still had the half-size box), updated and passing.
+
+**Broken / open**
+- A very short message is up while the picture is still sliding (0.8 s), over its right part.
+
+**Next**
+- Owner to try it in play; merge `recycle-columns` into main only when the owner asks.
+
 ## 2026-12-07 (6): owner rule for talk over stacked screens
 
 - Rule (owner): a narrow stacked pair (under half the window wide) moves aside and the talk box goes in the free blurred area; a wide

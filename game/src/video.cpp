@@ -376,6 +376,7 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
     ScreenView shown[2] = {views_[0], views_[1]};
     const int shown_count = view_count_;
     const bool was_stacked = stacked_now_, same_size = w == layout_w_ && h == layout_h_;
+    const float was_aside = aside_now_;
     compute_layout(w, h, s);
     // Two-screen layouts (and show=both stacked) keep their shape, but a screen showing only a Controls chart is left empty
     // (user: the game's charts are never shown; a scene that starts from walking has the chart on top for a few frames).
@@ -385,7 +386,7 @@ void Presenter::layout(int w, int h, const LayoutSettings& s) {
     to_[0] = views_[0], to_[1] = views_[1], to_count_ = view_count_;
     if (!same_size || s.layout != Layout::Single || !shown_count) {
         glide_on_ = false;  // (a resize or another layout: no glide)
-    } else if (was_stacked != stacked_now_) {
+    } else if (was_stacked != stacked_now_ || was_aside != aside_now_) {
         from_[0] = shown[0], from_[1] = shown[1], from_count_ = shown_count;  // (from where it is now, also in mid-glide)
         from_extra_ = wide_extra_;
         glide_t_ = 0;
@@ -474,6 +475,7 @@ void Presenter::compute_layout(int w, int h, const LayoutSettings& s) {
         if (chart_screens_ >> second & 1) show_second = false;
     }
     stacked_now_ = false;
+    aside_now_ = -1;
     if (both_ && s.layout == Layout::Single) {
         // show=both: stacked while both screens are in use (both blank too: a fade keeps the layout); else the one in use.
         const bool off[2] = {blank_[0] || (chart_screens_ & 1), blank_[1] || (chart_screens_ & 2) != 0};
@@ -481,8 +483,10 @@ void Presenter::compute_layout(int w, int h, const LayoutSettings& s) {
             // Both as wide as the narrower picture (the bottom one, when only the top is wide): the top's extra sides are left out.
             const float a0 = float(kScreenW + 2 * wide_extra_) / kScreenH, a1 = float(kScreenW + (wide_both_ ? 2 * wide_extra_ : 0)) / kScreenH;
             const float a = std::min(a0, a1), sh = std::min(float(h) / 2, w / a), y = (h - sh * 2) / 2;
-            views_[0] = {1, {(w - sh * a) / 2, y + sh, sh * a, sh}, 1.0f, false};  // (the bottom is the main view)
-            views_[1] = {0, {(w - sh * a) / 2, y, sh * a, sh}, 1.0f, false, (1 - a / a0) / 2};
+            aside_now_ = aside_x_;
+            const float x = aside_x_ >= 0 ? aside_x_ : (w - sh * a) / 2;
+            views_[0] = {1, {x, y + sh, sh * a, sh}, 1.0f, false};  // (the bottom is the main view)
+            views_[1] = {0, {x, y, sh * a, sh}, 1.0f, false, (1 - a / a0) / 2};
             view_count_ = 2;
             stacked_now_ = true;
             return;

@@ -294,6 +294,8 @@ https://claude.ai/artifact/QVKJYYodPjcdXH8wKi5SRo; `tools/scene_page/README.md` 
   `show=both` (2026-11-27): both screens stacked as on the DS while both are in use (`Presenter::set_scene_both`); the change
   between one and two screens glides (0.8 s, `step_glide` once per emulated frame from update_scene_layout, so replays match).
   Stacked width: `cfie::engine_room` (art past each screen's sides, `EOS_ROOM_TRACE=1`) caps `wanted_extra`; soft seam `draw_seam`.
+  Talk boxes while stacked (2026-12-07): beside a narrow pair that glides left (`menu_layout::side_talk`, `set_scene_aside`), else
+  slim at the window bottom. Picture references taken just after a message are mid-glide.
   Key from the script variables (SCRIPT_VARS_VALUES EU 0x022AB9EC: +0x34 GROUND_MAP, +0x30 GROUND_ENTER, +0xBC SCENARIO_MAIN).
   `EOS_SCENE_TRACE=1` prints each scene change and its row; `EOS_NO_SCENE_LAYOUTS=1` or F1 > Debug > Game windows > Scene layouts off.
 - Code: `scene_layout.{hpp,cpp}` (parser), `SdlHost::update_scene_layout` (main.cpp), `Presenter::set_forced_main` (no inset

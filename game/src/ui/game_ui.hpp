@@ -12,7 +12,9 @@ void set_diagnostic(bool shown); // the N1 observer panel (window list, row butt
 // owns input. `valid` false (or mode off) hides the native panel.
 // `outside` (text panels drawn from a journal): the style's frame goes around the box, so the box itself holds the DS window's
 // content; otherwise it takes its width from the content, which a small box at a large menu size cannot spare (job lists).
-struct Placement { bool valid = false; float x = 0, y = 0, w = 0, h = 0, pad = 0; bool outside = false; };
+// `slim`: a talk box kSlimTalk as high as usual with the usual text size (over stacked screens; three lines still fit).
+constexpr float kSlimTalk = 0.85f;
+struct Placement { bool valid = false; float x = 0, y = 0, w = 0, h = 0, pad = 0; bool outside = false, slim = false; };
 struct PortraitView { bool valid = false; Placement place; eos::PortraitKey key; bool cutin = false; /* beside the talk box */ };
 void set_portrait(const PortraitView& view);
 void set_moves_placement(const Placement& placement); // the coloured moves panel (supported mode)
