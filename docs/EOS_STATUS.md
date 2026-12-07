@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-12-07 (4): talk boxes full size over stacked screens; S30A0701 back to automatic (branch `recycle-columns`)
+
+**Done**
+- User: talk boxes in a stacked layout as large as unstacked, everywhere: `menu_layout::full_view`, applied to the talk box, its
+  portrait and narration when two screens are stacked (scene `show=both` or the Stacked layout). Test in ctest `menu_layout`.
+- `S30A0701` row removed (owner changed the pick to `auto`).
+
+**Broken / open**
+- `scene_layout_table`, `layouts_ground`, `layouts_dungeon` not checked yet: stacked pictures with a talk box should differ.
+
+**Next**
+- Look at the differing pictures, update those references.
+
 ## 2026-12-07 (3): team summary as one panel; pictures and scenarios checked (branch `recycle-columns`)
 
 **Done**

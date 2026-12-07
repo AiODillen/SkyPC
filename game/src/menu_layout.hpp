@@ -39,6 +39,11 @@ struct Beside {
 };
 Beside beside_summary(const std::vector<Box>& ds, float summary_w, float summary_h, Box area, float max_scale);
 
+// Talk boxes over stacked screens (user, 2026-12-07: everywhere): `screen` (window px) is one of two stacked pictures, half the
+// window high; returns the picture that screen alone would have (same shape, as large as the window allows, centred), on which
+// the talk box and its portrait are laid out so that they are as large as unstacked.
+Box full_view(Box screen, float win_w, float win_h);
+
 // Keep the dungeon's team cards in view (user, 2026-11-29): the windows that cover `keep` (window px) move right of it, or below
 // it, pushing the windows they then run into the same way (windows that overlapped before move together), or else right of it and
 // narrower (proportions and bottom kept, at least 60%), as long as all stay inside win_w x win_h and no fixed window (movable[i]

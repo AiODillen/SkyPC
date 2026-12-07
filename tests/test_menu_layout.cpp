@@ -49,6 +49,16 @@ int main() {
     }
 
     using namespace eos::menu_layout;
+    {   // full_view: stacked screens are half the window high; the talk box is laid out on the picture one screen alone would have
+        const Box half{460, 360, 360, 360};  // a 4:3 picture would be 480x360; here the lower stacked screen at 1280x720
+        const Box a = full_view({400, 360, 480, 360}, 1280, 720);
+        check(a.x == 160 && a.y == 0 && a.w == 960 && a.h == 720, "full view: window height, centred, the screen's shape");
+        const Box wide = full_view({320, 360, 640, 360}, 1280, 720);
+        check(wide.x == 0 && wide.w == 1280 && wide.h == 720, "full view: a wide screen fills the window");
+        const Box narrow = full_view({0, 400, 480, 360}, 480, 800);
+        check(narrow.w == 480 && narrow.h == 360 && narrow.y == 220, "full view: a narrow window limits it by its width");
+        check(full_view(half, 0, 0).w == half.w, "full view: no window, unchanged");
+    }
     {   // clear_of: the dungeon's X menu at 4:3 (960x720, 3.75 px per DS px) and team cards at the top left (2 members)
         const Box cards{10, 10, 170, 120};
         std::vector<Box> b = {{60, 60, 210, 360}, {330, 120, 570, 60}, {60, 480, 840, 180}};  // menu, area name, team info

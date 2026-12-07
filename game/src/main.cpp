@@ -1027,7 +1027,12 @@ public:
         if (dlg_rect && dlg_rect->h > 0) {
             // Talk box (the original is suppressed): anchored to the bottom (or top) of its screen's picture, a little larger than the DS box and
             // centred; with a portrait, the portrait becomes a cut-in at its left end (the pair is centred together).
-            const auto& view = *dlg_rect;
+            // (two screens stacked: laid out as over one screen alone, so it is not half size)
+            auto view = *dlg_rect;
+            if (presenter_.scene_stacked() || settings.layout.layout == video::Layout::Stacked) {
+                const auto f = eos::menu_layout::full_view({view.x, view.y, view.w, view.h}, float(presenter_.layout_width()), float(presenter_.layout_height()));
+                view.x = f.x; view.y = f.y; view.w = f.w; view.h = f.h;
+            }
             const float s = view.h / 192.0f, margin = std::max(12.0f, view.h * 0.055f);  // (room for the slanted layers)
             // (only the part of the picture inside the window: a wide picture can be cropped at the sides)
             const float vx = std::max(view.x, 0.0f), vw = std::min(view.x + view.w, float(presenter_.layout_width())) - vx;

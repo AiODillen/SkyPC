@@ -109,6 +109,12 @@ bool hits(const Box& a, const Box& b, float m) {  // the boxes come closer than 
 }
 }  // namespace
 
+Box full_view(Box screen, float win_w, float win_h) {
+    if (screen.w <= 0 || screen.h <= 0 || win_w <= 0 || win_h <= 0) return screen;
+    const float s = std::min(win_w / screen.w, win_h / screen.h), w = screen.w * s, h = screen.h * s;
+    return {(win_w - w) / 2, (win_h - h) / 2, w, h};
+}
+
 bool clear_of(std::vector<Box>& boxes, const std::vector<bool>& movable, Box keep, float win_w, float win_h, float rim, float gap) {
     const size_t n = boxes.size();
     if (movable.size() != n || keep.w <= 0 || keep.h <= 0) return false;
