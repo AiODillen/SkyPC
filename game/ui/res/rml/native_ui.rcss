@@ -286,3 +286,5 @@ body .native-yn-row.disabled.sel, body.ms-soft .native-yn-row.disabled.sel { dec
 body.ms-cards .native-yn-row.disabled.sel { background-color: #3a4a42; }
 body.ms-rim .native-yn-row.disabled.sel, body.ms-glass .native-yn-row.disabled.sel {
     decorator: linear-gradient(90deg, #ffffff00 0%, #ffffff26 12%, #ffffff26 88%, #ffffff00 100%); }
+/* Boxes lying on a shared panel (a team member's summary as one window): their text only, in every menu style. */
+body .native-txt.bare { background-color: transparent; border-color: transparent; box-shadow: none; decorator: none; backdrop-filter: none; }

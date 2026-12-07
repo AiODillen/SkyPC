@@ -66,6 +66,7 @@ struct Window {
     bool interactive = false; // name-entry keyboard / field TextBox (the port draws its letter cursor and entry caret from `input_cursor`)
     bool mission_details = false; // a TextBox filled by the job lists' mission-details callbacks: the "Job Summary"
     bool side_box = false; // a box the DS shows beside a list on its other screen (the Recycle Shop's): Snapshot::side_boxes
+    bool side_merged = false; // side boxes drawn on one shared panel (a team member's summary: its boxes overlap)
     // The window's input cursor context (EU 0x022A845C + slot*0x30: +0 active, +4 kind, +0xC/+0x10 screen px, +0x2A screen), read for the
     // name-entry boxes: kind 3 = the letter arrow (left of the selected key), 5 = the entry caret (up-triangle under the insertion point).
     // The context is not the box it points into (the field's context holds the keyboard's arrow and vice versa): positions are screen px.

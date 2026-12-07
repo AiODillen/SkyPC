@@ -108,7 +108,12 @@ static void test_side_boxes() {
             GlyphAtom g; g.requested_code = 'S'; g.x = 8; g.y = 4; g.advance = 6; g.asset = std::make_shared<GlyphAsset>(); model.record_glyph(i, p, 0x0202FD50, g);
             ++i;
         }
-        CHECK(model.capture(f.reader(), 1)->side_boxes().size() == 2);
+        const auto s = model.capture(f.reader(), 1);
+        CHECK(s->side_boxes().size() == 2);
+        for (const auto* w : s->side_boxes()) CHECK(w->side_merged); // one panel, not two overlapping ones
+    }
+    for (const auto* w : shop->side_boxes()) CHECK(!w->side_merged);
+    {
     }
 }
 

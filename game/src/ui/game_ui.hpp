@@ -22,7 +22,8 @@ void set_alert_placement(const Placement& placement); // the dungeon alert box /
 // palette. No window = hidden. `window` keeps its snapshot alive.
 constexpr int kSideBoxes = 3;
 struct SideBox { Placement place; std::shared_ptr<const Window> window; std::array<uint16_t,256> palette{}; };
-void set_side_boxes(const std::array<SideBox,kSideBoxes>& boxes);
+// `panel` (valid): one frame around them all; the boxes are then drawn bare, on it.
+void set_side_boxes(const std::array<SideBox,kSideBoxes>& boxes, const Placement& panel);
 void set_side_portrait(const PortraitView& view); // the portrait that belongs to those boxes (the team member's summary)
 void set_collection_placement(const Placement& placement); // the collection menu: shop goods, storage lists (supported mode)
 void set_rich_menu_placements(const std::array<Placement, eos::native_ui::kRichPanels>& placements); // Snapshot::rich_menus, in the game's layout
@@ -47,7 +48,7 @@ protected:
     bool handle_nav_command(Rml::Event&, NavCommand) override { return false; }
 private:
     std::shared_ptr<const Snapshot> shown_;
-    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *dialogue_text_ = nullptr, *dialogue_name_ = nullptr, *dialogue_next_ = nullptr, *portrait_ = nullptr, *alert_ = nullptr, *textbox_[kTextBoxes]{}, *side_[kSideBoxes]{}, *side_portrait_ = nullptr, *native_ = nullptr, *native_rows_[kMaxRows]{}, *native_cursor_ = nullptr, *list_cursor_ = nullptr, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
+    Rml::Element *list_ = nullptr, *list_title_ = nullptr, *list_rows_[16]{}, *list_page_ = nullptr, *list_prev_ = nullptr, *list_next_ = nullptr, *dialogue_ = nullptr, *dialogue_text_ = nullptr, *dialogue_name_ = nullptr, *dialogue_next_ = nullptr, *portrait_ = nullptr, *alert_ = nullptr, *textbox_[kTextBoxes]{}, *side_[kSideBoxes]{}, *side_portrait_ = nullptr, *side_panel_ = nullptr, *native_ = nullptr, *native_rows_[kMaxRows]{}, *native_cursor_ = nullptr, *list_cursor_ = nullptr, *panel_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
     Rml::Element* rows_[kMaxRows]{};
     Rml::Element* backdrop_ = nullptr;
     Rml::Element* info_ = nullptr;

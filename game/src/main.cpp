@@ -1318,6 +1318,7 @@ public:
         // other screen's boxes (in their own places among themselves) fit at its right, clear of the HUD column and a talk box.
         std::array<ui::game_ui::SideBox, ui::game_ui::kSideBoxes> beside{};
         ui::game_ui::PortraitView side_pv;
+        ui::game_ui::Placement side_panel;
         if (!side.empty()) {
             struct Slot { const eos::native_ui::Window* w; ui::game_ui::Placement* pl; };
             std::vector<Slot> slots;
@@ -1355,6 +1356,7 @@ public:
                     beside[k].window = std::shared_ptr<const eos::native_ui::Window>(native_ui_snapshot_, o);
                     beside[k].palette = native_ui_snapshot_->palette_of(*o);
                 }
+                if (side.front()->side_merged) side_panel = {true, r.summary.x, r.summary.y, r.summary.w, r.summary.h, 0, true};
                 if (const auto key = face ? portraits.resolve(face->portrait, face->expression, face->portrait_try_flip, face->portrait_allow_default) : std::nullopt) {
                     if (portraits_sent_.insert(*key).second)
                         if (const auto* rgba = portraits.rgba(*key)) ui::set_portrait_image(*key, rgba->data());
@@ -1372,7 +1374,7 @@ public:
         }
         if (std::getenv("EOS_SIDE_BOXES_TRACE") && !job && beside[0].place.valid)  // testing: each frame with boxes beside a list
             std::fprintf(stderr, "SIDEBOX f=%llu shown boxes=%zu at=%.0f,%.0f\n", (unsigned long long)frames_, side.size(), beside[0].place.x, beside[0].place.y);
-        ui::game_ui::set_side_boxes(beside);
+        ui::game_ui::set_side_boxes(beside, side_panel);
         ui::game_ui::set_side_portrait(side_pv);
         menu_columns_ = backdrop;
         // (no dimmed picture behind menus in a dungeon: the X menu has none, and switching between it and its submenus flashed)

@@ -746,7 +746,8 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             const uint32_t draw = m.get(ptr+8);
             v.side_box = !cb && (draw == 0x0238C40C || draw == 0x0238C580 || draw == 0x0238C5F4);
             // A team member's summary beside a team list: its header and stats boxes.
-            v.side_box |= cb == 0x0203D118 || cb == 0x0203D2C8;
+            v.side_merged = cb == 0x0203D118 || cb == 0x0203D2C8;  // (user, 2026-12-07: as one window)
+            v.side_box |= v.side_merged;
             if (v.interactive) {
                 const uint32_t ctx = 0x022A845C + uint32_t(i) * 0x30;
                 auto& ic = v.input_cursor;

@@ -1,5 +1,19 @@
 # Explorers of Sky port status
 
+## 2026-12-07 (3): team summary as one panel; pictures and scenarios checked (branch `recycle-columns`)
+
+**Done**
+- User: the team summary's windows merged: one panel (`Window::side_merged`, `native-side-panel`), boxes drawn bare on it.
+- ctest `native_ui`, `menu_layout`; scenarios `job_summary*` pass unchanged; `recycle_columns` and
+  `native_menus_town_recycle` pass with new references (looked at).
+- References written for the 35 new `scene_layout_table` rows; before/after in `../work/picks/` (`sheet1.png`, `sheet2.png`):
+  7 rows change the picture at the test frame, 28 look the same there.
+
+**Broken / open**
+- Owner to judge: `S30A0701` `show=top` hides the juice bar behind the top screen's wallpaper while Spinda talks;
+  `S31A3706` `show=both` makes the talk box very small.
+- Full suite not run (release only). Not merged into `main`.
+
 ## 2026-12-07 (2): boxes of the other screen beside shop and team lists; owner's picks applied (branch `recycle-columns`, from `main`)
 
 **Done**
