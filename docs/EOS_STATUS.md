@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-07: owner's picker notes checked with the native UI on (branch `online`, no code change)
+
+**Done**
+- The survey renders with `debug.show_original` (native UI off), so the page cannot show whether a menu is native.
+- Six noted scenes re-run with native UI, single layout (`../work/native-scenes/`, `run_native.sh`): dialogue, world-map message
+  and Treasure Bag are native (notes on `2`, `22`, `S31A0104`, `S31A3706`).
+
+**Broken / open**
+- Recycle Shop (`S30A0601`, `EVENT_S30_06` f5160): the other screen's name / Trade Requirement / Info boxes are drawn original,
+  under the native Item list. `S31A4001` (f5340): same with the summary page under the team list.
+- Proposed to the owner, not started: copy those boxes in a column beside the list, as the job summary does
+  (`Snapshot::job_summary`, `menu_layout::beside_summary`, `place_native_ui`).
+- Picks not applied yet. `2` and `22` are generic script names: their rows need `map=156`, which `apply_picks.py` does not add.
+
+**Next**
+- Owner's OK on the column layout; branch from `main`; start from `tests/scenarios/native_menus_town_recycle.txt`.
+
 ## 2026-12-06 (4): 0.6.9-2-alpha published (issues #2, #3)
 
 **Done**
