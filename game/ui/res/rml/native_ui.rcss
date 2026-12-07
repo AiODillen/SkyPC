@@ -159,6 +159,15 @@ body.smooth { font-family: Alegreya Sans; }
     position: absolute;
 }
 /* Blink/bob phase comes from Snapshot::frame (ui/game_animation.hpp), never the host wall clock. */
+/* The portrait of the boxes copied beside a list (a team member's summary). */
+#native-side-portrait {
+    display: none;
+    position: absolute;
+    box-sizing: border-box;
+    background-color: #163a2c;
+    border: 2dp #e8f6d2;
+    pointer-events: none;
+}
 /* The speaker's portrait: in its own place a framed pixel picture; beside the talk box a tilted cut-in. */
 #native-portrait {
     display: none;

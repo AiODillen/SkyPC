@@ -1,5 +1,23 @@
 # Explorers of Sky port status
 
+## 2026-12-07 (2): boxes of the other screen beside shop and team lists; owner's picks applied (branch `recycle-columns`, from `main`)
+
+**Done**
+- Recycle Shop (name, Trade Requirement, Info) and a team member's summary (header, stats, portrait) are copied in a column
+  beside their list in single-screen play (`Snapshot::side_boxes`, `ui::game_ui::SideBox`, `place_native_ui`; generalised from
+  the job summary). While such a list is open its own screen is shown (special episodes: that screen is black).
+- Owner's picks from the picker page: 36 rows in `scene_layouts.txt`.
+- Checked: ctest `native_ui`; pictures looked at (`../work/recycle/cmp_town.png`, `cmp_se.png`); new scenario
+  `recycle_columns` log checks pass.
+
+**Broken / open**
+- Not finished: references for `recycle_columns`, the changed `native_menus_town_recycle` pictures and the 35 new
+  `scene_layout_table` rows (`../work/picks/shots.sh` running; look at them), `job_summary*` scenarios not re-run yet.
+- Not merged into `main`, not released.
+
+**Next**
+- Look at `../work/picks/{before,after}`, run `job_summary*` and `native_menus_town_recycle`, update references, owner's OK.
+
 ## 2026-12-06: GitHub issues #2 and #3 fixed (branch `fix/issues-2-3` from main; also on `online` for the dev build)
 
 **Done**

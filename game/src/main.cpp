@@ -733,8 +733,15 @@ public:
         // (every ground map with display.fit_maps, user 2026-11-26; otherwise only the scene table's "fit" rows)
         scene_fit_ = !off && ((settings.fit_maps && (k.overlays >> 11 & 1)) || scene_table_.fits(k));
         cfie::scene_fit = scene_fit_;
-        presenter_.set_scene_both(row && row->show == eos::scene::Show::Both);
-        presenter_.set_forced_main(!row || row->show == eos::scene::Show::Auto || row->show == eos::scene::Show::Both ? -1
+        // A list whose boxes sit on the other screen (side_boxes: copied beside it) is shown on its own screen, whatever the
+        // scene says: in the special episodes that screen is black, and the automatic choice showed the boxes' screen with
+        // the list over them.
+        const bool boxed_list = !off && native_ui_mode(settings) == NativeUiMode::Supported && settings.layout.layout == video::Layout::Single
+            && native_ui_snapshot_ && !runtime_->overlay_loaded(29) && !native_ui_snapshot_->side_boxes().empty()
+            && (native_ui_snapshot_->menu() || native_ui_snapshot_->list() || native_ui_snapshot_->advanced());
+        presenter_.set_scene_both(!boxed_list && row && row->show == eos::scene::Show::Both);
+        presenter_.set_forced_main(boxed_list ? (runtime_->engine_a_on_top() ? 0 : 1)
+                                   : !row || row->show == eos::scene::Show::Auto || row->show == eos::scene::Show::Both ? -1
                                    : row->show == eos::scene::Show::Top ? 0 : 1);
         presenter_.step_glide(1.0f / 60);  // (once per emulated frame: the glide looks the same in replays and screenshots)
     }
@@ -1113,14 +1120,28 @@ public:
         // whole window (menus | list | boxes) over a dimmed picture. Not with a battle log or a name-entry keyboard (laid out as one
         // piece), not beside a talk box unless a list is open (a shop: the columns end above the talk box), and only where they
         // fit (else the game's places above stay).
-        // The job lists (the guild's boards, the accepted jobs) show the Job Summary of the highlighted job on the other DS screen,
-        // which single-screen play hides: a copy goes beside the list (user, 2026-12-04; arranged below, instead of the menu
-        // columns). Presentation only. EOS_NO_JOB_SUMMARY=1 (testing): none.
+        // The job lists (the guild's boards, the accepted jobs) and the Recycle Shop's item list show their details (the Job
+        // Summary of the highlighted job; the item name, Trade Requirement and Info) on the other DS screen, which single-screen
+        // play hides: copies go beside the list (user, 2026-12-04, 2026-12-07; arranged below, instead of the menu columns).
+        // Presentation only. EOS_NO_JOB_SUMMARY=1 (testing): none.
+        std::vector<const eos::native_ui::Window*> side;
         const eos::native_ui::Window* job = nullptr;
-        if (ui_mode == NativeUiMode::Supported && !settings.show_original && settings.layout.layout == video::Layout::Single && cow && cop.valid
-            && ui_part(Part::TextBoxes) && !std::getenv("EOS_NO_JOB_SUMMARY"))
-            job = native_ui_snapshot_->job_summary();
-        if (job && presenter_.rect_of_screen(runtime_->engine_a_on_top() == (job->key.screen == 0) ? 0 : 1)) job = nullptr;
+        const eos::native_ui::Window* side_list = nullptr;  // (the list they belong to: its screen's windows are arranged with them)
+        if (ui_mode == NativeUiMode::Supported && !settings.show_original && settings.layout.layout == video::Layout::Single
+            && ui_part(Part::TextBoxes) && native_ui_snapshot_ && !std::getenv("EOS_NO_JOB_SUMMARY")) {
+            if (cow && cop.valid) { job = native_ui_snapshot_->job_summary(); if (job) side = {job}, side_list = cow; }
+            if (side.empty() && !runtime_->overlay_loaded(29)) {
+                if (lst && l.valid) side_list = lst;
+                else if (adw && adp.valid) side_list = adw;
+                else if (w && p.valid) side_list = w;
+                else if (!rmw.empty() && rmp[0].valid) side_list = rmw[0];
+                if (side_list) side = native_ui_snapshot_->side_boxes();
+            }
+        }
+        if (!side.empty() && (side.size() > ui::game_ui::kSideBoxes
+                              || presenter_.rect_of_screen(runtime_->engine_a_on_top() == (side.front()->key.screen == 0) ? 0 : 1))) {
+            side.clear(); job = nullptr;
+        }
         // The dungeon menu (X; user, 2026-11-29): the character is in the middle of the screen, so the menu opens there: the menu in
         // the middle with the area name over it, the team info box at the bottom middle, the HUD (cards, map) left as always and the
         // mission tracker in the right column (team_update fills it). Matched by the game's places (menu at DS 16,16, team info box
@@ -1212,7 +1233,7 @@ public:
                 p.x = std::min(mvp.x + mw + gap, W - m - p.w); p.y = mvp.y;
             }
         }
-        if (!job && !dungeon_menu && !keep_moves && ui_mode == NativeUiMode::Supported && settings.native_parts.menu_columns && !settings.show_original && !alp.valid
+        if (side.empty() && !dungeon_menu && !keep_moves && ui_mode == NativeUiMode::Supported && settings.native_parts.menu_columns && !settings.show_original && !alp.valid
             && !std::getenv("EOS_NO_MENU_COLUMNS")) {
             struct Slot { const eos::native_ui::Window* w; ui::game_ui::Placement* pl; eos::menu_layout::Column c; };
             std::vector<Slot> slots;
@@ -1293,14 +1314,15 @@ public:
             if (mb.w > 0 && eos::menu_layout::clear_of(boxes, movable, {mb.x, mb.y, mb.w, mb.h}, float(presenter_.layout_width()), sh, sh * 0.012f, sh * 0.01f))
                 for (size_t k = 0; k < movable_n; ++k) if (pls[k]->valid) pls[k]->x = boxes[k].x, pls[k]->y = boxes[k].y, pls[k]->w = boxes[k].w, pls[k]->h = boxes[k].h;
         }
-        // The job list's screen keeps the game's relative places (list, hint box, the job's actions over it), scaled as a whole so
-        // that the summary fits at its right, clear of the HUD column and a talk box under them.
-        ui::game_ui::JobSummary summary;
-        if (job) {
+        // The list's screen keeps the game's relative places (list, hint box, the actions over it), scaled as a whole so that the
+        // other screen's boxes (in their own places among themselves) fit at its right, clear of the HUD column and a talk box.
+        std::array<ui::game_ui::SideBox, ui::game_ui::kSideBoxes> beside{};
+        ui::game_ui::PortraitView side_pv;
+        if (!side.empty()) {
             struct Slot { const eos::native_ui::Window* w; ui::game_ui::Placement* pl; };
             std::vector<Slot> slots;
             const auto add = [&](const eos::native_ui::Window* win, ui::game_ui::Placement* pl) {
-                if (!win || !pl->valid || win->key.screen != cow->key.screen) return;
+                if (!win || !pl->valid || win->key.screen != side_list->key.screen) return;
                 for (const auto& o : slots) if (o.w == win) return;  // (a rich menu is also the menu)
                 slots.push_back({win, pl});
             };
@@ -1315,25 +1337,43 @@ public:
             const float left = hud_cards_box_.w > 0 || hud_map_box_.w > 0 ? std::max({hud_column_, hud_cards_box_.right(), hud_map_box_.right()}) : 0.0f;
             float bottom = H;
             if (d.valid && !dlg->frameless && d.y > H / 2) bottom = pv.valid && pv.cutin ? std::min(d.y, pv.place.y) : d.y;
-            const auto r = eos::menu_layout::beside_summary(ds, float(job->width), float(job->height), {left, 0, W - left, bottom}, H / 192.0f);
+            float x0 = float(side.front()->x), y0 = float(side.front()->y), x1 = x0, y1 = y0;
+            for (const auto* o : side)
+                x0 = std::min(x0, float(o->x)), y0 = std::min(y0, float(o->y)), x1 = std::max(x1, float(o->x + o->width)), y1 = std::max(y1, float(o->y + o->height));
+            const eos::native_ui::Window* face = nullptr;  // (a portrait on the boxes' screen belongs to them)
+            for (const auto& o : native_ui_snapshot_->windows)
+                if (!job && ui_part(Part::Portrait) && o.kind == eos::native_ui::Kind::Portrait && o.key.screen == side.front()->key.screen && o.portrait_asset_candidate) face = &o;
+            const auto r = eos::menu_layout::beside_summary(ds, x1 - x0, y1 - y0, {left, 0, W - left, bottom}, H / 192.0f);
             if (r.ok) {
                 for (size_t k = 0; k < slots.size(); ++k) {
                     auto& q = *slots[k].pl;
                     q.x = r.boxes[k].x; q.y = r.boxes[k].y; q.w = r.boxes[k].w; q.h = r.boxes[k].h; q.pad = 0; q.outside = true;
                 }
-                summary.place = {true, r.summary.x, r.summary.y, r.summary.w, r.summary.h, 0, true};
-                summary.window = std::shared_ptr<const eos::native_ui::Window>(native_ui_snapshot_, job);
-                summary.palette = native_ui_snapshot_->palette_of(*job);
+                for (size_t k = 0; k < side.size(); ++k) {
+                    const auto* o = side[k];
+                    beside[k].place = {true, r.summary.x + (o->x - x0) * r.scale, r.summary.y + (o->y - y0) * r.scale, o->width * r.scale, o->height * r.scale, 0, true};
+                    beside[k].window = std::shared_ptr<const eos::native_ui::Window>(native_ui_snapshot_, o);
+                    beside[k].palette = native_ui_snapshot_->palette_of(*o);
+                }
+                if (const auto key = face ? portraits.resolve(face->portrait, face->expression, face->portrait_try_flip, face->portrait_allow_default) : std::nullopt) {
+                    if (portraits_sent_.insert(*key).second)
+                        if (const auto* rgba = portraits.rgba(*key)) ui::set_portrait_image(*key, rgba->data());
+                    side_pv.valid = true; side_pv.key = *key;
+                    side_pv.place = {true, r.summary.x + (face->x - x0) * r.scale, r.summary.y + (face->y - y0) * r.scale, face->width * r.scale, face->height * r.scale, 0, false};
+                }
                 backdrop = true;
             }
         }
         if (std::getenv("EOS_JOB_SUMMARY_TRACE") && cow) {  // testing: each frame with a collection list: the summary beside it
-            if (summary.place.valid)
+            if (job && beside[0].place.valid)
                 std::fprintf(stderr, "JOBSUM f=%llu shown glyphs=%zu at=%.0f,%.0f,%.0fx%.0f list=%.0f,%.0f,%.0fx%.0f\n", (unsigned long long)frames_,
-                             job->text.glyphs.size(), summary.place.x, summary.place.y, summary.place.w, summary.place.h, cop.x, cop.y, cop.w, cop.h);
+                             job->text.glyphs.size(), beside[0].place.x, beside[0].place.y, beside[0].place.w, beside[0].place.h, cop.x, cop.y, cop.w, cop.h);
             else std::fprintf(stderr, "JOBSUM f=%llu none\n", (unsigned long long)frames_);
         }
-        ui::game_ui::set_job_summary(summary);
+        if (std::getenv("EOS_SIDE_BOXES_TRACE") && !job && beside[0].place.valid)  // testing: each frame with boxes beside a list
+            std::fprintf(stderr, "SIDEBOX f=%llu shown boxes=%zu at=%.0f,%.0f\n", (unsigned long long)frames_, side.size(), beside[0].place.x, beside[0].place.y);
+        ui::game_ui::set_side_boxes(beside);
+        ui::game_ui::set_side_portrait(side_pv);
         menu_columns_ = backdrop;
         // (no dimmed picture behind menus in a dungeon: the X menu has none, and switching between it and its submenus flashed)
         ui::game_ui::set_backdrop(backdrop && !runtime_->overlay_loaded(29));
@@ -1356,7 +1396,7 @@ public:
         reserve(mvp); reserve(cop); reserve(alp); reserve(adp);
         for (const auto& q : rmp) reserve(q);
         for (const auto& q : t) reserve(q);
-        reserve(summary.place);
+        for (const auto& b : beside) reserve(b.place);
         // The game's windows the port draws itself (their guest rectangle is not where they show): under_window checks their
         // placement above instead, so a panel moved off the team cards no longer hides them.
         native_slots_ = 0;

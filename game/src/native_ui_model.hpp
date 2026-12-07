@@ -65,6 +65,7 @@ struct Window {
     uint32_t state = 0, page = 0, pages = 0, selected = 0, visible = 0, count = 0; // visible/count: Inventory list only
     bool interactive = false; // name-entry keyboard / field TextBox (the port draws its letter cursor and entry caret from `input_cursor`)
     bool mission_details = false; // a TextBox filled by the job lists' mission-details callbacks: the "Job Summary"
+    bool side_box = false; // a box the DS shows beside a list on its other screen (the Recycle Shop's): Snapshot::side_boxes
     // The window's input cursor context (EU 0x022A845C + slot*0x30: +0 active, +4 kind, +0xC/+0x10 screen px, +0x2A screen), read for the
     // name-entry boxes: kind 3 = the letter arrow (left of the selected key), 5 = the entry caret (up-triangle under the insertion point).
     // The context is not the box it points into (the field's context holds the keyboard's arrow and vice versa): positions are screen px.
@@ -122,6 +123,9 @@ struct Snapshot {
     // The Job Summary the job lists put on the other DS screen (screen 1), once printed. Not in drawn(): it is never taken from the
     // game; single-screen play, which hides that screen, shows a copy beside the list.
     const Window* job_summary() const;
+    // The other screen's printed boxes that belong beside a list (the Recycle Shop's name, Trade Requirement and Info), as
+    // job_summary: never taken from the game; single-screen play shows copies.
+    std::vector<const Window*> side_boxes() const;
     const Window* portrait() const; // portrait window on the dialogue's screen with a stable asset while a dialogue is shown (supported mode)
     // The same window in its one-frame loading (2: expression change) or closing (4) state, while a dialogue is shown: the port keeps
     // drawing the previous portrait then (the original is claimed in those states too), so nothing flickers or jumps.
