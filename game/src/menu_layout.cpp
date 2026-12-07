@@ -136,6 +136,15 @@ SideTalk side_talk(float picture_w, float grow, float win_w, float win_h) {
     return r;
 }
 
+float lift_above(const std::vector<Box>& boxes, Box talk, float clearance) {
+    float lift = 0, top = 1e9f;
+    for (const auto& b : boxes) {
+        top = std::min(top, b.y);
+        if (b.x < talk.x + talk.w && talk.x < b.x + b.w) lift = std::max(lift, b.y + b.h - (talk.y - clearance));
+    }
+    return std::min(lift, std::max(top, 0.0f));
+}
+
 bool clear_of(std::vector<Box>& boxes, const std::vector<bool>& movable, Box keep, float win_w, float win_h, float rim, float gap) {
     const size_t n = boxes.size();
     if (movable.size() != n || keep.w <= 0 || keep.h <= 0) return false;

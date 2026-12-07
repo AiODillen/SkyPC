@@ -85,6 +85,23 @@ int main() {
         check(!keep_aside(true, false, true, true, false), "aside: over with the cutscene");
         check(!keep_aside(true, true, false, true, false), "aside: back when the window no longer has room");
     }
+    {   // Settled: a scene's stacked picture can widen a moment after it appears; nothing moves aside until its width holds
+        Settled s;
+        check(!s.update(480), "settled: not at once");
+        for (int i = 0; i < Settled::kFrames - 1; ++i) s.update(480);
+        check(s.update(480), "settled: after half a second of one width");
+        check(!s.update(630), "settled: a new width starts over");
+        for (int i = 0; i < 100; ++i) s.update(0);
+        check(!s.update(0), "settled: no picture is never settled");
+    }
+    {   // lift_above: boxes of the game under a talk box that grew over them (the footprint quiz's answers) move up together
+        const Box talk{40, 600, 880, 120};
+        const std::vector<Box> answers = {{268, 463, 390, 34}, {268, 598, 390, 34}};
+        check(lift_above(answers, talk, 40) == 632 - 560, "lift: the lowest box ends above the talk box and its name tag");
+        check(lift_above({{268, 100, 390, 34}}, talk, 40) == 0, "lift: boxes already clear stay");
+        check(lift_above({{930, 650, 20, 34}}, talk, 40) == 0, "lift: a box beside the talk box stays");
+        check(lift_above({{268, 20, 390, 34}, {268, 598, 390, 34}}, talk, 40) == 20, "lift: never above the window's top");
+    }
     {   // clear_of: the dungeon's X menu at 4:3 (960x720, 3.75 px per DS px) and team cards at the top left (2 members)
         const Box cards{10, 10, 170, 120};
         std::vector<Box> b = {{60, 60, 210, 360}, {330, 120, 570, 60}, {60, 480, 840, 180}};  // menu, area name, team info

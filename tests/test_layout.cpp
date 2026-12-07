@@ -151,7 +151,27 @@ void test_stacked_pair_moves_aside() {
     CHECK(p.view_count() == 1 && p.view(0).rect.x != 40);
 }
 
+// While the camera moves in from two screens to one, a talk box is laid out where the screen is going to be, not on the small
+// picture it is coming from.
+void test_target_rect_during_a_glide() {
+    video::Presenter p;
+    video::LayoutSettings l;
+    p.layout(1280, 720, l);
+    const float alone = p.view(0).rect.h;
+    const int main_screen = p.view(0).screen;
+    p.set_scene_both(true);
+    CHECK(p.target_rect_of_screen(0) && p.target_rect_of_screen(0)->h == 360);
+    p.step_glide(10);
+    p.set_scene_both(false);
+    CHECK(p.rect_of_screen(main_screen)->h < alone);
+    CHECK(p.target_rect_of_screen(main_screen) && p.target_rect_of_screen(main_screen)->h == alone);
+    CHECK(!p.target_rect_of_screen(1 - main_screen));  // (the screen leaving)
+    p.step_glide(10);
+    CHECK(p.target_rect_of_screen(main_screen)->h == alone);
+}
+
 int main() {
+    test_target_rect_during_a_glide();
     test_stacked_pair_moves_aside();
     test_chart_screen_is_never_main();
     test_default_is_one_screen();

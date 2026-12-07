@@ -169,6 +169,12 @@ public:
         for (int i = 0; i < view_count_; i++) if (views_[i].screen == physical && !views_[i].framed) return &views_[i].rect;
         return nullptr;
     }
+    // Where that screen is going to be when a running glide ends (nullptr: not shown then).
+    const Rect* target_rect_of_screen(int physical) const {
+        if (!glide_on_) return rect_of_screen(physical);
+        for (int i = 0; i < to_count_; i++) if (to_[i].screen == physical && !to_[i].framed) return &to_[i].rect;
+        return nullptr;
+    }
     // The window size of the last layout() (pixels).
     int layout_width() const { return layout_w_; }
     int layout_height() const { return layout_h_; }

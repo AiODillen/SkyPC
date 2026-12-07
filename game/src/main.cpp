@@ -747,6 +747,7 @@ public:
         presenter_.set_forced_main(boxed_list ? (runtime_->engine_a_on_top() ? 0 : 1)
                                    : !row || row->show == eos::scene::Show::Auto || row->show == eos::scene::Show::Both ? -1
                                    : row->show == eos::scene::Show::Top ? 0 : 1);
+        stacked_settled_ = stacked_width_.update(presenter_.stacked_width());
         presenter_.step_glide(1.0f / 60);  // (once per emulated frame: the glide looks the same in replays and screenshots)
     }
 
@@ -961,8 +962,10 @@ public:
         const bool overlay_talk = scene_row_ && scene_row_->other == eos::scene::Other::Talk;
         const auto rect_for = [&](uint8_t guest, bool talk = false) {
             const bool top = runtime_->engine_a_on_top() == (guest == 0);
-            const auto* r = presenter_.rect_of_screen(top ? 0 : 1);
-            if (!r && (overlay_hidden || (talk && overlay_talk)) && presenter_.main_screen() >= 0) r = presenter_.rect_of_screen(presenter_.main_screen());
+            // (a talk box while the camera moves in to one screen: laid out on that screen, not on the small picture it comes from)
+            const auto of = [&](int screen) { return talk && !presenter_.scene_stacked() ? presenter_.target_rect_of_screen(screen) : presenter_.rect_of_screen(screen); };
+            const auto* r = of(top ? 0 : 1);
+            if (!r && (overlay_hidden || (talk && overlay_talk)) && presenter_.main_screen() >= 0) r = of(presenter_.main_screen());
             return r;
         };
         const auto* menu_rect = w ? rect_for(w->key.screen) : nullptr;
@@ -1035,7 +1038,7 @@ public:
         eos::menu_layout::SideTalk talk_side;
         if (presenter_.scene_stacked()) {
             talk_side = eos::menu_layout::side_talk(presenter_.stacked_width(), grow, win_w, win_h);
-            talk_aside_ = eos::menu_layout::keep_aside(talk_aside_, true, talk_side.fits, framed,
+            talk_aside_ = eos::menu_layout::keep_aside(talk_aside_, true, talk_side.fits, framed && stacked_settled_,
                                                        presenter_.screen_blank(0) && presenter_.screen_blank(1));
             presenter_.set_scene_aside(talk_aside_ ? talk_side.picture_x : -1);
             if (dlg) dlg_rect = rect_for(dlg->key.screen,true);
@@ -1118,6 +1121,13 @@ public:
                 q.valid = true; q.w = tb->width * s; q.h = tb->height * s; q.y = tb_rect->y + tb->y * s; q.x = tb_rect->x + (tb->x + extra) * s;
             }
             t.push_back(q);
+        }
+        // Over stacked screens the talk box is much larger than the game's: its boxes under it (the footprint quiz's answers) move up.
+        if (d.valid && d.slim) {
+            std::vector<eos::menu_layout::Box> under;
+            for (const auto& q : t) if (q.valid) under.push_back({q.x, q.y, q.w, q.h});
+            const float lift = eos::menu_layout::lift_above(under, {d.x, d.y, d.w, d.h}, d.h * 0.3f);
+            for (auto& q : t) q.y -= lift;
         }
         ui::game_ui::Placement mvp;
         const auto* mvw = native_ui_snapshot_ && ui_part(Part::Moves) ? native_ui_snapshot_->moves() : nullptr;
@@ -3522,6 +3532,8 @@ private:
     const bool ui_check_ = std::getenv("EOS_UI_CHECK") != nullptr;  // testing: native_ui_check (the scenario runner sets it)
     eos::native_ui::Checker ui_checker_;
     bool talk_aside_ = false;  // a stacked cutscene pair moved left for the talk box (menu_layout::side_talk)
+    eos::menu_layout::Settled stacked_width_;
+    bool stacked_settled_ = false;
     const eos::scene::Row* scene_row_ = nullptr;  // (points into scene_table_, loaded once)         // screen-1 talk boxes claimed (and so drawn) this frame
     bool minimap_native_ = false;    // the game's map layer holds blanks (the port draws the map)
     uint32_t claims_ = 0;            // claim_config() last frame

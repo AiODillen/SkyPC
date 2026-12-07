@@ -1,5 +1,19 @@
 # Explorers of Sky port status
 
+## 2026-12-07 (8): three stacked talk box bugs from capturing every message at six window shapes
+
+**Done**
+- A screen fading out mid-message shrank the box to half size: talk windows are laid out on the glide's end
+  (`Presenter::target_rect_of_screen`).
+- A message while the scene's picture was still narrow moved the pair aside, then it jumped back: it must hold one width for 30
+  frames first (`menu_layout::Settled`).
+- 4:3/3:2: the footprint quiz's answers lay over the talk box; they move above it (`menu_layout::lift_above`).
+- Tests `menu_layout`, `layout`, `native_ui` pass.
+
+**Next**
+- Pictures again (`../work/talk/bugs.py`), `scene_layout_table`, then the owner's check page. Open design question: at 21:9 and
+  32:9 the box beside the scene is very wide.
+
 ## 2026-12-07 (7): talk box beside a stacked cutscene (owner's pick "H")
 
 **Done** (branch `recycle-columns`)

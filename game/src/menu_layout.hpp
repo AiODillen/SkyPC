@@ -58,6 +58,23 @@ SideTalk side_talk(float picture_w, float grow, float win_w, float win_h);
 // never over black screens (nothing to make room for: the box is centred there).
 inline bool keep_aside(bool aside, bool cutscene, bool fits, bool talk, bool black) { return cutscene && fits && !black && (aside || talk); }
 
+// True once a picture width has held for kFrames frames in a row (one update per frame): a scene's stacked picture can widen a
+// moment after it appears, and a pair moved aside before that would jump back.
+struct Settled {
+    static constexpr int kFrames = 30;
+    float width = 0;
+    int frames = 0;
+    bool update(float w) {
+        if (w != width) width = w, frames = 0;
+        else if (frames < kFrames) ++frames;
+        return w > 0 && frames >= kFrames;
+    }
+};
+
+// How far up the game's own boxes must move, together, to end above a talk box that grew over them (`clearance`: the name tag
+// above it); boxes beside it do not count, and none goes above the window's top.
+float lift_above(const std::vector<Box>& boxes, Box talk, float clearance);
+
 // Keep the dungeon's team cards in view (user, 2026-11-29): the windows that cover `keep` (window px) move right of it, or below
 // it, pushing the windows they then run into the same way (windows that overlapped before move together), or else right of it and
 // narrower (proportions and bottom kept, at least 60%), as long as all stay inside win_w x win_h and no fixed window (movable[i]
