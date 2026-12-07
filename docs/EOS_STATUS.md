@@ -10,9 +10,15 @@
 - 4:3/3:2: the footprint quiz's answers lay over the talk box; they move above it (`menu_layout::lift_above`).
 - Tests `menu_layout`, `layout`, `native_ui` pass.
 
+- Re-captured at six shapes (private check page, `../work/talk/bugs.py`). `scene_layout_table`: 3 references updated (the move
+  aside starts later), passing.
+
+**Broken / open**
+- A line that opens a scene (the quiz's first) starts at the bottom and moves beside after half a second.
+- At 21:9 and 32:9 the box beside the scene is very wide (design question).
+
 **Next**
-- Pictures again (`../work/talk/bugs.py`), `scene_layout_table`, then the owner's check page. Open design question: at 21:9 and
-  32:9 the box beside the scene is very wide.
+- The owner's notes on the check page.
 
 ## 2026-12-07 (7): talk box beside a stacked cutscene (owner's pick "H")
 
