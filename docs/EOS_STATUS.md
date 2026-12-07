@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-12-07 (6): owner rule for talk over stacked screens
+
+- Rule (owner): a narrow stacked pair (under half the window wide) moves aside and the talk box goes in the free blurred area; a wide
+  pair stays centred with the box over it. Not built yet: waiting for the owner's pick of the placement (F/G) and the wide style.
+- Mock-up code is not committed. Open for the build: glide once at the first message and stay; all-black screens.
+
 ## 2026-12-07 (5): full-size talk box fixed for wide stacked pictures; talk box options A-E for the owner
 
 - `full_view` keeps the window height for screens wider than 4:3 (the box came out about a third too small there).
