@@ -5,15 +5,18 @@
 **Done**
 - Opening line jumping beside the scene: the box waits until the picture's width has settled (`menu_layout::hold_talk`).
 - Short message over the sliding picture: the box and portrait slide in with it (`menu_layout::slide_in`, `Presenter::stacked_x`).
-- Both functions have tests in ctest `menu_layout` (seen failing to compile first).
+- The slide follows the picture's right edge: it is still shrinking when the quiz's first line starts.
+- Checked: ctest `menu_layout`, `layout`, `native_ui` pass; quiz first line every 8 frames at 16:9
+  (`../work/talk/verify.py`, `verify/sheet.png`): no centred box, no overlap, at rest as before.
 
 **Broken / open**
-- Not verified at this commit: build and `menu_layout|layout|native_ui` running; no pictures taken yet.
-- 21:9 / 32:9: the box beside the scene is very wide (owner's design call).
+- Only that one scene and shape captured; `scene_layout_table` and the layout scenarios not re-run (user stopped the tests).
+- While sliding, the box's right part is outside the window (0.8 s).
+- 21:9 / 32:9: the box beside the scene is very wide (owner's design call, asked).
 - 0.6.9-3 is on local `main` only (untagged, unpushed); this fix is not on it yet.
 
 **Next**
-- Pictures of the footprint quiz's first line (`../work/talk/bugs.py` has the route) at 16:9; then ask whether to put this on `main`.
+- Owner's answer on the wide box; then ask whether to put this on `main` for 0.6.9-3.
 
 ## 2026-12-07 (8): three stacked talk box bugs from capturing every message at six window shapes
 
