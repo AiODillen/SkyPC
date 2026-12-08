@@ -4,7 +4,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 project(SkyPC VERSION 0.6.9 LANGUAGES C CXX)
 # A fix release of the same version has a revision after the number (1: "0.6.9-1-alpha"). Empty for the version itself:
 # clear it with the next VERSION bump.
-set(SKYPC_VERSION_REVISION "2")
+set(SKYPC_VERSION_REVISION "3")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
