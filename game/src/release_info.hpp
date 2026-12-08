@@ -7,6 +7,9 @@
 
 namespace update {
 
+// This project's releases, newest first (pre-releases included).
+inline constexpr const char* kReleasesUrl = "https://api.github.com/repos/AiODillen/SkyPC/releases?per_page=20";
+
 struct Release {
     std::string tag;    // "v0.3.0-alpha"
     std::string url;    // the release's page
