@@ -288,9 +288,11 @@ std::string wait_arrow(bool down) {
     }
     return std::string("uiimg:") + id;
 }
+// A large interface size: frames are thick enough to cut a small box's own text, so they go around the box instead.
+bool thick_frames(Rml::Element* e) { return e->GetContext() && e->GetContext()->GetDensityIndependentPixelRatio() > 1.25f; }
 // A window panel at its placement (Placement::outside: grown by its frame, known once the element has been laid out).
 void place_box(Rml::Element* e, const Placement& p) {
-    const float b = p.outside ? e->GetClientLeft() : 0.0f;
+    const float b = p.outside || thick_frames(e) ? e->GetClientLeft() : 0.0f;
     e->SetProperty("left",std::to_string(int(p.x-b))+"px"); e->SetProperty("top",std::to_string(int(p.y-b))+"px");
     e->SetProperty("width",std::to_string(int(p.w+2*b))+"px"); e->SetProperty("height",std::to_string(int(p.h+2*b))+"px");
 }
@@ -439,6 +441,10 @@ void Diagnostic::update() {
     const bool yn = nm && pl.valid && !nm->rows.empty() && !any_document_visible();
     set_display(native_,yn ? Rml::Style::Display::Block : Rml::Style::Display::None);
     if (yn) {
+        if (!pl.outside && thick_frames(native_)) {  // (pl.h's 4 spare px hold the frame at 100 %; the rest goes around)
+            const float extra = std::max(0.0f, native_->GetClientLeft() - 2.0f);
+            pl.x -= extra; pl.y -= extra; pl.w += 2*extra; pl.h += 2*extra;
+        }
         // Mirrors the DS window: same size, same row order; drawn from the snapshot only (labels, selection, enabled state).
         int rowh = int((pl.h-2*pl.pad-4)/int(nm->rows.size()));
         // Text size from the width scale (the box as if grown evenly), at most what the row height holds: a menu that could not grow in
