@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-12-08 (3): the two talk box timing bugs (branch `fix/stacked-talk`, from `main` bb3df1c)
+
+**Done**
+- Opening line jumping beside the scene: the box waits until the picture's width has settled (`menu_layout::hold_talk`).
+- Short message over the sliding picture: the box and portrait slide in with it (`menu_layout::slide_in`, `Presenter::stacked_x`).
+- Both functions have tests in ctest `menu_layout` (seen failing to compile first).
+
+**Broken / open**
+- Not verified at this commit: build and `menu_layout|layout|native_ui` running; no pictures taken yet.
+- 21:9 / 32:9: the box beside the scene is very wide (owner's design call).
+- 0.6.9-3 is on local `main` only (untagged, unpushed); this fix is not on it yet.
+
+**Next**
+- Pictures of the footprint quiz's first line (`../work/talk/bugs.py` has the route) at 16:9; then ask whether to put this on `main`.
+
 ## 2026-12-07 (8): three stacked talk box bugs from capturing every message at six window shapes
 
 **Done**

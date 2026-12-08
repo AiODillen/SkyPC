@@ -134,6 +134,8 @@ public:
     bool scene_stacked() const { return stacked_now_; }
     // The stacked pair's width (where a glide ends), 0 while not stacked.
     float stacked_width() const { return stacked_now_ ? to_[0].rect.w : 0; }
+    // The pair's left edge as drawn now (mid-glide too), 0 while not stacked.
+    float stacked_x() const { return stacked_now_ ? views_[0].rect.x : 0; }
     // show=both, stacked: the pair's left edge, e.g. to make room for a talk box beside it; negative = centred. Glides. Relays out.
     void set_scene_aside(float x) {
         if (x == aside_x_) return;

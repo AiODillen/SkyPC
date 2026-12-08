@@ -94,6 +94,19 @@ int main() {
         for (int i = 0; i < 100; ++i) s.update(0);
         check(!s.update(0), "settled: no picture is never settled");
     }
+    {   // hold_talk: a box that is going beside the pair is not drawn centred first (while the picture's width settles)
+        check(hold_talk(false, true, true, false, false), "hold: a message while the width settles");
+        check(!hold_talk(false, true, true, true, false), "hold: not once settled");
+        check(!hold_talk(true, true, true, false, false), "hold: not when the pair is already aside");
+        check(!hold_talk(false, false, true, false, false), "hold: not where the box stays centred");
+        check(!hold_talk(false, true, false, false, false), "hold: nothing without a message");
+        check(!hold_talk(false, true, true, false, true), "hold: not over black screens");
+    }
+    {   // slide_in: the box beside comes in with the sliding picture, never on top of it
+        check(slide_in(400, 43) == 357, "slide: as far right as the picture still is");
+        check(slide_in(43, 43) == 0, "slide: at rest");
+        check(slide_in(20, 43) == 0, "slide: never left of its place");
+    }
     {   // lift_above: boxes of the game under a talk box that grew over them (the footprint quiz's answers) move up together
         const Box talk{40, 600, 880, 120};
         const std::vector<Box> answers = {{268, 463, 390, 34}, {268, 598, 390, 34}};

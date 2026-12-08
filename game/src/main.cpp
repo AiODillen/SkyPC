@@ -1036,14 +1036,17 @@ public:
         const float win_w = float(presenter_.layout_width()), win_h = float(presenter_.layout_height());
         const bool framed = dlg_rect && dlg_rect->h > 0 && !dlg->frameless;
         eos::menu_layout::SideTalk talk_side;
+        bool talk_held = false;
         if (presenter_.scene_stacked()) {
             talk_side = eos::menu_layout::side_talk(presenter_.stacked_width(), grow, win_w, win_h);
-            talk_aside_ = eos::menu_layout::keep_aside(talk_aside_, true, talk_side.fits, framed && stacked_settled_,
-                                                       presenter_.screen_blank(0) && presenter_.screen_blank(1));
+            const bool black = presenter_.screen_blank(0) && presenter_.screen_blank(1);
+            talk_held = eos::menu_layout::hold_talk(talk_aside_, talk_side.fits, framed, stacked_settled_, black);
+            talk_aside_ = eos::menu_layout::keep_aside(talk_aside_, true, talk_side.fits, framed && stacked_settled_, black);
             presenter_.set_scene_aside(talk_aside_ ? talk_side.picture_x : -1);
             if (dlg) dlg_rect = rect_for(dlg->key.screen,true);
         }
-        if (dlg_rect && dlg_rect->h > 0) {
+        if (talk_held) pv.valid = false;
+        if (!talk_held && dlg_rect && dlg_rect->h > 0) {
             // Talk box (the original is suppressed): anchored to the bottom (or top) of its screen's picture, a little larger than the DS box and
             // centred; with a portrait, the portrait becomes a cut-in at its left end (the pair is centred together).
             // (two screens stacked: laid out as over one screen alone, so it is not half size; a slim box at the window's bottom, or
@@ -1074,11 +1077,12 @@ public:
                     pv.place.w = pv.place.h = cut; pv.place.x = d.x - reserve; pv.place.y = top ? d.y - cut * 0.08f : d.y + d.h - cut * 0.92f;
                 }
                 if (talk_aside_ && presenter_.scene_stacked()) {
-                    d.x = talk_side.box.x; d.w = talk_side.box.w;
+                    const float slide = eos::menu_layout::slide_in(presenter_.stacked_x(), talk_side.picture_x);
+                    d.x = talk_side.box.x + slide; d.w = talk_side.box.w;
                     d.y = talk_side.box.y + talk_side.box.h - d.h;  // (the game's box height: the same bottom)
                     if (pv.valid) {
                         pv.cutin = false;
-                        pv.place.x = talk_side.face.x; pv.place.y = talk_side.face.y - (talk_side.box.y - d.y); pv.place.w = talk_side.face.w; pv.place.h = talk_side.face.h;
+                        pv.place.x = talk_side.face.x + slide; pv.place.y = talk_side.face.y - (talk_side.box.y - d.y); pv.place.w = talk_side.face.w; pv.place.h = talk_side.face.h;
                     }
                 } else if (stacked) {
                     d.slim = true;
