@@ -476,7 +476,7 @@ void Presenter::compute_layout(int w, int h, const LayoutSettings& s) {
     }
     stacked_now_ = false;
     aside_now_ = -1;
-    full_w_ = 0;
+    full_w_ = full_h_ = 0;
     if (both_ && s.layout == Layout::Single) {
         // show=both: stacked while both screens are in use (both blank too: a fade keeps the layout); else the one in use.
         const bool off[2] = {blank_[0] || (chart_screens_ & 1), blank_[1] || (chart_screens_ & 2) != 0};
@@ -485,7 +485,7 @@ void Presenter::compute_layout(int w, int h, const LayoutSettings& s) {
             const float a0 = float(kScreenW + 2 * wide_extra_) / kScreenH, a1 = float(kScreenW + (wide_both_ ? 2 * wide_extra_ : 0)) / kScreenH;
             const float a = std::min(a0, a1);
             float sh = std::min(float(h) / 2, w / a);
-            full_w_ = sh * a;
+            full_w_ = sh * a, full_h_ = sh * 2;
             if (aside_x_ >= 0 && aside_w_ > 0) sh = std::min(sh, aside_w_ / a);
             const float y = (h - sh * 2) / 2;
             aside_now_ = aside_x_;
@@ -568,7 +568,7 @@ void Presenter::compute_layout(int w, int h, const LayoutSettings& s) {
     const float wa = aspect[first], wb = aspect[second];
     float sh = stacked ? std::min(float(h) / 2, w / std::max(wa, wb)) : std::min(float(h), w / (wa + wb));
     if (stacked) {
-        full_w_ = sh * std::max(wa, wb);
+        full_w_ = sh * std::max(wa, wb), full_h_ = sh * 2;
         if (aside_x_ >= 0 && aside_w_ > 0) sh = std::min(sh, aside_w_ / std::max(wa, wb));
     }
     const float wa_px = sh * wa, wb_px = sh * wb;

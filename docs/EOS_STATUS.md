@@ -1,5 +1,14 @@
 # Explorers of Sky port status
 
+## 2026-12-08 (7): game height first; side talk box at most 67 % of the game's width (branch `fix/stacked-talk`)
+
+- Owner's priority rule (`GOALS.md`), replaces 80 % / 45 %. `menu_layout::side_talk`: the pair keeps its size while 0.4 window
+  heights stay free beside it, shrinks only for that; box and portrait within the pair's height.
+- Checked: ctest `menu_layout`, `layout`, `native_ui`; `../work/talk/after_stack2.png`: narrow scene full height at all four
+  shapes; cave full at 21:9 / 32:9, about 90 % at 16:9 and 62 % at 4:3 (text smaller there to fit).
+- My choice, owner to confirm: the 0.4 minimum column. Long-message overflow check (`fit.py`) not repeated for these widths.
+- Open as in (6): stale references; dungeon / top boxes / menus not captured; not on `main`.
+
 ## 2026-12-08 (6): talk boxes sized by the owner's rules, current design kept (branch `fix/stacked-talk`)
 
 **Done**

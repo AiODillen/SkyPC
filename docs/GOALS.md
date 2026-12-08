@@ -24,6 +24,8 @@ Mark priority as **P0** (must ship), **P1** (should), **P2** (nice), and tick `[
       is always beside the screens, at most 80 % as wide as they are and at most 45 % of screens + box together. Non-stacked
       views: the new box and its frames (name tag, portrait) cover no more than the vanilla talk box did (bottom bound and
       slimmer is the idea; drafts first).
+      2026-12-08 later (user), replaces the 80 % / 45 % widths: **first the game is as tall as it can be**; only then the text
+      part gets room, at most 67 % of the game's width. The current box design stays (no drafts).
 
 ## Quality of life
 - [x] P1 F1 menu screenshot button and local bug dump with an overlay description form, screenshot and loadable replay checkpoint (2026-10-29).

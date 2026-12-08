@@ -1038,7 +1038,7 @@ public:
         eos::menu_layout::SideTalk talk_side;
         bool talk_held = false;
         if (presenter_.pair_stacked()) {
-            talk_side = eos::menu_layout::side_talk(presenter_.stacked_full_width(), size, win_w, win_h);
+            talk_side = eos::menu_layout::side_talk(presenter_.stacked_full_width(), presenter_.stacked_full_height(), size, win_w, win_h);
             const bool black = presenter_.screen_blank(0) && presenter_.screen_blank(1);
             if (presenter_.scene_stacked()) {
                 talk_held = eos::menu_layout::hold_talk(talk_aside_, talk_side.fits, framed, stacked_settled_, black);

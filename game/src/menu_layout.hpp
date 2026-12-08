@@ -54,15 +54,16 @@ struct TalkOver {
 };
 TalkOver talk_over(Box view, float x, float y, float w, float h, bool portrait, float size);
 
-// Over stacked screens: always beside them, 80 % as wide as they are (44 % of both together), the portrait above its left end.
-// The pair keeps its size where the window has room, else it shrinks. `picture_w`: the stacked screens' full width.
+// Over stacked screens: always beside them, the portrait above its left end. The game at full height comes first: the pair keeps
+// its size while a readable column is left beside it (40 % of the window height), and shrinks only for that. The box takes the
+// free room, at most 67 % of the pair's width, within the pair's height. `picture_w` x `picture_h`: the pair at full size.
 struct SideTalk {
     bool fits = false;
     float picture_x = 0, picture_w = 0;  // where the stacked pair goes and how wide
     float ds = 0;
     Box box, face;  // as high as the game's three lines need at that width
 };
-SideTalk side_talk(float picture_w, float size, float win_w, float win_h);
+SideTalk side_talk(float picture_w, float picture_h, float size, float win_w, float win_h);
 
 // Whether the pair is moved aside this frame: from the first message of a cutscene to its end, as long as the window has room;
 // never over black screens (nothing to make room for: the box is centred there).

@@ -141,15 +141,16 @@ TalkOver talk_over(Box view, float x, float y, float w, float h, bool portrait, 
     return r;
 }
 
-SideTalk side_talk(float picture_w, float size, float win_w, float win_h) {
+SideTalk side_talk(float picture_w, float picture_h, float size, float win_w, float win_h) {
     SideTalk r;
-    if (picture_w <= 0 || win_w <= 0 || win_h <= 0) return r;
-    const float mg = win_h * 0.035f;
-    r.picture_w = std::min(picture_w, (win_w - 3 * mg) / 1.8f);
-    const float w = 0.8f * r.picture_w;
+    if (picture_w <= 0 || picture_h <= 0 || win_w <= 0 || win_h <= 0) return r;
+    const float mg = win_h * 0.035f, narrowest = std::min(win_h * 0.4f, 0.67f * picture_w);
+    r.picture_w = std::min(picture_w, win_w - 3 * mg - narrowest);
+    const float w = std::min(0.67f * r.picture_w, win_w - r.picture_w - 3 * mg);
     r.picture_x = std::min(win_h * 0.06f, win_w - r.picture_w - w - 2 * mg);
-    const float face = std::min(win_h * 0.26f, w * 0.6f), gap = win_h * 0.07f;  // (gap: the name tag)
-    const float most = win_h - face - gap - 2 * mg;
+    const float height = picture_h * r.picture_w / picture_w, bottom = (win_h + height) / 2;
+    const float face = std::min({win_h * 0.26f, w * 0.6f, height * 0.3f}), gap = win_h * 0.07f;  // (gap: the name tag)
+    const float most = height - face - gap - 2 * mg;
     float h = 0;
     for (r.ds = win_h / 192.0f * 1.12f * size;; r.ds *= 0.95f) {
         const float lines = std::ceil(kPageText * r.ds / std::max(1.0f, w - 16 * r.ds));
@@ -157,7 +158,7 @@ SideTalk side_talk(float picture_w, float size, float win_w, float win_h) {
         if (h <= most || r.ds < 1) break;
     }
     r.fits = true;
-    r.box = {r.picture_x + r.picture_w + mg, win_h - mg - h, w, h};
+    r.box = {r.picture_x + r.picture_w + mg, bottom - mg - h, w, h};
     r.face = {r.box.x, r.box.y - gap - face, face, face};
     return r;
 }
