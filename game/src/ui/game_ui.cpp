@@ -539,16 +539,18 @@ void Diagnostic::update() {
         // Font from the DS scale (host px per DS px), so a shorter box (the dungeon's 4-row help box) gets the same text size as the 5-row
         // story box (0.17 of its 40 DS px height, as before). The text sits upright inside the tilted layers (native_ui.rcss), clear of
         // their slanted edges.
-        const float ds = dp.h / float(std::max(1,dlg->height)) / (dp.slim ? kSlimTalk : 1.0f);
+        const float ds = dp.ds > 0 ? dp.ds : dp.h / float(std::max(1,dlg->height)) / (dp.slim ? kSlimTalk : 1.0f);
         // (the pixel font is smaller than the DS font at the same size: 8.2 per DS px)
         const float font = float(std::max(12,int(ds*8.2f)));
         dialogue_->SetProperty("font-size",std::to_string(int(font))+"px");
         dialogue_->SetProperty("line-height",std::to_string(std::max(14,int(ds*9.6f)))+"px");
         // (with the portrait cut-in at the left end, the text starts clear of it: its tilt and shadow reach into the box)
         bool cutin; { std::lock_guard lock(mutex); cutin = portrait_view.valid && portrait_view.cutin; }
-        const int side = int(dp.h*0.2f), top = int(dp.h*(dp.slim ? 0.08f : 0.15f)), left = cutin ? int(dp.h*0.34f) + 14 : side;
+        // (padding follows the text where its size does not follow the box)
+        const float nom = dp.ds > 0 ? ds * 40 : dp.h;
+        const int side = int(nom*0.2f), top = int(nom*(dp.slim ? 0.08f : 0.15f)), left = cutin ? int(nom*0.34f) + 14 : side;
         dialogue_text_->SetProperty("left",std::to_string(left)+"px"); dialogue_text_->SetProperty("right",std::to_string(side)+"px");
-        dialogue_text_->SetProperty("top",std::to_string(top)+"px"); dialogue_text_->SetProperty("bottom",std::to_string(int(dp.h*0.08f))+"px");
+        dialogue_text_->SetProperty("top",std::to_string(top)+"px"); dialogue_text_->SetProperty("bottom",std::to_string(int(nom*0.08f))+"px");
         // After the key press at a page's end the game scrolls the finished page up out of the box, row by row (Model::scroll), before
         // the next page prints. The rows left are the page's tail: re-wrapped to the box they read as different text for a few frames
         // (user, 2026-11-07). The page as last drawn slides up instead, clipped by the text area, as far as the game's has scrolled.

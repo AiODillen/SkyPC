@@ -741,13 +741,13 @@ public:
             && native_ui_snapshot_ && !runtime_->overlay_loaded(29) && !native_ui_snapshot_->side_boxes().empty()
             && (native_ui_snapshot_->menu() || native_ui_snapshot_->list() || native_ui_snapshot_->advanced());
         const bool both = !boxed_list && row && row->show == eos::scene::Show::Both;
-        if (!both) talk_aside_ = false;
+        if (!both && settings.layout.layout != video::Layout::Stacked) talk_aside_ = false;
         if (!talk_aside_) presenter_.set_scene_aside(-1);
         presenter_.set_scene_both(both);
         presenter_.set_forced_main(boxed_list ? (runtime_->engine_a_on_top() ? 0 : 1)
                                    : !row || row->show == eos::scene::Show::Auto || row->show == eos::scene::Show::Both ? -1
                                    : row->show == eos::scene::Show::Top ? 0 : 1);
-        stacked_settled_ = stacked_width_.update(presenter_.stacked_width());
+        stacked_settled_ = stacked_width_.update(presenter_.stacked_full_width());
         presenter_.step_glide(1.0f / 60);  // (once per emulated frame: the glide looks the same in replays and screenshots)
     }
 
@@ -1031,18 +1031,22 @@ public:
         const auto* dlg = native_ui_snapshot_ && ui_part(Part::Dialogue) ? native_ui_snapshot_->dialogue() : nullptr;
         if (dlg && dlg->key.screen == 1 && !sub_screen_) dlg = nullptr;
         const auto* dlg_rect = dlg ? rect_for(dlg->key.screen,true) : nullptr;
-        // (Settings > Interface > Talk box size: box and text larger; the text is re-wrapped to the box)
-        const float grow = 1.12f * std::clamp(settings.talk_size, 100, 150) / 100.0f;
+        // (Settings > Interface > Talk box size: the text is re-wrapped to the box; over one screen the box keeps the game's size)
+        const float size = std::clamp(settings.talk_size, 100, 150) / 100.0f, grow = 1.12f * size;
         const float win_w = float(presenter_.layout_width()), win_h = float(presenter_.layout_height());
         const bool framed = dlg_rect && dlg_rect->h > 0 && !dlg->frameless;
         eos::menu_layout::SideTalk talk_side;
         bool talk_held = false;
-        if (presenter_.scene_stacked()) {
-            talk_side = eos::menu_layout::side_talk(presenter_.stacked_width(), grow, win_w, win_h);
+        if (presenter_.pair_stacked()) {
+            talk_side = eos::menu_layout::side_talk(presenter_.stacked_full_width(), size, win_w, win_h);
             const bool black = presenter_.screen_blank(0) && presenter_.screen_blank(1);
-            talk_held = eos::menu_layout::hold_talk(talk_aside_, talk_side.fits, framed, stacked_settled_, black);
-            talk_aside_ = eos::menu_layout::keep_aside(talk_aside_, true, talk_side.fits, framed && stacked_settled_, black);
-            presenter_.set_scene_aside(talk_aside_ ? talk_side.picture_x : -1);
+            if (presenter_.scene_stacked()) {
+                talk_held = eos::menu_layout::hold_talk(talk_aside_, talk_side.fits, framed, stacked_settled_, black);
+                talk_aside_ = eos::menu_layout::keep_aside(talk_aside_, true, talk_side.fits, framed && stacked_settled_, black);
+            } else {
+                talk_aside_ = talk_side.fits;  // (the Stacked window layout: the room is kept all the time, nothing jumps)
+            }
+            presenter_.set_scene_aside(talk_aside_ ? talk_side.picture_x : -1, talk_side.picture_w);
             if (dlg) dlg_rect = rect_for(dlg->key.screen,true);
         }
         if (talk_held) pv.valid = false;
@@ -1064,34 +1068,31 @@ public:
             if (dlg->frameless) {  // narration without a frame: plain text at the game's own place (screen centre)
                 const float extra = (view.w / s - 256.0f) / 2.0f;
                 d.w = dlg->width * s; d.h = dlg->height * s; d.x = view.x + (dlg->x + extra) * s; d.y = view.y + dlg->y * s;
-            } else {
-                const float cut = pv.valid ? d.h * 1.5f : 0.0f, reserve = cut * 0.95f;
-                const float group = std::min(vw - 2 * margin, dlg->width * s * grow + reserve);
-                d.x = vx + (vw - group) / 2 + reserve; d.w = group - reserve;
-                // Where the game put its box in the upper half (the speaker stands low on the screen), the talk box hangs from the top
-                // (below the name tag's room) and the portrait cut-in hangs down from it; otherwise it sits on the bottom.
-                const bool top = dlg->y + dlg->height / 2 < 96 || std::getenv("EOS_UI_TALK_TOP");
-                d.y = top ? view.y + margin + d.h * 0.3f : view.y + view.h - margin - d.h;
+            } else if (talk_aside_ && presenter_.pair_stacked()) {
+                const float slide = presenter_.scene_stacked() ? eos::menu_layout::slide_in(presenter_.stacked_rect().x, presenter_.stacked_rect().w,
+                                                                                           talk_side.picture_x, presenter_.stacked_width()) : 0;
+                d.x = talk_side.box.x + slide; d.y = talk_side.box.y; d.w = talk_side.box.w; d.h = talk_side.box.h; d.ds = talk_side.ds;
+                if (pv.valid) {
+                    pv.cutin = false;
+                    pv.place.x = talk_side.face.x + slide; pv.place.y = talk_side.face.y; pv.place.w = talk_side.face.w; pv.place.h = talk_side.face.h;
+                }
+            } else if (!stacked) {
+                const auto over = eos::menu_layout::talk_over({view.x, view.y, view.w, view.h}, dlg->x, dlg->y, dlg->width, dlg->height, pv.valid, size);
+                d.x = over.box.x; d.y = over.box.y; d.w = over.box.w; d.h = over.box.h; d.ds = over.ds; d.slim = true;
                 if (pv.valid) {
                     pv.cutin = true;
-                    pv.place.w = pv.place.h = cut; pv.place.x = d.x - reserve; pv.place.y = top ? d.y - cut * 0.08f : d.y + d.h - cut * 0.92f;
+                    pv.place.x = over.face.x; pv.place.y = over.face.y; pv.place.w = over.face.w; pv.place.h = over.face.h;
                 }
-                if (talk_aside_ && presenter_.scene_stacked()) {
-                    const float slide = eos::menu_layout::slide_in(presenter_.stacked_rect().x, presenter_.stacked_rect().w,
-                                                                    talk_side.picture_x, presenter_.stacked_width());
-                    d.x = talk_side.box.x + slide; d.w = talk_side.box.w;
-                    d.y = talk_side.box.y + talk_side.box.h - d.h;  // (the game's box height: the same bottom)
-                    if (pv.valid) {
-                        pv.cutin = false;
-                        pv.place.x = talk_side.face.x + slide; pv.place.y = talk_side.face.y - (talk_side.box.y - d.y); pv.place.w = talk_side.face.w; pv.place.h = talk_side.face.h;
-                    }
-                } else if (stacked) {
-                    d.slim = true;
-                    d.h *= ui::game_ui::kSlimTalk; d.y = win_h - win_h * 0.012f - d.h;
-                    if (pv.valid) {
-                        const float slim_cut = d.h * 1.45f;
-                        pv.place.w = pv.place.h = slim_cut; pv.place.x = d.x - slim_cut * 0.95f; pv.place.y = d.y + d.h - slim_cut;
-                    }
+            } else {  // (stacked over black screens: centred at the bottom, as large as over one screen)
+                const float cut = pv.valid ? d.h * 1.5f : 0.0f, reserve = cut * 0.95f;
+                const float group = std::min(vw - 2 * margin, dlg->width * s * grow + reserve);
+                d.slim = true;
+                d.h *= ui::game_ui::kSlimTalk;
+                d.x = vx + (vw - group) / 2 + reserve; d.w = group - reserve; d.y = win_h - win_h * 0.012f - d.h;
+                if (pv.valid) {
+                    const float slim_cut = d.h * 1.45f;
+                    pv.cutin = true;
+                    pv.place.w = pv.place.h = slim_cut; pv.place.x = d.x - slim_cut * 0.95f; pv.place.y = d.y + d.h - slim_cut;
                 }
             }
         }
@@ -1128,7 +1129,7 @@ public:
             t.push_back(q);
         }
         // Over stacked screens the talk box is much larger than the game's: its boxes under it (the footprint quiz's answers) move up.
-        if (d.valid && d.slim) {
+        if (d.valid && d.slim && presenter_.pair_stacked()) {
             std::vector<eos::menu_layout::Box> under;
             for (const auto& q : t) if (q.valid) under.push_back({q.x, q.y, q.w, q.h});
             const float lift = eos::menu_layout::lift_above(under, {d.x, d.y, d.w, d.h}, d.h * 0.3f);

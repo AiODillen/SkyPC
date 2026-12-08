@@ -44,16 +44,26 @@ Beside beside_summary(const std::vector<Box>& ds, float summary_w, float summary
 // the talk box and its portrait are laid out so that they are as large as unstacked.
 Box full_view(Box screen, float win_w, float win_h);
 
-// A stacked cutscene pair that leaves room beside it moves left, and the talk box goes into the free area with the portrait above
-// its left end (user, 2026-12-07: option "H"). It fits only where that box keeps at least the text width of the centred box, so
-// messages wrap no more than unstacked; part of the gap left of the picture is given up first. `picture_w`: the stacked screens'
-// width, `grow`: the talk box size factor; the rest in window px.
+// Talk box rules (GOALS.md; user, 2026-12-08): it never hides more than the game's own box did.
+// Over one screen: the box, its plate, name tag and portrait cut-in stay inside the rectangle the game's box is drawn in.
+// `view`: the screen's picture (window px); `x`..`h`: the game's talk window (DS px); `size`: the Talk box size setting (1-1.5),
+// which here only enlarges the text as far as the game's three lines still fit. `ds`: text scale (window px per DS px).
+struct TalkOver {
+    Box box, face;  // face.w = 0 without a portrait
+    float ds = 0;
+};
+TalkOver talk_over(Box view, float x, float y, float w, float h, bool portrait, float size);
+
+// Over stacked screens: always beside them, 80 % as wide as they are (44 % of both together), the portrait above its left end.
+// The pair keeps its size where the window has room, else it shrinks. `picture_w`: the stacked screens' full width.
 struct SideTalk {
     bool fits = false;
-    float picture_x = 0;  // where the stacked pair goes
-    Box box, face;        // the talk box and its portrait
+    float picture_x = 0, picture_w = 0;  // where the stacked pair goes and how wide
+    float ds = 0;
+    Box box, face;  // as high as the game's three lines need at that width
 };
-SideTalk side_talk(float picture_w, float grow, float win_w, float win_h);
+SideTalk side_talk(float picture_w, float size, float win_w, float win_h);
+
 // Whether the pair is moved aside this frame: from the first message of a cutscene to its end, as long as the window has room;
 // never over black screens (nothing to make room for: the box is centred there).
 inline bool keep_aside(bool aside, bool cutscene, bool fits, bool talk, bool black) { return cutscene && fits && !black && (aside || talk); }

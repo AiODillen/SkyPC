@@ -1,6 +1,7 @@
 #include "menu_layout.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 
 namespace eos::menu_layout {
@@ -118,21 +119,46 @@ Box full_view(Box screen, float win_w, float win_h) {
     return {(win_w - w) / 2, (win_h - h) / 2, w, h};
 }
 
-SideTalk side_talk(float picture_w, float grow, float win_w, float win_h) {
+namespace {
+// The game's longest page, three lines of its 224 px box, in the narrower host font (DS px of text).
+constexpr float kPageText = 3 * 224 * 0.65f;
+}  // namespace
+
+TalkOver talk_over(Box view, float x, float y, float w, float h, bool portrait, float size) {
+    TalkOver r;
+    const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
+    // (the game draws its box's frame around the window: about 5.5 px at the sides, 4 above, 5 below)
+    const Box f{view.x + (x - 5.5f + extra) * s, view.y + (y - 4) * s, (w + 11) * s, (h + 9) * s};
+    const float cut = portrait ? std::min(f.h - 2 * s, 47 * s) : 0;
+    const float left = f.x + cut * 0.95f, top = f.y + 9.6f * s;  // (9.6: the name tag stands above the box)
+    // (the plate behind the box reaches 1.5 % past its left, 2.5 % past its right and 9 % below it)
+    r.box.x = left + 0.015f * (f.x + f.w - left);
+    r.box.w = (f.x + f.w - r.box.x) / 1.025f;
+    r.box.y = top;
+    r.box.h = (f.y + f.h - top) / 1.09f;
+    if (portrait) r.face = {f.x, f.y + f.h - cut - s, cut, cut};
+    r.ds = std::min({s * size, r.box.h / 35.2f, 3 * (r.box.w - 14) / (kPageText + 3 * 21.6f)});
+    return r;
+}
+
+SideTalk side_talk(float picture_w, float size, float win_w, float win_h) {
     SideTalk r;
     if (picture_w <= 0 || win_w <= 0 || win_h <= 0) return r;
-    // (the centred box of main.cpp for the game's story box, 224 x 40 DS px, with its portrait cut-in)
-    const float s = win_h / 192.0f, h = 40 * s * grow, margin = std::max(12.0f, win_h * 0.055f), reserve = h * 1.5f * 0.95f;
-    const float centred = std::min(std::min(2 * picture_w, win_w) - 2 * margin, 224 * s * grow + reserve) - reserve;
-    const float needed = centred - (h * 0.14f + 14);  // (the box beside has no cut-in: game_ui's text starts further left)
-    const float mg = win_h * 0.035f, spare = win_w - picture_w - 2 * mg - needed;
-    if (needed <= 0 || spare < 0) return r;
+    const float mg = win_h * 0.035f;
+    r.picture_w = std::min(picture_w, (win_w - 3 * mg) / 1.8f);
+    const float w = 0.8f * r.picture_w;
+    r.picture_x = std::min(win_h * 0.06f, win_w - r.picture_w - w - 2 * mg);
+    const float face = std::min(win_h * 0.26f, w * 0.6f), gap = win_h * 0.07f;  // (gap: the name tag)
+    const float most = win_h - face - gap - 2 * mg;
+    float h = 0;
+    for (r.ds = win_h / 192.0f * 1.12f * size;; r.ds *= 0.95f) {
+        const float lines = std::ceil(kPageText * r.ds / std::max(1.0f, w - 16 * r.ds));
+        h = std::max(40 * r.ds, lines * 9.6f * r.ds + 9.2f * r.ds);
+        if (h <= most || r.ds < 1) break;
+    }
     r.fits = true;
-    r.picture_x = std::min(win_h * 0.06f, spare);
-    r.box.x = r.picture_x + picture_w + mg;
-    r.box = {r.box.x, win_h - mg - h, win_w - mg - r.box.x, h};
-    const float face = win_h * 0.26f;
-    r.face = {r.box.x, r.box.y - win_h * 0.07f - face, face, face};
+    r.box = {r.picture_x + r.picture_w + mg, win_h - mg - h, w, h};
+    r.face = {r.box.x, r.box.y - gap - face, face, face};
     return r;
 }
 

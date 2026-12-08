@@ -476,13 +476,18 @@ void Presenter::compute_layout(int w, int h, const LayoutSettings& s) {
     }
     stacked_now_ = false;
     aside_now_ = -1;
+    full_w_ = 0;
     if (both_ && s.layout == Layout::Single) {
         // show=both: stacked while both screens are in use (both blank too: a fade keeps the layout); else the one in use.
         const bool off[2] = {blank_[0] || (chart_screens_ & 1), blank_[1] || (chart_screens_ & 2) != 0};
         if (off[0] == off[1]) {
             // Both as wide as the narrower picture (the bottom one, when only the top is wide): the top's extra sides are left out.
             const float a0 = float(kScreenW + 2 * wide_extra_) / kScreenH, a1 = float(kScreenW + (wide_both_ ? 2 * wide_extra_ : 0)) / kScreenH;
-            const float a = std::min(a0, a1), sh = std::min(float(h) / 2, w / a), y = (h - sh * 2) / 2;
+            const float a = std::min(a0, a1);
+            float sh = std::min(float(h) / 2, w / a);
+            full_w_ = sh * a;
+            if (aside_x_ >= 0 && aside_w_ > 0) sh = std::min(sh, aside_w_ / a);
+            const float y = (h - sh * 2) / 2;
             aside_now_ = aside_x_;
             const float x = aside_x_ >= 0 ? aside_x_ : (w - sh * a) / 2;
             views_[0] = {1, {x, y + sh, sh * a, sh}, 1.0f, false};  // (the bottom is the main view)
@@ -561,12 +566,17 @@ void Presenter::compute_layout(int w, int h, const LayoutSettings& s) {
     }
     const bool stacked = s.layout == Layout::Stacked;
     const float wa = aspect[first], wb = aspect[second];
-    const float sh = stacked ? std::min(float(h) / 2, w / std::max(wa, wb)) : std::min(float(h), w / (wa + wb));
+    float sh = stacked ? std::min(float(h) / 2, w / std::max(wa, wb)) : std::min(float(h), w / (wa + wb));
+    if (stacked) {
+        full_w_ = sh * std::max(wa, wb);
+        if (aside_x_ >= 0 && aside_w_ > 0) sh = std::min(sh, aside_w_ / std::max(wa, wb));
+    }
     const float wa_px = sh * wa, wb_px = sh * wb;
     if (stacked) {
         const float y = (h - sh * 2) / 2;
-        views_[0] = {first, {(w - wa_px) / 2, y, wa_px, sh}, 1.0f, false};
-        views_[1] = {second, {(w - wb_px) / 2, y + sh, wb_px, sh}, 1.0f, false};
+        const float pair = std::max(wa_px, wb_px), x = aside_x_ >= 0 ? aside_x_ : (w - pair) / 2;
+        views_[0] = {first, {x + (pair - wa_px) / 2, y, wa_px, sh}, 1.0f, false};
+        views_[1] = {second, {x + (pair - wb_px) / 2, y + sh, wb_px, sh}, 1.0f, false};
     } else {
         const float x = (w - wa_px - wb_px) / 2, y = (h - sh) / 2;
         views_[0] = {first, {x, y, wa_px, sh}, 1.0f, false};

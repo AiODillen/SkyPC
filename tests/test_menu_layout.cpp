@@ -61,20 +61,47 @@ int main() {
         check(narrow.w == 480 && narrow.h == 360 && narrow.y == 220, "full view: a narrow window limits it by its width");
         check(full_view(half, 0, 0).w == half.w, "full view: no window, unchanged");
     }
-    {   // side_talk: a stacked cutscene pair moves left and the talk box goes beside it, where it keeps the centred box's text width
+    {   // talk_over (user, 2026-12-08): over one screen the box, its portrait and name tag stay inside the game's own box
+        const auto inside = [](const TalkOver& t, Box f, bool face) {
+            const bool box = t.box.x - 0.015f * t.box.w >= f.x - 0.5f && t.box.x + 1.025f * t.box.w <= f.x + f.w + 0.5f
+                             && t.box.y - 9.4f * t.ds >= f.y - 0.5f && t.box.y + 1.09f * t.box.h <= f.y + f.h + 0.5f;
+            return box && (!face || (t.face.x >= f.x - 0.5f && t.face.y >= f.y - 0.5f && t.face.y + t.face.h <= f.y + f.h + 0.5f));
+        };
+        const Box view{0, 0, 1280, 720};  // (3.75 window px per DS px; the game's box 16,136 224x40 is drawn about 235 x 49)
+        const Box foot{(16 - 5.5f + 42.667f) * 3.75f, 132 * 3.75f, 235 * 3.75f, 49 * 3.75f};
+        for (const bool face : {false, true})
+            for (const float size : {1.0f, 1.5f}) {
+                const TalkOver t = talk_over(view, 16, 136, 224, 40, face, size);
+                check(inside(t, foot, face), "talk over: inside the game's box");
+                check(t.box.x + 1.025f * t.box.w >= foot.x + foot.w - 1, "talk over: as wide as the game's box");
+                check(t.ds >= 0.9f * 3.75f, "talk over: text stays readable");
+                check(3 * 9.6f * t.ds + 6.4f * t.ds <= t.box.h + 0.5f, "talk over: the game's three lines fit its height");
+                check(3 * (t.box.w - 14 - 21.6f * t.ds) >= 437 * t.ds - 0.5f, "talk over: and its width");
+                check(face ? t.face.w >= 45 * 3.75f && t.box.x >= t.face.x + t.face.w * 0.9f : t.face.w == 0, "talk over: the portrait at the left end");
+            }
+        const TalkOver top = talk_over(view, 16, 8, 224, 40, false, 1.0f);
+        check(top.box.y < 100, "talk over: where the game's box is");
+    }
+    {   // side_talk (user, 2026-12-08): over stacked screens always beside them, 80 % as wide, at most 45 % of both together
         const auto near = [](float a, float b) { return a > b - 1 && a < b + 1; };
-        const SideTalk a = side_talk(480, 1.12f, 1280, 720);  // 16:9
-        check(a.fits && near(a.picture_x, 43.2f), "side talk 16:9: fits, a small gap left of the picture");
-        check(near(a.box.x, 548.4f) && near(a.box.w, 706.4f) && near(a.box.h, 168) && near(a.box.y + a.box.h, 694.8f), "side talk: the box fills the room, at the bottom");
-        check(near(a.face.x, a.box.x) && near(a.face.w, 187.2f) && near(a.face.h, a.face.w) && a.face.y + a.face.h < a.box.y, "side talk: the portrait above the box's left end");
-        const SideTalk deck = side_talk(533.33f, 1.12f, 1280, 800);
-        check(deck.fits && deck.picture_x >= 0 && deck.picture_x < 48, "side talk 16:10: fits by giving up part of the gap");
-        check(near(deck.box.x + deck.box.w, 1280 - 28), "side talk 16:10: inside the window");
-        check(side_talk(240, 1.12f, 640, 360).fits, "side talk: a small 16:9 window");
-        check(!side_talk(480, 1.12f, 1080, 720).fits, "side talk 3:2: the text would wrap more, stays centred");
-        check(!side_talk(480, 1.12f, 960, 720).fits, "side talk 4:3: no room");
-        check(!side_talk(1020, 1.12f, 1280, 720).fits, "side talk: a wide pair stays centred");
-        check(!side_talk(0, 1.12f, 1280, 720).fits, "side talk: no picture");
+        const auto good = [&](float pw, float size, float w, float h, const char* what) {
+            const SideTalk t = side_talk(pw, size, w, h);
+            const float lines = std::ceil(437 * t.ds / (t.box.w - 16 * t.ds));
+            check(t.fits && near(t.box.w, 0.8f * t.picture_w) && t.box.w <= 0.45f * (t.box.w + t.picture_w), what);
+            check(t.picture_w <= pw + 0.5f && t.picture_x >= 0 && t.box.x > t.picture_x + t.picture_w && t.box.x + t.box.w <= w + 0.5f, what);
+            check(t.box.y + t.box.h <= h && t.face.y >= 0 && t.face.y + t.face.h <= t.box.y && t.face.x + t.face.w <= t.box.x + t.box.w + 0.5f, what);
+            check(lines * 9.6f * t.ds + 9.2f * t.ds <= t.box.h + 0.5f, what);  // (the game's three lines, wrapped, fit)
+            return t;
+        };
+        const SideTalk a = good(480, 1.0f, 1280, 720, "side talk 16:9 narrow");
+        check(near(a.picture_w, 480) && near(a.picture_x, 43.2f), "side talk 16:9 narrow: the picture keeps its size");
+        check(good(1020, 1.0f, 1280, 720, "side talk 16:9 wide").picture_w < 700, "side talk: a wide pair shrinks to make room");
+        good(1020, 1.0f, 960, 720, "side talk 4:3 wide");
+        good(480, 1.0f, 960, 720, "side talk 4:3 narrow");
+        check(near(good(1020, 1.0f, 2560, 720, "side talk 32:9 wide").picture_w, 1020), "side talk 32:9: full size");
+        good(1020, 1.5f, 960, 720, "side talk 4:3 wide, 150 %");
+        good(533.33f, 1.5f, 1280, 800, "side talk 16:10, 150 %");
+        check(!side_talk(0, 1.0f, 1280, 720).fits, "side talk: no picture");
     }
     {   // keep_aside: moves at the first message and stays until the cutscene ends
         check(keep_aside(false, true, true, true, false), "aside: a message in a cutscene with room");

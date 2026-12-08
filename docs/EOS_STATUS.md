@@ -1,5 +1,25 @@
 # Explorers of Sky port status
 
+## 2026-12-08 (6): talk boxes sized by the owner's rules, current design kept (branch `fix/stacked-talk`)
+
+**Done**
+- Owner: current design stays; only width and height follow vanilla (drafts N/S not used).
+- One screen: box, plate, name tag and cut-in inside the game's drawn box, at the game's place (`menu_layout::talk_over`).
+- Stacked: always beside the screens, 80 % of their width; wide pairs shrink (`menu_layout::side_talk`,
+  `Presenter::set_scene_aside(x, max_w)`). The Stacked window layout keeps that room all the time.
+- Talk box size: grows the text beside stacked screens; over one screen it has almost no effect (setting text says so).
+- Checked: ctest `menu_layout`, `layout`, `native_ui`; pictures vs vanilla (`../work/talk/after_*.png`); 12 longest cutscene
+  messages, one screen and stacked, 4:3 and 16:9, 100 and 150 %: none overflows (`fit.py`; looked at 3 of the 8 sheets).
+
+**Broken / open**
+- Scenario and scene-table references with talk boxes are now stale (not re-run, not updated). Needed before a release.
+- Dungeon talk/message boxes, top-placed boxes and menus over a talk box: not captured.
+- Over black stacked screens the box is still the old centred one (nothing to hide there).
+- Not on `main`; 0.6.9-3 is still untagged and unpublished.
+
+**Next**
+- Owner tries it with `./dev game`; then update the references and ask about `main`.
+
 ## 2026-12-08 (5): talk box rules and drafts (no code change)
 
 - Owner's rules recorded in `GOALS.md` (replaces the A/B width question below).
