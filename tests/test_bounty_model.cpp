@@ -1,4 +1,5 @@
 // The bounty state, its string, which job takes a team and the file beside the save (bounty_model.hpp, bounty_store.hpp).
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <filesystem>
@@ -54,7 +55,7 @@ void state_rejects() {
         return t.replace(at, from.size(), to);
     };
     for (const std::string& bad : {
-             std::string(), std::string("1;0;"), with("1;1;", "2;1;"), with("1;1;", "1;2;"), with("10,3,5", "11,3,5"),
+             std::string(), std::string("1;0;"), with("1;1;", "2;1;"), with("1;1;", "1;2;"), with("10,3,5", "12,3,5"),
              with("10,3,5", "10,0,5"), with("10,3,5", "10,256,5"), with("10,3,5", "10,3,0"), with("81,94", "81,0"),
              with("81,94", "81,1155"), with("81,94", "0,94"), with("12345", "2147483648"), with(kToken + ",73", "ab,73"),
              with(",73,1,", ",1400,1,"), with(",73,1,", ",73,2,"), with(kThree, "1/00"), with(kThree, kTeam)  /* two waiting in a team of one */, with("773,1", "65536,1"),
@@ -121,6 +122,71 @@ void failed_only_attempted_and_not_completed() {
     assert((failed(s, accepted) == std::vector<size_t>{4, 0}));
 }
 
+const Job kLetter{4, 11, 0, 1, 3, 0x8d330b, 58, 57, 83};
+
+State with_challenge() {
+    State s;
+    s.list.push_back({kKept, kToken, 73, true, kThree});
+    Bounty c{{0, 11, 0, 1, 3, 0x8d330b, 6, 94, 130}, std::string(32, 'c'), 0, false, kThree};
+    c.original = {58, 57, 83};
+    s.list.push_back(c);
+    return s;
+}
+
+std::string challenge_entry() { return "11,1,3,6,94,9253643," + kToken + ",73,0," + kThree + ",130,58,57,83"; }
+
+void challenge_round_trip() {
+    const State s = with_challenge();
+    const std::string text = encode(s);
+    assert(parse(text) == s);
+    const std::string arrest = text.substr(4, text.find('+') - 4);
+    assert(std::count(arrest.begin(), arrest.end(), ',') == 9);  // (as before: 10 fields)
+    assert(parse("1;0;" + challenge_entry() + ";"));
+}
+
+void challenge_rejects() {
+    const std::string good = challenge_entry();
+    const auto bad = [&](const std::string& from, const std::string& to) {
+        std::string t = good;
+        const size_t at = t.rfind(from);
+        assert(at != std::string::npos);
+        t.replace(at, from.size(), to);
+        if (parse("1;0;" + t + ";")) std::fprintf(stderr, "accepted: %s\n", t.c_str()), assert(false);
+    };
+    bad(",83", "");
+    bad(",83", ",83,1");
+    bad(",130,58,57,83", ",0,58,57,83");
+    bad(",130,58,57,83", ",1155,58,57,83");
+    bad(",58,57,83", ",0,57,83");
+    bad(",58,57,83", ",58,1155,83");
+    bad(",57,83", ",57,0");
+    bad(kThree, kTeam);  // (a letter needs three)
+    bad("11,1,3", "12,1,3");
+    bad("11,1,3", "10,1,3");  // (an arrest entry has 10 fields)
+}
+
+void letters() {
+    assert(open_letter(kLetter));
+    for (const Job& j : {Job{5, 11, 0, 1, 3, 1, 58, 57, 83}, Job{4, 11, 1, 1, 3, 1, 58, 57, 83}, Job{4, 10, 0, 1, 3, 1, 58, 57, 83},
+                         Job{4, 11, 0, 0, 3, 1, 58, 57, 83}, Job{4, 11, 0, 1, 0, 1, 58, 57, 83}, Job{4, 11, 0, 1, 3, 1, 0, 57, 83},
+                         Job{4, 11, 0, 1, 3, 1, 58, 0, 83}, Job{4, 11, 0, 1, 3, 1, 58, 57, 0}})
+        assert(!open_letter(j));
+}
+
+void challenges_are_not_failed() {
+    State s = with_challenge();
+    s.list[1].attempted = true;
+    Job j = s.list[1].job;
+    j.status = 5;
+    assert(failed(s, std::vector<Job>{j}).empty());
+}
+
+void same_looks_at_backup() {
+    Job other = kLetter;
+    other.backup = 84;
+    assert(kLetter.same(kLetter) && !kLetter.same(other));
+}
+
 void store_round_trip_and_bad_file() {
     const auto dir = std::filesystem::temp_directory_path() / "skypc-test-bounty";
     std::filesystem::remove_all(dir);
@@ -157,5 +223,10 @@ int main() {
     prune_keeps_job_on_either_list();
     failed_only_attempted_and_not_completed();
     store_round_trip_and_bad_file();
+    challenge_round_trip();
+    challenge_rejects();
+    letters();
+    challenges_are_not_failed();
+    same_looks_at_backup();
     std::puts("ok");
 }

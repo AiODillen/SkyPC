@@ -1,6 +1,6 @@
 // The state string (docs/superpowers/plans/2026-12-04-wanted-team-bounties.md):
 //   "1" ";" made-today ";" [ bounty { "+" bounty } ] ";" [ run ]
-//   bounty = type,dungeon,floor,client,target,description,token,item,attempted,team
+//   bounty = type,dungeon,floor,client,target,description,token,item,attempted,team[,backup,original x 3]  (type 11)
 //   run    = floorkey,pending,token,[ id:item { "*" id:item } ],waiting
 #include "bounty_model.hpp"
 
@@ -36,14 +36,19 @@ bool token_ok(std::string_view t) { return t.size() == 32 && t.find_first_not_of
 
 bool parse_bounty(std::string_view text, Bounty& b) {
     const auto f = split(text, ',');
-    if (f.size() != 10) return false;
     Job& j = b.job;
-    if (!number(f[0], kTypeArrest, kTypeArrest, j.type) || !number(f[1], 1, 255, j.dungeon) || !number(f[2], 1, 255, j.floor) ||
+    if (f.size() < 10 || !number(f[0], kTypeArrest, kTypeChallenge, j.type) || f.size() != (j.type == kTypeChallenge ? 14u : 10u))
+        return false;
+    if ( !number(f[1], 1, 255, j.dungeon) || !number(f[2], 1, 255, j.floor) ||
         !number(f[3], 1, kLastId, j.client) || !number(f[4], 1, kLastId, j.target) ||
         !number(f[5], INT32_MIN, INT32_MAX, j.description) || !token_ok(f[6]) || !number(f[7], 0, kLastItem, b.item) ||
         !number(f[8], 0, 1, b.attempted) || !invasion::parse(f[9]))
         return false;
     b.token = f[6], b.team = f[9];
+    if (j.type != kTypeChallenge) return true;
+    if (invasion::parse(f[9])->members.size() < 3 || !number(f[10], 1, kLastId, j.backup)) return false;
+    for (size_t i = 0; i < b.original.size(); ++i)
+        if (!number(f[11 + i], 1, kLastId, b.original[i])) return false;
     return true;
 }
 bool parse_run(std::string_view text, Run& r) {
@@ -85,6 +90,10 @@ std::string encode(const State& s) {
         out += std::to_string(b.job.type) + ',' + std::to_string(b.job.dungeon) + ',' + std::to_string(b.job.floor) + ',' +
                std::to_string(b.job.client) + ',' + std::to_string(b.job.target) + ',' + std::to_string(b.job.description) + ',' +
                b.token + ',' + std::to_string(b.item) + ',' + (b.attempted ? "1," : "0,") + b.team;
+        if (b.job.type == kTypeChallenge) {
+            out += ',' + std::to_string(b.job.backup);
+            for (const uint16_t species : b.original) out += ',' + std::to_string(species);
+        }
     }
     out += ';';
     if (s.run) {
@@ -136,6 +145,11 @@ std::optional<size_t> choose(std::span<const Job> board, const std::function<boo
     return std::nullopt;
 }
 
+bool open_letter(const Job& cafe) {
+    return cafe.status == kStatusBoard && cafe.type == kTypeChallenge && cafe.subtype == kNormalChallenge && cafe.dungeon &&
+           cafe.floor && cafe.client && cafe.target && cafe.backup;
+}
+
 void prune(State& s, std::span<const Job> board, std::span<const Job> accepted) {
     std::erase_if(s.list, [&](const Bounty& b) {
         const auto here = [&](const Job& j) { return j.status && j.same(b.job); };
@@ -149,7 +163,7 @@ std::vector<size_t> failed(const State& s, std::span<const Job> accepted) {
     for (size_t i = accepted.size(); i-- > 0;) {
         const Job& j = accepted[i];
         if (!j.status || j.status == kStatusCompleted) continue;
-        if (std::any_of(s.list.begin(), s.list.end(), [&](const Bounty& b) { return b.attempted && b.job.same(j); })) out.push_back(i);
+        if (std::any_of(s.list.begin(), s.list.end(), [&](const Bounty& b) { return b.job.type == kTypeArrest && b.attempted && b.job.same(j); })) out.push_back(i);
     }
     return out;
 }
