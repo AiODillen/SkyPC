@@ -1077,7 +1077,8 @@ public:
                     pv.place.w = pv.place.h = cut; pv.place.x = d.x - reserve; pv.place.y = top ? d.y - cut * 0.08f : d.y + d.h - cut * 0.92f;
                 }
                 if (talk_aside_ && presenter_.scene_stacked()) {
-                    const float slide = eos::menu_layout::slide_in(presenter_.stacked_x(), talk_side.picture_x);
+                    const float slide = eos::menu_layout::slide_in(presenter_.stacked_rect().x, presenter_.stacked_rect().w,
+                                                                    talk_side.picture_x, presenter_.stacked_width());
                     d.x = talk_side.box.x + slide; d.w = talk_side.box.w;
                     d.y = talk_side.box.y + talk_side.box.h - d.h;  // (the game's box height: the same bottom)
                     if (pv.valid) {

@@ -103,9 +103,10 @@ int main() {
         check(!hold_talk(false, true, true, false, true), "hold: not over black screens");
     }
     {   // slide_in: the box beside comes in with the sliding picture, never on top of it
-        check(slide_in(400, 43) == 357, "slide: as far right as the picture still is");
-        check(slide_in(43, 43) == 0, "slide: at rest");
-        check(slide_in(20, 43) == 0, "slide: never left of its place");
+        check(slide_in(400, 480, 43, 480) == 357, "slide: as far right as the picture still is");
+        check(slide_in(43, 600, 43, 480) == 120, "slide: a picture still shrinking to its size reaches further right");
+        check(slide_in(43, 480, 43, 480) == 0, "slide: at rest");
+        check(slide_in(20, 480, 43, 480) == 0, "slide: never left of its place");
     }
     {   // lift_above: boxes of the game under a talk box that grew over them (the footprint quiz's answers) move up together
         const Box talk{40, 600, 880, 120};

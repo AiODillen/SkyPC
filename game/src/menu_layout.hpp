@@ -75,9 +75,9 @@ struct Settled {
 // its box jumped aside half a second later.
 inline bool hold_talk(bool aside, bool fits, bool talk, bool settled, bool black) { return fits && talk && !settled && !black && !aside; }
 
-// How far right of its place the box beside is drawn while the pair, at pair_x now, still slides to aside_x: it comes in with
-// the picture instead of lying over its right part.
-inline float slide_in(float pair_x, float aside_x) { return pair_x > aside_x ? pair_x - aside_x : 0; }
+// How far right of its place the box beside is drawn while the pair (now at x, w wide) still glides to aside_x and its final
+// width: it follows the picture's right edge (it can still be shrinking) instead of lying over it.
+inline float slide_in(float x, float w, float aside_x, float final_w) { return std::max(0.0f, (x + w) - (aside_x + final_w)); }
 
 // How far up the game's own boxes must move, together, to end above a talk box that grew over them (`clearance`: the name tag
 // above it); boxes beside it do not count, and none goes above the window's top.
