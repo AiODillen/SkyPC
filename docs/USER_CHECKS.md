@@ -144,11 +144,11 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   in teal under the title (also with Show original). Is it on a real DS? Text itself is sharp; Graphics > Scaling filter Sharp is crisper.
 - [fixed 2026-11-27] ctest native_presentation_report under offscreen: RmlUi box-shadow texture noise; compared with a tolerance now (EOS_STATUS (8)).
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
-- 2026-12-04 (agent) The in-game update check never runs: `kReleasesUrl` is empty (`game/src/update_check.cpp`), although
+- [fixed 2026-12-08] The in-game update check never runs: `kReleasesUrl` is empty (`game/src/update_check.cpp`), although
   the repository exists; Settings > Interface > Check for updates has no effect.
-- 2026-12-04 (agent) Interface size 200% (Settings > Interface): a native text panel takes its frame's width out of its own box,
+- [fixed 2026-12-08] Interface size 200% (Settings > Interface): a native text panel takes its frame's width out of its own box,
   so small boxes can clip their text at the bottom in small windows (job list screens: fixed with `Placement::outside`).
-- 2026-12-04 (agent) A job's actions menu (Take Job / Delete / Exit) has much smaller text than the same menu once the Yes/No is
+- [fixed 2026-12-08] A job's actions menu (Take Job / Delete / Exit) has much smaller text than the same menu once the Yes/No is
   open over it (`scenario_native_menus_x_job_delete`, `xactions` / `xconfirm`).
 - 2026-12-04 (agent) Stacked layout, job board walk: two runs of the same build give equal state hashes but different picture
   hashes from about frame 750 on, and the job list shots differ by 30-70 pixels (max delta 25) around y=306 at 1280x720.

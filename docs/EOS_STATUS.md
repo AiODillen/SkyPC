@@ -1,5 +1,19 @@
 # Explorers of Sky port status
 
+## 2026-12-08 (9): 0.6.9-3 preparation: open bugs (branch `fix/stacked-talk`, c12ea15)
+
+**Done**
+- Fixed: update check (releases address was empty; found 0.6.9-2 when asked as 0.6.8), job menu text size, text cut at 200 %
+  interface size, short talk boxes with tiny / cut text, team summary over the Chimecho command menu and the moves view.
+- First full suite (on 15c7ce3): 91/130, the 39 failures all reference pictures; all 184 looked at (`../work/cmp0693/`).
+  Second full run on c12ea15 in `../wt/port-release` (`../work/rel-0693-ctest2.log`).
+
+**Broken / open** (not fixed, `USER_CHECKS.md`): stacked job board pixel noise; chapter card leftover text (also in Show
+original); two one-frame renderer glitches in the transition replay; actor at a DS edge hidden in a still cutscene; bars in
+windows taller than 4:3; Umbriel fullscreen; Krabby bubbles and player reports 171681 / 165794 (not reproducible without data).
+
+**Next**: review pictures changed since run 1, update references, owner decides about the open ones, then tag + publish.
+
 ## 2026-12-08 (8): no bands above or below; side text only where it fits, centred (branch `fix/stacked-talk`)
 
 **Done** (owner's rules in `GOALS.md`; replaces (7))
