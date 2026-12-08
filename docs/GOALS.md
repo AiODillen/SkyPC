@@ -19,6 +19,11 @@ Mark priority as **P0** (must ship), **P1** (should), **P2** (nice), and tick `[
 - [ ] P1 Larger / clearer text and menus option.
 - [ ] P2 Per-menu layout presets; user-editable layouts.
 - <your layout ideas here>
+- [ ] P1 Talk boxes (rules below).
+      2026-12-08 (user), talk boxes: **never hide more content than the DS's own text boxes did.** Stacked layouts: the talk box
+      is always beside the screens, at most 80 % as wide as they are and at most 45 % of screens + box together. Non-stacked
+      views: the new box and its frames (name tag, portrait) cover no more than the vanilla talk box did (bottom bound and
+      slimmer is the idea; drafts first).
 
 ## Quality of life
 - [x] P1 F1 menu screenshot button and local bug dump with an overlay description form, screenshot and loadable replay checkpoint (2026-10-29).

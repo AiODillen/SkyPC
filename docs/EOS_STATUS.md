@@ -1,5 +1,15 @@
 # Explorers of Sky port status
 
+## 2026-12-08 (5): talk box rules and drafts (no code change)
+
+- Owner's rules recorded in `GOALS.md` (replaces the A/B width question below).
+- Drafts N1-N3 (one screen) and S1-S3 (stacked): https://claude.ai/artifact/3cM5dG6jNFKvhVJvSUsiGC
+  (`../work/talk/drafts.py`, PIL mock-ups over real pictures).
+- Vanilla coverage, DS px: box window 16,136 224x40 (drawn about 235x49), portrait window 16,72 40x40 (about 47x47).
+  Today's non-stacked box + cut-in covers about 20 % more: it breaks the rule.
+- Next: owner picks one N and one S; build with tests in `menu_layout`; check the longest messages and Talk box size 150 %
+  (it must not break the coverage rule).
+
 ## 2026-12-08 (4): talk box width cap, trial pictures for the owner
 
 - Owner: the box over stacked screens must never be wider than the game's box would be (DS layout); not most of a wide window.
