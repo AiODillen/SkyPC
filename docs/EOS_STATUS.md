@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-12-08: team challenge bounties, tasks 1-2 of 4 (branch `online`; task 2 not verified yet)
+
+**Done**
+- Task 1: the bounty state holds challenge letters (`bounty_model`); `ctest -R '^bounty'` 2/2 passed.
+- Dev build is now `online`, without the unmerged `recycle-columns` work.
+
+**Broken / open**
+- Task 2 (a team of 3+ takes the cafe's challenge letter; wording hooks on 0x02060B80) is built, but
+  `ctest -R 'bounty|challenge'` was still running at this commit; the pictures of `challenge_letter` are not made or looked at.
+- `challenge_letter` / `challenge_small` were not seen failing before the code (only the director unit test was).
+- No boss room yet: an accepted team challenge is not fought as the team.
+
+**Next**
+- Finish task 2, then 3 and 4: `docs/superpowers/plans/2026-12-04-team-challenge-bounties.md`; ledger
+  `.superpowers/sdd/2026-12-04-team-challenge-bounties/progress.md`.
+
 ## 2026-12-07: owner's picker notes checked with the native UI on (branch `online`, no code change)
 
 **Done**

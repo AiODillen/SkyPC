@@ -1513,6 +1513,8 @@ extern "C" int eos_tc_partners_skip(NtrCpu*);
 extern "C" void eos_bounty_new_day(NtrCpu*);
 extern "C" int eos_bounty_defeated(NtrCpu*);
 extern "C" void eos_bounty_outlaw(NtrCpu*, const uint32_t*);
+extern "C" void eos_bounty_letter_before(NtrCpu*);
+extern "C" void eos_bounty_letter_after(NtrCpu*, const uint32_t*);
 extern "C" int eos_invasion_drop(NtrCpu*);
 extern "C" int eos_invasion_takeaway(NtrCpu*);
 extern "C" int eos_invasion_knock_off(NtrCpu*);
@@ -1631,6 +1633,8 @@ void* find_hook(const char* name) {
         {"eos_bounty_new_day", reinterpret_cast<void*>(&eos_bounty_new_day)},
         {"eos_bounty_defeated", reinterpret_cast<void*>(&eos_bounty_defeated)},
         {"eos_bounty_outlaw", reinterpret_cast<void*>(&eos_bounty_outlaw)},
+        {"eos_bounty_letter_before", reinterpret_cast<void*>(&eos_bounty_letter_before)},
+        {"eos_bounty_letter_after", reinterpret_cast<void*>(&eos_bounty_letter_after)},
         {"eos_invasion_drop", reinterpret_cast<void*>(&eos_invasion_drop)},
         {"eos_invasion_takeaway", reinterpret_cast<void*>(&eos_invasion_takeaway)},
         {"eos_invasion_knock_off", reinterpret_cast<void*>(&eos_invasion_knock_off)},

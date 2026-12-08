@@ -18,18 +18,23 @@ void Director::offer(const std::vector<std::string>& lines) {
     }
 }
 
-std::optional<std::string> Director::next(bool town, bool eligible, bool made_today) {
+std::optional<std::string> Director::next(bool town, const std::function<bool(const std::string& team)>& takes) {
     if (pause_ > 0) {
         --pause_;
         return std::nullopt;
     }
-    if (!town || !eligible || made_today || ready_.empty()) return std::nullopt;
-    std::string out = ready_.front();
-    ready_.erase(ready_.begin());
-    used_.push_back(token_of(out));
-    if (used_.size() > kMostUsed) used_.erase(used_.begin());
-    pause_ = kPause;
-    return out;
+    if (!town) return std::nullopt;
+    for (auto it = ready_.begin(); it != ready_.end(); ++it) {
+        const size_t team = it->find(' ', it->find(' ') + 1);  // "<token> <item> <team>"
+        if (team == std::string::npos || !takes(it->substr(team + 1))) continue;
+        std::string out = *it;
+        ready_.erase(it);
+        used_.push_back(token_of(out));
+        if (used_.size() > kMostUsed) used_.erase(used_.begin());
+        pause_ = kPause;
+        return out;
+    }
+    return std::nullopt;
 }
 
 }  // namespace bounty

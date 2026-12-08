@@ -21,7 +21,7 @@
 namespace bounty {
 namespace {
 
-constexpr uint32_t kJobsPtr = 0x020B13BC, kAccepted = 0x100, kBoard = 0x200, kSlots = 8, kJobSize = 32;
+constexpr uint32_t kJobsPtr = 0x020B13BC, kAccepted = 0x100, kBoard = 0x200, kCafe = 0x300, kSlots = 8, kJobSize = 32;
 constexpr uint32_t kCheckMonsterForMissionType = 0x0205D384;
 constexpr uint32_t kDungeonPtr = 0x02354138, kLeaderPtr = 0x0235415C, kEnemyEntities = 0x12B38, kEnemySlots = 16;
 constexpr uint32_t kDungeonId = 0x748, kDungeonFloor = 0x749, kDestinationFloor = 0x760, kDestinationSpecies = 0x76E;
@@ -29,6 +29,7 @@ constexpr uint32_t kOrdinaryVisit = 0x798, kEntityMonster = 0xB4, kSpecies = 0x0
 constexpr uint8_t kBehaviourOutlaw = 1;
 constexpr uint32_t kNotTeamMember = 0x06, kLeader = 0x07, kUniqueId = 0xB0, kPendingCompletion = 0x01;
 constexpr uint32_t kClearMissionData = 0x0205FD34, kCloseUpJobs = 0x0205E808;
+constexpr uint32_t kAddMissionToJobList = 0x0205F434;
 constexpr int kResumeTurns = 5;  // frames of the leader's turn before a resumed floor is taken as up
 // The town counts as playing (its job lists are the save's) after this many passes of the ground loop.
 constexpr int kSettledPasses = 300;
@@ -80,6 +81,7 @@ Job read_job(NtrCpu* c, uint32_t at) {
     j.dungeon = uint8_t(ntr_rd8(c, at + 4)), j.floor = uint8_t(ntr_rd8(c, at + 5));
     j.description = int32_t(ntr_rd32(c, at + 8));
     j.client = uint16_t(ntr_rd16(c, at + 0xE)), j.target = uint16_t(ntr_rd16(c, at + 0x10));
+    j.backup = uint16_t(ntr_rd16(c, at + 0x12));
     return j;
 }
 std::array<Job, kSlots> read_jobs(NtrCpu* c, uint32_t base) {
@@ -88,15 +90,15 @@ std::array<Job, kSlots> read_jobs(NtrCpu* c, uint32_t base) {
     return out;
 }
 
-// The first of the leader's species the game's own job check takes as an outlaw (0: none).
-uint16_t job_species(NtrCpu* c, uint16_t species, uint16_t client) {
+// The first form of a member's species the game's own job check takes for this type of job (0: none).
+uint16_t job_species(NtrCpu* c, uint8_t type, uint16_t species, uint16_t client) {
     const uint32_t sp = c->r[13];
     c->r[13] = sp - 64;
     const uint32_t subtype = c->r[13] + 8;
     ntr_wr32(c, subtype, 0);
     uint16_t found = 0;
     for (const uint16_t id : species_candidates(species))
-        if (id != client && (gcall(c, kCheckMonsterForMissionType, kTypeArrest, subtype, id, 0) & 0xff)) {
+        if (id != client && (gcall(c, kCheckMonsterForMissionType, type, subtype, id, 0) & 0xff)) {
             found = id;
             break;
         }
@@ -114,14 +116,42 @@ void refuse(const char* why) {
     live().pending.reset();
 }
 
-// The pending team onto a job of the board.
+// The pending team into the places of the cafe's letter, if it is a normal challenge without a team and the team can
+// fill all three.
+bool attach_letter(NtrCpu* c, uint32_t jobs, const invasion::Team& team) {
+    Live& l = live();
+    const uint32_t at = jobs + kCafe;
+    const Job letter = read_job(c, at);
+    if (!open_letter(letter) || team.members.size() < 3 || l.state.list.size() >= kMaxBounties) return false;
+    for (const Bounty& b : l.state.list)
+        if (letter.same(b.job)) return false;
+    std::array<uint16_t, 3> species{};
+    for (size_t i = 0; i < species.size(); ++i)
+        if (!(species[i] = job_species(c, kTypeChallenge, team.members[i].species, 0))) return false;
+    for (uint32_t i = 0; i < species.size(); ++i) ntr_wr16(c, at + 0xE + 2 * i, species[i]);
+    Job job = read_job(c, at);
+    job.status = 0, job.subtype = 0;
+    Bounty b{job, l.pending->token, l.pending->item, false, l.pending->team};
+    b.original = {letter.client, letter.target, letter.backup};
+    l.state.list.push_back(b);
+    std::fprintf(stderr, "bounty: letter (dungeon %u floor %u, challengers %u %u %u) is team %s\n", unsigned(job.dungeon),
+                 unsigned(job.floor), unsigned(species[0]), unsigned(species[1]), unsigned(species[2]), b.token.c_str());
+    l.pending.reset();
+    // Testing (no test save has the cafe open): what accepting the letter there does.
+    static const bool take = std::getenv("EOS_TEST_BOUNTY_TAKE") != nullptr;
+    if (take) gcall(c, kAddMissionToJobList, at), gcall(c, kClearMissionData, at);
+    return true;
+}
+
+// The pending team onto the cafe's letter, or onto a job of the board.
 void attach_team(NtrCpu* c, uint32_t jobs) {
     Live& l = live();
     const Request r = *l.pending;
     if (cfie::coop) return refuse("co-op");
-    if (l.state.made_today) return refuse("today");
     const auto team = invasion::parse(r.team);
     if (!team || !invasion::rom_knows(c, *team)) return refuse("bad team");
+    if (attach_letter(c, jobs, *team)) return;
+    if (l.state.made_today) return refuse("today");
     auto board = read_jobs(c, jobs + kBoard);
     const ledger::Mem mem{[c](uint32_t a) { return ntr_rd8(c, a); }, [c](uint32_t a) { return ntr_rd16(c, a); },
                           [c](uint32_t a) { return ntr_rd32(c, a); }};
@@ -135,7 +165,7 @@ void attach_team(NtrCpu* c, uint32_t jobs) {
     const auto slot = choose(board, [&](uint8_t dungeon) { return invasion::cleared(mem, dungeon); });
     if (!slot) return refuse("no job");
     if (l.state.list.size() >= kMaxBounties) return refuse("full");
-    const uint16_t species = job_species(c, team->members.front().species, board[*slot].client);
+    const uint16_t species = job_species(c, kTypeArrest, team->members.front().species, board[*slot].client);
     if (!species) return refuse("species");
     const uint32_t at = jobs + kBoard + uint32_t(*slot) * kJobSize;
     ntr_wr16(c, at + 0x10, species);
@@ -177,7 +207,7 @@ void testing_job(NtrCpu* c, uint32_t d) {
     const auto team = invasion::parse(l.pending->team);
     if (!in_ram(jobs) || !team || ntr_rd8(c, d + kDungeonFloor) >= floor) return;
     constexpr uint16_t kClient = 81;  // Magnemite
-    const uint16_t species = job_species(c, team->members.front().species, kClient);
+    const uint16_t species = job_species(c, kTypeArrest, team->members.front().species, kClient);
     if (!species) return refuse("species");
     static const char* const other = std::getenv("EOS_TEST_BOUNTY_OTHER");  // (an ordinary job before it: species)
     const auto write = [&](uint32_t at, uint16_t target, uint32_t description) {
@@ -306,7 +336,10 @@ void ground_frame(NtrCpu* c) {
         }
         if (!slots.empty()) gcall(c, kCloseUpJobs, kSlots, jobs + kAccepted);
         const size_t before = l.state.list.size();
-        prune(l.state, read_jobs(c, jobs + kBoard), read_jobs(c, jobs + kAccepted));
+        const auto board = read_jobs(c, jobs + kBoard);
+        std::vector<Job> offered(board.begin(), board.end());
+        offered.push_back(read_job(c, jobs + kCafe));
+        prune(l.state, offered, read_jobs(c, jobs + kAccepted));
         if (l.state.list.size() != before && slots.empty()) std::fprintf(stderr, "bounty: forgot %zu\n", before - l.state.list.size());
     }
     if (l.pending) attach_team(c, jobs);
@@ -411,6 +444,37 @@ extern "C" int eos_bounty_defeated(NtrCpu* c) {
     if (run->floor_key != bounty::floor_of(c, d)) return 0;
     c->r[0] = 0;
     return 1;
+}
+
+// ValidateNormalChallengeMission(template, mission): the game picks a letter's title and text by its three species, so a
+// letter carrying a team shows the game its own species while the template is matched.
+namespace bounty {
+namespace {
+uint32_t lettered = 0;  // the mission showing its original species
+std::array<uint16_t, 3> written{};
+}  // namespace
+}  // namespace bounty
+
+extern "C" void eos_bounty_letter_before(NtrCpu* c) {
+    using namespace bounty;
+    lettered = 0;
+    const uint32_t at = c->r[1];
+    if (!in_ram(at) || live().state.list.empty()) return;
+    const Job j = read_job(c, at);
+    if (j.type != kTypeChallenge) return;
+    for (const Bounty& b : live().state.list)
+        if (b.job.same(j)) {
+            lettered = at, written = {j.client, j.target, j.backup};
+            for (uint32_t i = 0; i < 3; ++i) ntr_wr16(c, at + 0xE + 2 * i, b.original[i]);
+            return;
+        }
+}
+
+extern "C" void eos_bounty_letter_after(NtrCpu* c, const uint32_t*) {
+    using namespace bounty;
+    if (!lettered) return;
+    for (uint32_t i = 0; i < 3; ++i) ntr_wr16(c, lettered + 0xE + 2 * i, written[i]);
+    lettered = 0;
 }
 
 // GetOutlawSpawnData(out): a leader of a form the job could not name spawns as itself.

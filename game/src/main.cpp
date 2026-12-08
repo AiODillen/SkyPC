@@ -3632,21 +3632,32 @@ private:
         if (settings.online_bounties && !cfie::coop && ledger_attached_) {
             // (testing: a save in a dungeon has no board; bounty.hpp makes the job)
             static const bool testing = std::getenv("EOS_TEST_BOUNTY_JOB") != nullptr;
-            bool town = testing, eligible = testing;
+            bool town = testing, board_takes = false, letter_open = false;
             if (!testing && ground_ && ledger_playing_ > 60) {
                 town = true;
-                const uint32_t jobs = mem.r32(0x020B13BC);  // (the game's job lists, EU; the outlaw board)
+                const uint32_t jobs = mem.r32(0x020B13BC);  // (the game's job lists, EU; the outlaw board, the cafe's slot)
                 if (jobs >= 0x02000000 && jobs < 0x02400000) {
+                    const auto job = [&](uint32_t at) {
+                        return bounty::Job{uint8_t(mem.r8(at)), uint8_t(mem.r8(at + 1)), uint8_t(mem.r8(at + 2)), uint8_t(mem.r8(at + 4)),
+                                           uint8_t(mem.r8(at + 5)), int32_t(mem.r32(at + 8)), uint16_t(mem.r16(at + 0xE)),
+                                           uint16_t(mem.r16(at + 0x10)), uint16_t(mem.r16(at + 0x12))};
+                    };
                     std::array<bounty::Job, 8> board;
-                    for (uint32_t i = 0; i < board.size(); ++i) {
-                        const uint32_t at = jobs + 0x200 + 32 * i;
-                        board[i] = {uint8_t(mem.r8(at)), uint8_t(mem.r8(at + 1)), uint8_t(mem.r8(at + 2)), uint8_t(mem.r8(at + 4)),
-                                    uint8_t(mem.r8(at + 5)), int32_t(mem.r32(at + 8)), uint16_t(mem.r16(at + 0xE)), uint16_t(mem.r16(at + 0x10))};
-                    }
-                    eligible = bounty::choose(board, [&](uint8_t dungeon) { return invasion::cleared(mem, dungeon); }).has_value();
+                    for (uint32_t i = 0; i < board.size(); ++i) board[i] = job(jobs + 0x200 + 32 * i);
+                    board_takes = !bounty::state().made_today &&
+                                  bounty::choose(board, [&](uint8_t dungeon) { return invasion::cleared(mem, dungeon); }).has_value();
+                    const bounty::Job letter = job(jobs + 0x300);
+                    letter_open = bounty::open_letter(letter) &&
+                                  std::none_of(bounty::state().list.begin(), bounty::state().list.end(),
+                                               [&](const bounty::Bounty& b) { return letter.same(b.job); });
                 }
             }
-            if (const auto what = bounty_director_.next(town, eligible, bounty::state().made_today)) wanted(*what);
+            const auto takes = [&](const std::string& team) {
+                if (testing || board_takes) return true;
+                const auto t = letter_open ? invasion::parse(team) : std::nullopt;
+                return t && t->members.size() >= 3;
+            };
+            if (const auto what = bounty_director_.next(town, takes)) wanted(*what);
         }
         bounty::set_ready(bounty_director_.ready());
     }

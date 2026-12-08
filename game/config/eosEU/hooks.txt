@@ -346,3 +346,5 @@ ov029 0230e644 instead eos_invasion_recruit          # RecruitCheck
 main 0205e94c before eos_bounty_new_day            # GenerateDailyMissions: a new day may have a new bounty
 ov029 0234a070 instead eos_bounty_defeated         # MissionTargetEnemyIsDefeated: the whole team
 ov029 022fee1c after eos_bounty_outlaw             # GetOutlawSpawnData: the leader's real form
+main 02060b80 before eos_bounty_letter_before      # ValidateNormalChallengeMission: a team's letter keeps the letter's wording
+main 02060b80 after eos_bounty_letter_after

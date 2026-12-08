@@ -1,0 +1,61 @@
+# Team challenges: another team of three takes the places in a challenge letter of the cafe (a letter the game made,
+# poked into the cafe slot: no test save has the cafe open). Accepted for testing, then read on X > Job List: the
+# title and text stay a challenge letter's, the challenger is the team's leader.
+save eos-board
+repeat 600 6450 45 press A 2
+arg --story-point 6
+env EOS_SCENE_TRACE=1
+step 6685 press Left 400
+repeat 6935 12985 45 press A 2
+step 13185 press Up 300
+step 13535 press Left 145
+step 13690 press Up 400
+repeat 13885 16535 45 press A 2
+step 16635 press Down 40
+step 16685 press Left 150
+step 16845 press Up 200
+setting interface.achievement_toasts=false
+arg --poke-at-frame 16990 022b7b50 4
+arg --poke-at-frame 16990 022b7b51 11
+arg --poke-at-frame 16990 022b7b52 0
+arg --poke-at-frame 16990 022b7b53 0
+arg --poke-at-frame 16990 022b7b54 1
+arg --poke-at-frame 16990 022b7b55 3
+arg --poke-at-frame 16990 022b7b56 0
+arg --poke-at-frame 16990 022b7b57 0
+arg --poke-at-frame 16990 022b7b58 11
+arg --poke-at-frame 16990 022b7b59 51
+arg --poke-at-frame 16990 022b7b5a 141
+arg --poke-at-frame 16990 022b7b5b 0
+arg --poke-at-frame 16990 022b7b5c 151
+arg --poke-at-frame 16990 022b7b5d 0
+arg --poke-at-frame 16990 022b7b5e 58
+arg --poke-at-frame 16990 022b7b5f 0
+arg --poke-at-frame 16990 022b7b60 57
+arg --poke-at-frame 16990 022b7b61 0
+arg --poke-at-frame 16990 022b7b62 83
+arg --poke-at-frame 16990 022b7b63 0
+arg --poke-at-frame 16990 022b7b64 70
+arg --poke-at-frame 16990 022b7b65 0
+arg --poke-at-frame 16990 022b7b66 1
+arg --poke-at-frame 16990 022b7b67 0
+arg --poke-at-frame 16990 022b7b68 73
+arg --poke-at-frame 16990 022b7b69 0
+arg --poke-at-frame 16990 022b7b6a 0
+arg --poke-at-frame 16990 022b7b6b 0
+arg --poke-at-frame 16990 022b7b6c 0
+arg --poke-at-frame 16990 022b7b6d 0
+arg --poke-at-frame 16990 022b7b6e 0
+arg --poke-at-frame 16990 022b7b6f 0
+env EOS_TEST_BOUNTY_TAKE=1
+step 17000 bounty aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 73 1/5370696b65/6.30.150.40.41.42.43.500.000000000000000000.0..53-0-80-100/94.30.150.40.41.42.43.500.000000000000000000.0..53-0-80-100/130.30.150.40.41.42.43.500.000000000000000000.0..53-0-80-100
+step 17250 press X 2
+step 17500 press Down 2
+step 17600 press Down 2
+step 17700 press A 2
+shot 18050 job_list
+step 18100 press A 2
+step 18400 press A 2
+shot 18700 active
+frames 18701
+expect ^bounty: letter \(dungeon 1 floor 3, challengers 6 94 130\) is team a{32}$
