@@ -132,18 +132,17 @@ public:
         if (layout_w_) layout(layout_w_, layout_h_, layout_settings_);
     }
     bool scene_stacked() const { return stacked_now_; }
-    // The stacked pair's width before set_scene_aside narrows it, 0 while not stacked (also in the Stacked window layout).
+    // The stacked pair's width at its target place, 0 while not stacked (also in the Stacked window layout).
     float stacked_full_width() const { return full_w_; }
-    float stacked_full_height() const { return full_h_; }
     bool pair_stacked() const { return full_w_ > 0; }
     // The stacked pair's width (where a glide ends), 0 while not stacked.
     float stacked_width() const { return full_w_ > 0 ? to_[0].rect.w : 0; }
     // One screen of the pair as drawn now (mid-glide too: the two move as one); only while stacked.
     const Rect& stacked_rect() const { return views_[0].rect; }
-    // Stacked pair: its left edge and widest width, to make room for a talk box beside it; negative = centred. Glides. Relays out.
-    void set_scene_aside(float x, float max_w = 0) {
-        if (x == aside_x_ && max_w == aside_w_) return;
-        aside_x_ = x, aside_w_ = max_w;
+    // Stacked pair: its left edge, to make room for a talk box beside it; negative = centred. Glides. Relays out.
+    void set_scene_aside(float x) {
+        if (x == aside_x_) return;
+        aside_x_ = x;
         if (layout_w_) layout(layout_w_, layout_h_, layout_settings_);
     }
     // Advances a running glide by `seconds` (called once per emulated frame).
@@ -309,7 +308,7 @@ private:
     // show=both (set_scene_both): stacked now; a glide from the views shown when it began (from_) to the layout's (to_).
     bool both_ = false, stacked_now_ = false, glide_on_ = false;
     float glide_t_ = 1;
-    float aside_w_ = 0, full_w_ = 0, full_h_ = 0;
+    float full_w_ = 0;
     float aside_x_ = -1, aside_now_ = -1;  // set_scene_aside; the one applied by the last layout
     ScreenView from_[2], to_[2];
     int from_count_ = 0, to_count_ = 0;

@@ -548,7 +548,8 @@ void Diagnostic::update() {
         bool cutin; { std::lock_guard lock(mutex); cutin = portrait_view.valid && portrait_view.cutin; }
         // (padding follows the text where its size does not follow the box)
         const float nom = dp.ds > 0 ? ds * 40 : dp.h;
-        const int side = int(nom*0.2f), top = int(nom*(dp.slim ? 0.08f : 0.15f)), left = cutin ? int(nom*0.34f) + 14 : side;
+        // (the name tag's border does not shrink with a small box: at least 12 px stay free above the text)
+        const int side = int(nom*0.2f), top = std::max(int(nom*(dp.slim ? 0.08f : 0.15f)), dp.ds > 0 ? 12 : 0), left = cutin ? int(nom*0.34f) + 14 : side;
         dialogue_text_->SetProperty("left",std::to_string(left)+"px"); dialogue_text_->SetProperty("right",std::to_string(side)+"px");
         dialogue_text_->SetProperty("top",std::to_string(top)+"px"); dialogue_text_->SetProperty("bottom",std::to_string(int(nom*0.08f))+"px");
         // After the key press at a page's end the game scrolls the finished page up out of the box, row by row (Model::scroll), before

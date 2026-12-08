@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-12-08 (8): no bands above or below; side text only where it fits, centred (branch `fix/stacked-talk`)
+
+**Done** (owner's rules in `GOALS.md`; replaces (7))
+- Stacked pairs are always the window's height; a pair wider than the window loses part of its widescreen sides.
+- At a 720 px high window (scales): box beside the pair if >= 250 px are free (220 px box + margins), at most 67 % of the
+  game's width, pair and box centred. Else the pair stays stacked and the normal DS-sized box sits on its screen.
+- Name tag no longer covers the first line of a small box (12 px floor).
+- Checked: ctest `menu_layout`, `layout`, `native_ui`; `../work/talk/after_stack3.png` (4:3 to 32:9), `after_set.png`
+  (Stacked setting). `fit.py` long messages ran before the 12 px floor; looked at one sheet.
+
+**Broken / open**
+- Bands remain with the Side by side and Main + side settings and in windows narrower than 4:3 (filling them would cut DS content).
+- The fallback box over a stacked pair is half scale (about 15 px text at 720): larger would hide more than the DS box.
+- Stale scenario / scene-table references; dungeon boxes, top boxes, menus over a box not captured. Not on `main`.
+
 ## 2026-12-08 (7): game height first; side talk box at most 67 % of the game's width (branch `fix/stacked-talk`)
 
 - Owner's priority rule (`GOALS.md`), replaces 80 % / 45 %. `menu_layout::side_talk`: the pair keeps its size while 0.4 window

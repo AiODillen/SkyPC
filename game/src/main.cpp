@@ -1038,7 +1038,7 @@ public:
         eos::menu_layout::SideTalk talk_side;
         bool talk_held = false;
         if (presenter_.pair_stacked()) {
-            talk_side = eos::menu_layout::side_talk(presenter_.stacked_full_width(), presenter_.stacked_full_height(), size, win_w, win_h);
+            talk_side = eos::menu_layout::side_talk(presenter_.stacked_full_width(), size, win_w, win_h);
             const bool black = presenter_.screen_blank(0) && presenter_.screen_blank(1);
             if (presenter_.scene_stacked()) {
                 talk_held = eos::menu_layout::hold_talk(talk_aside_, talk_side.fits, framed, stacked_settled_, black);
@@ -1046,15 +1046,14 @@ public:
             } else {
                 talk_aside_ = talk_side.fits;  // (the Stacked window layout: the room is kept all the time, nothing jumps)
             }
-            presenter_.set_scene_aside(talk_aside_ ? talk_side.picture_x : -1, talk_side.picture_w);
+            presenter_.set_scene_aside(talk_aside_ ? talk_side.picture_x : -1);
             if (dlg) dlg_rect = rect_for(dlg->key.screen,true);
         }
         if (talk_held) pv.valid = false;
         if (!talk_held && dlg_rect && dlg_rect->h > 0) {
             // Talk box (the original is suppressed): anchored to the bottom (or top) of its screen's picture, a little larger than the DS box and
             // centred; with a portrait, the portrait becomes a cut-in at its left end (the pair is centred together).
-            // (two screens stacked: laid out as over one screen alone, so it is not half size; a slim box at the window's bottom, or
-            // beside the pair where it moved aside)
+            // (two screens stacked: beside the pair where there is room, else the normal box on its screen)
             auto view = *dlg_rect;
             const bool stacked = presenter_.scene_stacked() || settings.layout.layout == video::Layout::Stacked;
             if (stacked) {
@@ -1076,8 +1075,9 @@ public:
                     pv.cutin = false;
                     pv.place.x = talk_side.face.x + slide; pv.place.y = talk_side.face.y; pv.place.w = talk_side.face.w; pv.place.h = talk_side.face.h;
                 }
-            } else if (!stacked) {
-                const auto over = eos::menu_layout::talk_over({view.x, view.y, view.w, view.h}, dlg->x, dlg->y, dlg->width, dlg->height, pv.valid, size);
+            } else if (!stacked || !(presenter_.screen_blank(0) && presenter_.screen_blank(1))) {
+                const auto& own = *dlg_rect;  // (the game's own screen, also in a stacked pair: it hides what the DS box hid)
+                const auto over = eos::menu_layout::talk_over({own.x, own.y, own.w, own.h}, dlg->x, dlg->y, dlg->width, dlg->height, pv.valid, size);
                 d.x = over.box.x; d.y = over.box.y; d.w = over.box.w; d.h = over.box.h; d.ds = over.ds; d.slim = true;
                 if (pv.valid) {
                     pv.cutin = true;

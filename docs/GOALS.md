@@ -26,6 +26,9 @@ Mark priority as **P0** (must ship), **P1** (should), **P2** (nice), and tick `[
       slimmer is the idea; drafts first).
       2026-12-08 later (user), replaces the 80 % / 45 % widths: **first the game is as tall as it can be**; only then the text
       part gets room, at most 67 % of the game's width. The current box design stays (no drafts).
+      2026-12-08 evening (user), final: **no bands above or below the game, stacked or not, ever**. Text goes beside stacked
+      screens only where the window has room (the screens stay stacked; only the text falls back to its normal place).
+      Game and side text are centred together. Work in pixel values.
 
 ## Quality of life
 - [x] P1 F1 menu screenshot button and local bug dump with an overlay description form, screenshot and loadable replay checkpoint (2026-10-29).
