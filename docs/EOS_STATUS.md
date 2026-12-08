@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-12-08 (2): 0.6.9-3 release started, tests stopped by the user
+
+**Done**
+- `recycle-columns` fast-forwarded into local `main` + version commit (bb3df1c). NOT tagged, pushed or published.
+- Notes `../work/release-notes-0.6.9-3.md`; `../wt/port-release` is at bb3df1c with the new references copied in.
+
+**Broken / open**
+- The user had the tests killed: the full suite on bb3df1c finished no test; the `online` run (`bounty|challenge`) has no
+  recorded result, so challenge task 2 stays unverified.
+
+**Next**
+- Ask the user before running tests again or publishing without them.
+
 ## 2026-12-08: team challenge bounties, tasks 1-2 of 4 (branch `online`; task 2 not verified yet)
 
 **Done**
