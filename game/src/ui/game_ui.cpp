@@ -445,7 +445,9 @@ void Diagnostic::update() {
         // height (4 rows under a money box) keeps the text size of the same menu with 3 rows.
         const float k = nm->width > 0 ? (pl.w-2*pl.pad) / float(nm->width) : 0.0f;
         const float even = k > 0 ? (nm->height*k-4) / float(nm->rows.size()) : float(rowh);
-        const int font = std::max(12,int(std::min(even*0.5f,rowh*0.72f)));
+        // (job screens, Placement::outside: the group is scaled as one, so a menu's text is the text boxes' size, 11 per DS px,
+        // as it is once another menu opens over it)
+        const int font = std::max(12,int(std::min(pl.outside ? 11.0f*k : even*0.5f,rowh*0.72f)));
         // Every style but Classic: rows about 1.8x the text instead of the game's tall rows, the box shrunk to them. A box above
         // the talk box keeps its bottom edge (it stays anchored to the talk box), any other keeps its top.
         float top = pl.y, h = pl.h;
