@@ -1190,6 +1190,10 @@ public:
                 else if (w && p.valid) side_list = w;
                 else if (!rmw.empty() && rmp[0].valid) side_list = rmw[0];
                 if (side_list) side = native_ui_snapshot_->side_boxes();
+                // A team member's summary belongs to a team list: not beside the command menu alone (Chimecho's "Members / Info /
+                // Cancel"), and not over the moves view, whose details panel stands where it would go.
+                if (!side.empty() && side.front()->side_merged && ((!(lst && l.valid) && !(adw && adp.valid) && !(cow && cop.valid) && rmw.empty()) || (mvw && mvp.valid)))
+                    side.clear();
             }
         }
         if (!side.empty() && (side.size() > ui::game_ui::kSideBoxes
