@@ -124,20 +124,21 @@ namespace {
 constexpr float kPageText = 3 * 224 * 0.65f;
 }  // namespace
 
-TalkOver talk_over(Box view, float x, float y, float w, float h, bool portrait, float size) {
+TalkOver talk_over(Box view, float x, float y, float w, float h, bool portrait, bool named, float size) {
     TalkOver r;
     const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
     // (the game draws its box's frame around the window: about 5.5 px at the sides, 4 above, 5 below)
     const Box f{view.x + (x - 5.5f + extra) * s, view.y + (y - 4) * s, (w + 11) * s, (h + 9) * s};
     const float cut = portrait ? std::min(f.h - 2 * s, 47 * s) : 0;
-    const float left = f.x + cut * 0.95f, top = f.y + 9.6f * s;  // (9.6: the name tag stands above the box)
+    const float left = f.x + cut * 0.95f, top = f.y + (named ? 9.6f : 1.0f) * s;  // (9.6: the name tag stands above the box)
     // (the plate behind the box reaches 1.5 % past its left, 2.5 % past its right and 9 % below it)
     r.box.x = left + 0.015f * (f.x + f.w - left);
     r.box.w = (f.x + f.w - r.box.x) / 1.025f;
     r.box.y = top;
     r.box.h = (f.y + f.h - top) / 1.09f;
     if (portrait) r.face = {f.x, f.y + f.h - cut - s, cut, cut};
-    r.ds = std::min({s * size, r.box.h / 35.2f, 3 * (r.box.w - 14) / (kPageText + 3 * 21.6f)});
+    const float rows = std::clamp(std::floor((h - 4) / 12 + 0.5f), 1.0f, 3.0f);
+    r.ds = std::min({s * size, r.box.h / (rows * 9.6f + 6.4f), 3 * (r.box.w - 14) / (kPageText + 3 * 21.6f)});
     return r;
 }
 

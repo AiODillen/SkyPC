@@ -71,7 +71,7 @@ int main() {
         const Box foot{(16 - 5.5f + 42.667f) * 3.75f, 132 * 3.75f, 235 * 3.75f, 49 * 3.75f};
         for (const bool face : {false, true})
             for (const float size : {1.0f, 1.5f}) {
-                const TalkOver t = talk_over(view, 16, 136, 224, 40, face, size);
+                const TalkOver t = talk_over(view, 16, 136, 224, 40, face, true, size);
                 check(inside(t, foot, face), "talk over: inside the game's box");
                 check(t.box.x + 1.025f * t.box.w >= foot.x + foot.w - 1, "talk over: as wide as the game's box");
                 check(t.ds >= 0.9f * 3.75f, "talk over: text stays readable");
@@ -79,7 +79,16 @@ int main() {
                 check(3 * (t.box.w - 14 - 21.6f * t.ds) >= 437 * t.ds - 0.5f, "talk over: and its width");
                 check(face ? t.face.w >= 45 * 3.75f && t.box.x >= t.face.x + t.face.w * 0.9f : t.face.w == 0, "talk over: the portrait at the left end");
             }
-        const TalkOver top = talk_over(view, 16, 8, 224, 40, false, 1.0f);
+        // Short boxes (title help line, "Select a Song", the moves help): as large a text as the story box, not a third of it
+        for (const auto& [h, named] : {std::pair<float, bool>{16, false}, {24, false}, {32, false}, {32, true}}) {
+            const TalkOver t = talk_over(view, 16, 176 - h, 224, h, false, named, 1.0f);
+            const float rows = h < 20 ? 1.0f : 2.0f, fy = (176 - h - 4) * 3.75f;
+            check(t.ds >= 3.75f - 0.01f, "talk over: short box keeps the text size");
+            check(rows * 9.6f * t.ds + 6.4f * t.ds <= t.box.h + 0.5f, "talk over: short box holds its rows");
+            check(t.box.y - (named ? 9.4f * t.ds : 0) >= fy - 0.5f && t.box.y + 1.09f * t.box.h <= fy + (h + 9) * 3.75f + 0.5f,
+                  "talk over: short box inside the game's");
+        }
+        const TalkOver top = talk_over(view, 16, 8, 224, 40, false, true, 1.0f);
         check(top.box.y < 100, "talk over: where the game's box is");
     }
     {   // side_talk (user, 2026-12-08): the game keeps the window's full height; text goes beside it only where there is room

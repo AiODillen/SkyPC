@@ -47,12 +47,13 @@ Box full_view(Box screen, float win_w, float win_h);
 // Talk box rules (GOALS.md; user, 2026-12-08): it never hides more than the game's own box did.
 // Over one screen: the box, its plate, name tag and portrait cut-in stay inside the rectangle the game's box is drawn in.
 // `view`: the screen's picture (window px); `x`..`h`: the game's talk window (DS px); `size`: the Talk box size setting (1-1.5),
-// which here only enlarges the text as far as the game's three lines still fit. `ds`: text scale (window px per DS px).
+// which here only enlarges the text as far as the game's lines still fit (`h` says how many: one to three). `named`: a
+// speaker's tag stands above the box. `ds`: text scale (window px per DS px).
 struct TalkOver {
     Box box, face;  // face.w = 0 without a portrait
     float ds = 0;
 };
-TalkOver talk_over(Box view, float x, float y, float w, float h, bool portrait, float size);
+TalkOver talk_over(Box view, float x, float y, float w, float h, bool portrait, bool named, float size);
 
 // Over stacked screens: the game keeps the window's full height, always. Where enough width is left beside it (at a 720 px high
 // window: 250 px = a 220 px box and three margins of 10; scales with the height) the box goes there, at most 67 % of the game's

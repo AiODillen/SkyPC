@@ -1077,7 +1077,9 @@ public:
                 }
             } else if (!stacked || !(presenter_.screen_blank(0) && presenter_.screen_blank(1))) {
                 const auto& own = *dlg_rect;  // (the game's own screen, also in a stacked pair: it hides what the DS box hid)
-                const auto over = eos::menu_layout::talk_over({own.x, own.y, own.w, own.h}, dlg->x, dlg->y, dlg->width, dlg->height, pv.valid, size);
+                bool named = false;  // (the colon icon after a speaker's name: game_ui puts the name in a tag above the box)
+                for (const auto& icon : dlg->text.icons) named |= icon.index == 0x3C;
+                const auto over = eos::menu_layout::talk_over({own.x, own.y, own.w, own.h}, dlg->x, dlg->y, dlg->width, dlg->height, pv.valid, named, size);
                 d.x = over.box.x; d.y = over.box.y; d.w = over.box.w; d.h = over.box.h; d.ds = over.ds; d.slim = true;
                 if (pv.valid) {
                     pv.cutin = true;
