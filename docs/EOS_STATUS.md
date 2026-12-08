@@ -4,7 +4,7 @@
 
 **Done**
 - Opening line jumping beside the scene: the box waits until the picture's width has settled (`menu_layout::hold_talk`).
-- Short message over the sliding picture: the box and portrait slide in with it (`menu_layout::slide_in`, `Presenter::stacked_x`).
+- Short message over the sliding picture: the box and portrait slide in with it (`menu_layout::slide_in`, `Presenter::stacked_rect`).
 - The slide follows the picture's right edge: it is still shrinking when the quiz's first line starts.
 - Checked: ctest `menu_layout`, `layout`, `native_ui` pass; quiz first line every 8 frames at 16:9
   (`../work/talk/verify.py`, `verify/sheet.png`): no centred box, no overlap, at rest as before.
