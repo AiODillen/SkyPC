@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-12-08 (10): 0.6.9-3 tested and released
+
+- Full suite on c12ea15: 130/130 (second run 89 passed, 41 with reviewed picture changes; references updated; rerun 41/41).
+- `fix/stacked-talk` into `main`, tag `v0.6.9-3-alpha`, pre-release on GitHub with Linux and Windows packages.
+- Open: `USER_CHECKS.md` Bugs. The Windows build has not been run on Windows.
+
 ## 2026-12-08 (9): 0.6.9-3 preparation: open bugs (branch `fix/stacked-talk`, c12ea15)
 
 **Done**
