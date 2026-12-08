@@ -701,6 +701,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 3. Check for a bad seed in `functions.txt` (sizes like `fffffbd0`, symbols that are really mid-function switch bodies).
 
 ## Traps
+- `tools/package.py linux` run on the host needs `SKYPC_ENGINE=podman` (its default is docker).
 - Full release ctest takes about 64 min with `-j4` (2026-12-04); a release worktree needs `scenarios/` (saves and
   goldens, git-ignored) copied in, and `package.py` a plain clone (copy `build/pkgcache` into it to save the downloads).
 - RecompLauncher `settings`: `defaults` must be the game's own (ctest `recomplauncher_settings`); native UI / world are
