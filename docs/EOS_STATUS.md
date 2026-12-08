@@ -1,5 +1,13 @@
 # Explorers of Sky port status
 
+## 2026-12-08 (4): talk box width cap, trial pictures for the owner
+
+- Owner: the box over stacked screens must never be wider than the game's box would be (DS layout); not most of a wide window.
+- Pictures of two readings (private page https://claude.ai/artifact/8JH8ixwXAw5vz1zCKnweNa): A = game box at the stacked
+  screen's drawn size, B = at the window's height. Trial switch not committed; script `../work/talk/cap.py` needs it.
+- Next: owner picks A or B, then build it with a test in `menu_layout`. A wraps more lines: check the longest messages fit,
+  also at Talk box size 150%.
+
 ## 2026-12-08 (3): the two talk box timing bugs (branch `fix/stacked-talk`, from `main` bb3df1c)
 
 **Done**
