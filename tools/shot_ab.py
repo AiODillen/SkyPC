@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -66,17 +67,16 @@ def layout_lines(out):
     return [l for l in (out / "run.log").read_text(errors="replace").splitlines() if l.startswith("layout:")]
 
 
-def different_pixels(a, b):
+def different_pixels(exe, a, b):
+    """0 when identical, else the number of differing pixels (-1: unknown), from the build's tests/image_diff."""
     if a.read_bytes() == b.read_bytes():
         return 0
-    try:
-        from PIL import Image, ImageChops
-    except ImportError:
+    tool = Path(exe).parent.parent / "tests" / "image_diff"
+    if not tool.exists():
         return -1
-    ia, ib = Image.open(a).convert("RGB"), Image.open(b).convert("RGB")
-    if ia.size != ib.size:
-        return -1
-    return sum(1 for p in ImageChops.difference(ia, ib).getdata() if p != (0, 0, 0))
+    r = subprocess.run([str(tool), str(a), str(b), "0", "255"], capture_output=True, text=True)
+    m = re.search(r"(\d+) pixels differ", r.stdout + r.stderr)
+    return int(m.group(1)) if m else (0 if r.returncode == 0 else -1)
 
 
 def main():
@@ -106,8 +106,8 @@ def main():
         for w in a.warmup:
             got = out / name / (f"cheap-{w}" if w >= 0 else "cheap")
             seconds = run(a, name, got, w)
-            bad = [f"{f} ({different_pixels(ref / f'{f}.png', got / f'{f}.png')} px)" for f in shots
-                   if different_pixels(ref / f"{f}.png", got / f"{f}.png")]
+            counts = {f: different_pixels(a.exe, ref / f"{f}.png", got / f"{f}.png") for f in shots}
+            bad = [f"{f} ({n} px)" for f, n in counts.items() if n]
             logs = layout_lines(ref) == layout_lines(got)
             differs |= bool(bad) or not logs
             print(f"  warm-up {w if w >= 0 else 'default'}: {seconds:.0f} s ({full / seconds:.1f}x), "

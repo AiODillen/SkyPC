@@ -2182,6 +2182,7 @@ private:
             }
             break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+            presenter_.surface_changed();
             update_layout();
             sync_video();
             break;

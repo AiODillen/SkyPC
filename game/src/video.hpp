@@ -105,6 +105,9 @@ public:
     // scene or the quiz leaves one black) and relays out when that has lasted a moment: the screen with content becomes
     // the main one, and the picture-in-picture only shows while both have content. Returns true if the layout changed.
     bool track(const ntr::Frame* frame);
+    // The offscreen driver made a new surface for a new window size (third_party/CMakeLists.txt): draw to that one. Does
+    // nothing with other drivers. The thread that presents.
+    void surface_changed();
     bool screen_blank(int screen) const { return blank_[screen]; }
     bool dungeon() const { return dungeon_; }
     // The game is in a dungeon: the picture-in-picture is hidden unless LayoutSettings::dungeon_inset. Relays out.
