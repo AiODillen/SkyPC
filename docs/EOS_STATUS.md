@@ -1,5 +1,11 @@
 # Explorers of Sky port status
 
+## 2026-12-09 (6) Full suite on `online` (788912e)
+
+**Done:** `./dev port test -j4`: 205 of 208 passed on the first run; the 3 failures (`scenario_coop_fight`, `scenario_coop_two_players`, `scenario_no_rescue_title`) were picture-only. Their references dated from 2026-12-01, before main's talk-box and camera layout changes (looked at the pictures: same scene, shifted framing and shorter talk box). References (git-ignored goldens) renewed; the three rerun green. No logic failure. Run was on the untagged commit.
+**Broken / open:** unchanged: real cafe offer unverified (USER_CHECKS), forms shown as written base form, no toast for challenges.
+**Next:** owner review of `online`; co-op plan for the `coop` branch if asked; `online` stays off `main`.
+
 ## 2026-12-09 (5): owner rulings: challenge loss is final; co-op rules (branch `online`; not built or tested yet)
 
 **Done** 
