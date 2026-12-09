@@ -20,7 +20,9 @@ std::optional<Action> queued;
 PortraitView portrait_view;
 std::array<Placement, eos::native_ui::kRichPanels> rich_menu_placement;
 Placement moves_placement, alert_placement, collection_placement, advanced_placement, info_placement;
-JobSummary job_summary;
+std::array<SideBox,kSideBoxes> side_boxes;
+PortraitView side_portrait;
+Placement side_panel;
 std::string info_source;
 bool captured = false;
 bool backdrop = false;
@@ -36,7 +38,7 @@ const std::string source = [] { std::string s = R"(<rml><head><link type="text/r
 <div id="native-moves-close" class="native-moves-arrow"/><div id="native-coll-close" class="native-moves-arrow"/>
 <div id="native-adv"></div><div id="native-adv-prev" class="native-moves-arrow">&lt;</div><div id="native-adv-next" class="native-moves-arrow">&gt;</div><div id="native-adv-close" class="native-moves-arrow"/>
 <div id="native-rmenu"></div><div id="native-rmenu-prev" class="native-moves-arrow">&lt;</div><div id="native-rmenu-next" class="native-moves-arrow">&gt;</div><div id="native-rmenu-close" class="native-moves-arrow"/><div id="native-rmenu1"></div><div id="native-rmenu1-prev" class="native-moves-arrow">&lt;</div><div id="native-rmenu1-next" class="native-moves-arrow">&gt;</div><div id="native-rmenu1-close" class="native-moves-arrow"/><div id="native-rmenu2"></div><div id="native-rmenu2-prev" class="native-moves-arrow">&lt;</div><div id="native-rmenu2-next" class="native-moves-arrow">&gt;</div><div id="native-rmenu2-close" class="native-moves-arrow"/>
-<div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/><div id="native-txt4" class="native-txt"/><div id="native-txt5" class="native-txt"/><div id="native-job" class="native-txt"/>
+<div id="native-txt0" class="native-txt"/><div id="native-txt1" class="native-txt"/><div id="native-txt2" class="native-txt"/><div id="native-txt3" class="native-txt"/><div id="native-txt4" class="native-txt"/><div id="native-txt5" class="native-txt"/><div id="native-side-panel" class="native-txt"/><div id="native-side0" class="native-txt"/><div id="native-side1" class="native-txt"/><div id="native-side2" class="native-txt"/><div id="native-side-portrait"/>
 <div id="native-yn">@@NROWS@@<div id="native-yn-cur">&#xe037;</div></div>
 </body></rml>)"; 
   std::string d, n; for (uint32_t i = 0; i < kMaxRows; ++i) { d += "<div id=\"native-ui-row-"+std::to_string(i)+"\" class=\"native-ui-row\"/>"; n += "<div id=\"native-yn-"+std::to_string(i)+"\" class=\"native-yn-row\"/>"; }
@@ -286,9 +288,11 @@ std::string wait_arrow(bool down) {
     }
     return std::string("uiimg:") + id;
 }
+// A large interface size: frames are thick enough to cut a small box's own text, so they go around the box instead.
+bool thick_frames(Rml::Element* e) { return e->GetContext() && e->GetContext()->GetDensityIndependentPixelRatio() > 1.25f; }
 // A window panel at its placement (Placement::outside: grown by its frame, known once the element has been laid out).
 void place_box(Rml::Element* e, const Placement& p) {
-    const float b = p.outside ? e->GetClientLeft() : 0.0f;
+    const float b = p.outside || thick_frames(e) ? e->GetClientLeft() : 0.0f;
     e->SetProperty("left",std::to_string(int(p.x-b))+"px"); e->SetProperty("top",std::to_string(int(p.y-b))+"px");
     e->SetProperty("width",std::to_string(int(p.w+2*b))+"px"); e->SetProperty("height",std::to_string(int(p.h+2*b))+"px");
 }
@@ -319,7 +323,8 @@ void set_rich_menu_placements(const std::array<Placement, eos::native_ui::kRichP
 void set_advanced_placement(const Placement& p) { std::lock_guard lock(mutex); advanced_placement = p; }
 void set_item_info(const Placement& p, const std::string& html) { std::lock_guard lock(mutex); info_placement = p; info_source = html; }
 void set_alert_placement(const Placement& p) { std::lock_guard lock(mutex); alert_placement = p; }
-void set_job_summary(const JobSummary& s) { std::lock_guard lock(mutex); job_summary = s; }
+void set_side_boxes(const std::array<SideBox,kSideBoxes>& s, const Placement& panel) { std::lock_guard lock(mutex); side_boxes = s; side_panel = panel; }
+void set_side_portrait(const PortraitView& v) { std::lock_guard lock(mutex); side_portrait = v; }
 void set_portrait(const PortraitView& v) { std::lock_guard lock(mutex); portrait_view = v; }
 void set_diagnostic(bool shown) { std::lock_guard lock(mutex); diagnostic = shown; }
 void publish(std::shared_ptr<const Snapshot> s) { std::lock_guard lock(mutex); latest = std::move(s); if (!latest) queued.reset(); }
@@ -369,7 +374,9 @@ Diagnostic::Diagnostic() : Document(source,true,DocumentScope::Overlay) {
         });
     }
     for (int i = 0; i < kTextBoxes; ++i) textbox_[i] = mDocument->GetElementById("native-txt"+std::to_string(i));
-    job_ = mDocument->GetElementById("native-job");
+    for (int i = 0; i < kSideBoxes; ++i) side_[i] = mDocument->GetElementById("native-side"+std::to_string(i));
+    side_portrait_ = mDocument->GetElementById("native-side-portrait");
+    side_panel_ = mDocument->GetElementById("native-side-panel");
     list_ = mDocument->GetElementById("native-list"); list_cursor_ = mDocument->GetElementById("native-list-cur"); list_title_ = mDocument->GetElementById("native-list-title");
     list_page_ = mDocument->GetElementById("native-list-page");
     list_prev_ = mDocument->GetElementById("native-list-prev"); list_next_ = mDocument->GetElementById("native-list-next");
@@ -434,13 +441,19 @@ void Diagnostic::update() {
     const bool yn = nm && pl.valid && !nm->rows.empty() && !any_document_visible();
     set_display(native_,yn ? Rml::Style::Display::Block : Rml::Style::Display::None);
     if (yn) {
+        if (!pl.outside && thick_frames(native_)) {  // (pl.h's 4 spare px hold the frame at 100 %; the rest goes around)
+            const float extra = std::max(0.0f, native_->GetClientLeft() - 2.0f);
+            pl.x -= extra; pl.y -= extra; pl.w += 2*extra; pl.h += 2*extra;
+        }
         // Mirrors the DS window: same size, same row order; drawn from the snapshot only (labels, selection, enabled state).
         int rowh = int((pl.h-2*pl.pad-4)/int(nm->rows.size()));
         // Text size from the width scale (the box as if grown evenly), at most what the row height holds: a menu that could not grow in
         // height (4 rows under a money box) keeps the text size of the same menu with 3 rows.
         const float k = nm->width > 0 ? (pl.w-2*pl.pad) / float(nm->width) : 0.0f;
         const float even = k > 0 ? (nm->height*k-4) / float(nm->rows.size()) : float(rowh);
-        const int font = std::max(12,int(std::min(even*0.5f,rowh*0.72f)));
+        // (job screens, Placement::outside: the group is scaled as one, so a menu's text is the text boxes' size, 11 per DS px,
+        // as it is once another menu opens over it)
+        const int font = std::max(12,int(std::min(pl.outside ? 11.0f*k : even*0.5f,rowh*0.72f)));
         // Every style but Classic: rows about 1.8x the text instead of the game's tall rows, the box shrunk to them. A box above
         // the talk box keeps its bottom edge (it stays anchored to the talk box), any other keeps its top.
         float top = pl.y, h = pl.h;
@@ -534,16 +547,19 @@ void Diagnostic::update() {
         // Font from the DS scale (host px per DS px), so a shorter box (the dungeon's 4-row help box) gets the same text size as the 5-row
         // story box (0.17 of its 40 DS px height, as before). The text sits upright inside the tilted layers (native_ui.rcss), clear of
         // their slanted edges.
-        const float ds = dp.h / float(std::max(1,dlg->height));
+        const float ds = dp.ds > 0 ? dp.ds : dp.h / float(std::max(1,dlg->height)) / (dp.slim ? kSlimTalk : 1.0f);
         // (the pixel font is smaller than the DS font at the same size: 8.2 per DS px)
         const float font = float(std::max(12,int(ds*8.2f)));
         dialogue_->SetProperty("font-size",std::to_string(int(font))+"px");
         dialogue_->SetProperty("line-height",std::to_string(std::max(14,int(ds*9.6f)))+"px");
         // (with the portrait cut-in at the left end, the text starts clear of it: its tilt and shadow reach into the box)
         bool cutin; { std::lock_guard lock(mutex); cutin = portrait_view.valid && portrait_view.cutin; }
-        const int side = int(dp.h*0.2f), top = int(dp.h*0.15f), left = cutin ? int(dp.h*0.34f) + 14 : side;
+        // (padding follows the text where its size does not follow the box)
+        const float nom = dp.ds > 0 ? ds * 40 : dp.h;
+        // (the name tag's border does not shrink with a small box: at least 12 px stay free above the text)
+        const int side = int(nom*0.2f), top = std::max(int(nom*(dp.slim ? 0.08f : 0.15f)), dp.ds > 0 ? 12 : 0), left = cutin ? int(nom*0.34f) + 14 : side;
         dialogue_text_->SetProperty("left",std::to_string(left)+"px"); dialogue_text_->SetProperty("right",std::to_string(side)+"px");
-        dialogue_text_->SetProperty("top",std::to_string(top)+"px"); dialogue_text_->SetProperty("bottom",std::to_string(int(dp.h*0.08f))+"px");
+        dialogue_text_->SetProperty("top",std::to_string(top)+"px"); dialogue_text_->SetProperty("bottom",std::to_string(int(nom*0.08f))+"px");
         // After the key press at a page's end the game scrolls the finished page up out of the box, row by row (Model::scroll), before
         // the next page prints. The rows left are the page's tail: re-wrapped to the box they read as different text for a few frames
         // (user, 2026-11-07). The page as last drawn slides up instead, clipped by the text area, as far as the game's has scrolled.
@@ -787,14 +803,26 @@ void Diagnostic::update() {
         html += rich_html(*tbs[k],shown_->palette,ts,true,true,caret);
         if (html != textbox_html_[k]) { textbox_html_[k] = html; textbox_[k]->SetInnerRML(html); }
     }
-    {   // The Job Summary beside a job list (main.cpp).
-        JobSummary js; { std::lock_guard lock(mutex); js = job_summary; }
-        const bool on = js.window && js.place.valid && !any_document_visible();
-        set_display(job_,on ? Rml::Style::Display::Block : Rml::Style::Display::None);
+    Placement panel; { std::lock_guard lock(mutex); panel = side_panel; }
+    set_display(side_panel_,panel.valid && !any_document_visible() ? Rml::Style::Display::Block : Rml::Style::Display::None);
+    if (panel.valid) place_box(side_panel_,panel);
+    for (int k = 0; k < kSideBoxes; ++k) {   // The other screen's boxes beside a list (main.cpp).
+        SideBox b; { std::lock_guard lock(mutex); b = side_boxes[k]; }
+        side_[k]->SetClass("bare",panel.valid);
+        const bool on = b.window && b.place.valid && !any_document_visible();
+        set_display(side_[k],on ? Rml::Style::Display::Block : Rml::Style::Display::None);
+        if (!on) continue;
+        place_box(side_[k],b.place);
+        const auto html = rich_html(*b.window,b.palette,b.place.w / float(b.window->width),true,true);
+        if (html != side_html_[k]) { side_html_[k] = html; side_[k]->SetInnerRML(html); }
+    }
+    {
+        PortraitView v; { std::lock_guard lock(mutex); v = side_portrait; }
+        const bool on = v.valid && get_portrait_image(v.key) && !any_document_visible();
+        set_display(side_portrait_,on ? Rml::Style::Display::Block : Rml::Style::Display::None);
         if (on) {
-            place_box(job_,js.place);
-            const auto html = rich_html(*js.window,js.palette,js.place.w / float(js.window->width),true,true);
-            if (html != job_html_) { job_html_ = html; job_->SetInnerRML(html); }
+            place_box(side_portrait_,v.place);
+            side_portrait_->SetProperty("decorator","image("+portrait_source(v.key)+" contain)");
         }
     }
     std::string result;

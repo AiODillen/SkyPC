@@ -163,6 +163,12 @@ const Window* Snapshot::job_summary() const {
         if (w.mission_details && w.key.screen == 1 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) return &w;
     return nullptr;
 }
+std::vector<const Window*> Snapshot::side_boxes() const {
+    std::vector<const Window*> out;
+    for (const auto& w : windows)
+        if (w.side_box && w.key.screen == 1 && !w.text.unsupported && !w.text.glyphs.empty() && w.width > 0 && w.height > 0) out.push_back(&w);
+    return out;
+}
 const Window* Snapshot::portrait() const {
     const auto* d = dialogue();
     if (!d) return nullptr;
@@ -736,6 +742,12 @@ std::shared_ptr<const Snapshot> Model::capture(const Read& read, uint64_t frame,
             // The job lists' summary box (EU CreateJobSummary 0x02069B98 -> callback 0x0206A058; the other job details box, EU
             // 0x02069B28 -> 0x02069E84).
             v.mission_details = cb == 0x0206A058 || cb == 0x02069E84;
+            // The Recycle Shop's item name, Trade Requirement and Info boxes (EU overlay functions at +8; +4 is 0).
+            const uint32_t draw = m.get(ptr+8);
+            v.side_box = !cb && (draw == 0x0238C40C || draw == 0x0238C580 || draw == 0x0238C5F4);
+            // A team member's summary beside a team list: its header and stats boxes.
+            v.side_merged = cb == 0x0203D118 || cb == 0x0203D2C8;  // (user, 2026-12-07: as one window)
+            v.side_box |= v.side_merged;
             if (v.interactive) {
                 const uint32_t ctx = 0x022A845C + uint32_t(i) * 0x30;
                 auto& ic = v.input_cursor;

@@ -132,6 +132,19 @@ public:
         if (layout_w_) layout(layout_w_, layout_h_, layout_settings_);
     }
     bool scene_stacked() const { return stacked_now_; }
+    // The stacked pair's width at its target place, 0 while not stacked (also in the Stacked window layout).
+    float stacked_full_width() const { return full_w_; }
+    bool pair_stacked() const { return full_w_ > 0; }
+    // The stacked pair's width (where a glide ends), 0 while not stacked.
+    float stacked_width() const { return full_w_ > 0 ? to_[0].rect.w : 0; }
+    // One screen of the pair as drawn now (mid-glide too: the two move as one); only while stacked.
+    const Rect& stacked_rect() const { return views_[0].rect; }
+    // Stacked pair: its left edge, to make room for a talk box beside it; negative = centred. Glides. Relays out.
+    void set_scene_aside(float x) {
+        if (x == aside_x_) return;
+        aside_x_ = x;
+        if (layout_w_) layout(layout_w_, layout_h_, layout_settings_);
+    }
     // Advances a running glide by `seconds` (called once per emulated frame).
     void step_glide(float seconds);
     // Physical screens (bit 0 = top) that show one of the game's Controls charts: never worth switching to when the other screen
@@ -159,6 +172,12 @@ public:
     // The rectangle showing physical screen 0 (top) or 1 (bottom); null when that screen is not visible.
     const Rect* rect_of_screen(int physical) const {
         for (int i = 0; i < view_count_; i++) if (views_[i].screen == physical && !views_[i].framed) return &views_[i].rect;
+        return nullptr;
+    }
+    // Where that screen is going to be when a running glide ends (nullptr: not shown then).
+    const Rect* target_rect_of_screen(int physical) const {
+        if (!glide_on_) return rect_of_screen(physical);
+        for (int i = 0; i < to_count_; i++) if (to_[i].screen == physical && !to_[i].framed) return &to_[i].rect;
         return nullptr;
     }
     // The window size of the last layout() (pixels).
@@ -289,6 +308,8 @@ private:
     // show=both (set_scene_both): stacked now; a glide from the views shown when it began (from_) to the layout's (to_).
     bool both_ = false, stacked_now_ = false, glide_on_ = false;
     float glide_t_ = 1;
+    float full_w_ = 0;
+    float aside_x_ = -1, aside_now_ = -1;  // set_scene_aside; the one applied by the last layout
     ScreenView from_[2], to_[2];
     int from_count_ = 0, to_count_ = 0;
     int from_extra_ = 0;  // wide_extra_ when from_ was taken (a glide keeps the picture's scale when the width changes)

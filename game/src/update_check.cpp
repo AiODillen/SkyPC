@@ -15,7 +15,6 @@ namespace update {
 
 namespace {
 
-constexpr const char* kReleasesUrl = "";  // (SkyPC has no repository yet: no update check)
 constexpr size_t kMaxBody = 1024 * 1024;  // a release list is far smaller; anything bigger is not what we asked for
 
 std::string user_agent(const std::string& current) { return "skypc/" + current.substr(0, current.find(' ')); }
@@ -64,7 +63,7 @@ void check(std::string current) {
 }  // namespace
 
 void start(const std::string& current) {
-    if (g_started.exchange(true) || !*kReleasesUrl) return;
+    if (g_started.exchange(true)) return;
     // Detached: the program may end while the request waits (the answer is of no use then).
     std::thread(check, current).detach();
 }

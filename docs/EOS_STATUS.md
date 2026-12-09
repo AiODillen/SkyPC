@@ -1,5 +1,197 @@
 # Explorers of Sky port status
 
+## 2026-12-08 (10): 0.6.9-3 tested and released
+
+- Full suite on c12ea15: 130/130 (second run 89 passed, 41 with reviewed picture changes; references updated; rerun 41/41).
+- `fix/stacked-talk` into `main`, tag `v0.6.9-3-alpha`, pre-release on GitHub with Linux and Windows packages.
+- Open: `USER_CHECKS.md` Bugs. The Windows build has not been run on Windows.
+
+## 2026-12-08 (9): 0.6.9-3 preparation: open bugs (branch `fix/stacked-talk`, c12ea15)
+
+**Done**
+- Fixed: update check (releases address was empty; found 0.6.9-2 when asked as 0.6.8), job menu text size, text cut at 200 %
+  interface size, short talk boxes with tiny / cut text, team summary over the Chimecho command menu and the moves view.
+- First full suite (on 15c7ce3): 91/130, the 39 failures all reference pictures; all 184 looked at (`../work/cmp0693/`).
+  Second full run on c12ea15 in `../wt/port-release` (`../work/rel-0693-ctest2.log`).
+
+**Broken / open** (not fixed, `USER_CHECKS.md`): stacked job board pixel noise; chapter card leftover text (also in Show
+original); two one-frame renderer glitches in the transition replay; actor at a DS edge hidden in a still cutscene; bars in
+windows taller than 4:3; Umbriel fullscreen; Krabby bubbles and player reports 171681 / 165794 (not reproducible without data).
+
+**Next**: review pictures changed since run 1, update references, owner decides about the open ones, then tag + publish.
+
+## 2026-12-08 (8): no bands above or below; side text only where it fits, centred (branch `fix/stacked-talk`)
+
+**Done** (owner's rules in `GOALS.md`; replaces (7))
+- Stacked pairs are always the window's height; a pair wider than the window loses part of its widescreen sides.
+- At a 720 px high window (scales): box beside the pair if >= 250 px are free (220 px box + margins), at most 67 % of the
+  game's width, pair and box centred. Else the pair stays stacked and the normal DS-sized box sits on its screen.
+- Name tag no longer covers the first line of a small box (12 px floor).
+- Checked: ctest `menu_layout`, `layout`, `native_ui`; `../work/talk/after_stack3.png` (4:3 to 32:9), `after_set.png`
+  (Stacked setting). `fit.py` long messages ran before the 12 px floor; looked at one sheet.
+
+**Broken / open**
+- Bands remain with the Side by side and Main + side settings and in windows narrower than 4:3 (filling them would cut DS content).
+- The fallback box over a stacked pair is half scale (about 15 px text at 720): larger would hide more than the DS box.
+- Stale scenario / scene-table references; dungeon boxes, top boxes, menus over a box not captured. Not on `main`.
+
+## 2026-12-08 (7): game height first; side talk box at most 67 % of the game's width (branch `fix/stacked-talk`)
+
+- Owner's priority rule (`GOALS.md`), replaces 80 % / 45 %. `menu_layout::side_talk`: the pair keeps its size while 0.4 window
+  heights stay free beside it, shrinks only for that; box and portrait within the pair's height.
+- Checked: ctest `menu_layout`, `layout`, `native_ui`; `../work/talk/after_stack2.png`: narrow scene full height at all four
+  shapes; cave full at 21:9 / 32:9, about 90 % at 16:9 and 62 % at 4:3 (text smaller there to fit).
+- My choice, owner to confirm: the 0.4 minimum column. Long messages re-rendered at 150 % (`fit.py`, 4:3 and 16:9 stacked): none overflows.
+- Open as in (6): stale references; dungeon / top boxes / menus not captured; not on `main`.
+
+## 2026-12-08 (6): talk boxes sized by the owner's rules, current design kept (branch `fix/stacked-talk`)
+
+**Done**
+- Owner: current design stays; only width and height follow vanilla (drafts N/S not used).
+- One screen: box, plate, name tag and cut-in inside the game's drawn box, at the game's place (`menu_layout::talk_over`).
+- Stacked: always beside the screens, 80 % of their width; wide pairs shrink (`menu_layout::side_talk`,
+  `Presenter::set_scene_aside(x, max_w)`). The Stacked window layout keeps that room all the time.
+- Talk box size: grows the text beside stacked screens; over one screen it has almost no effect (setting text says so).
+- Checked: ctest `menu_layout`, `layout`, `native_ui`; pictures vs vanilla (`../work/talk/after_*.png`); 12 longest cutscene
+  messages, one screen and stacked, 4:3 and 16:9, 100 and 150 %: none overflows (`fit.py`; looked at 3 of the 8 sheets).
+
+**Broken / open**
+- Scenario and scene-table references with talk boxes are now stale (not re-run, not updated). Needed before a release.
+- Dungeon talk/message boxes, top-placed boxes and menus over a talk box: not captured.
+- Over black stacked screens the box is still the old centred one (nothing to hide there).
+- Not on `main`; 0.6.9-3 is still untagged and unpublished.
+
+**Next**
+- Owner tries it with `./dev game`; then update the references and ask about `main`.
+
+## 2026-12-08 (5): talk box rules and drafts (no code change)
+
+- Owner's rules recorded in `GOALS.md` (replaces the A/B width question below).
+- Drafts N1-N3 (one screen) and S1-S3 (stacked): https://claude.ai/artifact/3cM5dG6jNFKvhVJvSUsiGC
+  (`../work/talk/drafts.py`, PIL mock-ups over real pictures).
+- Vanilla coverage, DS px: box window 16,136 224x40 (drawn about 235x49), portrait window 16,72 40x40 (about 47x47).
+  Today's non-stacked box + cut-in covers about 20 % more: it breaks the rule.
+- Next: owner picks one N and one S; build with tests in `menu_layout`; check the longest messages and Talk box size 150 %
+  (it must not break the coverage rule).
+
+## 2026-12-08 (4): talk box width cap, trial pictures for the owner
+
+- Owner: the box over stacked screens must never be wider than the game's box would be (DS layout); not most of a wide window.
+- Pictures of two readings (private page https://claude.ai/artifact/8JH8ixwXAw5vz1zCKnweNa): A = game box at the stacked
+  screen's drawn size, B = at the window's height. Trial switch not committed; script `../work/talk/cap.py` needs it.
+- Next: owner picks A or B, then build it with a test in `menu_layout`. A wraps more lines: check the longest messages fit,
+  also at Talk box size 150%.
+
+## 2026-12-08 (3): the two talk box timing bugs (branch `fix/stacked-talk`, from `main` bb3df1c)
+
+**Done**
+- Opening line jumping beside the scene: the box waits until the picture's width has settled (`menu_layout::hold_talk`).
+- Short message over the sliding picture: the box and portrait slide in with it (`menu_layout::slide_in`, `Presenter::stacked_rect`).
+- The slide follows the picture's right edge: it is still shrinking when the quiz's first line starts.
+- Checked: ctest `menu_layout`, `layout`, `native_ui` pass; quiz first line every 8 frames at 16:9
+  (`../work/talk/verify.py`, `verify/sheet.png`): no centred box, no overlap, at rest as before.
+
+**Broken / open**
+- Only that one scene and shape captured; `scene_layout_table` and the layout scenarios not re-run (user stopped the tests).
+- While sliding, the box's right part is outside the window (0.8 s).
+- 21:9 / 32:9: the box beside the scene is very wide (owner's design call, asked).
+- 0.6.9-3 is on local `main` only (untagged, unpushed); this fix is not on it yet.
+
+**Next**
+- Owner's answer on the wide box; then ask whether to put this on `main` for 0.6.9-3.
+
+## 2026-12-07 (8): three stacked talk box bugs from capturing every message at six window shapes
+
+**Done**
+- A screen fading out mid-message shrank the box to half size: talk windows are laid out on the glide's end
+  (`Presenter::target_rect_of_screen`).
+- A message while the scene's picture was still narrow moved the pair aside, then it jumped back: it must hold one width for 30
+  frames first (`menu_layout::Settled`).
+- 4:3/3:2: the footprint quiz's answers lay over the talk box; they move above it (`menu_layout::lift_above`).
+- Tests `menu_layout`, `layout`, `native_ui` pass.
+
+- Re-captured at six shapes (private check page, `../work/talk/bugs.py`). `scene_layout_table`: 3 references updated (the move
+  aside starts later), passing.
+
+**Broken / open**
+- A line that opens a scene (the quiz's first) starts at the bottom and moves beside after half a second.
+- At 21:9 and 32:9 the box beside the scene is very wide (design question).
+
+**Next**
+- The owner's notes on the check page.
+
+## 2026-12-07 (7): talk box beside a stacked cutscene (owner's pick "H")
+
+**Done** (branch `recycle-columns`)
+- A narrow stacked cutscene pair glides left at the first message and stays until the cutscene ends; box beside it, portrait above
+  (`menu_layout::side_talk`/`keep_aside`, `Presenter::set_scene_aside`). Only where the box keeps the centred box's text width:
+  16:9 and 16:10 move, 3:2 and 4:3 do not; black screens do not.
+- Every other stacked talk box (wide pairs, the stacked window layout) is slim at the bottom (0.85 high, usual text size).
+- Checked: tests `menu_layout`, `layout`, `native_ui`; scenarios `layouts_ground`, `layouts_dungeon`, `opening_layouts`,
+  `talk_box_large_smooth`; pictures of 22 scenes, four window shapes, a three-line message at 150%. `scene_layout_table`: 4 rows
+  differed as meant (references still had the half-size box), updated and passing.
+
+**Broken / open**
+- A very short message is up while the picture is still sliding (0.8 s), over its right part.
+
+**Next**
+- Owner to try it in play; merge `recycle-columns` into main only when the owner asks.
+
+## 2026-12-07 (6): owner rule for talk over stacked screens
+
+- Rule (owner): a narrow stacked pair (under half the window wide) moves aside and the talk box goes in the free blurred area; a wide
+  pair stays centred with the box over it. Not built yet: waiting for the owner's pick of the placement (F/G) and the wide style.
+- Mock-up code is not committed. Open for the build: glide once at the first message and stay; all-black screens.
+
+## 2026-12-07 (5): full-size talk box fixed for wide stacked pictures; talk box options A-E for the owner
+
+- `full_view` keeps the window height for screens wider than 4:3 (the box came out about a third too small there).
+- Trial variants B-E are not committed (`../work/talk/variants.patch`); the owner picks on a private claude.ai page.
+
+## 2026-12-07 (4): talk boxes full size over stacked screens; S30A0701 back to automatic (branch `recycle-columns`)
+
+**Done**
+- User: talk boxes in a stacked layout as large as unstacked, everywhere: `menu_layout::full_view`, applied to the talk box, its
+  portrait and narration when two screens are stacked (scene `show=both` or the Stacked layout). Test in ctest `menu_layout`.
+- `S30A0701` row removed (owner changed the pick to `auto`).
+
+**Broken / open**
+- `scene_layout_table`, `layouts_ground`, `layouts_dungeon` not checked yet: stacked pictures with a talk box should differ.
+
+**Next**
+- Look at the differing pictures, update those references.
+
+## 2026-12-07 (3): team summary as one panel; pictures and scenarios checked (branch `recycle-columns`)
+
+**Done**
+- User: the team summary's windows merged: one panel (`Window::side_merged`, `native-side-panel`), boxes drawn bare on it.
+- ctest `native_ui`, `menu_layout`; scenarios `job_summary*` pass unchanged; `recycle_columns` and
+  `native_menus_town_recycle` pass with new references (looked at).
+- References written for the 35 new `scene_layout_table` rows; before/after in `../work/picks/` (`sheet1.png`, `sheet2.png`):
+  7 rows change the picture at the test frame, 28 look the same there.
+
+**Broken / open**
+- Owner to judge: `S30A0701` `show=top` hides the juice bar behind the top screen's wallpaper while Spinda talks;
+  `S31A3706` `show=both` makes the talk box very small.
+- Full suite not run (release only). Not merged into `main`.
+
+## 2026-12-07 (2): boxes of the other screen beside shop and team lists; owner's picks applied (branch `recycle-columns`, from `main`)
+
+**Done**
+- Recycle Shop (name, Trade Requirement, Info) and a team member's summary (header, stats, portrait) are copied in a column
+  beside their list in single-screen play (`Snapshot::side_boxes`, `ui::game_ui::SideBox`, `place_native_ui`; generalised from
+  the job summary). While such a list is open its own screen is shown (special episodes: that screen is black).
+- Owner's picks from the picker page: 36 rows in `scene_layouts.txt`.
+- Checked: ctest `native_ui`; pictures looked at (`../work/recycle/cmp_town.png`, `cmp_se.png`); new scenario
+  `recycle_columns` log checks pass.
+
+**Broken / open**
+- Not finished: references for `recycle_columns`, the changed `native_menus_town_recycle` pictures and the 35 new
+  `scene_layout_table` rows (`../work/picks/shots.sh` running; look at them), `job_summary*` scenarios not re-run yet.
+- Not merged into `main`, not released.
+
+**Next**
+- Look at `../work/picks/{before,after}`, run `job_summary*` and `native_menus_town_recycle`, update references, owner's OK.
 ## 2026-12-08 (2): 0.6.9-3 release started, tests stopped by the user
 
 **Done**
@@ -111,7 +303,10 @@
 ## 2026-12-06: GitHub issues #2 and #3 fixed (branch `fix/issues-2-3` from main; also on `online` for the dev build)
 
 **Done**
-- #3 (Start/R shows the game's Controls chart, then L3 flips between it and the world): R in town is "talk with partner";
+- #3 (Start/R shows the game's Controls chart, then L3 flips between it and the world): root cause: the gamepad menu chord
+  R + Start also reached the game, which read R ("talk with partner" in town) before the menu opened (`MenuChordFilter`,
+  `main.cpp update_input`, ctest `input`; the pad wiring itself is not testable headless: USER_CHECKS). Then the game
+  puts its chart on one screen:
   the game puts its chart on one screen. The single layout only avoided a chart when the preferred screen was blank
   (`Presenter::compute_layout`); now a chart screen is never the main view or the inset while the other screen is not blank
   or a chart too, whatever the swap setting. Test: `scenario_partner_talk_chart` (the reporter's inputs and settings from

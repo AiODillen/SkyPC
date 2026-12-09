@@ -741,15 +741,27 @@ public:
         if (std::getenv("EOS_SCENE_TRACE") && (!(k == scene_key_) || row != scene_row_))
             std::fprintf(stderr, "SCENE f=%llu %s -> %s\n", (unsigned long long)frames_, eos::scene::describe(k).c_str(),
                          row ? ("line " + std::to_string(row->line) + " " + row->note).c_str() : "automatic");
+        if (k.script != scene_key_.script) talk_aside_ = false;  // (a talk box beside the stacked screens: until the cutscene ends)
         scene_key_ = k;
         scene_row_ = row;
         cfie::free_walking = k.script.rfind("request/3/", 0) == 0 || k.script.rfind("request/5/", 0) == 0;
         // (every ground map with display.fit_maps, user 2026-11-26; otherwise only the scene table's "fit" rows)
         scene_fit_ = !off && ((settings.fit_maps && (k.overlays >> 11 & 1)) || scene_table_.fits(k));
         cfie::scene_fit = scene_fit_;
-        presenter_.set_scene_both(row && row->show == eos::scene::Show::Both);
-        presenter_.set_forced_main(!row || row->show == eos::scene::Show::Auto || row->show == eos::scene::Show::Both ? -1
+        // A list whose boxes sit on the other screen (side_boxes: copied beside it) is shown on its own screen, whatever the
+        // scene says: in the special episodes that screen is black, and the automatic choice showed the boxes' screen with
+        // the list over them.
+        const bool boxed_list = !off && native_ui_mode(settings) == NativeUiMode::Supported && settings.layout.layout == video::Layout::Single
+            && native_ui_snapshot_ && !runtime_->overlay_loaded(29) && !native_ui_snapshot_->side_boxes().empty()
+            && (native_ui_snapshot_->menu() || native_ui_snapshot_->list() || native_ui_snapshot_->advanced());
+        const bool both = !boxed_list && row && row->show == eos::scene::Show::Both;
+        if (!both && settings.layout.layout != video::Layout::Stacked) talk_aside_ = false;
+        if (!talk_aside_) presenter_.set_scene_aside(-1);
+        presenter_.set_scene_both(both);
+        presenter_.set_forced_main(boxed_list ? (runtime_->engine_a_on_top() ? 0 : 1)
+                                   : !row || row->show == eos::scene::Show::Auto || row->show == eos::scene::Show::Both ? -1
                                    : row->show == eos::scene::Show::Top ? 0 : 1);
+        stacked_settled_ = stacked_width_.update(presenter_.stacked_full_width());
         presenter_.step_glide(1.0f / 60);  // (once per emulated frame: the glide looks the same in replays and screenshots)
     }
 
@@ -964,8 +976,10 @@ public:
         const bool overlay_talk = scene_row_ && scene_row_->other == eos::scene::Other::Talk;
         const auto rect_for = [&](uint8_t guest, bool talk = false) {
             const bool top = runtime_->engine_a_on_top() == (guest == 0);
-            const auto* r = presenter_.rect_of_screen(top ? 0 : 1);
-            if (!r && (overlay_hidden || (talk && overlay_talk)) && presenter_.main_screen() >= 0) r = presenter_.rect_of_screen(presenter_.main_screen());
+            // (a talk box while the camera moves in to one screen: laid out on that screen, not on the small picture it comes from)
+            const auto of = [&](int screen) { return talk && !presenter_.scene_stacked() ? presenter_.target_rect_of_screen(screen) : presenter_.rect_of_screen(screen); };
+            const auto* r = of(top ? 0 : 1);
+            if (!r && (overlay_hidden || (talk && overlay_talk)) && presenter_.main_screen() >= 0) r = of(presenter_.main_screen());
             return r;
         };
         const auto* menu_rect = w ? rect_for(w->key.screen) : nullptr;
@@ -1031,30 +1045,70 @@ public:
         const auto* dlg = native_ui_snapshot_ && ui_part(Part::Dialogue) ? native_ui_snapshot_->dialogue() : nullptr;
         if (dlg && dlg->key.screen == 1 && !sub_screen_) dlg = nullptr;
         const auto* dlg_rect = dlg ? rect_for(dlg->key.screen,true) : nullptr;
-        if (dlg_rect && dlg_rect->h > 0) {
+        // (Settings > Interface > Talk box size: the text is re-wrapped to the box; over one screen the box keeps the game's size)
+        const float size = std::clamp(settings.talk_size, 100, 150) / 100.0f, grow = 1.12f * size;
+        const float win_w = float(presenter_.layout_width()), win_h = float(presenter_.layout_height());
+        const bool framed = dlg_rect && dlg_rect->h > 0 && !dlg->frameless;
+        eos::menu_layout::SideTalk talk_side;
+        bool talk_held = false;
+        if (presenter_.pair_stacked()) {
+            talk_side = eos::menu_layout::side_talk(presenter_.stacked_full_width(), size, win_w, win_h);
+            const bool black = presenter_.screen_blank(0) && presenter_.screen_blank(1);
+            if (presenter_.scene_stacked()) {
+                talk_held = eos::menu_layout::hold_talk(talk_aside_, talk_side.fits, framed, stacked_settled_, black);
+                talk_aside_ = eos::menu_layout::keep_aside(talk_aside_, true, talk_side.fits, framed && stacked_settled_, black);
+            } else {
+                talk_aside_ = talk_side.fits;  // (the Stacked window layout: the room is kept all the time, nothing jumps)
+            }
+            presenter_.set_scene_aside(talk_aside_ ? talk_side.picture_x : -1);
+            if (dlg) dlg_rect = rect_for(dlg->key.screen,true);
+        }
+        if (talk_held) pv.valid = false;
+        if (!talk_held && dlg_rect && dlg_rect->h > 0) {
             // Talk box (the original is suppressed): anchored to the bottom (or top) of its screen's picture, a little larger than the DS box and
             // centred; with a portrait, the portrait becomes a cut-in at its left end (the pair is centred together).
-            const auto& view = *dlg_rect;
+            // (two screens stacked: beside the pair where there is room, else the normal box on its screen)
+            auto view = *dlg_rect;
+            const bool stacked = presenter_.scene_stacked() || settings.layout.layout == video::Layout::Stacked;
+            if (stacked) {
+                const auto f = eos::menu_layout::full_view({view.x, view.y, view.w, view.h}, win_w, win_h);
+                view.x = f.x; view.y = f.y; view.w = f.w; view.h = f.h;
+            }
             const float s = view.h / 192.0f, margin = std::max(12.0f, view.h * 0.055f);  // (room for the slanted layers)
             // (only the part of the picture inside the window: a wide picture can be cropped at the sides)
             const float vx = std::max(view.x, 0.0f), vw = std::min(view.x + view.w, float(presenter_.layout_width())) - vx;
-            // (Settings > Interface > Talk box size: box and text larger; the text is re-wrapped to the box)
-            const float grow = 1.12f * std::clamp(settings.talk_size, 100, 150) / 100.0f;
             d.valid = true; d.h = dlg->height * s * grow;
             if (dlg->frameless) {  // narration without a frame: plain text at the game's own place (screen centre)
                 const float extra = (view.w / s - 256.0f) / 2.0f;
                 d.w = dlg->width * s; d.h = dlg->height * s; d.x = view.x + (dlg->x + extra) * s; d.y = view.y + dlg->y * s;
-            } else {
-                const float cut = pv.valid ? d.h * 1.5f : 0.0f, reserve = cut * 0.95f;
-                const float group = std::min(vw - 2 * margin, dlg->width * s * grow + reserve);
-                d.x = vx + (vw - group) / 2 + reserve; d.w = group - reserve;
-                // Where the game put its box in the upper half (the speaker stands low on the screen), the talk box hangs from the top
-                // (below the name tag's room) and the portrait cut-in hangs down from it; otherwise it sits on the bottom.
-                const bool top = dlg->y + dlg->height / 2 < 96 || std::getenv("EOS_UI_TALK_TOP");
-                d.y = top ? view.y + margin + d.h * 0.3f : view.y + view.h - margin - d.h;
+            } else if (talk_aside_ && presenter_.pair_stacked()) {
+                const float slide = presenter_.scene_stacked() ? eos::menu_layout::slide_in(presenter_.stacked_rect().x, presenter_.stacked_rect().w,
+                                                                                           talk_side.picture_x, presenter_.stacked_width()) : 0;
+                d.x = talk_side.box.x + slide; d.y = talk_side.box.y; d.w = talk_side.box.w; d.h = talk_side.box.h; d.ds = talk_side.ds;
+                if (pv.valid) {
+                    pv.cutin = false;
+                    pv.place.x = talk_side.face.x + slide; pv.place.y = talk_side.face.y; pv.place.w = talk_side.face.w; pv.place.h = talk_side.face.h;
+                }
+            } else if (!stacked || !(presenter_.screen_blank(0) && presenter_.screen_blank(1))) {
+                const auto& own = *dlg_rect;  // (the game's own screen, also in a stacked pair: it hides what the DS box hid)
+                bool named = false;  // (the colon icon after a speaker's name: game_ui puts the name in a tag above the box)
+                for (const auto& icon : dlg->text.icons) named |= icon.index == 0x3C;
+                const auto over = eos::menu_layout::talk_over({own.x, own.y, own.w, own.h}, dlg->x, dlg->y, dlg->width, dlg->height, pv.valid, named, size);
+                d.x = over.box.x; d.y = over.box.y; d.w = over.box.w; d.h = over.box.h; d.ds = over.ds; d.slim = true;
                 if (pv.valid) {
                     pv.cutin = true;
-                    pv.place.w = pv.place.h = cut; pv.place.x = d.x - reserve; pv.place.y = top ? d.y - cut * 0.08f : d.y + d.h - cut * 0.92f;
+                    pv.place.x = over.face.x; pv.place.y = over.face.y; pv.place.w = over.face.w; pv.place.h = over.face.h;
+                }
+            } else {  // (stacked over black screens: centred at the bottom, as large as over one screen)
+                const float cut = pv.valid ? d.h * 1.5f : 0.0f, reserve = cut * 0.95f;
+                const float group = std::min(vw - 2 * margin, dlg->width * s * grow + reserve);
+                d.slim = true;
+                d.h *= ui::game_ui::kSlimTalk;
+                d.x = vx + (vw - group) / 2 + reserve; d.w = group - reserve; d.y = win_h - win_h * 0.012f - d.h;
+                if (pv.valid) {
+                    const float slim_cut = d.h * 1.45f;
+                    pv.cutin = true;
+                    pv.place.w = pv.place.h = slim_cut; pv.place.x = d.x - slim_cut * 0.95f; pv.place.y = d.y + d.h - slim_cut;
                 }
             }
         }
@@ -1089,6 +1143,13 @@ public:
                 q.valid = true; q.w = tb->width * s; q.h = tb->height * s; q.y = tb_rect->y + tb->y * s; q.x = tb_rect->x + (tb->x + extra) * s;
             }
             t.push_back(q);
+        }
+        // Over stacked screens the talk box is much larger than the game's: its boxes under it (the footprint quiz's answers) move up.
+        if (d.valid && d.slim && presenter_.pair_stacked()) {
+            std::vector<eos::menu_layout::Box> under;
+            for (const auto& q : t) if (q.valid) under.push_back({q.x, q.y, q.w, q.h});
+            const float lift = eos::menu_layout::lift_above(under, {d.x, d.y, d.w, d.h}, d.h * 0.3f);
+            for (auto& q : t) q.y -= lift;
         }
         ui::game_ui::Placement mvp;
         const auto* mvw = native_ui_snapshot_ && ui_part(Part::Moves) ? native_ui_snapshot_->moves() : nullptr;
@@ -1127,14 +1188,32 @@ public:
         // whole window (menus | list | boxes) over a dimmed picture. Not with a battle log or a name-entry keyboard (laid out as one
         // piece), not beside a talk box unless a list is open (a shop: the columns end above the talk box), and only where they
         // fit (else the game's places above stay).
-        // The job lists (the guild's boards, the accepted jobs) show the Job Summary of the highlighted job on the other DS screen,
-        // which single-screen play hides: a copy goes beside the list (user, 2026-12-04; arranged below, instead of the menu
-        // columns). Presentation only. EOS_NO_JOB_SUMMARY=1 (testing): none.
+        // The job lists (the guild's boards, the accepted jobs) and the Recycle Shop's item list show their details (the Job
+        // Summary of the highlighted job; the item name, Trade Requirement and Info) on the other DS screen, which single-screen
+        // play hides: copies go beside the list (user, 2026-12-04, 2026-12-07; arranged below, instead of the menu columns).
+        // Presentation only. EOS_NO_JOB_SUMMARY=1 (testing): none.
+        std::vector<const eos::native_ui::Window*> side;
         const eos::native_ui::Window* job = nullptr;
-        if (ui_mode == NativeUiMode::Supported && !settings.show_original && settings.layout.layout == video::Layout::Single && cow && cop.valid
-            && ui_part(Part::TextBoxes) && !std::getenv("EOS_NO_JOB_SUMMARY"))
-            job = native_ui_snapshot_->job_summary();
-        if (job && presenter_.rect_of_screen(runtime_->engine_a_on_top() == (job->key.screen == 0) ? 0 : 1)) job = nullptr;
+        const eos::native_ui::Window* side_list = nullptr;  // (the list they belong to: its screen's windows are arranged with them)
+        if (ui_mode == NativeUiMode::Supported && !settings.show_original && settings.layout.layout == video::Layout::Single
+            && ui_part(Part::TextBoxes) && native_ui_snapshot_ && !std::getenv("EOS_NO_JOB_SUMMARY")) {
+            if (cow && cop.valid) { job = native_ui_snapshot_->job_summary(); if (job) side = {job}, side_list = cow; }
+            if (side.empty() && !runtime_->overlay_loaded(29)) {
+                if (lst && l.valid) side_list = lst;
+                else if (adw && adp.valid) side_list = adw;
+                else if (w && p.valid) side_list = w;
+                else if (!rmw.empty() && rmp[0].valid) side_list = rmw[0];
+                if (side_list) side = native_ui_snapshot_->side_boxes();
+                // A team member's summary belongs to a team list: not beside the command menu alone (Chimecho's "Members / Info /
+                // Cancel"), and not over the moves view, whose details panel stands where it would go.
+                if (!side.empty() && side.front()->side_merged && ((!(lst && l.valid) && !(adw && adp.valid) && !(cow && cop.valid) && rmw.empty()) || (mvw && mvp.valid)))
+                    side.clear();
+            }
+        }
+        if (!side.empty() && (side.size() > ui::game_ui::kSideBoxes
+                              || presenter_.rect_of_screen(runtime_->engine_a_on_top() == (side.front()->key.screen == 0) ? 0 : 1))) {
+            side.clear(); job = nullptr;
+        }
         // The dungeon menu (X; user, 2026-11-29): the character is in the middle of the screen, so the menu opens there: the menu in
         // the middle with the area name over it, the team info box at the bottom middle, the HUD (cards, map) left as always and the
         // mission tracker in the right column (team_update fills it). Matched by the game's places (menu at DS 16,16, team info box
@@ -1226,7 +1305,7 @@ public:
                 p.x = std::min(mvp.x + mw + gap, W - m - p.w); p.y = mvp.y;
             }
         }
-        if (!job && !dungeon_menu && !keep_moves && ui_mode == NativeUiMode::Supported && settings.native_parts.menu_columns && !settings.show_original && !alp.valid
+        if (side.empty() && !dungeon_menu && !keep_moves && ui_mode == NativeUiMode::Supported && settings.native_parts.menu_columns && !settings.show_original && !alp.valid
             && !std::getenv("EOS_NO_MENU_COLUMNS")) {
             struct Slot { const eos::native_ui::Window* w; ui::game_ui::Placement* pl; eos::menu_layout::Column c; };
             std::vector<Slot> slots;
@@ -1307,14 +1386,16 @@ public:
             if (mb.w > 0 && eos::menu_layout::clear_of(boxes, movable, {mb.x, mb.y, mb.w, mb.h}, float(presenter_.layout_width()), sh, sh * 0.012f, sh * 0.01f))
                 for (size_t k = 0; k < movable_n; ++k) if (pls[k]->valid) pls[k]->x = boxes[k].x, pls[k]->y = boxes[k].y, pls[k]->w = boxes[k].w, pls[k]->h = boxes[k].h;
         }
-        // The job list's screen keeps the game's relative places (list, hint box, the job's actions over it), scaled as a whole so
-        // that the summary fits at its right, clear of the HUD column and a talk box under them.
-        ui::game_ui::JobSummary summary;
-        if (job) {
+        // The list's screen keeps the game's relative places (list, hint box, the actions over it), scaled as a whole so that the
+        // other screen's boxes (in their own places among themselves) fit at its right, clear of the HUD column and a talk box.
+        std::array<ui::game_ui::SideBox, ui::game_ui::kSideBoxes> beside{};
+        ui::game_ui::PortraitView side_pv;
+        ui::game_ui::Placement side_panel;
+        if (!side.empty()) {
             struct Slot { const eos::native_ui::Window* w; ui::game_ui::Placement* pl; };
             std::vector<Slot> slots;
             const auto add = [&](const eos::native_ui::Window* win, ui::game_ui::Placement* pl) {
-                if (!win || !pl->valid || win->key.screen != cow->key.screen) return;
+                if (!win || !pl->valid || win->key.screen != side_list->key.screen) return;
                 for (const auto& o : slots) if (o.w == win) return;  // (a rich menu is also the menu)
                 slots.push_back({win, pl});
             };
@@ -1329,25 +1410,44 @@ public:
             const float left = hud_cards_box_.w > 0 || hud_map_box_.w > 0 ? std::max({hud_column_, hud_cards_box_.right(), hud_map_box_.right()}) : 0.0f;
             float bottom = H;
             if (d.valid && !dlg->frameless && d.y > H / 2) bottom = pv.valid && pv.cutin ? std::min(d.y, pv.place.y) : d.y;
-            const auto r = eos::menu_layout::beside_summary(ds, float(job->width), float(job->height), {left, 0, W - left, bottom}, H / 192.0f);
+            float x0 = float(side.front()->x), y0 = float(side.front()->y), x1 = x0, y1 = y0;
+            for (const auto* o : side)
+                x0 = std::min(x0, float(o->x)), y0 = std::min(y0, float(o->y)), x1 = std::max(x1, float(o->x + o->width)), y1 = std::max(y1, float(o->y + o->height));
+            const eos::native_ui::Window* face = nullptr;  // (a portrait on the boxes' screen belongs to them)
+            for (const auto& o : native_ui_snapshot_->windows)
+                if (!job && ui_part(Part::Portrait) && o.kind == eos::native_ui::Kind::Portrait && o.key.screen == side.front()->key.screen && o.portrait_asset_candidate) face = &o;
+            const auto r = eos::menu_layout::beside_summary(ds, x1 - x0, y1 - y0, {left, 0, W - left, bottom}, H / 192.0f);
             if (r.ok) {
                 for (size_t k = 0; k < slots.size(); ++k) {
                     auto& q = *slots[k].pl;
                     q.x = r.boxes[k].x; q.y = r.boxes[k].y; q.w = r.boxes[k].w; q.h = r.boxes[k].h; q.pad = 0; q.outside = true;
                 }
-                summary.place = {true, r.summary.x, r.summary.y, r.summary.w, r.summary.h, 0, true};
-                summary.window = std::shared_ptr<const eos::native_ui::Window>(native_ui_snapshot_, job);
-                summary.palette = native_ui_snapshot_->palette_of(*job);
+                for (size_t k = 0; k < side.size(); ++k) {
+                    const auto* o = side[k];
+                    beside[k].place = {true, r.summary.x + (o->x - x0) * r.scale, r.summary.y + (o->y - y0) * r.scale, o->width * r.scale, o->height * r.scale, 0, true};
+                    beside[k].window = std::shared_ptr<const eos::native_ui::Window>(native_ui_snapshot_, o);
+                    beside[k].palette = native_ui_snapshot_->palette_of(*o);
+                }
+                if (side.front()->side_merged) side_panel = {true, r.summary.x, r.summary.y, r.summary.w, r.summary.h, 0, true};
+                if (const auto key = face ? portraits.resolve(face->portrait, face->expression, face->portrait_try_flip, face->portrait_allow_default) : std::nullopt) {
+                    if (portraits_sent_.insert(*key).second)
+                        if (const auto* rgba = portraits.rgba(*key)) ui::set_portrait_image(*key, rgba->data());
+                    side_pv.valid = true; side_pv.key = *key;
+                    side_pv.place = {true, r.summary.x + (face->x - x0) * r.scale, r.summary.y + (face->y - y0) * r.scale, face->width * r.scale, face->height * r.scale, 0, false};
+                }
                 backdrop = true;
             }
         }
         if (std::getenv("EOS_JOB_SUMMARY_TRACE") && cow) {  // testing: each frame with a collection list: the summary beside it
-            if (summary.place.valid)
+            if (job && beside[0].place.valid)
                 std::fprintf(stderr, "JOBSUM f=%llu shown glyphs=%zu at=%.0f,%.0f,%.0fx%.0f list=%.0f,%.0f,%.0fx%.0f\n", (unsigned long long)frames_,
-                             job->text.glyphs.size(), summary.place.x, summary.place.y, summary.place.w, summary.place.h, cop.x, cop.y, cop.w, cop.h);
+                             job->text.glyphs.size(), beside[0].place.x, beside[0].place.y, beside[0].place.w, beside[0].place.h, cop.x, cop.y, cop.w, cop.h);
             else std::fprintf(stderr, "JOBSUM f=%llu none\n", (unsigned long long)frames_);
         }
-        ui::game_ui::set_job_summary(summary);
+        if (std::getenv("EOS_SIDE_BOXES_TRACE") && !job && beside[0].place.valid)  // testing: each frame with boxes beside a list
+            std::fprintf(stderr, "SIDEBOX f=%llu shown boxes=%zu at=%.0f,%.0f\n", (unsigned long long)frames_, side.size(), beside[0].place.x, beside[0].place.y);
+        ui::game_ui::set_side_boxes(beside, side_panel);
+        ui::game_ui::set_side_portrait(side_pv);
         menu_columns_ = backdrop;
         // (no dimmed picture behind menus in a dungeon: the X menu has none, and switching between it and its submenus flashed)
         ui::game_ui::set_backdrop(backdrop && !runtime_->overlay_loaded(29));
@@ -1370,7 +1470,7 @@ public:
         reserve(mvp); reserve(cop); reserve(alp); reserve(adp);
         for (const auto& q : rmp) reserve(q);
         for (const auto& q : t) reserve(q);
-        reserve(summary.place);
+        for (const auto& b : beside) reserve(b.place);
         // The game's windows the port draws itself (their guest rectangle is not where they show): under_window checks their
         // placement above instead, so a panel moved off the team cards no longer hides them.
         native_slots_ = 0;
@@ -3788,6 +3888,9 @@ private:
     bool scene_fit_ = false;  // a "fit" row matches the scene (scene_layouts.txt)
     const bool ui_check_ = std::getenv("EOS_UI_CHECK") != nullptr;  // testing: native_ui_check (the scenario runner sets it)
     eos::native_ui::Checker ui_checker_;
+    bool talk_aside_ = false;  // a stacked cutscene pair moved left for the talk box (menu_layout::side_talk)
+    eos::menu_layout::Settled stacked_width_;
+    bool stacked_settled_ = false;
     const eos::scene::Row* scene_row_ = nullptr;  // (points into scene_table_, loaded once)         // screen-1 talk boxes claimed (and so drawn) this frame
     bool minimap_native_ = false;    // the game's map layer holds blanks (the port draws the map)
     uint32_t claims_ = 0;            // claim_config() last frame

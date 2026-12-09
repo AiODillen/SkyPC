@@ -1,6 +1,7 @@
 #include "menu_layout.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 
 namespace eos::menu_layout {
@@ -108,6 +109,70 @@ bool hits(const Box& a, const Box& b, float m) {  // the boxes come closer than 
     return a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
 }
 }  // namespace
+
+Box full_view(Box screen, float win_w, float win_h) {
+    if (screen.w <= 0 || screen.h <= 0 || win_w <= 0 || win_h <= 0) return screen;
+    // (the height one screen alone gets: the window's, unless even a 4:3 picture would be wider than the window; a wider
+    // picture is cut at the sides, as unstacked)
+    const float s = std::min(win_h / screen.h, win_w / std::min(screen.w, screen.h * 4.0f / 3.0f)), h = screen.h * s;
+    const float w = std::min(screen.w * s, win_w);
+    return {(win_w - w) / 2, (win_h - h) / 2, w, h};
+}
+
+namespace {
+// The game's longest page, three lines of its 224 px box, in the narrower host font (DS px of text).
+constexpr float kPageText = 3 * 224 * 0.65f;
+}  // namespace
+
+TalkOver talk_over(Box view, float x, float y, float w, float h, bool portrait, bool named, float size) {
+    TalkOver r;
+    const float s = view.h / 192.0f, extra = (view.w / s - 256.0f) / 2.0f;
+    // (the game draws its box's frame around the window: about 5.5 px at the sides, 4 above, 5 below)
+    const Box f{view.x + (x - 5.5f + extra) * s, view.y + (y - 4) * s, (w + 11) * s, (h + 9) * s};
+    const float cut = portrait ? std::min(f.h - 2 * s, 47 * s) : 0;
+    const float left = f.x + cut * 0.95f, top = f.y + (named ? 9.6f : 1.0f) * s;  // (9.6: the name tag stands above the box)
+    // (the plate behind the box reaches 1.5 % past its left, 2.5 % past its right and 9 % below it)
+    r.box.x = left + 0.015f * (f.x + f.w - left);
+    r.box.w = (f.x + f.w - r.box.x) / 1.025f;
+    r.box.y = top;
+    r.box.h = (f.y + f.h - top) / 1.09f;
+    if (portrait) r.face = {f.x, f.y + f.h - cut - s, cut, cut};
+    const float rows = std::clamp(std::floor((h - 4) / 12 + 0.5f), 1.0f, 3.0f);
+    r.ds = std::min({s * size, r.box.h / (rows * 9.6f + 6.4f), 3 * (r.box.w - 14) / (kPageText + 3 * 21.6f)});
+    return r;
+}
+
+SideTalk side_talk(float picture_w, float size, float win_w, float win_h) {
+    SideTalk r;
+    if (picture_w <= 0 || win_w <= 0 || win_h <= 0) return r;
+    const float narrowest = std::min(win_h * 220 / 720, 0.67f * picture_w), edge = win_h / 72;
+    const float free = win_w - picture_w;
+    if (free - 3 * edge < narrowest - 0.5f) return r;
+    const float mg = std::clamp((free - narrowest) / 3, edge, win_h * 0.035f);
+    const float w = std::min(0.67f * picture_w, free - 3 * mg);
+    r.picture_x = (free - mg - w) / 2;
+    const float face = std::min(win_h * 0.26f, w * 0.6f), gap = win_h * 0.07f;  // (gap: the name tag)
+    const float most = win_h - face - gap - 2 * mg;
+    float h = 0;
+    for (r.ds = std::min(win_h / 192.0f * 1.12f * size, w / 90);; r.ds *= 0.95f) {
+        const float lines = std::ceil(kPageText * r.ds / std::max(1.0f, w - 16 * r.ds));
+        h = std::max(40 * r.ds, lines * 9.6f * r.ds + 9.2f * r.ds);
+        if (h <= most || r.ds < 1) break;
+    }
+    r.fits = true;
+    r.box = {r.picture_x + picture_w + mg, win_h - mg - h, w, h};
+    r.face = {r.box.x, r.box.y - gap - face, face, face};
+    return r;
+}
+
+float lift_above(const std::vector<Box>& boxes, Box talk, float clearance) {
+    float lift = 0, top = 1e9f;
+    for (const auto& b : boxes) {
+        top = std::min(top, b.y);
+        if (b.x < talk.x + talk.w && talk.x < b.x + b.w) lift = std::max(lift, b.y + b.h - (talk.y - clearance));
+    }
+    return std::min(lift, std::max(top, 0.0f));
+}
 
 bool clear_of(std::vector<Box>& boxes, const std::vector<bool>& movable, Box keep, float win_w, float win_h, float rim, float gap) {
     const size_t n = boxes.size();

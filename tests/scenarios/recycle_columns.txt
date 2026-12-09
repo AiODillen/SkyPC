@@ -1,0 +1,31 @@
+# The Recycle Shop in single-screen play: the DS shows the item name, Trade Requirement and Info boxes on the other screen;
+# they are copied in a column beside the item list (as the job summary beside a job list).
+save eos-board
+repeat 600 14290 45 press A 2
+arg --story-point 14
+setting interface.achievement_toasts=false
+step 14500 acting enter/P01P04A
+expect acting: frame 14500 enter level P01P04A
+frames 17651
+step 14900 press Up 110
+step 15030 press Right 85
+step 15140 press Up 30
+step 15260 press A 8
+step 15550 press Down 2
+step 15750 press Down 2
+step 15950 press Down 2
+step 16150 press Down 2
+step 16350 press A 2
+step 16550 press A 2
+shot 16750 item_list
+step 16800 press Down 2
+shot 16950 item_row2
+step 17000 press Up 2
+step 17150 press A 2
+shot 17350 item_actions
+step 17400 press A 2
+shot 17600 not_enough
+env EOS_SIDE_BOXES_TRACE=1
+expect SIDEBOX f=16750 shown boxes=3
+expect SIDEBOX f=17350 shown boxes=3
+forbid SIDEBOX f=17600 shown

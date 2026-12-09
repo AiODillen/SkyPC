@@ -330,6 +330,8 @@ runs the tests that cover the change (`./dev port test -R <regex>`).
   `show=both` (2026-11-27): both screens stacked as on the DS while both are in use (`Presenter::set_scene_both`); the change
   between one and two screens glides (0.8 s, `step_glide` once per emulated frame from update_scene_layout, so replays match).
   Stacked width: `cfie::engine_room` (art past each screen's sides, `EOS_ROOM_TRACE=1`) caps `wanted_extra`; soft seam `draw_seam`.
+  Talk boxes while stacked (2026-12-07): beside a narrow pair that glides left (`menu_layout::side_talk`, `set_scene_aside`), else
+  slim at the window bottom. Picture references taken just after a message are mid-glide.
   Key from the script variables (SCRIPT_VARS_VALUES EU 0x022AB9EC: +0x34 GROUND_MAP, +0x30 GROUND_ENTER, +0xBC SCENARIO_MAIN).
   `EOS_SCENE_TRACE=1` prints each scene change and its row; `EOS_NO_SCENE_LAYOUTS=1` or F1 > Debug > Game windows > Scene layouts off.
 - Code: `scene_layout.{hpp,cpp}` (parser), `SdlHost::update_scene_layout` (main.cpp), `Presenter::set_forced_main` (no inset
@@ -739,6 +741,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - Scripted dungeon play (2026-12-04): repeated `press B` with no message up opens the Treasure Bag; the X menu remembers its
   cursor (after X > Ground, one Down is Rest > Quicksave); the game's LEADER_PTR (0x0235415C) is empty outside the
   leader's own turn (seen in HandleFaint); a settings picture comparison can pass or fail on a few changed text lines.
+- `tools/package.py linux` run on the host needs `SKYPC_ENGINE=podman` (its default is docker).
 - Full release ctest takes about 64 min with `-j4` (2026-12-04); a release worktree needs `scenarios/` (saves and
   goldens, git-ignored) copied in, and `package.py` a plain clone (copy `build/pkgcache` into it to save the downloads).
 - RecompLauncher `settings`: `defaults` must be the game's own (ctest `recomplauncher_settings`); native UI / world are
@@ -909,7 +912,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [x] Scene layouts (2026-11-07): per-scene table picks the shown screen, hidden screen's native windows over it; opening, guild
   registration, walking/talking, dungeons (`game/src/scene_layouts.txt`, survey `EOS_SCREEN_SURVEY`); [x] menu styles setting (Classic/Soft/Cards/Double rim/Glass, 2026-11-28); [x] `show=both` stacked
   scenic scenes with a glide (2026-11-27: beach rows, guild front at sunset; more rows to pick); [x] first routine of chapters
-  M04-M26 (2026-11-19, `tools/eos_story_survey.sh`); [x] all later main-story routines (2026-11-19, 25 rows); [ ] special episodes (2026-12-06: survey of every `EVENT_S*` routine started, `tools/scene_page/jobs_special*.txt`; picks and rows still to do)
+  M04-M26 (2026-11-19, `tools/eos_story_survey.sh`); [x] all later main-story routines (2026-11-19, 25 rows); [ ] special episodes (36 owner picks in, 2026-12-07, branch `recycle-columns`; unpicked scenes keep automatic)
 - [x] Custom menu layouts: [x] menus in columns over the whole window (2026-11-07, `menu_layout.{hpp,cpp}`, user choice: menus | list | boxes, dimmed picture), [x] dungeon HUD/minimap placement: drag to place (2026-11-07, Arrange dungeon HUD)
 - [x] Clearer / larger text (2026-11-07): Settings > Interface > Game text Pixel/Smooth (`interface.game_font`), Talk box size 100-150% (`interface.talk_size`)
 - [ ] Rename skypc/cfie -> SkyPC; new UI art; neutral app name. Done 2026-10-27: Wii disc, spell ring, WFC code removed (movies, DS-protect code still to check)

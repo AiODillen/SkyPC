@@ -79,6 +79,11 @@ int main() {
     const std::string cut = plain_notes("\xC3\xA9\xC3\xA9\xC3\xA9", 8, 3);
     CHECK(cut == "\xC3\xA9...");
 
+    // The check asks this project's releases (empty until 2026-12-08: the check never ran).
+    if (std::string(update::kReleasesUrl).find("https://api.github.com/repos/AiODillen/SkyPC/releases") != 0) {
+        std::printf("FAIL: no releases address\n");
+        ++failures;
+    }
     if (failures == 0) std::printf("release_info: all checks passed\n");
     return failures == 0 ? 0 : 1;
 }

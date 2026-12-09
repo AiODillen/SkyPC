@@ -80,6 +80,43 @@ static void test_job_summary() {
     CHECK(capture(0x0206A058, 0, true)->textboxes().size() == 1);
 }
 
+// The Recycle Shop's item name, Trade Requirement and Info boxes: three text boxes of the DS's other screen, known by the
+// function at +8 of their parameters (EU overlay 0x0238C40C / 0x0238C580 / 0x0238C5F4).
+static void test_side_boxes() {
+    const auto capture = [](std::initializer_list<uint32_t> functions, int screen) {
+        Fixture f; Model model; int i = 0;
+        for (const uint32_t fn : functions) {
+            const uint32_t w = window_list + i*window_stride, p = 0x02100000 + i*0x100;
+            f.put(w, 0x0202FD50); f.put(w+4, 2, 1); f.put(w+5, 2, 1); f.put(w+6, 28, 1); f.put(w+7, 7, 1); f.put(w+8, screen, 1);
+            f.put(w+12, p); f.put(w+0xB6, 2, 1); f.put(p+8, fn);
+            GlyphAtom g; g.requested_code = 'I'; g.x = 8; g.y = 4; g.advance = 6; g.asset = std::make_shared<GlyphAsset>(); model.record_glyph(i, p, 0x0202FD50, g);
+            ++i;
+        }
+        return model.capture(f.reader(), 1);
+    };
+    const auto shop = capture({0x0238C40Cu, 0x0238C580u, 0x0238C5F4u}, 1);
+    CHECK(shop->side_boxes().size() == 3);
+    CHECK(shop->textboxes().empty()); // (the other screen's boxes: only the layout beside the list draws them)
+    CHECK(capture({0x0238C40Cu, 0x0238C580u, 0x0238C5F4u}, 0)->side_boxes().empty()); // on the list's own screen: ordinary boxes
+    CHECK(capture({0x02069A80u}, 1)->side_boxes().empty()); // another text box
+    {   // a team member's summary beside the team list: its header and stats boxes (callbacks at +4: EU 0x0203D118, 0x0203D2C8)
+        Fixture f; Model model; int i = 0;
+        for (const uint32_t cb : {0x0203D118u, 0x0203D2C8u}) {
+            const uint32_t w = window_list + i*window_stride, p = 0x02100000 + i*0x100;
+            f.put(w, 0x0202FD50); f.put(w+4, 2, 1); f.put(w+5, 3, 1); f.put(w+6, 28, 1); f.put(w+7, 4, 1); f.put(w+8, 1, 1);
+            f.put(w+12, p); f.put(w+0xB6, 2, 1); f.put(p+4, cb);
+            GlyphAtom g; g.requested_code = 'S'; g.x = 8; g.y = 4; g.advance = 6; g.asset = std::make_shared<GlyphAsset>(); model.record_glyph(i, p, 0x0202FD50, g);
+            ++i;
+        }
+        const auto s = model.capture(f.reader(), 1);
+        CHECK(s->side_boxes().size() == 2);
+        for (const auto* w : s->side_boxes()) CHECK(w->side_merged); // one panel, not two overlapping ones
+    }
+    for (const auto* w : shop->side_boxes()) CHECK(!w->side_merged);
+    {
+    }
+}
+
 // A password's letters (each in a place of its own) against ordinary text.
 static void test_spaced_rows() {
     Window w;
@@ -96,6 +133,7 @@ int main() {
     test_everything_drawn();
     test_spaced_rows();
     test_job_summary();
+    test_side_boxes();
     Fixture f; Model model; f.window(0,0);
     auto s=model.capture(f.reader(),1); CHECK(s->target());CHECK(s->target()->rows[1].result==72);
     CHECK(model.key_for(f.reader(),0)==s->target()->key);
