@@ -249,7 +249,15 @@ def cmd_replay(args):
     (out / "input.txt").write_text(script)
     run = out / "run"
     make_run_folder(run, d / "start", game_dir, rom)
+    # A replay for screenshots draws cheaply between them (docs/TESTING.md); the logs measure every frame, so they are
+    # off then unless asked for.
+    if args.perf is None:
+        args.perf = not shots
+    if args.hash is None:
+        args.hash = not shots
     extra = ["--input-script", "input.txt", "--read-only-save", "--exit-after-frames", str(frames)]
+    if args.full_quality:
+        extra.append("--full-quality")
     if not args.paced:
         extra.append("--unpaced")
     if args.perf:
@@ -507,8 +515,9 @@ def main():
     p.add_argument("--rec", help="another recording than the scenario's own")
     p.add_argument("--label", default="")
     p.add_argument("--paced", action="store_true", help="in real time (default: as fast as it goes)")
-    p.add_argument("--no-perf", dest="perf", action="store_false")
-    p.add_argument("--no-hash", dest="hash", action="store_false")
+    p.add_argument("--perf", action=argparse.BooleanOptionalAction, help="perf log (default: unless --shots-at)")
+    p.add_argument("--hash", action=argparse.BooleanOptionalAction, help="frame hashes (default: unless --shots-at)")
+    p.add_argument("--full-quality", action="store_true", help="draw every frame fully, not only near screenshots")
     p.add_argument("--display-hz", type=float, help="unpaced display-rate 3D: assume this refresh rate")
     p.add_argument("--frames", type=int, help="stop after this frame (default: a bit after the last mark)")
     p.add_argument("--after", type=int, default=120, help="frames to run past the last mark")

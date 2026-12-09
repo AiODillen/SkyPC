@@ -1,5 +1,16 @@
 # Explorers of Sky port status
 
+## 2026-12-09: cheap drawing between screenshots (in progress)
+
+**Done** (builds; not yet validated)
+- Unpaced screenshot runs draw at 1x, no interpolation, window not composed, until 30 frames before each shot
+  (`main.cpp` `update_cheap`; `--full-quality` opts out). `tools/shot_ab.py` compares both ways. Test tools use it.
+
+**Broken / open**
+- A/B on boot / ground / dungeon not finished. Offscreen driver still ignores window resizes (SDL's EGL surface).
+
+**Next**: `./dev x python3 port/tools/shot_ab.py --exe port/build-rel/game/skypc --rom <abs EU rom> --out work/shot_ab`
+
 ## 2026-12-08 (10): 0.6.9-3 tested and released
 
 - Full suite on c12ea15: 130/130 (second run 89 passed, 41 with reviewed picture changes; references updated; rerun 41/41).

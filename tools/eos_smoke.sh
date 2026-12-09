@@ -30,6 +30,9 @@ layout_args=(--layout side --no-swap-screens)
 [[ ${EOS_LAYOUT:-side} == default ]] && layout_args=()
 # Wayland: a window rule on this app id gives smoke runs a fixed size (see docs/TESTING.md).
 export SDL_APP_ID=${SDL_APP_ID:-skypc-smoke}
-exec build/game/skypc "$rom" --input-script "$script" --save-file "$save" --read-only-save \
+# Drawing is cheap except around the screenshots (docs/TESTING.md). EOS_PERF=1 adds --perf (full quality throughout).
+perf_args=()
+[[ -n ${EOS_PERF:-} ]] && perf_args=(--perf)
+exec "${SKYPC_PORT_BUILD:-build}/game/skypc" "$rom" --input-script "$script" --save-file "$save" --read-only-save \
     --unpaced --exit-after-frames "$frames" --shots "$output" 3000 "$((frames - 1))" "$step" \
-    "${layout_args[@]}" --perf "$@" > "$output/run.log" 2>&1
+    "${layout_args[@]}" "${perf_args[@]}" "$@" > "$output/run.log" 2>&1

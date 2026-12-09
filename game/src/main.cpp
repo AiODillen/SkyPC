@@ -166,6 +166,8 @@ struct CheckpointSettings {
     int kind = 0;  // 0: apply settings; 1: menu closed; 2: layout hotkey
 };
 
+constexpr uint64_t kCheapWarmup = 30;  // frames of full drawing before a screenshot (tools/shot_ab.py)
+
 class SdlHost final : public ntr::Host {
 public:
     // The game runs on a thread of its own, so that it keeps going while the window is dragged or resized (Windows
@@ -293,6 +295,7 @@ public:
         v.hud_scale = presenter_.dungeon() ? settings.hud_scale : 100;
         // (the software renderer can't draw extra frames: it stays at 60)
         v.display_rate = settings.interpolate && settings.display_rate && v.renderer != ntr::Renderer::Software;
+        if (cheap_) v.scale = 1, v.interpolate = v.display_rate = false;  // (between screenshots: see update_cheap)
         return v;
     }
 
@@ -1739,6 +1742,8 @@ public:
             effect_darkness_[1] = draws[1];
         }
         if (exit_after_frames && frames_ >= exit_after_frames) return false;
+        const bool drawn_cheap = cheap_;  // (what this frame's picture was drawn as)
+        update_cheap();
         if (crash_at_frame && frames_ == crash_at_frame) *static_cast<volatile int*>(nullptr) = 1;  // (--crash-at-frame)
         if (abort_at_frame && frames_ == abort_at_frame) {
             std::fprintf(stderr, "fatal: test abort (--abort-at-frame)\n");
@@ -1850,7 +1855,9 @@ public:
                 return true;
             }
         }
-        if ((fast_forward_ || scene_skip_) && !shot_path) {
+        if (drawn_cheap && !shot_path && !report_shot && !standalone_shot) {
+            skip_present(frame);
+        } else if ((fast_forward_ || scene_skip_) && !shot_path) {
             // Speed-up: frames come faster than the display shows them; present at most 60 a second (on the frame timer, no vsync).
             const double now = seconds();
             if (now - ff_presented_ >= 1.0 / 60.0) {
@@ -1894,6 +1901,38 @@ public:
         if (!unpaced && (background_ || fast_forward_ || !runtime_->video().display_rate)) pace();
         log_frame(frame);
         return true;
+    }
+
+    // Testing: between screenshots the picture is drawn at 1x without interpolation and the window is not composed (on a
+    // machine without a GPU that composing is most of a run's time); `cheap_warmup` frames before a screenshot everything
+    // is as asked for again. The window size, the picture's width and so the game itself do not change. Off unless
+    // main() turned it on (cheap_between_shots), and never for frames the player or a measurement sees.
+    void update_cheap() {
+        const uint64_t next = frames_ + 1;
+        bool want = cheap_between_shots && !compare_ && !report_countdown_ && !screenshot_countdown_;
+        if (want) {
+            const auto due = [&](uint64_t f) { return f <= next + cheap_warmup; };
+            const auto shot = screenshots.lower_bound(next);
+            if (shot != screenshots.end() && due(shot->first)) want = false;
+            while (cheap_script_pos_ < script.size() && script[cheap_script_pos_].frame < next) ++cheap_script_pos_;
+            for (size_t i = cheap_script_pos_; want && i < script.size() && due(script[i].frame); ++i)
+                if (!script[i].shot.empty()) want = false;
+        }
+        if (want == cheap_) return;
+        cheap_ = want;
+        sync_video();
+    }
+
+    // A frame that is not shown: what presenting would have advanced is advanced all the same (the blank-screen watch
+    // looks at every 6th present, and with display-rate 3D there are several presents to an emulated frame).
+    void skip_present(const ntr::Frame& frame) {
+        int presents = 1;
+        if (settings.interpolate && settings.display_rate && settings.renderer != ntr::Renderer::Software) {
+            const double period = 1.0 / display_hz(), frame_end = emu_time_ + kFrameSeconds;
+            for (presents = 0; virtual_clock_ + period < frame_end; virtual_clock_ += period) presents++;
+            emu_time_ = frame_end;
+        }
+        for (int i = 0; i < presents; i++) presenter_.track(&frame);
     }
 
     // Debugging (--dump-movie-frames, with the software renderer): the picture the DS shows for each frame of a cutscene,
@@ -3668,6 +3707,10 @@ public:
     bool mark_down_ = false;          // F12 (marks the recording) was down last frame
     bool read_only_save = false;     // testing: the game may save, but nothing is written to disk
     bool unpaced = false;            // testing: run as fast as possible
+    bool cheap_between_shots = false;  // testing: draw cheaply except around screenshots (update_cheap)
+    uint64_t cheap_warmup = kCheapWarmup;
+    bool cheap_ = false;
+    size_t cheap_script_pos_ = 0;
     bool show_prelaunch = false;     // the start screen is shown over the window
     std::filesystem::path data_dir, toolchain_dir, ui_shot_dir;
     bool data_dir_given = false;      // --data-dir (passed on when the program starts itself again)
@@ -4414,6 +4457,7 @@ int main(int argc, char** argv) {
                      "  --no-settings                        ignore settings.ini (neither read nor written)\n"
                      "  --no-exe-icon                        do not write the game's icon into skypc.exe (Windows)\n"
                      "  --unpaced                            run as fast as possible\n"
+                     "  --full-quality                       unpaced screenshot runs: draw every frame fully (default: only near shots)\n"
                      "  --log-sounds                         log the id of every sound effect the game starts\n"
                      "  --log-movies                         log each cutscene frame the game decodes\n"
                      "  --force-movie <n>                    every cutscene is movie n instead\n"
@@ -4469,6 +4513,7 @@ int main(int argc, char** argv) {
     bool verify_state_only = false, ignore_bug_state_version = false;
     bool follow_input = false;  // --follow-input
     uint64_t ds_compare_at = 0;
+    bool full_quality = false;  // --full-quality
     std::vector<CheckpointSettings> restore_settings;
     std::vector<std::pair<uint64_t, int>> restore_widths;
     for (int i = first_option; i < argc; i++) {
@@ -4623,6 +4668,8 @@ int main(int argc, char** argv) {
             toolchain_dir = argv[++i];
         } else if (a == "--save-file" && has_value)
             ++i;
+        else if (a == "--full-quality")
+            full_quality = true;
         else if (a == "--no-settings" || a == "--read-only-save" || a == "--unpaced")
             ;
         else if (a == "--log-sounds")
@@ -4986,6 +5033,21 @@ int main(int argc, char** argv) {
     host.read_only_save = read_only_save;
     host.dump_movie_dir = dump_movie_dir;
     host.unpaced = !bug_state_path.empty() || unpaced;
+    {
+        // Only unattended screenshot runs: unpaced, with screenshots scheduled. Anything that measures or records the whole
+        // run's pictures or timing, a paced run, a --ui-script (its sleeps are wall-clock and the interface only advances
+        // when drawn) and a bug-dump replay keep full quality, as does --full-quality.
+        const bool shots = !screenshots.empty() ||
+                           std::any_of(host.script.begin(), host.script.end(), [](const ScriptStep& s) { return !s.shot.empty(); });
+        host.cheap_between_shots = unpaced && shots && !full_quality && bug_state_path.empty() && !follow_input && !ds_compare_at &&
+                                   perf_log_path.empty() && frame_hash_path.empty() && !options.perf && !options.fps_probe &&
+                                   dump_movie_dir.empty() && ui_script_path.empty() && record_path.empty() && !report_at_frame &&
+                                   !std::getenv("EOS_SCREEN_SURVEY") && !std::getenv("EOS_PRESENTATION_SHOTS");
+        if (const char* n = std::getenv("EOS_CHEAP_WARMUP")) host.cheap_warmup = std::strtoull(n, nullptr, 10);
+        if (host.cheap_between_shots)
+            std::fprintf(stderr, "testing: cheap drawing between screenshots (full %llu frames before each; --full-quality: all of it)\n",
+                         (unsigned long long)host.cheap_warmup);
+    }
     host.virtual_display_hz = virtual_display_hz;
     host.perf = options.perf;
     host.set_at = set_at;
