@@ -1,5 +1,28 @@
 # Explorers of Sky port status
 
+## 2026-12-09 (2): challenge boss room, task 3 (branch `online`; targeted ctest still running at this commit)
+
+**Done**
+- Arrival: in a challenge room the three native monsters (one per written species, none twice) are dressed as members 1-3,
+  the rest wait and are placed (`arrive_challenge`, `bounty_hooks.cpp`); message "Team X challenges you!". `floor_bounty`
+  matches a challenge by the destination's species word (`dungeon+0x76E` = the letter's client). Lost: the job and bounty stay.
+- Measured (`EOS_BOUNTY_TRACE=1`, new `room destination` / `room enemy` lines): the room spawns the three written species,
+  behaviours 4-5. `EOS_TEST_BOUNTY_JOB=D:F:challenge` writes an accepted challenge (team of 3+).
+- Scenarios (pictures looked at): `challenge_win` (4 members, all beaten, reward paid), `challenge_forms` (Deoxys Speed x2 +
+  384 written as 418 418 383), `challenge_retry` (defeat: no job removed / forgotten in town).
+
+**Broken / open**
+- Forms: a member whose real form the job check refuses (Deoxys Speed) appears as the written base form (418), not as its
+  real form: no hook found to spawn the real form (the outlaw hook `GetOutlawSpawnData` is not used for the room).
+- `challenge_retry` does not walk back in: the scripted defeat writes no save, so a reload shows nothing and re-entering is
+  not scripted. The arrival path ignores `attempted`, so the retry should arrive again (not tested).
+- The "toast" of the plan is not done (message only). The ctest run of `bounty|challenge|invasion` (`../work/online-t3.log`)
+  had not finished when this was committed; the three new scenarios passed alone.
+
+**Next**
+- Check `../work/online-t3.log`; then task 4 (server keeps the first result, quicksave in the room `challenge_quicksave`,
+  settings help text, docs): plan `docs/superpowers/plans/2026-12-04-team-challenge-bounties.md`.
+
 ## 2026-12-09: 0.6.9-3 merged into `online`; challenge task 2 verified (branch `online`)
 
 **Done**

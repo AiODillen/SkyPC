@@ -193,8 +193,34 @@ Bounty* floor_bounty(NtrCpu* c, uint32_t d) {
     for (const Job& j : read_jobs(c, jobs + kAccepted))
         if (j.status == kStatusAccepted && j.dungeon == dungeon && j.floor == floor)
             for (Bounty& b : live().state.list)
-                if (b.job.same(j) && ntr_rd16(c, d + kDestinationSpecies) == b.job.target) return &b;
+                if (b.job.same(j) && ntr_rd16(c, d + kDestinationSpecies) == (b.job.type == kTypeChallenge ? b.job.client : b.job.target))
+                    return &b;
     return nullptr;
+}
+
+// Testing: the requested team (three or more) as an accepted normal challenge for a floor ahead, as the cafe's letter
+// would become (the letter's own species {58, 57, 83} are the originals).
+void testing_challenge(NtrCpu* c, uint32_t d, uint32_t jobs, const invasion::Team& team, int dungeon, int floor) {
+    Live& l = live();
+    if (team.members.size() < 3) return refuse("too small");
+    std::array<uint16_t, 3> species{};
+    for (size_t i = 0; i < species.size(); ++i)
+        if (!(species[i] = job_species(c, kTypeChallenge, team.members[i].species, 0))) return refuse("species");
+    const uint32_t at = jobs + kAccepted;
+    for (uint32_t i = 0; i < kJobSize; ++i) ntr_wr8(c, at + i, 0);
+    ntr_wr8(c, at, kStatusAccepted), ntr_wr8(c, at + 1, kTypeChallenge), ntr_wr8(c, at + 0xC, 0x96);
+    ntr_wr8(c, at + 4, uint8_t(dungeon)), ntr_wr8(c, at + 5, uint8_t(floor));
+    ntr_wr32(c, at + 8, 0x008d330b);
+    for (uint32_t i = 0; i < 3; ++i) ntr_wr16(c, at + 0xE + 2 * i, species[i]);
+    ntr_wr8(c, d + kOrdinaryVisit, 1);
+    Job job = read_job(c, at);
+    job.status = 0;
+    Bounty b{job, l.pending->token, l.pending->item, false, l.pending->team};
+    b.original = {58, 57, 83};
+    l.state.list.push_back(b);
+    l.pending.reset();
+    std::fprintf(stderr, "bounty: challenge accepted for testing (dungeon %d floor %d, challengers %u %u %u)\n", dungeon, floor,
+                 unsigned(species[0]), unsigned(species[1]), unsigned(species[2]));
 }
 
 // Testing (a save already in a dungeon has no board): the requested team as an accepted arrest job for a floor ahead.
@@ -206,6 +232,7 @@ void testing_job(NtrCpu* c, uint32_t d) {
     const uint32_t jobs = ntr_rd32(c, kJobsPtr);
     const auto team = invasion::parse(l.pending->team);
     if (!in_ram(jobs) || !team || ntr_rd8(c, d + kDungeonFloor) >= floor) return;
+    if (std::strstr(spec, ":challenge")) return testing_challenge(c, d, jobs, *team, dungeon, floor);
     constexpr uint16_t kClient = 81;  // Magnemite
     const uint16_t species = job_species(c, kTypeArrest, team->members.front().species, kClient);
     if (!species) return refuse("species");
@@ -240,11 +267,42 @@ void place_waiting(NtrCpu* c, uint32_t d, uint32_t leader, const invasion::Team&
     }
 }
 
+// A challenge: the room's three native monsters (one for each written species, none twice) become the team's first three
+// members; the others wait. A member whose real form differs from the written one appears as the written form.
+void arrive_challenge(NtrCpu* c, uint32_t d, uint32_t leader, Bounty& b, const invasion::Team& team, uint16_t floor_key) {
+    Live& l = live();
+    const std::array<uint16_t, 3> written{b.job.client, b.job.target, b.job.backup};
+    std::array<uint32_t, 3> found{};
+    for (size_t k = 0; k < written.size(); ++k)
+        for (uint32_t i = 0; i < kEnemySlots && !found[k]; ++i) {
+            const uint32_t m = monster_of(c, ntr_rd32(c, d + kEnemyEntities + 4 * i));
+            if (!in_ram(m) || ntr_rd16(c, m + kSpecies) != written[k] || std::find(found.begin(), found.end(), m) != found.end()) continue;
+            found[k] = m;
+        }
+    if (std::find(found.begin(), found.end(), 0u) != found.end()) return;  // (not all there yet)
+    Run run{floor_key, false, b.token, {}, uint8_t(team.members.size() - 3)};
+    std::string seen;
+    for (size_t k = 0; k < found.size(); ++k) {
+        invasion::Member member = team.members[k];
+        member.species = uint16_t(ntr_rd16(c, found[k] + kSpecies));  // (what the game spawned)
+        run.up.push_back(invasion::dress(c, found[k], member));
+        seen += (k ? " " : "") + std::to_string(member.species);
+    }
+    std::fprintf(stderr, "bounty: challengers dressed (%s)\n", seen.c_str());
+    place_waiting(c, d, leader, team, run);
+    std::fprintf(stderr, "bounty: team %s arrived (%zu)\n", b.token.c_str(), run.up.size());
+    b.attempted = true;
+    l.state.run = std::move(run);
+    l.events.push_back({invasion::Event::Spawned, b.token, 0, team.name});
+    invasion::say(c, leader, "Team " + team.name + " challenges you!");
+}
+
 // The floor's outlaw becomes the team's leader and the others join it.
 void arrive(NtrCpu* c, uint32_t d, uint32_t leader, Bounty& b, uint16_t floor_key) {
     Live& l = live();
     const auto team = invasion::parse(b.team);
     if (!team || !invasion::rom_knows(c, *team)) return;
+    if (b.job.type == kTypeChallenge) return arrive_challenge(c, d, leader, b, *team, floor_key);
     const uint16_t wanted = uint16_t(ntr_rd16(c, d + kDestinationSpecies)), real = team->members.front().species;
     uint32_t outlaw = 0;
     for (uint32_t i = 0; i < kEnemySlots && !outlaw; ++i) {
@@ -272,6 +330,26 @@ void arrive(NtrCpu* c, uint32_t d, uint32_t leader, Bounty& b, uint16_t floor_ke
     l.state.run = std::move(run);
     l.events.push_back({invasion::Event::Spawned, b.token, 0, team->name});
     invasion::say(c, leader, "Wanted team " + team->name + " is here!");
+}
+
+// Tracing: once per floor with a bounty job, every enemy and the destination words.
+void trace_room(NtrCpu* c, uint32_t d, uint16_t floor_key) {
+    static uint32_t said = 0;
+    const uint32_t jobs = ntr_rd32(c, kJobsPtr);
+    if (said == d + floor_key || !in_ram(jobs) || ntr_rd8(c, d + kOrdinaryVisit) != 1) return;
+    bool mine = false;
+    for (const Job& j : read_jobs(c, jobs + kAccepted))
+        for (const Bounty& b : live().state.list) mine |= j.status == kStatusAccepted && b.job.same(j) && j.dungeon * 256 + j.floor == floor_key;
+    if (!mine) return;
+    said = d + floor_key;
+    std::string words;
+    char hex[4];
+    for (uint32_t i = 0; i < 0x20; ++i) std::snprintf(hex, sizeof hex, "%02x", unsigned(ntr_rd8(c, d + kDestinationFloor + i))), words += hex;
+    std::fprintf(stderr, "bounty: room destination %s\n", words.c_str());
+    for (uint32_t i = 0; i < kEnemySlots; ++i)
+        if (const uint32_t m = monster_of(c, ntr_rd32(c, d + kEnemyEntities + 4 * i)); in_ram(m))
+            std::fprintf(stderr, "bounty: room enemy %u species %u behaviour %u id %u\n", unsigned(i), unsigned(ntr_rd16(c, m + kSpecies)),
+                         unsigned(ntr_rd8(c, m + kBehaviour)), unsigned(ntr_rd32(c, m + kUniqueId)));
 }
 
 }  // namespace
@@ -374,6 +452,7 @@ void leader_frame(NtrCpu* c) {
         invasion::also_guard(run.up);
         return;
     }
+    if (tracing()) trace_room(c, d, floor_key);
     if (Bounty* b = floor_bounty(c, d)) arrive(c, d, leader, *b, floor_key);
     if (l.state.run && l.state.run->floor_key == floor_key) invasion::also_guard(l.state.run->up);
     else invasion::also_guard({});
