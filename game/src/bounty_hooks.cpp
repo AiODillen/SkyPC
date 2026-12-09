@@ -29,7 +29,7 @@ constexpr uint32_t kOrdinaryVisit = 0x798, kEntityMonster = 0xB4, kSpecies = 0x0
 constexpr uint8_t kBehaviourOutlaw = 1;
 constexpr uint32_t kNotTeamMember = 0x06, kLeader = 0x07, kUniqueId = 0xB0, kPendingCompletion = 0x01;
 constexpr uint32_t kClearMissionData = 0x0205FD34, kCloseUpJobs = 0x0205E808;
-constexpr uint32_t kAddMissionToJobList = 0x0205F434;
+constexpr uint32_t kAddMissionToJobList = 0x0205F434, kHandleFaint = 0x022F8938;
 constexpr int kResumeTurns = 5;  // frames of the leader's turn before a resumed floor is taken as up
 // The town counts as playing (its job lists are the save's) after this many passes of the ground loop.
 constexpr int kSettledPasses = 300;
@@ -45,6 +45,7 @@ struct Live {
     int passes = 0;
     std::vector<invasion::Event> events;
     bool resumed = false;  // the loaded save's run, until its floor is up again
+    bool test_started_resumed = false;  // (testing) the run came from a save
     int resume_turns = 0;
     uint32_t leader_fainting = 0;
     uint32_t leader = 0;  // the leader's entity, as last seen at its turn (the game's pointer is empty outside it)
@@ -332,6 +333,30 @@ void arrive(NtrCpu* c, uint32_t d, uint32_t leader, Bounty& b, uint16_t floor_ke
     invasion::say(c, leader, "Wanted team " + team->name + " is here!");
 }
 
+// Testing (to save the fight's run time): EOS_TEST_BOUNTY_BEATEN=n faints the first n of a team the moment it has
+// arrived; EOS_TEST_BOUNTY_FINISH=1 faints every one still up once a resumed floor is up again. The game's own HandleFaint.
+void testing_faint(NtrCpu* c, uint32_t d, uint32_t leader) {
+    Live& l = live();
+    static const char* const beaten = std::getenv("EOS_TEST_BOUNTY_BEATEN");
+    static const bool finish = std::getenv("EOS_TEST_BOUNTY_FINISH") != nullptr;
+    static bool done = false;
+    if (done || !l.state.run || l.resumed || l.state.run->floor_key != floor_of(c, d)) return;
+    const Run& run = *l.state.run;
+    std::vector<uint32_t> victims;
+    const size_t total = run.up.size() + run.waiting;
+    const bool fresh = run.up.size() >= 3 && run.up.size() == total && !l.test_started_resumed;
+    const size_t n = fresh && beaten ? std::min<size_t>(std::atoi(beaten), run.up.size()) : l.test_started_resumed && finish ? run.up.size() : 0;
+    if (!n) return;
+    for (size_t i = 0; i < n; ++i)
+        for (uint32_t s = 0; s < kEnemySlots; ++s) {
+            const uint32_t e = ntr_rd32(c, d + kEnemyEntities + 4 * s), m = monster_of(c, e);
+            if (in_ram(m) && ntr_rd32(c, m + kUniqueId) == run.up[i].id) victims.push_back(e);
+        }
+    done = true;
+    std::fprintf(stderr, "bounty: testing faints %zu\n", victims.size());
+    for (const uint32_t e : victims) gcall(c, kHandleFaint, e, 1, leader);
+}
+
 // Tracing: once per floor with a bounty job, every enemy and the destination words.
 void trace_room(NtrCpu* c, uint32_t d, uint16_t floor_key) {
     static uint32_t said = 0;
@@ -371,11 +396,13 @@ void attach(const std::filesystem::path& save_path, std::span<const uint8_t> sav
     l.at_write.reset(), l.pending.reset();
     l.passes = 0;
     l.state = {};
+    l.test_started_resumed = false;
     l.resumed = false, l.resume_turns = 0, l.leader_fainting = 0, l.leader = 0, l.owed = 0;
     l.ready = l.store.ready();
     if (const auto text = l.store.find(ledger::save_hash(save))) {
         if (const auto s = parse(*text)) l.state = *s;
         l.resumed = l.state.run.has_value();
+        l.test_started_resumed = l.resumed;
         if (!l.state.list.empty()) std::fprintf(stderr, "bounty: restored (%zu)\n", l.state.list.size());
     }
 }
@@ -450,12 +477,14 @@ void leader_frame(NtrCpu* c) {
                 if (const auto team = invasion::parse(b.team)) place_waiting(c, d, leader, *team, run);
         run.pending = ntr_rd8(c, d + kPendingCompletion) != 0;
         invasion::also_guard(run.up);
+        testing_faint(c, d, leader);
         return;
     }
     if (tracing()) trace_room(c, d, floor_key);
     if (Bounty* b = floor_bounty(c, d)) arrive(c, d, leader, *b, floor_key);
     if (l.state.run && l.state.run->floor_key == floor_key) invasion::also_guard(l.state.run->up);
     else invasion::also_guard({});
+    testing_faint(c, d, leader);
 }
 
 void fainting(NtrCpu* c, uint32_t entity) {

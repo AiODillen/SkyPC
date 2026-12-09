@@ -1,0 +1,48 @@
+# Team challenge, quicksave: three challengers beaten at once (test hook), a quicksave with the fourth up, a reboot: the same
+# attempt, nobody placed twice, and the last one falling finishes the job (reward paid).
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting interface.achievement_toasts=false
+env EOS_INVASION_TRACE=1
+env EOS_LEDGER_TRACE=1
+env EOS_TEST_BOUNTY_JOB=3:2:challenge
+step 1000 bounty aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 73 1/5370696b65/94.3.1.1.1.0.0.500.000000000000000000.20..254-0-0-100/6.3.1.1.1.0.0.500.000000000000000000.0..254-0-0-100/149.3.1.1.1.0.0.500.000000000000000000.0..254-0-0-100/130.3.1.1.1.0.0.500.000000000000000000.0..254-0-0-100
+env EOS_TEST_BOUNTY_BEATEN=3
+env EOS_TEST_BOUNTY_FINISH=1
+# to B2F: the stairs, then X > Ground > Proceed
+step 1200 warp
+step 1700 press A 2
+step 1900 press A 2
+step 2100 press X 2
+step 2300 press Down 2
+step 2380 press Down 2
+step 2460 press Down 2
+step 2540 press Down 2
+step 2640 press A 2
+step 2900 press A 2
+repeat 3500 4800 90 press B 2
+repeat 4400 4560 50 press B 2
+step 4800 press X 2
+step 4840 press Down 2
+step 4960 press A 2
+step 5080 press A 2
+step 5220 press Up 2
+step 5260 press A 2
+shot 5700 saved
+frames 5801
+expect ^bounty: challengers dressed \(94 6 149\)$
+expect ^bounty: testing faints 3$
+expect ^bounty: beaten \(1 left\)$
+forbid ^bounty: won
+again 3101 900
+then shot 1450 resumed
+then repeat 1600 2400 60 press B 2
+then shot 2500 finished
+then repeat 2600 3300 120 press A 2
+expect_again ^bounty: restored \(1\)$
+expect_again ^bounty: resumed \(1\)$
+expect_again ^bounty: testing faints 1$
+expect_again ^bounty: won$
+expect_again ^invasion: reward 73 to bag$
+forbid_again arrived
+forbid_again ^bounty: (job removed|forgot|lost)

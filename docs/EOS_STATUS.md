@@ -1,5 +1,23 @@
 # Explorers of Sky port status
 
+## 2026-12-09 (4): challenge quicksave scenario via test hooks (branch `online`)
+
+**Done**
+- Owner's rule: cheat the encounter together to save run time, but automate every test. New test hooks in `bounty_hooks.cpp`
+  (the game's own HandleFaint): `EOS_TEST_BOUNTY_BEATEN=n` faints the first n challengers when a team has arrived;
+  `EOS_TEST_BOUNTY_FINISH=1` faints all still up once a resumed floor is up.
+- `challenge_quicksave` passes (restored (1), resumed (1), testing faints 1, won, reward 73); pictures looked at.
+- Trap: with Complete Team Control on, X opens the bag and later keys go to the partner's turn; four B presses before the X
+  (as `bounty_quicksave` has) bring the menu back. Replaces the slow draft (`../work/challenge_quicksave_draft.txt`).
+
+**Broken / open**
+- Still not automated: re-entering the room after a defeat (`challenge_retry` only checks the job stays), a real cafe offer.
+- Co-op research (read-only, nothing built) is in the session's answer, not in a file.
+
+**Next**
+- Targeted ctest `bounty|challenge` after the hooks (`../work/online-t5.log`); a retry test needs a scripted way back into the
+  dungeon from town (e.g. a test hook that re-runs the dungeon entry), then ask the owner about reviewing the branch.
+
 ## 2026-12-09 (3): challenge task 4 done except the quicksave scenario (branch `online`)
 
 **Done**
