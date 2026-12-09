@@ -790,7 +790,8 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             ->SetId("online-invasion-rate");
         bool_row(leftPane, rightPane, "Bounties", SETTING(online_bounties),
             "Off by default. Another player's team can turn up as the outlaw of a job on the Outlaw Notice Board, at most "
-            "one a day: one attempt, and every member must be beaten. Teams are fetched when you enter a dungeon.",
+            "one a day, or take the places in a challenge letter (a team of three or four): every member must be beaten. "
+            "Teams are fetched when you enter a dungeon.",
             off)
             .root()
             ->SetId("online-bounties");

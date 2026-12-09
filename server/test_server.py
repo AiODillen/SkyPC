@@ -413,6 +413,14 @@ class InvasionTest(Service):
         self.assertEqual(self.result(token, "lost")[0], 200)
         self.assertEqual(self.result(token, "won"), (400, {"error": "changed"}))
 
+    def test_a_second_result_is_refused_and_not_repeated(self):
+        token = self.pair()
+        self.assertEqual(self.result(token, "lost"), (200, {"reward": 0}))
+        self.assertEqual(self.result(token, "won"), (400, {"error": "changed"}))
+        self.assertEqual(self.news(OTHER), "lost 41736b6572\n")  # (one line, the first result)
+        self.assertEqual(self.news(OTHER), "")
+        self.assertEqual(self.rows("SELECT result, reward FROM encounters"), [("lost", 0)])
+
     def test_lost_pays_nothing(self):
         self.assertEqual(self.result(self.pair(), "lost"), (200, {"reward": 0}))
 

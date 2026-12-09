@@ -1,5 +1,26 @@
 # Explorers of Sky port status
 
+## 2026-12-09 (3): challenge task 4 done except the quicksave scenario (branch `online`)
+
+**Done**
+- Targeted run `bounty|challenge|invasion` (`../work/online-t3.log`): 39/41; the two failures (`invasion_beaten`,
+  `invasion_quicksave`) were pictures only (talk-box size of 0.6.9-3); looked at, references updated.
+- Server test `test_a_second_result_is_refused_and_not_repeated` (42/42 server tests); the client already leaves a 400 out of
+  its queue (`online.cpp`, `out.again`), no unit test for that (needs an HTTP seam).
+- Settings help text for Bounties names challenge letters; `server/README.md` and `USER_CHECKS.md` (Verify: team challenges).
+  Result of `ctest -R 'online|bounty_model|bounty_director|ledger|job'`: `../work/online-t4.log`.
+
+**Broken / open**
+- `challenge_quicksave` is not in the tests: in a scripted run the leader's level-up messages swallow the quicksave menu keys
+  and the fourth challenger's fight timing is hard to hold. Draft `../work/challenge_quicksave_draft.txt` (three beaten
+  with `hp 1`, the fourth `30.400.1.1.200.200.500`). The resume path is the wanted team's (`bounty_quicksave` passes).
+- A re-entry after a lost challenge, forms shown as their written base form, the toast: see (2).
+- Not seen in a real game: the cafe's offer (USER_CHECKS).
+
+**Next**
+- Owner reviews the branch; decide about the quicksave scenario (needs a quieter script, e.g. a save made with the beaten
+  challengers) before anything is merged. `main` has no online work.
+
 ## 2026-12-09 (2): challenge boss room, task 3 (branch `online`; targeted ctest still running at this commit)
 
 **Done**
