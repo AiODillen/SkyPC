@@ -1,5 +1,18 @@
 # Co-op mode: design (2026-12-01)
 
+## Owner's decisions, 2026-12-09 (newer than the text below where they differ)
+
+- Up to **4 players**; each has their **own inventory** and their own actions in a dungeon: the team is split into several
+  single-player games sharing one floor clock.
+- **Everything outside dungeons is seamless**: town and other ground-mode movement are split per player, no ready check.
+- **Dungeons start after a ready check** for all players (nobody is pulled in).
+- Research (read-only, 2026-12-09, in the session transcript only): the game's bag functions all use one pointer plus an
+  active-inventory index (`BAG_ITEMS` 0x022A4164 +0x384 / +0x388), so a per-player bag is a swap in `coop::switch_to`; the
+  save has 3 bags (a 4th needs a sidecar keyed by save hash); the ledger assumes one player per run; ownership in
+  `coop_hooks.cpp` is hard-coded to slots 0 and 1; lockstep (every peer runs the game, only inputs travel) fits the existing
+  `ds_compare` stream; open spikes: lockstep loopback with hash check, bag swap, far-apart members (fog, enemy activation),
+  how the ground hero reads the pad and how the camera binds to it.
+
 Status: **agreed design, nothing built.** User, 2026-12-01: "look into how we could implement a coop mode (splitscreen and
 online) ... since the players need to provide their own game, this is fully legitimate"; then: "i want the players both to
 feel like they are the party leader", "track the timestamp of a players action and recreate the game inputs on the host";

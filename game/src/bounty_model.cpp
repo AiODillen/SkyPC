@@ -163,7 +163,7 @@ std::vector<size_t> failed(const State& s, std::span<const Job> accepted) {
     for (size_t i = accepted.size(); i-- > 0;) {
         const Job& j = accepted[i];
         if (!j.status || j.status == kStatusCompleted) continue;
-        if (std::any_of(s.list.begin(), s.list.end(), [&](const Bounty& b) { return b.job.type == kTypeArrest && b.attempted && b.job.same(j); })) out.push_back(i);
+        if (std::any_of(s.list.begin(), s.list.end(), [&](const Bounty& b) { return b.attempted && b.job.same(j); })) out.push_back(i);
     }
     return out;
 }

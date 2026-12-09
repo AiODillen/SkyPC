@@ -173,12 +173,17 @@ void letters() {
         assert(!open_letter(j));
 }
 
-void challenges_are_not_failed() {
+// Owner (2026-12-09): a lost challenge is lost, as for a wanted team (the dungeon is random each time, the same encounter
+// does not come again).
+void attempted_challenges_are_failed() {
     State s = with_challenge();
-    s.list[1].attempted = true;
     Job j = s.list[1].job;
     j.status = 5;
-    assert(failed(s, std::vector<Job>{j}).empty());
+    assert(failed(s, std::vector<Job>{j}).empty());  // (not tried yet)
+    s.list[1].attempted = true;
+    assert((failed(s, std::vector<Job>{j}) == std::vector<size_t>{0}));
+    j.status = kStatusCompleted;
+    assert(failed(s, std::vector<Job>{j}).empty());  // (won)
 }
 
 void same_looks_at_backup() {
@@ -226,7 +231,7 @@ int main() {
     challenge_round_trip();
     challenge_rejects();
     letters();
-    challenges_are_not_failed();
+    attempted_challenges_are_failed();
     same_looks_at_backup();
     std::puts("ok");
 }

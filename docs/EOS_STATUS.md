@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-09 (5): owner rulings: challenge loss is final; co-op rules (branch `online`; not built or tested yet)
+
+**Done** (code and docs edited; the build and tests for them are still to run: `bounty|challenge` run `../work/online-t5.log` held the binary)
+- Owner: a lost team challenge is final (random dungeon each time, same as the scrapped friend rescue). `failed()` in
+  `bounty_model.cpp` now lists any attempted bounty, so the job is removed in town like a wanted team's; unit test
+  `attempted_challenges_are_failed`; `challenge_retry` became `challenge_lose` (expects `job removed (slot 0)`). Spec, plan,
+  `server/README.md`, `USER_CHECKS.md` updated.
+- Owner's co-op rules (4 players, own inventory, seamless outside dungeons, ready check before dungeons) recorded in
+  `docs/COOP.md` (top) and project memory.
+
+**Broken / open**
+- Not built or run since these edits: `./dev port build`, `ctest -R 'bounty_model|challenge_lose'`.
+- Not automated: a real cafe offer. Retry is no longer wanted.
+
+**Next**
+- Wait for `online-t5`, build, run the two tests above, commit; then ask the owner about reviewing the branch.
+
 ## 2026-12-09 (4): challenge quicksave scenario via test hooks (branch `online`)
 
 **Done**

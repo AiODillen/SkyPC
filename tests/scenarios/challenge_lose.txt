@@ -1,6 +1,5 @@
-# Team challenge, defeat: the leader falls in the room: the run is lost, the job and the team stay (a wanted team's job is
-# removed): town frames after it neither remove nor forget them, so the next visit can arrive again. (The scripted defeat
-# writes no save, so a reload cannot show it; the arrival path does not look at "attempted".)
+# Team challenge, defeat (final, owner 2026-12-09: the dungeon is random each time, a loss is a loss): the leader falls in
+# the room, the run is lost and, back in town, the job is removed as a wanted team's is.
 save eos-drenched-bluff
 repeat 600 870 45 press A 2
 setting interface.achievement_toasts=false
@@ -27,5 +26,4 @@ repeat 3845 9000 90 press A 2
 frames 9001
 expect ^bounty: challengers dressed \(94 6 149\)$
 expect ^bounty: lost$
-forbid ^bounty: job removed
-forbid ^bounty: forgot
+expect ^bounty: job removed \(slot 0\)$

@@ -83,8 +83,9 @@ How the job names the other team:
 - Normal enemy AI; announced by team name; no recruiting, no evolving, held items cannot be obtained by any means.
 - Winning, both kinds: every member of the team must be defeated (owner, 2026-12-04). A wanted team's job is not
   complete while a follower stands.
-- Losing is the game's normal defeat. Only a team challenge can be tried again against the same team. A wanted team has
-  one attempt: "no retries in dungeons, only challenge" (owner, 2026-12-04). Its job is removed from the job list.
+- Losing is the game's normal defeat. A wanted team and a team challenge each have one attempt: "no retries in dungeons,
+  only challenge" (owner, 2026-12-04); on 2026-12-09 the owner made that final for challenges too (the dungeon is random
+  each time, a loss is a loss). The job is removed from the job list.
 - The attempt counts once the team has appeared on the floor: from then on, leaving the dungeon without beating them
   (defeat, escape, giving up) removes a wanted team's job. A run ending before that floor keeps it **(call)**. A
   quicksave and resume is the same attempt.

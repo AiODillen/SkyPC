@@ -16,8 +16,7 @@ with the native work. Tick/remove items when the user confirms them.
   open): with *Bounties* on, enter a dungeon, then visit the cafe. A challenge letter on offer should name the other team's
   leader and read like a challenge (in the original game such a letter shows an unrelated title and text for a changed
   team; here the original letter's wording is kept). Take it and play it: three challengers are the team's first
-  members and a fourth is added; the job finishes only when all are beaten. Lose once and try again: the same team comes
-  again. Only a three- or four-member team is used. The cafe's own offer was never reached headless, so none of this is
+  members and a fourth is added; the job finishes only when all are beaten. Lose on purpose: the job is gone afterwards (a loss is final). Only a three- or four-member team is used. The cafe's own offer was never reached headless, so none of this is
   seen in a scripted run; `EOS_TEST_BOUNTY_TAKE=1` stands in for accepting it. A Deoxys Speed form (or another form the
   job check refuses) in the team appears as its base form.
 - Invasions (branch `online`): with a server of yours deployed and a second account sharing a team, play a real session

@@ -64,7 +64,7 @@ forgotten after 30.
 | `POST /v1/results` (Bearer) | `{"token", "result": "won" or "lost"}` | `{"reward": item number or 0}` |
 | `POST /v1/news` (Bearer) | `{}` | `{"news": "<won or lost> <asker name hex>[ bounty]\n..."}` |
 
-A result is reported once: the first `won` or `lost` for a token stands (a different second one is answered 400 `changed`, and the owner's news holds the first only). A team challenge that is lost can be tried again, but only the first result is reported.
+A result is reported once: the first `won` or `lost` for a token stands (a different second one is answered 400 `changed`, and the owner's news holds the first only). A lost challenge is final, as a lost wanted team is (owner, 2026-12-09).
 Results are reported by the player who was invaded; news tells the team's owner once. The client asks for
 candidates once per dungeon run and rolls the chance itself, once per floor.
 

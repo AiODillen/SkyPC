@@ -3,7 +3,7 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** When the game offers a normal challenge letter, another player's team of three or four takes its places: it is
-named in the letter, fought in the challenge boss room, may be challenged again after a defeat, and is beaten only when
+named in the letter, fought in the challenge boss room, is final after a defeat (owner, 2026-12-09: the dungeon is random each time, a loss is a loss), and is beaten only when
 every member is down.
 
 **Architecture:** Extends the wanted-team code (`bounty_*`): the same state, sidecar, `bounty` timeline command, server
@@ -21,8 +21,8 @@ baseline: `docs/superpowers/plans/2026-12-04-wanted-team-bounties.md`.
 - EU ROM only; addresses are EU. The save format does not change; a save stays working in the original game.
 - Only normal challenge letters (type 11, subtype 0). Only teams of **three or four**; smaller teams are only wanted teams.
 - The port does not make the cafe offer letters more often. A job already accepted is never changed.
-- Winning: every member defeated. Losing is the game's normal defeat; a challenge **can be tried again** against the same
-  team. The result is reported once: the first win or defeat.
+- Winning: every member defeated. Losing is the game's normal defeat; a lost challenge is **final** (owner, 2026-12-09, replaces
+  "can be tried again"): the job and bounty are removed as for a wanted team. The result is reported once: the first win or defeat.
 - Dungeon, floor, rank and reward stay the game's; the bonus item as for wanted teams. A challenge does not mark any of
   the game's challenge letters as cleared differently from vanilla.
 - Invaders' rules hold for all members: no recruiting, no evolving, held items cannot be obtained by any means.
@@ -56,7 +56,7 @@ baseline: `docs/superpowers/plans/2026-12-04-wanted-team-bounties.md`.
 - A team of four whose forms the job check refuses (Deoxys, Kecleon, shiny Celebi), or two members of one species: each
   native monster takes exactly one member, nobody twice, nobody missing.
 - A letter already carrying a team, offered over several days or after a reload: never given a second team.
-- A challenge lost, then won on retry: the owner hears the defeat only, and the client does not repeat a refused report.
+- A challenge lost: the owner hears the defeat once; there is no retry (owner, 2026-12-09).
 - A wanted team and a challenge both on the job list for the same dungeon and floor: each floor takes only its own team.
 - The cafe letter declined or replaced by the next day: its bounty is forgotten and the team is not shown anywhere.
 
