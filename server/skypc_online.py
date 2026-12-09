@@ -15,6 +15,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import sqlite3
 import sys
 import threading
@@ -571,6 +572,7 @@ def main():
     b.add_argument("dest")
     b.set_defaults(run=backup)
     args = parser.parse_args()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # (in a container the service is process 1: no default action)
     args.run(args)
 
 

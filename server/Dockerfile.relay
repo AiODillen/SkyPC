@@ -1,0 +1,7 @@
+# The SkyPC co-op relay: UDP on 24872, nothing stored (README.md).
+FROM python:3.12-slim
+RUN useradd --system --uid 10001 skypc
+COPY skypc_relay.py /app/skypc_relay.py
+USER skypc
+EXPOSE 24872/udp
+CMD ["python3", "-u", "/app/skypc_relay.py", "serve", "--bind", "0.0.0.0", "--port", "24872"]

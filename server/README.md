@@ -20,6 +20,19 @@ limits requests, not connections.
 
 Without Docker: `python3 server/skypc_online.py serve --db online.sqlite --port 8080`.
 
+## Co-op relay
+
+A second, separate service for co-op: room codes, and a UDP relay for players who cannot connect directly. It stores
+nothing on disk and does not look into what it forwards. The game does not use it yet (netplay is not built).
+Protocol: `docs/superpowers/specs/2026-12-09-coop-relay.md`.
+
+    docker build -t skypc-relay -f server/Dockerfile.relay server/
+    docker run -d --name skypc-relay --restart unless-stopped -p 24872:24872/udp skypc-relay
+
+It is plain UDP: no reverse proxy. Publish the port with the host's own address visible to the container (a proxy that
+rewrites source addresses breaks the per-address limits and the addresses players learn of each other). Without Docker:
+`python3 server/skypc_relay.py serve --bind 0.0.0.0 --port 24872`.
+
 ## Backup
 
     docker exec skypc-online python3 /app/skypc_online.py backup /data/online.sqlite /data/backup.sqlite

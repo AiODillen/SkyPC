@@ -271,6 +271,7 @@ if(Python3_FOUND)
   add_test(NAME http COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_http.py $<TARGET_FILE:test_http_cli>)
   set_tests_properties(http PROPERTIES SKIP_RETURN_CODE 77)
   add_test(NAME online_server COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/server/test_server.py)
+  add_test(NAME online_relay COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/server/test_relay.py)
 endif()
 
 # Scenario tests (tools/scenario_test.py, one per tests/scenarios/*.txt): headless play from a test save in scenarios/
