@@ -8,7 +8,8 @@
 - Server test `test_a_second_result_is_refused_and_not_repeated` (42/42 server tests); the client already leaves a 400 out of
   its queue (`online.cpp`, `out.again`), no unit test for that (needs an HTTP seam).
 - Settings help text for Bounties names challenge letters; `server/README.md` and `USER_CHECKS.md` (Verify: team challenges).
-  Result of `ctest -R 'online|bounty_model|bounty_director|ledger|job'`: `../work/online-t4.log`.
+  `ctest -R 'online|bounty_model|bounty_director|ledger|job'` (`../work/online-t4.log`): 32/42; the 10 failures were 17 pictures
+  only (0.6.9-3 talk boxes and layout, looked at); references updated, those 10 rerun: `../work/online-t4b.log`.
 
 **Broken / open**
 - `challenge_quicksave` is not in the tests: in a scripted run the leader's level-up messages swallow the quicksave menu keys
