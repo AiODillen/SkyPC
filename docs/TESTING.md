@@ -178,7 +178,8 @@ Full quality throughout, automatically: paced runs, `--perf-log`, `--perf`, `--f
 every picture, so `scenario.py compare` stays meaningful), `--dump-movie-frames`, `--ds-compare`, `--record-input`,
 `--report-at-frame`, bug-dump replays, and `--ui-script` runs (their sleeps are wall-clock and the interface only
 advances when it is drawn). So `tools/ui_shots.py` is unaffected. `scenario.py replay --shots-at` leaves the perf and
-hash logs off unless asked (`--perf`, `--hash`); `eos_smoke.sh` passes `--perf` only with `EOS_PERF=1`.
+hash logs off unless asked (`--perf`, `--hash`); `eos_smoke.sh` passes `--perf` only with `EOS_PERF=1`. Scenario tests
+with `vram_growth` pass `--full-quality`.
 
 After a change to drawing that carries state from frame to frame, check it again (saves in `scenarios/`):
 

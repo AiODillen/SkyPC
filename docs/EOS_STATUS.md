@@ -7,8 +7,8 @@
   (`main.cpp` `update_cheap`; `--full-quality` opts out). `tools/shot_ab.py` compares both ways. Test tools use it.
 
 **Broken / open**
-- Boot and dungeon A/B identical at warm-up 30 (232 -> 45 s, 699 -> 94 s). Guild / town / 144 Hz running.
-- Offscreen resize patch written, not yet built.
+- A/B identical at warm-up 30 on all five cases; offscreen resize patch built and checked (resized = native, 0 px).
+- Full ctest running.
 
 **Next**: `./dev x python3 port/tools/shot_ab.py --exe port/build-rel/game/skypc --rom <abs EU rom> --out work/shot_ab`
 
