@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-12-09: 0.6.9-3 merged into `online`; challenge task 2 verified (branch `online`)
+
+**Done**
+- `main` (0.6.9-3) merged into `online` (docs/test_layout conflicts only); dev build compiles. `main` has no online work.
+- Task 2 (a team of 3+ takes the cafe's challenge letter): `ctest -R 'bounty|challenge'` 17/17 after references updated
+  (`../work/online-t2.log`, `online-t2b.log`). Looked at `challenge_letter/job_list` + `active`: title "A challenge from
+  Charizard!", duel text, Challenger Charizard, Job Taken. Updated bounty_elsewhere/quicksave/win pictures: only the talk-box
+  size from 0.6.9-3 changed.
+
+**Broken / open**
+- Tasks 3 (boss room) and 4 (online results, quicksave, docs) not started. No full suite run on `online`.
+
+**Next**
+- Task 3, step 1 (measure the room's spawns with `EOS_BOUNTY_TRACE=1`): plan `docs/superpowers/plans/2026-12-04-team-challenge-bounties.md`.
+
 ## 2026-12-08 (10): 0.6.9-3 tested and released
 
 - Full suite on c12ea15: 130/130 (second run 89 passed, 41 with reviewed picture changes; references updated; rerun 41/41).
