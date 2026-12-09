@@ -1,5 +1,19 @@
 # Explorers of Sky port status
 
+## 2026-12-09 (7): co-op relay server (branch `online`)
+
+**Done**
+- `server/skypc_relay.py` (`docs/COOP.md` Network): room codes, peer addresses for direct connection, UDP relay fallback,
+  limits; protocol `docs/superpowers/specs/2026-12-09-coop-relay.md`. `server/test_relay.py` 25/25 (ctest `online_relay`),
+  Docker image built and answered locally. Both services now stop at once on SIGTERM (`test_server.py` 42/42).
+
+**Broken / open**
+- No client: netplay (COOP.md build steps 4 and 6) is not built. Nothing is deployed. Choices marked **(call)** in the
+  protocol doc were made while the owner was away.
+
+**Next**
+- Netplay over loopback (build step 4), then a client for the relay. Deploying either service: ask the owner.
+
 ## 2026-12-09 (6) Full suite on `online` (788912e)
 
 **Done:** `./dev port test -j4`: 205 of 208 passed on the first run; the 3 failures (`scenario_coop_fight`, `scenario_coop_two_players`, `scenario_no_rescue_title`) were picture-only. Their references dated from 2026-12-01, before main's talk-box and camera layout changes (looked at the pictures: same scene, shifted framing and shorter talk box). References (git-ignored goldens) renewed; the three rerun green. No logic failure. Run was on the untagged commit.
