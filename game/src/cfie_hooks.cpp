@@ -1630,6 +1630,9 @@ extern "C" void eos_coop_enemy_density(NtrCpu*);
 extern "C" void eos_coop_bag_capacity(NtrCpu*, const uint32_t*);
 extern "C" void eos_coop_dungeon_over(NtrCpu*, const uint32_t*);
 extern "C" void eos_coop_team(NtrCpu*);
+extern "C" void eos_coop_guest_species(NtrCpu*, const uint32_t*);
+extern "C" void eos_coop_ground_control(NtrCpu*);
+extern "C" void eos_coop_ground_buttons(NtrCpu*);
 extern "C" int eos_coop_minimap_entity(NtrCpu*);
 extern "C" void eos_coop_draw_begin(NtrCpu*);
 extern "C" void eos_coop_draw_end(NtrCpu*, const uint32_t*);
@@ -1756,6 +1759,9 @@ void* find_hook(const char* name) {
         {"eos_coop_enemy_hp", reinterpret_cast<void*>(&eos_coop_enemy_hp)},
         {"eos_coop_bag_capacity", reinterpret_cast<void*>(&eos_coop_bag_capacity)},
         {"eos_coop_team", reinterpret_cast<void*>(&eos_coop_team)},
+        {"eos_coop_guest_species", reinterpret_cast<void*>(&eos_coop_guest_species)},
+        {"eos_coop_ground_control", reinterpret_cast<void*>(&eos_coop_ground_control)},
+        {"eos_coop_ground_buttons", reinterpret_cast<void*>(&eos_coop_ground_buttons)},
         {"eos_coop_dungeon_over", reinterpret_cast<void*>(&eos_coop_dungeon_over)},
         {"eos_coop_enemy_density", reinterpret_cast<void*>(&eos_coop_enemy_density)},
         {"eos_coop_display_entity", reinterpret_cast<void*>(&eos_coop_display_entity)},

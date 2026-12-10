@@ -15,6 +15,7 @@ extern int coop_players;                  // 2-4: team slots 0.. are players' (s
 // Netplay: the team slot this player's dungeon camera follows (0 host, 1 guest), or -1: between the two (one screen).
 // Only the picture: the camera's position does not feed the game (docs/COOP.md "Own views").
 extern std::atomic<unsigned> coop_dungeons;  // dungeons begun in co-op (the ready check watches it)
+extern std::atomic<uint32_t> coop_ground_pad[4];  // in town: each guest's held buttons
 extern int coop_view;
 extern std::atomic<int> coop_acting_slot;  // the team slot whose turn takes input now (SetLeaderAction); -1 none
 // Free roam (COOP.md step 2c): an enemy is in view of a player's member (published each frame of a player's turn); no
@@ -43,6 +44,9 @@ const Progress& progress(int slot);
 void deliver(const std::vector<uint8_t>& items);
 std::vector<uint8_t> undelivered();
 void ground_frame(NtrCpu* c);
+uint32_t character_species(int player);  // of the character a guest brought, or 0
+void ground_walk(NtrCpu* c);             // guests' actors in town, once per ground frame
+void ground_reset();
 void check_team(NtrCpu* c);
 // The team slot player `player` (0-3) plays: the same number, unless guests' own characters are in the team.
 int seat(int player);

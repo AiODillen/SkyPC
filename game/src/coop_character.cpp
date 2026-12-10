@@ -13,6 +13,9 @@
 #include <cstring>
 #include <vector>
 
+namespace coop {
+void set_character(int slot, const std::vector<uint8_t>& entry);
+}
 namespace {
 constexpr uint32_t kTablePtr = 0x020B138C, kMember = 0x44, kEntry = coop::kCharacter;
 constexpr int kSpare = 550;  // (the last stored members: never recruited in practice; put back after the dungeon)
@@ -61,6 +64,16 @@ void watch(NtrCpu* c, int k, int place) {
     read(c, m + 0x124, &now[0x1C], 32);
     if (coop::character_ok(now)) note(k, now);
 }
+
+void load_test_character() {  // testing: without netplay, EOS_TEST_CHARACTER=<file> is player 2's
+    if (const char* file = std::getenv("EOS_TEST_CHARACTER"); file && characters[1].empty()) {  // testing: without netplay
+        std::vector<uint8_t> entry(coop::kCharacter);
+        if (std::FILE* f = std::fopen(file, "rb")) {
+            if (std::fread(entry.data(), 1, entry.size(), f) == entry.size()) coop::set_character(1, entry);
+            std::fclose(f);
+        }
+    }
+}
 }  // namespace
 
 namespace coop {
@@ -75,6 +88,12 @@ bool character_ok(const std::vector<uint8_t>& e) {
 
 int seat(int player) { return player >= 0 && player < 4 ? seats[size_t(player)] : player; }
 
+uint32_t character_species(int player) {
+    load_test_character();
+    if (player < 1 || player >= 4 || characters[size_t(player)].empty()) return 0;
+    return half(&characters[size_t(player)][0xC]);
+}
+
 const Progress& progress(int slot) { return progress_[size_t(slot >= 0 && slot < 4 ? slot : 0)]; }
 
 void set_character(int slot, const std::vector<uint8_t>& entry) {
@@ -87,13 +106,7 @@ void set_character(int slot, const std::vector<uint8_t>& entry) {
 extern "C" void eos_coop_team(NtrCpu* c) {
     if (!cfie::coop) return;
     ++cfie::coop_dungeons;
-    if (const char* file = std::getenv("EOS_TEST_CHARACTER"); file && characters[1].empty()) {  // testing: without netplay
-        std::vector<uint8_t> entry(coop::kCharacter);
-        if (std::FILE* f = std::fopen(file, "rb")) {
-            if (std::fread(entry.data(), 1, entry.size(), f) == entry.size()) coop::set_character(1, entry);
-            std::fclose(f);
-        }
-    }
+    load_test_character();
     if (replaced.table) return;
     bool any = false;
     for (int k = 1; k < cfie::coop_players; ++k) any |= !characters[size_t(k)].empty();

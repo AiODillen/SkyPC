@@ -2750,6 +2750,8 @@ private:
             }
             else if (step.rfind("move ", 0) == 0) cfie::request_move = std::atoi(step.c_str() + 5);
             else if (step.rfind("pass ", 0) == 0) cfie::coop_request_pass = std::atoi(step.c_str() + 5) + 1;
+            else if (step.rfind("gpad ", 0) == 0 && step.size() >= 8 && step[5] >= '1' && step[5] <= '3')
+                cfie::coop_ground_pad[step[5] - '0'] = uint32_t(std::atoi(step.c_str() + 7));
             else if (step.rfind("ready ", 0) == 0 && step.size() >= 9) ready_banner(unsigned(std::atoi(step.c_str() + 6)), unsigned(std::atoi(step.c_str() + 8)));
             else if (step.rfind("invade ", 0) == 0) invade(step.substr(7));
             else if (step.rfind("bounty ", 0) == 0) wanted(step.substr(7));
@@ -3953,6 +3955,14 @@ private:
         bool present[4] = {};
         for (int who = 1; who < cfie::coop_players; ++who)  // (every guest's pad is taken every frame)
             present[who] = coop_player(who, held[who], pressed[who], sticks[who], exclusive, dead);
+        if (!presenter_.dungeon())  // in town each guest walks their own Pokemon: its pad goes to the game when it changes
+            for (int who = 1; who < cfie::coop_players; ++who) {
+                const uint32_t v = present[who] ? held[who] & 0xF2 : 0;
+                if (cfie::coop && v != cfie::coop_ground_pad[who].load(std::memory_order_relaxed)) {
+                    cfie::coop_ground_pad[who] = v;
+                    record_step("gpad " + std::to_string(who) + " " + std::to_string(v));
+                }
+            }
         if (ready_check(b, touching, stick, pressed, present)) return;
         if (!cfie::coop || !(present[1] || present[2] || present[3]) || !presenter_.dungeon() || input_hold_) return;
         const int slot = cfie::coop_acting_slot.load(std::memory_order_relaxed);
