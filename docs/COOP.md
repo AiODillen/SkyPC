@@ -329,6 +329,22 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   include the guests; seen in the crew room, guild and Treasure Town (not the beach, interiors or
   later-story maps); four players only in the crew room.
 
+## Seamless design (owner, 2026-12-10; replaces host-led town and the in-dungeon ready check)
+
+- One game per player, never a second instance. Town state is each player's own game: shops, exits, talk and overworld
+  cutscenes are vanilla and local. Others on the same map show as their Pokemon (only map, position, facing shared); a
+  player in a cutscene is busy: not walking for others, and sees none of them.
+- Anyone starts a dungeon vote in a custom menu before the dungeon loads: each player Join or Stay.
+- Joiners load the starter's dungeon package into their own game, then only inputs are synced; afterwards their own
+  state is restored plus XP, moves and items.
+- Cutscenes started from a dungeon play for everyone, each with their own party. If every player has seen it, skip;
+  otherwise it plays and the next floor waits for all. A joiner's own story does not advance.
+- Spike (2026-12-10): another save given the starter's `dungeon_init` (0x1AC), team table (0x9880), game state at
+  *(0x020AFF70) (900), script vars (0x022AB9EC, 0x400), PRNG sequence (0x020AF7CC) and the 23-bit floor preseed (r0 of
+  `SetDungeonRngPreseed23Bit`, ov29 0x022EB318) built the same floor 1: monsters, positions, stats, RNG state.
+  Not proven: later floors, a full run, a joiner that did not start from the same kind of ground state.
+- Order: (1) own towns with presence, (2) vote and joining, (3) cutscenes.
+
 ## Related, separate
 
 The game's own local wireless (Friend Rescue, mail exchange) could run over melonDS's Wi-Fi emulation (`Wifi.cpp` is
