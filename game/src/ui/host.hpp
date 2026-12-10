@@ -38,5 +38,7 @@ void set_input_type(InputType type);
 
 // False when FFCC_NO_UI_ANIM is set (tests): documents then open and close without their transitions.
 bool animations_enabled();
+// What render() does before drawing: sizes and updates the documents (a frame that is not shown).
+void layout(int width, int height);
 
 }  // namespace ui::host

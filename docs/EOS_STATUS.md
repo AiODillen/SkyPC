@@ -1,5 +1,22 @@
 # Explorers of Sky port status
 
+## 2026-12-10: cheap drawing: comparison found differences, fix in progress
+
+**Done**
+- 34 of 39 cheap scenarios compared with full quality (`../work/scenario_ab/summary.txt`): many pictures differ.
+- Cause 1 (seen in the PNGs): the interface ran on real time and was not updated on frames that are not shown, so a
+  popup was still up in the fast run. Fix written, **not built**: `ui::advance_frame_time` (popups and RmlUi
+  animations follow emulated frames in unpaced test runs without `--ui-script`), `skip_present` updates the interface.
+
+**Broken / open**
+- Faint differences at pixel edges, over the whole picture: `layouts_ground`/`layouts_dungeon` `layout_main-side`,
+  `guild_entrance_width`, `chapter2_start_guild`, `boot_with_logos` frame 900, `opening_layouts`. Cause not known;
+  suspect the internal scale after the cheap part (trace `sync_video`'s `v.scale` in both modes).
+- The last five scenarios were still running on the old build.
+
+**Next**: `./dev port build`, rerun the DIFFERENT scenarios (`../work/scenario_ab/run.sh` with a names file; both
+modes need to be run again, the interface's time changed in both). Do not push before they are identical.
+
 ## 2026-12-09: cheap drawing between screenshots (validating)
 
 **Done**

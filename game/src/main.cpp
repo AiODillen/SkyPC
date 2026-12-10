@@ -1742,6 +1742,7 @@ public:
             effect_darkness_[1] = draws[1];
         }
         if (exit_after_frames && frames_ >= exit_after_frames) return false;
+        if (frame_time_ui) ui::advance_frame_time(kFrameSeconds);
         const bool drawn_cheap = cheap_;  // (what this frame's picture was drawn as)
         update_cheap();
         if (crash_at_frame && frames_ == crash_at_frame) *static_cast<volatile int*>(nullptr) = 1;  // (--crash-at-frame)
@@ -1786,7 +1787,7 @@ public:
             if (!cfie::events.title_bgm_started && !input_active_ && frames_ < kMaxLogoSkipFrames) {
                 // The interface keeps being drawn while it is over the logos (the start screen, or its fade-out and the
                 // hint after Play), every few frames: they are skipped at full speed, and its animations run on real time.
-                const double now = seconds();
+                const double now = frame_time_ui ? ui::frame_time() : seconds();
                 if (ui::any_document_visible()) ui_visible_at_ = now;
                 if (now - ui_visible_at_ < 3.0 && (frames_ & 3) == 0) {
                     presenter_.set_vsync(false);
@@ -1860,7 +1861,7 @@ public:
         } else if ((fast_forward_ || scene_skip_) && !shot_path) {
             // Speed-up: frames come faster than the display shows them; present at most 60 a second (on the frame timer, no vsync).
             const double now = seconds();
-            if (now - ff_presented_ >= 1.0 / 60.0) {
+            if (frame_time_ui || now - ff_presented_ >= 1.0 / 60.0) {  // (testing: not by the machine's speed)
                 ff_presented_ = now;
                 presenter_.set_vsync(false);
                 present_timed(&frame, nullptr, 0, 0, 0);
@@ -1933,6 +1934,13 @@ public:
             emu_time_ = frame_end;
         }
         for (int i = 0; i < presents; i++) presenter_.track(&frame);
+        // (the interface goes on: a popup that comes up now must be as old at the screenshot as in a run that draws everything)
+        if (ui_ready_) {
+            int w = 0, h = 0;
+            SDL_GetWindowSizeInPixels(window_, &w, &h);
+            ui::update();
+            ui::host::layout(w, h);
+        }
     }
 
     // Debugging (--dump-movie-frames, with the software renderer): the picture the DS shows for each frame of a cutscene,
@@ -3709,6 +3717,7 @@ public:
     bool read_only_save = false;     // testing: the game may save, but nothing is written to disk
     bool unpaced = false;            // testing: run as fast as possible
     bool cheap_between_shots = false;  // testing: draw cheaply except around screenshots (update_cheap)
+    bool frame_time_ui = false;        // testing: popups and animations run on emulated frames (ui::advance_frame_time)
     uint64_t cheap_warmup = kCheapWarmup;
     bool cheap_ = false;
     size_t cheap_script_pos_ = 0;
@@ -5042,6 +5051,8 @@ int main(int argc, char** argv) {
         const bool shots = !screenshots.empty() ||
                            std::any_of(host.script.begin(), host.script.end(), [](const ScriptStep& s) { return !s.shot.empty(); });
         const bool scripted = !host.script.empty() && exit_after_frames;
+        // (not with --ui-script: it waits in real time, and the start screen runs no frames)
+        host.frame_time_ui = unpaced && (shots || scripted) && ui_script_path.empty();
         host.cheap_between_shots = unpaced && (shots || scripted) && !full_quality && bug_state_path.empty() && !follow_input && !ds_compare_at &&
                                    perf_log_path.empty() && frame_hash_path.empty() && !options.perf && !options.fps_probe &&
                                    dump_movie_dir.empty() && ui_script_path.empty() && record_path.empty() && !report_at_frame &&
