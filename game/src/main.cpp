@@ -144,6 +144,36 @@ std::map<std::string, std::string> emulation_settings(const Settings& s) {
             {"aspect", std::to_string(int(s.aspect))}};
 }
 
+// The other way round, for a netplay guest: takes the host's "language=N key=value ..." (emulation_settings) over. The
+// values come from the other machine, so they are held in range; what this version does not know stays different.
+void apply_emulation_settings(Settings& s, const std::string& text) {
+    const std::pair<const char*, bool*> flags[] = {
+        {"fast_loading", &s.fast_loading}, {"fast_saving", &s.fast_saving}, {"skip_logos", &s.skip_logos},
+        {"no_tips", &s.no_tips}, {"weather_no_stop", &s.weather_no_stop}, {"short_camera_pauses", &s.short_camera_pauses},
+        {"fast_chimecho", &s.fast_chimecho}, {"team_control", &s.team_control}, {"push_allies", &s.push_allies},
+        {"move_combo", &s.move_combo}, {"coop", &s.coop}, {"partner_traps", &s.partner_traps},
+        {"pitfall_tweak", &s.pitfall_tweak}, {"no_one_room_mh", &s.no_one_room_mh},
+        {"same_type_partner", &s.same_type_partner}, {"appraise_all", &s.appraise_all}, {"move_stats", &s.move_stats}};
+    std::istringstream in(text);
+    for (std::string word; in >> word;) {
+        const size_t eq = word.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = word.substr(0, eq), value = word.substr(eq + 1);
+        const int n = std::atoi(value.c_str());
+        for (const auto& [name, flag] : flags)
+            if (key == name) *flag = n != 0;
+        if (key == "language") s.language = GameLanguage(std::clamp(n, 0, int(GameLanguage::Spanish)));
+        if (key == "cpu_speed") s.cpu_speed = n == 1 || n == 2 ? n : 4;
+        if (key == "dungeon_speed") s.dungeon_speed = std::clamp(n, 1, 4);
+        if (key == "text_speed") s.text_speed = std::clamp(n, 1, 5);
+        if (key == "exp_share") s.exp_share = std::clamp(n, 0, 100);
+        if (key == "starter") s.starter = std::clamp(n, 0, 0x4FF);
+        if (key == "aspect") s.aspect = Aspect(std::clamp(n, 0, int(Aspect::Auto)));
+        if (key == "analog_movement")
+            s.controls.analog_movement = decltype(s.controls.analog_movement)(value == "off" ? 0 : value == "multiplayer" ? 2 : 1);
+    }
+}
+
 // The opening movie's scripts: ".../T02A01xx" to ".../T02A04xx" (the title screen is T02A05xx).
 // Settings > Game toggles that change the game (speed_hooks.cpp).
 void apply_qol(const Settings& s) {
@@ -2680,6 +2710,7 @@ public:
         net_ = std::move(session);
         restore_extra_ = window_extra(1280, 720);
         if (!net_->hosting()) unpaced = true;  // (the host's frames set the pace)
+        if (!net_->hosting()) ach_paused_ = true;  // (it is the host's save: the guest earns nothing from it)
     }
 
 private:
@@ -5454,8 +5485,14 @@ int main(int argc, char** argv) {
         host.settings.coop = true;
         host.settings.layout.layout = video::Layout::Single;
         options.same_console = true;
-        std::string require = "language=" + std::to_string(int(host.settings.language));
-        for (const auto& [key, value] : emulation_settings(host.settings)) require += " " + key + "=" + value;
+        const auto settings_line = [&] {
+            std::string line = "language=" + std::to_string(int(host.settings.language));
+            for (const auto& [key, value] : emulation_settings(host.settings)) line += " " + key + "=" + value;
+            return line;
+        };
+        const std::string require = settings_line();
+        // (the session forces some settings, and a guest takes the host's: none of it goes into the player's settings file)
+        host.settings_path.clear();
         const std::string id = report::version() + " " + ntr::crc32_hex(ntr::crc32(game.rom));
         std::string error;
         std::unique_ptr<netplay::Session> session;
@@ -5467,9 +5504,12 @@ int main(int argc, char** argv) {
                                              });
         } else {
             session = netplay::Session::join(coop_address, id, 60, error, coop_relay);
-            if (session && session->start().require != require) {
-                error = "other settings than the host's\n  host: " + session->start().require + "\n  here: " + require;
-                session.reset();
+            if (session) {
+                apply_emulation_settings(host.settings, session->start().require);
+                if (session->start().require != settings_line()) {
+                    error = "cannot use the host's settings\n  host: " + session->start().require + "\n  here: " + settings_line();
+                    session.reset();
+                }
             }
             if (session) {
                 options.save_data = session->start().save;

@@ -1,5 +1,14 @@
 # Explorers of Sky port status
 
+## 2026-12-10 (2): co-op guest takes the host's settings, earns no achievements
+
+**Done**
+- The guest applies the host's settings line (`apply_emulation_settings`); settings files are left alone in a session.
+  `netplay_loopback` and `netplay_relay` pass with a guest that starts with other text/dungeon speed and co-op off
+  (run by hand with `--save`: this worktree has no test save, so ctest skips them).
+
+**Next**: the Host / Join screen (COOP.md step 6).
+
 ## 2026-12-10: co-op netplay over loopback (COOP.md step 4)
 
 **Done**

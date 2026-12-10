@@ -45,7 +45,7 @@ def main():
     }
     env = dict(os.environ, SDL_AUDIO_DRIVER="dummy", FFCC_NO_CRASH_DIALOG="1", EOS_COOP_TRACE="1")
     env.setdefault("SDL_VIDEODRIVER", "offscreen")
-    procs, logs = {}, {}
+    procs, logs, own = {}, {}, {}
     relay = None
     if a.relay:
         relay = subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "skypc_relay.py"), "serve", "--port", "0"],
@@ -55,8 +55,11 @@ def main():
     for side, lines in scripts.items():
         d = os.path.join(out, side)
         os.makedirs(os.path.join(d, "data"))
+        # (the guest starts with other settings: it must take the host's for the session and leave its own file alone)
+        own[side] = ("game.coop=true\ninterface.achievement_toasts=false\n" if side == "host" else
+                     "game.coop=false\ngame.text_speed=3\ngame.dungeon_speed=2\ngame.no_tips=true\n")
         with open(os.path.join(d, "data", "settings.ini"), "w") as f:
-            f.write("game.coop=true\ninterface.achievement_toasts=false\n")
+            f.write(own[side])
         with open(os.path.join(d, "script.txt"), "w") as f:
             f.write("".join(line + "\n" for line in lines) + f"{END} shot {os.path.join(d, 'end.png')}\n")
         cmd = [a.skypc, a.rom, "--data-dir", os.path.join(d, "data"), "--input-script", os.path.join(d, "script.txt"),
@@ -97,6 +100,11 @@ def main():
             fails.append(f"{side}: never connected")
         if "coop: DESYNC" in t:
             fails.append(f"{side}: " + re.search(r"coop: DESYNC.*", t).group(0))
+    for side in scripts:
+        if open(os.path.join(out, side, "data", "settings.ini")).read() != own[side]:
+            fails.append(f"{side}: the session rewrote the settings file")
+    if "achievement: unlocked" in text["guest"]:
+        fails.append("guest: an achievement was unlocked")
     if not states["host"] or states["host"] != states["guest"]:
         fails.append(f"the states differ or are missing: host {states['host']}, guest {states['guest']}")
     for side, t in text.items():

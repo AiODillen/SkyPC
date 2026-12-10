@@ -208,7 +208,8 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 - The host's input router makes what the game gets in each frame, with its commands (`pass N`, ...), as for the DS
   comparison window; the guest plays that stream. The guest sends only its pad. State hashes are compared every 60 frames
   ("coop: DESYNC at frame N").
-- Refused: another build or ROM; other emulation settings or language (the guest has to match them by hand for now).
+- Refused: another build or ROM. The guest takes the host's emulation settings and language for the session; neither
+  program writes its settings file during one (changes made in the menu are not kept) **(call)**.
 - Locked: co-op on, the single-screen layout, the width of a 16:9 window (unless a picture shape is chosen), one console
   identity (no own wireless MAC for the second program on a PC).
 - Code: `game/src/netplay.{hpp,cpp}` (protocol; own small reliable-ordered layer over UDP, so no new dependency: **(call)**
@@ -217,8 +218,7 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 - Not done / limits **(call)**: two players (the protocol takes four, the router two); no encryption; no direct connection through the relay;
   guest has no touch and no app keys (menu, speed-up); no mid-session join or settings changes; invasion and bounty
   files beside a save are not sent, so do not host a save that has them; no direct test over a real network.
-  Achievements are not yet turned off for the guest: it can unlock them from the host's save (the "casual" proposal above
-  waits for the owner; do it before a release).
+  The guest unlocks no achievements (it is the host's save) **(call)**; the host unlocks as usual.
 
 ## Related, separate
 
