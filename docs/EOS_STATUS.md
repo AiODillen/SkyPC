@@ -1,5 +1,21 @@
 # Explorers of Sky port status
 
+## 2026-12-11: co-op: progress home, ready check, town walking (branch `online`)
+
+**Done**
+- A guest's XP, new moves and items (cleared dungeons) come home, partner levelled to match; kept when leaving midway.
+- Online dungeons begin with a ready check.
+- Guests walk their own Pokemon in town with own cameras; the host leads between maps. Seen with two processes: crew
+  room, guild scene into a dungeon, Treasure Town and a second town map, no differences. Four in the crew room.
+- 18 of 21 co-op tests pass; `scenario_coop_fight/free_roam/two_players` have no reference pictures in this worktree.
+
+**Broken / open**
+- Not played by hand; the full test suite has not been run on `online`. Guests cannot talk, shop or change maps alone;
+  story scenes do not include them. A guest's "forget which move?" menu is answered by the host (unchecked).
+
+**Next**
+- The owner's checks in docs/USER_CHECKS.md; then merge `online` or take guests' talk/shops (`game/src/coop_ground.cpp`).
+
 ## 2026-12-10 (5): co-op for up to four players (branch `online`)
 
 **Done**
@@ -11,10 +27,6 @@
 
 - Guests' own characters join the host's dungeons (docs/COOP.md "Own characters"); the host's team keeps its gains, and
   the guest's experience comes home with the partner levelled to match (ctest netplay_character).
-
-**Next**
-- Co-op town: guests walk (docs/COOP.md "Town"); open: other maps, talk/shops per player, story scenes with guests.
-  (BAG_ITEMS swap in `coop::switch_to`), then guests' own characters.
 
 ## 2026-12-10 (4): co-op online, own camera per player (branch `online`)
 

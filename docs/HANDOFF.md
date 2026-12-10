@@ -109,6 +109,12 @@ runs the tests that cover the change (`./dev port test -R <regex>`).
   same save).
 - Not done: deploying a server, team snapshots, invasions. Held items in town were not looked at (in dungeons they are bag items).
 
+## Co-op online (branch `online`) - 2026-12-11
+- Own characters `coop_character.cpp` (+ main.cpp `bring_home`/`keep_result`), town `coop_ground.cpp`, ready check
+  main.cpp `ready_check`. Test switches: `EOS_TEST_CHARACTER=<.coopchar>`, `EOS_TEST_GUEST_ITEM`, `EOS_COOP_NO_READY`.
+- Trap: ground actors only move with a hanger set (+6); attribute 0x100 is actor collision, 0x40 walls.
+- Trap: scripted test steps reach guests only through `record_step`; `acting`/`--story-point` go to both as arguments.
+
 ## Co-op (branch `coop`) - 2026-12-01
 - Design and state: `docs/COOP.md`. Hooks in `game/src/coop_hooks.cpp` (hooks.txt "Co-op"; every new hook also needs its
   name in cfie_hooks.cpp's hook table or the module refuses to load: "the game module needs the hook ...").

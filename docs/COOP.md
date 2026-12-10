@@ -326,8 +326,8 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   they come back where they stood.
 - Tests: `netplay_town` (walk, own cameras, guild scene, into a dungeon with the guest's character).
 - **Not done:** guests talking to townspeople or using shops; leaving for another map on their own; story scenes that
-  include the guests; tried only in the crew room and guild (not Treasure Town, the beach or crowded maps); 3-4 guests
-  in town untested.
+  include the guests; seen in the crew room, guild and Treasure Town (not the beach, interiors or
+  later-story maps); four players only in the crew room.
 
 ## Related, separate
 
