@@ -1,5 +1,16 @@
 # Explorers of Sky port status
 
+## 2026-12-10 (5): co-op for up to four players (branch `online`)
+
+**Done**
+- `game.coop_players` 2-4: turns, cameras, hosting, Co-op window; `netplay_four` passes (docs/COOP.md "Up to four players").
+
+- Fights scale with 3-4 players (HP and enemy density, docs/COOP.md "Fights with more players"); not tuned by playing.
+
+**Next**
+- A one-page bag per player
+  (BAG_ITEMS swap in `coop::switch_to`), then guests' own characters.
+
 ## 2026-12-10 (4): co-op online, own camera per player (branch `online`)
 
 **Done**

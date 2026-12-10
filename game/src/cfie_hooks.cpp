@@ -1108,6 +1108,20 @@ static void debug_warp(NtrCpu* c) {
         ntr_wr8(c, d + 0xCD39, uint8_t(id));       // dungeon::natural_weather
         ntr_wr16(c, d + 0xCD3A + 2 * id, 500);     // dungeon::weather_turns
     }
+    if (const char* n = std::getenv("EOS_TEST_PARTY")) {  // testing: the team has N members from the next floor on
+        const uint32_t table = ntr_rd32(c, 0x020B138C);   // TEAM_MEMBER_TABLE_PTR; +0x984C: the active team, 0x68 each
+        if (table) {
+            const uint32_t team = ntr_rd32(c, table + 0x984C);
+            constexpr uint16_t kSpecies[2] = {7, 4};  // Squirtle, Charmander
+            for (int i = 2; team && i < std::atoi(n) && i < 4; ++i) {
+                const uint32_t to = team + 0x68u * uint32_t(i), from = team + 0x68;
+                if ((ntr_rd8(c, to) & 1) || !(ntr_rd8(c, from) & 1)) continue;
+                for (uint32_t k = 0; k < 0x68; ++k) ntr_wr8(c, to + k, ntr_rd8(c, from + k));
+                ntr_wr16(c, to + 0xC, kSpecies[i - 2]);
+                std::fprintf(stderr, "test party: member %d added (copy of species %u)\n", i, unsigned(ntr_rd16(c, from + 0xC)));
+            }
+        }
+    }
     if (std::getenv("EOS_TEST_DARK")) {  // testing: a dark floor (display_data: visibility range 2, no light)
         const uint32_t disp = ntr_rd32(c, kDungeonPtr) + 0x1A21C;
         ntr_wr8(c, disp + 0x21, 2), ntr_wr8(c, disp + 0x23, 0), ntr_wr8(c, disp + 0x24, 0), ntr_wr8(c, disp + 0x2D, 1);
@@ -1601,6 +1615,8 @@ extern "C" void eos_coop_camera_tile_y(NtrCpu*);
 extern "C" void eos_coop_camera_pixel_x(NtrCpu*);
 extern "C" void eos_coop_camera_pixel_y(NtrCpu*);
 extern "C" int eos_coop_display_entity(NtrCpu*);
+extern "C" void eos_coop_enemy_hp(NtrCpu*, const uint32_t*);
+extern "C" void eos_coop_enemy_density(NtrCpu*);
 extern "C" int eos_coop_minimap_entity(NtrCpu*);
 extern "C" void eos_coop_draw_begin(NtrCpu*);
 extern "C" void eos_coop_draw_end(NtrCpu*, const uint32_t*);
@@ -1724,6 +1740,8 @@ void* find_hook(const char* name) {
         {"eos_coop_camera_tile_y", reinterpret_cast<void*>(&eos_coop_camera_tile_y)},
         {"eos_coop_camera_pixel_x", reinterpret_cast<void*>(&eos_coop_camera_pixel_x)},
         {"eos_coop_camera_pixel_y", reinterpret_cast<void*>(&eos_coop_camera_pixel_y)},
+        {"eos_coop_enemy_hp", reinterpret_cast<void*>(&eos_coop_enemy_hp)},
+        {"eos_coop_enemy_density", reinterpret_cast<void*>(&eos_coop_enemy_density)},
         {"eos_coop_display_entity", reinterpret_cast<void*>(&eos_coop_display_entity)},
         {"eos_coop_minimap_entity", reinterpret_cast<void*>(&eos_coop_minimap_entity)},
         {"eos_coop_draw_begin", reinterpret_cast<void*>(&eos_coop_draw_begin)},

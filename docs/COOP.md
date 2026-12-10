@@ -262,6 +262,22 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   blinded / cross-eyed (the game takes these from the camera's target, so the guest may get the host's). A difference
   would show as "coop: DESYNC".
 
+## Up to four players (2026-12-10)
+
+- `game.coop_players` (2-4, an emulation setting; the Co-op window's "Players", or `--coop-players N`). Team slot N is
+  player N+1; a player whose slot has no member watches. The host waits until all have joined; no joining later.
+- Guests get their slot in join order. The router takes every guest's pad each frame; free roam as with two.
+- Tested (`netplay_four`) with `EOS_TEST_PARTY=4`, which copies the partner into the active team (members appear from
+  the next floor). Real third and fourth characters come with "bring your own character".
+- Not done: choosing who is who, a lobby listing who has joined.
+
+## Fights with more players (2026-12-10)
+
+- Per player beyond two, enemies get `game.coop_scaling` percent more HP and floors that much more of them (default 35;
+  four players: 170%). Two players play as the game is made (it expects a partner). Allies, shopkeepers and the team are
+  left alone; damage is not changed. Hooks after `SpawnMonster` and before `GenerateFloor`.
+- **Not tuned by playing.** Respawn pace, monster house size and experience are unchanged.
+
 ## Related, separate
 
 The game's own local wireless (Friend Rescue, mail exchange) could run over melonDS's Wi-Fi emulation (`Wifi.cpp` is

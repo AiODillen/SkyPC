@@ -32,6 +32,7 @@ def main():
     ap.add_argument("--host-steps", help="with --rooms: the host's script after resuming, lines split by '|'")
     ap.add_argument("--guest-steps", help="with --rooms: the guest's script, lines split by '|'")
     ap.add_argument("--shot-at", help="with --rooms: screenshot frames, comma-separated")
+    ap.add_argument("--players", type=int, default=2, help="how many take part (extra ones are guest3, guest4)")
     ap.add_argument("--rooms", help="testing by eye: the partner is warped away (KEY=VALUE of an EOS_WARP_* variable, "
                     "pairs split by '|'), then screenshots of both sides")
     a = ap.parse_args()
@@ -65,6 +66,8 @@ def main():
         if a.shot_at:
             shot_at = [int(n) for n in a.shot_at.split(",")]
     env.setdefault("SDL_VIDEODRIVER", "offscreen")
+    for n in range(3, a.players + 1):  # (more guests, each walking a little)
+        scripts[f"guest{n}"] = [f"{2400 + 300 * n} press Left 60"]
     procs, logs, own = {}, {}, {}
     relay = None
     if a.relay:
@@ -76,7 +79,7 @@ def main():
         d = os.path.join(out, side)
         os.makedirs(os.path.join(d, "data"))
         # (the guest starts with other settings: it must take the host's for the session and leave its own file alone)
-        own[side] = ("game.coop=true\ninterface.achievement_toasts=false\n" if side == "host" else
+        own[side] = (f"game.coop=true\ngame.coop_players={a.players}\ninterface.achievement_toasts=false\n" if side == "host" else
                      "game.coop=false\ngame.text_speed=3\ngame.dungeon_speed=2\ngame.no_tips=true\n")
         with open(os.path.join(d, "data", "settings.ini"), "w") as f:
             f.write(own[side])

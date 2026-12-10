@@ -104,7 +104,7 @@ bool load(const std::filesystem::path& path, Script& script, std::string& error)
         }
         in >> cmd;
         Step s;
-        if (cmd == "p2") s.player = 2, in >> cmd;  // (co-op: player 2's controller)
+        if (cmd == "p2" || cmd == "p3" || cmd == "p4") s.player = cmd[1] - '0', in >> cmd;  // (co-op: another player's controller)
         in >> arg;
         s.frame = when[0] == '+' ? last + std::strtoull(when.c_str() + 1, nullptr, 10) : std::strtoull(when.c_str(), nullptr, 10);
         bool ok = true;

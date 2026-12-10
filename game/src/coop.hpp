@@ -8,6 +8,8 @@ struct NtrCpu;
 
 namespace cfie {
 extern bool coop;                         // setting game.coop (an emulation setting: it changes the game)
+extern int coop_scaling;                  // % more enemy HP and enemies per player beyond two (game.coop_scaling)
+extern int coop_players;                  // 2-4: team slots 0.. are players' (setting game.coop_players)
 // Netplay: the team slot this player's dungeon camera follows (0 host, 1 guest), or -1: between the two (one screen).
 // Only the picture: the camera's position does not feed the game (docs/COOP.md "Own views").
 extern int coop_view;

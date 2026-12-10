@@ -134,6 +134,8 @@ std::map<std::string, std::string> emulation_settings(const Settings& s) {
             {"push_allies", s.push_allies ? "1" : "0"},
             {"move_combo", s.move_combo ? "1" : "0"},
             {"coop", s.coop ? "1" : "0"},
+            {"coop_players", std::to_string(s.coop_players)},
+            {"coop_scaling", std::to_string(s.coop_scaling)},
             {"partner_traps", s.partner_traps ? "1" : "0"},
             {"pitfall_tweak", s.pitfall_tweak ? "1" : "0"},
             {"no_one_room_mh", s.no_one_room_mh ? "1" : "0"},
@@ -167,6 +169,8 @@ void apply_emulation_settings(Settings& s, const std::string& text) {
         if (key == "cpu_speed") s.cpu_speed = n == 1 || n == 2 ? n : 4;
         if (key == "dungeon_speed") s.dungeon_speed = std::clamp(n, 1, 4);
         if (key == "text_speed") s.text_speed = std::clamp(n, 1, 5);
+        if (key == "coop_scaling") s.coop_scaling = std::clamp(n, 0, 100);
+        if (key == "coop_players") s.coop_players = std::clamp(n, 2, 4);
         if (key == "exp_share") s.exp_share = std::clamp(n, 0, 100);
         if (key == "starter") s.starter = std::clamp(n, 0, 0x4FF);
         if (key == "aspect") s.aspect = Aspect(std::clamp(n, 0, int(Aspect::Auto)));
@@ -187,6 +191,8 @@ void apply_qol(const Settings& s) {
     cfie::push_allies = s.push_allies;
     cfie::move_combo = s.move_combo;
     cfie::coop = s.coop;
+    cfie::coop_players = std::clamp(s.coop_players, 2, 4);
+    cfie::coop_scaling = std::clamp(s.coop_scaling, 0, 100);
     cfie::partner_traps = s.partner_traps;
     cfie::pitfall_tweak = s.pitfall_tweak;
     cfie::no_one_room_mh = s.no_one_room_mh;
@@ -2857,7 +2863,9 @@ public:
         const std::string require = settings_line();
         const std::string id = report::version() + " " + ntr::crc32_hex(ntr::crc32(rom));
         const bool hosting = coop_port != 0;
-        const std::string waiting = hosting ? "Waiting for player 2" : "Joining";
+        const int guests = std::clamp(settings.coop_players, 2, 4) - 1;
+        const std::string others = guests == 1 ? "player 2" : std::to_string(guests) + " players";
+        const std::string waiting = hosting ? "Waiting for " + others : "Joining";
         bool cancelled = false;
         ui::Modal* box = nullptr;
         if (ui_ready_) {
@@ -2865,7 +2873,7 @@ public:
             auto modal = std::make_unique<ui::Modal>(ui::Modal::Props{
                 .title = waiting,
                 .bodyText = !coop_relay.empty() ? "Asking the relay " + coop_relay + "."
-                            : hosting ? "Player 2 joins with this computer's address and port " + std::to_string(coop_port) + " (UDP)."
+                            : hosting ? "The others join with this computer's address and port " + std::to_string(coop_port) + " (UDP)."
                                       : "Looking for the host at " + coop_address + ".",
                 .actions = {ui::ModalAction{.label = "Cancel", .onPressed = give_up, .id = "coop-cancel"}},
                 .onDismiss = give_up,
@@ -2878,14 +2886,14 @@ public:
         std::unique_ptr<netplay::Session> session;
         idle();  // (the window shows before the relay is asked)
         if (hosting) {
-            if (coop_relay.empty()) std::fprintf(stderr, "coop: waiting for player 2 on UDP port %d\n", coop_port);
+            if (coop_relay.empty()) std::fprintf(stderr, "coop: waiting for %s on UDP port %d\n", others.c_str(), coop_port);
             session = netplay::Session::host(
                 uint16_t(coop_port), id, {require, options.save_data, options.wifi_settings}, 600, error, coop_relay,
                 [&](const std::string& code) {
-                    std::fprintf(stderr, "coop: room code %s, waiting for player 2\n", code.c_str());
-                    if (box && !cancelled) box->set_body_text("Room code: " + code + ". Player 2 joins with it.");
+                    std::fprintf(stderr, "coop: room code %s, waiting for %s\n", code.c_str(), others.c_str());
+                    if (box && !cancelled) box->set_body_text("Room code: " + code + ". The others join with it.");
                 },
-                idle);
+                idle, guests);
         } else {
             session = netplay::Session::join(coop_address, id, 60, error, coop_relay, idle);
             if (session) {
@@ -2923,7 +2931,7 @@ public:
     // Co-op netplay: every peer gets the same width from the game (a 16:9 picture, unless a shape is chosen).
     void start_netplay(std::unique_ptr<netplay::Session> session) {
         net_ = std::move(session);
-        cfie::coop_view = net_->hosting() ? 0 : 1;  // (each sees their own Pokemon)
+        cfie::coop_view = net_->slot();  // (each sees their own Pokemon)
         restore_extra_ = window_extra(1280, 720);
         if (!net_->hosting()) unpaced = true;  // (the host's frames set the pace)
         if (!net_->hosting()) ach_paused_ = true;  // (it is the host's save: the guest earns nothing from it)
@@ -3643,7 +3651,7 @@ private:
 
     // Co-op (coop.hpp): player 2's controller, the second gamepad (unless a replay owns the input) and the script's `p2` steps.
     // Returns false when there is no player 2 (no second gamepad, no p2 steps): then player 1 plays both members.
-    bool coop_player2(uint32_t& held, uint32_t& pressed, cfie::Stick& stick, bool exclusive, float dead) {
+    bool coop_player(int who, uint32_t& held, uint32_t& pressed, cfie::Stick& stick, bool exclusive, float dead) {  // who: 1-3
         const input::Bindings& c = settings.controls;
         bool present = false;
         held = pressed = 0;
@@ -3651,11 +3659,12 @@ private:
         float lx = 0, ly = 0;
         if (net_) {  // (co-op host: player 2 is the guest)
             netplay::Pad p;
-            if (!net_->guest_pad(p, [this] { return pump_events(); })) {
-                if (!net_left_) {
-                    net_left_ = true;
-                    std::fprintf(stderr, "coop: player 2 left\n");
-                    ui::push_toast({"info", "Player 2 left", "You play on; their partner no longer takes orders.", std::chrono::seconds(6)});
+            if (!net_->guest_pad(who, p, [this] { return pump_events(); })) {
+                if (!(net_left_ & 1u << who)) {
+                    net_left_ |= 1u << who;
+                    const std::string name = "Player " + std::to_string(who + 1);
+                    std::fprintf(stderr, "coop: player %d left\n", who + 1);
+                    ui::push_toast({"info", name + " left", "You play on; their Pokémon no longer takes orders.", std::chrono::seconds(6)});
                 }
                 return false;
             }
@@ -3664,7 +3673,7 @@ private:
             stick = {p.ax, p.ay};
             return true;
         }
-        if (gamepad2_ && !exclusive) {
+        if (who == 1 && gamepad2_ && !exclusive) {
             present = true;
             for (int i = 0; i < input::kFirstAppAction; i++)
                 if (input::pad_held(gamepad2_, c.pad[i], dead)) held |= kDsBits[i];
@@ -3674,11 +3683,11 @@ private:
             }
         }
         const uint64_t f = frames_ + 1;
-        for (const ScriptStep& s : script)  // (a script with player 2 in it has player 2 from the start, as a connected gamepad)
-            if (s.player == 2) { present = true; break; }
+        for (const ScriptStep& s : script)  // (a script with this player in it has them from the start, as a connected gamepad)
+            if (s.player == who + 1) { present = true; break; }
         for (const ScriptStep& s : script) {
             if (s.frame > f) break;
-            if (s.player != 2) continue;
+            if (s.player != who + 1) continue;
             if (f >= s.frame + s.frames) continue;
             held |= s.buttons;
             pressed |= s.taps;
@@ -3693,28 +3702,34 @@ private:
             const float pushed = std::min((length - dead) / (1 - dead), 1.0f);
             if (c.analog_movement != cfie::AnalogMovement::Off) stick = {lx / length * pushed, ly / length * pushed};
         }
-        pressed |= held & ~coop_p2_held_;
-        coop_p2_held_ = held;
+        pressed |= held & ~coop_held_[who];
+        coop_held_[who] = held;
         return present;
     }
 
-    // Co-op input router: in a dungeon, on the turns of player 2's team member (cfie::coop_acting_slot, from the game's own
-    // input loop) the game gets player 2's controller instead of player 1's. Runs before the recorder, so a recording (and a
-    // bug dump) holds what the game got and replays without player 2.
+    // Co-op input router: in a dungeon, on the turns of another player's team member (cfie::coop_acting_slot, from the game's
+    // own input loop) the game gets that player's controller instead of player 1's. Runs before the recorder, so a recording
+    // (and a bug dump) holds what the game got and replays without the others.
     void coop_route(uint32_t& b, bool& touching, cfie::Stick& stick, bool exclusive, float dead) {
-        uint32_t held, pressed;
-        cfie::Stick s2;
-        const bool p2 = coop_player2(held, pressed, s2, exclusive, dead);
-        if (!cfie::coop || !p2 || !presenter_.dungeon() || input_hold_) return;
+        uint32_t held[4] = {}, pressed[4] = {};
+        cfie::Stick sticks[4];
+        bool present[4] = {};
+        for (int who = 1; who < cfie::coop_players; ++who)  // (every guest's pad is taken every frame)
+            present[who] = coop_player(who, held[who], pressed[who], sticks[who], exclusive, dead);
+        if (!cfie::coop || !(present[1] || present[2] || present[3]) || !presenter_.dungeon() || input_hold_) return;
         const int slot = cfie::coop_acting_slot.load(std::memory_order_relaxed);
-        // Free roam (COOP.md step 2c): with no enemy in view, the acting player passes when it presses nothing while the
-        // other holds a direction, so the other walks without waiting. Recorded as `pass N` (the replay has no player 2).
+        if (slot < 0 || slot >= cfie::coop_players) return;
+        // Free roam (COOP.md step 2c): with no enemy in view, the acting player passes when it presses nothing while another
+        // holds a direction, so the others walk without waiting. Recorded as `pass N` (the replay has no other players).
         constexpr uint32_t kDirs = ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight;
-        const uint32_t mine = slot == 1 ? held | pressed : b | presses_, other = slot == 1 ? b : held;
+        const uint32_t mine = slot ? held[slot] | pressed[slot] : b | presses_;
+        uint32_t other = slot ? b : 0;
+        for (int who = 1; who < cfie::coop_players; ++who)
+            if (who != slot) other |= held[who];
         if (const char* t = std::getenv("EOS_COOP_TRACE"); t && std::atoi(t) >= 2 && frames_ % 60 == 0)
             std::fprintf(stderr, "coop-route: frame %llu slot %d mine %x other %x enemy %d request %d go %d,%d->%d,%d\n", (unsigned long long)frames_, slot,
                          mine, other, int(cfie::coop_enemy_in_view.load()), cfie::coop_request_pass.load(), cfie::leader_x.load(), cfie::leader_y.load(), cfie::stairs_x.load(), cfie::stairs_y.load());
-        if ((slot == 0 || slot == 1) && !mine && (other & kDirs) && !cfie::coop_enemy_in_view.load(std::memory_order_relaxed) &&
+        if (!mine && (other & kDirs) && !cfie::coop_enemy_in_view.load(std::memory_order_relaxed) &&
             !cfie::coop_request_pass.load(std::memory_order_relaxed)) {
             const std::string step = "pass " + std::to_string(slot);
             cfie::coop_request_pass = slot + 1;
@@ -3722,11 +3737,11 @@ private:
             checkpoint_recorder_.command(frames_ + 1, step);
             if (compare_ || net_) compare_steps_.push_back(step);
         }
-        if (slot != 1) return;
-        b = held;
-        presses_ = pressed;
+        if (!slot || !present[slot]) return;  // (a player who left: player 1 chooses for their Pokemon)
+        b = held[slot];
+        presses_ = pressed[slot];
         touching = false;
-        stick = s2;
+        stick = sticks[slot];
         cfie::stick = stick;
     }
 
@@ -4201,13 +4216,13 @@ private:
     bool settings_dirty_ = false;  // changed since settings.ini was written
     static constexpr int kCoopPort = 47600;  // the Co-op window's host listens here without a relay
     std::string net_over_;                   // why a guest's session ended
-    bool net_left_ = false;                  // the host has said that player 2 left
+    uint32_t net_left_ = 0;                  // the guests the host has said left (a bit each)
     ntr::VideoSettings sent_video_;
     bool title_dirty_ = false;
     SDL_AudioStream* audio_ = nullptr;
     SDL_Gamepad* gamepad_ = nullptr;
     SDL_Gamepad* gamepad2_ = nullptr;  // co-op: player 2's gamepad (the second one connected)
-    uint32_t coop_p2_held_ = 0;        // co-op: player 2's DS buttons last frame (its presses are the new ones)
+    uint32_t coop_held_[4] = {};       // co-op: the other players' DS buttons last frame (their presses are the new ones)
     ntr::Runtime* runtime_ = nullptr;
     std::chrono::steady_clock::time_point next_frame_;
     double emu_time_ = 0;          // display-rate 3D: when the current emulated frame went on screen (seconds)
@@ -5187,6 +5202,7 @@ int main(int argc, char** argv) {
     bool verify_state_only = false, ignore_bug_state_version = false;
     bool follow_input = false;  // --follow-input
     int coop_port = 0;          // --coop-host
+    int coop_players = 0;       // --coop-players (0: the setting)
     std::string coop_address;   // --coop-join
     std::string coop_relay;     // --coop-relay: both go through it; --coop-join then takes the room code
     bool host_coop_from_menu = false;
@@ -5203,6 +5219,8 @@ int main(int argc, char** argv) {
             follow_input = true;
         else if (a == "--coop-host" && i + 1 < argc)
             coop_port = std::atoi(argv[++i]);
+        else if (a == "--coop-players" && i + 1 < argc)
+            coop_players = std::atoi(argv[++i]);
         else if (a == "--coop-join" && i + 1 < argc)
             coop_address = argv[++i];
         else if (a == "--coop-from-menu")  // (the Co-op window's restart)
@@ -5728,6 +5746,7 @@ int main(int argc, char** argv) {
             return 2;
         }
         host.settings.coop = true;
+        if (coop_players) host.settings.coop_players = std::clamp(coop_players, 2, 4);
         host.settings.layout.layout = video::Layout::Single;
         host.settings.online_enabled = false;  // (invasions and bounties would change one side's game only)
         options.same_console = true;

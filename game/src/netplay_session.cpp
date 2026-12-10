@@ -251,7 +251,7 @@ Session::~Session() {
 
 std::unique_ptr<Session> Session::host(std::uint16_t port, const std::string& game, const Start& start, int seconds,
                                        std::string& error, const std::string& relay,
-                                       const std::function<void(const std::string&)>& on_code, const Idle& idle) {
+                                       const std::function<void(const std::string&)>& on_code, const Idle& idle, int guests) {
     auto impl = std::make_unique<Impl>();
     if (!relay.empty() && !resolve(relay, impl->relay)) {
         error = "not an address:port: " + relay;
@@ -271,8 +271,8 @@ std::unique_ptr<Session> Session::host(std::uint16_t port, const std::string& ga
     }
     impl->host = std::make_unique<Host>(game, start);
     Host& h = *impl->host;
-    if (!impl->wait([&] { return h.guests() > 0 && h.all_ready(); }, now_ms() + std::uint64_t(seconds) * 1000, idle)) {
-        error = "nobody joined";
+    if (!impl->wait([&] { return h.guests() >= guests && h.all_ready(); }, now_ms() + std::uint64_t(seconds) * 1000, idle)) {
+        error = h.guests() ? "not enough players joined" : "nobody joined";
         return nullptr;
     }
     h.begin();
@@ -317,11 +317,13 @@ const Start& Session::start() const {
     return s ? *s : impl_->no_start;
 }
 
-bool Session::guest_pad(Pad& pad, const Idle& idle) {
+int Session::slot() const { return impl_->client ? impl_->client->slot() : 0; }
+
+bool Session::guest_pad(int slot, Pad& pad, const Idle& idle) {
     Host& h = *impl_->host;
     impl_->pump(0);
     if (!h.can_advance() && !impl_->wait([&] { return h.can_advance(); }, 0, idle)) return false;
-    return h.pad(1, pad);
+    return h.pad(slot, pad);
 }
 
 void Session::send(const Frame& frame) {

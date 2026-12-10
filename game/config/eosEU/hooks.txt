@@ -288,6 +288,9 @@ ov029 022e3924 point eos_coop_camera_pixel_y    #   `strh r2, [r4, #0xa]`
 # Netplay: visibility is asked for the game's camera and both players' (coop::any_view).
 ov029 022e2eb4 instead eos_coop_display_entity  # ShouldDisplayEntity: shown, and so animated
 ov029 022e2dd8 instead eos_coop_minimap_entity  # ShouldMinimapDisplayEntity
+# Fairness with 3-4 players: tougher and more enemies.
+ov029 022fda80 after eos_coop_enemy_hp          # SpawnMonster
+ov029 0233b2bc before eos_coop_enemy_density    # GenerateFloor
 # Netplay: floor items and monsters are drawn by this player's own camera.
 ov029 023463b4 before eos_coop_draw_begin       # DisplayItem
 ov029 023463b4 after eos_coop_draw_end

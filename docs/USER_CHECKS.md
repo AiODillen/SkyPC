@@ -7,6 +7,7 @@ with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
 
+- Co-op with 3-4 players: do the tougher floors (+35% enemy HP and enemies per player beyond two) feel fair?
 - Co-op test run: the dungeon menu opened by itself about 2000 frames after the leader was warped away by the test cheat
   (`EOS_WARP_WHO=0 EOS_WARP_MONSTER=5,2`, B1F Drenched Bluff; one PC too). Not seen in normal play yet.
 - Co-op online, own cameras: walk far apart; throw items and use ranged moves across rooms; any wrong view with

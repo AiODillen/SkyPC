@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "coop.hpp"
+#include <algorithm>
 #include <cstring>
 #include "ntr/recomp.h"
 
@@ -19,6 +20,8 @@ std::atomic<int> coop_request_pass{0};
 
 namespace cfie {
 int coop_view = -1;
+int coop_players = 2;
+int coop_scaling = 35;
 }
 
 namespace {
@@ -60,7 +63,7 @@ bool camera_at(NtrCpu* c, CameraAt& at) {
     // (team control makes the member whose turn it is the leader, while the camera stays on the one before: for a view of
     // one's own, a camera on either player counts. Panning to anything else stays the game's.)
     if (c->r[5] != ntr_rd32(c, kLeaderPtr) &&
-        !(mode == kOwnView && (c->r[5] == team_monster(c, d, 0) || c->r[5] == team_monster(c, d, 1))))
+        !(mode == kOwnView && coop::owner(c, c->r[5]) >= 0))
         return false;
     auto read = [&](uint32_t e) {
         return CameraAt{int16_t(ntr_rd16(c, e + 4)), int16_t(ntr_rd16(c, e + 6)), int32_t(ntr_rd32(c, e + 0xC)),
@@ -117,7 +120,7 @@ int any_view(NtrCpu* c, uint32_t function) {
     };
     uint32_t regs[16], result = 0;
     std::memcpy(regs, c->r, sizeof regs);
-    for (int slot = -1; slot < 2 && !(result & 0xFF); ++slot) {
+    for (int slot = -1; slot < cfie::coop_players && !(result & 0xFF); ++slot) {
         View v{was.tile_x, was.tile_y, uint16_t(game_camera_x), uint16_t(game_camera_y), was.target};
         if (slot >= 0) {
             const uint32_t e = team_monster(c, d, slot);
@@ -141,7 +144,7 @@ int any_view(NtrCpu* c, uint32_t function) {
 int owner(NtrCpu* c, uint32_t entity) {
     if (!cfie::coop) return -1;
     const int slot = team_slot(c, entity);
-    return slot == 0 || slot == 1 ? slot : -1;
+    return slot >= 0 && slot < cfie::coop_players ? slot : -1;
 }
 
 void note_leader_frame(NtrCpu* c) {
@@ -162,12 +165,15 @@ void switch_to(NtrCpu* c, uint32_t entity) {
     }
     if (changed && std::getenv("EOS_COOP_TRACE")) {
         const uint32_t d = ntr_rd32(c, kDungeonPtr);
-        int pos[2][2] = {{-1, -1}, {-1, -1}};
-        for (int i = 0; i < 2 && d; i++)
+        int pos[4][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}};
+        for (int i = 0; i < cfie::coop_players && d; i++)
             if (const uint32_t e = ntr_rd32(c, d + kTeamEntities + 4u * uint32_t(i)))
                 pos[i][0] = int16_t(ntr_rd16(c, e + 4)), pos[i][1] = int16_t(ntr_rd16(c, e + 6));
-        std::fprintf(stderr, "coop: slot %d acts (frame %u), slot 0 at %d,%d, slot 1 at %d,%d\n", slot, ntr_rd32(c, 0x022A3E8C),
-                     pos[0][0], pos[0][1], pos[1][0], pos[1][1]);
+        char more[48] = "";
+        for (int i = 2, n = 0; i < cfie::coop_players; i++)
+            n += std::snprintf(more + n, sizeof more - n, ", slot %d at %d,%d", i, pos[i][0], pos[i][1]);
+        std::fprintf(stderr, "coop: slot %d acts (frame %u), slot 0 at %d,%d, slot 1 at %d,%d%s\n", slot, ntr_rd32(c, 0x022A3E8C),
+                     pos[0][0], pos[0][1], pos[1][0], pos[1][1], more);
     }
 }
 }  // namespace coop
@@ -175,8 +181,8 @@ void switch_to(NtrCpu* c, uint32_t entity) {
 // Simultaneous moves (COOP.md step 2b): the game shows pending moves (DisplayActions) before each leader turn, and team control
 // before each member's turn, with a camera move to the member. In co-op player 2's turn skips both: player 1's move stays
 // pending, player 2 chooses on the same picture, and both moves (with the AI's) are shown together on player 1's next turn.
-static bool player2_turn(NtrCpu* c) {
-    return cfie::coop && team_slot(c, ntr_rd32(c, kLeaderPtr)) == 1;
+static bool player2_turn(NtrCpu* c) {  // (any player but the first)
+    return coop::owner(c, ntr_rd32(c, kLeaderPtr)) > 0;
 }
 extern "C" int eos_coop_skip_display(NtrCpu* c) {  // RunLeaderTurn 0x022ECD48 `bl DisplayActions` (r0 = shown anything)
     if (!player2_turn(c)) return 0;
@@ -258,4 +264,33 @@ extern "C" void eos_coop_draw_end(NtrCpu* c, const uint32_t*) {
     ntr_wr16(c, disp, uint16_t(game_tile_x));
     ntr_wr16(c, disp + 2, uint16_t(game_tile_y));
     drawing = false;
+}
+
+// Fairness (docs/COOP.md): the game expects a hero and a partner; every further player makes enemies tougher and more.
+static int coop_scale_percent() {  // 100 = as the game
+    return cfie::coop ? 100 + cfie::coop_scaling * std::max(cfie::coop_players - 2, 0) : 100;
+}
+extern "C" void eos_coop_enemy_hp(NtrCpu* c, const uint32_t*) {  // after SpawnMonster: r0 = the entity
+    const int percent = coop_scale_percent();
+    const uint32_t e = c->r[0];
+    if (percent == 100 || e < 0x02000000 || e >= 0x02400000 || ntr_rd32(c, e) != 1) return;
+    const uint32_t m = ntr_rd32(c, e + 0xB4);
+    // (+6: not on the team; +8 / +9: an ally or a shopkeeper stay as they are)
+    if (!ntr_rd8(c, m + 6) || ntr_rd8(c, m + 8) || ntr_rd8(c, m + 9)) return;
+    const int was = int16_t(ntr_rd16(c, m + 0x12));
+    const uint16_t now = uint16_t(std::clamp(was * percent / 100, 1, 999));
+    ntr_wr16(c, m + 0x12, now);
+    ntr_wr16(c, m + 0x10, now);
+    if (std::getenv("EOS_COOP_TRACE")) std::fprintf(stderr, "coop: enemy %u hp %d -> %u\n", unsigned(ntr_rd16(c, m + 2)), was, unsigned(now));
+}
+extern "C" void eos_coop_enemy_density(NtrCpu* c) {  // GenerateFloor, on entry: floor_properties::enemy_density
+    const int percent = coop_scale_percent();
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    if (percent == 100 || !d) return;
+    const uint32_t at = d + 0x286B2 + 6;
+    const int was = int8_t(ntr_rd8(c, at));  // (negative: that many exactly)
+    if (!was) return;
+    const int now = std::clamp(was * percent / 100, -127, 127);
+    ntr_wr8(c, at, uint8_t(now));
+    if (std::getenv("EOS_COOP_TRACE")) std::fprintf(stderr, "coop: enemy density %d -> %d\n", was, now);
 }

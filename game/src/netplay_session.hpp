@@ -18,11 +18,11 @@ public:
     // Called while a wait goes on (window events); false gives up.
     using Idle = std::function<bool()>;
 
-    // Listens on UDP `port` (or opens a room on `relay`, "address:port"; the code goes to `on_code`) and waits for one
-    // guest to be ready. Null and `error` on failure or after `seconds`.
+    // Listens on UDP `port` (or opens a room on `relay`, "address:port"; the code goes to `on_code`) and waits for
+    // `guests` guests to be ready. Null and `error` on failure or after `seconds`.
     static std::unique_ptr<Session> host(std::uint16_t port, const std::string& game, const Start& start, int seconds,
                                          std::string& error, const std::string& relay = {},
-                                         const std::function<void(const std::string&)>& on_code = {}, const Idle& idle = {});
+                                         const std::function<void(const std::string&)>& on_code = {}, const Idle& idle = {}, int guests = 1);
     // Joins the host at "address:port" (with a `relay`: the room code) and waits for the start data.
     static std::unique_ptr<Session> join(const std::string& address, const std::string& game, int seconds, std::string& error,
                                          const std::string& relay = {}, const Idle& idle = {});
@@ -31,8 +31,9 @@ public:
     bool hosting() const;
     const Start& start() const;  // guest: what the host sent
 
-    // Host: waits while a guest is too far behind, then gives player 2's pad (false: no guest any more).
-    bool guest_pad(Pad& pad, const Idle& idle);
+    int slot() const;  // which player this is: the host 0, guests 1-3 in the order they came
+    // Host: waits while a guest is too far behind, then gives player `slot`'s pad (false: that guest is gone).
+    bool guest_pad(int slot, Pad& pad, const Idle& idle);
     void send(const Frame& frame);
     // Guest: sends this player's pad and waits for the next frame. False: the session is over (error()).
     bool next_frame(const Pad& pad, Frame& frame, const Idle& idle);

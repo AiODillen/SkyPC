@@ -318,6 +318,12 @@ if(TARGET skypc AND FFCC_ROM)
       --rooms= "--host-steps=1000 stairs|1100 press A 2|1160 press A 2|1220 press A 2|1280 press A 2|1340 press A 2|1400 press A 2|1460 press A 2|1520 press A 2|1580 press A 2|1640 press A 2|1700 press A 2|1760 press A 2|1820 press A 2|1880 press A 2|1940 press A 2|2000 press A 2|2060 press A 2|2600 press Right 60|2800 press Down 60"
       "--guest-steps=2700 press Left 60|2900 press Up 60|3100 press Left 60" --skypc $<TARGET_FILE:skypc>
       --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff> --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_stairs)
+  # Four players: two more members join the team at the stairs (test switch), each with their own turn and camera.
+  add_test(NAME netplay_four COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py
+      --rooms=EOS_TEST_PARTY=4 --players=4 "--host-steps=1000 stairs|1100 press A 2|1160 press A 2|1220 press A 2|1280 press A 2|1340 press A 2|1400 press A 2|1460 press A 2|1520 press A 2|1580 press A 2|1640 press A 2|1700 press A 2|1760 press A 2|1820 press A 2|1880 press A 2|1940 press A 2|2000 press A 2|2060 press A 2|2600 press Right 60|2800 press Down 60"
+      "--guest-steps=2700 press Left 60|2900 press Up 60|3100 press Left 60" --skypc $<TARGET_FILE:skypc>
+      --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff> --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_four)
+  set_tests_properties(netplay_four PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   set_tests_properties(netplay_dark netplay_stairs PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   # Every script= row of the scene layout table: the row is chosen, no Controls chart shown, the picture matches.
   add_test(NAME scene_layout_table COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/scene_layout_test.py
