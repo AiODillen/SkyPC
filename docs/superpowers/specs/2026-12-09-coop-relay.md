@@ -1,6 +1,6 @@
 # Co-op relay: protocol (2026-12-09)
 
-Status: **server built and tested (`server/skypc_relay.py`, `server/test_relay.py`); the game has no relay client yet, not deployed.**
+Status: **server built and tested (`server/skypc_relay.py`, `server/test_relay.py`); the game's client is `game/src/netplay_session.cpp` (relayed only, no hole punching yet), not deployed.**
 It is the "one small service" of `docs/COOP.md`, Network: room codes (rendezvous) and a UDP relay fallback. It forwards
 packets only. Lines marked **(call)** were decided by the writer while the owner was away, not by the owner.
 
