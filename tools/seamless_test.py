@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Seamless play over loopback (docs/COOP.md "Seamless design"): two games, each with its own save, in town. Each walks
+its own hero; each must show the other where it says it is. Paced (real time), because the two are not in lockstep.
+
+  python3 tools/seamless_test.py --skypc build/game/skypc --rom ROM --out DIR
+
+Exit code 0 pass, 1 fail, 77 skipped (no test save or ROM here: scenarios/ is git-ignored).
+"""
+import argparse
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--skypc", required=True)
+    ap.add_argument("--rom", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--save", default=os.path.join(ROOT, "scenarios", "eos-guild", "start", "game.sav"))
+    ap.add_argument("--save2", help="the second player's save (default: the same)")
+    a = ap.parse_args()
+    if not os.path.exists(a.rom) or not os.path.exists(a.save):
+        print("skip: no ROM or no test save")
+        return 77
+    out = os.path.abspath(a.out)
+    shutil.rmtree(out, ignore_errors=True)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    resume = [f"{f} press A 2" for f in range(600, 870, 45)]
+    scripts = {"one": resume + ["1600 press Left 60"], "two": resume + ["1900 press Right 20", "1920 press Down 30"]}
+    env = dict(os.environ, SDL_AUDIO_DRIVER="dummy", FFCC_NO_CRASH_DIALOG="1", EOS_COOP_TRACE="1")
+    env.setdefault("SDL_VIDEODRIVER", "offscreen")
+    end = 3000
+    procs, logs = {}, {}
+    for side, lines in scripts.items():
+        d = os.path.join(out, side)
+        os.makedirs(os.path.join(d, "data"))
+        with open(os.path.join(d, "data", "settings.ini"), "w") as f:
+            f.write("interface.achievement_toasts=false\n")
+        with open(os.path.join(d, "script.txt"), "w") as f:
+            f.write("".join(line + "\n" for line in lines) + f"{end - 200} shot {os.path.join(d, 'town.png')}\n")
+        shutil.copy(a.save2 if side == "two" and a.save2 else a.save, os.path.join(d, "game.sav"))
+        cmd = [a.skypc, a.rom, "--data-dir", os.path.join(d, "data"), "--input-script", os.path.join(d, "script.txt"),
+               "--save-file", os.path.join(d, "game.sav"), "--read-only-save", "--renderer", "software", "--no-interpolate",
+               "--window-size", "512x384", "--exit-after-frames", str(end if side == "two" else end + 300), "--seamless"]
+        cmd += ["--coop-host", str(port)] if side == "one" else ["--coop-join", f"127.0.0.1:{port}"]
+        logs[side] = os.path.join(d, "run.log")
+        procs[side] = subprocess.Popen(cmd, stdout=open(logs[side], "w"), stderr=subprocess.STDOUT, env=env, cwd=ROOT)
+        time.sleep(3 if side == "one" else 0)  # (the second joins a game already running)
+    fails = []
+    for side, p in procs.items():
+        try:
+            if p.wait(timeout=600) != 0:
+                fails.append(f"{side}: exit code {p.returncode}")
+        except subprocess.TimeoutExpired:
+            p.kill()
+            fails.append(f"{side}: timed out")
+    text = {side: open(path, errors="replace").read() for side, path in logs.items()}
+    own = {side: re.findall(r"^seamless: map (\d+) own (\d+),(\d+)", t, re.M) for side, t in text.items()}
+    seen = {side: re.findall(r"^seamless: map (\d+) other \d at (\d+),(\d+)", t, re.M) for side, t in text.items()}
+    for side, other in (("one", "two"), ("two", "one")):
+        if "seamless: players 3" not in text[side]:
+            fails.append(f"{side}: never saw the other player")
+        if not own[side] or not seen[side]:
+            fails.append(f"{side}: no walking: own {own[side][-1:]}, other {seen[side][-1:]}")
+        elif own[other] and (seen[side][-1][0] != own[other][-1][0] or
+                             max(abs(int(seen[side][-1][i]) - int(own[other][-1][i])) for i in (1, 2)) > 1):
+            fails.append(f"{side}: shows the other at {seen[side][-1]}, which is at {own[other][-1]}")
+    if own["one"] and own["two"] and own["one"][-1] == own["two"][-1]:
+        fails.append("both ended on the same spot: they did not walk as scripted")
+    if fails:
+        print(f"FAIL seamless (files in {out}):")
+        for f in fails:
+            print("  - " + f)
+        return 1
+    print("PASS seamless")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -7,9 +7,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 
 namespace cfie {
 std::atomic<uint32_t> coop_ground_pad[4]{};
+bool seamless = false;
 }
 
 namespace {
@@ -37,6 +39,12 @@ uint16_t placing_id = 0;
 uint32_t controlling = 0;  // the actor whose control is running
 uint32_t borrowed[2] = {};  // camera targets to give back after the camera update (0: none; else actor + 1)
 int since_free = 1000;     // ground frames since the game let the player walk the hero (not in scenes or talk)
+
+// Seamless: what the main thread knows of the others, and what it may tell them of this player.
+std::mutex shared;
+coop::Walker others[4], own;
+uint64_t own_frame = 0;
+uint32_t hero_held = 0;
 
 uint32_t actor_at(NtrCpu* c, int i) {
     const uint32_t base = ntr_rd32(c, kGroundState + 4);
@@ -73,6 +81,20 @@ void centre(NtrCpu* c, uint32_t actor, int32_t& x, int32_t& y) {
     y = (int32_t(ntr_rd32(c, actor + kBox + 4)) + int32_t(ntr_rd32(c, actor + kBox + 12))) / 2;
 }
 
+void remove(NtrCpu* c, Guest& g) {
+    uint32_t regs[16];
+    std::memcpy(regs, c->r, sizeof regs);
+    call(c, kDeleteActor, uint32_t(g.actor), 0, 0, 0);
+    std::memcpy(c->r, regs, sizeof regs);
+    g.actor = -1;
+}
+
+void move_to(NtrCpu* c, uint32_t a, int32_t cx, int32_t cy) {
+    const int32_t hx = int32_t(ntr_rd32(c, a + kHalfX)), hy = int32_t(ntr_rd32(c, a + kHalfY));
+    ntr_wr32(c, a + kBox, uint32_t(cx - hx)), ntr_wr32(c, a + kBox + 4, uint32_t(cy - hy));
+    ntr_wr32(c, a + kBox + 8, uint32_t(cx + hx)), ntr_wr32(c, a + kBox + 12, uint32_t(cy + hy));
+}
+
 void place(NtrCpu* c, int k, uint32_t species, uint32_t hero) {
     uint32_t regs[16];
     std::memcpy(regs, c->r, sizeof regs);
@@ -98,19 +120,79 @@ void place(NtrCpu* c, int k, uint32_t species, uint32_t hero) {
     cx += k == 1 ? -0x600 : k == 2 ? 0x600 : 0;  // a few pixels aside, still where the hero fits (nobody blocks anybody)
     cy += k == 3 ? 0x400 : 0;
     if (guests[k].map == map_now(c)) cx = guests[k].x, cy = guests[k].y;
-    const int32_t hx = int32_t(ntr_rd32(c, a + kHalfX)), hy = int32_t(ntr_rd32(c, a + kHalfY));
-    ntr_wr32(c, a + kBox, uint32_t(cx - hx)), ntr_wr32(c, a + kBox + 4, uint32_t(cy - hy));
-    ntr_wr32(c, a + kBox + 8, uint32_t(cx + hx)), ntr_wr32(c, a + kBox + 12, uint32_t(cy + hy));
+    move_to(c, a, cx, cy);
     if (std::getenv("EOS_COOP_TRACE")) std::fprintf(stderr, "coop: town: player %d placed (actor %d, species %u)\n", k + 1, i, species);
 }
 }  // namespace
 
+namespace {
+// Seamless: the others who walk on this map get an actor that walks as they press and stands where they stand.
+void walk_others(NtrCpu* c, uint32_t hero) {
+    coop::Walker seen[4];
+    {
+        std::lock_guard<std::mutex> lock(shared);
+        ++own_frame;
+        own.free = hero != 0;
+        own.map = map_now(c);
+        if (hero) {
+            centre(c, hero, own.x, own.y);
+            own.species = ntr_rd16(c, hero + kSpecies);
+            own.held = hero_held;
+        }
+        for (int k = 1; k < 4; ++k) seen[k] = others[k];
+    }
+    for (int k = 1; k < 4; ++k) {
+        Guest& g = guests[k];
+        const coop::Walker& w = seen[k];
+        uint32_t a = g.actor >= 0 ? actor_at(c, g.actor) : 0;
+        if (a && half(c, a + kKind) != kFirstId + k - 1) g.actor = -1, a = 0;
+        const bool show = w.free && w.species && w.map == map_now(c);
+        cfie::coop_ground_pad[k].store(show ? w.held : 0, std::memory_order_relaxed);
+        if (!hero || !show) {  // (this player's own scene or menu: after a moment, nobody else is in it)
+            if (a && ++g.away > (hero ? 0 : 20)) remove(c, g);
+            continue;
+        }
+        g.away = 0;
+        if (!a) {
+            g.map = -1;
+            place(c, k, w.species, hero);
+            a = g.actor >= 0 ? actor_at(c, g.actor) : 0;
+            if (a) move_to(c, a, w.x, w.y);
+            continue;
+        }
+        int32_t x, y;
+        centre(c, a, x, y);
+        const int32_t off = std::abs(x - w.x) + std::abs(y - w.y);
+        if (off > 24 * 256 || (!(w.held & 0xF0) && off > 256)) move_to(c, a, w.x, w.y);
+        if (static unsigned n = 0; ++n % 120 == 0 && std::getenv("EOS_COOP_TRACE"))
+            std::fprintf(stderr, "seamless: map %d other %d at %d,%d (said %d,%d)\n", w.map, k, x >> 8, y >> 8, w.x >> 8, w.y >> 8);
+    }
+    if (static unsigned n = 0; hero && ++n % 120 == 0 && std::getenv("EOS_COOP_TRACE")) {
+        int32_t x, y;
+        centre(c, hero, x, y);
+        std::fprintf(stderr, "seamless: map %d own %d,%d\n", map_now(c), x >> 8, y >> 8);
+    }
+}
+}  // namespace
+
 namespace coop {
+void set_other(int index, const Walker& w) {
+    std::lock_guard<std::mutex> lock(shared);
+    if (index > 0 && index < 4) others[index] = w;
+}
+
+Walker own_walker(uint64_t& frame) {
+    std::lock_guard<std::mutex> lock(shared);
+    frame = own_frame;
+    return own;
+}
+
 // Once per ground frame.
 void ground_walk(NtrCpu* c) {
-    if (!cfie::coop) return;
+    if (!cfie::coop && !cfie::seamless) return;
     if (since_free < 1000) ++since_free;
     const uint32_t hero = since_free <= 3 ? walking_hero(c) : 0;
+    if (cfie::seamless) return walk_others(c, hero);
     if (static unsigned n = 0; hero && ++n % 120 == 0 && std::getenv("EOS_COOP_TRACE"))
         for (int k = 1; k < cfie::coop_players; ++k)
             if (const uint32_t a = guests[k].actor >= 0 ? actor_at(c, guests[k].actor) : 0) {
@@ -124,13 +206,7 @@ void ground_walk(NtrCpu* c) {
         uint32_t a = g.actor >= 0 ? actor_at(c, g.actor) : 0;
         if (a && half(c, a + kKind) != kFirstId + k - 1) g.actor = -1, a = 0;  // (the map changed)
         if (!hero) {  // a scene or a menu: after a moment the guests step out of it
-            if (a && ++g.away > 20) {
-                uint32_t regs[16];
-                std::memcpy(regs, c->r, sizeof regs);
-                call(c, kDeleteActor, uint32_t(g.actor), 0, 0, 0);
-                std::memcpy(c->r, regs, sizeof regs);
-                g.actor = -1;
-            }
+            if (a && ++g.away > 20) remove(c, g);
             continue;
         }
         g.away = 0;
@@ -162,10 +238,14 @@ extern "C" void eos_coop_ground_control(NtrCpu* c) {  // the actor control, on e
 }
 
 extern "C" void eos_coop_ground_buttons(NtrCpu* c) {  // after its pad reads: held at sp+6, pressed at sp+4
-    if (!cfie::coop) return;
+    if (!cfie::coop && !cfie::seamless) return;
     const int k = player_of(c, controlling);
     if (!k) {  // (the pad is only read while walking is allowed)
-        if (controlling == walking_hero(c)) since_free = 0;
+        if (controlling == walking_hero(c)) {
+            since_free = 0;
+            std::lock_guard<std::mutex> lock(shared);
+            hero_held = ntr_rd16(c, c->r[13] + 6) & 0xF2u;
+        }
         return;
     }
     constexpr uint32_t kWalk = 0xF0 | 0x2;  // directions and B

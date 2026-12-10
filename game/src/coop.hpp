@@ -16,6 +16,8 @@ extern int coop_players;                  // 2-4: team slots 0.. are players' (s
 // Only the picture: the camera's position does not feed the game (docs/COOP.md "Own views").
 extern std::atomic<unsigned> coop_dungeons;  // dungeons begun in co-op (the ready check watches it)
 extern std::atomic<uint32_t> coop_ground_pad[4];  // in town: each guest's held buttons
+// Seamless play (docs/COOP.md "Seamless design"): every player runs their own game; the others only show in town.
+extern bool seamless;
 extern int coop_view;
 extern std::atomic<int> coop_acting_slot;  // the team slot whose turn takes input now (SetLeaderAction); -1 none
 // Free roam (COOP.md step 2c): an enemy is in view of a player's member (published each frame of a player's turn); no
@@ -48,6 +50,16 @@ uint32_t character_species(int player);  // of the character a guest brought, or
 void ground_walk(NtrCpu* c);             // guests' actors in town, once per ground frame
 void ground_camera_done(NtrCpu* c);
 void ground_reset();
+// Seamless play: where a player is in town. `free`: walking (not in a scene, menu, shop or dungeon).
+struct Walker {
+    bool free = false;
+    int map = -1;
+    int32_t x = 0, y = 0;  // 1/256 px
+    uint32_t held = 0, species = 0;
+};
+void set_other(int index, const Walker& w);  // index 1-3: the other players
+// This player's hero, as of the last ground frame; `frame` counts ground frames (no change: not in town).
+Walker own_walker(uint64_t& frame);
 void check_team(NtrCpu* c);
 // The team slot player `player` (0-3) plays: the same number, unless guests' own characters are in the team.
 int seat(int player);

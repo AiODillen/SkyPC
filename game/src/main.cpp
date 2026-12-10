@@ -2814,8 +2814,53 @@ private:
         return true;
     }
 
+    static constexpr const char* kSeamless = "seamless";
+
+    // Seamless play, once per frame: tells the others where this player is and takes in where they are. Message:
+    // 'P', free, u16 species, u16 map, u16 held, i32 x, i32 y (little-endian).
+    void seamless_tick() {
+        netplay::Mail mail;
+        const int me = seamless_->slot();
+        const auto index_of = [me](int slot) { return slot < me ? slot + 1 : slot; };  // the others are 1-3
+        while (seamless_->poll(mail)) {
+            const std::vector<uint8_t>& d = mail.data;
+            if (d.size() != 16 || d[0] != 'P' || mail.from == me || mail.from > 3) continue;
+            const auto u16 = [&](int at) { return uint32_t(d[at] | d[at + 1] << 8); };
+            const auto u32 = [&](int at) { return u16(at) | u16(at + 2) << 16; };
+            coop::set_other(index_of(mail.from), {d[1] != 0, int(u16(4)), int32_t(u32(8)), int32_t(u32(12)), u16(6), u16(2)});
+            seamless_seen_[mail.from] = frames_;
+        }
+        const unsigned present = seamless_->present();
+        for (int slot = 0; slot < 4; ++slot)
+            if (slot != me && (!(present >> slot & 1) || frames_ > seamless_seen_[slot] + 600)) coop::set_other(index_of(slot), {});
+        if (present != seamless_present_) {
+            if (seamless_present_)
+                ui::push_toast({"info", present > seamless_present_ ? "A player joined" : "A player left", "", std::chrono::seconds(4)});
+            std::fprintf(stderr, "seamless: players %x\n", present);
+            seamless_present_ = present;
+        }
+        if (!seamless_->error().empty()) {
+            std::fprintf(stderr, "seamless: the session is over (%s)\n", seamless_->error().c_str());
+            ui::push_toast({"warning", "Seamless play ended", seamless_->error(), std::chrono::seconds(8)});
+            for (int k = 1; k < 4; ++k) coop::set_other(k, {});
+            seamless_.reset();  // (the game goes on alone)
+            return;
+        }
+        if (frames_ % 3) return;
+        uint64_t ground = 0;
+        coop::Walker w = coop::own_walker(ground);
+        if (ground == seamless_ground_) w.free = false;  // (no ground frames: a dungeon, a movie)
+        seamless_ground_ = ground;
+        std::vector<uint8_t> d{'P', uint8_t(w.free)};
+        const auto u16 = [&d](uint32_t v) { d.push_back(uint8_t(v)), d.push_back(uint8_t(v >> 8)); };
+        u16(w.species), u16(uint32_t(w.map)), u16(w.held);
+        u16(uint32_t(w.x)), u16(uint32_t(w.x) >> 16), u16(uint32_t(w.y)), u16(uint32_t(w.y) >> 16);
+        seamless_->mail(netplay::kEveryone, d);
+    }
+
     // Co-op: the state both sides should have after this frame.
     void net_check() {
+        if (seamless_) seamless_tick();
         if (frames_ % 600 == 599) bring_home(), keep_character();
         // Testing: as if the player saved some time after progress was taken in.
         if (home_applied_ && frames_ == home_applied_ + 200 && std::getenv("EOS_TEST_SAVE_AFTER_HOME")) save_dirty_ = true;
@@ -2862,6 +2907,7 @@ private:
 public:
     int coop_port = 0;                        // --coop-host, --coop-join, --coop-relay
     std::string coop_address, coop_relay;
+    bool coop_seamless = false;               // --seamless: own games, the others only visit (docs/COOP.md)
     bool coop_from_menu = false;              // started by the Co-op window: giving up goes back to the start screen
     bool explicit_rom = false;                // the ROM was named on the command line
 
@@ -2876,7 +2922,7 @@ public:
         const std::string require = settings_line();
         const std::string id = report::version() + " " + ntr::crc32_hex(ntr::crc32(rom));
         const bool hosting = coop_port != 0;
-        const int guests = std::clamp(settings.coop_players, 2, 4) - 1;
+        const int guests = coop_seamless ? 0 : std::clamp(settings.coop_players, 2, 4) - 1;
         const std::string others = guests == 1 ? "player 2" : std::to_string(guests) + " players";
         const std::string waiting = hosting ? "Waiting for " + others : "Joining";
         bool cancelled = false;
@@ -2901,23 +2947,30 @@ public:
         if (hosting) {
             if (coop_relay.empty()) std::fprintf(stderr, "coop: waiting for %s on UDP port %d\n", others.c_str(), coop_port);
             session = netplay::Session::host(
-                uint16_t(coop_port), id, {require, options.save_data, options.wifi_settings}, 600, error, coop_relay,
+                uint16_t(coop_port), id,
+                coop_seamless ? netplay::Start{kSeamless, {}, {}} : netplay::Start{require, options.save_data, options.wifi_settings},
+                600, error, coop_relay,
                 [&](const std::string& code) {
                     std::fprintf(stderr, "coop: room code %s, waiting for %s\n", code.c_str(), others.c_str());
                     if (box && !cancelled) box->set_body_text("Room code: " + code + ". The others join with it.");
+                    if (coop_seamless) ui::push_toast({"info", "Room code " + code, "Others join with it at any time.", std::chrono::seconds(30)});
                 },
                 idle, guests);
         } else {
-            const std::vector<uint8_t> own = character_to_bring();
+            const std::vector<uint8_t> own = coop_seamless ? std::vector<uint8_t>{} : character_to_bring();
             session = netplay::Session::join(coop_address, id, 60, error, coop_relay, idle, own);
-            if (session) {
+            if (session && (session->start().require == kSeamless) != coop_seamless) {
+                error = coop_seamless ? "that game is online co-op, not seamless" : "that game is seamless play";
+                session.reset();
+            }
+            if (session && !coop_seamless) {
                 apply_emulation_settings(settings, session->start().require);
                 if (session->start().require != settings_line()) {
                     error = "cannot use the host's settings\n  host: " + session->start().require + "\n  here: " + settings_line();
                     session.reset();
                 }
             }
-            if (session) {
+            if (session && !coop_seamless) {
                 options.save_data = session->start().save;
                 options.wifi_settings = session->start().console;
                 read_only_save = true;  // (it is the host's game)
@@ -2931,6 +2984,11 @@ public:
             return false;
         }
         std::fprintf(stderr, "coop: connected\n");
+        if (coop_seamless) {
+            seamless_ = std::move(session);
+            cfie::seamless = true;
+            return true;
+        }
         start_netplay(std::move(session));
         return true;
     }
@@ -4663,6 +4721,9 @@ public:
     ds_compare::Follower follower_;
     // Co-op netplay (netplay_session.hpp): null when playing alone.
     std::unique_ptr<netplay::Session> net_;
+    std::unique_ptr<netplay::Session> seamless_;  // seamless play: presence and messages, no shared game
+    uint64_t seamless_seen_[4] = {}, seamless_ground_ = 0;
+    unsigned seamless_present_ = 0;
     uint32_t net_held_ = 0;
     bool net_desync_ = false;
     std::optional<app_icon::Icon> icon_;  // the game's icon, once it is set up
@@ -5462,6 +5523,7 @@ int main(int argc, char** argv) {
     std::string coop_address;   // --coop-join
     std::string coop_relay;     // --coop-relay: both go through it; --coop-join then takes the room code
     bool host_coop_from_menu = false;
+    bool seamless = false;      // --seamless: with --coop-host/--coop-join
     uint64_t ds_compare_at = 0;
     bool full_quality = false;  // --full-quality
     std::vector<CheckpointSettings> restore_settings;
@@ -5481,6 +5543,8 @@ int main(int argc, char** argv) {
             coop_address = argv[++i];
         else if (a == "--coop-from-menu")  // (the Co-op window's restart)
             host_coop_from_menu = true;
+        else if (a == "--seamless")
+            seamless = true;
         else if (a == "--coop-relay" && i + 1 < argc)
             coop_relay = argv[++i];
         else if (a == "--ds-compare")
@@ -6001,13 +6065,16 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "--coop-host / --coop-join do not go with a bug dump\n");
             return 2;
         }
-        host.settings.coop = true;
-        if (coop_players) host.settings.coop_players = std::clamp(coop_players, 2, 4);
-        host.settings.layout.layout = video::Layout::Single;
-        host.settings.online_enabled = false;  // (invasions and bounties would change one side's game only)
-        options.same_console = true;
-        // (the session forces some settings, and a guest takes the host's: none of it goes into the player's settings file)
-        host.settings_path.clear();
+        if (!seamless) {
+            host.settings.coop = true;
+            if (coop_players) host.settings.coop_players = std::clamp(coop_players, 2, 4);
+            host.settings.layout.layout = video::Layout::Single;
+            host.settings.online_enabled = false;  // (invasions and bounties would change one side's game only)
+            options.same_console = true;
+            // (the session forces some settings, and a guest takes the host's: none of it goes into the player's settings file)
+            host.settings_path.clear();
+        }
+        host.coop_seamless = seamless;
         host.coop_port = coop_port, host.coop_address = coop_address, host.coop_relay = coop_relay;
     }
     {
