@@ -8,6 +8,9 @@ struct NtrCpu;
 
 namespace cfie {
 extern bool coop;                         // setting game.coop (an emulation setting: it changes the game)
+// Netplay: the team slot this player's dungeon camera follows (0 host, 1 guest), or -1: between the two (one screen).
+// Only the picture: the camera's position does not feed the game (docs/COOP.md "Own views").
+extern int coop_view;
 extern std::atomic<int> coop_acting_slot;  // the team slot whose turn takes input now (SetLeaderAction); -1 none
 // Free roam (COOP.md step 2c): an enemy is in view of a player's member (published each frame of a player's turn); no
 // enemy = a player who is not pressing anything passes while the other walks. coop_request_pass: slot + 1 whose turn is

@@ -285,6 +285,14 @@ ov029 022e38fc point eos_coop_camera_tile_x     # UpdateCamera: before `strh r2,
 ov029 022e3904 point eos_coop_camera_tile_y     #   `strh r2, [r4, #2]`
 ov029 022e3914 point eos_coop_camera_pixel_x    #   `strh r2, [r4, #8]` (camera pixel x)
 ov029 022e3924 point eos_coop_camera_pixel_y    #   `strh r2, [r4, #0xa]`
+# Netplay: ShouldDisplayEntity decides by the camera whether something is shown, and so how long a turn takes.
+ov029 022e2eb4 before eos_coop_game_camera
+ov029 022e2eb4 after eos_coop_own_camera
+# Netplay: floor items and monsters are drawn by this player's own camera.
+ov029 023463b4 before eos_coop_draw_begin       # DisplayItem
+ov029 023463b4 after eos_coop_draw_end
+ov029 02304944 before eos_coop_draw_begin       # DisplayMonster
+ov029 02304944 after eos_coop_draw_end
 
 # Item ledger (ledger_hooks.cpp): reads only. A look after each mover of bag and storage items.
 main 0200e698 before eos_ledger_look_before       # RemoveEmptyItems(items, count): the gaps before closing

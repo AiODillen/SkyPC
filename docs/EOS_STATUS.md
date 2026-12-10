@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-12-10 (4): co-op online, own camera per player (branch `online`)
+
+**Done**
+- Host follows team slot 0, guest slot 1; the game stays in sync (`netplay_loopback`, `netplay_relay`, now 4200 frames
+  with the two walking apart; `coop_camera`, `netplay` pass). Details: docs/COOP.md "Own views online".
+- Owner's fairness decisions recorded in docs/COOP.md ("Owner's decisions, 2026-12-10").
+
+**Broken / open**
+- Items and monsters near the guest while far from the host: drawing hooks added, not seen in a picture.
+- Guest may miss move effects/messages far from the host; dark floors, camera pans, floor changes untested.
+
+**Next**
+- Look at an item and a fight on the guest's screen far from the host (tools/netplay_test.py with longer walks).
+- 4 players with the fairness rules: start at `coop::owner` (game/src/coop_hooks.cpp, slots 0-1 hard-coded).
+
 ## 2026-12-10 (3): co-op Host / Join screens (COOP.md step 6)
 
 **Done**

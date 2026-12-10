@@ -16,14 +16,24 @@ std::atomic<bool> coop_enemy_in_view{false};
 std::atomic<int> coop_request_pass{0};
 }  // namespace cfie
 
+namespace cfie {
+int coop_view = -1;
+}
+
 namespace {
 constexpr uint32_t kDungeonPtr = 0x02354138, kLeaderPtr = 0x0235415C;
 constexpr uint32_t kTeamEntities = 0x12B28;  // dungeon + this: the team's 4 entity pointers
 
 // Camera mode: 0 = the game's own, 1-3 = team slot N (testing), 4 = between team slots 0 and 1 (the two players; the
 // co-op default). EOS_COOP_CAMERA_SLOT=N|mid overrides it.
-constexpr int kCameraBetween = 4;
+constexpr int kCameraBetween = 4, kOwnView = 5;
+int16_t game_camera_x = 0, game_camera_y = 0;  // the position UpdateCamera would have stored
+int16_t own_camera_x = 0, own_camera_y = 0;    // the one it did store, while a function reads the game's
+int16_t game_tile_x = 0, game_tile_y = 0;      // the game's camera tile, while a function draws with one's own
+int16_t own_tile_x = 0, own_tile_y = 0;        // the tile of this player's camera
+bool drawing = false;
 int camera_mode() {
+    if (cfie::coop_view >= 0) return kOwnView;
     static const int env = [] {
         const char* s = std::getenv("EOS_COOP_CAMERA_SLOT");
         if (!s) return -1;
@@ -43,15 +53,20 @@ uint32_t team_monster(NtrCpu* c, uint32_t d, int slot) {
 struct CameraAt { int tile_x, tile_y, px, py; };
 bool camera_at(NtrCpu* c, CameraAt& at) {
     const int mode = camera_mode();
-    if (mode <= 0 || mode > kCameraBetween) return false;
+    if (mode <= 0 || mode > kOwnView) return false;
     const uint32_t d = ntr_rd32(c, kDungeonPtr);
-    if (!d || c->r[5] != ntr_rd32(c, kLeaderPtr)) return false;
+    if (!d) return false;
+    // (team control makes the member whose turn it is the leader, while the camera stays on the one before: for a view of
+    // one's own, a camera on either player counts. Panning to anything else stays the game's.)
+    if (c->r[5] != ntr_rd32(c, kLeaderPtr) &&
+        !(mode == kOwnView && (c->r[5] == team_monster(c, d, 0) || c->r[5] == team_monster(c, d, 1))))
+        return false;
     auto read = [&](uint32_t e) {
         return CameraAt{int16_t(ntr_rd16(c, e + 4)), int16_t(ntr_rd16(c, e + 6)), int32_t(ntr_rd32(c, e + 0xC)),
                         int32_t(ntr_rd32(c, e + 0x10))};
     };
     if (mode != kCameraBetween) {
-        const uint32_t e = team_monster(c, d, mode);
+        const uint32_t e = team_monster(c, d, mode == kOwnView ? cfie::coop_view : mode);
         if (!e) return false;
         at = read(e);
         return true;
@@ -146,14 +161,58 @@ extern "C" void eos_coop_ai_skip_r7(NtrCpu* c) {  // 0x022EC8FC `cmp r0, #0` (en
 
 // UpdateCamera (EU 0x022E3874), before each store of the camera's position (r2 = the target's value):
 extern "C" void eos_coop_camera_tile_x(NtrCpu* c) {   // 0x022E38FC `strh r2, [r4]`
-    if (CameraAt at; camera_at(c, at)) c->r[2] = uint32_t(at.tile_x);
+    // (netplay: the camera's tile stays the game's: what is "on screen" and so how long a turn's animations take is read
+    // from it, and both games must agree. Only the pixel position, below, is the player's own.)
+    CameraAt at;
+    const bool moved = camera_at(c, at);
+    own_tile_x = int16_t(moved ? at.tile_x : int(c->r[2]));
+    if (moved && cfie::coop_view < 0) c->r[2] = uint32_t(at.tile_x);
 }
 extern "C" void eos_coop_camera_tile_y(NtrCpu* c) {   // 0x022E3904 `strh r2, [r4, #2]`
-    if (CameraAt at; camera_at(c, at)) c->r[2] = uint32_t(at.tile_y);
+    CameraAt at;
+    const bool moved = camera_at(c, at);
+    own_tile_y = int16_t(moved ? at.tile_y : int(c->r[2]));
+    if (moved && cfie::coop_view < 0) c->r[2] = uint32_t(at.tile_y);
 }
 extern "C" void eos_coop_camera_pixel_x(NtrCpu* c) {  // 0x022E3914 `strh r2, [r4, #8]`
+    game_camera_x = int16_t(c->r[2]);
     if (CameraAt at; camera_at(c, at)) c->r[2] = uint32_t((at.px >> 8) - 0x80);
 }
 extern "C" void eos_coop_camera_pixel_y(NtrCpu* c) {  // 0x022E3924 `strh r2, [r4, #0xa]`
+    game_camera_y = int16_t(c->r[2]);
     if (CameraAt at; camera_at(c, at)) c->r[2] = uint32_t((at.py >> 8) - 0x6C);
+}
+
+// Netplay: what the game decides by the camera's position must come out the same on both machines, whose cameras differ.
+// Around such a function the camera is the game's own again.
+extern "C" void eos_coop_game_camera(NtrCpu* c) {  // on entry
+    if (cfie::coop_view < 0 || drawing) return;
+    const uint32_t disp = ntr_rd32(c, kDungeonPtr) + 0x1A21C;
+    own_camera_x = int16_t(ntr_rd16(c, disp + 8)), own_camera_y = int16_t(ntr_rd16(c, disp + 10));
+    ntr_wr16(c, disp + 8, uint16_t(game_camera_x));
+    ntr_wr16(c, disp + 10, uint16_t(game_camera_y));
+}
+extern "C" void eos_coop_own_camera(NtrCpu* c, const uint32_t*) {  // after it
+    if (cfie::coop_view < 0 || drawing) return;
+    const uint32_t disp = ntr_rd32(c, kDungeonPtr) + 0x1A21C;
+    ntr_wr16(c, disp + 8, uint16_t(own_camera_x));
+    ntr_wr16(c, disp + 10, uint16_t(own_camera_y));
+}
+
+// The other way round: what is drawn is decided by this player's camera (the tile too, which otherwise stays the game's),
+// or items beside one's own Pokemon would be missing when the other player is far away.
+extern "C" void eos_coop_draw_begin(NtrCpu* c) {  // on entry of a function that only draws
+    if (cfie::coop_view < 0) return;
+    const uint32_t disp = ntr_rd32(c, kDungeonPtr) + 0x1A21C;
+    game_tile_x = int16_t(ntr_rd16(c, disp)), game_tile_y = int16_t(ntr_rd16(c, disp + 2));
+    ntr_wr16(c, disp, uint16_t(own_tile_x));
+    ntr_wr16(c, disp + 2, uint16_t(own_tile_y));
+    drawing = true;
+}
+extern "C" void eos_coop_draw_end(NtrCpu* c, const uint32_t*) {
+    if (!drawing) return;
+    const uint32_t disp = ntr_rd32(c, kDungeonPtr) + 0x1A21C;
+    ntr_wr16(c, disp, uint16_t(game_tile_x));
+    ntr_wr16(c, disp + 2, uint16_t(game_tile_y));
+    drawing = false;
 }

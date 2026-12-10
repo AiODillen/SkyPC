@@ -13,6 +13,15 @@
   `ds_compare` stream; open spikes: lockstep loopback with hash check, bag swap, far-apart members (fog, enemy activation),
   how the ground hero reads the pad and how the camera binds to it.
 
+## Owner's decisions, 2026-12-10 (newer than everything else here)
+
+- Each player plays **their own main character**. The story is the host's; patching cutscenes for more players is the
+  hard part and is not planned yet **(open)**.
+- **Fairness:** each player has a bag of **one page** (8 items).
+- A guest **keeps the XP** earned. After leaving, the partner in the guest's own game is levelled to match.
+- **Fights scale with the number of players** (proposed and accepted: more enemy HP and more enemies, not more damage;
+  adjustable for tuning).
+
 Status: **agreed design, nothing built.** User, 2026-12-01: "look into how we could implement a coop mode (splitscreen and
 online) ... since the players need to provide their own game, this is fully legitimate"; then: "i want the players both to
 feel like they are the party leader", "track the timestamp of a players action and recreate the game inputs on the host";
@@ -195,7 +204,8 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 3. **Port-drawn per-player menus** (bag, moves, items, IQ) that send actions.
 4. [x] **Netplay over loopback** ("Netplay, step 4" below): two processes, host/join args, ordered input stream, settings + width lock, hash check
    (ctest), starting from `ds_compare.cpp` and `follow_frame`.
-5. **Own views**: online camera per peer; local split screen with two processes in one window.
+5. **Own views**: [x] online camera per peer ("Own views online" below); [ ] local split screen with two processes in
+   one window.
 6. [x] **Netplay UI** ("The Co-op screens" below): Host / Join, address or room code, waiting screen, disconnect.
 
 ## Netplay, step 4 (done 2026-12-10, branch `online`)
@@ -229,6 +239,23 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   start screen. A guest whose session ends is told why and goes back; the host sees "Player 2 left" and plays on.
 - Online features (invasions, bounties) are off during a session: they would change one side's game only.
 - No default relay: none is deployed.
+
+## Own views online (done 2026-12-10)
+
+- The host's camera follows team slot 0, the guest's slot 1 (`cfie::coop_view`, set when the session starts). One PC
+  keeps the camera halfway between the two.
+- The camera's **tile** stays the game's own, and `ShouldDisplayEntity` (EU 0x022E2EB4) sees the game's pixel position
+  (`eos_coop_game_camera`): it decides whether something is shown and so how many frames a turn takes. Without this the
+  two games drifted apart after the players had walked apart (netplay test, frame 3037).
+- `DisplayItem` and `DisplayMonster` get this player's own tile while they draw (`eos_coop_draw_begin/end`), so what
+  stands near one's own Pokemon is drawn when the other is far away. **Not seen in a picture yet** (no item or enemy
+  near the guest in the test).
+- So the sync check no longer hashes all memory: random generators, script variables and every monster and entity
+  without screen position and animation (`net_hash` in `main.cpp`).
+- **Open:** only what the netplay test walks through is proven (one floor, ~4200 frames). Not checked: dark floors,
+  camera pans to enemies, a floor change, thrown items and moves hitting something only one player sees. A difference
+  would show as "coop: DESYNC". Move effects and messages near the guest but far from the host are still decided by the
+  host's camera (they set the game's timing), so the guest may miss them; dark floors light the host's surroundings.
 
 ## Related, separate
 

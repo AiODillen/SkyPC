@@ -1573,6 +1573,10 @@ extern "C" void eos_coop_camera_tile_x(NtrCpu*);
 extern "C" void eos_coop_camera_tile_y(NtrCpu*);
 extern "C" void eos_coop_camera_pixel_x(NtrCpu*);
 extern "C" void eos_coop_camera_pixel_y(NtrCpu*);
+extern "C" void eos_coop_game_camera(NtrCpu*);
+extern "C" void eos_coop_own_camera(NtrCpu*, const uint32_t*);
+extern "C" void eos_coop_draw_begin(NtrCpu*);
+extern "C" void eos_coop_draw_end(NtrCpu*, const uint32_t*);
 extern "C" int eos_speed_projectile(NtrCpu*);
 extern "C" int eos_speed_alert_box(NtrCpu*);
 extern "C" int eos_speed_animation(NtrCpu*);
@@ -1693,6 +1697,10 @@ void* find_hook(const char* name) {
         {"eos_coop_camera_tile_y", reinterpret_cast<void*>(&eos_coop_camera_tile_y)},
         {"eos_coop_camera_pixel_x", reinterpret_cast<void*>(&eos_coop_camera_pixel_x)},
         {"eos_coop_camera_pixel_y", reinterpret_cast<void*>(&eos_coop_camera_pixel_y)},
+        {"eos_coop_game_camera", reinterpret_cast<void*>(&eos_coop_game_camera)},
+        {"eos_coop_own_camera", reinterpret_cast<void*>(&eos_coop_own_camera)},
+        {"eos_coop_draw_begin", reinterpret_cast<void*>(&eos_coop_draw_begin)},
+        {"eos_coop_draw_end", reinterpret_cast<void*>(&eos_coop_draw_end)},
         {"eos_speed_projectile", reinterpret_cast<void*>(&eos_speed_projectile)},
         {"eos_speed_alert_box", reinterpret_cast<void*>(&eos_speed_alert_box)},
         {"eos_speed_animation", reinterpret_cast<void*>(&eos_speed_animation)},

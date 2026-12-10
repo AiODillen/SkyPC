@@ -34,6 +34,7 @@
 #include "app_icon.hpp"
 #include "cfie_game.hpp"
 #include "coop.hpp"
+#include "ntr/hash.hpp"
 #include "bounty.hpp"
 #include "bounty_director.hpp"
 #include "invasion.hpp"
@@ -2801,14 +2802,42 @@ private:
     // Co-op: the state both sides should have after this frame.
     void net_check() {
         if (!net_) return;
-        net_->done(frames_, frames_ % netplay::Session::kHashEvery == 0 ? runtime_->state_hash() : 0);
+        net_->done(frames_, frames_ % netplay::Session::kHashEvery == 0 ? net_hash() : 0);
         if (const uint64_t at = net_->desync(); at && !net_desync_) {
             net_desync_ = true;
             std::fprintf(stderr, "coop: DESYNC at frame %llu\n", (unsigned long long)at);
             ui::push_toast({"warning", "Co-op: the two games are no longer the same", "", std::chrono::seconds(10)});
         }
         if (frames_ % 600 == 0)
-            std::fprintf(stderr, "coop: frame %llu state %016llx\n", (unsigned long long)frames_, (unsigned long long)runtime_->state_hash());
+            std::fprintf(stderr, "coop: frame %llu state %016llx\n", (unsigned long long)frames_, (unsigned long long)net_hash());
+    }
+
+    // What both games must agree on. Not all of memory: the two cameras look at different places (cfie::coop_view), so
+    // what only draws differs. Taken: the random generators, the story variables, and in a dungeon every monster (all of
+    // it but its place on the screen) and where it stands. A difference in the game soon shows in one of these.
+    uint64_t net_hash() const {
+        std::vector<uint8_t> state;
+        const auto take = [&](uint32_t address, uint32_t size) {
+            for (uint32_t i = 0; i < size; ++i) state.push_back(uint8_t(runtime_->peek8(address + i)));
+        };
+        const auto in_ram = [](uint32_t p) { return p >= 0x02000000 && p < 0x02400000; };
+        for (int i = 0; i < 8; ++i) state.push_back(uint8_t(frames_ >> (8 * i)));
+        take(0x020AF7CC, 2);      // PRNG_SEQUENCE_NUM
+        take(0x022AB9EC, 0x400);  // the script variables
+        const uint32_t d = runtime_->overlay_loaded(29) ? runtime_->peek32(0x02354138) : 0;  // DUNGEON_PTR
+        if (in_ram(d)) {
+            take(0x02354170, 0x28);  // DUNGEON_PRNG_STATE and its secondary values
+            for (uint32_t i = 0; i < 20; ++i) {  // dungeon::monsters, without monster::pixel_pos (+0x182)
+                const uint32_t m = d + 0x7F4 + i * 0x240;
+                take(m, 0x182);
+                take(m + 0x186, 0x240 - 0x186);
+            }
+            for (uint32_t i = 0; i < 20; ++i) {  // the team's and the others' entities, up to the animation (+0x2C)
+                const uint32_t e = runtime_->peek32(d + 0x12B28 + 4 * i);
+                if (in_ram(e)) take(e, 0x2C);
+            }
+        }
+        return ntr::hash64(state.data(), state.size());
     }
 
 public:
@@ -2894,6 +2923,7 @@ public:
     // Co-op netplay: every peer gets the same width from the game (a 16:9 picture, unless a shape is chosen).
     void start_netplay(std::unique_ptr<netplay::Session> session) {
         net_ = std::move(session);
+        cfie::coop_view = net_->hosting() ? 0 : 1;  // (each sees their own Pokemon)
         restore_extra_ = window_extra(1280, 720);
         if (!net_->hosting()) unpaced = true;  // (the host's frames set the pace)
         if (!net_->hosting()) ach_paused_ = true;  // (it is the host's save: the guest earns nothing from it)

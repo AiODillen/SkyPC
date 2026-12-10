@@ -7,6 +7,8 @@ with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
 
+- Co-op online, own cameras: walk far apart; does the guest see items, enemies and their attacks around them, also on a
+  dark floor and after taking the stairs? Any "no longer the same" warning?
 - Wanted teams (branch `online`; needs your server and a second account with *Share my team*): switch on Online >
   *Bounties*, enter a dungeon once, go back to town. A plain arrest job in a cleared dungeon should name the other team's
   leader. Take it (off "Suspended"), play it: tracker and messages name the leader; the others appear on the floor; the

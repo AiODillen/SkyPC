@@ -18,7 +18,7 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-END = 1400
+END = 4200  # (long enough for the two to walk apart and for the floor's monsters to act)
 
 
 def main():
@@ -40,8 +40,8 @@ def main():
         port = s.getsockname()[1]
     scripts = {
         # (the presses before frame 1000 resume the save, on the host only)
-        "host": [f"{f} press A 2" for f in range(600, 870, 45)] + ["1000 press Right 300"],
-        "guest": ["1000 press Up 300"],
+        "host": [f"{f} press A 2" for f in range(600, 870, 45)] + ["1000 press Right 300", "1700 press Right 300", "2400 press Down 300"],
+        "guest": ["1000 press Up 300", "1700 press Left 300", "2400 press Up 300", "3000 press Left 300"],
     }
     env = dict(os.environ, SDL_AUDIO_DRIVER="dummy", FFCC_NO_CRASH_DIALOG="1", EOS_COOP_TRACE="1")
     env.setdefault("SDL_VIDEODRIVER", "offscreen")
@@ -114,8 +114,8 @@ def main():
     shots = [os.path.join(out, side, "end.png") for side in scripts]
     if not all(os.path.exists(s_) for s_ in shots):
         fails.append("a screenshot is missing")
-    elif subprocess.run([a.image_diff, shots[0], shots[1], "0", "0"], capture_output=True).returncode != 0:
-        fails.append("host and guest show different pictures: " + " ".join(shots))
+    elif subprocess.run([a.image_diff, shots[0], shots[1], "0", "0"], capture_output=True).returncode == 0:
+        fails.append("host and guest show the same picture: each should follow its own Pokemon " + " ".join(shots))
     if fails:
         print(f"FAIL netplay (files in {out}):")
         for f in fails:
