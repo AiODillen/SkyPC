@@ -26,7 +26,7 @@ constexpr std::uint16_t kProtocol = 1;
 constexpr int kMaxPlayers = 4;
 constexpr std::size_t kMaxDatagram = 1200;  // (the relay's payload limit)
 constexpr std::size_t kMaxSave = 256 * 1024;
-constexpr std::uint64_t kLinkTimeoutMs = 15000;
+constexpr std::uint64_t kLinkTimeoutMs = 30000;  // (a peer that loads the game does not answer for a while)
 
 class Link {
 public:
@@ -96,6 +96,9 @@ public:
     bool all_ready() const;
     // Starts the game: from here nobody else can join.
     void begin() { begun_ = true; }
+    // Tells the guests the session is over; idle() is true once they have everything.
+    void end();
+    bool idle() const;
     // Whether a new frame may be made: false while some guest is too far behind.
     bool can_advance() const;
     // Player `slot`'s pad for the next frame: the oldest one waiting, else the buttons still held. False: no such player.

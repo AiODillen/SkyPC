@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Co-op netplay over loopback (docs/COOP.md step 4): a host and a guest process play one dungeon. The host's script walks
+the leader right, the guest's own script walks the partner up. Both must stay in the same state (hashes, no DESYNC), end
+with the same picture, and the partner must have walked by the guest's input.
+
+  python3 tools/netplay_test.py --skypc build/game/skypc --rom ROM --image-diff build/tests/image_diff --out DIR [--save F]
+
+Exit code 0 pass, 1 fail, 77 skipped (no test save or ROM here: scenarios/ is git-ignored).
+"""
+import argparse
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+END = 1400
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--skypc", required=True)
+    ap.add_argument("--rom", required=True)
+    ap.add_argument("--image-diff", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--save", default=os.path.join(ROOT, "scenarios", "eos-drenched-bluff", "start", "game.sav"))
+    a = ap.parse_args()
+    if not os.path.exists(a.rom) or not os.path.exists(a.save):
+        print("skip: no ROM or no test save")
+        return 77
+    out = os.path.abspath(a.out)
+    shutil.rmtree(out, ignore_errors=True)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    scripts = {
+        # (the presses before frame 1000 resume the save, on the host only)
+        "host": [f"{f} press A 2" for f in range(600, 870, 45)] + ["1000 press Right 300"],
+        "guest": ["1000 press Up 300"],
+    }
+    env = dict(os.environ, SDL_AUDIO_DRIVER="dummy", FFCC_NO_CRASH_DIALOG="1", EOS_COOP_TRACE="1")
+    env.setdefault("SDL_VIDEODRIVER", "offscreen")
+    procs, logs = {}, {}
+    for side, lines in scripts.items():
+        d = os.path.join(out, side)
+        os.makedirs(os.path.join(d, "data"))
+        with open(os.path.join(d, "data", "settings.ini"), "w") as f:
+            f.write("game.coop=true\ninterface.achievement_toasts=false\n")
+        with open(os.path.join(d, "script.txt"), "w") as f:
+            f.write("".join(line + "\n" for line in lines) + f"{END} shot {os.path.join(d, 'end.png')}\n")
+        cmd = [a.skypc, a.rom, "--data-dir", os.path.join(d, "data"), "--input-script", os.path.join(d, "script.txt"),
+               "--unpaced", "--renderer", "software", "--no-interpolate", "--window-size", "512x384",
+               "--exit-after-frames", str(END + 1)]
+        if side == "host":
+            shutil.copy(a.save, os.path.join(d, "game.sav"))
+            cmd += ["--save-file", os.path.join(d, "game.sav"), "--read-only-save", "--coop-host", str(port)]
+        else:  # (no save of its own: the host sends it)
+            cmd += ["--save-file", os.path.join(d, "none.sav"), "--coop-join", f"127.0.0.1:{port}"]
+        logs[side] = os.path.join(d, "run.log")
+        procs[side] = subprocess.Popen(cmd, stdout=open(logs[side], "w"), stderr=subprocess.STDOUT, env=env, cwd=ROOT)
+        time.sleep(1)
+    fails = []
+    for side, p in procs.items():
+        try:
+            if p.wait(timeout=600) != 0:
+                fails.append(f"{side}: exit code {p.returncode}")
+        except subprocess.TimeoutExpired:
+            p.kill()
+            fails.append(f"{side}: timed out")
+    text = {side: open(path, errors="replace").read() for side, path in logs.items()}
+    states = {side: dict(re.findall(r"^coop: frame (\d+) state ([0-9a-f]+)", t, re.M)) for side, t in text.items()}
+    for side, t in text.items():
+        if "coop: connected" not in t:
+            fails.append(f"{side}: never connected")
+        if "coop: DESYNC" in t:
+            fails.append(f"{side}: " + re.search(r"coop: DESYNC.*", t).group(0))
+    if not states["host"] or states["host"] != states["guest"]:
+        fails.append(f"the states differ or are missing: host {states['host']}, guest {states['guest']}")
+    for side, t in text.items():
+        # (in the game the partner moved up four tiles by the guest's presses, the leader right by the host's)
+        if not re.search(r"^coop: slot 0 acts .*slot 0 at 10,26, slot 1 at 6,23", t, re.M):
+            fails.append(f"{side}: the two did not walk as pressed")
+    shots = [os.path.join(out, side, "end.png") for side in scripts]
+    if not all(os.path.exists(s_) for s_ in shots):
+        fails.append("a screenshot is missing")
+    elif subprocess.run([a.image_diff, shots[0], shots[1], "0", "0"], capture_output=True).returncode != 0:
+        fails.append("host and guest show different pictures: " + " ".join(shots))
+    if fails:
+        print(f"FAIL netplay (files in {out}):")
+        for f in fails:
+            print("  - " + f)
+        return 1
+    print("PASS netplay")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -271,6 +271,17 @@ std::vector<std::pair<std::uint64_t, Bytes>> Host::flush(std::uint64_t now) {
     return out;
 }
 
+void Host::end() {
+    for (Guest& g : guest_)
+        if (g.joined) g.link.send(Writer(kBye).b);
+}
+
+bool Host::idle() const {
+    for (const Guest& g : guest_)
+        if (g.joined && !g.link.idle()) return false;
+    return true;
+}
+
 int Host::guests() const {
     int n = 0;
     for (const Guest& g : guest_) n += g.joined;

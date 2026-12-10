@@ -192,7 +192,7 @@ void flow_control_and_leaving() {
     while (s.host.can_advance() && n < 1000) send();
     CHECK(n > 30 && n < 100);  // the guest plays nothing: the host stops
     s.cut[0] = true;           // the guest vanishes: the host goes on after the timeout
-    CHECK(s.until([&] { return s.host.guests() == 0; }, 5000));
+    CHECK(s.until([&] { return s.host.guests() == 0; }, 8000));
     CHECK(s.host.can_advance());
     netplay::Pad p;
     CHECK(!s.host.pad(1, p));
@@ -220,6 +220,8 @@ void hashes() {
     s.clients[0].hash(30, 999);
     CHECK(s.until([&] { return s.clients[0].desync() != 0; }));
     CHECK(s.clients[0].desync() == 30 && s.host.desync() == 30 && s.host.desync_slot() == 1);
+    s.host.end();
+    CHECK(s.until([&] { return s.host.idle() && !s.clients[0].error().empty(); }));
 }
 
 }  // namespace

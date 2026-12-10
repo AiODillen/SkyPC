@@ -1,5 +1,19 @@
 # Explorers of Sky port status
 
+## 2026-12-10: co-op netplay over loopback (COOP.md step 4)
+
+**Done**
+- `--coop-host` / `--coop-join`: two processes play one dungeon in lockstep; the guest's presses walk the partner.
+  `netplay_loopback` passes here: equal state hashes at frames 600 and 1200, identical final picture. `netplay` unit test
+  passes (also under ASan/UBSan). Details and limits: `COOP.md` "Netplay, step 4".
+
+**Broken / open**
+- Only these two tests and the build were run for this change, not the full suite. Not built on Windows or macOS.
+- Not tried by a person or over a real network; not pushed.
+
+**Next**: relay client in `netplay_session.cpp` (protocol `superpowers/specs/2026-12-09-coop-relay.md`), then the Host /
+Join screen (COOP.md step 6).
+
 ## 2026-12-09 (7): co-op relay server (branch `online`)
 
 **Done**

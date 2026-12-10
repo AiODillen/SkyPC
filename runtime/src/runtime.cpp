@@ -94,7 +94,7 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     args.OutputSampleRate = 48000.0;
     // Local wireless with other instances on this PC: each console needs a MAC address of its own (melonDS's scheme
     // for its instances; the first instance keeps the default).
-    if (LocalWireless* w = LocalWireless::get(); w && w->slot() > 0) {
+    if (LocalWireless* w = LocalWireless::get(); !options.same_console && w && w->slot() > 0) {
         auto& header = args.Firmware.GetHeader();
         const int n = w->slot();
         header.MacAddr[3] += n;

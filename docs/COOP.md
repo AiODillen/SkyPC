@@ -193,10 +193,27 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
    before `runtime_->set_buttons` (main.cpp `update_input`), the combat/free-roam switch, the per-round clock hook.
    Scenario test with a `p2` input step (tools/scenario_test.py).
 3. **Port-drawn per-player menus** (bag, moves, items, IQ) that send actions.
-4. **Netplay over loopback**: two processes, host/join args, ordered input stream, settings + width lock, hash check
+4. [x] **Netplay over loopback** ("Netplay, step 4" below): two processes, host/join args, ordered input stream, settings + width lock, hash check
    (ctest), starting from `ds_compare.cpp` and `follow_frame`.
 5. **Own views**: online camera per peer; local split screen with two processes in one window.
 6. **Netplay UI** (Host / Join, address, status, disconnect), then the relay with room codes.
+
+## Netplay, step 4 (done 2026-12-10, branch `online`)
+
+- `skypc <rom> --coop-host PORT` and `skypc <rom> --coop-join ADDRESS:PORT` (command line only; IPv4). Before its window
+  opens the host waits for the guest (10 minutes) and sends it the save and console profile. The guest never writes them.
+- The host's input router makes what the game gets in each frame, with its commands (`pass N`, ...), as for the DS
+  comparison window; the guest plays that stream. The guest sends only its pad. State hashes are compared every 60 frames
+  ("coop: DESYNC at frame N").
+- Refused: another build or ROM; other emulation settings or language (the guest has to match them by hand for now).
+- Locked: co-op on, the single-screen layout, the width of a 16:9 window (unless a picture shape is chosen), one console
+  identity (no own wireless MAC for the second program on a PC).
+- Code: `game/src/netplay.{hpp,cpp}` (protocol; own small reliable-ordered layer over UDP, so no new dependency: **(call)**
+  instead of ENet / SDL3_net), `netplay_session.{hpp,cpp}` (socket). Tests: `netplay` (lossy fake network),
+  `netplay_loopback` (two processes: same states, same final picture).
+- Not done / limits **(call)**: two players (the protocol takes four, the router two); no encryption; no relay client;
+  guest has no touch and no app keys (menu, speed-up); no mid-session join or settings changes; invasion and bounty
+  files beside a save are not sent, so do not host a save that has them; no direct test over a real network.
 
 ## Related, separate
 

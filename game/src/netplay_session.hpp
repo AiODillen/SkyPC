@@ -1,0 +1,47 @@
+// A co-op session over UDP: netplay.hpp's host or client with a socket and the clock. All calls are from the game thread;
+// each one also moves the traffic along. IPv4 only for now.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+
+#include "netplay.hpp"
+
+namespace netplay {
+
+class Session {
+public:
+    // Called while a wait goes on (window events); false gives up.
+    using Idle = std::function<bool()>;
+
+    // Listens on UDP `port` and waits for one guest to be ready. Null and `error` on failure or after `seconds`.
+    static std::unique_ptr<Session> host(std::uint16_t port, const std::string& game, const Start& start, int seconds,
+                                         std::string& error);
+    // Joins the host at "address:port" and waits for the start data.
+    static std::unique_ptr<Session> join(const std::string& address, const std::string& game, int seconds, std::string& error);
+    ~Session();
+
+    bool hosting() const;
+    const Start& start() const;  // guest: what the host sent
+
+    // Host: waits while a guest is too far behind, then gives player 2's pad (false: no guest any more).
+    bool guest_pad(Pad& pad, const Idle& idle);
+    void send(const Frame& frame);
+    // Guest: sends this player's pad and waits for the next frame. False: the session is over (error()).
+    bool next_frame(const Pad& pad, Frame& frame, const Idle& idle);
+    // After frame `number` was played; `hash` of the state is compared every kHashEvery frames.
+    static constexpr std::uint64_t kHashEvery = 60;
+    void done(std::uint64_t number, std::uint64_t hash);
+
+    std::uint64_t desync() const;
+    const std::string& error() const;
+
+private:
+    struct Impl;
+    explicit Session(std::unique_ptr<Impl> impl);
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace netplay

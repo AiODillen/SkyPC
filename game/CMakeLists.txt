@@ -122,7 +122,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_S
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/src/ledger_origins.txt SKYPC_ORIGINS)
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/ledger_origins.inc CONTENT "R\"ORIG(@SKYPC_ORIGINS@)ORIG\"\n" @ONLY)
 target_sources(skypc PRIVATE src/online.cpp src/http.cpp src/online_sync.cpp src/item_ledger.cpp src/item_ledger_store.cpp src/ledger_origins.cpp src/ledger_hooks.cpp src/invasion_model.cpp src/invasion_hooks.cpp src/invasion_store.cpp src/invasion_director.cpp src/no_rescue_hooks.cpp src/bounty_director.cpp src/bounty_model.cpp src/bounty_store.cpp src/bounty_hooks.cpp)
-target_sources(skypc PRIVATE src/scene_layout.cpp src/menu_layout.cpp src/mission_tracker.cpp src/ds_compare.cpp src/story_jump.cpp src/achievements.cpp src/rl_channel.cpp)
+target_sources(skypc PRIVATE src/scene_layout.cpp src/menu_layout.cpp src/mission_tracker.cpp src/ds_compare.cpp src/netplay.cpp src/netplay_session.cpp src/story_jump.cpp src/achievements.cpp src/rl_channel.cpp)
 target_include_directories(skypc PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
 if(FFCC_ROM)
   add_dependencies(skypc cfie_game)  # (built together, next to the executable)
@@ -140,7 +140,7 @@ if(WIN32)
   enable_language(RC)
   target_sources(skypc PRIVATE skypc.rc)
   set_source_files_properties(skypc.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/skypc.ico)
-  target_link_libraries(skypc PRIVATE d3d11 dxgi opengl32 dbghelp user32 advapi32 shell32 winhttp)
+  target_link_libraries(skypc PRIVATE d3d11 dxgi opengl32 dbghelp user32 advapi32 shell32 winhttp ws2_32)
   # A windowed program: started from the desktop it has no console window behind it. Started from a terminal it
   # attaches to that terminal (report::attach_parent_console), so command line output still shows.
   target_link_options(skypc PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)

@@ -296,6 +296,11 @@ if(TARGET skypc AND FFCC_ROM)
   add_test(NAME coop_camera COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/coop_camera_test.py
       --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --out ${CMAKE_BINARY_DIR}/scenario_out/coop_camera)
   set_tests_properties(coop_camera PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77)
+  # Co-op netplay over loopback: a host and a guest process stay in the same state.
+  add_test(NAME netplay_loopback COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py
+      --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff>
+      --out ${CMAKE_BINARY_DIR}/scenario_out/netplay)
+  set_tests_properties(netplay_loopback PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   # Every script= row of the scene layout table: the row is chosen, no Controls chart shown, the picture matches.
   add_test(NAME scene_layout_table COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/scene_layout_test.py
       --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff> --jobs 4

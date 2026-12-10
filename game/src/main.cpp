@@ -54,6 +54,7 @@
 #include "screen_survey.hpp"
 #include "native_ui_bridge.hpp"
 #include "native_ui_check.hpp"
+#include "netplay_session.hpp"
 #include "native_world_bridge.hpp"
 #include "native_sprites_pass.hpp"
 #include "scene_layout.hpp"
@@ -434,6 +435,8 @@ public:
         }
         if (follow_input && !restore_frame) {
             if (!follow_frame()) return false;
+        } else if (net_ && !net_->hosting()) {
+            if (!net_frame()) return false;
         } else
             update_input();
         if (const char* at = std::getenv("EOS_SPEEDUP_AT"); at && frames_ == std::strtoull(at, nullptr, 10))  // (testing: the Speed-up key)
@@ -827,7 +830,7 @@ public:
                 const std::string step = "sceneskip " + std::to_string(repeat);
                 recorder.command(frames_ + 1, step);
                 checkpoint_recorder_.command(frames_ + 1, step);
-                if (compare_) compare_steps_.push_back(step);
+                if (compare_ || net_) compare_steps_.push_back(step);
             }
         }
         if (fast != scene_skip_) {
@@ -1494,6 +1497,7 @@ public:
     bool show_frame(const ntr::Frame& frame) {
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         ++frames_;
+        net_check();
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         // Past the ground map's left/right edge the picture is black (Presenter::set_map_edges; at a side with a screen transition the
         // camera already stops at the edge: eos_ground_camera). The picture shows the previous frame's camera (the window drawn now
@@ -2582,6 +2586,12 @@ private:
             }
             if (!pump_events()) return false;
         }
+        apply_remote(in);
+        return true;
+    }
+
+    // Input another process made for this frame (the DS window's leader, the co-op host).
+    void apply_remote(const ds_compare::Input& in) {
         for (const std::string& step : in.steps) {  // (the cheats, as script_input does them)
             if (step == "stairs") cfie::request_stairs = true;
             else if (step.rfind("levelup ", 0) == 0) cfie::request_levels = std::atoi(step.c_str() + 8);
@@ -2601,8 +2611,78 @@ private:
         else runtime_->release_touch();
         presses_ = 0;
         input_active_ = in.held != 0 || in.touching;
+    }
+
+    // This machine's own controller, as a co-op guest sends it: keys, the first gamepad, script steps (no touch yet).
+    netplay::Pad local_pad() {
+        const input::Bindings& c = settings.controls;
+        const bool* k = SDL_GetKeyboardState(nullptr);
+        const float dead = c.deadzone / 100.0f;
+        netplay::Pad p;
+        if (script.empty() && !ui::any_document_visible()) {
+            for (int i = 0; i < input::kFirstAppAction; i++)
+                if ((c.key[i] != SDL_SCANCODE_UNKNOWN && k[c.key[i]]) || input::pad_held(gamepad_, c.pad[i], dead)) p.held |= kDsBits[i];
+            if (c.stick_moves && gamepad_) {
+                const float x = SDL_GetGamepadAxis(gamepad_, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
+                const float y = SDL_GetGamepadAxis(gamepad_, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
+                if (x * x + y * y > dead * dead) p.ax = x, p.ay = y;
+            }
+            p.pressed = presses_;
+        }
+        const uint64_t f = frames_ + 1;
+        for (const ScriptStep& s : script) {
+            if (s.frame > f) break;
+            if (!s.shot.empty()) screenshots.emplace(s.frame, s.shot);
+            if (s.player != 1 || f >= s.frame + s.frames) continue;
+            p.held |= s.buttons;
+            p.pressed |= s.taps;
+        }
+        p.pressed |= p.held & ~net_held_;
+        net_held_ = p.held;
+        presses_ = 0;
+        return p;
+    }
+
+    // Co-op guest: sends this player's pad, then plays what the host's router made of everybody's.
+    bool net_frame() {
+        netplay::Frame f;
+        if (!net_->next_frame(local_pad(), f, [this] { return pump_events(); })) {
+            std::fprintf(stderr, "coop: the session is over (%s)\n", net_->error().empty() ? "stopped" : net_->error().c_str());
+            return false;
+        }
+        if (f.number != frames_ + 1) {
+            std::fprintf(stderr, "coop: expected frame %llu, got %llu\n", (unsigned long long)(frames_ + 1), (unsigned long long)f.number);
+            return false;
+        }
+        const netplay::Pad& p = f.input;
+        recorder.add(f.number, p.held, p.pressed, p.touching, p.x, p.y, p.ax, p.ay);
+        checkpoint_recorder_.add(f.number, p.held, p.pressed, p.touching, p.x, p.y, p.ax, p.ay);
+        apply_remote({f.number, p.held, p.pressed, p.touching, p.x, p.y, p.ax, p.ay, p.analog, f.steps});
         return true;
     }
+
+    // Co-op: the state both sides should have after this frame.
+    void net_check() {
+        if (!net_) return;
+        net_->done(frames_, frames_ % netplay::Session::kHashEvery == 0 ? runtime_->state_hash() : 0);
+        if (const uint64_t at = net_->desync(); at && !net_desync_) {
+            net_desync_ = true;
+            std::fprintf(stderr, "coop: DESYNC at frame %llu\n", (unsigned long long)at);
+            ui::push_toast({"warning", "Co-op: the two games are no longer the same", "", std::chrono::seconds(10)});
+        }
+        if (frames_ % 600 == 0)
+            std::fprintf(stderr, "coop: frame %llu state %016llx\n", (unsigned long long)frames_, (unsigned long long)runtime_->state_hash());
+    }
+
+public:
+    // Co-op netplay: every peer gets the same width from the game (a 16:9 picture, unless a shape is chosen).
+    void start_netplay(std::unique_ptr<netplay::Session> session) {
+        net_ = std::move(session);
+        restore_extra_ = window_extra(1280, 720);
+        if (!net_->hosting()) unpaced = true;  // (the host's frames set the pace)
+    }
+
+private:
 
 public:
     void start_checkpoint(const std::vector<uint8_t>& rom, const ntr::RuntimeOptions& options) {
@@ -2726,7 +2806,7 @@ private:
             cfie::request_move = n;
             recorder.command(frames_ + 1, step);
             checkpoint_recorder_.command(frames_ + 1, step);
-            if (compare_) compare_steps_.push_back(step);
+            if (compare_ || net_) compare_steps_.push_back(step);
             return;
         }
         case input::Action::AutoExplore: {  // (recorded as script steps, so a replay repeats them)
@@ -2760,7 +2840,7 @@ private:
             achievements_casual("cheats");
             recorder.command(frames_ + 1, step);
             checkpoint_recorder_.command(frames_ + 1, step);
-            if (compare_) compare_steps_.push_back(step);
+            if (compare_ || net_) compare_steps_.push_back(step);
             ui::push_toast({"info", title, "When the game waits for your next move.", std::chrono::seconds(2)});
             return;
         }
@@ -3218,6 +3298,12 @@ private:
         const int tx = std::clamp(int(sx), 0, kScreenW - 1), ty = std::clamp(int(sy), 0, kScreenH - 1);
         recorder.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
         checkpoint_recorder_.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
+        if (net_) {  // (co-op host: the guest plays what this game gets)
+            net_->send({frames_ + 1,
+                        {b, presses_, touching, int16_t(tx), int16_t(ty), stick.x, stick.y, uint8_t(c.analog_movement)},
+                        compare_steps_});
+            if (!compare_) compare_steps_.clear();
+        }
         if (compare_) {  // (the DS window gets the same input for the same frame; its cheats first)
             for (const std::string& step : compare_steps_) compare_->send("C " + std::to_string(frames_ + 1) + " " + step + "\n");
             compare_steps_.clear();
@@ -3310,6 +3396,14 @@ private:
         held = pressed = 0;
         stick = {};
         float lx = 0, ly = 0;
+        if (net_) {  // (co-op host: player 2 is the guest)
+            netplay::Pad p;
+            if (!net_->guest_pad(p, [this] { return pump_events(); })) return false;
+            held = p.held;
+            pressed = p.pressed;
+            stick = {p.ax, p.ay};
+            return true;
+        }
         if (gamepad2_ && !exclusive) {
             present = true;
             for (int i = 0; i < input::kFirstAppAction; i++)
@@ -3366,7 +3460,7 @@ private:
             cfie::coop_request_pass = slot + 1;
             recorder.command(frames_ + 1, step);
             checkpoint_recorder_.command(frames_ + 1, step);
-            if (compare_) compare_steps_.push_back(step);
+            if (compare_ || net_) compare_steps_.push_back(step);
         }
         if (slot != 1) return;
         b = held;
@@ -3415,7 +3509,7 @@ private:
     void record_step(const std::string& step) {
         recorder.command(frames_ + 1, step);
         checkpoint_recorder_.command(frames_ + 1, step);
-        if (compare_) compare_steps_.push_back(step);
+        if (compare_ || net_) compare_steps_.push_back(step);
     }
 
     // Another player's team is to be wanted ("TOKEN ITEM TEAM"): recorded like `invade`.
@@ -3428,7 +3522,7 @@ private:
         const std::string step = "bounty " + what;
         recorder.command(frames_ + 1, step);
         checkpoint_recorder_.command(frames_ + 1, step);
-        if (compare_) compare_steps_.push_back(step);
+        if (compare_ || net_) compare_steps_.push_back(step);
     }
 
     // Another player's team is to appear ("TOKEN REWARD TEAM"): recorded as a script step, so that replays need no server.
@@ -3441,7 +3535,7 @@ private:
         const std::string step = "invade " + what;
         recorder.command(frames_ + 1, step);
         checkpoint_recorder_.command(frames_ + 1, step);
-        if (compare_) compare_steps_.push_back(step);
+        if (compare_ || net_) compare_steps_.push_back(step);
     }
 
     // Auto-explore on/off, recorded as a script step (a replay repeats it; the stops in the game are the same then).
@@ -3450,7 +3544,7 @@ private:
         const std::string step = on ? "explore 1" : "explore 0";
         recorder.command(frames_ + 1, step);
         checkpoint_recorder_.command(frames_ + 1, step);
-        if (compare_) compare_steps_.push_back(step);
+        if (compare_ || net_) compare_steps_.push_back(step);
     }
 
     // Testing (script `go`): the D-pad button that takes the dungeon leader a step toward the stairs: the larger gap first, the other
@@ -4027,6 +4121,10 @@ public:
     std::vector<std::string> compare_steps_;  // cheats for the next frame, sent before its input
     bool follow_input = false;
     ds_compare::Follower follower_;
+    // Co-op netplay (netplay_session.hpp): null when playing alone.
+    std::unique_ptr<netplay::Session> net_;
+    uint32_t net_held_ = 0;
+    bool net_desync_ = false;
     std::optional<app_icon::Icon> icon_;  // the game's icon, once it is set up
     std::thread exe_icon_thread_;
     bool patch_exe_icon = false;          // write it into skypc.exe (not in tests: --data-dir, nor with --no-exe-icon)
@@ -4751,6 +4849,8 @@ int main(int argc, char** argv) {
                      "  --ds-compare                         debugging: open the DS comparison window at once (F1 > Debug)\n"
                      "  --ds-compare-at-frame <n>            ... at frame n\n"
                      "  --follow-input                       with --load-bug-state: be the DS comparison window (input from stdin)\n"
+                     "  --coop-host <udp port>               two-player co-op: wait for a player, who plays this save\n"
+                     "  --coop-join <address:port>           join one (same version, ROM and settings)\n"
                      "  --ignore-bug-state-version          debug a report in a modified build; memory check still required\n"
                      "  --verify-bug-state                   exit after verifying the restored memory\n"
                      "  --report-at-frame <n>                make a problem report at frame n, as the menu's Bug dump does\n"
@@ -4815,6 +4915,8 @@ int main(int argc, char** argv) {
     uint32_t restore_rom = 0;
     bool verify_state_only = false, ignore_bug_state_version = false;
     bool follow_input = false;  // --follow-input
+    int coop_port = 0;          // --coop-host
+    std::string coop_address;   // --coop-join
     uint64_t ds_compare_at = 0;
     std::vector<CheckpointSettings> restore_settings;
     std::vector<std::pair<uint64_t, int>> restore_widths;
@@ -4825,6 +4927,10 @@ int main(int argc, char** argv) {
             bug_state_path = argv[++i];
         else if (a == "--follow-input")
             follow_input = true;
+        else if (a == "--coop-host" && i + 1 < argc)
+            coop_port = std::atoi(argv[++i]);
+        else if (a == "--coop-join" && i + 1 < argc)
+            coop_address = argv[++i];
         else if (a == "--ds-compare")
             ds_compare_at = 1;
         else if (a == "--ds-compare-at-frame" && has_value)
@@ -5334,6 +5440,43 @@ int main(int argc, char** argv) {
     host.scripted_ui = !ui_script_path.empty();
     host.dump_movie_dir = dump_movie_dir;
     host.unpaced = !bug_state_path.empty() || unpaced;
+    if (coop_port || !coop_address.empty()) {
+        // Co-op netplay (docs/COOP.md step 4): both play the host's save with the same settings; before the window opens
+        // the host waits for the guest.
+        if (!explicit_rom || !game.loaded || !bug_state_path.empty()) {
+            std::fprintf(stderr, "--coop-host / --coop-join need the ROM on the command line (and no bug dump)\n");
+            return 2;
+        }
+        host.settings.coop = true;
+        host.settings.layout.layout = video::Layout::Single;
+        options.same_console = true;
+        std::string require = "language=" + std::to_string(int(host.settings.language));
+        for (const auto& [key, value] : emulation_settings(host.settings)) require += " " + key + "=" + value;
+        const std::string id = report::version() + " " + ntr::crc32_hex(ntr::crc32(game.rom));
+        std::string error;
+        std::unique_ptr<netplay::Session> session;
+        if (coop_port) {
+            std::fprintf(stderr, "coop: waiting for player 2 on UDP port %d\n", coop_port);
+            session = netplay::Session::host(uint16_t(coop_port), id, {require, options.save_data, options.wifi_settings}, 600, error);
+        } else {
+            session = netplay::Session::join(coop_address, id, 60, error);
+            if (session && session->start().require != require) {
+                error = "other settings than the host's\n  host: " + session->start().require + "\n  here: " + require;
+                session.reset();
+            }
+            if (session) {
+                options.save_data = session->start().save;
+                options.wifi_settings = session->start().console;
+                host.read_only_save = true;  // (it is the host's game)
+            }
+        }
+        if (!session) {
+            std::fprintf(stderr, "coop: %s\n", error.c_str());
+            return 1;
+        }
+        std::fprintf(stderr, "coop: connected\n");
+        host.start_netplay(std::move(session));
+    }
     host.virtual_display_hz = virtual_display_hz;
     host.perf = options.perf;
     host.set_at = set_at;

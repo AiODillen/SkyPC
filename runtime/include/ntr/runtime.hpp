@@ -122,6 +122,8 @@ struct RuntimeOptions {
     // Online play: the DNS server the console's Wi-Fi settings use, which sends the game's Nintendo Wi-Fi Connection
     // lookups to a revival server (0.0.0.0: the host's own DNS).
     std::array<uint8_t, 4> online_dns{};
+    // Co-op netplay: every peer must be the same console, so no own wireless MAC for a second instance on one PC.
+    bool same_console = false;
     uint8_t language = 1;      // the firmware's language, which the game plays in: 0 Japanese, 1 English, 2 French, 3 German, 5 Spanish
     std::string console_name;  // the console's name (its firmware nickname, up to 10 characters, UTF-8; empty: melonDS's)
     std::vector<uint8_t> wifi_settings;  // from Host::on_wifi_settings in an earlier run (may be empty)
