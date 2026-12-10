@@ -10,6 +10,7 @@
 #include <cstring>
 #include <string>
 
+#include "coop.hpp"
 #include "cfie_game.hpp"
 #include "native_ui_observer.hpp"
 #include "native_ui_bridge.hpp"
@@ -576,6 +577,7 @@ static int side_reach() {
 // Krabby close-ups: Piplup at x 285 was placed at reach 0, never parked, and stood in the wide picture's right side).
 static int entrance_reach() { return std::max(side_reach(), cfie::early_reach ? cfie::reach_extra : 0); }
 extern "C" void eos_visible_on_screen(NtrCpu* c) {
+    if (coop::any_view(c, 0x022E3624)) return;
     constexpr uint32_t kLitFloor = 0x022E3EE4, kHasDropeye = 0x0230297C, kActuallyInSight = 0x022E9A7C;
     const uint32_t pos = c->r[0], disp = ntr_rd32(c, kDungeonPtr) + 0x1A21C;
     const int across = 6 + (side_reach() + 23) / 24;
@@ -1157,6 +1159,20 @@ static void debug_warp(NtrCpu* c) {
                 ntr_wr16(c, scratch + 2, uint16_t(int16_t(at >> 16)));
             }
         }
+        if (const char* mon = std::getenv("EOS_WARP_MONSTER")) {  // testing: "n,dx": dx tiles right of monster n (4-19: not the team)
+            const uint32_t list = ntr_rd32(c, kDungeonPtr) + 0x12B78;
+            int n = 4, dx = 2;
+            std::sscanf(mon, "%d,%d", &n, &dx);
+            for (uint32_t k = 4; k < 20; ++k)
+                if (const uint32_t e = ntr_rd32(c, list + 4u * k); e && ntr_rd32(c, e) == 1) {
+                    const uint32_t at = ntr_rd32(c, e + 4);
+                    std::fprintf(stderr, "debug warp: monster %u at (%d,%d)\n", k, int16_t(at & 0xFFFF), int16_t(at >> 16));
+                    if (int(k) == n) {
+                        ntr_wr16(c, scratch, uint16_t(int16_t(at & 0xFFFF) + dx));
+                        ntr_wr16(c, scratch + 2, uint16_t(int16_t(at >> 16)));
+                    }
+                }
+        }
         uint32_t who = leader;  // testing: EOS_WARP_WHO=<n> warps team member n (dungeon + 0x12B78: the team's entities) instead
         if (const char* w = std::getenv("EOS_WARP_WHO"))
             if (const uint32_t m = ntr_rd32(c, ntr_rd32(c, kDungeonPtr) + 0x12B78 + 4u * uint32_t(std::atoi(w)))) who = m;
@@ -1573,8 +1589,8 @@ extern "C" void eos_coop_camera_tile_x(NtrCpu*);
 extern "C" void eos_coop_camera_tile_y(NtrCpu*);
 extern "C" void eos_coop_camera_pixel_x(NtrCpu*);
 extern "C" void eos_coop_camera_pixel_y(NtrCpu*);
-extern "C" void eos_coop_game_camera(NtrCpu*);
-extern "C" void eos_coop_own_camera(NtrCpu*, const uint32_t*);
+extern "C" int eos_coop_display_entity(NtrCpu*);
+extern "C" int eos_coop_minimap_entity(NtrCpu*);
 extern "C" void eos_coop_draw_begin(NtrCpu*);
 extern "C" void eos_coop_draw_end(NtrCpu*, const uint32_t*);
 extern "C" int eos_speed_projectile(NtrCpu*);
@@ -1697,8 +1713,8 @@ void* find_hook(const char* name) {
         {"eos_coop_camera_tile_y", reinterpret_cast<void*>(&eos_coop_camera_tile_y)},
         {"eos_coop_camera_pixel_x", reinterpret_cast<void*>(&eos_coop_camera_pixel_x)},
         {"eos_coop_camera_pixel_y", reinterpret_cast<void*>(&eos_coop_camera_pixel_y)},
-        {"eos_coop_game_camera", reinterpret_cast<void*>(&eos_coop_game_camera)},
-        {"eos_coop_own_camera", reinterpret_cast<void*>(&eos_coop_own_camera)},
+        {"eos_coop_display_entity", reinterpret_cast<void*>(&eos_coop_display_entity)},
+        {"eos_coop_minimap_entity", reinterpret_cast<void*>(&eos_coop_minimap_entity)},
         {"eos_coop_draw_begin", reinterpret_cast<void*>(&eos_coop_draw_begin)},
         {"eos_coop_draw_end", reinterpret_cast<void*>(&eos_coop_draw_end)},
         {"eos_speed_projectile", reinterpret_cast<void*>(&eos_speed_projectile)},

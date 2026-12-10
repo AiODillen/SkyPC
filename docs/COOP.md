@@ -244,18 +244,19 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 
 - The host's camera follows team slot 0, the guest's slot 1 (`cfie::coop_view`, set when the session starts). One PC
   keeps the camera halfway between the two.
-- The camera's **tile** stays the game's own, and `ShouldDisplayEntity` (EU 0x022E2EB4) sees the game's pixel position
-  (`eos_coop_game_camera`): it decides whether something is shown and so how many frames a turn takes. Without this the
-  two games drifted apart after the players had walked apart (netplay test, frame 3037).
-- `DisplayItem` and `DisplayMonster` get this player's own tile while they draw (`eos_coop_draw_begin/end`), so what
-  stands near one's own Pokemon is drawn when the other is far away. **Not seen in a picture yet** (no item or enemy
-  near the guest in the test).
-- So the sync check no longer hashes all memory: random generators, script variables and every monster and entity
-  without screen position and animation (`net_hash` in `main.cpp`).
-- **Open:** only what the netplay test walks through is proven (one floor, ~4200 frames). Not checked: dark floors,
-  camera pans to enemies, a floor change, thrown items and moves hitting something only one player sees. A difference
-  would show as "coop: DESYNC". Move effects and messages near the guest but far from the host are still decided by the
-  host's camera (they set the game's timing), so the guest may miss them; dark floors light the host's surroundings.
+- The camera's **tile** stays the game's own, and visibility questions (`ShouldDisplayEntity` 0x022E2EB4,
+  `ShouldMinimapDisplayEntity` 0x022E2DD8, `IsPositionVisibleAndOnScreen`) are answered for the game's camera and both
+  players' places, yes if any says so (`coop::any_view`). Whether something is shown decides how many frames a turn
+  takes, so both machines need one answer; it also means each player sees the attacks and messages around them, the
+  other waits for them, and enemies near either one are on the map. (Without a shared answer the games drifted apart.)
+- `DisplayItem` and `DisplayMonster` draw with this player's own tile (`eos_coop_draw_begin/end`).
+- The map is the game's own, so it is shared: what one explores both see.
+- The sync check no longer hashes all memory: random generators, script variables and every monster and entity without
+  screen position and animation (`net_hash` in `main.cpp`).
+- Seen (2026-12-10, ctest `netplay_rooms` pictures): enemies, an attack with its message and floor items on the guest's
+  screen far from the host; the guest's room and enemies on the host's map.
+- **Open:** not checked: dark floors, camera pans to enemies, a floor change, thrown items and moves that cross rooms.
+  A difference would show as "coop: DESYNC".
 
 ## Related, separate
 

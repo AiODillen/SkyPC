@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "coop.hpp"
+#include <cstring>
 #include "ntr/recomp.h"
 
 namespace cfie {
@@ -28,10 +29,10 @@ constexpr uint32_t kTeamEntities = 0x12B28;  // dungeon + this: the team's 4 ent
 // co-op default). EOS_COOP_CAMERA_SLOT=N|mid overrides it.
 constexpr int kCameraBetween = 4, kOwnView = 5;
 int16_t game_camera_x = 0, game_camera_y = 0;  // the position UpdateCamera would have stored
-int16_t own_camera_x = 0, own_camera_y = 0;    // the one it did store, while a function reads the game's
 int16_t game_tile_x = 0, game_tile_y = 0;      // the game's camera tile, while a function draws with one's own
 int16_t own_tile_x = 0, own_tile_y = 0;        // the tile of this player's camera
 bool drawing = false;
+bool asking = false;  // inside coop::any_view
 int camera_mode() {
     if (cfie::coop_view >= 0) return kOwnView;
     static const int env = [] {
@@ -89,6 +90,43 @@ int team_slot(NtrCpu* c, uint32_t entity) {
 }  // namespace
 
 namespace coop {
+int any_view(NtrCpu* c, uint32_t function) {
+    if (cfie::coop_view < 0 || drawing || asking) return 0;
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    if (!d) return 0;
+    const uint32_t disp = d + 0x1A21C;
+    // (what display_data holds of a camera: tile, pixel position, target)
+    struct View { uint16_t tile_x, tile_y, px, py; uint32_t target; };
+    const auto half = [&](uint32_t at) { return uint16_t(ntr_rd16(c, at)); };
+    const View was{half(disp), half(disp + 2), half(disp + 8), half(disp + 10), ntr_rd32(c, disp + 0x10)};
+    const auto set = [&](const View& v) {
+        ntr_wr16(c, disp, v.tile_x), ntr_wr16(c, disp + 2, v.tile_y);
+        ntr_wr16(c, disp + 8, v.px), ntr_wr16(c, disp + 10, v.py);
+        ntr_wr32(c, disp + 0x10, v.target);
+    };
+    uint32_t regs[16], result = 0;
+    std::memcpy(regs, c->r, sizeof regs);
+    for (int slot = -1; slot < 2 && !(result & 0xFF); ++slot) {
+        View v{was.tile_x, was.tile_y, uint16_t(game_camera_x), uint16_t(game_camera_y), was.target};
+        if (slot >= 0) {
+            const uint32_t e = team_monster(c, d, slot);
+            if (!e) continue;
+            v = {half(e + 4), half(e + 6), uint16_t((int32_t(ntr_rd32(c, e + 0xC)) >> 8) - 0x80),
+                 uint16_t((int32_t(ntr_rd32(c, e + 0x10)) >> 8) - 0x6C), e};
+        }
+        set(v);
+        std::memcpy(c->r, regs, sizeof regs);
+        asking = true;
+        ntr_call(c, function);
+        asking = false;
+        result = c->r[0];
+    }
+    set(was);
+    std::memcpy(c->r, regs, sizeof regs);
+    c->r[0] = result;
+    return 1;
+}
+
 int owner(NtrCpu* c, uint32_t entity) {
     if (!cfie::coop) return -1;
     const int slot = team_slot(c, entity);
@@ -183,20 +221,14 @@ extern "C" void eos_coop_camera_pixel_y(NtrCpu* c) {  // 0x022E3924 `strh r2, [r
     if (CameraAt at; camera_at(c, at)) c->r[2] = uint32_t((at.py >> 8) - 0x6C);
 }
 
-// Netplay: what the game decides by the camera's position must come out the same on both machines, whose cameras differ.
-// Around such a function the camera is the game's own again.
-extern "C" void eos_coop_game_camera(NtrCpu* c) {  // on entry
-    if (cfie::coop_view < 0 || drawing) return;
-    const uint32_t disp = ntr_rd32(c, kDungeonPtr) + 0x1A21C;
-    own_camera_x = int16_t(ntr_rd16(c, disp + 8)), own_camera_y = int16_t(ntr_rd16(c, disp + 10));
-    ntr_wr16(c, disp + 8, uint16_t(game_camera_x));
-    ntr_wr16(c, disp + 10, uint16_t(game_camera_y));
+// Netplay: what the game asks about visibility sets how long a turn takes (an attack on screen is animated), so both
+// machines, whose cameras differ, must get one answer: yes if the game's camera or either player's would show it. Both
+// players then also see what happens around their own Pokemon.
+extern "C" int eos_coop_display_entity(NtrCpu* c) {  // ShouldDisplayEntity
+    return coop::any_view(c, 0x022E2EB4);
 }
-extern "C" void eos_coop_own_camera(NtrCpu* c, const uint32_t*) {  // after it
-    if (cfie::coop_view < 0 || drawing) return;
-    const uint32_t disp = ntr_rd32(c, kDungeonPtr) + 0x1A21C;
-    ntr_wr16(c, disp + 8, uint16_t(own_camera_x));
-    ntr_wr16(c, disp + 10, uint16_t(own_camera_y));
+extern "C" int eos_coop_minimap_entity(NtrCpu* c) {  // ShouldMinimapDisplayEntity: enemies near either player on the map
+    return coop::any_view(c, 0x022E2DD8);
 }
 
 // The other way round: what is drawn is decided by this player's camera (the tile too, which otherwise stays the game's),

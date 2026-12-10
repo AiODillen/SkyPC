@@ -305,6 +305,11 @@ if(TARGET skypc AND FFCC_ROM)
       --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff>
       --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_relay)
   set_tests_properties(netplay_relay PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+  # The two in different rooms, enemies attacking the guest: the games stay the same (pictures to look at beside them).
+  add_test(NAME netplay_rooms COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py
+      --rooms EOS_WARP_MONSTER=6,2 --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM}
+      --image-diff $<TARGET_FILE:image_diff> --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_rooms)
+  set_tests_properties(netplay_rooms PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   # Every script= row of the scene layout table: the row is chosen, no Controls chart shown, the picture matches.
   add_test(NAME scene_layout_table COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/scene_layout_test.py
       --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff> --jobs 4

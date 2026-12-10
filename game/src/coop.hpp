@@ -20,6 +20,12 @@ extern std::atomic<int> coop_request_pass;
 }  // namespace cfie
 
 namespace coop {
+// Netplay: answers the guest function `function` (a visibility check, result in r0) for the game's camera and each
+// player's, yes if any says so; the answer is in r0. 0 = not netplay (or already inside): do the check as usual.
+int any_view(NtrCpu* c, std::uint32_t function);
+}  // namespace coop
+
+namespace coop {
 // The player (0 = player 1, 1 = player 2) who plays team member `entity`, or -1 for the AI (and when co-op is off).
 int owner(NtrCpu* c, uint32_t entity);
 // SetLeaderAction's per-frame loop (speed_hooks.cpp eos_move_combo): publishes the acting slot for the input router. On the

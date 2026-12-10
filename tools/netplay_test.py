@@ -29,6 +29,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--save", default=os.path.join(ROOT, "scenarios", "eos-drenched-bluff", "start", "game.sav"))
     ap.add_argument("--relay", action="store_true")
+    ap.add_argument("--rooms", help="testing by eye: the partner is warped away (KEY=VALUE of an EOS_WARP_* variable, "
+                    "comma-separated pairs split by ';'), then screenshots of both sides")
     a = ap.parse_args()
     if not os.path.exists(a.rom) or not os.path.exists(a.save):
         print("skip: no ROM or no test save")
@@ -44,6 +46,15 @@ def main():
         "guest": ["1000 press Up 300", "1700 press Left 300", "2400 press Up 300", "3000 press Left 300"],
     }
     env = dict(os.environ, SDL_AUDIO_DRIVER="dummy", FFCC_NO_CRASH_DIALOG="1", EOS_COOP_TRACE="1")
+    shot_at = []
+    if a.rooms is not None:
+        env["EOS_WARP_WHO"] = "1"
+        env.update(kv.split("=", 1) for kv in a.rooms.split(";") if kv)
+        resume = scripts["host"][:-3]
+        # (warp, then each takes a few steps so the game notices what is around them; both pass meanwhile in free roam)
+        scripts = {"host": resume + ["1000 warp", "1400 press Right 60", "1700 press Left 60"],
+                   "guest": ["1200 press Down 24", "1300 press Up 24", "1800 press Left 24", "1900 press Right 24"]}
+        shot_at = [1150, 1380, 1600, 2000, 2600, 3200]
     env.setdefault("SDL_VIDEODRIVER", "offscreen")
     procs, logs, own = {}, {}, {}
     relay = None
@@ -61,7 +72,8 @@ def main():
         with open(os.path.join(d, "data", "settings.ini"), "w") as f:
             f.write(own[side])
         with open(os.path.join(d, "script.txt"), "w") as f:
-            f.write("".join(line + "\n" for line in lines) + f"{END} shot {os.path.join(d, 'end.png')}\n")
+            shots_lines = "".join(f"{n} shot {os.path.join(d, f'at{n}.png')}\n" for n in shot_at)
+            f.write("".join(line + "\n" for line in lines) + shots_lines + f"{END} shot {os.path.join(d, 'end.png')}\n")
         cmd = [a.skypc, a.rom, "--data-dir", os.path.join(d, "data"), "--input-script", os.path.join(d, "script.txt"),
                "--unpaced", "--renderer", "software", "--no-interpolate", "--window-size", "512x384",
                "--exit-after-frames", str(END + 1)]
@@ -108,6 +120,8 @@ def main():
     if not states["host"] or states["host"] != states["guest"]:
         fails.append(f"the states differ or are missing: host {states['host']}, guest {states['guest']}")
     for side, t in text.items():
+        if a.rooms is not None:
+            break
         # (in the game the partner moved up four tiles by the guest's presses, the leader right by the host's)
         if not re.search(r"^coop: slot 0 acts .*slot 0 at 10,26, slot 1 at 6,23", t, re.M):
             fails.append(f"{side}: the two did not walk as pressed")
