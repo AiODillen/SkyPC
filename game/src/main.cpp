@@ -2410,6 +2410,18 @@ private:
         };
         a.story_jump = [this](const std::string& spec) { confirm_achievement_pause("A story jump", [this, spec] { story_jump(spec); }); };
         a.quit = [this] { quit_requested_ = true; };
+        a.coop_start = [this](bool hosting) {
+            const auto exe = proc::self_exe();
+            std::vector<std::string> args = restart_args();
+            // (--data-dir and --save-file as now, so that it is the same game)
+            if (!save_path_.empty()) args.insert(args.end(), {"--save-file", save_path_.string()});
+            if (hosting) args.insert(args.end(), {"--coop-host", std::to_string(kCoopPort)});
+            else args.insert(args.end(), {"--coop-join", settings.coop_join});
+            if (!settings.coop_relay.empty()) args.insert(args.end(), {"--coop-relay", settings.coop_relay});
+            args.push_back("--coop-from-menu");
+            if (exe.empty() || !proc::respawn(exe, args)) show_error("Co-op did not start", "Could not start the program again.");
+            else quit_requested_ = true;
+        };
         a.data_dir = data_dir;
         a.toolchain_dir = toolchain_dir;
         a.status = status;
@@ -2490,6 +2502,50 @@ public:
             if (unpaced) SDL_Delay(8);
         }
         return start_requested_ && !quit_requested_;
+    }
+
+    // One frame of the interface with no game running. False: the window was closed.
+    bool ui_frame() {
+        script_tick();
+        SDL_Event e;
+        while (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) > 0) {
+            if (!handle_common_event(e)) quit_requested_ = true;
+            if (window_hotkey(e)) continue;
+            ui::handle_event(e);
+        }
+        if (!after_events()) return false;
+        present_ui_only();
+        if (unpaced) SDL_Delay(8);
+        return !quit_requested_;
+    }
+
+    // A message that is waited for (not in unattended runs).
+    void tell(const std::string& title, const std::string& message) {
+        if (!ui_ready_ || unpaced) return;
+        bool closed = false;
+        const auto close = [&closed](ui::Modal& m) { closed = true, m.pop(); };
+        ui::push_document(std::make_unique<ui::Modal>(ui::Modal::Props{
+            .title = title,
+            .bodyText = message,
+            .actions = {ui::ModalAction{.label = "OK", .onPressed = close, .id = "coop-ok"}},
+            .onDismiss = close,
+        }));
+        presenter_.set_vsync(true);
+        while (!closed && ui_frame()) {}
+    }
+
+    // This program again without co-op (the start screen); this one then ends.
+    void back_to_start() {
+        std::vector<std::string> args = restart_args();
+        const auto exe = proc::self_exe();
+        if (!exe.empty()) proc::respawn(exe, args);
+    }
+
+    std::vector<std::string> restart_args() const {
+        std::vector<std::string> args;
+        if (explicit_rom) args.push_back(rom_path.string());
+        if (data_dir_given) args.insert(args.end(), {"--data-dir", data_dir.string()});
+        return args;
     }
 
     bool quit_requested() const { return quit_requested_; }
@@ -2728,6 +2784,7 @@ private:
         netplay::Frame f;
         if (!net_->next_frame(local_pad(), f, [this] { return pump_events(); })) {
             std::fprintf(stderr, "coop: the session is over (%s)\n", net_->error().empty() ? "stopped" : net_->error().c_str());
+            net_over_ = net_->error().empty() ? "The host ended the game." : net_->error();
             return false;
         }
         if (f.number != frames_ + 1) {
@@ -2755,6 +2812,85 @@ private:
     }
 
 public:
+    int coop_port = 0;                        // --coop-host, --coop-join, --coop-relay
+    std::string coop_address, coop_relay;
+    bool coop_from_menu = false;              // started by the Co-op window: giving up goes back to the start screen
+    bool explicit_rom = false;                // the ROM was named on the command line
+
+    // Connects to the other player before the game is made, the interface showing how it stands. False: no session
+    // (given up or failed): the program ends, or starts again without co-op.
+    bool connect_coop(const std::vector<uint8_t>& rom, ntr::RuntimeOptions& options) {
+        const auto settings_line = [this] {
+            std::string line = "language=" + std::to_string(int(settings.language));
+            for (const auto& [key, value] : emulation_settings(settings)) line += " " + key + "=" + value;
+            return line;
+        };
+        const std::string require = settings_line();
+        const std::string id = report::version() + " " + ntr::crc32_hex(ntr::crc32(rom));
+        const bool hosting = coop_port != 0;
+        const std::string waiting = hosting ? "Waiting for player 2" : "Joining";
+        bool cancelled = false;
+        ui::Modal* box = nullptr;
+        if (ui_ready_) {
+            const auto give_up = [&cancelled](ui::Modal& m) { cancelled = true, m.pop(); };
+            auto modal = std::make_unique<ui::Modal>(ui::Modal::Props{
+                .title = waiting,
+                .bodyText = !coop_relay.empty() ? "Asking the relay " + coop_relay + "."
+                            : hosting ? "Player 2 joins with this computer's address and port " + std::to_string(coop_port) + " (UDP)."
+                                      : "Looking for the host at " + coop_address + ".",
+                .actions = {ui::ModalAction{.label = "Cancel", .onPressed = give_up, .id = "coop-cancel"}},
+                .onDismiss = give_up,
+            });
+            box = modal.get();
+            ui::push_document(std::move(modal));
+        }
+        const auto idle = [this, &cancelled] { return ui_frame() && !cancelled; };
+        std::string error;
+        std::unique_ptr<netplay::Session> session;
+        idle();  // (the window shows before the relay is asked)
+        if (hosting) {
+            if (coop_relay.empty()) std::fprintf(stderr, "coop: waiting for player 2 on UDP port %d\n", coop_port);
+            session = netplay::Session::host(
+                uint16_t(coop_port), id, {require, options.save_data, options.wifi_settings}, 600, error, coop_relay,
+                [&](const std::string& code) {
+                    std::fprintf(stderr, "coop: room code %s, waiting for player 2\n", code.c_str());
+                    if (box && !cancelled) box->set_body_text("Room code: " + code + ". Player 2 joins with it.");
+                },
+                idle);
+        } else {
+            session = netplay::Session::join(coop_address, id, 60, error, coop_relay, idle);
+            if (session) {
+                apply_emulation_settings(settings, session->start().require);
+                if (session->start().require != settings_line()) {
+                    error = "cannot use the host's settings\n  host: " + session->start().require + "\n  here: " + settings_line();
+                    session.reset();
+                }
+            }
+            if (session) {
+                options.save_data = session->start().save;
+                options.wifi_settings = session->start().console;
+                read_only_save = true;  // (it is the host's game)
+            }
+        }
+        if (box && !cancelled) box->pop();
+        if (!session) {
+            std::fprintf(stderr, "coop: %s\n", cancelled ? "cancelled" : error.c_str());
+            if (!cancelled) tell("Co-op did not start", error);
+            if (coop_from_menu && !quit_requested_) back_to_start();
+            return false;
+        }
+        std::fprintf(stderr, "coop: connected\n");
+        start_netplay(std::move(session));
+        return true;
+    }
+
+    // After the game: why a guest's session ended, if the player did not end it.
+    void coop_over() {
+        if (net_over_.empty() || quit_requested_) return;
+        tell("Co-op ended", net_over_);
+        if (coop_from_menu && !quit_requested_) back_to_start();
+    }
+
     // Co-op netplay: every peer gets the same width from the game (a 16:9 picture, unless a shape is chosen).
     void start_netplay(std::unique_ptr<netplay::Session> session) {
         net_ = std::move(session);
@@ -3485,7 +3621,14 @@ private:
         float lx = 0, ly = 0;
         if (net_) {  // (co-op host: player 2 is the guest)
             netplay::Pad p;
-            if (!net_->guest_pad(p, [this] { return pump_events(); })) return false;
+            if (!net_->guest_pad(p, [this] { return pump_events(); })) {
+                if (!net_left_) {
+                    net_left_ = true;
+                    std::fprintf(stderr, "coop: player 2 left\n");
+                    ui::push_toast({"info", "Player 2 left", "You play on; their partner no longer takes orders.", std::chrono::seconds(6)});
+                }
+                return false;
+            }
             held = p.held;
             pressed = p.pressed;
             stick = {p.ax, p.ay};
@@ -4026,6 +4169,9 @@ private:
     SDL_Rect windowed_{};    // the window's place before going fullscreen
     bool windowed_maximized_ = false;
     bool settings_dirty_ = false;  // changed since settings.ini was written
+    static constexpr int kCoopPort = 47600;  // the Co-op window's host listens here without a relay
+    std::string net_over_;                   // why a guest's session ended
+    bool net_left_ = false;                  // the host has said that player 2 left
     ntr::VideoSettings sent_video_;
     bool title_dirty_ = false;
     SDL_AudioStream* audio_ = nullptr;
@@ -5013,6 +5159,7 @@ int main(int argc, char** argv) {
     int coop_port = 0;          // --coop-host
     std::string coop_address;   // --coop-join
     std::string coop_relay;     // --coop-relay: both go through it; --coop-join then takes the room code
+    bool host_coop_from_menu = false;
     uint64_t ds_compare_at = 0;
     bool full_quality = false;  // --full-quality
     std::vector<CheckpointSettings> restore_settings;
@@ -5028,6 +5175,8 @@ int main(int argc, char** argv) {
             coop_port = std::atoi(argv[++i]);
         else if (a == "--coop-join" && i + 1 < argc)
             coop_address = argv[++i];
+        else if (a == "--coop-from-menu")  // (the Co-op window's restart)
+            host_coop_from_menu = true;
         else if (a == "--coop-relay" && i + 1 < argc)
             coop_relay = argv[++i];
         else if (a == "--ds-compare")
@@ -5542,53 +5691,19 @@ int main(int argc, char** argv) {
     host.dump_movie_dir = dump_movie_dir;
     host.unpaced = !bug_state_path.empty() || unpaced;
     if (coop_port || !coop_address.empty()) {
-        // Co-op netplay (docs/COOP.md step 4): both play the host's save with the same settings; before the window opens
-        // the host waits for the guest.
-        if (!explicit_rom || !game.loaded || !bug_state_path.empty()) {
-            std::fprintf(stderr, "--coop-host / --coop-join need the ROM on the command line (and no bug dump)\n");
+        // Co-op netplay (docs/COOP.md step 4): both play the host's save with the same settings; the window opens and
+        // waits for the other player before the game is made (SdlHost::connect_coop).
+        if (!bug_state_path.empty()) {
+            std::fprintf(stderr, "--coop-host / --coop-join do not go with a bug dump\n");
             return 2;
         }
         host.settings.coop = true;
         host.settings.layout.layout = video::Layout::Single;
+        host.settings.online_enabled = false;  // (invasions and bounties would change one side's game only)
         options.same_console = true;
-        const auto settings_line = [&] {
-            std::string line = "language=" + std::to_string(int(host.settings.language));
-            for (const auto& [key, value] : emulation_settings(host.settings)) line += " " + key + "=" + value;
-            return line;
-        };
-        const std::string require = settings_line();
         // (the session forces some settings, and a guest takes the host's: none of it goes into the player's settings file)
         host.settings_path.clear();
-        const std::string id = report::version() + " " + ntr::crc32_hex(ntr::crc32(game.rom));
-        std::string error;
-        std::unique_ptr<netplay::Session> session;
-        if (coop_port) {
-            if (coop_relay.empty()) std::fprintf(stderr, "coop: waiting for player 2 on UDP port %d\n", coop_port);
-            session = netplay::Session::host(uint16_t(coop_port), id, {require, options.save_data, options.wifi_settings}, 600, error,
-                                             coop_relay, [](const std::string& code) {
-                                                 std::fprintf(stderr, "coop: room code %s, waiting for player 2\n", code.c_str());
-                                             });
-        } else {
-            session = netplay::Session::join(coop_address, id, 60, error, coop_relay);
-            if (session) {
-                apply_emulation_settings(host.settings, session->start().require);
-                if (session->start().require != settings_line()) {
-                    error = "cannot use the host's settings\n  host: " + session->start().require + "\n  here: " + settings_line();
-                    session.reset();
-                }
-            }
-            if (session) {
-                options.save_data = session->start().save;
-                options.wifi_settings = session->start().console;
-                host.read_only_save = true;  // (it is the host's game)
-            }
-        }
-        if (!session) {
-            std::fprintf(stderr, "coop: %s\n", error.c_str());
-            return 1;
-        }
-        std::fprintf(stderr, "coop: connected\n");
-        host.start_netplay(std::move(session));
+        host.coop_port = coop_port, host.coop_address = coop_address, host.coop_relay = coop_relay;
     }
     {
         // Only unattended runs: unpaced, with screenshots scheduled or a script that ends by itself (--exit-after-frames:
@@ -5635,7 +5750,10 @@ int main(int argc, char** argv) {
     // The start screen is shown on every launch (Dusklight's prelaunch), unless the settings skip it (or RecompLauncher
     // started us) and a game is ready to run, or a ROM was given on the command line.
     const bool skip_start = host.settings.skip_prelaunch || from_launcher;
-    host.show_prelaunch = force_prelaunch || (!explicit_rom && !(skip_start && status.state == setup::State::Ready));
+    host.coop_from_menu = host_coop_from_menu;
+    host.explicit_rom = explicit_rom;
+    host.show_prelaunch = force_prelaunch ||
+                          (!explicit_rom && !coop_port && coop_address.empty() && !(skip_start && status.state == setup::State::Ready));
     // A newer release on GitHub (Settings -> Interface turns this off); test runs never look, nor does a launcher's copy.
     if (!update_check_as.empty()) update::start(update_check_as);
     else if (!testing && !from_launcher && host.settings.check_updates) update::start(report::version());
@@ -5675,6 +5793,10 @@ int main(int argc, char** argv) {
                 quit = true;
                 g.rc = 2;
             }
+            if (g.loaded && !quit && (host.coop_port || !host.coop_address.empty()) && !host.connect_coop(g.rom, g.options)) {
+                quit = true;
+                g.rc = 1;
+            }
             if (g.loaded && !quit) {
                 g.options.video = host.wanted_video();  // the GL context is current: melonDS's GL renderers can start
                 g.options.fast_cart = host.settings.fast_loading;
@@ -5699,6 +5821,7 @@ int main(int argc, char** argv) {
                 if (g.restoring && !host.restore_ok) g.rc = 2;
                 host.detach();
                 runtime.reset();  // writes the exit reports (interpreter coverage, function profile); frees the GL renderer
+                host.coop_over();
             }
             host.shutdown_graphics();
         } else {

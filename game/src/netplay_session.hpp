@@ -22,10 +22,10 @@ public:
     // guest to be ready. Null and `error` on failure or after `seconds`.
     static std::unique_ptr<Session> host(std::uint16_t port, const std::string& game, const Start& start, int seconds,
                                          std::string& error, const std::string& relay = {},
-                                         const std::function<void(const std::string&)>& on_code = {});
+                                         const std::function<void(const std::string&)>& on_code = {}, const Idle& idle = {});
     // Joins the host at "address:port" (with a `relay`: the room code) and waits for the start data.
     static std::unique_ptr<Session> join(const std::string& address, const std::string& game, int seconds, std::string& error,
-                                         const std::string& relay = {});
+                                         const std::string& relay = {}, const Idle& idle = {});
     ~Session();
 
     bool hosting() const;

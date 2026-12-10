@@ -923,6 +923,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Achievements: [x] local list, window, pop-ups, warnings and RecompLauncher channel (2026-11-30, first release 0.6.5), [ ] late-game flags on a real save, [ ] real RecompLauncher check and list submission
 - [ ] Mod support: SkyTemple ROMs; native hook API
 - [ ] Co-op, both players lead (design agreed 2026-12-01, `docs/COOP.md` build order): [x] camera check (position per player is safe, target is not; ctest `coop_camera`), [x] ownership + router, turn by turn (2a, `game.coop`), [x] moves shown together (2b), [x] free roam (2c), [ ] per-player port menus, [x] loopback netplay (2026-12-10, `--coop-host` / `--coop-join`), [ ] own views (online camera, local split screen), [ ] netplay UI, [ ] relay ([x] server and tests `server/skypc_relay.py`, 2026-12-09; [x] client (`--coop-relay`, 2026-12-10), [ ] deployed)
+- [x] 2026-12-10 Co-op Host / Join screens (COOP.md step 6); [ ] tried by two people over a real network; [ ] relay deployed
 
 ## Working agreements
 - **Rule (user, 2026-11-06): native first, bugs parked.** Finish the native implementation and native renderer before investigating

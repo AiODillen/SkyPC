@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-12-10 (3): co-op Host / Join screens (COOP.md step 6)
+
+**Done**
+- Start screen > Co-op window, waiting screen with room code and Cancel (`COOP.md` "The Co-op screens"). Run here by
+  `--ui-script`: window opens (keys), a relay room code shows and Cancel ends it; Host from the window restarts the
+  program and a second one joins it. main merged in; `netplay_loopback`, `netplay_relay`, `ui_smoke` and the
+  settings and online unit tests pass.
+
+**Broken / open**
+- Not covered by ctest: the screens. Not tried with a mouse or pad by a person (a scripted mouse click does not press
+  the start screen's buttons, Settings neither), nor Join from the window, nor the "ended" message.
+- The full suite was not run on this branch; not built on Windows or macOS; not pushed.
+
+**Next**: two people on two machines (USER_CHECKS); deploying the relay waits for the owner.
+
 ## 2026-12-10 (2): co-op guest takes the host's settings, earns no achievements
 
 **Done**

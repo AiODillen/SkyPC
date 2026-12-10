@@ -196,7 +196,7 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 4. [x] **Netplay over loopback** ("Netplay, step 4" below): two processes, host/join args, ordered input stream, settings + width lock, hash check
    (ctest), starting from `ds_compare.cpp` and `follow_frame`.
 5. **Own views**: online camera per peer; local split screen with two processes in one window.
-6. **Netplay UI** (Host / Join, address, status, disconnect), then the relay with room codes.
+6. [x] **Netplay UI** ("The Co-op screens" below): Host / Join, address or room code, waiting screen, disconnect.
 
 ## Netplay, step 4 (done 2026-12-10, branch `online`)
 
@@ -219,6 +219,16 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   guest has no touch and no app keys (menu, speed-up); no mid-session join or settings changes; invasion and bounty
   files beside a save are not sent, so do not host a save that has them; no direct test over a real network.
   The guest unlocks no achievements (it is the host's save) **(call)**; the host unlocks as usual.
+
+## The Co-op screens (done 2026-12-10)
+
+- Start screen > Co-op: "Relay server" (`coop.relay`), "Join (address or code)" (`coop.join`), Host, Join. Both start
+  from the beginning of the game, so there is no joining from the in-game menu.
+- Host and Join start the program again (`--coop-host 47600` / `--coop-join`, `--coop-from-menu`). It shows "Waiting for
+  player 2" (with the room code through a relay) or "Joining", with Cancel; cancelling or a failure goes back to the
+  start screen. A guest whose session ends is told why and goes back; the host sees "Player 2 left" and plays on.
+- Online features (invasions, bounties) are off during a session: they would change one side's game only.
+- No default relay: none is deployed.
 
 ## Related, separate
 

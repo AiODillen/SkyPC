@@ -40,6 +40,8 @@ struct App {
     std::function<void(const SaveSpot&, const std::string&)> load_save_spot;
     std::function<std::string()> save_current_as_spot;  // copy the running game's save into save_spots/; returns its label ("" = failed)
     std::function<void()> quit;
+    // Co-op: starts the program again as host or guest, with the settings coop_relay / coop_join.
+    std::function<void(bool host)> coop_start;
 
     // Setup (the start screen builds the game from the player's ROM).
     std::filesystem::path data_dir, toolchain_dir;

@@ -157,10 +157,11 @@ struct Session::Impl {
         }
     }
     // Gets a seat: a new room (`join` empty) or the one with the code `join`.
-    bool enter(const std::string& game, const std::string& join) {
+    bool enter(const std::string& game, const std::string& join, const Idle& idle) {
         const std::string id = game.substr(0, kMaxGameId);
         std::uint64_t asked = 0;
         for (const std::uint64_t deadline = now_ms() + 10000; now_ms() < deadline; pump(20)) {
+            if (idle && !idle()) break;
             if (slot >= 0) return true;
             if (refused) break;
             const bool had_cookie = !cookie.empty();
@@ -250,7 +251,7 @@ Session::~Session() {
 
 std::unique_ptr<Session> Session::host(std::uint16_t port, const std::string& game, const Start& start, int seconds,
                                        std::string& error, const std::string& relay,
-                                       const std::function<void(const std::string&)>& on_code) {
+                                       const std::function<void(const std::string&)>& on_code, const Idle& idle) {
     auto impl = std::make_unique<Impl>();
     if (!relay.empty() && !resolve(relay, impl->relay)) {
         error = "not an address:port: " + relay;
@@ -262,7 +263,7 @@ std::unique_ptr<Session> Session::host(std::uint16_t port, const std::string& ga
         return nullptr;
     }
     if (impl->relay) {
-        if (!impl->enter(game, {})) {
+        if (!impl->enter(game, {}, idle)) {
             error = impl->error;
             return nullptr;
         }
@@ -270,7 +271,7 @@ std::unique_ptr<Session> Session::host(std::uint16_t port, const std::string& ga
     }
     impl->host = std::make_unique<Host>(game, start);
     Host& h = *impl->host;
-    if (!impl->wait([&] { return h.guests() > 0 && h.all_ready(); }, now_ms() + std::uint64_t(seconds) * 1000, {})) {
+    if (!impl->wait([&] { return h.guests() > 0 && h.all_ready(); }, now_ms() + std::uint64_t(seconds) * 1000, idle)) {
         error = "nobody joined";
         return nullptr;
     }
@@ -279,7 +280,7 @@ std::unique_ptr<Session> Session::host(std::uint16_t port, const std::string& ga
 }
 
 std::unique_ptr<Session> Session::join(const std::string& address, const std::string& game, int seconds, std::string& error,
-                                       const std::string& relay) {
+                                       const std::string& relay, const Idle& idle) {
     auto impl = std::make_unique<Impl>();
     if (relay.empty() ? !resolve(address, impl->host_peer) : !resolve(relay, impl->relay)) {
         error = "not an address:port: " + (relay.empty() ? address : relay);
@@ -294,13 +295,13 @@ std::unique_ptr<Session> Session::join(const std::string& address, const std::st
         error = "cannot open a UDP socket";
         return nullptr;
     }
-    if (impl->relay && !impl->enter(game, address)) {
+    if (impl->relay && !impl->enter(game, address, idle)) {
         error = impl->error;
         return nullptr;
     }
     impl->client = std::make_unique<Client>(game);
     Client& c = *impl->client;
-    if (!impl->wait([&] { return c.start() != nullptr; }, now_ms() + std::uint64_t(seconds) * 1000, {})) {
+    if (!impl->wait([&] { return c.start() != nullptr; }, now_ms() + std::uint64_t(seconds) * 1000, idle)) {
         error = c.error().empty() ? "the host does not answer" : c.error();
         return nullptr;
     }

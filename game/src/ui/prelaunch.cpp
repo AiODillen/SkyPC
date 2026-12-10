@@ -4,6 +4,7 @@
 
 #include "app.hpp"
 #include "host.hpp"
+#include "coop_window.hpp"
 #include "modal.hpp"
 #include "rom_setup.hpp"
 #include "settings_window.hpp"
@@ -113,6 +114,15 @@ void Prelaunch::build_menu_buttons() {
     mMenuButtons.push_back(std::make_unique<Button>(menuList, "Settings"));
     mMenuButtons.back()->on_pressed([this] { push(std::make_unique<SettingsWindow>(true)); });
     apply_intro_animation(mMenuButtons.back()->root(), "delay-2");
+
+    mMenuButtons.push_back(std::make_unique<Button>(menuList, "Co-op"));
+    mMenuButtons.back()->on_pressed([this] {
+        // (before there is a game to play, Play's way: choose the ROM or build)
+        if (app().status.state != setup::State::Ready && !game_running()) play();
+        else push(make_coop_window());
+    });
+    mMenuButtons.back()->root()->SetId("coop-open");
+    apply_intro_animation(mMenuButtons.back()->root(), "delay-3");
 
     mMenuButtons.push_back(std::make_unique<Button>(menuList, "Quit"));
     mMenuButtons.back()->on_pressed([] { request_quit_confirm(); });

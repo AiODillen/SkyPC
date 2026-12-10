@@ -167,6 +167,10 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - [ ] Input on real hardware: gamepad (stick as stylus + trigger), mouse as touch, keyboard rebinding.
 - [ ] Saves: save in bed, quit, restart, continue (and an original-game save loads).
 
+## Co-op (branch `online`, 2026-12-10)
+- Two PCs on one network: start screen > Co-op > Host; on the other, enter `address:47600` and Join. In a dungeon, does
+  player 2 walk and attack with the partner? Mouse and pad in the Co-op window; closing either side mid-game.
+
 ## Bugs (collected, parked until the native work is done)
 - 2026-11-27 Chapter card ("Chapter 2" after Beach Cave): the previous screen's "The Pokemon Company / CHUNSOFT / PRESENTS" shows
   in teal under the title (also with Show original). Is it on a real DS? Text itself is sharp; Graphics > Scaling filter Sharp is crisper.

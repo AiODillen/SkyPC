@@ -256,6 +256,18 @@ const Field kFields[] = {
               s.online_server = v;
               return true;
           }},
+    Field{"coop.relay", [](const Settings& s) { return s.coop_relay; },
+          [](Settings& s, const std::string& v) {
+              if (v.size() > 200 || v.find_first_of(" \t\r\n") != std::string::npos) return false;
+              s.coop_relay = v;
+              return true;
+          }},
+    Field{"coop.join", [](const Settings& s) { return s.coop_join; },
+          [](Settings& s, const std::string& v) {
+              if (v.size() > 200 || v.find_first_of(" \t\r\n") != std::string::npos) return false;
+              s.coop_join = v;
+              return true;
+          }},
     BOOL_FIELD("controls.stick_moves", controls.stick_moves),
     BOOL_FIELD("controls.pad_stylus", controls.pad_stylus),
     ENUM_FIELD("controls.analog_movement", controls.analog_movement, kAnalogMovements),
