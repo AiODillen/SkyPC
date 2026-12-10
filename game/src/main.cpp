@@ -2742,6 +2742,11 @@ private:
             else if (step.rfind("sceneskip ", 0) == 0) cfie::scene_repeat = std::atoi(step.c_str() + 10);
             else if (step.rfind("explore ", 0) == 0) cfie::auto_explore = step[8] == '1';
             else if (step == "warp") cfie::request_warp = true;
+            else if (step.size() == 7 + 2 * coop::kCharacter && step.rfind("char ", 0) == 0) {
+                std::vector<uint8_t> entry(coop::kCharacter);
+                for (size_t i = 0; i < entry.size(); ++i) entry[i] = uint8_t(std::strtoul(step.substr(7 + 2 * i, 2).c_str(), nullptr, 16));
+                coop::set_character(step[5] - '0', entry);
+            }
             else if (step.rfind("move ", 0) == 0) cfie::request_move = std::atoi(step.c_str() + 5);
             else if (step.rfind("pass ", 0) == 0) cfie::coop_request_pass = std::atoi(step.c_str() + 5) + 1;
             else if (step.rfind("invade ", 0) == 0) invade(step.substr(7));
@@ -2807,6 +2812,7 @@ private:
 
     // Co-op: the state both sides should have after this frame.
     void net_check() {
+        if (frames_ % 600 == 599) keep_character();
         if (!net_) return;
         net_->done(frames_, frames_ % netplay::Session::kHashEvery == 0 ? net_hash() : 0);
         if (const uint64_t at = net_->desync(); at && !net_desync_) {
@@ -2895,7 +2901,14 @@ public:
                 },
                 idle, guests);
         } else {
-            session = netplay::Session::join(coop_address, id, 60, error, coop_relay, idle);
+            std::vector<uint8_t> own;  // this player's own character, kept beside their save (keep_character)
+            if (!save_path_.empty()) {
+                std::ifstream in(character_path(), std::ios::binary);
+                own.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+                if (!coop::character_ok(own)) own.clear();
+                else std::fprintf(stderr, "coop: bringing your own character (species %u)\n", unsigned(own[0xC] | own[0xD] << 8));
+            }
+            session = netplay::Session::join(coop_address, id, 60, error, coop_relay, idle, own);
             if (session) {
                 apply_emulation_settings(settings, session->start().require);
                 if (session->start().require != settings_line()) {
@@ -2921,6 +2934,26 @@ public:
         return true;
     }
 
+    std::filesystem::path character_path() const { return std::filesystem::path(save_path_) += ".coopchar"; }
+    // Playing alone: who this player's hero is now, for joining someone's co-op with it (docs/COOP.md "Own characters").
+    void keep_character() {
+        if (net_ || read_only_save || save_path_.empty()) return;
+        const uint32_t table = runtime_->peek32(0x020B138C);  // TEAM_MEMBER_TABLE_PTR
+        if (table < 0x02000000 || table >= 0x02400000) return;
+        const uint32_t roster = runtime_->peek32(table + 0x984C);
+        if (roster < 0x02000000 || roster >= 0x02400000) return;
+        for (int i = 0; i < 4; ++i) {
+            const uint32_t at = roster + uint32_t(i) * uint32_t(coop::kCharacter);
+            std::vector<uint8_t> entry(coop::kCharacter);
+            for (size_t k = 0; k < entry.size(); ++k) entry[k] = uint8_t(runtime_->peek8(at + uint32_t(k)));
+            if (!coop::character_ok(entry) || entry[8] || entry[9]) continue;  // (member 0: the hero)
+            if (entry == character_kept_) return;
+            if (std::ofstream out(character_path(), std::ios::binary); out.write(reinterpret_cast<const char*>(entry.data()), std::streamsize(entry.size())))
+                character_kept_ = entry;
+            return;
+        }
+    }
+
     // After the game: why a guest's session ended, if the player did not end it.
     void coop_over() {
         if (net_over_.empty() || quit_requested_) return;
@@ -2932,6 +2965,15 @@ public:
     void start_netplay(std::unique_ptr<netplay::Session> session) {
         net_ = std::move(session);
         cfie::coop_view = net_->slot();  // (each sees their own Pokemon)
+        for (int k = 1; k < 4; ++k) {  // (host) the guests' own characters go to every game with the first frame
+            const std::vector<uint8_t> own = net_->character(k);
+            if (!coop::character_ok(own)) continue;
+            std::string step = "char " + std::to_string(k) + " ";
+            for (const uint8_t v : own) step += "0123456789abcdef"[v >> 4], step += "0123456789abcdef"[v & 15];
+            std::fprintf(stderr, "coop: player %d brings species %u\n", k + 1, unsigned(own[0xC] | own[0xD] << 8));
+            coop::set_character(k, own);
+            compare_steps_.push_back(step);
+        }
         restore_extra_ = window_extra(1280, 720);
         if (!net_->hosting()) unpaced = true;  // (the host's frames set the pace)
         if (!net_->hosting()) ach_paused_ = true;  // (it is the host's save: the guest earns nothing from it)
@@ -4222,6 +4264,7 @@ private:
     SDL_AudioStream* audio_ = nullptr;
     SDL_Gamepad* gamepad_ = nullptr;
     SDL_Gamepad* gamepad2_ = nullptr;  // co-op: player 2's gamepad (the second one connected)
+    std::vector<uint8_t> character_kept_;  // what keep_character last wrote
     uint32_t coop_held_[4] = {};       // co-op: the other players' DS buttons last frame (their presses are the new ones)
     ntr::Runtime* runtime_ = nullptr;
     std::chrono::steady_clock::time_point next_frame_;

@@ -280,7 +280,7 @@ std::unique_ptr<Session> Session::host(std::uint16_t port, const std::string& ga
 }
 
 std::unique_ptr<Session> Session::join(const std::string& address, const std::string& game, int seconds, std::string& error,
-                                       const std::string& relay, const Idle& idle) {
+                                       const std::string& relay, const Idle& idle, const Bytes& character) {
     auto impl = std::make_unique<Impl>();
     if (relay.empty() ? !resolve(address, impl->host_peer) : !resolve(relay, impl->relay)) {
         error = "not an address:port: " + (relay.empty() ? address : relay);
@@ -305,7 +305,7 @@ std::unique_ptr<Session> Session::join(const std::string& address, const std::st
         error = c.error().empty() ? "the host does not answer" : c.error();
         return nullptr;
     }
-    c.ready();
+    c.ready(character);
     impl->pump(0);
     return std::unique_ptr<Session>(new Session(std::move(impl)));
 }
@@ -316,6 +316,8 @@ const Start& Session::start() const {
     const Start* s = impl_->client ? impl_->client->start() : nullptr;
     return s ? *s : impl_->no_start;
 }
+
+Bytes Session::character(int slot) const { return impl_->host ? impl_->host->character(slot) : Bytes{}; }
 
 int Session::slot() const { return impl_->client ? impl_->client->slot() : 0; }
 

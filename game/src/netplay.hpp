@@ -22,7 +22,7 @@ namespace netplay {
 
 using Bytes = std::vector<std::uint8_t>;
 
-constexpr std::uint16_t kProtocol = 1;
+constexpr std::uint16_t kProtocol = 2;
 constexpr int kMaxPlayers = 4;
 constexpr std::size_t kMaxDatagram = 1200;  // (the relay's payload limit)
 constexpr std::size_t kMaxSave = 256 * 1024;
@@ -103,6 +103,7 @@ public:
     bool can_advance() const;
     // Player `slot`'s pad for the next frame: the oldest one waiting, else the buttons still held. False: no such player.
     bool pad(int slot, Pad& out);
+    Bytes character(int slot) const { return slot > 0 && slot < kMaxPlayers ? guest_[slot].character : Bytes{}; }
     // Sends the next frame to the guests; frame numbers go up.
     void send(const Frame& frame);
     // The host's state after frame `number`; guests send theirs for the same frames.
@@ -118,6 +119,7 @@ private:
         bool joined = false, ready = false, gone = false;
         std::deque<Pad> pads;
         Pad last;
+        Bytes character;
         std::uint64_t played = 0;
         std::map<std::uint64_t, std::uint64_t> hashes;
     };
@@ -144,7 +146,7 @@ public:
     int slot() const { return slot_; }  // 1-3 once welcomed
     const Start* start() const { return have_start_ ? &start_data_ : nullptr; }
     const std::string& error() const { return error_; }  // refused, or the host is gone
-    void ready();
+    void ready(const Bytes& character = {});  // with the guest's own character, if it has one
     void input(const Pad& pad);  // this player's pad, once per frame shown
     bool take(Frame& frame);     // the next frame to play, in order
     void played(std::uint64_t number);

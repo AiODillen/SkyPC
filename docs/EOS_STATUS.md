@@ -9,8 +9,11 @@
 
 - A one-page bag per player (docs/COOP.md "Bags"); pick-up, use and dungeon end with guest items untested.
 
+- Guests' own characters join the host's dungeons (docs/COOP.md "Own characters"); host team intact after a defeat.
+
 **Next**
-- Guests' own characters and items
+- Give XP, moves and items back to the guest and level their partner (read the guest's team slot before
+  `coop::restore_team`)
   (BAG_ITEMS swap in `coop::switch_to`), then guests' own characters.
 
 ## 2026-12-10 (4): co-op online, own camera per player (branch `online`)

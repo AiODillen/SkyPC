@@ -291,8 +291,10 @@ ov029 022e2dd8 instead eos_coop_minimap_entity  # ShouldMinimapDisplayEntity
 # Fairness with 3-4 players: tougher and more enemies.
 ov029 022fda80 after eos_coop_enemy_hp          # SpawnMonster
 ov029 0233b2bc before eos_coop_enemy_density    # GenerateFloor
+# Co-op: guests' own characters take their places in the team.
 # Co-op bags: one page per player.
 main 0200ee2c after eos_coop_bag_capacity       # GetCurrentBagCapacity
+ov029 022df878 before eos_coop_team             # RunDungeon: guests' own characters join the team
 ov029 022df878 after eos_coop_dungeon_over      # RunDungeon
 # Netplay: floor items and monsters are drawn by this player's own camera.
 ov029 023463b4 before eos_coop_draw_begin       # DisplayItem

@@ -2,7 +2,9 @@
 // Co-op (docs/COOP.md; coop_hooks.cpp): two players in a dungeon. Team slot 0 (the leader) is player 1, slot 1 player 2,
 // slots 2-3 the AI. Built on Complete Team Control's manual mode (speed_hooks.cpp eos_tc_*), which co-op keeps on.
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
 struct NtrCpu;
 
@@ -25,6 +27,14 @@ namespace coop {
 // Netplay: answers the guest function `function` (a visibility check, result in r0) for the game's camera and each
 // player's, yes if any says so; the answer is in r0. 0 = not netplay (or already inside): do the check as usual.
 int any_view(NtrCpu* c, std::uint32_t function);
+// A guest's own character: a team_member entry of its own game (coop_character.cpp).
+constexpr std::size_t kCharacter = 0x68;
+bool character_ok(const std::vector<std::uint8_t>& entry);
+void set_character(int slot, const std::vector<std::uint8_t>& entry);
+void restore_team(NtrCpu* c);
+void check_team(NtrCpu* c);
+// The team slot player `player` (0-3) plays: the same number, unless guests' own characters are in the team.
+int seat(int player);
 // Netplay: `room` becomes the room of this player's Pokemon (0xFF: a corridor); else left as it is.
 void own_room(NtrCpu* c, std::uint32_t& room);
 }  // namespace coop

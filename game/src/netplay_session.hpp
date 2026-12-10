@@ -25,12 +25,13 @@ public:
                                          const std::function<void(const std::string&)>& on_code = {}, const Idle& idle = {}, int guests = 1);
     // Joins the host at "address:port" (with a `relay`: the room code) and waits for the start data.
     static std::unique_ptr<Session> join(const std::string& address, const std::string& game, int seconds, std::string& error,
-                                         const std::string& relay = {}, const Idle& idle = {});
+                                         const std::string& relay = {}, const Idle& idle = {}, const Bytes& character = {});
     ~Session();
 
     bool hosting() const;
     const Start& start() const;  // guest: what the host sent
 
+    Bytes character(int slot) const;  // host: the own character guest `slot` brought (empty: none)
     int slot() const;  // which player this is: the host 0, guests 1-3 in the order they came
     // Host: waits while a guest is too far behind, then gives player `slot`'s pad (false: that guest is gone).
     bool guest_pad(int slot, Pad& pad, const Idle& idle);

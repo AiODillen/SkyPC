@@ -1103,6 +1103,7 @@ extern "C" void eos_dungeon_task_init(NtrCpu* c) {
 static void debug_warp(NtrCpu* c) {
     constexpr uint32_t kDungeonPtr = 0x02354138, kGetLeader = 0x022E9F30, kTryWarp = 0x02321770, kGetStairsPos = 0x02336F90;
     if (ntr_rd32(c, kDungeonPtr) == 0) return;
+    coop::check_team(c);  // (co-op: a resumed quicksave keeps its own team)
     if (const char* w = std::getenv("EOS_TEST_WEATHER")) {  // testing: the floor's weather (enum weather_id 1-7)
         const uint32_t d = ntr_rd32(c, kDungeonPtr), id = uint32_t(std::atoi(w)) & 7;
         ntr_wr8(c, d + 0xCD39, uint8_t(id));       // dungeon::natural_weather
@@ -1628,6 +1629,7 @@ extern "C" void eos_coop_enemy_hp(NtrCpu*, const uint32_t*);
 extern "C" void eos_coop_enemy_density(NtrCpu*);
 extern "C" void eos_coop_bag_capacity(NtrCpu*, const uint32_t*);
 extern "C" void eos_coop_dungeon_over(NtrCpu*, const uint32_t*);
+extern "C" void eos_coop_team(NtrCpu*);
 extern "C" int eos_coop_minimap_entity(NtrCpu*);
 extern "C" void eos_coop_draw_begin(NtrCpu*);
 extern "C" void eos_coop_draw_end(NtrCpu*, const uint32_t*);
@@ -1753,6 +1755,7 @@ void* find_hook(const char* name) {
         {"eos_coop_camera_pixel_y", reinterpret_cast<void*>(&eos_coop_camera_pixel_y)},
         {"eos_coop_enemy_hp", reinterpret_cast<void*>(&eos_coop_enemy_hp)},
         {"eos_coop_bag_capacity", reinterpret_cast<void*>(&eos_coop_bag_capacity)},
+        {"eos_coop_team", reinterpret_cast<void*>(&eos_coop_team)},
         {"eos_coop_dungeon_over", reinterpret_cast<void*>(&eos_coop_dungeon_over)},
         {"eos_coop_enemy_density", reinterpret_cast<void*>(&eos_coop_enemy_density)},
         {"eos_coop_display_entity", reinterpret_cast<void*>(&eos_coop_display_entity)},

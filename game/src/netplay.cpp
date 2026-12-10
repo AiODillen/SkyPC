@@ -236,7 +236,7 @@ void Host::handle(int slot, const Bytes& message) {
         return;
     }
     switch (type) {
-    case kReady: g.ready = true; break;
+    case kReady: g.ready = true, g.character = r.blob(256); break;
     case kInput: {
         const Pad p = r.pad();
         if (r.ok && g.pads.size() < 256) g.pads.push_back(p);
@@ -405,7 +405,11 @@ void Client::handle(const Bytes& message) {
     }
 }
 
-void Client::ready() { link_.send(Writer(kReady).b); }
+void Client::ready(const Bytes& character) {
+    Writer w(kReady);
+    w.blob(character);
+    link_.send(w.b);
+}
 
 void Client::input(const Pad& pad) {
     Writer w(kInput);

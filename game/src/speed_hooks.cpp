@@ -960,7 +960,7 @@ bool coop::enemy_in_view(NtrCpu* c) {
     const uint32_t d = ntr_rd32(c, kDungeonPtr);
     if (!d) return false;
     for (uint32_t s = 0; s < uint32_t(cfie::coop_players); ++s) {  // (the players' members)
-        const uint32_t member = ntr_rd32(c, d + 0x12B28 + 4 * s);
+        const uint32_t member = ntr_rd32(c, d + 0x12B28 + 4 * uint32_t(coop::seat(int(s))));
         if (!member || ntr_rd32(c, member) != 1) continue;
         for (uint32_t i = 4; i < 20; ++i) {  // (as eos_auto_explore)
             const uint32_t e = ntr_rd32(c, d + 0x12B78 + 4 * i);

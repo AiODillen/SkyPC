@@ -72,7 +72,7 @@ int camera_mode() {
 }
 
 uint32_t team_monster(NtrCpu* c, uint32_t d, int slot) {
-    const uint32_t e = ntr_rd32(c, d + kTeamEntities + 4u * uint32_t(slot));
+    const uint32_t e = ntr_rd32(c, d + kTeamEntities + 4u * uint32_t(coop::seat(slot)));
     return e && ntr_rd32(c, e) == 1 ? e : 0;  // (entity type 1 = monster)
 }
 
@@ -106,12 +106,12 @@ bool camera_at(NtrCpu* c, CameraAt& at) {
     return true;
 }
 
-// The team slot (0-3) of `entity`, or -1.
+// Which player's place `entity` has (0-3; by seat, coop::seat), or -1: not on the team.
 int team_slot(NtrCpu* c, uint32_t entity) {
     const uint32_t d = ntr_rd32(c, kDungeonPtr);
     if (!d || !entity) return -1;
     for (int i = 0; i < 4; i++)
-        if (ntr_rd32(c, d + kTeamEntities + 4u * uint32_t(i)) == entity) return i;
+        if (ntr_rd32(c, d + kTeamEntities + 4u * uint32_t(coop::seat(i))) == entity) return i;
     return -1;
 }
 }  // namespace
@@ -192,7 +192,7 @@ void switch_to(NtrCpu* c, uint32_t entity) {
         const uint32_t d = ntr_rd32(c, kDungeonPtr);
         int pos[4][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}};
         for (int i = 0; i < cfie::coop_players && d; i++)
-            if (const uint32_t e = ntr_rd32(c, d + kTeamEntities + 4u * uint32_t(i)))
+            if (const uint32_t e = ntr_rd32(c, d + kTeamEntities + 4u * uint32_t(coop::seat(i))))
                 pos[i][0] = int16_t(ntr_rd16(c, e + 4)), pos[i][1] = int16_t(ntr_rd16(c, e + 6));
         char more[48] = "";
         for (int i = 2, n = 0; i < cfie::coop_players; i++)
@@ -327,4 +327,5 @@ extern "C" void eos_coop_bag_capacity(NtrCpu* c, const uint32_t*) {  // after Ge
 extern "C" void eos_coop_dungeon_over(NtrCpu* c, const uint32_t*) {  // after RunDungeon: the host's bag again
     if (const uint32_t state = ntr_rd32(c, kGameStatePtr); state && host_bag) ntr_wr32(c, state + kCurrentBag, host_bag);
     guest_bags = host_bag = 0;
+    coop::restore_team(c);
 }
