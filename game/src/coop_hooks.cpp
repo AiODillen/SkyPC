@@ -22,6 +22,7 @@ std::atomic<int> coop_request_pass{0};
 
 namespace cfie {
 int coop_view = -1;
+std::atomic<unsigned> coop_dungeons{0};
 int coop_players = 2;
 int coop_scaling = 35;
 }

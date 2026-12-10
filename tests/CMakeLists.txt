@@ -335,6 +335,12 @@ if(TARGET skypc AND FFCC_ROM)
       --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff>
       --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_character)
   set_tests_properties(netplay_character PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+  # The ready check at a dungeon's start: the host's walking does nothing until both have pressed A.
+  add_test(NAME netplay_ready COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py --ready
+      --rooms= "--host-steps=1200 press Right 60|1600 press A 2|2200 press Right 60|2600 press Right 60"
+      "--guest-steps=1900 press A 2|2400 press Up 60" --shot-at=1400,1750 --skypc $<TARGET_FILE:skypc>
+      --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff> --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_ready)
+  set_tests_properties(netplay_ready PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   set_tests_properties(netplay_dark netplay_stairs PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   # Every script= row of the scene layout table: the row is chosen, no Controls chart shown, the picture matches.
   add_test(NAME scene_layout_table COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/scene_layout_test.py

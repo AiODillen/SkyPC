@@ -2750,6 +2750,7 @@ private:
             }
             else if (step.rfind("move ", 0) == 0) cfie::request_move = std::atoi(step.c_str() + 5);
             else if (step.rfind("pass ", 0) == 0) cfie::coop_request_pass = std::atoi(step.c_str() + 5) + 1;
+            else if (step.rfind("ready ", 0) == 0 && step.size() >= 9) ready_banner(unsigned(std::atoi(step.c_str() + 6)), unsigned(std::atoi(step.c_str() + 8)));
             else if (step.rfind("invade ", 0) == 0) invade(step.substr(7));
             else if (step.rfind("bounty ", 0) == 0) wanted(step.substr(7));
         }
@@ -3894,12 +3895,65 @@ private:
     // Co-op input router: in a dungeon, on the turns of another player's team member (cfie::coop_acting_slot, from the game's
     // own input loop) the game gets that player's controller instead of player 1's. Runs before the recorder, so a recording
     // (and a bug dump) holds what the game got and replays without the others.
+    // Online, a dungeon begins with a ready check: nothing reaches the game until every player has pressed A (player 1's
+    // Start begins without waiting). The guests are told with `ready MASK NEEDED` commands. True: input was held back.
+    bool ready_check(uint32_t& b, bool& touching, cfie::Stick& stick, const uint32_t (&pressed)[4], const bool (&present)[4]) {
+        if (!net_) return false;
+        const uint32_t mine = presses_ | (b & ~ready_held_);  // what player 1 newly pressed
+        ready_held_ = b;
+        if (const unsigned n = cfie::coop_dungeons.load(std::memory_order_relaxed); n != ready_seen_) {
+            ready_seen_ = n;
+            ready_ = !std::getenv("EOS_COOP_NO_READY");
+            ready_mask_ = 0;
+            ready_told_ = ~0u;
+        }
+        if (!ready_) return false;
+        unsigned needed = 1;
+        for (int who = 1; who < cfie::coop_players; ++who)
+            if (present[who]) needed |= 1u << who;
+        if (mine & ntr::KeyA) ready_mask_ |= 1;
+        for (int who = 1; who < cfie::coop_players; ++who)
+            if (pressed[who] & ntr::KeyA) ready_mask_ |= 1u << who;
+        if (mine & ntr::KeyStart) ready_mask_ = needed;
+        ready_ = (ready_mask_ & needed) != needed;
+        const unsigned state = (ready_mask_ & needed) | needed << 4;
+        if (state != ready_told_ || frames_ % 300 == 0) {
+            ready_told_ = state;
+            compare_steps_.push_back("ready " + std::to_string(ready_mask_ & needed) + " " + std::to_string(needed));
+            ready_banner(ready_mask_ & needed, needed);
+        }
+        b = 0;
+        presses_ = 0;
+        touching = false;
+        stick = {};
+        cfie::stick = stick;
+        return true;
+    }
+    void ready_banner(unsigned mask, unsigned needed) {
+        int have = 0, of = 0;
+        for (unsigned i = 0; i < 4; ++i) have += int(mask >> i & 1), of += int(needed >> i & 1);
+        auto& queued = ui::get_toasts();  // (an older count goes at once instead of being waited out)
+        for (size_t i = queued.size(); i-- > 1;)
+            if (queued[i].type == "coop-ready") queued.erase(queued.begin() + std::ptrdiff_t(i));
+        if (!queued.empty() && queued.front().type == "coop-ready") queued.front().duration = {};
+        if (have == of) {
+            std::fprintf(stderr, "coop: all ready (frame %llu)\n", (unsigned long long)frames_);
+            ui::push_toast({"coop-ready", "Everyone is ready", "", std::chrono::seconds(2)});
+            return;
+        }
+        std::fprintf(stderr, "coop: ready check %d of %d (frame %llu)\n", have, of, (unsigned long long)frames_);
+        const bool mine = mask >> std::max(net_ ? net_->slot() : 0, 0) & 1;
+        ui::push_toast({"coop-ready", mine ? "Waiting for the others" : "Ready for the dungeon? Press A",
+                        std::to_string(have) + " of " + std::to_string(of) + " ready", std::chrono::seconds(5)});
+    }
+
     void coop_route(uint32_t& b, bool& touching, cfie::Stick& stick, bool exclusive, float dead) {
         uint32_t held[4] = {}, pressed[4] = {};
         cfie::Stick sticks[4];
         bool present[4] = {};
         for (int who = 1; who < cfie::coop_players; ++who)  // (every guest's pad is taken every frame)
             present[who] = coop_player(who, held[who], pressed[who], sticks[who], exclusive, dead);
+        if (ready_check(b, touching, stick, pressed, present)) return;
         if (!cfie::coop || !(present[1] || present[2] || present[3]) || !presenter_.dungeon() || input_hold_) return;
         const int slot = cfie::coop_acting_slot.load(std::memory_order_relaxed);
         if (slot < 0 || slot >= cfie::coop_players) return;
@@ -4408,6 +4462,9 @@ private:
     SDL_Gamepad* gamepad_ = nullptr;
     SDL_Gamepad* gamepad2_ = nullptr;  // co-op: player 2's gamepad (the second one connected)
     std::vector<uint8_t> character_kept_;  // what keep_character last wrote
+    unsigned ready_seen_ = 0, ready_mask_ = 0, ready_told_ = 0;  // the ready check (host)
+    bool ready_ = false;                                          // it is running
+    uint32_t ready_held_ = 0;
     Home home_;                            // guest: what was brought into this session
     unsigned home_kept_ = 0;               // guest: the progress revision last written
     uint64_t home_applied_ = 0;            // alone: the frame progress was taken into this game (0: not yet)

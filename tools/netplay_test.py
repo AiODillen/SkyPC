@@ -37,6 +37,7 @@ def main():
     ap.add_argument("--both-args", default="", help="more arguments for every game, split by '|'")
     ap.add_argument("--frames", type=int, default=END)
     ap.add_argument("--same-end", action="store_true", help="the run ends where both see the same (no own cameras in town)")
+    ap.add_argument("--ready", action="store_true", help="with --rooms: keep the ready check and expect it to be passed")
     ap.add_argument("--rooms", help="testing by eye: the partner is warped away (KEY=VALUE of an EOS_WARP_* variable, "
                     "pairs split by '|'), then screenshots of both sides")
     a = ap.parse_args()
@@ -70,6 +71,8 @@ def main():
         if a.shot_at:
             shot_at = [int(n) for n in a.shot_at.split(",")]
     env.setdefault("SDL_VIDEODRIVER", "offscreen")
+    if not a.ready:  # (the scripts walk at once; the dungeon's ready check has its own test)
+        env["EOS_COOP_NO_READY"] = "1"
     for n in range(3, a.players + 1):  # (more guests, each walking a little)
         scripts[f"guest{n}"] = [f"{2400 + 300 * n} press Left 60"]
     procs, logs, own = {}, {}, {}
@@ -143,6 +146,15 @@ def main():
         # (in the game the partner moved up four tiles by the guest's presses, the leader right by the host's)
         if not re.search(r"^coop: slot 0 acts .*slot 0 at 10,26, slot 1 at 6,23", t, re.M):
             fails.append(f"{side}: the two did not walk as pressed")
+    for side, t in text.items() if a.ready else []:
+        # (nothing moves while one is still not ready; the guest presses A at frame 1900, after the host)
+        done = re.search(r"^coop: all ready \(frame (\d+)\)", t, re.M)
+        if "coop: ready check 1 of 2" not in t or not done or int(done.group(1)) < 1900:
+            fails.append(f"{side}: no ready check that waited for both")
+        elif re.search(r"^coop: slot 0 acts .*slot 0 at (?!7,26)", t[:done.start()], re.M):
+            fails.append(f"{side}: the leader moved before everyone was ready")
+        elif not re.search(r"^coop: slot . acts .*slot 0 at (?!7,26)", t[done.start():], re.M):
+            fails.append(f"{side}: the leader never moved after the ready check")
     shots = [os.path.join(out, side, "end.png") for side in scripts]
     if not all(os.path.exists(s_) for s_ in shots):
         fails.append("a screenshot is missing")

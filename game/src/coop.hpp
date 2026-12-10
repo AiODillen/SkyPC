@@ -14,6 +14,7 @@ extern int coop_scaling;                  // % more enemy HP and enemies per pla
 extern int coop_players;                  // 2-4: team slots 0.. are players' (setting game.coop_players)
 // Netplay: the team slot this player's dungeon camera follows (0 host, 1 guest), or -1: between the two (one screen).
 // Only the picture: the camera's position does not feed the game (docs/COOP.md "Own views").
+extern std::atomic<unsigned> coop_dungeons;  // dungeons begun in co-op (the ready check watches it)
 extern int coop_view;
 extern std::atomic<int> coop_acting_slot;  // the team slot whose turn takes input now (SetLeaderAction); -1 none
 // Free roam (COOP.md step 2c): an enemy is in view of a player's member (published each frame of a player's turn); no

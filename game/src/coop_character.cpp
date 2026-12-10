@@ -86,6 +86,7 @@ void set_character(int slot, const std::vector<uint8_t>& entry) {
 // longer fits stays out of this dungeon (owner's decision, 2026-12-10).
 extern "C" void eos_coop_team(NtrCpu* c) {
     if (!cfie::coop) return;
+    ++cfie::coop_dungeons;
     if (const char* file = std::getenv("EOS_TEST_CHARACTER"); file && characters[1].empty()) {  // testing: without netplay
         std::vector<uint8_t> entry(coop::kCharacter);
         if (std::FILE* f = std::fopen(file, "rb")) {

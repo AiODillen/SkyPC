@@ -306,6 +306,14 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 - A guest with no `.coopchar` (never played alone with this version) controls the host's members. Untested: 3-4 players
   with characters, a real in-game save after coming home (the test forces the write).
 
+## Ready check (2026-12-11)
+
+- Online, every dungeon begins with one: on the first floor nothing reaches the game until each player has pressed A.
+  Player 1 can start without waiting with Start. A player who has left is not waited for. The count shows as a notice.
+- The host holds the input back (`ready_check` in main.cpp) and tells the guests with `ready MASK NEEDED` commands.
+- **Call:** it comes when the dungeon has begun (everyone sees it) rather than before leaving town.
+- Not on one PC with two pads. Tests: `netplay_ready`; the other netplay tests set `EOS_COOP_NO_READY=1`.
+
 ## Related, separate
 
 The game's own local wireless (Friend Rescue, mail exchange) could run over melonDS's Wi-Fi emulation (`Wifi.cpp` is

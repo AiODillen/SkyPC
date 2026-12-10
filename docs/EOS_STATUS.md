@@ -13,7 +13,7 @@
   the guest's experience comes home with the partner levelled to match (ctest netplay_character).
 
 **Next**
-- Co-op: moves and items home; progress when leaving mid-dungeon; then ready check and town movement per player.
+- Co-op: town movement per player (moves/items home, mid-dungeon progress and the ready check are done, 2026-12-11).
   (BAG_ITEMS swap in `coop::switch_to`), then guests' own characters.
 
 ## 2026-12-10 (4): co-op online, own camera per player (branch `online`)
