@@ -283,8 +283,7 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 - In a co-op dungeon each player has a bag of one page (8 items). The game's bag functions go through one pointer;
   another player's turn points it at that player's own bag (`use_bag` in `coop_hooks.cpp`, memory of the dungeon).
 - The host's bag is the save's: it keeps what it holds (also beyond 8) and takes no more than a page **(call)**.
-- **Not done:** a guest's items end with the dungeon (and are not in a quicksave); keeping them comes with "bring your
-  own character". Shown: the guest's empty bag (`netplay_bag`). Not tested: a guest picking up, using or throwing items,
+- A guest's items come home from a cleared dungeon ("Own characters"); they are not in a quicksave. Shown: the guest's empty bag (`netplay_bag`). Not tested: a guest picking up, using or throwing items,
   fainting, and the end of a dungeon.
 
 ## Own characters (2026-12-10, first half)
@@ -296,13 +295,16 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   slots (`coop::seat`). Afterwards the host's team is who it was; members who were in the dungeon keep what it gave
   them (seen: levelled to 10 with a guest along, then defeated; same as without). `EOS_TEST_CHARACTER=<file>` tests alone.
 - A session that resumes a quicksave inside a dungeon keeps that team (characters join from the next dungeon).
-- **Coming home:** when a dungeon ends, the guest's game keeps `<save>.coopresult` (the character as it left, and as it was
-  brought). Playing alone again, the hero gets level, experience, IQ and stats, and the partner is raised to the hero's
-  level (stats from the ROM's level table). Values only rise; only for the same hero (species, name, no less experienced).
-  The player saves to keep it. Test: `netplay_character` (tools/coop_character_test.py).
-- **Not done:** moves learned and items do not come home; leaving or disconnecting mid-dungeon keeps nothing from that
-  dungeon; a guest with no `.coopchar` (never played alone with this version) controls the host's members. Untested:
-  finishing a dungeon (only defeat), 3-4 players with characters.
+- **Coming home:** the guest's game keeps `<save>.coopresult` (character now, as brought, items earned), written whenever
+  it changes, so leaving or losing the connection keeps the experience so far. Playing alone again: level, experience, IQ
+  and stats go to the hero; learned moves if the hero still has the moves it left with; the partner is raised to the
+  hero's level; items go into the bag in town, as far as there is room. Values only rise; only for the same hero.
+  Once the game writes its save the record is removed (items that found no room stay). Test: `netplay_character`.
+- **Calls:** items come home only from a **cleared** dungeon (a defeat loses them, as in the game, and leaving midway
+  must not be a way around that). The held item brought along stays as it is at home, whatever happened to the copy.
+  Money does not come home. A later dungeon in the same session starts from the progress of the earlier one.
+- A guest with no `.coopchar` (never played alone with this version) controls the host's members. Untested: 3-4 players
+  with characters, a real in-game save after coming home (the test forces the write).
 
 ## Related, separate
 

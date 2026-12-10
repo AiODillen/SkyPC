@@ -888,6 +888,7 @@ void test_wonder_mail(NtrCpu* c, int what) {
 
 extern "C" int eos_ground_repeat(NtrCpu* c) {
     bounty::ground_frame(c);
+    coop::ground_frame(c);
     if (const int what = cfie::test_wonder_mail.exchange(0, std::memory_order_relaxed)) test_wonder_mail(c, what);
     const int n = cfie::scene_repeat.load(std::memory_order_relaxed);
     if (ground_repeats < n && ntr_rd32(c, c->r[5] + 0x1C) == 0 && !input_window(c)) { ++ground_repeats; return 1; }

@@ -1,6 +1,8 @@
 // Co-op mode (docs/COOP.md, coop.hpp).
 // Camera: in co-op the dungeon camera's position sits between the two players (EOS_COOP_CAMERA_SLOT=N: team slot N, for
 // tests) while the camera target (display_data::camera_target, read by many checks) stays the leader.
+#include <mutex>
+#include <vector>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -54,6 +56,8 @@ void use_bag(NtrCpu* c, int slot) {
         std::memcpy(c->r, regs, sizeof regs);
         if (made < 0x02000000 || made >= 0x02400000) return;
         for (uint32_t i = 0; i < 3 * kBagSize; i += 4) ntr_wr32(c, made + i, 0);
+        if (std::getenv("EOS_TEST_GUEST_ITEM"))  // testing: an Oran Berry in every guest's bag
+            for (uint32_t k = 0; k < 3; ++k) ntr_wr8(c, made + k * kBagSize, 1), ntr_wr16(c, made + k * kBagSize + 4, 70);
         guest_bags = made;
         host_bag = ntr_rd32(c, state + kCurrentBag);
     }
@@ -324,8 +328,43 @@ extern "C" void eos_coop_enemy_density(NtrCpu* c) {  // GenerateFloor, on entry:
 extern "C" void eos_coop_bag_capacity(NtrCpu* c, const uint32_t*) {  // after GetCurrentBagCapacity
     if (guest_bags && c->r[0] > 8) c->r[0] = 8;
 }
-extern "C" void eos_coop_dungeon_over(NtrCpu* c, const uint32_t*) {  // after RunDungeon: the host's bag again
+extern "C" void eos_coop_dungeon_over(NtrCpu* c, const uint32_t* args) {  // after RunDungeon: the host's bag again
     if (const uint32_t state = ntr_rd32(c, kGameStatePtr); state && host_bag) ntr_wr32(c, state + kCurrentBag, host_bag);
+    const int32_t end = args[0] ? int32_t(ntr_rd32(c, args[0] + 0xB0)) : 0;  // dungeon_init: 1, 2, 4 = cleared
+    coop::restore_team(c, end == 1 || end == 2 || end == 4, guest_bags);
     guest_bags = host_bag = 0;
-    coop::restore_team(c);
 }
+
+namespace {
+std::vector<uint8_t> waiting;  // items from co-op for the own bag, 6 bytes each
+std::mutex waiting_lock;
+}  // namespace
+
+namespace coop {
+void deliver(const std::vector<uint8_t>& items) {
+    const std::lock_guard<std::mutex> hold(waiting_lock);
+    waiting = items;
+}
+std::vector<uint8_t> undelivered() {
+    const std::lock_guard<std::mutex> hold(waiting_lock);
+    return waiting;
+}
+void ground_frame(NtrCpu* c) {
+    const std::lock_guard<std::mutex> hold(waiting_lock);
+    if (waiting.size() < 6) return;
+    const uint32_t state = ntr_rd32(c, 0x020AFF70), bag = state ? ntr_rd32(c, state + 900) : 0;  // current_bag_ptr
+    if (!bag) return;
+    uint32_t regs[16];
+    std::memcpy(regs, c->r, sizeof regs);
+    ntr_call(c, 0x0200EE2C);  // GetCurrentBagCapacity
+    const uint32_t room = std::min<uint32_t>(c->r[0], 50);
+    std::memcpy(c->r, regs, sizeof regs);
+    for (uint32_t i = 0; i < room && waiting.size() >= 6; ++i) {
+        if (ntr_rd8(c, bag + 6 * i) & 1) continue;
+        for (uint32_t b = 0; b < 6; ++b) ntr_wr8(c, bag + 6 * i + b, waiting[b]);
+        ntr_wr8(c, bag + 6 * i + 1, 0);  // held by nobody
+        std::fprintf(stderr, "coop: item %u delivered to the bag\n", unsigned(waiting[4] | waiting[5] << 8));
+        waiting.erase(waiting.begin(), waiting.begin() + 6);
+    }
+}
+}  // namespace coop

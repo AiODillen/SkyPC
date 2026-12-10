@@ -31,9 +31,17 @@ int any_view(NtrCpu* c, std::uint32_t function);
 constexpr std::size_t kCharacter = 0x68;
 bool character_ok(const std::vector<std::uint8_t>& entry);
 void set_character(int slot, const std::vector<std::uint8_t>& entry);
-void restore_team(NtrCpu* c);
-std::vector<uint8_t> take_result(int slot);  // a guest's character as the last dungeon left it, once
-std::vector<uint8_t> character(int slot);    // what that player brought
+void restore_team(NtrCpu* c, bool cleared, uint32_t guest_bags);
+// What a guest takes home: its character's entry as it is now, and the items (6 bytes each) of cleared dungeons.
+struct Progress {
+    std::vector<uint8_t> entry, items;
+    unsigned revision = 0;  // counts changes
+};
+const Progress& progress(int slot);
+// Items waiting to be put into the bag of the own game; the ground's frames deliver them while there is room.
+void deliver(const std::vector<uint8_t>& items);
+std::vector<uint8_t> undelivered();
+void ground_frame(NtrCpu* c);
 void check_team(NtrCpu* c);
 // The team slot player `player` (0-3) plays: the same number, unless guests' own characters are in the team.
 int seat(int player);

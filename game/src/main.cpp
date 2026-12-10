@@ -2814,8 +2814,10 @@ private:
     // Co-op: the state both sides should have after this frame.
     void net_check() {
         if (frames_ % 600 == 599) bring_home(), keep_character();
+        // Testing: as if the player saved some time after progress was taken in.
+        if (home_applied_ && frames_ == home_applied_ + 200 && std::getenv("EOS_TEST_SAVE_AFTER_HOME")) save_dirty_ = true;
         if (!net_) return;
-        if (!net_->hosting()) keep_result();
+        if (!net_->hosting() && frames_ % 30 == 0) keep_result();
         net_->done(frames_, frames_ % netplay::Session::kHashEvery == 0 ? net_hash() : 0);
         if (const uint64_t at = net_->desync(); at && !net_desync_) {
             net_desync_ = true;
@@ -2903,13 +2905,7 @@ public:
                 },
                 idle, guests);
         } else {
-            std::vector<uint8_t> own;  // this player's own character, kept beside their save (keep_character)
-            if (!save_path_.empty()) {
-                std::ifstream in(character_path(), std::ios::binary);
-                own.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-                if (!coop::character_ok(own)) own.clear();
-                else std::fprintf(stderr, "coop: bringing your own character (species %u)\n", unsigned(own[0xC] | own[0xD] << 8));
-            }
+            const std::vector<uint8_t> own = character_to_bring();
             session = netplay::Session::join(coop_address, id, 60, error, coop_relay, idle, own);
             if (session) {
                 apply_emulation_settings(settings, session->start().require);
@@ -2938,25 +2934,80 @@ public:
 
     std::filesystem::path character_path() const { return std::filesystem::path(save_path_) += ".coopchar"; }
     // Playing alone: who this player's hero is now, for joining someone's co-op with it (docs/COOP.md "Own characters").
-    // Guest: what the dungeon made of the character brought along, kept beside the own save with what was brought.
+    // Guest: what the dungeons make of the character brought along, kept beside the own save with what was brought and
+    // the items earned: [entry now][entry as brought][items, 6 bytes each]. Written whenever it changes, so leaving or
+    // losing the connection keeps what there was.
     std::filesystem::path result_path() const { return std::filesystem::path(save_path_) += ".coopresult"; }
+    struct Home {
+        std::vector<uint8_t> now, brought, items;
+    };
+    Home read_result() const {
+        std::ifstream in(result_path(), std::ios::binary);
+        const std::vector<uint8_t> all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        Home h;
+        if (all.size() < 2 * coop::kCharacter || (all.size() - 2 * coop::kCharacter) % 6 != 0) return h;
+        h.now.assign(all.begin(), all.begin() + coop::kCharacter);
+        h.brought.assign(all.begin() + coop::kCharacter, all.begin() + 2 * coop::kCharacter);
+        h.items.assign(all.begin() + 2 * coop::kCharacter, all.end());
+        if (!coop::character_ok(h.now) || !coop::character_ok(h.brought)) return {};
+        return h;
+    }
+    void write_result(const Home& h) const {
+        std::vector<uint8_t> all = h.now;
+        all.insert(all.end(), h.brought.begin(), h.brought.end());
+        all.insert(all.end(), h.items.begin(), h.items.end());
+        const std::filesystem::path part = std::filesystem::path(result_path()) += ".part";
+        std::ofstream out(part, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(all.data()), std::streamsize(all.size()));
+        out.close();
+        std::error_code ec;
+        if (out) std::filesystem::rename(part, result_path(), ec);
+    }
+    // Joining: the character to bring. Progress not yet taken into the own game comes along (and stays recorded).
+    std::vector<uint8_t> character_to_bring() {
+        std::vector<uint8_t> own;
+        if (save_path_.empty()) return own;
+        std::ifstream in(character_path(), std::ios::binary);
+        own.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        if (!coop::character_ok(own)) return {};
+        home_ = {{}, own, {}};
+        const Home before = read_result();
+        if (!before.now.empty() && std::equal(own.begin() + 0xC, own.begin() + 0xE, before.brought.begin() + 0xC) &&
+            std::equal(own.begin() + 0x5E, own.end(), before.brought.begin() + 0x5E)) {
+            home_ = {{}, before.brought, before.items};
+            own = before.now;
+        }
+        std::fprintf(stderr, "coop: bringing your own character (species %u, level %u)\n", unsigned(own[0xC] | own[0xD] << 8), unsigned(own[2]));
+        return own;
+    }
     void keep_result() {
-        std::vector<uint8_t> both = coop::take_result(net_->slot());
-        const std::vector<uint8_t> brought = coop::character(net_->slot());
-        if (both.empty() || brought.size() != coop::kCharacter || save_path_.empty()) return;
-        both.insert(both.end(), brought.begin(), brought.end());
-        if (std::ofstream out(result_path(), std::ios::binary); out.write(reinterpret_cast<const char*>(both.data()), std::streamsize(both.size())))
-            std::fprintf(stderr, "coop: kept your character's progress (level %u)\n", unsigned(both[2]));
+        const coop::Progress& p = coop::progress(net_->slot());
+        if (p.revision == home_kept_ || p.entry.size() != coop::kCharacter || home_.brought.empty() || save_path_.empty()) return;
+        home_kept_ = p.revision;
+        Home h{p.entry, home_.brought, home_.items};
+        h.items.insert(h.items.end(), p.items.begin(), p.items.end());
+        write_result(h);
+        std::fprintf(stderr, "coop: kept your character's progress (level %u, %zu items)\n", unsigned(p.entry[2]), h.items.size() / 6);
+    }
+    // The save was written after progress was taken in: it is the game's now. Items that found no room stay recorded.
+    void home_saved() {
+        if (!home_applied_ || frames_ < home_applied_ + 120 || runtime_->peek32(0x02354138)) return;
+        home_applied_ = 0;
+        Home h = read_result();
+        if (h.now.empty()) return;
+        h.brought = h.now;
+        h.items = coop::undelivered();
+        std::error_code ec;
+        if (h.items.empty()) std::filesystem::remove(result_path(), ec);
+        else write_result(h);
     }
     // Alone again: the hero gets the experience, level and stats from co-op, and the partner is raised to the same level.
     // Values only ever rise, so doing it again (the game was not saved in between) changes nothing more.
     void bring_home() {
         if (net_ || read_only_save || save_path_.empty() || runtime_->peek32(0x02354138)) return;  // (not in a dungeon)
-        std::ifstream in(result_path(), std::ios::binary);
-        std::vector<uint8_t> both((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        if (both.size() != 2 * coop::kCharacter) return;
-        const std::vector<uint8_t> now(both.begin(), both.begin() + coop::kCharacter), brought(both.begin() + coop::kCharacter, both.end());
-        if (!coop::character_ok(now) || !coop::character_ok(brought)) return;
+        const Home home = read_result();
+        if (home.now.empty() || home_applied_) return;
+        const std::vector<uint8_t>&now = home.now, &brought = home.brought;
         const uint32_t table = runtime_->peek32(0x020B138C);
         if (table < 0x02000000 || table >= 0x02400000) return;
         const auto byte = [&](uint32_t at) { return runtime_->peek8(at) & 0xFFu; };
@@ -2966,7 +3017,7 @@ public:
         const uint32_t exp_now = of(now, 0x18) | of(now, 0x1A) << 16, exp_brought = of(brought, 0x18) | of(brought, 0x1A) << 16;
         // The hero (stored member 0) must be the one that was brought: species, name, and no less experienced.
         const uint32_t exp = runtime_->peek32(table + 0x10);
-        if (!(byte(table) & 1) || half(table + 4) != of(brought, 0xC) || exp < exp_brought || exp >= exp_now) return;
+        if (!(byte(table) & 1) || half(table + 4) != of(brought, 0xC) || exp < exp_brought) return;
         for (uint32_t i = 0; i < 10; ++i) {
             if (byte(table + 0x3A + i) != brought[0x5E + i]) return;
             if (!brought[0x5E + i]) break;
@@ -2990,17 +3041,42 @@ public:
             }
         };
         const int hero[5] = {int(of(now, 0x10)), now[0x12], now[0x13], now[0x14], now[0x15]};
-        raise(0, now[2], exp_now, of(now, 6), hero);
+        const bool gained = exp < exp_now;
+        if (gained) raise(0, now[2], exp_now, of(now, 6), hero);
+        // Moves: taken over if the hero still knows what it knew when it left.
+        bool same = true, changed = false;
+        for (uint32_t i = 0; i < 4; ++i) {
+            const uint32_t g = table + 0x22 + 6 * i;
+            const size_t at = 0x1C + 8 * i;
+            const uint32_t has = (byte(g) & 1) ? half(g + 2) : 0, left = (brought[at] & 1) ? of(brought, at + 4) : 0,
+                           got = (now[at] & 1) ? of(now, at + 4) : 0;
+            same &= has == left;
+            changed |= left != got;
+        }
+        for (uint32_t i = 0; same && changed && i < 4; ++i) {
+            const uint32_t g = table + 0x22 + 6 * i;
+            const size_t at = 0x1C + 8 * i;
+            runtime_->poke8(g, now[at]), poke16(g + 2, of(now, at + 4)), runtime_->poke8(g + 4, now[at + 7]);
+            for (uint32_t r = 0; r < 4 && roster >= 0x02000000 && roster < 0x02400000; ++r) {
+                const uint32_t e = roster + r * uint32_t(coop::kCharacter);
+                if ((byte(e) & 1) && half(e + 8) == 0)
+                    for (uint32_t k = 0; k < 8; ++k) runtime_->poke8(e + 0x1C + 8 * i + k, now[at + k]);
+            }
+        }
         const uint32_t m = table + 0x44;  // the partner (stored member 1)
         const int species = int(half(m + 4)), level = int(byte(m + 1));
-        if ((byte(m) & 1) && level < now[2]) {
+        if (gained && (byte(m) & 1) && level < now[2]) {
             int stats[5] = {int(half(m + 0xA)), int(byte(m + 0xC)), int(byte(m + 0xD)), int(byte(m + 0xE)), int(byte(m + 0xF))};
             levels.add_gains(species, level, now[2], stats);
             if (const int total = levels.total_exp(species, now[2]); total >= 0) raise(1, now[2], uint32_t(total), half(m + 8), stats);
         }
-        std::fprintf(stderr, "coop: brought home: hero level %u exp %u, partner level %u\n", unsigned(byte(table + 1)), unsigned(exp_now),
-                     unsigned(byte(table + 0x44 + 1)));
-        ui::push_toast({"info", "Co-op: your team has the experience from your friend's game. Save to keep it.", "", std::chrono::seconds(8)});
+        coop::deliver(home.items);
+        home_applied_ = frames_;
+        if (!gained && !(same && changed) && home.items.empty()) return;
+        std::fprintf(stderr, "coop: brought home: hero level %u exp %u, partner level %u%s, %zu items\n", unsigned(byte(table + 1)),
+                     unsigned(runtime_->peek32(table + 0x10)), unsigned(byte(table + 0x44 + 1)), same && changed ? ", new moves" : "",
+                     home.items.size() / 6);
+        ui::push_toast({"info", "Co-op: your team has what it earned in your friend's game. Save to keep it.", "", std::chrono::seconds(8)});
     }
     void keep_character() {
         if (net_ || read_only_save || save_path_.empty()) return;
@@ -4305,6 +4381,7 @@ private:
         f.write(reinterpret_cast<const char*>(save_.data()), std::streamsize(save_.size()));
         save_dirty_ = false;
         f.close();
+        home_saved();
         ledger::flushed(save_);
         invasion::flushed(save_);
         bounty::flushed(save_);
@@ -4331,6 +4408,9 @@ private:
     SDL_Gamepad* gamepad_ = nullptr;
     SDL_Gamepad* gamepad2_ = nullptr;  // co-op: player 2's gamepad (the second one connected)
     std::vector<uint8_t> character_kept_;  // what keep_character last wrote
+    Home home_;                            // guest: what was brought into this session
+    unsigned home_kept_ = 0;               // guest: the progress revision last written
+    uint64_t home_applied_ = 0;            // alone: the frame progress was taken into this game (0: not yet)
     uint32_t coop_held_[4] = {};       // co-op: the other players' DS buttons last frame (their presses are the new ones)
     ntr::Runtime* runtime_ = nullptr;
     std::chrono::steady_clock::time_point next_frame_;

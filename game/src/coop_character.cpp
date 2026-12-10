@@ -18,7 +18,7 @@ constexpr uint32_t kTablePtr = 0x020B138C, kMember = 0x44, kEntry = coop::kChara
 constexpr int kSpare = 550;  // (the last stored members: never recruited in practice; put back after the dungeon)
 
 std::array<std::vector<uint8_t>, 4> characters;  // by player slot; empty: none
-std::array<std::vector<uint8_t>, 4> results;     // by player slot: that character as a dungeon left it
+std::array<coop::Progress, 4> progress_;         // by player slot: that character now, and the items it earned
 
 struct Replaced {  // what the host's team was, while guests are in it
     uint32_t table = 0, roster = 0, indexes = 0;
@@ -38,6 +38,29 @@ void write(NtrCpu* c, uint32_t to, const uint8_t* from, size_t n) {
     for (size_t i = 0; i < n; ++i) ntr_wr8(c, to + uint32_t(i), from[i]);
 }
 uint16_t half(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
+
+void note(int k, const std::vector<uint8_t>& entry) {
+    if (progress_[size_t(k)].entry == entry) return;
+    progress_[size_t(k)].entry = entry;
+    ++progress_[size_t(k)].revision;
+}
+
+// The character as its dungeon monster stands (monster: level +0xA, iq +0xE, max HP +0x12, stats +0x1A, experience
+// +0x20, held item +0x62, moves +0x124): what is kept if the player leaves in the middle.
+void watch(NtrCpu* c, int k, int place) {
+    const uint32_t d = ntr_rd32(c, 0x02354138);
+    const uint32_t e = d ? ntr_rd32(c, d + 0x12B28 + 4u * uint32_t(place)) : 0;
+    const uint32_t m = e && ntr_rd32(c, e) == 1 ? ntr_rd32(c, e + 0xB4) : 0;
+    if (!m || ntr_rd16(c, m + 2) != replaced.guest_species[size_t(place)]) return;
+    std::vector<uint8_t> now = characters[size_t(k)];
+    now[2] = uint8_t(ntr_rd8(c, m + 0xA));
+    read(c, m + 0xE, &now[6], 2);
+    read(c, m + 0x12, &now[0x10], 2);
+    read(c, m + 0x1A, &now[0x12], 4);
+    read(c, m + 0x20, &now[0x18], 4);
+    read(c, m + 0x124, &now[0x1C], 32);
+    if (coop::character_ok(now)) note(k, now);
+}
 }  // namespace
 
 namespace coop {
@@ -52,14 +75,7 @@ bool character_ok(const std::vector<uint8_t>& e) {
 
 int seat(int player) { return player >= 0 && player < 4 ? seats[size_t(player)] : player; }
 
-std::vector<uint8_t> take_result(int slot) {
-    if (slot < 1 || slot >= 4) return {};
-    std::vector<uint8_t> out;
-    out.swap(results[size_t(slot)]);
-    return out;
-}
-
-std::vector<uint8_t> character(int slot) { return slot >= 0 && slot < 4 ? characters[size_t(slot)] : std::vector<uint8_t>{}; }
+const Progress& progress(int slot) { return progress_[size_t(slot >= 0 && slot < 4 ? slot : 0)]; }
 
 void set_character(int slot, const std::vector<uint8_t>& entry) {
     if (slot >= 1 && slot < 4 && character_ok(entry)) characters[size_t(slot)] = entry;
@@ -148,6 +164,9 @@ namespace coop {
 // A resumed quicksave brings its own team after RunDungeon began: then nobody's character joins this dungeon.
 void check_team(NtrCpu* c) {
     if (!replaced.table) return;
+    for (int k = 1; k < cfie::coop_players; ++k)
+        if (const int place = seats[size_t(k)]; !characters[size_t(k)].empty() && replaced.guest_species[size_t(place)])
+            watch(c, k, place);
     for (uint32_t place = 0; place < 4; ++place)
         if (replaced.guest_species[place] && ntr_rd16(c, replaced.roster + place * kEntry + 0xC) != replaced.guest_species[place]) {
             replaced = {};
@@ -158,7 +177,7 @@ void check_team(NtrCpu* c) {
 
 // The dungeon is over: the host's team is who it was, with what the dungeon gave those who were in it (level, experience,
 // moves, items); who stayed out is unchanged.
-void restore_team(NtrCpu* c) {
+void restore_team(NtrCpu* c, bool cleared, uint32_t guest_bags) {
     const std::array<int, 4> was_seated = seats;
     seats = {0, 1, 2, 3};
     if (!replaced.table || replaced.table != ntr_rd32(c, kTablePtr)) {
@@ -182,8 +201,38 @@ void restore_team(NtrCpu* c) {
     }
     for (int k = 1; k < 4; ++k) {
         const int place = was_seated[size_t(k)];
-        if (!characters[size_t(k)].empty() && replaced.guest_species[size_t(place)])
-            results[size_t(k)].assign(&now[size_t(place) * kEntry], &now[size_t(place) * kEntry] + kEntry);
+        if (characters[size_t(k)].empty() || !replaced.guest_species[size_t(place)]) continue;
+        std::vector<uint8_t> after(&now[size_t(place) * kEntry], &now[size_t(place) * kEntry] + kEntry);
+        const std::vector<uint8_t>& before = characters[size_t(k)];
+        if (!(after[0] & 1)) after[0] = before[0];
+        if (!character_ok(after)) continue;
+        // Items: what is in this player's bag, and a newly held one, when the dungeon was cleared (a defeat loses them,
+        // as in the game). The held item brought along stays at home as it was.
+        std::vector<std::array<uint8_t, 6>> got;
+        for (uint32_t i = 0; cleared && guest_bags && i < 50; ++i) {
+            std::array<uint8_t, 6> item{};
+            read(c, guest_bags + 300u * uint32_t(k - 1) + 6u * i, item.data(), item.size());
+            if (item[0] & 1) got.push_back(item);
+        }
+        if (cleared && (after[0x3E] & 1)) {
+            std::array<uint8_t, 6> held{};
+            std::memcpy(held.data(), &after[0x3E], 6);
+            got.push_back(held);
+        }
+        if (cleared && (before[0x3E] & 1))
+            for (auto it = got.begin(); it != got.end(); ++it)
+                if (half(it->data() + 4) == half(&before[0x3E + 4])) {
+                    got.erase(it);
+                    break;
+                }
+        std::memcpy(&after[0x3E], &before[0x3E], 6);
+        for (const auto& item : got) progress_[size_t(k)].items.insert(progress_[size_t(k)].items.end(), item.begin(), item.end());
+        if (std::getenv("EOS_COOP_TRACE"))
+            std::fprintf(stderr, "coop: player %d takes home level %u, %zu items%s\n", k + 1, unsigned(after[2]), got.size(),
+                         cleared ? "" : " (not cleared)");
+        ++progress_[size_t(k)].revision;
+        note(k, after);
+        characters[size_t(k)] = after;  // the next dungeon of this session starts from here
     }
     write(c, replaced.roster, team.data(), team.size());
     write(c, replaced.indexes, replaced.numbers.data(), replaced.numbers.size());
