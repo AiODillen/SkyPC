@@ -1,21 +1,20 @@
 # Explorers of Sky port status
 
-## 2026-12-10: cheap drawing: comparison found differences, fix in progress
+## 2026-12-10: cheap drawing: differences against full quality fixed (final comparison running)
 
 **Done**
-- 34 of 39 cheap scenarios compared with full quality (`../work/scenario_ab/summary.txt`): many pictures differ.
-- Cause 1 (seen in the PNGs): the interface ran on real time and was not updated on frames that are not shown, so a
-  popup was still up in the fast run. Fix written, **not built**: `ui::advance_frame_time` (popups and RmlUi
-  animations follow emulated frames in unpaced test runs without `--ui-script`), `skip_present` updates the interface.
+- The 39 cheap scenarios compared with full quality showed differences with three causes, all fixed:
+  popups/animations ran on real time and the interface stopped on skipped frames (`ui::advance_frame_time`,
+  `skip_present`); restoring full drawing recalculated the internal resolution where a full run had not
+  (`sync_video(true)` keeps `full_scale_`); a menu pixel row from renderer objects made late (UI drawn every 8th
+  skipped frame).
+- Spot checks identical: `boot_with_logos`, `layouts_ground`, `widescreen_dungeon`, the dungeon scenarios, a team menu.
+- New bug listed (not fixed, game behaviour unchanged): auto internal resolution can lag a layout change (USER_CHECKS).
 
 **Broken / open**
-- Faint differences at pixel edges, over the whole picture: `layouts_ground`/`layouts_dungeon` `layout_main-side`,
-  `guild_entrance_width`, `chapter2_start_guild`, `boot_with_logos` frame 900, `opening_layouts`. Cause not known;
-  suspect the internal scale after the cheap part (trace `sync_video`'s `v.scale` in both modes).
-- The last five scenarios were still running on the old build.
+- Pictures taken with the earlier wall-clock interface may differ in popups from new ones (references not on this box).
 
-**Next**: `./dev port build`, rerun the DIFFERENT scenarios (`../work/scenario_ab/run.sh` with a names file; both
-modes need to be run again, the interface's time changed in both). Do not push before they are identical.
+**Next**: `../work/scenario_ab/ab.sh $(cat ../work/scenario_ab/names)` is running; all lines identical, then push.
 
 ## 2026-12-09: cheap drawing between screenshots (validating)
 

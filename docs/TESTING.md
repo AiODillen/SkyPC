@@ -197,6 +197,9 @@ It runs boot, guild, town and two dungeon cases both ways and compares screensho
 The offscreen video driver resizes properly through a patch to SDL (`third_party/CMakeLists.txt`): no Xvfb is needed
 for `--resize-at-frame` or a UI script's `resize:`.
 
+In unpaced test runs without `--ui-script` (also with `--full-quality`) popups and interface animations run on emulated
+frames, not real time, so a picture does not depend on how fast the machine is.
+
 ## What breaks determinism
 
 - A different save (`cfie.wfc` too: it holds the Wi-Fi friend code), a different ROM, or a different emulation setting

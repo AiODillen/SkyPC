@@ -144,6 +144,10 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
   in teal under the title (also with Show original). Is it on a real DS? Text itself is sharp; Graphics > Scaling filter Sharp is crisper.
 - [fixed 2026-11-27] ctest native_presentation_report under offscreen: RmlUi box-shadow texture noise; compared with a tolerance now (EOS_STATUS (8)).
 - (add here: what, where, how to reproduce; an F1 bug dump name if there is one)
+- 2026-12-10 The internal resolution (Graphics > scale: auto) is not recalculated when the screens change size on their
+  own (picture width changes, the stacked layout of logos and scenes): it can stay a step low or high until a resize or
+  a settings change. Reproduce: `tests/scenarios/layouts_ground.txt` with a `sync_video` trace (scale 3 at 960x720).
+  Calculating it again where the width takes effect (`show_frame`) fixes the width case.
 - [fixed 2026-12-08] The in-game update check never runs: `kReleasesUrl` is empty (`game/src/update_check.cpp`), although
   the repository exists; Settings > Interface > Check for updates has no effect.
 - [fixed 2026-12-08] Interface size 200% (Settings > Interface): a native text panel takes its frame's width out of its own box,

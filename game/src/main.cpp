@@ -295,7 +295,6 @@ public:
         v.hud_scale = presenter_.dungeon() ? settings.hud_scale : 100;
         // (the software renderer can't draw extra frames: it stays at 60)
         v.display_rate = settings.interpolate && settings.display_rate && v.renderer != ntr::Renderer::Software;
-        if (cheap_) v.scale = 1, v.interpolate = v.display_rate = false;  // (between screenshots: see update_cheap)
         return v;
     }
 
@@ -1921,7 +1920,7 @@ public:
         }
         if (want == cheap_) return;
         cheap_ = want;
-        sync_video();
+        sync_video(true);
     }
 
     // A frame that is not shown: what presenting would have advanced is advanced all the same (the blank-screen watch
@@ -1939,7 +1938,10 @@ public:
             int w = 0, h = 0;
             SDL_GetWindowSizeInPixels(window_, &w, &h);
             ui::update();
-            ui::host::layout(w, h);
+            // (drawn now and then, into the buffer that is not shown: what the renderer makes on first use is otherwise made
+            // later than in a full-quality run, and a menu came out a pixel row different)
+            if (frames_ % 8 == 0) ui::host::render(w, h);
+            else ui::host::layout(w, h);
         }
     }
 
@@ -2887,9 +2889,15 @@ private:
     // A dungeon floor is drawn wide (eos_dungeon_floor_draw); EOS_NO_DUNGEON_WIDE keeps dungeons 4:3.
     bool dungeon_wide() const { return presenter_.dungeon() && !std::getenv("EOS_NO_DUNGEON_WIDE"); }
 
-    void sync_video() {
+    // `cheap_switch`: the call only starts or ends cheap drawing (update_cheap).
+    void sync_video(bool cheap_switch = false) {
         if (!runtime_) return;  // (no game yet)
-        const ntr::VideoSettings v = wanted_video();
+        ntr::VideoSettings v = wanted_video();
+        // (the internal resolution follows the screens only when something calls this, so it can be a step behind them:
+        // switching between cheap and full drawing keeps the one a run at full quality has, not the screens' of that moment)
+        if (cheap_switch) v.scale = full_scale_;
+        else full_scale_ = v.scale;
+        if (cheap_) v.scale = 1, v.interpolate = v.display_rate = false;  // (between screenshots: see update_cheap)
         if (v.renderer == sent_video_.renderer && v.scale == sent_video_.scale &&
             v.better_polygons == sent_video_.better_polygons && v.hires_coordinates == sent_video_.hires_coordinates &&
             v.stable_textures == sent_video_.stable_textures && v.texture_smoothing == sent_video_.texture_smoothing &&
@@ -3720,6 +3728,7 @@ public:
     bool frame_time_ui = false;        // testing: popups and animations run on emulated frames (ui::advance_frame_time)
     uint64_t cheap_warmup = kCheapWarmup;
     bool cheap_ = false;
+    int full_scale_ = 1;  // the internal resolution of the last sync_video, without cheap drawing
     size_t cheap_script_pos_ = 0;
     bool show_prelaunch = false;     // the start screen is shown over the window
     std::filesystem::path data_dir, toolchain_dir, ui_shot_dir;
