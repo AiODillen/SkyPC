@@ -1,0 +1,161 @@
+// Co-op netplay (docs/COOP.md, build step 4): lockstep. Every peer runs the same build from its own ROM; only inputs
+// travel. The host puts every player's pad into one ordered stream of frames and every peer (the host too) plays that
+// stream. State is only compared (a hash now and then).
+//
+// This file has no sockets and no clock: datagrams go in through receive(), come out of flush(), and the caller passes the
+// time in milliseconds. So the same code runs over direct UDP, through the relay (server/skypc_relay.py) and in the tests.
+//
+//   Link    reliable, ordered messages of any size over datagrams that may be lost, doubled or reordered
+//   Host    accepts up to three guests, checks they run the same game, sends them the start data, orders the input
+//   Client  joins a host, sends its pad, gets the frames
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace netplay {
+
+using Bytes = std::vector<std::uint8_t>;
+
+constexpr std::uint16_t kProtocol = 1;
+constexpr int kMaxPlayers = 4;
+constexpr std::size_t kMaxDatagram = 1200;  // (the relay's payload limit)
+constexpr std::size_t kMaxSave = 256 * 1024;
+constexpr std::uint64_t kLinkTimeoutMs = 15000;
+
+class Link {
+public:
+    // Queues a message; it arrives complete and after every message queued before it.
+    void send(const Bytes& message);
+    // A datagram from the other end. False: not one of ours (ignored).
+    bool receive(const std::uint8_t* data, std::size_t size, std::uint64_t now);
+    // The next complete message, if one has arrived.
+    bool take(Bytes& message);
+    // Datagrams to put on the wire now (new data, resends, acknowledgements, a keepalive).
+    std::vector<Bytes> flush(std::uint64_t now);
+    // Nothing heard for kLinkTimeoutMs, or the other end broke the protocol.
+    bool dead(std::uint64_t now) const;
+    bool idle() const { return out_.empty(); }  // everything sent has been acknowledged
+
+private:
+    struct Fragment {
+        std::uint32_t seq;
+        bool last;
+        Bytes data;
+        std::uint64_t sent_at = 0;  // 0: not sent yet
+        int sends = 0;
+    };
+    std::deque<Fragment> out_;
+    std::uint32_t next_seq_ = 0;
+    std::map<std::uint32_t, std::pair<bool, Bytes>> early_;  // arrived ahead of a missing one
+    std::uint32_t expected_ = 0;
+    Bytes partial_;
+    std::deque<Bytes> ready_;
+    bool ack_due_ = false, broken_ = false;
+    std::uint64_t last_heard_ = 0, last_sent_ = 0;
+};
+
+// One player's controller for one frame.
+struct Pad {
+    std::uint32_t held = 0, pressed = 0;
+    bool touching = false;
+    std::int16_t x = 0, y = 0;
+    float ax = 0, ay = 0;
+    std::uint8_t analog = 0;  // cfie::AnalogMovement
+    bool operator==(const Pad&) const = default;
+};
+
+// The input of one emulated frame, the same for every peer.
+struct Frame {
+    std::uint64_t number = 0;
+    std::uint8_t players = 0;  // bit n: player n is connected
+    Pad pad[kMaxPlayers];
+};
+
+// What a guest needs to start the same game as the host.
+struct Start {
+    std::string require;  // the settings that change the game, as a recording's "# require" line
+    Bytes save;           // the host's save (read-only on the guest)
+    Bytes console;        // the console profile (initial.wfc)
+};
+
+class Host {
+public:
+    // `game`: build id and ROM checksum; a guest with another one is refused.
+    Host(std::string game, Start start);
+
+    void receive(std::uint64_t peer, const std::uint8_t* data, std::size_t size, std::uint64_t now);
+    std::vector<std::pair<std::uint64_t, Bytes>> flush(std::uint64_t now);
+
+    int guests() const;  // connected
+    bool all_ready() const;
+    // Starts the game: from here nobody else can join.
+    void begin() { begun_ = true; }
+    // Whether a new frame may be made: false while some guest is too far behind.
+    bool can_advance() const;
+    // Makes frame `number` from the host's own pad and the oldest waiting pad of each guest, and sends it to the guests.
+    Frame advance(std::uint64_t number, const Pad& own);
+    // The host's state after frame `number`; guests send theirs for the same frames.
+    void hash(std::uint64_t number, std::uint64_t value);
+    // The first frame at which a guest's state differed, or 0.
+    std::uint64_t desync() const { return desync_; }
+    int desync_slot() const { return desync_slot_; }
+
+private:
+    struct Guest {
+        std::uint64_t peer = 0;
+        Link link;
+        bool joined = false, ready = false, gone = false;
+        std::deque<Pad> pads;
+        Pad last;
+        std::uint64_t played = 0;
+        std::map<std::uint64_t, std::uint64_t> hashes;
+    };
+    void handle(int slot, const Bytes& message);
+    void compare(Guest& g, int slot);
+    void drop(Guest& g);
+
+    std::string game_;
+    Start start_;
+    Guest guest_[kMaxPlayers];  // [0] unused: the host itself
+    std::map<std::uint64_t, std::uint64_t> hashes_;
+    std::uint64_t made_ = 0, desync_ = 0;
+    int desync_slot_ = 0;
+    bool begun_ = false;
+};
+
+class Client {
+public:
+    explicit Client(std::string game);
+
+    void receive(const std::uint8_t* data, std::size_t size, std::uint64_t now);
+    std::vector<Bytes> flush(std::uint64_t now);
+
+    int slot() const { return slot_; }  // 1-3 once welcomed
+    const Start* start() const { return have_start_ ? &start_data_ : nullptr; }
+    const std::string& error() const { return error_; }  // refused, or the host is gone
+    void ready();
+    void input(const Pad& pad);  // this player's pad, once per frame shown
+    bool take(Frame& frame);     // the next frame to play, in order
+    void played(std::uint64_t number);
+    void hash(std::uint64_t number, std::uint64_t value);
+    std::uint64_t desync() const { return desync_; }
+    void leave();
+
+private:
+    void handle(const Bytes& message);
+
+    Link link_;
+    Start start_data_;
+    std::deque<Frame> frames_;
+    std::string error_;
+    std::uint64_t desync_ = 0, reported_ = 0;
+    int slot_ = 0;
+    bool have_start_ = false;
+};
+
+}  // namespace netplay

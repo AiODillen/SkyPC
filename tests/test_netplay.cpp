@@ -1,0 +1,229 @@
+// Co-op netplay core (game/src/netplay.cpp) over a fake network that loses, doubles and reorders datagrams: join and
+// refusal, the start data, the ordered input stream, no press lost, the host's flow control, the state-hash check.
+#include <algorithm>
+#include <cstdio>
+#include <random>
+
+#include "netplay.hpp"
+
+static int failures = 0;
+#define CHECK(cond)                                                                       \
+    do {                                                                                  \
+        if (!(cond)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            failures++;                                                                   \
+        }                                                                                 \
+    } while (0)
+
+using netplay::Bytes;
+
+namespace {
+
+// Datagrams on their way, with a delay of 20-60 ms (so they overtake each other).
+struct Net {
+    struct Packet {
+        std::uint64_t at;
+        std::uint64_t from;  // 0: the host
+        std::uint64_t to;
+        Bytes data;
+    };
+    std::vector<Packet> packets;
+    std::mt19937 rng{1234};
+    int loss = 0;  // percent
+    std::uint64_t now = 1000;
+
+    void put(std::uint64_t from, std::uint64_t to, const Bytes& d) {
+        CHECK(d.size() <= netplay::kMaxDatagram);
+        const int copies = int(rng() % 100) < loss ? 0 : (rng() % 100 < unsigned(loss) / 2 ? 2 : 1);
+        for (int i = 0; i < copies; i++) packets.push_back({now + 20 + rng() % 40, from, to, d});
+    }
+};
+
+struct Session {
+    Net net;
+    netplay::Host host;
+    std::vector<netplay::Client> clients;  // peer id = index + 1
+    std::vector<bool> cut;
+
+    explicit Session(netplay::Start start) : host("rev1 crc", std::move(start)) {}
+    void join(const std::string& game = "rev1 crc") {
+        clients.emplace_back(game);
+        cut.push_back(false);
+    }
+    // 5 ms of network.
+    void step() {
+        net.now += 5;
+        for (std::size_t i = 0; i < net.packets.size();) {
+            if (net.packets[i].at > net.now) {
+                i++;
+                continue;
+            }
+            const Net::Packet p = net.packets[i];
+            net.packets.erase(net.packets.begin() + std::ptrdiff_t(i));
+            if (p.to == 0)
+                host.receive(p.from, p.data.data(), p.data.size(), net.now);
+            else
+                clients[p.to - 1].receive(p.data.data(), p.data.size(), net.now);
+        }
+        for (auto& [peer, d] : host.flush(net.now))
+            if (!cut[peer - 1]) net.put(0, peer, d);
+        for (std::size_t i = 0; i < clients.size(); i++)
+            for (const Bytes& d : clients[i].flush(net.now))
+                if (!cut[i]) net.put(i + 1, 0, d);
+    }
+    template <class F>
+    bool until(F done, int steps = 4000) {
+        for (int i = 0; i < steps; i++) {
+            if (done()) return true;
+            step();
+        }
+        return done();
+    }
+};
+
+netplay::Start start_data() {
+    netplay::Start s;
+    s.require = "# require wide=40 coop=1";
+    s.save.resize(128 * 1024);
+    for (std::size_t i = 0; i < s.save.size(); i++) s.save[i] = std::uint8_t(i * 7 + i / 256);
+    s.console = {1, 2, 3, 4};
+    return s;
+}
+
+void join_and_start(int loss) {
+    Session s(start_data());
+    s.net.loss = loss;
+    s.join();
+    s.join();
+    CHECK(s.until([&] { return s.clients[0].start() && s.clients[1].start(); }));
+    if (!s.clients[0].start() || !s.clients[1].start()) return;
+    CHECK(s.host.guests() == 2);
+    CHECK(s.clients[0].slot() != s.clients[1].slot());
+    CHECK(s.clients[0].start()->save == start_data().save);
+    CHECK(s.clients[0].start()->require == start_data().require);
+    CHECK(s.clients[1].start()->console == start_data().console);
+    CHECK(!s.host.all_ready());
+    s.clients[0].ready();
+    s.clients[1].ready();
+    CHECK(s.until([&] { return s.host.all_ready(); }));
+}
+
+void refusal() {
+    Session s(start_data());
+    s.join("rev2 crc");
+    CHECK(s.until([&] { return !s.clients[0].error().empty(); }));
+    CHECK(s.clients[0].error().find("another version") != std::string::npos);
+    CHECK(s.host.guests() == 0);
+    s.join();  // the seat is free again
+    CHECK(s.until([&] { return s.clients[1].start() != nullptr; }));
+    CHECK(s.clients[1].slot() == 1);
+}
+
+void junk() {
+    netplay::Host host("g", {});
+    std::mt19937 rng(7);
+    for (int i = 0; i < 20000; i++) {
+        Bytes d(rng() % 80);
+        for (auto& b : d) b = std::uint8_t(rng());
+        if (d.size() >= 4 && i % 2) d[0] = 'S', d[1] = 'K', d[2] = 'N', d[3] = '1';
+        if (d.size() >= 17 && i % 4 == 1) std::fill(d.begin() + 4, d.begin() + 16, 0);  // a valid first fragment
+        host.receive(i % 5, d.data(), d.size(), 1000 + i);
+        host.flush(1000 + i);
+    }
+    CHECK(host.guests() == 0);
+}
+
+// 600 frames at 60 a second with the guest pressing a button now and then: both sides see the same frames, and every
+// press arrives exactly once.
+void stream(int loss) {
+    Session s(start_data());
+    s.net.loss = loss;
+    s.join();
+    CHECK(s.until([&] { return s.clients[0].start() != nullptr; }));
+    s.clients[0].ready();
+    CHECK(s.until([&] { return s.host.all_ready(); }));
+    s.host.begin();
+    std::vector<netplay::Frame> made, got;
+    int pressed = 0;
+    std::uint64_t number = 0;
+    std::mt19937 rng(99);
+    for (int tick = 0; tick < 600 * 3 + 6000 && (number < 600 || got.size() < 600); tick++) {
+        if (tick % 3 == 0) {  // about 60 a second
+            if (number < 600 && s.host.can_advance()) {
+                netplay::Pad own;
+                own.held = std::uint32_t(number);
+                made.push_back(s.host.advance(++number, own));
+            }
+            netplay::Pad p;
+            if (tick < 1200 && rng() % 20 == 0) p.pressed = p.held = 1, pressed++;
+            p.ax = 0.25f, p.ay = -0.5f, p.x = -3;
+            if (tick < 1500) s.clients[0].input(p);
+        }
+        s.step();
+        netplay::Frame f;
+        while (s.clients[0].take(f)) {
+            got.push_back(f);
+            s.clients[0].played(f.number);
+        }
+    }
+    CHECK(made.size() == 600);
+    CHECK(got.size() == 600);
+    int seen = 0;
+    for (std::size_t i = 0; i < got.size() && i < made.size(); i++) {
+        CHECK(got[i].number == made[i].number && got[i].players == 3);
+        CHECK(got[i].pad[0] == made[i].pad[0] && got[i].pad[1] == made[i].pad[1]);
+        seen += got[i].pad[1].pressed & 1;
+    }
+    // (merged pads under loss may put two presses into one frame, never none)
+    CHECK(seen > 0 && seen <= pressed);
+    if (!loss) CHECK(seen == pressed);
+}
+
+void flow_control_and_leaving() {
+    Session s(start_data());
+    s.join();
+    CHECK(s.until([&] { return s.clients[0].start() != nullptr; }));
+    s.host.begin();
+    std::uint64_t n = 0;
+    while (s.host.can_advance() && n < 1000) s.host.advance(++n, {});
+    CHECK(n > 30 && n < 100);  // the guest plays nothing: the host stops
+    s.cut[0] = true;           // the guest vanishes: the host goes on after the timeout
+    CHECK(s.until([&] { return s.host.guests() == 0; }, 5000));
+    CHECK(s.host.can_advance());
+    CHECK(s.host.advance(++n, {}).players == 1);
+    CHECK(!s.clients[0].error().empty());
+}
+
+void hashes() {
+    Session s(start_data());
+    s.net.loss = 10;
+    s.join();
+    CHECK(s.until([&] { return s.clients[0].start() != nullptr; }));
+    s.host.begin();
+    for (std::uint64_t n = 1; n <= 40; n++) s.host.advance(n, {});
+    s.host.hash(10, 111);
+    s.clients[0].hash(10, 111);
+    s.clients[0].hash(20, 222);  // before the host's own
+    for (int i = 0; i < 400; i++) s.step();
+    s.host.hash(20, 222);
+    CHECK(s.host.desync() == 0);
+    s.host.hash(30, 333);
+    s.clients[0].hash(30, 999);
+    CHECK(s.until([&] { return s.clients[0].desync() != 0; }));
+    CHECK(s.clients[0].desync() == 30 && s.host.desync() == 30 && s.host.desync_slot() == 1);
+}
+
+}  // namespace
+
+int main() {
+    join_and_start(0);
+    join_and_start(30);
+    refusal();
+    junk();
+    stream(0);
+    stream(15);
+    flow_control_and_leaving();
+    hashes();
+    if (failures) std::fprintf(stderr, "%d checks failed\n", failures);
+    return failures != 0;
+}
