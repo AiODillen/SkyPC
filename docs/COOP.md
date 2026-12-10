@@ -278,6 +278,15 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   left alone; damage is not changed. Hooks after `SpawnMonster` and before `GenerateFloor`.
 - **Not tuned by playing.** Respawn pace, monster house size and experience are unchanged.
 
+## Bags (2026-12-10)
+
+- In a co-op dungeon each player has a bag of one page (8 items). The game's bag functions go through one pointer;
+  another player's turn points it at that player's own bag (`use_bag` in `coop_hooks.cpp`, memory of the dungeon).
+- The host's bag is the save's: it keeps what it holds (also beyond 8) and takes no more than a page **(call)**.
+- **Not done:** a guest's items end with the dungeon (and are not in a quicksave); keeping them comes with "bring your
+  own character". Shown: the guest's empty bag (`netplay_bag`). Not tested: a guest picking up, using or throwing items,
+  fainting, and the end of a dungeon.
+
 ## Related, separate
 
 The game's own local wireless (Friend Rescue, mail exchange) could run over melonDS's Wi-Fi emulation (`Wifi.cpp` is

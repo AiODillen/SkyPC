@@ -1122,6 +1122,15 @@ static void debug_warp(NtrCpu* c) {
             }
         }
     }
+    if (std::getenv("EOS_TEST_BAG")) {  // testing: an Oran Berry in the bag the first leader frame uses (the host's)
+        static uint32_t done_for = 0;
+        const uint32_t state = ntr_rd32(c, 0x020AFF70), bag = state ? ntr_rd32(c, state + 900) : 0;
+        if (bag && !done_for) {
+            done_for = bag;
+            ntr_wr8(c, bag, 1);        // item::flags: exists
+            ntr_wr16(c, bag + 4, 70);  // item::id: Oran Berry
+        }
+    }
     if (std::getenv("EOS_TEST_DARK")) {  // testing: a dark floor (display_data: visibility range 2, no light)
         const uint32_t disp = ntr_rd32(c, kDungeonPtr) + 0x1A21C;
         ntr_wr8(c, disp + 0x21, 2), ntr_wr8(c, disp + 0x23, 0), ntr_wr8(c, disp + 0x24, 0), ntr_wr8(c, disp + 0x2D, 1);
@@ -1617,6 +1626,8 @@ extern "C" void eos_coop_camera_pixel_y(NtrCpu*);
 extern "C" int eos_coop_display_entity(NtrCpu*);
 extern "C" void eos_coop_enemy_hp(NtrCpu*, const uint32_t*);
 extern "C" void eos_coop_enemy_density(NtrCpu*);
+extern "C" void eos_coop_bag_capacity(NtrCpu*, const uint32_t*);
+extern "C" void eos_coop_dungeon_over(NtrCpu*, const uint32_t*);
 extern "C" int eos_coop_minimap_entity(NtrCpu*);
 extern "C" void eos_coop_draw_begin(NtrCpu*);
 extern "C" void eos_coop_draw_end(NtrCpu*, const uint32_t*);
@@ -1741,6 +1752,8 @@ void* find_hook(const char* name) {
         {"eos_coop_camera_pixel_x", reinterpret_cast<void*>(&eos_coop_camera_pixel_x)},
         {"eos_coop_camera_pixel_y", reinterpret_cast<void*>(&eos_coop_camera_pixel_y)},
         {"eos_coop_enemy_hp", reinterpret_cast<void*>(&eos_coop_enemy_hp)},
+        {"eos_coop_bag_capacity", reinterpret_cast<void*>(&eos_coop_bag_capacity)},
+        {"eos_coop_dungeon_over", reinterpret_cast<void*>(&eos_coop_dungeon_over)},
         {"eos_coop_enemy_density", reinterpret_cast<void*>(&eos_coop_enemy_density)},
         {"eos_coop_display_entity", reinterpret_cast<void*>(&eos_coop_display_entity)},
         {"eos_coop_minimap_entity", reinterpret_cast<void*>(&eos_coop_minimap_entity)},

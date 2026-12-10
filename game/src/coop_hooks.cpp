@@ -35,6 +35,30 @@ int16_t game_camera_x = 0, game_camera_y = 0;  // the position UpdateCamera woul
 int16_t game_tile_x = 0, game_tile_y = 0;      // the game's camera tile, while a function draws with one's own
 int16_t own_tile_x = 0, own_tile_y = 0;        // the tile of this player's camera
 bool drawing = false;
+
+// Bags (docs/COOP.md "Bags"): the game's bag functions all go through one pointer (game_state_values::current_bag_ptr).
+// Another player's turn points it at a bag of that player's own, made in the dungeon's memory and gone with it.
+constexpr uint32_t kGameStatePtr = 0x020AFF70, kCurrentBag = 900, kBagSize = 300, kMemAlloc = 0x02001170;
+uint32_t guest_bags = 0, host_bag = 0;  // 0: not in a co-op dungeon
+
+void use_bag(NtrCpu* c, int slot) {
+    const uint32_t state = ntr_rd32(c, kGameStatePtr);
+    if (!state || !cfie::coop) return;
+    if (!guest_bags) {
+        uint32_t regs[16];
+        std::memcpy(regs, c->r, sizeof regs);
+        c->r[0] = 3 * kBagSize;
+        c->r[1] = 0;
+        ntr_call(c, kMemAlloc);
+        const uint32_t made = c->r[0];
+        std::memcpy(c->r, regs, sizeof regs);
+        if (made < 0x02000000 || made >= 0x02400000) return;
+        for (uint32_t i = 0; i < 3 * kBagSize; i += 4) ntr_wr32(c, made + i, 0);
+        guest_bags = made;
+        host_bag = ntr_rd32(c, state + kCurrentBag);
+    }
+    ntr_wr32(c, state + kCurrentBag, slot > 0 ? guest_bags + kBagSize * uint32_t(slot - 1) : host_bag);
+}
 bool asking = false;  // inside coop::any_view
 int camera_mode() {
     if (cfie::coop_view >= 0) return kOwnView;
@@ -157,6 +181,7 @@ void note_leader_frame(NtrCpu* c) {
 
 void switch_to(NtrCpu* c, uint32_t entity) {
     const int slot = cfie::coop ? team_slot(c, entity) : -1;
+    use_bag(c, slot < cfie::coop_players ? slot : 0);
     const bool changed = cfie::coop_acting_slot.exchange(slot, std::memory_order_relaxed) != slot;
     if (changed && slot >= 0) {
         constexpr uint32_t kInput = 0x0237D294;  // DUNGEON_BUTTON_INPUT: +0 held, +2 pressed
@@ -293,4 +318,13 @@ extern "C" void eos_coop_enemy_density(NtrCpu* c) {  // GenerateFloor, on entry:
     const int now = std::clamp(was * percent / 100, -127, 127);
     ntr_wr8(c, at, uint8_t(now));
     if (std::getenv("EOS_COOP_TRACE")) std::fprintf(stderr, "coop: enemy density %d -> %d\n", was, now);
+}
+
+// One page each in a co-op dungeon (8 items). The host's bag keeps what it holds; it only takes no more beyond a page.
+extern "C" void eos_coop_bag_capacity(NtrCpu* c, const uint32_t*) {  // after GetCurrentBagCapacity
+    if (guest_bags && c->r[0] > 8) c->r[0] = 8;
+}
+extern "C" void eos_coop_dungeon_over(NtrCpu* c, const uint32_t*) {  // after RunDungeon: the host's bag again
+    if (const uint32_t state = ntr_rd32(c, kGameStatePtr); state && host_bag) ntr_wr32(c, state + kCurrentBag, host_bag);
+    guest_bags = host_bag = 0;
 }

@@ -324,6 +324,12 @@ if(TARGET skypc AND FFCC_ROM)
       "--guest-steps=2700 press Left 60|2900 press Up 60|3100 press Left 60" --skypc $<TARGET_FILE:skypc>
       --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff> --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_four)
   set_tests_properties(netplay_four PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+  # Each player's own bag: the host's has an item, the guest opens an empty one (pictures to look at).
+  add_test(NAME netplay_bag COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py
+      --rooms=EOS_TEST_BAG=1 "--host-steps=1200 press X 12|1300 press Down 8|1360 press A 8|1700 press B 8|1760 press B 8"
+      "--guest-steps=2100 press Down 8|2200 press X 12|2360 press A 8" --shot-at=1500,2600 --skypc $<TARGET_FILE:skypc>
+      --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff> --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_bag)
+  set_tests_properties(netplay_bag PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   set_tests_properties(netplay_dark netplay_stairs PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   # Every script= row of the scene layout table: the row is chosen, no Controls chart shown, the picture matches.
   add_test(NAME scene_layout_table COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/scene_layout_test.py

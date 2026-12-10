@@ -7,8 +7,10 @@
 
 - Fights scale with 3-4 players (HP and enemy density, docs/COOP.md "Fights with more players"); not tuned by playing.
 
+- A one-page bag per player (docs/COOP.md "Bags"); pick-up, use and dungeon end with guest items untested.
+
 **Next**
-- A one-page bag per player
+- Guests' own characters and items
   (BAG_ITEMS swap in `coop::switch_to`), then guests' own characters.
 
 ## 2026-12-10 (4): co-op online, own camera per player (branch `online`)
