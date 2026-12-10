@@ -17,7 +17,7 @@ constexpr std::uint64_t kMaxLead = 60;                // frames the host may run
 constexpr std::size_t kMaxWaitingPads = 4;            // beyond this a guest's pads are merged, so its delay does not grow
 constexpr std::size_t kMaxQueuedFrames = 4096;
 
-enum : std::uint8_t { kHello = 1, kWelcome, kRefuse, kReady, kInput, kFrame, kPlayed, kHash, kDesync, kBye };
+enum : std::uint8_t { kHello = 1, kWelcome, kRefuse, kReady, kInput, kFrame, kPlayed, kHash, kDesync, kBye, kMail, kRoster };
 
 struct Writer {
     Bytes b;
@@ -253,22 +253,67 @@ void Host::handle(int slot, const Bytes& message) {
         break;
     }
     case kBye: drop(g); break;
+    case kMail: {
+        const int to = r.u8();
+        r.u8();  // (who it says it is from: the seat decides)
+        const Bytes data = r.blob(kMaxMessage - 16);
+        if (r.ok) deliver(slot, to, data);
+        break;
+    }
     default: break;
     }
 }
 
 std::vector<std::pair<std::uint64_t, Bytes>> Host::flush(std::uint64_t now) {
     std::vector<std::pair<std::uint64_t, Bytes>> out;
+    for (Guest& g : guest_)
+        if (g.peer && !g.gone && g.link.dead(now)) drop(g);
+    if (const unsigned mask = present(); mask != roster_) {
+        roster_ = mask;
+        Writer w(kRoster);
+        w.u8(std::uint8_t(mask));
+        for (Guest& g : guest_)
+            if (g.joined) g.link.send(w.b);
+    }
     for (int i = 1; i < kMaxPlayers; i++) {
         Guest& g = guest_[i];
         if (!g.peer) continue;
-        if (!g.gone && g.link.dead(now)) drop(g);
         // (a refused guest still gets the refusal, until it is acknowledged)
         if (g.gone && g.link.idle()) continue;
         if (g.gone && g.link.dead(now)) continue;
         for (Bytes& d : g.link.flush(now)) out.emplace_back(g.peer, std::move(d));
     }
     return out;
+}
+
+unsigned Host::present() const {
+    unsigned mask = 1;
+    for (int i = 1; i < kMaxPlayers; i++)
+        if (guest_[i].joined) mask |= 1u << i;
+    return mask;
+}
+
+namespace {
+Bytes mail_message(int to, int from, const Bytes& data) {
+    Writer w(kMail);
+    w.u8(std::uint8_t(to)), w.u8(std::uint8_t(from)), w.blob(data);
+    return w.b;
+}
+}  // namespace
+
+void Host::deliver(int from, int to, const Bytes& data) {
+    if (from != 0 && (to == 0 || to == kEveryone) && mail_.size() < kMaxQueuedMail) mail_.push_back({from, data});
+    for (int i = 1; i < kMaxPlayers; i++)
+        if (i != from && (to == i || to == kEveryone) && guest_[i].joined) guest_[i].link.send(mail_message(to, from, data));
+}
+
+void Host::mail(int to, const Bytes& data) { deliver(0, to, data); }
+
+bool Host::take_mail(Mail& out) {
+    if (mail_.empty()) return false;
+    out = std::move(mail_.front());
+    mail_.pop_front();
+    return true;
 }
 
 void Host::end() {
@@ -401,6 +446,18 @@ void Client::handle(const Bytes& message) {
         break;
     }
     case kBye: error_ = "the host ended the session"; break;
+    case kMail: {
+        r.u8();
+        const int from = r.u8();
+        Bytes data = r.blob(kMaxMessage - 16);
+        if (r.ok && from < kMaxPlayers && mail_.size() < kMaxQueuedMail) mail_.push_back({from, std::move(data)});
+        break;
+    }
+    case kRoster: {
+        const unsigned mask = r.u8();
+        if (r.ok) present_ = mask & ((1u << kMaxPlayers) - 1);
+        break;
+    }
     default: break;
     }
 }
@@ -436,6 +493,15 @@ void Client::hash(std::uint64_t number, std::uint64_t value) {
     Writer w(kHash);
     w.u64(number), w.u64(value);
     link_.send(w.b);
+}
+
+void Client::mail(int to, const Bytes& data) { link_.send(mail_message(to, slot_, data)); }
+
+bool Client::take_mail(Mail& out) {
+    if (mail_.empty()) return false;
+    out = std::move(mail_.front());
+    mail_.pop_front();
+    return true;
 }
 
 void Client::leave() { link_.send(Writer(kBye).b); }

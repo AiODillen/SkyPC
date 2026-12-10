@@ -45,6 +45,12 @@ public:
     std::uint64_t desync() const;
     const std::string& error() const;
 
+    // Seamless play (a session opened with `guests` 0 stays open to newcomers): messages between players. poll() moves
+    // the traffic along and is to be called every frame; it never waits.
+    void mail(int to, const Bytes& data);
+    bool poll(Mail& out);
+    unsigned present() const;
+
 private:
     struct Impl;
     explicit Session(std::unique_ptr<Impl> impl);

@@ -22,7 +22,7 @@ namespace netplay {
 
 using Bytes = std::vector<std::uint8_t>;
 
-constexpr std::uint16_t kProtocol = 2;
+constexpr std::uint16_t kProtocol = 3;
 constexpr int kMaxPlayers = 4;
 constexpr std::size_t kMaxDatagram = 1200;  // (the relay's payload limit)
 constexpr std::size_t kMaxSave = 256 * 1024;
@@ -77,6 +77,15 @@ struct Frame {
     std::vector<std::string> steps;  // commands for this frame (input_script words: "pass 1", "move 2", ...)
 };
 
+// A message between players outside the frame stream (seamless play: presence, dungeon votes, runs). Delivered complete,
+// in the order sent; the machine others connect to passes it on.
+struct Mail {
+    int from = 0;
+    Bytes data;
+};
+constexpr int kEveryone = 0xFF;
+constexpr std::size_t kMaxQueuedMail = 4096;
+
 // What a guest needs to start the same game as the host.
 struct Start {
     std::string require;  // the settings that change the game, as a recording's "# require" line
@@ -93,6 +102,10 @@ public:
     std::vector<std::pair<std::uint64_t, Bytes>> flush(std::uint64_t now);
 
     int guests() const;  // connected
+    unsigned present() const;  // bit per player connected (bit 0: this one)
+    // To player `to` or kEveryone else.
+    void mail(int to, const Bytes& data);
+    bool take_mail(Mail& out);
     bool all_ready() const;
     // Starts the game: from here nobody else can join.
     void begin() { begun_ = true; }
@@ -130,6 +143,9 @@ private:
     std::string game_;
     Start start_;
     Guest guest_[kMaxPlayers];  // [0] unused: the host itself
+    void deliver(int from, int to, const Bytes& data);
+    std::deque<Mail> mail_;
+    unsigned roster_ = 1;  // what the guests were last told
     std::map<std::uint64_t, std::uint64_t> hashes_;
     std::uint64_t made_ = 0, desync_ = 0;
     int desync_slot_ = 0;
@@ -153,10 +169,15 @@ public:
     void hash(std::uint64_t number, std::uint64_t value);
     std::uint64_t desync() const { return desync_; }
     void leave();
+    unsigned present() const { return present_; }
+    void mail(int to, const Bytes& data);
+    bool take_mail(Mail& out);
 
 private:
     void handle(const Bytes& message);
 
+    std::deque<Mail> mail_;
+    unsigned present_ = 1;
     Link link_;
     Start start_data_;
     std::deque<Frame> frames_;

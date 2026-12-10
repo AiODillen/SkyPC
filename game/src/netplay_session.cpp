@@ -275,7 +275,7 @@ std::unique_ptr<Session> Session::host(std::uint16_t port, const std::string& ga
         error = h.guests() ? "not enough players joined" : "nobody joined";
         return nullptr;
     }
-    h.begin();
+    if (guests) h.begin();
     return std::unique_ptr<Session>(new Session(std::move(impl)));
 }
 
@@ -355,6 +355,22 @@ void Session::done(std::uint64_t number, std::uint64_t hash) {
     }
     impl_->pump(0);
 }
+
+void Session::mail(int to, const Bytes& data) {
+    if (impl_->host)
+        impl_->host->mail(to, data);
+    else
+        impl_->client->mail(to, data);
+    impl_->pump(0);
+}
+
+bool Session::poll(Mail& out) {
+    impl_->pump(0);
+    if (impl_->client && !impl_->client->error().empty()) impl_->error = impl_->client->error();
+    return impl_->host ? impl_->host->take_mail(out) : impl_->client->take_mail(out);
+}
+
+unsigned Session::present() const { return impl_->host ? impl_->host->present() : impl_->client->present(); }
 
 std::uint64_t Session::desync() const { return impl_->host ? impl_->host->desync() : impl_->client->desync(); }
 

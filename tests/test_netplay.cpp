@@ -224,9 +224,38 @@ void hashes() {
     CHECK(s.until([&] { return s.host.idle() && !s.clients[0].error().empty(); }));
 }
 
+// Seamless play: mail between any two players and to everyone, who is here, and joining at any time.
+void mail(int loss) {
+    Session s(start_data());
+    s.net.loss = loss;
+    s.join();
+    CHECK(s.until([&] { return s.clients[0].start() != nullptr; }));
+    s.join();  // later: the host has not begun
+    CHECK(s.until([&] { return s.clients[1].start() && s.clients[0].present() == 7 && s.clients[1].present() == 7; }));
+    const int a = s.clients[0].slot(), b = s.clients[1].slot();
+    s.clients[0].mail(netplay::kEveryone, {1, 2, 3});
+    s.clients[1].mail(a, {4});
+    s.host.mail(b, Bytes(5000, 9));
+    s.clients[1].mail(0, {5});
+    for (int i = 0; i < 600; i++) s.step();
+    netplay::Mail m;
+    CHECK(s.host.take_mail(m) && m.from == a && m.data == Bytes({1, 2, 3}));
+    CHECK(s.host.take_mail(m) && m.from == b && m.data == Bytes({5}));
+    CHECK(!s.host.take_mail(m));
+    CHECK(s.clients[0].take_mail(m) && m.from == b && m.data == Bytes({4}));
+    CHECK(!s.clients[0].take_mail(m));
+    int got = 0;
+    while (s.clients[1].take_mail(m)) got += m.from == a ? m.data == Bytes({1, 2, 3}) : m.from == 0 && m.data == Bytes(5000, 9);
+    CHECK(got == 2);
+    s.clients[1].leave();
+    CHECK(s.until([&] { return s.host.present() == (1u | 1u << a) && s.clients[0].present() == (1u | 1u << a); }));
+}
+
 }  // namespace
 
 int main() {
+    mail(0);
+    mail(20);
     join_and_start(0);
     join_and_start(30);
     refusal();
