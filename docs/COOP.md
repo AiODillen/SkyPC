@@ -217,6 +217,8 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 - Not done / limits **(call)**: two players (the protocol takes four, the router two); no encryption; no direct connection through the relay;
   guest has no touch and no app keys (menu, speed-up); no mid-session join or settings changes; invasion and bounty
   files beside a save are not sent, so do not host a save that has them; no direct test over a real network.
+  Achievements are not yet turned off for the guest: it can unlock them from the host's save (the "casual" proposal above
+  waits for the owner; do it before a release).
 
 ## Related, separate
 
