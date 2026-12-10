@@ -1,16 +1,22 @@
 # Explorers of Sky port status
 
-## 2026-12-09: cheap drawing between screenshots (in progress)
+## 2026-12-09: cheap drawing between screenshots (validating)
 
-**Done** (builds; not yet validated)
+**Done**
 - Unpaced screenshot runs draw at 1x, no interpolation, window not composed, until 30 frames before each shot
-  (`main.cpp` `update_cheap`; `--full-quality` opts out). `tools/shot_ab.py` compares both ways. Test tools use it.
+  (`main.cpp` `update_cheap`; `--full-quality` opts out). Also scripted `--exit-after-frames` runs with no shots.
+- `tools/shot_ab.py`: boot, guild, town, two dungeons identical at warm-up 30 (boot differs at 24), 5x to 12x faster.
+- Offscreen driver resizes through an SDL patch (resized = native size, 0 px different).
+- Full ctest on this box (no GPU, no reference pictures): 85 passed or skipped; the failures are missing references,
+  `background_audio` (also before this change: too slow), and two timeouts from slowness, since fixed
+  (`achievements_dungeon_clear`: cheap now; `achievements_wonder_mail`: UI script timeout 600 s).
 
 **Broken / open**
-- A/B identical at warm-up 30 on all five cases; offscreen resize patch built and checked (resized = native, 0 px).
-- Full ctest running.
+- Running: every cheap scenario again at full quality, pictures compared (`../work/scenario_ab/run.sh`,
+  results `../work/scenario_ab/summary.txt`).
+- No reference pictures here (`scenarios/goldens/`), so picture checks of the suite say nothing on this box.
 
-**Next**: `./dev x python3 port/tools/shot_ab.py --exe port/build-rel/game/skypc --rom <abs EU rom> --out work/shot_ab`
+**Next**: read `../work/scenario_ab/summary.txt`; any DIFFERENT line is a cheap-mode bug (compare the two PNGs).
 
 ## 2026-12-08 (10): 0.6.9-3 tested and released
 

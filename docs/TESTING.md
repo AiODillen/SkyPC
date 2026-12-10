@@ -172,7 +172,11 @@ files; runs at different `--display-hz` must give identical `state_hash` columns
 An `--unpaced` run that has screenshots scheduled (`--shots`, `--screenshot-at-frame`, `shot` steps of an input script)
 draws at 1x without interpolation and does not compose the window until 30 frames before each shot, then fully. On a
 machine without a GPU this is 5 to 8 times faster. The window size, the picture's width (widescreen) and the game itself
-are unchanged. The run says so in its log; `--full-quality` turns it off.
+are unchanged. The run says so in its log; `--full-quality` turns it off. The same applies to an `--unpaced` run with
+an input script and `--exit-after-frames` but no screenshot (a test that only reads the log).
+
+A `--ui-script` run stays at full quality, so on a machine without a GPU its `until:frame=N` waits need a generous
+`timeout:` (about 15 frames a second).
 
 Full quality throughout, automatically: paced runs, `--perf-log`, `--perf`, `--fps-probe`, `--frame-hash` (it hashes
 every picture, so `scenario.py compare` stays meaningful), `--dump-movie-frames`, `--ds-compare`, `--record-input`,

@@ -5035,12 +5035,14 @@ int main(int argc, char** argv) {
     host.dump_movie_dir = dump_movie_dir;
     host.unpaced = !bug_state_path.empty() || unpaced;
     {
-        // Only unattended screenshot runs: unpaced, with screenshots scheduled. Anything that measures or records the whole
+        // Only unattended runs: unpaced, with screenshots scheduled or a script that ends by itself (--exit-after-frames:
+        // a test that only reads the log). Anything that measures or records the whole
         // run's pictures or timing, a paced run, a --ui-script (its sleeps are wall-clock and the interface only advances
         // when drawn) and a bug-dump replay keep full quality, as does --full-quality.
         const bool shots = !screenshots.empty() ||
                            std::any_of(host.script.begin(), host.script.end(), [](const ScriptStep& s) { return !s.shot.empty(); });
-        host.cheap_between_shots = unpaced && shots && !full_quality && bug_state_path.empty() && !follow_input && !ds_compare_at &&
+        const bool scripted = !host.script.empty() && exit_after_frames;
+        host.cheap_between_shots = unpaced && (shots || scripted) && !full_quality && bug_state_path.empty() && !follow_input && !ds_compare_at &&
                                    perf_log_path.empty() && frame_hash_path.empty() && !options.perf && !options.fps_probe &&
                                    dump_movie_dir.empty() && ui_script_path.empty() && record_path.empty() && !report_at_frame &&
                                    !std::getenv("EOS_SCREEN_SURVEY") && !std::getenv("EOS_PRESENTATION_SHOTS");
