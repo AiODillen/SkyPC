@@ -7,6 +7,8 @@ with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
 
+- Level-up cheat with a team under 4 also levels the first enemies (reads the monster list, not the team).
+- Co-op: a guest's "forget which move?" menu is answered by the host's controls, not the guest's (to check).
 - Co-op: join with your own character (play your save once first), enter a dungeon from town, finish it: right Pokemon,
   and the host's team and partner unchanged afterwards? Back up saves first.
 - Co-op with 3-4 players: do the tougher floors (+35% enemy HP and enemies per player beyond two) feel fair?

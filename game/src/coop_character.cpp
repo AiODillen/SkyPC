@@ -26,6 +26,7 @@ struct Replaced {  // what the host's team was, while guests are in it
     std::array<uint8_t, 3 * kMember> spares{};
     uint16_t count = 0;
     std::array<uint16_t, 4> guest_species{};  // what is at each place that a guest's character took (0: not one)
+    std::array<int, 4> from{-1, -1, -1, -1};  // by place: the host's member that was moved there
 } replaced;
 std::array<int, 4> seats{0, 1, 2, 3};  // by player: the team slot
 
@@ -92,6 +93,7 @@ extern "C" void eos_coop_team(NtrCpu* c) {
     for (; place < kept; ++place) {
         std::memcpy(&team[size_t(place) * kEntry], &was.entries[size_t(own[size_t(place)]) * kEntry], kEntry);
         numbers[size_t(place)] = half(&was.numbers[size_t(own[size_t(place)]) * 2]);
+        was.from[size_t(place)] = own[size_t(place)];
     }
     for (const int k : guests) {
         uint8_t* to = &team[size_t(place) * kEntry];
@@ -144,14 +146,30 @@ void check_team(NtrCpu* c) {
         }
 }
 
-// The dungeon is over: the host's team as it was.
+// The dungeon is over: the host's team is who it was, with what the dungeon gave those who were in it (level, experience,
+// moves, items); who stayed out is unchanged.
 void restore_team(NtrCpu* c) {
     seats = {0, 1, 2, 3};
     if (!replaced.table || replaced.table != ntr_rd32(c, kTablePtr)) {
         replaced = {};
         return;
     }
-    write(c, replaced.roster, replaced.entries.data(), replaced.entries.size());
+    std::array<uint8_t, 4 * kEntry> now{};
+    read(c, replaced.roster, now.data(), now.size());
+    std::array<uint8_t, 4 * kEntry> team = replaced.entries;
+    for (int place = 0; place < 4; ++place) {
+        const int from = replaced.from[size_t(place)];
+        const uint8_t* is = &now[size_t(place) * kEntry];
+        if (std::getenv("EOS_COOP_TRACE") && (from >= 0 || replaced.guest_species[size_t(place)]))
+            std::fprintf(stderr, "coop: team back place %d species %u level %u exp %u\n", place, unsigned(half(is + 0xC)), unsigned(is[2]),
+                         unsigned(half(is + 0x18) | uint32_t(half(is + 0x1A)) << 16));
+        if (from < 0) continue;
+        uint8_t* to = &team[size_t(from) * kEntry];
+        const uint8_t where[2] = {to[0xA], to[0xB]};
+        std::memcpy(to, is, kEntry);
+        std::memcpy(to + 0xA, where, 2);
+    }
+    write(c, replaced.roster, team.data(), team.size());
     write(c, replaced.indexes, replaced.numbers.data(), replaced.numbers.size());
     write(c, replaced.table + kSpare * kMember, replaced.spares.data(), replaced.spares.size());
     ntr_wr16(c, replaced.table + 0x9850, replaced.count);

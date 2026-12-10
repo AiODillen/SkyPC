@@ -293,8 +293,8 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   passes it to every game with the first frame (`char N <hex>`), so all stay the same.
 - As a dungeon starts (`RunDungeon`) the guests' characters join after the host's members (the game itself puts hero and
   partner first). With 4 slots, members who no longer fit stay out of that dungeon (owner: B). Seats map players to team
-  slots (`coop::seat`). Afterwards the host's team is put back; seen byte-identical after a defeat in Mt. Bristle
-  compared with the same run without a guest (`EOS_TEST_CHARACTER=<file>`).
+  slots (`coop::seat`). Afterwards the host's team is who it was; members who were in the dungeon keep what it gave
+  them (seen: levelled to 10 with a guest along, then defeated; same as without). `EOS_TEST_CHARACTER=<file>` tests alone.
 - A session that resumes a quicksave inside a dungeon keeps that team (characters join from the next dungeon).
 - **Not done:** XP, moves and items going back to the guest and levelling their partner; a guest with no `.coopchar`
   (never played alone with this version) controls the host's members. Untested: two processes entering a dungeon from
