@@ -33,6 +33,10 @@ def main():
     ap.add_argument("--guest-steps", help="with --rooms: the guest's script, lines split by '|'")
     ap.add_argument("--shot-at", help="with --rooms: screenshot frames, comma-separated")
     ap.add_argument("--players", type=int, default=2, help="how many take part (extra ones are guest3, guest4)")
+    ap.add_argument("--guest-card", help="the guest's own character (a .coopchar file)")
+    ap.add_argument("--both-args", default="", help="more arguments for every game, split by '|'")
+    ap.add_argument("--frames", type=int, default=END)
+    ap.add_argument("--same-end", action="store_true", help="the run ends where both see the same (no own cameras in town)")
     ap.add_argument("--rooms", help="testing by eye: the partner is warped away (KEY=VALUE of an EOS_WARP_* variable, "
                     "pairs split by '|'), then screenshots of both sides")
     a = ap.parse_args()
@@ -85,10 +89,12 @@ def main():
             f.write(own[side])
         with open(os.path.join(d, "script.txt"), "w") as f:
             shots_lines = "".join(f"{n} shot {os.path.join(d, f'at{n}.png')}\n" for n in shot_at)
-            f.write("".join(line + "\n" for line in lines) + shots_lines + f"{END} shot {os.path.join(d, 'end.png')}\n")
+            f.write("".join(line + "\n" for line in lines) + shots_lines + f"{a.frames} shot {os.path.join(d, 'end.png')}\n")
         cmd = [a.skypc, a.rom, "--data-dir", os.path.join(d, "data"), "--input-script", os.path.join(d, "script.txt"),
                "--unpaced", "--renderer", "software", "--no-interpolate", "--window-size", "512x384",
-               "--exit-after-frames", str(END + 1)]
+               "--exit-after-frames", str(a.frames + 1)] + [x for x in a.both_args.split("|") if x]
+        if side == "guest" and a.guest_card:
+            shutil.copy(a.guest_card, os.path.join(d, "none.sav.coopchar"))
         if side == "host":
             shutil.copy(a.save, os.path.join(d, "game.sav"))
             cmd += ["--save-file", os.path.join(d, "game.sav"), "--read-only-save", "--coop-host", "1" if relay else str(port)]
@@ -140,7 +146,7 @@ def main():
     shots = [os.path.join(out, side, "end.png") for side in scripts]
     if not all(os.path.exists(s_) for s_ in shots):
         fails.append("a screenshot is missing")
-    elif subprocess.run([a.image_diff, shots[0], shots[1], "0", "0"], capture_output=True).returncode == 0:
+    elif not a.same_end and subprocess.run([a.image_diff, shots[0], shots[1], "0", "0"], capture_output=True).returncode == 0:
         fails.append("host and guest show the same picture: each should follow its own Pokemon " + " ".join(shots))
     if fails:
         print(f"FAIL netplay (files in {out}):")

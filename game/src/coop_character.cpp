@@ -18,6 +18,7 @@ constexpr uint32_t kTablePtr = 0x020B138C, kMember = 0x44, kEntry = coop::kChara
 constexpr int kSpare = 550;  // (the last stored members: never recruited in practice; put back after the dungeon)
 
 std::array<std::vector<uint8_t>, 4> characters;  // by player slot; empty: none
+std::array<std::vector<uint8_t>, 4> results;     // by player slot: that character as a dungeon left it
 
 struct Replaced {  // what the host's team was, while guests are in it
     uint32_t table = 0, roster = 0, indexes = 0;
@@ -50,6 +51,15 @@ bool character_ok(const std::vector<uint8_t>& e) {
 }
 
 int seat(int player) { return player >= 0 && player < 4 ? seats[size_t(player)] : player; }
+
+std::vector<uint8_t> take_result(int slot) {
+    if (slot < 1 || slot >= 4) return {};
+    std::vector<uint8_t> out;
+    out.swap(results[size_t(slot)]);
+    return out;
+}
+
+std::vector<uint8_t> character(int slot) { return slot >= 0 && slot < 4 ? characters[size_t(slot)] : std::vector<uint8_t>{}; }
 
 void set_character(int slot, const std::vector<uint8_t>& entry) {
     if (slot >= 1 && slot < 4 && character_ok(entry)) characters[size_t(slot)] = entry;
@@ -149,6 +159,7 @@ void check_team(NtrCpu* c) {
 // The dungeon is over: the host's team is who it was, with what the dungeon gave those who were in it (level, experience,
 // moves, items); who stayed out is unchanged.
 void restore_team(NtrCpu* c) {
+    const std::array<int, 4> was_seated = seats;
     seats = {0, 1, 2, 3};
     if (!replaced.table || replaced.table != ntr_rd32(c, kTablePtr)) {
         replaced = {};
@@ -168,6 +179,11 @@ void restore_team(NtrCpu* c) {
         const uint8_t where[2] = {to[0xA], to[0xB]};
         std::memcpy(to, is, kEntry);
         std::memcpy(to + 0xA, where, 2);
+    }
+    for (int k = 1; k < 4; ++k) {
+        const int place = was_seated[size_t(k)];
+        if (!characters[size_t(k)].empty() && replaced.guest_species[size_t(place)])
+            results[size_t(k)].assign(&now[size_t(place) * kEntry], &now[size_t(place) * kEntry] + kEntry);
     }
     write(c, replaced.roster, team.data(), team.size());
     write(c, replaced.indexes, replaced.numbers.data(), replaced.numbers.size());

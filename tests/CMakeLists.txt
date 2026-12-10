@@ -330,6 +330,11 @@ if(TARGET skypc AND FFCC_ROM)
       "--guest-steps=2100 press Down 8|2200 press X 12|2360 press A 8" --shot-at=1500,2600 --skypc $<TARGET_FILE:skypc>
       --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff> --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_bag)
   set_tests_properties(netplay_bag PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+  # A guest's own character there and back: kept alone, brought into the host's dungeon, progress applied at home.
+  add_test(NAME netplay_character COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/coop_character_test.py
+      --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff>
+      --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_character)
+  set_tests_properties(netplay_character PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   set_tests_properties(netplay_dark netplay_stairs PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   # Every script= row of the scene layout table: the row is chosen, no Controls chart shown, the picture matches.
   add_test(NAME scene_layout_table COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/scene_layout_test.py

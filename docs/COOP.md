@@ -296,9 +296,13 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   slots (`coop::seat`). Afterwards the host's team is who it was; members who were in the dungeon keep what it gave
   them (seen: levelled to 10 with a guest along, then defeated; same as without). `EOS_TEST_CHARACTER=<file>` tests alone.
 - A session that resumes a quicksave inside a dungeon keeps that team (characters join from the next dungeon).
-- **Not done:** XP, moves and items going back to the guest and levelling their partner; a guest with no `.coopchar`
-  (never played alone with this version) controls the host's members. Untested: two processes entering a dungeon from
-  town, finishing a dungeon (only defeat), 3-4 players with characters.
+- **Coming home:** when a dungeon ends, the guest's game keeps `<save>.coopresult` (the character as it left, and as it was
+  brought). Playing alone again, the hero gets level, experience, IQ and stats, and the partner is raised to the hero's
+  level (stats from the ROM's level table). Values only rise; only for the same hero (species, name, no less experienced).
+  The player saves to keep it. Test: `netplay_character` (tools/coop_character_test.py).
+- **Not done:** moves learned and items do not come home; leaving or disconnecting mid-dungeon keeps nothing from that
+  dungeon; a guest with no `.coopchar` (never played alone with this version) controls the host's members. Untested:
+  finishing a dungeon (only defeat), 3-4 players with characters.
 
 ## Related, separate
 

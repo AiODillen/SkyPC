@@ -15,11 +15,14 @@ public:
     bool loaded() const { return !file_.empty(); }
     // Total experience needed to reach `level` (1-100) for the monster species `id` (the game's monster id), or -1.
     int total_exp(int species, int level);
+    // Adds what levels `from`+1 to `to` give to stats = {HP, attack, special attack, defense, special defense}.
+    void add_gains(int species, int from, int to, int (&stats)[5]);
 
 private:
     const std::vector<uint32_t>* table(int species);
     std::vector<uint8_t> file_;
     std::map<int, std::vector<uint32_t>> cache_;
+    std::map<int, std::vector<uint8_t>> entries_;  // the whole level_up_entry records
 };
 
 // Decompresses a PKDPX block (the compression of the game's data files); empty on bad data. Exposed for tests.

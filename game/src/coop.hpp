@@ -32,6 +32,8 @@ constexpr std::size_t kCharacter = 0x68;
 bool character_ok(const std::vector<std::uint8_t>& entry);
 void set_character(int slot, const std::vector<std::uint8_t>& entry);
 void restore_team(NtrCpu* c);
+std::vector<uint8_t> take_result(int slot);  // a guest's character as the last dungeon left it, once
+std::vector<uint8_t> character(int slot);    // what that player brought
 void check_team(NtrCpu* c);
 // The team slot player `player` (0-3) plays: the same number, unless guests' own characters are in the team.
 int seat(int player);

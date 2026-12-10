@@ -74,6 +74,7 @@ std::vector<uint8_t> at4px_decompress(const uint8_t* b, size_t size) {
 bool LevelTable::load(const std::vector<uint8_t>& rom) {
     file_.clear();
     cache_.clear();
+    entries_.clear();
     try {
         const ntr::Rom r = ntr::Rom::from_bytes(rom);
         const auto f = r.find_file("BALANCE/m_level.bin");
@@ -102,6 +103,7 @@ const std::vector<uint32_t>* LevelTable::table(int species) {
     if (content >= len) return nullptr;
     const std::vector<uint8_t> raw = px_decompress(sir0 + content, len - content);
     if (raw.size() < 1200) return nullptr;
+    entries_[species] = raw;
     for (int level = 0; level < 100; level++) t.push_back(rd32(&raw[12 * level]));  // total_exp of each level_up_entry
     return &t;
 }
@@ -110,6 +112,16 @@ int LevelTable::total_exp(int species, int level) {
     if (level < 1 || level > 100) return -1;
     const std::vector<uint32_t>* t = table(species);
     return t ? int((*t)[level - 1]) : -1;
+}
+
+void LevelTable::add_gains(int species, int from, int to, int (&stats)[5]) {
+    if (!table(species)) return;
+    const std::vector<uint8_t>& raw = entries_[species];
+    for (int level = std::max(from, 1) + 1; level <= std::min(to, 100); level++) {  // {exp, u16 hp, u8 atk, spa, def, spd}
+        const uint8_t* e = &raw[12 * size_t(level - 1)];
+        stats[0] += e[4] | e[5] << 8;
+        for (int i = 1; i < 5; i++) stats[i] += e[5 + i];
+    }
 }
 
 }  // namespace eos

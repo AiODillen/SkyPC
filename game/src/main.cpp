@@ -2739,6 +2739,7 @@ private:
             if (step == "stairs") cfie::request_stairs = true;
             else if (step.rfind("levelup ", 0) == 0) cfie::request_levels = std::atoi(step.c_str() + 8);
             else if (step == "skipfloors") cfie::request_skip = true;
+            else if (step == "faint") cfie::request_faint = true;
             else if (step.rfind("sceneskip ", 0) == 0) cfie::scene_repeat = std::atoi(step.c_str() + 10);
             else if (step.rfind("explore ", 0) == 0) cfie::auto_explore = step[8] == '1';
             else if (step == "warp") cfie::request_warp = true;
@@ -2812,8 +2813,9 @@ private:
 
     // Co-op: the state both sides should have after this frame.
     void net_check() {
-        if (frames_ % 600 == 599) keep_character();
+        if (frames_ % 600 == 599) bring_home(), keep_character();
         if (!net_) return;
+        if (!net_->hosting()) keep_result();
         net_->done(frames_, frames_ % netplay::Session::kHashEvery == 0 ? net_hash() : 0);
         if (const uint64_t at = net_->desync(); at && !net_desync_) {
             net_desync_ = true;
@@ -2936,6 +2938,70 @@ public:
 
     std::filesystem::path character_path() const { return std::filesystem::path(save_path_) += ".coopchar"; }
     // Playing alone: who this player's hero is now, for joining someone's co-op with it (docs/COOP.md "Own characters").
+    // Guest: what the dungeon made of the character brought along, kept beside the own save with what was brought.
+    std::filesystem::path result_path() const { return std::filesystem::path(save_path_) += ".coopresult"; }
+    void keep_result() {
+        std::vector<uint8_t> both = coop::take_result(net_->slot());
+        const std::vector<uint8_t> brought = coop::character(net_->slot());
+        if (both.empty() || brought.size() != coop::kCharacter || save_path_.empty()) return;
+        both.insert(both.end(), brought.begin(), brought.end());
+        if (std::ofstream out(result_path(), std::ios::binary); out.write(reinterpret_cast<const char*>(both.data()), std::streamsize(both.size())))
+            std::fprintf(stderr, "coop: kept your character's progress (level %u)\n", unsigned(both[2]));
+    }
+    // Alone again: the hero gets the experience, level and stats from co-op, and the partner is raised to the same level.
+    // Values only ever rise, so doing it again (the game was not saved in between) changes nothing more.
+    void bring_home() {
+        if (net_ || read_only_save || save_path_.empty() || runtime_->peek32(0x02354138)) return;  // (not in a dungeon)
+        std::ifstream in(result_path(), std::ios::binary);
+        std::vector<uint8_t> both((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (both.size() != 2 * coop::kCharacter) return;
+        const std::vector<uint8_t> now(both.begin(), both.begin() + coop::kCharacter), brought(both.begin() + coop::kCharacter, both.end());
+        if (!coop::character_ok(now) || !coop::character_ok(brought)) return;
+        const uint32_t table = runtime_->peek32(0x020B138C);
+        if (table < 0x02000000 || table >= 0x02400000) return;
+        const auto byte = [&](uint32_t at) { return runtime_->peek8(at) & 0xFFu; };
+        const auto half = [&](uint32_t at) { return byte(at) | byte(at + 1) << 8; };
+        const auto poke16 = [&](uint32_t at, uint32_t v) { runtime_->poke8(at, v & 0xFF), runtime_->poke8(at + 1, (v >> 8) & 0xFF); };
+        const auto of = [](const std::vector<uint8_t>& e, size_t at) { return uint32_t(e[at] | e[at + 1] << 8); };
+        const uint32_t exp_now = of(now, 0x18) | of(now, 0x1A) << 16, exp_brought = of(brought, 0x18) | of(brought, 0x1A) << 16;
+        // The hero (stored member 0) must be the one that was brought: species, name, and no less experienced.
+        const uint32_t exp = runtime_->peek32(table + 0x10);
+        if (!(byte(table) & 1) || half(table + 4) != of(brought, 0xC) || exp < exp_brought || exp >= exp_now) return;
+        for (uint32_t i = 0; i < 10; ++i) {
+            if (byte(table + 0x3A + i) != brought[0x5E + i]) return;
+            if (!brought[0x5E + i]) break;
+        }
+        const uint32_t roster = runtime_->peek32(table + 0x984C);
+        // Raises stored member `index` and its place in the active team. `stats`: HP, then the four.
+        const auto raise = [&](uint32_t index, uint32_t level, uint32_t total, uint32_t iq, const int (&stats)[5]) {
+            const uint32_t m = table + index * 0x44;
+            const auto put = [&](uint32_t lv, uint32_t iq_at, uint32_t hp, uint32_t four, uint32_t exp_at) {
+                runtime_->poke8(lv, std::max(byte(lv), level));
+                poke16(iq_at, std::max(half(iq_at), iq));
+                poke16(hp, std::max(half(hp), uint32_t(std::min(stats[0], 999))));
+                for (uint32_t i = 0; i < 4; ++i)
+                    runtime_->poke8(four + i, std::max(byte(four + i), uint32_t(std::min(stats[i + 1], 255))));
+                poke16(exp_at, total & 0xFFFF), poke16(exp_at + 2, total >> 16);
+            };
+            put(m + 1, m + 8, m + 0xA, m + 0xC, m + 0x10);
+            for (uint32_t i = 0; i < 4 && roster >= 0x02000000 && roster < 0x02400000; ++i) {
+                const uint32_t e = roster + i * uint32_t(coop::kCharacter);
+                if ((byte(e) & 1) && half(e + 8) == index) put(e + 2, e + 6, e + 0x10, e + 0x12, e + 0x18);
+            }
+        };
+        const int hero[5] = {int(of(now, 0x10)), now[0x12], now[0x13], now[0x14], now[0x15]};
+        raise(0, now[2], exp_now, of(now, 6), hero);
+        const uint32_t m = table + 0x44;  // the partner (stored member 1)
+        const int species = int(half(m + 4)), level = int(byte(m + 1));
+        if ((byte(m) & 1) && level < now[2]) {
+            int stats[5] = {int(half(m + 0xA)), int(byte(m + 0xC)), int(byte(m + 0xD)), int(byte(m + 0xE)), int(byte(m + 0xF))};
+            levels.add_gains(species, level, now[2], stats);
+            if (const int total = levels.total_exp(species, now[2]); total >= 0) raise(1, now[2], uint32_t(total), half(m + 8), stats);
+        }
+        std::fprintf(stderr, "coop: brought home: hero level %u exp %u, partner level %u\n", unsigned(byte(table + 1)), unsigned(exp_now),
+                     unsigned(byte(table + 0x44 + 1)));
+        ui::push_toast({"info", "Co-op: your team has the experience from your friend's game. Save to keep it.", "", std::chrono::seconds(8)});
+    }
     void keep_character() {
         if (net_ || read_only_save || save_path_.empty()) return;
         const uint32_t table = runtime_->peek32(0x020B138C);  // TEAM_MEMBER_TABLE_PTR
@@ -3800,7 +3866,7 @@ private:
             if (s.scene_skip >= 0 && s.frame == f) cfie::scene_repeat = s.scene_skip;
             if (s.explore >= 0 && s.frame == f) cfie::auto_explore = s.explore != 0;
             if (s.skip && s.frame == f) cfie::request_skip = true, record_step("skipfloors");
-            if (s.faint && s.frame == f) cfie::request_faint = true, achievements_casual("debug");
+            if (s.faint && s.frame == f) cfie::request_faint = true, achievements_casual("debug"), record_step("faint");
             if (s.move && s.frame == f) cfie::request_move = s.move, record_step("move " + std::to_string(s.move));
             if (s.pass && s.frame == f) cfie::coop_request_pass = s.pass;
             if (!s.invade.empty() && s.frame == f) invade(s.invade);
