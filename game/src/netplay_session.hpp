@@ -1,5 +1,7 @@
 // A co-op session over UDP: netplay.hpp's host or client with a socket and the clock. All calls are from the game thread;
-// each one also moves the traffic along. IPv4 only for now.
+// each one also moves the traffic along. IPv4 only for now. Either directly (the guest knows the host's address) or
+// through the relay (server/skypc_relay.py; docs/superpowers/specs/2026-12-09-coop-relay.md): the host gets a room code,
+// the guest joins with it, and every datagram goes through the relay.
 #pragma once
 
 #include <cstdint>
@@ -16,11 +18,14 @@ public:
     // Called while a wait goes on (window events); false gives up.
     using Idle = std::function<bool()>;
 
-    // Listens on UDP `port` and waits for one guest to be ready. Null and `error` on failure or after `seconds`.
+    // Listens on UDP `port` (or opens a room on `relay`, "address:port"; the code goes to `on_code`) and waits for one
+    // guest to be ready. Null and `error` on failure or after `seconds`.
     static std::unique_ptr<Session> host(std::uint16_t port, const std::string& game, const Start& start, int seconds,
-                                         std::string& error);
-    // Joins the host at "address:port" and waits for the start data.
-    static std::unique_ptr<Session> join(const std::string& address, const std::string& game, int seconds, std::string& error);
+                                         std::string& error, const std::string& relay = {},
+                                         const std::function<void(const std::string&)>& on_code = {});
+    // Joins the host at "address:port" (with a `relay`: the room code) and waits for the start data.
+    static std::unique_ptr<Session> join(const std::string& address, const std::string& game, int seconds, std::string& error,
+                                         const std::string& relay = {});
     ~Session();
 
     bool hosting() const;

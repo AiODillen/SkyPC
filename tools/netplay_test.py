@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Co-op netplay over loopback (docs/COOP.md step 4): a host and a guest process play one dungeon. The host's script walks
 the leader right, the guest's own script walks the partner up. Both must stay in the same state (hashes, no DESYNC), end
-with the same picture, and the partner must have walked by the guest's input.
+with the same picture, and the partner must have walked by the guest's input. With --relay, the two meet through a local
+relay (server/skypc_relay.py) by room code.
 
   python3 tools/netplay_test.py --skypc build/game/skypc --rom ROM --image-diff build/tests/image_diff --out DIR [--save F]
 
@@ -27,6 +28,7 @@ def main():
     ap.add_argument("--image-diff", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--save", default=os.path.join(ROOT, "scenarios", "eos-drenched-bluff", "start", "game.sav"))
+    ap.add_argument("--relay", action="store_true")
     a = ap.parse_args()
     if not os.path.exists(a.rom) or not os.path.exists(a.save):
         print("skip: no ROM or no test save")
@@ -44,6 +46,12 @@ def main():
     env = dict(os.environ, SDL_AUDIO_DRIVER="dummy", FFCC_NO_CRASH_DIALOG="1", EOS_COOP_TRACE="1")
     env.setdefault("SDL_VIDEODRIVER", "offscreen")
     procs, logs = {}, {}
+    relay = None
+    if a.relay:
+        relay = subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "skypc_relay.py"), "serve", "--port", "0"],
+                                 stdout=subprocess.PIPE, text=True)
+        port = int(relay.stdout.readline().split()[-1])  # ("listening on N")
+    code = None
     for side, lines in scripts.items():
         d = os.path.join(out, side)
         os.makedirs(os.path.join(d, "data"))
@@ -56,12 +64,21 @@ def main():
                "--exit-after-frames", str(END + 1)]
         if side == "host":
             shutil.copy(a.save, os.path.join(d, "game.sav"))
-            cmd += ["--save-file", os.path.join(d, "game.sav"), "--read-only-save", "--coop-host", str(port)]
+            cmd += ["--save-file", os.path.join(d, "game.sav"), "--read-only-save", "--coop-host", "1" if relay else str(port)]
         else:  # (no save of its own: the host sends it)
-            cmd += ["--save-file", os.path.join(d, "none.sav"), "--coop-join", f"127.0.0.1:{port}"]
+            cmd += ["--save-file", os.path.join(d, "none.sav"), "--coop-join", code or "NOCODE" if relay else f"127.0.0.1:{port}"]
+        if relay:
+            cmd += ["--coop-relay", f"127.0.0.1:{port}"]
         logs[side] = os.path.join(d, "run.log")
         procs[side] = subprocess.Popen(cmd, stdout=open(logs[side], "w"), stderr=subprocess.STDOUT, env=env, cwd=ROOT)
         time.sleep(1)
+        if relay and side == "host":
+            for _ in range(60):
+                found = re.search(r"room code (\w{6})", open(logs[side], errors="replace").read())
+                if found:
+                    code = found.group(1)
+                    break
+                time.sleep(0.5)
     fails = []
     for side, p in procs.items():
         try:
@@ -70,6 +87,9 @@ def main():
         except subprocess.TimeoutExpired:
             p.kill()
             fails.append(f"{side}: timed out")
+    if relay:
+        relay.terminate()
+        relay.wait()
     text = {side: open(path, errors="replace").read() for side, path in logs.items()}
     states = {side: dict(re.findall(r"^coop: frame (\d+) state ([0-9a-f]+)", t, re.M)) for side, t in text.items()}
     for side, t in text.items():

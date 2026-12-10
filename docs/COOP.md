@@ -202,6 +202,9 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 
 - `skypc <rom> --coop-host PORT` and `skypc <rom> --coop-join ADDRESS:PORT` (command line only; IPv4). Before its window
   opens the host waits for the guest (10 minutes) and sends it the save and console profile. The guest never writes them.
+- Through the relay: both add `--coop-relay ADDRESS:PORT`; the host prints "coop: room code XXXXXX" and the guest passes
+  that code to `--coop-join`. (`--coop-host` still needs a number; it is not used then.) All traffic goes through the
+  relay; connecting the two directly (hole punching) is not tried. Test: `netplay_relay` with a local relay.
 - The host's input router makes what the game gets in each frame, with its commands (`pass N`, ...), as for the DS
   comparison window; the guest plays that stream. The guest sends only its pad. State hashes are compared every 60 frames
   ("coop: DESYNC at frame N").
@@ -210,8 +213,8 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   identity (no own wireless MAC for the second program on a PC).
 - Code: `game/src/netplay.{hpp,cpp}` (protocol; own small reliable-ordered layer over UDP, so no new dependency: **(call)**
   instead of ENet / SDL3_net), `netplay_session.{hpp,cpp}` (socket). Tests: `netplay` (lossy fake network),
-  `netplay_loopback` (two processes: same states, same final picture).
-- Not done / limits **(call)**: two players (the protocol takes four, the router two); no encryption; no relay client;
+  `netplay_loopback` and `netplay_relay` (two processes: same states, same final picture).
+- Not done / limits **(call)**: two players (the protocol takes four, the router two); no encryption; no direct connection through the relay;
   guest has no touch and no app keys (menu, speed-up); no mid-session join or settings changes; invasion and bounty
   files beside a save are not sent, so do not host a save that has them; no direct test over a real network.
 

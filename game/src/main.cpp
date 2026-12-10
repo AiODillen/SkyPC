@@ -4851,6 +4851,7 @@ int main(int argc, char** argv) {
                      "  --follow-input                       with --load-bug-state: be the DS comparison window (input from stdin)\n"
                      "  --coop-host <udp port>               two-player co-op: wait for a player, who plays this save\n"
                      "  --coop-join <address:port>           join one (same version, ROM and settings)\n"
+                     "  --coop-relay <address:port>          connect through a relay: the host gets a room code, join takes it\n"
                      "  --ignore-bug-state-version          debug a report in a modified build; memory check still required\n"
                      "  --verify-bug-state                   exit after verifying the restored memory\n"
                      "  --report-at-frame <n>                make a problem report at frame n, as the menu's Bug dump does\n"
@@ -4917,6 +4918,7 @@ int main(int argc, char** argv) {
     bool follow_input = false;  // --follow-input
     int coop_port = 0;          // --coop-host
     std::string coop_address;   // --coop-join
+    std::string coop_relay;     // --coop-relay: both go through it; --coop-join then takes the room code
     uint64_t ds_compare_at = 0;
     std::vector<CheckpointSettings> restore_settings;
     std::vector<std::pair<uint64_t, int>> restore_widths;
@@ -4931,6 +4933,8 @@ int main(int argc, char** argv) {
             coop_port = std::atoi(argv[++i]);
         else if (a == "--coop-join" && i + 1 < argc)
             coop_address = argv[++i];
+        else if (a == "--coop-relay" && i + 1 < argc)
+            coop_relay = argv[++i];
         else if (a == "--ds-compare")
             ds_compare_at = 1;
         else if (a == "--ds-compare-at-frame" && has_value)
@@ -5456,10 +5460,13 @@ int main(int argc, char** argv) {
         std::string error;
         std::unique_ptr<netplay::Session> session;
         if (coop_port) {
-            std::fprintf(stderr, "coop: waiting for player 2 on UDP port %d\n", coop_port);
-            session = netplay::Session::host(uint16_t(coop_port), id, {require, options.save_data, options.wifi_settings}, 600, error);
+            if (coop_relay.empty()) std::fprintf(stderr, "coop: waiting for player 2 on UDP port %d\n", coop_port);
+            session = netplay::Session::host(uint16_t(coop_port), id, {require, options.save_data, options.wifi_settings}, 600, error,
+                                             coop_relay, [](const std::string& code) {
+                                                 std::fprintf(stderr, "coop: room code %s, waiting for player 2\n", code.c_str());
+                                             });
         } else {
-            session = netplay::Session::join(coop_address, id, 60, error);
+            session = netplay::Session::join(coop_address, id, 60, error, coop_relay);
             if (session && session->start().require != require) {
                 error = "other settings than the host's\n  host: " + session->start().require + "\n  here: " + require;
                 session.reset();
