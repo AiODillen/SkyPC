@@ -29,8 +29,11 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--save", default=os.path.join(ROOT, "scenarios", "eos-drenched-bluff", "start", "game.sav"))
     ap.add_argument("--relay", action="store_true")
+    ap.add_argument("--host-steps", help="with --rooms: the host's script after resuming, lines split by '|'")
+    ap.add_argument("--guest-steps", help="with --rooms: the guest's script, lines split by '|'")
+    ap.add_argument("--shot-at", help="with --rooms: screenshot frames, comma-separated")
     ap.add_argument("--rooms", help="testing by eye: the partner is warped away (KEY=VALUE of an EOS_WARP_* variable, "
-                    "comma-separated pairs split by ';'), then screenshots of both sides")
+                    "pairs split by '|'), then screenshots of both sides")
     a = ap.parse_args()
     if not os.path.exists(a.rom) or not os.path.exists(a.save):
         print("skip: no ROM or no test save")
@@ -49,12 +52,18 @@ def main():
     shot_at = []
     if a.rooms is not None:
         env["EOS_WARP_WHO"] = "1"
-        env.update(kv.split("=", 1) for kv in a.rooms.split(";") if kv)
+        env.update(kv.split("=", 1) for kv in a.rooms.split("|") if kv)
         resume = scripts["host"][:-3]
         # (warp, then each takes a few steps so the game notices what is around them; both pass meanwhile in free roam)
         scripts = {"host": resume + ["1000 warp", "1400 press Right 60", "1700 press Left 60"],
                    "guest": ["1200 press Down 24", "1300 press Up 24", "1800 press Left 24", "1900 press Right 24"]}
         shot_at = [1150, 1380, 1600, 2000, 2600, 3200]
+        if a.host_steps is not None:
+            scripts["host"] = resume + a.host_steps.split("|")
+        if a.guest_steps is not None:
+            scripts["guest"] = a.guest_steps.split("|")
+        if a.shot_at:
+            shot_at = [int(n) for n in a.shot_at.split(",")]
     env.setdefault("SDL_VIDEODRIVER", "offscreen")
     procs, logs, own = {}, {}, {}
     relay = None

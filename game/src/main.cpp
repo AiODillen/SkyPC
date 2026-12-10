@@ -3738,11 +3738,11 @@ private:
             if (s.player != 1) continue;  // (player 2's steps: coop_route)
             if (s.quit && !script_quit_) script_quit_ = s.frame;
             if (s.warp && s.frame == f) cfie::request_warp = true, record_step("warp");
-            if (s.stairs && s.frame == f) cfie::request_stairs = true;
-            if (s.levels && s.frame == f) cfie::request_levels = s.levels;
+            if (s.stairs && s.frame == f) cfie::request_stairs = true, record_step("stairs");
+            if (s.levels && s.frame == f) cfie::request_levels = s.levels, record_step("levelup " + std::to_string(s.levels));
             if (s.scene_skip >= 0 && s.frame == f) cfie::scene_repeat = s.scene_skip;
             if (s.explore >= 0 && s.frame == f) cfie::auto_explore = s.explore != 0;
-            if (s.skip && s.frame == f) cfie::request_skip = true;
+            if (s.skip && s.frame == f) cfie::request_skip = true, record_step("skipfloors");
             if (s.faint && s.frame == f) cfie::request_faint = true, achievements_casual("debug");
             if (s.move && s.frame == f) cfie::request_move = s.move, record_step("move " + std::to_string(s.move));
             if (s.pass && s.frame == f) cfie::coop_request_pass = s.pass;

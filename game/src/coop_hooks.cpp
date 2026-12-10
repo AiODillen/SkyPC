@@ -90,6 +90,17 @@ int team_slot(NtrCpu* c, uint32_t entity) {
 }  // namespace
 
 namespace coop {
+void own_room(NtrCpu* c, uint32_t& room) {
+    if (cfie::coop_view < 0) return;
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    const uint32_t e = d ? team_monster(c, d, cfie::coop_view) : 0;
+    if (!e) return;
+    const int x = int16_t(ntr_rd16(c, e + 4)), y = int16_t(ntr_rd16(c, e + 6));
+    if (x < 0 || y < 0 || x >= 56 || y >= 32) return;
+    const uint32_t tile = ntr_rd32(c, d + uint32_t(y) * 0xE0 + uint32_t(x) * 4 + 0xD2E4);  // (GetTile's table)
+    if (tile) room = ntr_rd8(c, tile + 7);
+}
+
 int any_view(NtrCpu* c, uint32_t function) {
     if (cfie::coop_view < 0 || drawing || asking) return 0;
     const uint32_t d = ntr_rd32(c, kDungeonPtr);

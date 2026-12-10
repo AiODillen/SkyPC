@@ -965,7 +965,9 @@ extern "C" void eos_obj_offscreen(NtrCpu* c) {
 extern "C" void eos_dungeon_darkness(NtrCpu* c) {
     constexpr uint32_t kDarkness = 0x0235419C, kTextureParams = 0x0237D59C, kPalettes = 0x020B052C, kInitElement = 0x0201E7CC,
                        kRenderElement = 0x0201F270;
-    const uint32_t rooms = c->r[0], room = c->r[1], disp = c->r[2];
+    const uint32_t rooms = c->r[0], disp = c->r[2];
+    uint32_t room = c->r[1];
+    coop::own_room(c, room);  // (netplay: the light is around this player's Pokemon, not the camera's target)
     if (!ntr_rd8(c, kDarkness)) return;
     const bool frame = ntr_rd8(c, disp + 0x34) != 0;
     if (!frame && (ntr_rd8(c, disp + 0x23) || ntr_rd8(c, disp + 0x24) || ntr_rd8(c, disp + 0x30))) return;
@@ -1101,6 +1103,15 @@ extern "C" void eos_dungeon_task_init(NtrCpu* c) {
 static void debug_warp(NtrCpu* c) {
     constexpr uint32_t kDungeonPtr = 0x02354138, kGetLeader = 0x022E9F30, kTryWarp = 0x02321770, kGetStairsPos = 0x02336F90;
     if (ntr_rd32(c, kDungeonPtr) == 0) return;
+    if (const char* w = std::getenv("EOS_TEST_WEATHER")) {  // testing: the floor's weather (enum weather_id 1-7)
+        const uint32_t d = ntr_rd32(c, kDungeonPtr), id = uint32_t(std::atoi(w)) & 7;
+        ntr_wr8(c, d + 0xCD39, uint8_t(id));       // dungeon::natural_weather
+        ntr_wr16(c, d + 0xCD3A + 2 * id, 500);     // dungeon::weather_turns
+    }
+    if (std::getenv("EOS_TEST_DARK")) {  // testing: a dark floor (display_data: visibility range 2, no light)
+        const uint32_t disp = ntr_rd32(c, kDungeonPtr) + 0x1A21C;
+        ntr_wr8(c, disp + 0x21, 2), ntr_wr8(c, disp + 0x23, 0), ntr_wr8(c, disp + 0x24, 0), ntr_wr8(c, disp + 0x2D, 1);
+    }
     if (cfie::track_stairs.load(std::memory_order_relaxed)) {  // (the `go` step: where the leader and the stairs are)
         uint32_t saved_regs[16];
         std::memcpy(saved_regs, c->r, sizeof saved_regs);

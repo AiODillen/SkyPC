@@ -255,8 +255,12 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   screen position and animation (`net_hash` in `main.cpp`).
 - Seen (2026-12-10, ctest `netplay_rooms` pictures): enemies, an attack with its message and floor items on the guest's
   screen far from the host; the guest's room and enemies on the host's map.
-- **Open:** not checked: dark floors, camera pans to enemies, a floor change, thrown items and moves that cross rooms.
-  A difference would show as "coop: DESYNC".
+- Dark floors: the light is around one's own Pokemon (`coop::own_room` in `eos_dungeon_darkness`).
+- Checked 2026-12-10 with two processes: weather 1-7, a dark floor with either player far away, stairs to the next floor
+  (ctests `netplay_rooms`, `netplay_dark`, `netplay_stairs`; test switches `EOS_TEST_WEATHER=N`, `EOS_TEST_DARK=1`).
+- **Open:** not tested: thrown items and moves that travel between rooms, camera pans to far enemies, Luminous Orb /
+  blinded / cross-eyed (the game takes these from the camera's target, so the guest may get the host's). A difference
+  would show as "coop: DESYNC".
 
 ## Related, separate
 

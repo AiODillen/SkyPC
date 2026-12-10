@@ -9,8 +9,8 @@ with the native work. Tick/remove items when the user confirms them.
 
 - Co-op test run: the dungeon menu opened by itself about 2000 frames after the leader was warped away by the test cheat
   (`EOS_WARP_WHO=0 EOS_WARP_MONSTER=5,2`, B1F Drenched Bluff; one PC too). Not seen in normal play yet.
-- Co-op online, own cameras: walk far apart; items, enemies and attacks around each player also on a dark floor and
-  after taking the stairs? Any "no longer the same" warning?
+- Co-op online, own cameras: walk far apart; throw items and use ranged moves across rooms; any wrong view with
+  Luminous Orb, blinded or cross-eyed? Any "no longer the same" warning?
 - Wanted teams (branch `online`; needs your server and a second account with *Share my team*): switch on Online >
   *Bounties*, enter a dungeon once, go back to town. A plain arrest job in a cleared dungeon should name the other team's
   leader. Take it (off "Suspended"), play it: tracker and messages name the leader; the others appear on the floor; the

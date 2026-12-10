@@ -11,7 +11,8 @@
 **Broken / open**
 - The game's main menu opened with no button pressed after the warp cheat put the leader elsewhere (also on one PC,
   without netplay; USER_CHECKS bugs).
-- Dark floors, camera pans, floor changes untested.
+- Weather 1-7, dark floors and stairs pass (`netplay_dark`, `netplay_stairs`). Untested: thrown items and moves between
+  rooms, camera pans, per-Pokemon vision effects (docs/COOP.md "Own views online").
 
 **Next**
 - 4 players with the fairness rules: start at `coop::owner` (game/src/coop_hooks.cpp, slots 0-1 hard-coded).

@@ -23,6 +23,8 @@ namespace coop {
 // Netplay: answers the guest function `function` (a visibility check, result in r0) for the game's camera and each
 // player's, yes if any says so; the answer is in r0. 0 = not netplay (or already inside): do the check as usual.
 int any_view(NtrCpu* c, std::uint32_t function);
+// Netplay: `room` becomes the room of this player's Pokemon (0xFF: a corridor); else left as it is.
+void own_room(NtrCpu* c, std::uint32_t& room);
 }  // namespace coop
 
 namespace coop {
