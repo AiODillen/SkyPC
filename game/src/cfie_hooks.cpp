@@ -212,6 +212,7 @@ static int map_exits(NtrCpu* c, int32_t width) {
 // [0, max]. The width is the game's own reach (view_extra, the same whether native floors draw it or not) or the one it is about to
 // get (reach_extra). behaviours.txt "exits".
 extern "C" void eos_ground_camera_clamp(NtrCpu* c, const uint32_t*) {
+    coop::ground_camera_done(c);
     const int reach = std::max(cfie::view_extra, cfie::early_reach ? cfie::reach_extra : 0);
     if (!cfie::exit_clamp || reach <= 0 || scene_max_x < 0 || int16_t(ntr_rd16(c, kScriptVars + 0x34)) != scene_map) return;
     constexpr uint32_t kCamera = 0x02389D38;
@@ -1632,6 +1633,7 @@ extern "C" void eos_coop_dungeon_over(NtrCpu*, const uint32_t*);
 extern "C" void eos_coop_team(NtrCpu*);
 extern "C" void eos_coop_guest_species(NtrCpu*, const uint32_t*);
 extern "C" void eos_coop_ground_control(NtrCpu*);
+extern "C" void eos_coop_ground_camera(NtrCpu*);
 extern "C" void eos_coop_ground_buttons(NtrCpu*);
 extern "C" int eos_coop_minimap_entity(NtrCpu*);
 extern "C" void eos_coop_draw_begin(NtrCpu*);
@@ -1760,6 +1762,7 @@ void* find_hook(const char* name) {
         {"eos_coop_bag_capacity", reinterpret_cast<void*>(&eos_coop_bag_capacity)},
         {"eos_coop_team", reinterpret_cast<void*>(&eos_coop_team)},
         {"eos_coop_guest_species", reinterpret_cast<void*>(&eos_coop_guest_species)},
+        {"eos_coop_ground_camera", reinterpret_cast<void*>(&eos_coop_ground_camera)},
         {"eos_coop_ground_control", reinterpret_cast<void*>(&eos_coop_ground_control)},
         {"eos_coop_ground_buttons", reinterpret_cast<void*>(&eos_coop_ground_buttons)},
         {"eos_coop_dungeon_over", reinterpret_cast<void*>(&eos_coop_dungeon_over)},

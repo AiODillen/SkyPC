@@ -314,6 +314,21 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 - **Call:** it comes when the dungeon has begun (everyone sees it) rather than before leaving town.
 - Not on one PC with two pads. Tests: `netplay_ready`; the other netplay tests set `EOS_COOP_NO_READY=1`.
 
+## Town (2026-12-11, `coop_ground.cpp`)
+
+- Each guest who brought a character walks it in the ground maps: an actor placed with the game's own function, given the
+  hero's control, so the game's walking and walls apply; the control reads that player's pad (directions and B only).
+  The host sends a guest's held buttons as `gpad N MASK` when they change.
+- Online, each player's screen follows their own Pokemon (the cameras that follow the hero borrow the own actor for the
+  length of the camera update).
+- Guests do not block anyone (no actor collision) and cannot use exits, talk or open menus: **the host leads**, and
+  everyone is taken to the next map, appearing beside the hero. Menus, talk and scenes take the guests out of the picture;
+  they come back where they stood.
+- Tests: `netplay_town` (walk, own cameras, guild scene, into a dungeon with the guest's character).
+- **Not done:** guests talking to townspeople or using shops; leaving for another map on their own; story scenes that
+  include the guests; tried only in the crew room and guild (not Treasure Town, the beach or crowded maps); 3-4 guests
+  in town untested.
+
 ## Related, separate
 
 The game's own local wireless (Friend Rescue, mail exchange) could run over melonDS's Wi-Fi emulation (`Wifi.cpp` is

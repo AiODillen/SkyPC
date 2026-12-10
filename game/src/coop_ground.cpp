@@ -18,17 +18,24 @@ constexpr uint32_t kActorSize = 0x250, kKind = 2, kSpecies = 0xA, kHalfX = 0x14,
                    kControl = 0x12C, kRole = 0x150, kBox = 0x15C, kHanger = 6;
 constexpr uint32_t kFollowId = 0x328, kFollowActor = 0x32C;  // partner follow data: who is followed
 constexpr uint32_t kPlaceActor = 0x022F8818, kDeleteActor = 0x022F8F18;
-constexpr uint32_t kPlayerAttributes = 0x03000743;
+constexpr uint32_t kScriptVars = 0x022AB9EC;  // SCRIPT_VARS_VALUES (+0x34: GROUND_MAP)
+constexpr uint32_t kCameras = 0x02389D38, kCameraSize = 0x54;
+// The hero's attributes (0x03000743) without 0x100, being in other actors' way (a guest never blocks a doorway or the
+// story's actors), and 0x400. Kept: 0x1 controlled, 0x40 walls, 0x200 objects.
+constexpr uint32_t kGuestAttributes = 0x03000243;
 constexpr int kFirstId = 0x16;  // entity ids of the "unit NPCs": one per guest
 
 struct Guest {
     int actor = -1;     // its slot in the live actor list
     int away = 0;       // frames without free walking
+    int32_t x = 0, y = 0;  // where it stood last, and on which map: it comes back there
+    int map = -1;
 };
 Guest guests[4];
 uint32_t placing = 0;  // species of the actor being placed (the lookup hook gives it)
 uint16_t placing_id = 0;
 uint32_t controlling = 0;  // the actor whose control is running
+uint32_t borrowed[2] = {};  // camera targets to give back after the camera update (0: none; else actor + 1)
 int since_free = 1000;     // ground frames since the game let the player walk the hero (not in scenes or talk)
 
 uint32_t actor_at(NtrCpu* c, int i) {
@@ -58,6 +65,14 @@ void call(NtrCpu* c, uint32_t fn, uint32_t r0, uint32_t r1, uint32_t r2, uint32_
     ntr_call(c, fn);
 }
 
+// The ground map shown (the script variable the game keeps it in).
+int map_now(NtrCpu* c) { return int16_t(ntr_rd16(c, kScriptVars + 0x34)); }
+
+void centre(NtrCpu* c, uint32_t actor, int32_t& x, int32_t& y) {
+    x = (int32_t(ntr_rd32(c, actor + kBox)) + int32_t(ntr_rd32(c, actor + kBox + 8))) / 2;
+    y = (int32_t(ntr_rd32(c, actor + kBox + 4)) + int32_t(ntr_rd32(c, actor + kBox + 12))) / 2;
+}
+
 void place(NtrCpu* c, int k, uint32_t species, uint32_t hero) {
     uint32_t regs[16];
     std::memcpy(regs, c->r, sizeof regs);
@@ -74,12 +89,15 @@ void place(NtrCpu* c, int k, uint32_t species, uint32_t hero) {
     const uint32_t a = i >= 0 && i < 24 ? actor_at(c, i) : 0;
     if (!a) return;
     guests[k].actor = i;
-    ntr_wr32(c, a + kAttributes, kPlayerAttributes);
+    ntr_wr32(c, a + kAttributes, kGuestAttributes);
     ntr_wr16(c, a + kHanger, uint16_t(half(c, hero + kHanger)));  // (without one the game does not move an actor)
     ntr_wr8(c, a + kHanger + 2, ntr_rd8(c, hero + kHanger + 2));  // sector
     ntr_wr32(c, a + kControl, 1);
-    const int32_t cx = (int32_t(ntr_rd32(c, hero + kBox)) + int32_t(ntr_rd32(c, hero + kBox + 8))) / 2;
-    const int32_t cy = (int32_t(ntr_rd32(c, hero + kBox + 4)) + int32_t(ntr_rd32(c, hero + kBox + 12))) / 2 + 0x1000 * k;  // just below
+    int32_t cx, cy;
+    centre(c, hero, cx, cy);
+    cx += k == 1 ? -0x600 : k == 2 ? 0x600 : 0;  // a few pixels aside, still where the hero fits (nobody blocks anybody)
+    cy += k == 3 ? 0x400 : 0;
+    if (guests[k].map == map_now(c)) cx = guests[k].x, cy = guests[k].y;
     const int32_t hx = int32_t(ntr_rd32(c, a + kHalfX)), hy = int32_t(ntr_rd32(c, a + kHalfY));
     ntr_wr32(c, a + kBox, uint32_t(cx - hx)), ntr_wr32(c, a + kBox + 4, uint32_t(cy - hy));
     ntr_wr32(c, a + kBox + 8, uint32_t(cx + hx)), ntr_wr32(c, a + kBox + 12, uint32_t(cy + hy));
@@ -93,6 +111,13 @@ void ground_walk(NtrCpu* c) {
     if (!cfie::coop) return;
     if (since_free < 1000) ++since_free;
     const uint32_t hero = since_free <= 3 ? walking_hero(c) : 0;
+    if (static unsigned n = 0; hero && ++n % 120 == 0 && std::getenv("EOS_COOP_TRACE"))
+        for (int k = 1; k < cfie::coop_players; ++k)
+            if (const uint32_t a = guests[k].actor >= 0 ? actor_at(c, guests[k].actor) : 0) {
+                int32_t hx, hy, gx, gy;
+                centre(c, hero, hx, hy), centre(c, a, gx, gy);
+                std::fprintf(stderr, "coop: town: map %d hero %d,%d player %d %d,%d\n", map_now(c), hx >> 8, hy >> 8, k + 1, gx >> 8, gy >> 8);
+            }
     for (int k = 1; k < cfie::coop_players; ++k) {
         Guest& g = guests[k];
         const uint32_t species = character_species(k);
@@ -109,8 +134,16 @@ void ground_walk(NtrCpu* c) {
             continue;
         }
         g.away = 0;
+        if (a) centre(c, a, g.x, g.y), g.map = map_now(c);
         if (!a && species) place(c, k, species, hero);
     }
+}
+
+// Online, each player's screen follows their own Pokemon in town: for the length of the game's camera update a camera
+// that follows the hero follows this player's actor instead (ov11 cameras: +0 kind 2 = an actor, +4 which).
+void ground_camera_done(NtrCpu* c) {
+    for (uint32_t i = 0; i < 2; ++i)
+        if (borrowed[i]) ntr_wr32(c, kCameras + i * kCameraSize + 4, borrowed[i] - 1), borrowed[i] = 0;
 }
 
 void ground_reset() {
@@ -143,5 +176,19 @@ extern "C" void eos_coop_ground_buttons(NtrCpu* c) {  // after its pad reads: he
     if (hero && follow >= 0x02000000 && follow < 0x02400000) {
         ntr_wr16(c, follow + kFollowId, uint16_t(half(c, hero)));
         ntr_wr32(c, follow + kFollowActor, hero);
+    }
+}
+
+extern "C" void eos_coop_ground_camera(NtrCpu* c) {  // before the ground cameras' update
+    const int k = cfie::coop_view;
+    if (!cfie::coop || k < 1 || k >= 4 || guests[k].actor < 0) return;
+    const uint32_t mine = actor_at(c, guests[k].actor), hero = walking_hero(c);
+    if (!mine || !hero || half(c, mine + kKind) != kFirstId + k - 1) return;
+    for (uint32_t i = 0; i < 2; ++i) {
+        const uint32_t camera = kCameras + i * kCameraSize;
+        const uint32_t target = ntr_rd32(c, camera + 4);
+        if (ntr_rd32(c, camera) != 2 || int16_t(target) != half(c, hero)) continue;
+        borrowed[i] = target + 1;
+        ntr_wr32(c, camera + 4, uint32_t(guests[k].actor));
     }
 }

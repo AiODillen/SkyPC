@@ -341,6 +341,16 @@ if(TARGET skypc AND FFCC_ROM)
       "--guest-steps=1900 press A 2|2400 press Up 60" --shot-at=1400,1750 --skypc $<TARGET_FILE:skypc>
       --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff> --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_ready)
   set_tests_properties(netplay_ready PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+  # Town: a guest's own Pokemon walks the crew room with its own camera and stays out of the guild's morning scene; from
+  # there the host takes a job, and the guest is in the dungeon's team.
+  add_test(NAME netplay_town COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py
+      --save ${PROJECT_SOURCE_DIR}/scenarios/eos-guild/start/game.sav
+      --guest-card ${PROJECT_SOURCE_DIR}/tests/coop_guest.card --rooms= "--host-steps=915 press A 2|960 press A 2|1005 press A 2|1050 press A 2|1095 press A 2|1140 press A 2|1185 press A 2|1230 press A 2|1275 press A 2|1320 press A 2|1365 press A 2|1410 press A 2|1455 press A 2|1500 press A 2|1545 press A 2|1590 press A 2|1635 press A 2|1680 press A 2|1725 press A 2|1770 press A 2|1815 press A 2|1860 press A 2|1905 press A 2|1950 press A 2|1995 press A 2|2040 press A 2|2085 press A 2|2130 press A 2|2175 press A 2|2220 press A 2|2265 press A 2|2310 press A 2|2355 press A 2|4000 press Left 400|4450 press A 2|4500 press A 2|4550 press A 2|4600 press A 2|4700 press A 2|4790 press A 2|4880 press A 2|4970 press A 2|5060 press A 2|5150 press A 2|5240 press A 2|5330 press A 2|5420 press A 2|5510 press A 2|5600 press A 2|5690 press A 2|5780 press A 2|5870 press A 2|5960 press A 2|6050 press A 2|6140 press A 2|6230 press A 2|6320 press A 2|6410 press A 2|6500 press A 2|6590 press A 2|6680 press A 2|6770 press A 2|6860 press A 2|6950 press A 2|7040 press A 2|7130 press A 2|7220 press A 2|7310 press A 2"
+      "--guest-steps=3000 press Left 400|3600 press Down 60" --frames 8200
+      --shot-at=3600,8100 "--expect=^coop: town: player 2 placed" "--expect=^coop: town: map 211 hero 204,184 player 2 1[0-9][0-9],"
+      "--expect=^coop: team place 2 species 7 level 9" --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM}
+      --image-diff $<TARGET_FILE:image_diff> --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_town)
+  set_tests_properties(netplay_town PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   set_tests_properties(netplay_dark netplay_stairs PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   # Every script= row of the scene layout table: the row is chosen, no Controls chart shown, the picture matches.
   add_test(NAME scene_layout_table COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/scene_layout_test.py

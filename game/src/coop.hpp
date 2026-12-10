@@ -46,6 +46,7 @@ std::vector<uint8_t> undelivered();
 void ground_frame(NtrCpu* c);
 uint32_t character_species(int player);  // of the character a guest brought, or 0
 void ground_walk(NtrCpu* c);             // guests' actors in town, once per ground frame
+void ground_camera_done(NtrCpu* c);
 void ground_reset();
 void check_team(NtrCpu* c);
 // The team slot player `player` (0-3) plays: the same number, unless guests' own characters are in the team.

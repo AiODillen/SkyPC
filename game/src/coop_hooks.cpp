@@ -332,6 +332,7 @@ extern "C" void eos_coop_bag_capacity(NtrCpu* c, const uint32_t*) {  // after Ge
 extern "C" void eos_coop_dungeon_over(NtrCpu* c, const uint32_t* args) {  // after RunDungeon: the host's bag again
     if (const uint32_t state = ntr_rd32(c, kGameStatePtr); state && host_bag) ntr_wr32(c, state + kCurrentBag, host_bag);
     const int32_t end = args[0] ? int32_t(ntr_rd32(c, args[0] + 0xB0)) : 0;  // dungeon_init: 1, 2, 4 = cleared
+    coop::ground_reset();  // (the town's actors are made anew)
     coop::restore_team(c, end == 1 || end == 2 || end == 4, guest_bags);
     guest_bags = host_bag = 0;
 }

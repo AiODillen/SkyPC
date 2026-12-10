@@ -369,3 +369,4 @@ main 02060b80 after eos_bounty_letter_after
 main 02065818 after eos_coop_guest_species      # entity id -> species lookup, while a guest's actor is placed
 ov011 022eb364 before eos_coop_ground_control   # actor control (reads the pad); r0 = actor + 0x12C
 ov011 022eb400 point eos_coop_ground_buttons    # after its pad reads
+ov011 022ebd30 before eos_coop_ground_camera    # the cameras' update: online, follow the own Pokemon

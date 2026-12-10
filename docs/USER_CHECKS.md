@@ -7,6 +7,8 @@ with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
 
+- Co-op town: walk around Treasure Town and the beach with a guest (back up saves): anything stuck, odd sprites or
+  "the two games are no longer the same"?
 - Level-up cheat with a team under 4 also levels the first enemies (reads the monster list, not the team).
 - Co-op: a guest's "forget which move?" menu is answered by the host's controls, not the guest's (to check).
 - Co-op (back up both saves first): after a friend's dungeon, open your own game: hero and partner have the new level?

@@ -33,11 +33,12 @@ def main():
     ap.add_argument("--guest-steps", help="with --rooms: the guest's script, lines split by '|'")
     ap.add_argument("--shot-at", help="with --rooms: screenshot frames, comma-separated")
     ap.add_argument("--players", type=int, default=2, help="how many take part (extra ones are guest3, guest4)")
-    ap.add_argument("--guest-card", help="the guest's own character (a .coopchar file)")
+    ap.add_argument("--guest-card", help="every guest's own character (a .coopchar file)")
     ap.add_argument("--both-args", default="", help="more arguments for every game, split by '|'")
     ap.add_argument("--frames", type=int, default=END)
     ap.add_argument("--same-end", action="store_true", help="the run ends where both see the same (no own cameras in town)")
     ap.add_argument("--ready", action="store_true", help="with --rooms: keep the ready check and expect it to be passed")
+    ap.add_argument("--expect", action="append", default=[], help="a pattern every game's log must have (repeatable)")
     ap.add_argument("--rooms", help="testing by eye: the partner is warped away (KEY=VALUE of an EOS_WARP_* variable, "
                     "pairs split by '|'), then screenshots of both sides")
     a = ap.parse_args()
@@ -96,7 +97,7 @@ def main():
         cmd = [a.skypc, a.rom, "--data-dir", os.path.join(d, "data"), "--input-script", os.path.join(d, "script.txt"),
                "--unpaced", "--renderer", "software", "--no-interpolate", "--window-size", "512x384",
                "--exit-after-frames", str(a.frames + 1)] + [x for x in a.both_args.split("|") if x]
-        if side == "guest" and a.guest_card:
+        if side != "host" and a.guest_card:
             shutil.copy(a.guest_card, os.path.join(d, "none.sav.coopchar"))
         if side == "host":
             shutil.copy(a.save, os.path.join(d, "game.sav"))
@@ -155,6 +156,7 @@ def main():
             fails.append(f"{side}: the leader moved before everyone was ready")
         elif not re.search(r"^coop: slot . acts .*slot 0 at (?!7,26)", t[done.start():], re.M):
             fails.append(f"{side}: the leader never moved after the ready check")
+    fails += [f"{side}: no line like {e!r}" for side, t in text.items() for e in a.expect if not re.search(e, t, re.M)]
     shots = [os.path.join(out, side, "end.png") for side in scripts]
     if not all(os.path.exists(s_) for s_ in shots):
         fails.append("a screenshot is missing")
