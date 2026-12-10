@@ -208,6 +208,8 @@ struct CheckpointSettings {
     int kind = 0;  // 0: apply settings; 1: menu closed; 2: layout hotkey
 };
 
+constexpr uint64_t kCheapWarmup = 30;  // frames of full drawing before a screenshot (tools/shot_ab.py)
+
 class SdlHost final : public ntr::Host {
 public:
     // The game runs on a thread of its own, so that it keeps going while the window is dragged or resized (Windows
@@ -1787,6 +1789,9 @@ public:
             effect_darkness_[1] = draws[1];
         }
         if (exit_after_frames && frames_ >= exit_after_frames) return false;
+        if (frame_time_ui) ui::advance_frame_time(kFrameSeconds);
+        const bool drawn_cheap = cheap_;  // (what this frame's picture was drawn as)
+        update_cheap();
         if (crash_at_frame && frames_ == crash_at_frame) *static_cast<volatile int*>(nullptr) = 1;  // (--crash-at-frame)
         if (abort_at_frame && frames_ == abort_at_frame) {
             std::fprintf(stderr, "fatal: test abort (--abort-at-frame)\n");
@@ -1829,7 +1834,7 @@ public:
             if (!cfie::events.title_bgm_started && !input_active_ && frames_ < kMaxLogoSkipFrames) {
                 // The interface keeps being drawn while it is over the logos (the start screen, or its fade-out and the
                 // hint after Play), every few frames: they are skipped at full speed, and its animations run on real time.
-                const double now = seconds();
+                const double now = frame_time_ui ? ui::frame_time() : seconds();
                 if (ui::any_document_visible()) ui_visible_at_ = now;
                 if (now - ui_visible_at_ < 3.0 && (frames_ & 3) == 0) {
                     presenter_.set_vsync(false);
@@ -1898,10 +1903,12 @@ public:
                 return true;
             }
         }
-        if ((fast_forward_ || scene_skip_) && !shot_path) {
+        if (drawn_cheap && !shot_path && !report_shot && !standalone_shot) {
+            skip_present(frame);
+        } else if ((fast_forward_ || scene_skip_) && !shot_path) {
             // Speed-up: frames come faster than the display shows them; present at most 60 a second (on the frame timer, no vsync).
             const double now = seconds();
-            if (now - ff_presented_ >= 1.0 / 60.0) {
+            if (frame_time_ui || now - ff_presented_ >= 1.0 / 60.0) {  // (testing: not by the machine's speed)
                 ff_presented_ = now;
                 presenter_.set_vsync(false);
                 present_timed(&frame, nullptr, 0, 0, 0);
@@ -1945,6 +1952,48 @@ public:
         if (!unpaced && (background_ || fast_forward_ || !runtime_->video().display_rate)) pace();
         log_frame(frame);
         return true;
+    }
+
+    // Testing: between screenshots the picture is drawn at 1x without interpolation and the window is not composed (on a
+    // machine without a GPU that composing is most of a run's time); `cheap_warmup` frames before a screenshot everything
+    // is as asked for again. The window size, the picture's width and so the game itself do not change. Off unless
+    // main() turned it on (cheap_between_shots), and never for frames the player or a measurement sees.
+    void update_cheap() {
+        const uint64_t next = frames_ + 1;
+        bool want = cheap_between_shots && !compare_ && !report_countdown_ && !screenshot_countdown_;
+        if (want) {
+            const auto due = [&](uint64_t f) { return f <= next + cheap_warmup; };
+            const auto shot = screenshots.lower_bound(next);
+            if (shot != screenshots.end() && due(shot->first)) want = false;
+            while (cheap_script_pos_ < script.size() && script[cheap_script_pos_].frame < next) ++cheap_script_pos_;
+            for (size_t i = cheap_script_pos_; want && i < script.size() && due(script[i].frame); ++i)
+                if (!script[i].shot.empty()) want = false;
+        }
+        if (want == cheap_) return;
+        cheap_ = want;
+        sync_video(true);
+    }
+
+    // A frame that is not shown: what presenting would have advanced is advanced all the same (the blank-screen watch
+    // looks at every 6th present, and with display-rate 3D there are several presents to an emulated frame).
+    void skip_present(const ntr::Frame& frame) {
+        int presents = 1;
+        if (settings.interpolate && settings.display_rate && settings.renderer != ntr::Renderer::Software) {
+            const double period = 1.0 / display_hz(), frame_end = emu_time_ + kFrameSeconds;
+            for (presents = 0; virtual_clock_ + period < frame_end; virtual_clock_ += period) presents++;
+            emu_time_ = frame_end;
+        }
+        for (int i = 0; i < presents; i++) presenter_.track(&frame);
+        // (the interface goes on: a popup that comes up now must be as old at the screenshot as in a run that draws everything)
+        if (ui_ready_) {
+            int w = 0, h = 0;
+            SDL_GetWindowSizeInPixels(window_, &w, &h);
+            ui::update();
+            // (drawn now and then, into the buffer that is not shown: what the renderer makes on first use is otherwise made
+            // later than in a full-quality run, and a menu came out a pixel row different)
+            if (frames_ % 8 == 0) ui::host::render(w, h);
+            else ui::host::layout(w, h);
+        }
     }
 
     // Debugging (--dump-movie-frames, with the software renderer): the picture the DS shows for each frame of a cutscene,
@@ -2197,6 +2246,7 @@ private:
             }
             break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+            presenter_.surface_changed();
             update_layout();
             sync_video();
             break;
@@ -2994,9 +3044,15 @@ private:
     // A dungeon floor is drawn wide (eos_dungeon_floor_draw); EOS_NO_DUNGEON_WIDE keeps dungeons 4:3.
     bool dungeon_wide() const { return presenter_.dungeon() && !std::getenv("EOS_NO_DUNGEON_WIDE"); }
 
-    void sync_video() {
+    // `cheap_switch`: the call only starts or ends cheap drawing (update_cheap).
+    void sync_video(bool cheap_switch = false) {
         if (!runtime_) return;  // (no game yet)
-        const ntr::VideoSettings v = wanted_video();
+        ntr::VideoSettings v = wanted_video();
+        // (the internal resolution follows the screens only when something calls this, so it can be a step behind them:
+        // switching between cheap and full drawing keeps the one a run at full quality has, not the screens' of that moment)
+        if (cheap_switch) v.scale = full_scale_;
+        else full_scale_ = v.scale;
+        if (cheap_) v.scale = 1, v.interpolate = v.display_rate = false;  // (between screenshots: see update_cheap)
         if (v.renderer == sent_video_.renderer && v.scale == sent_video_.scale &&
             v.better_polygons == sent_video_.better_polygons && v.hires_coordinates == sent_video_.hires_coordinates &&
             v.stable_textures == sent_video_.stable_textures && v.texture_smoothing == sent_video_.texture_smoothing &&
@@ -4140,6 +4196,12 @@ public:
     bool scripted_ui = false;        // testing: --ui-script drives the menus
     int online_may_send_ = -1;       // decided at the first frame (-1: not yet)
     bool unpaced = false;            // testing: run as fast as possible
+    bool cheap_between_shots = false;  // testing: draw cheaply except around screenshots (update_cheap)
+    bool frame_time_ui = false;        // testing: popups and animations run on emulated frames (ui::advance_frame_time)
+    uint64_t cheap_warmup = kCheapWarmup;
+    bool cheap_ = false;
+    int full_scale_ = 1;  // the internal resolution of the last sync_video, without cheap drawing
+    size_t cheap_script_pos_ = 0;
     bool show_prelaunch = false;     // the start screen is shown over the window
     std::filesystem::path data_dir, toolchain_dir, ui_shot_dir;
     bool data_dir_given = false;      // --data-dir (passed on when the program starts itself again)
@@ -4893,6 +4955,7 @@ int main(int argc, char** argv) {
                      "  --no-settings                        ignore settings.ini (neither read nor written)\n"
                      "  --no-exe-icon                        do not write the game's icon into skypc.exe (Windows)\n"
                      "  --unpaced                            run as fast as possible\n"
+                     "  --full-quality                       unpaced screenshot runs: draw every frame fully (default: only near shots)\n"
                      "  --log-sounds                         log the id of every sound effect the game starts\n"
                      "  --log-movies                         log each cutscene frame the game decodes\n"
                      "  --force-movie <n>                    every cutscene is movie n instead\n"
@@ -4951,6 +5014,7 @@ int main(int argc, char** argv) {
     std::string coop_address;   // --coop-join
     std::string coop_relay;     // --coop-relay: both go through it; --coop-join then takes the room code
     uint64_t ds_compare_at = 0;
+    bool full_quality = false;  // --full-quality
     std::vector<CheckpointSettings> restore_settings;
     std::vector<std::pair<uint64_t, int>> restore_widths;
     for (int i = first_option; i < argc; i++) {
@@ -5111,6 +5175,8 @@ int main(int argc, char** argv) {
             toolchain_dir = argv[++i];
         } else if (a == "--save-file" && has_value)
             ++i;
+        else if (a == "--full-quality")
+            full_quality = true;
         else if (a == "--no-settings" || a == "--read-only-save" || a == "--unpaced")
             ;
         else if (a == "--log-sounds")
@@ -5523,6 +5589,25 @@ int main(int argc, char** argv) {
         }
         std::fprintf(stderr, "coop: connected\n");
         host.start_netplay(std::move(session));
+    }
+    {
+        // Only unattended runs: unpaced, with screenshots scheduled or a script that ends by itself (--exit-after-frames:
+        // a test that only reads the log). Anything that measures or records the whole
+        // run's pictures or timing, a paced run, a --ui-script (its sleeps are wall-clock and the interface only advances
+        // when drawn) and a bug-dump replay keep full quality, as does --full-quality.
+        const bool shots = !screenshots.empty() ||
+                           std::any_of(host.script.begin(), host.script.end(), [](const ScriptStep& s) { return !s.shot.empty(); });
+        const bool scripted = !host.script.empty() && exit_after_frames;
+        // (not with --ui-script: it waits in real time, and the start screen runs no frames)
+        host.frame_time_ui = unpaced && (shots || scripted) && ui_script_path.empty();
+        host.cheap_between_shots = unpaced && (shots || scripted) && !full_quality && bug_state_path.empty() && !follow_input && !ds_compare_at &&
+                                   perf_log_path.empty() && frame_hash_path.empty() && !options.perf && !options.fps_probe &&
+                                   dump_movie_dir.empty() && ui_script_path.empty() && record_path.empty() && !report_at_frame &&
+                                   !std::getenv("EOS_SCREEN_SURVEY") && !std::getenv("EOS_PRESENTATION_SHOTS");
+        if (const char* n = std::getenv("EOS_CHEAP_WARMUP")) host.cheap_warmup = std::strtoull(n, nullptr, 10);
+        if (host.cheap_between_shots)
+            std::fprintf(stderr, "testing: cheap drawing between screenshots (full %llu frames before each; --full-quality: all of it)\n",
+                         (unsigned long long)host.cheap_warmup);
     }
     host.virtual_display_hz = virtual_display_hz;
     host.perf = options.perf;

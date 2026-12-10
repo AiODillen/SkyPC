@@ -26,7 +26,20 @@ class Document;
 
 using u8 = std::uint8_t;
 using u32 = std::uint32_t;
-using clock = std::chrono::steady_clock;
+
+// The interface's time (popups, animations). Real, except in unpaced test runs: there it moves with the emulated frames
+// (advance_frame_time), so that a screenshot does not depend on how fast the run was.
+void advance_frame_time(double seconds) noexcept;
+double frame_time() noexcept;  // seconds moved so far; below 0: real time
+
+struct clock {
+    using duration = std::chrono::steady_clock::duration;
+    using rep = duration::rep;
+    using period = duration::period;
+    using time_point = std::chrono::time_point<clock, duration>;
+    static constexpr bool is_steady = true;
+    static time_point now() noexcept;
+};
 
 enum class DocumentScope : u8 {
     None,

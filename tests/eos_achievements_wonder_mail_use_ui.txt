@@ -1,6 +1,6 @@
 # The Wonder Mail S warning (scenario achievements_wonder_mail): picture, then "Use Wonder Mail S".
 # (sleep, not wait: the window opens over 0.2 s of real time, and frames are unpaced here.)
-timeout:120
+timeout:600
 until:sel=[id=ach-use-wonder-mail]
 sleep:800
 shot:warning

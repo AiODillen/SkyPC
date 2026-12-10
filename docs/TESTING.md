@@ -167,6 +167,39 @@ files; runs at different `--display-hz` must give identical `state_hash` columns
 `--shots <dir> <from> <to> <step>` saves the window as `frame_000120.png`, ...; `<frame> shot file.png` in a script and
 `--screenshot-at-frame` stay.
 
+## Screenshot runs draw cheaply between the shots
+
+An `--unpaced` run that has screenshots scheduled (`--shots`, `--screenshot-at-frame`, `shot` steps of an input script)
+draws at 1x without interpolation and does not compose the window until 30 frames before each shot, then fully. On a
+machine without a GPU this is 5 to 8 times faster. The window size, the picture's width (widescreen) and the game itself
+are unchanged. The run says so in its log; `--full-quality` turns it off. The same applies to an `--unpaced` run with
+an input script and `--exit-after-frames` but no screenshot (a test that only reads the log).
+
+A `--ui-script` run stays at full quality, so on a machine without a GPU its `until:frame=N` waits need a generous
+`timeout:` (about 15 frames a second).
+
+Full quality throughout, automatically: paced runs, `--perf-log`, `--perf`, `--fps-probe`, `--frame-hash` (it hashes
+every picture, so `scenario.py compare` stays meaningful), `--dump-movie-frames`, `--ds-compare`, `--record-input`,
+`--report-at-frame`, bug-dump replays, and `--ui-script` runs (their sleeps are wall-clock and the interface only
+advances when it is drawn). So `tools/ui_shots.py` is unaffected. `scenario.py replay --shots-at` leaves the perf and
+hash logs off unless asked (`--perf`, `--hash`); `eos_smoke.sh` passes `--perf` only with `EOS_PERF=1`. Scenario tests
+with `vram_growth` pass `--full-quality`.
+
+After a change to drawing that carries state from frame to frame, check it again (saves in `scenarios/`):
+
+```sh
+./dev x python3 port/tools/shot_ab.py --exe port/build-rel/game/skypc --rom "$PWD/<EU>.nds" --out work/shot_ab
+```
+
+It runs boot, guild, town and two dungeon cases both ways and compares screenshots and `layout:` log lines
+(`--warmup N ...` tries other warm-ups; `EOS_CHEAP_WARMUP=N` sets it for any run).
+
+The offscreen video driver resizes properly through a patch to SDL (`third_party/CMakeLists.txt`): no Xvfb is needed
+for `--resize-at-frame` or a UI script's `resize:`.
+
+In unpaced test runs without `--ui-script` (also with `--full-quality`) popups and interface animations run on emulated
+frames, not real time, so a picture does not depend on how fast the machine is.
+
 ## What breaks determinism
 
 - A different save (`cfie.wfc` too: it holds the Wi-Fi friend code), a different ROM, or a different emulation setting

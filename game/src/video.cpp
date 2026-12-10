@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -578,6 +579,14 @@ void Presenter::compute_layout(int w, int h, const LayoutSettings& s) {
         views_[1] = {second, {x + wa_px, y, wb_px, sh}, 1.0f, false};
     }
     view_count_ = 2;
+}
+
+void Presenter::surface_changed() {
+    const char* driver = SDL_GetCurrentVideoDriver();
+    if (!context_ || !driver || std::strcmp(driver, "offscreen") != 0) return;
+    // (SDL does nothing when the window and context asked for are the current ones: unbind first)
+    SDL_GL_MakeCurrent(window_, nullptr);
+    SDL_GL_MakeCurrent(window_, static_cast<SDL_GLContext>(context_));
 }
 
 bool Presenter::track(const ntr::Frame* frame) {

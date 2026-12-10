@@ -378,6 +378,8 @@ def main():
         cmd = [a.skypc, a.rom, "--data-dir", os.path.join(out, "data"), "--save-file", save, "--input-script",
                os.path.join(out, "script.txt"), "--unpaced", "--window-size", s["window"],
                "--exit-after-frames", str(s["frames"])] + s["args"]
+    if s["vram"]:  # (measured over the whole run: every frame drawn, not only those near screenshots)
+        cmd += ["--full-quality"]
     ui_dir = os.path.join(out, "ui")
     if s["ui"]:
         os.makedirs(ui_dir, exist_ok=True)

@@ -44,6 +44,7 @@ std::vector<std::unique_ptr<Document>> sPassiveDocuments;
 EventCapture sEventCapture;
 
 std::deque<Toast> sToasts;
+double sFrameTime = -1;
 bool sMenuNotificationRequested = false;
 }  // namespace
 
@@ -451,6 +452,21 @@ void open_link(const std::string& url) noexcept {
 
 void reveal_path(const std::filesystem::path& path) noexcept {
     if (!report::reveal(path)) could_not_open("the folder", path.parent_path().string());
+}
+
+void advance_frame_time(double seconds) noexcept {
+    sFrameTime = std::max(sFrameTime, 0.0) + seconds;
+}
+
+double frame_time() noexcept {
+    return sFrameTime;
+}
+
+clock::time_point clock::now() noexcept {
+    const auto real = std::chrono::steady_clock::now().time_since_epoch();
+    if (sFrameTime < 0) return time_point(real);
+    static const auto base = real;  // (where frame time takes over)
+    return time_point(base + std::chrono::duration_cast<duration>(std::chrono::duration<double>(sFrameTime)));
 }
 
 void push_toast(Toast toast) noexcept {

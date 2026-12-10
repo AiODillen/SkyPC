@@ -78,6 +78,12 @@ public:
 class System final : public SystemInterface_SDL {
 public:
     using SystemInterface_SDL::SystemInterface_SDL;
+    double GetElapsedTime() override {  // (animations: the interface's time, see ui::advance_frame_time)
+        const double frames = ui::frame_time();
+        if (frames < 0) return SystemInterface_SDL::GetElapsedTime();
+        if (frame_base_ < 0) frame_base_ = SystemInterface_SDL::GetElapsedTime();
+        return frame_base_ + frames;
+    }
     bool LogMessage(Rml::Log::Type type, const Rml::String& message) override {
         static const bool all = std::getenv("EOS_UI_LOG_ALL") != nullptr;  // (debugging: RmlUi info messages too)
         if (type <= Rml::Log::LT_WARNING || all) std::fprintf(stderr, "ui: %s\n", message.c_str());
@@ -89,6 +95,9 @@ public:
     void DeactivateKeyboard() override {
         main_thread::run([this] { SystemInterface_SDL::DeactivateKeyboard(); }, false);
     }
+
+private:
+    double frame_base_ = -1;
 };
 
 // The GL3 renderer, which also reads PNG images (its own loader reads TGA only).
@@ -281,12 +290,17 @@ void forward_event(const SDL_Event& event) {
     RmlSDL::InputEventHandler(s.context, s.window, copy);
 }
 
-void render(int width, int height) {
+void layout(int width, int height) {
     if (!s.context) return;
     if (s.context->GetDimensions() != Rml::Vector2i{width, height}) s.context->SetDimensions({width, height});
     // Dusklight's (aurora's) rule: the user's scale, or the display's.
     s.context->SetDensityIndependentPixelRatio(s.ui_scale > 0.0f ? s.ui_scale : window_size().scale);
     s.context->Update();
+}
+
+void render(int width, int height) {
+    if (!s.context) return;
+    layout(width, height);
     s.renderer->SetViewport(width, height);
     s.renderer->update_minimap();
     s.renderer->BeginFrame();

@@ -436,6 +436,17 @@ if(FFCC_BUILD_GAME)
     EXCLUDE_FROM_ALL)
   FetchContent_MakeAvailable(SDL3)
 
+  # SDL's offscreen video driver (headless tests) reports a new window size but keeps the old EGL surface, so the picture
+  # stayed at the old size in a corner: make a surface of the new size (the game then binds it: Presenter::surface_changed).
+  set(offscreen_c ${sdl3_SOURCE_DIR}/src/video/offscreen/SDL_offscreenwindow.c)
+  file(READ ${offscreen_c} offscreen_src)
+  if(NOT offscreen_src MATCHES "ffcc patch")
+    ffcc_patch(offscreen_src SDL_offscreenwindow.c
+      "{\n    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, window->pending.w, window->pending.h);\n"
+      "{\n#ifdef SDL_VIDEO_OPENGL_EGL // ffcc patch\n    SDL_WindowData *data = window->internal;\n    if (data->egl_surface != EGL_NO_SURFACE) {\n        EGLSurface surface = SDL_EGL_CreateOffscreenSurface(_this, window->pending.w, window->pending.h);\n        if (surface != EGL_NO_SURFACE) {\n            SDL_EGL_DestroySurface(_this, data->egl_surface);\n            data->egl_surface = surface;\n        }\n    }\n#endif\n    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, window->pending.w, window->pending.h);\n")
+    file(WRITE ${offscreen_c} "${offscreen_src}")
+  endif()
+
   # ---- FreeType (FTL, BSD-style) and RmlUi (MIT): the in-game settings UI ----
   set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
   foreach(dep ZLIB BZIP2 PNG HARFBUZZ BROTLI)

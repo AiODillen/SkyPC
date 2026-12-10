@@ -7,7 +7,7 @@ This is required, not a choice: FFCCEOT-Recomp and melonDS are both GPL-3.0.
 |---|---|---|---|---|
 | FFCCEOT-Recomp (recompiler, runtime, UI shell) | github.com/JonathanDC64/FFCCEOT-Recomp | GPL-3.0 | forked into this repo | keep GPL-3, keep copyright notices and `NOTICE.md`, mark our changes, publish source of releases |
 | melonDS 1.1 (+ blip-buf, fatfs, libslirp, teakra) | github.com/melonDS-emu/melonDS | GPL-3.0 (parts permissive) | git submodule, linked into binary | ship license texts + source offer |
-| SDL3 | libsdl.org | zlib | fetched at build | none beyond notice |
+| SDL3 | libsdl.org | zlib | fetched at build; offscreen driver patched (`third_party/CMakeLists.txt`) | none beyond notice; altered source marked `ffcc patch` |
 | RmlUi | github.com/mikke89/RmlUi | MIT | fetched at build | ship notice |
 | FreeType | freetype.org | FTL | fetched at build | credit in docs |
 | Cinzel, Alegreya Sans | fonts | OFL-1.1 | UI fonts (to be replaced by our own choice) | ship OFL text |

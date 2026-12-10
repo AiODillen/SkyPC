@@ -139,6 +139,41 @@
 **Next**
 - Task 3, step 1 (measure the room's spawns with `EOS_BOUNTY_TRACE=1`): plan `docs/superpowers/plans/2026-12-04-team-challenge-bounties.md`.
 
+## 2026-12-10: cheap drawing between screenshots: identical to full quality
+
+**Done**
+- All 39 scenarios that draw cheaply, run in both modes on 47a66e1: 181 pictures, none differs by a pixel; no failure
+  except the missing reference pictures. Scenario run time 45 min against 4 h 25 min at full quality (5.9x).
+- Differences found on the way and their causes: popups/animations ran on real time and the interface stopped on
+  skipped frames (`ui::advance_frame_time`, `skip_present`); restoring full drawing recalculated the internal
+  resolution where a full run had not (`sync_video(true)`); a menu pixel row from renderer objects made late (UI drawn
+  every 8th skipped frame).
+- Tests without the `scenario` label: 37/38 (`background_audio` fails as before this change: this box is too slow).
+
+**Broken / open**
+- Auto internal resolution can lag a layout change (game behaviour unchanged; `USER_CHECKS.md` Bugs).
+- No reference pictures on this box. Ones made with the wall-clock interface may differ in popups from new ones.
+
+**Next**: on a machine with the reference pictures, run `ctest -L scenario` and look at popup differences.
+
+## 2026-12-09: cheap drawing between screenshots (validating)
+
+**Done**
+- Unpaced screenshot runs draw at 1x, no interpolation, window not composed, until 30 frames before each shot
+  (`main.cpp` `update_cheap`; `--full-quality` opts out). Also scripted `--exit-after-frames` runs with no shots.
+- `tools/shot_ab.py`: boot, guild, town, two dungeons identical at warm-up 30 (boot differs at 24), 5x to 12x faster.
+- Offscreen driver resizes through an SDL patch (resized = native size, 0 px different).
+- Full ctest on this box (no GPU, no reference pictures): 85 passed or skipped; the failures are missing references,
+  `background_audio` (also before this change: too slow), and two timeouts from slowness, since fixed
+  (`achievements_dungeon_clear`: cheap now; `achievements_wonder_mail`: UI script timeout 600 s).
+
+**Broken / open**
+- Running: every cheap scenario again at full quality, pictures compared (`../work/scenario_ab/run.sh`,
+  results `../work/scenario_ab/summary.txt`).
+- No reference pictures here (`scenarios/goldens/`), so picture checks of the suite say nothing on this box.
+
+**Next**: read `../work/scenario_ab/summary.txt`; any DIFFERENT line is a cheap-mode bug (compare the two PNGs).
+
 ## 2026-12-08 (10): 0.6.9-3 tested and released
 
 - Full suite on c12ea15: 130/130 (second run 89 passed, 41 with reviewed picture changes; references updated; rerun 41/41).
