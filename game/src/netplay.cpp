@@ -289,37 +289,32 @@ bool Host::can_advance() const {
     return true;
 }
 
-Frame Host::advance(std::uint64_t number, const Pad& own) {
-    Frame f;
-    f.number = number;
-    f.players = 1;
-    f.pad[0] = own;
-    for (int i = 1; i < kMaxPlayers; i++) {
-        Guest& g = guest_[i];
-        if (!g.joined) continue;
-        f.players |= std::uint8_t(1 << i);
-        Pad p = g.last;
-        p.pressed = 0;  // nothing new arrived: the buttons stay held
-        if (!g.pads.empty()) {
+bool Host::pad(int slot, Pad& out) {
+    if (slot < 1 || slot >= kMaxPlayers || !guest_[slot].joined) return false;
+    Guest& g = guest_[slot];
+    Pad p = g.last;
+    p.pressed = 0;  // nothing new arrived: the buttons stay held
+    if (!g.pads.empty()) {
+        p = g.pads.front();
+        g.pads.pop_front();
+        while (g.pads.size() > kMaxWaitingPads) {  // too far behind: skip ahead without losing a press
+            const std::uint32_t pressed = p.pressed;
             p = g.pads.front();
             g.pads.pop_front();
-            while (g.pads.size() > kMaxWaitingPads) {  // too far behind: skip ahead without losing a press
-                const std::uint32_t pressed = p.pressed | (p.held & ~g.last.held);
-                p = g.pads.front();
-                g.pads.pop_front();
-                p.pressed |= pressed;
-            }
+            p.pressed |= pressed;
         }
-        g.last = f.pad[i] = p;
     }
-    made_ = number;
+    g.last = out = p;
+    return true;
+}
+
+void Host::send(const Frame& frame) {
+    made_ = frame.number;
     Writer w(kFrame);
-    w.u64(number), w.u8(f.players);
-    for (int i = 0; i < kMaxPlayers; i++)
-        if (f.players >> i & 1) w.pad(f.pad[i]);
+    w.u64(frame.number), w.pad(frame.input), w.u8(std::uint8_t(std::min<std::size_t>(frame.steps.size(), 255)));
+    for (std::size_t i = 0; i < frame.steps.size() && i < 255; i++) w.str(frame.steps[i]);
     for (Guest& g : guest_)
         if (g.joined) g.link.send(w.b);
-    return f;
 }
 
 void Host::hash(std::uint64_t number, std::uint64_t value) {
@@ -381,13 +376,12 @@ void Client::handle(const Bytes& message) {
     case kRefuse: error_ = r.str(256); break;
     case kFrame: {
         Frame f;
-        f.number = r.u64(), f.players = r.u8();
-        for (int i = 0; i < kMaxPlayers; i++)
-            if (f.players >> i & 1) f.pad[i] = r.pad();
+        f.number = r.u64(), f.input = r.pad();
+        for (int i = r.u8(); i > 0 && r.ok; i--) f.steps.push_back(r.str(256));
         if (!r.ok || frames_.size() >= kMaxQueuedFrames)
             error_ = "the host sent a broken frame";
         else
-            frames_.push_back(f);
+            frames_.push_back(std::move(f));
         break;
     }
     case kDesync: {
@@ -410,7 +404,7 @@ void Client::input(const Pad& pad) {
 
 bool Client::take(Frame& frame) {
     if (frames_.empty()) return false;
-    frame = frames_.front();
+    frame = std::move(frames_.front());
     frames_.pop_front();
     return true;
 }

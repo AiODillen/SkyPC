@@ -133,8 +133,8 @@ void junk() {
     CHECK(host.guests() == 0);
 }
 
-// 600 frames at 60 a second with the guest pressing a button now and then: both sides see the same frames, and every
-// press arrives exactly once.
+// 600 frames at 60 a second with the guest pressing a button now and then: the guest gets the frames the host made, and
+// its presses reach the host.
 void stream(int loss) {
     Session s(start_data());
     s.net.loss = loss;
@@ -144,15 +144,22 @@ void stream(int loss) {
     CHECK(s.until([&] { return s.host.all_ready(); }));
     s.host.begin();
     std::vector<netplay::Frame> made, got;
-    int pressed = 0;
+    int pressed = 0, seen = 0;
     std::uint64_t number = 0;
     std::mt19937 rng(99);
     for (int tick = 0; tick < 600 * 3 + 6000 && (number < 600 || got.size() < 600); tick++) {
         if (tick % 3 == 0) {  // about 60 a second
             if (number < 600 && s.host.can_advance()) {
-                netplay::Pad own;
-                own.held = std::uint32_t(number);
-                made.push_back(s.host.advance(++number, own));
+                netplay::Frame f;
+                netplay::Pad guest;
+                CHECK(s.host.pad(1, guest));
+                seen += guest.pressed & 1;
+                f.number = ++number;
+                f.input = guest;
+                f.input.held ^= std::uint32_t(number) << 8;
+                if (number % 50 == 0) f.steps = {"pass 1", "move 2"};
+                made.push_back(f);
+                s.host.send(f);
             }
             netplay::Pad p;
             if (tick < 1200 && rng() % 20 == 0) p.pressed = p.held = 1, pressed++;
@@ -162,19 +169,15 @@ void stream(int loss) {
         s.step();
         netplay::Frame f;
         while (s.clients[0].take(f)) {
-            got.push_back(f);
             s.clients[0].played(f.number);
+            got.push_back(std::move(f));
         }
     }
     CHECK(made.size() == 600);
     CHECK(got.size() == 600);
-    int seen = 0;
-    for (std::size_t i = 0; i < got.size() && i < made.size(); i++) {
-        CHECK(got[i].number == made[i].number && got[i].players == 3);
-        CHECK(got[i].pad[0] == made[i].pad[0] && got[i].pad[1] == made[i].pad[1]);
-        seen += got[i].pad[1].pressed & 1;
-    }
-    // (merged pads under loss may put two presses into one frame, never none)
+    for (std::size_t i = 0; i < got.size() && i < made.size(); i++)
+        CHECK(got[i].number == made[i].number && got[i].input == made[i].input && got[i].steps == made[i].steps);
+    // (pads merged under loss may put two presses into one frame, never none)
     CHECK(seen > 0 && seen <= pressed);
     if (!loss) CHECK(seen == pressed);
 }
@@ -185,12 +188,14 @@ void flow_control_and_leaving() {
     CHECK(s.until([&] { return s.clients[0].start() != nullptr; }));
     s.host.begin();
     std::uint64_t n = 0;
-    while (s.host.can_advance() && n < 1000) s.host.advance(++n, {});
+    const auto send = [&] { netplay::Frame f; f.number = ++n; s.host.send(f); };
+    while (s.host.can_advance() && n < 1000) send();
     CHECK(n > 30 && n < 100);  // the guest plays nothing: the host stops
     s.cut[0] = true;           // the guest vanishes: the host goes on after the timeout
     CHECK(s.until([&] { return s.host.guests() == 0; }, 5000));
     CHECK(s.host.can_advance());
-    CHECK(s.host.advance(++n, {}).players == 1);
+    netplay::Pad p;
+    CHECK(!s.host.pad(1, p));
     CHECK(!s.clients[0].error().empty());
 }
 
@@ -200,7 +205,11 @@ void hashes() {
     s.join();
     CHECK(s.until([&] { return s.clients[0].start() != nullptr; }));
     s.host.begin();
-    for (std::uint64_t n = 1; n <= 40; n++) s.host.advance(n, {});
+    for (std::uint64_t n = 1; n <= 40; n++) {
+        netplay::Frame f;
+        f.number = n;
+        s.host.send(f);
+    }
     s.host.hash(10, 111);
     s.clients[0].hash(10, 111);
     s.clients[0].hash(20, 222);  // before the host's own

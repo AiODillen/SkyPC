@@ -1,6 +1,7 @@
 // Co-op netplay (docs/COOP.md, build step 4): lockstep. Every peer runs the same build from its own ROM; only inputs
-// travel. The host puts every player's pad into one ordered stream of frames and every peer (the host too) plays that
-// stream. State is only compared (a hash now and then).
+// travel. A guest sends its pad to the host; the host's input router turns all pads into what the game gets in each frame
+// (as for the DS comparison window, ds_compare.hpp) and every guest plays that stream. State is only compared (a hash now
+// and then).
 //
 // This file has no sockets and no clock: datagrams go in through receive(), come out of flush(), and the caller passes the
 // time in milliseconds. So the same code runs over direct UDP, through the relay (server/skypc_relay.py) and in the tests.
@@ -69,11 +70,11 @@ struct Pad {
     bool operator==(const Pad&) const = default;
 };
 
-// The input of one emulated frame, the same for every peer.
+// What the game gets in one emulated frame, the same for every peer.
 struct Frame {
     std::uint64_t number = 0;
-    std::uint8_t players = 0;  // bit n: player n is connected
-    Pad pad[kMaxPlayers];
+    Pad input;
+    std::vector<std::string> steps;  // commands for this frame (input_script words: "pass 1", "move 2", ...)
 };
 
 // What a guest needs to start the same game as the host.
@@ -97,8 +98,10 @@ public:
     void begin() { begun_ = true; }
     // Whether a new frame may be made: false while some guest is too far behind.
     bool can_advance() const;
-    // Makes frame `number` from the host's own pad and the oldest waiting pad of each guest, and sends it to the guests.
-    Frame advance(std::uint64_t number, const Pad& own);
+    // Player `slot`'s pad for the next frame: the oldest one waiting, else the buttons still held. False: no such player.
+    bool pad(int slot, Pad& out);
+    // Sends the next frame to the guests; frame numbers go up.
+    void send(const Frame& frame);
     // The host's state after frame `number`; guests send theirs for the same frames.
     void hash(std::uint64_t number, std::uint64_t value);
     // The first frame at which a guest's state differed, or 0.
