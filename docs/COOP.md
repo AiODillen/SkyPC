@@ -343,7 +343,34 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   *(0x020AFF70) (900), script vars (0x022AB9EC, 0x400), PRNG sequence (0x020AF7CC) and the 23-bit floor preseed (r0 of
   `SetDungeonRngPreseed23Bit`, ov29 0x022EB318) built the same floor 1: monsters, positions, stats, RNG state.
   Not proven: later floors, a full run, a joiner that did not start from the same kind of ground state.
-- Order: (1) own towns with presence, (2) vote and joining, (3) cutscenes.
+- Long run (2026-12-10): same two saves, dungeon-relative inputs 500 frames apart, three floors with fighting (stairs
+  forced): monsters, positions, HP and RNG identical at every sample. Lockstep from a package is viable.
+
+### Modes (owner, 2026-12-10)
+- **Online co-op:** play the story together, one shared game (the lockstep host/guest model above).
+- **Seamless:** equal synced players, no host or guest in anything the player sees. One machine or the relay passes
+  messages; that is not a role in the game.
+
+### Seamless pain points and decisions
+| Case | Decision |
+|---|---|
+| Joining or leaving at any time | Allowed. Town presence just appears/disappears; nothing waits for anybody. |
+| Vote while a player is in a cutscene, shop or menu | The vote shows when they are free; no answer in 30 s = Stay. |
+| Two votes at once | One open vote at a time. Players who stayed can start their own dungeon: groups run side by side. |
+| Dungeon not yet unlocked for a joiner | May join. XP and items come home; story only advances if it was their next step. |
+| Clearing your next story dungeon with others | Your story advances too (its aftermath plays for you, with your party). |
+| Dungeon-started cutscenes | Play for all, each with their own party; skipped only if everyone in the run has seen it. |
+| The vote starter disconnects mid-run | Everyone has the same state: the lowest remaining player takes over ordering inputs. |
+| Another player disconnects mid-run | Their Pokemon becomes AI-controlled; they keep progress up to the last record. |
+| Saving while carrying a borrowed run | Never written: in-game save, quicksave and save states are blocked until own state is back. |
+| Crash or power loss mid-run | Own save is untouched; the progress record (`.coopresult`) brings XP home. |
+| Defeat | Each player applies the game's own loss rules to what they brought; nobody loses what stayed at home. |
+| Bag, money, recruits | Own bag (one page each); items found go to who picked them up; money split evenly; recruits go to the starter. |
+| Different ROM region or version | Refused at connect. Settings that change the game follow the starter for the run only. |
+| Slow connection | The run goes at the slowest player's pace; town is never affected. |
+
+- Order: (1) peer messaging, (2) own towns with presence, (3) joining a run from a package, (4) vote menu,
+  (5) restore, story advance and save blocking, (6) cutscenes with seen flags.
 
 ## Related, separate
 
