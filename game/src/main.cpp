@@ -22,6 +22,8 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <deque>
+#include <functional>
 #include <optional>
 #include <random>
 #include <sstream>
@@ -2803,11 +2805,12 @@ private:
             net_over_ = net_->error().empty() ? "The host ended the game." : net_->error();
             return false;
         }
-        if (f.number != frames_ + 1) {
-            std::fprintf(stderr, "coop: expected frame %llu, got %llu\n", (unsigned long long)(frames_ + 1), (unsigned long long)f.number);
+        if (f.number != frames_ + 1 - net_base_) {
+            std::fprintf(stderr, "coop: expected frame %llu, got %llu\n", (unsigned long long)(frames_ + 1 - net_base_), (unsigned long long)f.number);
             return false;
         }
         const netplay::Pad& p = f.input;
+        f.number += net_base_;
         recorder.add(f.number, p.held, p.pressed, p.touching, p.x, p.y, p.ax, p.ay);
         checkpoint_recorder_.add(f.number, p.held, p.pressed, p.touching, p.x, p.y, p.ax, p.ay);
         apply_remote({f.number, p.held, p.pressed, p.touching, p.x, p.y, p.ax, p.ay, p.analog, f.steps});
@@ -2818,21 +2821,280 @@ private:
 
     // Seamless play, once per frame: tells the others where this player is and takes in where they are. Message:
     // 'P', free, u16 species, u16 map, u16 held, i32 x, i32 y (little-endian).
-    void seamless_tick() {
+    static int index_of(int slot, int me) { return slot < me ? slot + 1 : slot; }  // town: the others are 1-3
+
+    // Everything the others send. 'P' presence; 'V' u16 dungeon: a vote; 'A' join + character: its answer; 'K' the
+    // package of a run (see start_run); 'N' a datagram of the run's lockstep.
+    void seamless_dispatch() {
         netplay::Mail mail;
         const int me = seamless_->slot();
-        const auto index_of = [me](int slot) { return slot < me ? slot + 1 : slot; };  // the others are 1-3
         while (seamless_->poll(mail)) {
             const std::vector<uint8_t>& d = mail.data;
-            if (d.size() != 16 || d[0] != 'P' || mail.from == me || mail.from > 3) continue;
+            if (d.empty() || mail.from == me || mail.from > 3) continue;
+            if (d[0] == 'N') {
+                if (run_mail_.size() < 4096) run_mail_.emplace_back(mail.from, netplay::Bytes(d.begin() + 1, d.end()));
+                continue;
+            }
+            if (d[0] == 'V' && d.size() == 3) {
+                vote_from_ = mail.from, vote_dungeon_ = d[1] | d[2] << 8, vote_since_ = frames_;
+                continue;
+            }
+            if (d[0] == 'A' && d.size() >= 2) {
+                answers_[mail.from] = std::vector<uint8_t>(d.begin() + 1, d.end());
+                continue;
+            }
+            if (d[0] == 'K') {
+                if (run_phase_ == Run::Waiting && mail.from == run_starter_) run_package_.assign(d.begin() + 1, d.end());
+                continue;
+            }
+            if (d.size() != 16 || d[0] != 'P') continue;
             const auto u16 = [&](int at) { return uint32_t(d[at] | d[at + 1] << 8); };
             const auto u32 = [&](int at) { return u16(at) | u16(at + 2) << 16; };
-            coop::set_other(index_of(mail.from), {d[1] != 0, int(u16(4)), int32_t(u32(8)), int32_t(u32(12)), u16(6), u16(2)});
+            coop::set_other(index_of(mail.from, me), {d[1] != 0, int(u16(4)), int32_t(u32(8)), int32_t(u32(12)), u16(6), u16(2)});
             seamless_seen_[mail.from] = frames_;
         }
+    }
+
+    // Keeps the window alive while the others are waited for (the game stands still). False: given up.
+    bool wait_for_others(const std::function<bool()>& done, int seconds, const std::string& title, const std::string& body,
+                         const char* give_up_label = "Cancel", bool* gave_up = nullptr) {
+        bool cancelled = false;
+        ui::Modal* box = nullptr;
+        if (ui_ready_) {
+            const auto give_up = [&cancelled](ui::Modal& m) { cancelled = true, m.pop(); };
+            auto modal = std::make_unique<ui::Modal>(ui::Modal::Props{
+                .title = title,
+                .bodyText = body,
+                .actions = {ui::ModalAction{.label = give_up_label, .onPressed = give_up, .id = "seamless-cancel"}},
+                .onDismiss = give_up,
+            });
+            box = modal.get();
+            ui::push_document(std::move(modal));
+        }
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+        bool ok = false;
+        while (!(ok = done()) && !cancelled && std::chrono::steady_clock::now() < until && pump_events()) {
+            if (seamless_) seamless_dispatch();
+            presenter_.set_vsync(false);
+            present_ui_only();
+            SDL_Delay(10);
+        }
+        if (box && !cancelled) box->pop();
+        if (gave_up) *gave_up = cancelled;
+        return ok;
+    }
+
+    netplay::Session::Carrier carrier() {
+        const bool starting = run_index_ == 0;
+        return {
+            [this, starting](std::uint64_t peer, const netplay::Bytes& d) {
+                if (!seamless_) return;
+                netplay::Bytes m{'N'};
+                m.insert(m.end(), d.begin(), d.end());
+                seamless_->mail(starting ? run_slots_[(peer - 1) & 3] : run_starter_, m);
+            },
+            [this, starting](std::uint64_t& peer, netplay::Bytes& d) {
+                if (!seamless_) return false;
+                seamless_dispatch();
+                while (!run_mail_.empty()) {
+                    const int from = run_mail_.front().first;
+                    d = std::move(run_mail_.front().second);
+                    run_mail_.pop_front();
+                    peer = 0;
+                    if (!starting) return from == run_starter_;
+                    for (int k = 0; k < run_joiners_; ++k)
+                        if (run_slots_[k] == from) peer = uint64_t(k + 1);
+                    if (peer) return true;
+                }
+                return false;
+            }};
+    }
+
+    // The settings a run needs, the same in every game; run_end() takes them back.
+    void run_settings(const std::string& require) {
+        run_saved_ = settings;
+        if (!require.empty()) apply_emulation_settings(settings, require);
+        settings.coop = true;
+        settings.coop_players = 1 + run_joiners_;
+        settings.layout.layout = video::Layout::Single;
+        apply_settings();
+        restore_extra_ = window_extra(1280, 720);
+    }
+
+    void run_end(const char* why) {
+        if (net_) {
+            if (!net_->hosting()) keep_result();
+            net_.reset();
+        }
+        coop::run::cancel();
+        if (run_saved_) {
+            settings = *run_saved_;
+            run_saved_.reset();
+            apply_settings();
+        }
+        restore_extra_ = -1;
+        cfie::coop_view = 0;
+        if (run_index_ > 0) ach_paused_ = run_ach_, unpaced = run_unpaced_;
+        for (int k = 1; k < 4; ++k) coop::set_character(k, {});
+        run_phase_ = Run::None, run_index_ = -1, run_joiners_ = 0, run_mail_.clear(), run_package_.clear(), net_base_ = 0;
+        std::fprintf(stderr, "seamless: run over (%s, frame %llu)\n", why, (unsigned long long)frames_);
+    }
+
+    // The player whose game goes into a dungeon asks the others, then packages the dungeon for those who join.
+    void ask_to_join(int dungeon) {
+        const unsigned present = seamless_->present();
+        const int me = seamless_->slot();
+        if (!(present & ~(1u << me))) return;
+        for (auto& a : answers_) a.clear();
+        seamless_->mail(netplay::kEveryone, {'V', uint8_t(dungeon), uint8_t(dungeon >> 8)});
+        const auto all = [this, present, me] {
+            for (int s = 0; s < 4; ++s)
+                if (s != me && (present >> s & 1) && answers_[s].empty()) return false;
+            return true;
+        };
+        bool alone = false;
+        wait_for_others(all, 40, "Asking the others", "Waiting for them to join your dungeon or stay.", "Go now", &alone);
+        run_joiners_ = 0;
+        for (int s = 0; s < 4; ++s)
+            if (s != me && !answers_[s].empty() && answers_[s][0] && run_joiners_ < 3) run_slots_[run_joiners_++] = s;
+        std::fprintf(stderr, "seamless: %d join dungeon %d\n", run_joiners_, dungeon);
+        if (!run_joiners_) return;
+        run_index_ = 0, run_starter_ = me;
+        for (int k = 0; k < run_joiners_; ++k) {
+            const std::vector<uint8_t> own(answers_[run_slots_[k]].begin() + 1, answers_[run_slots_[k]].end());
+            coop::set_character(k + 1, coop::character_ok(own) ? own : std::vector<uint8_t>{});
+        }
+        run_settings({});
+        std::random_device random;
+        coop::run::arm_start((random() & 0xFFFFFF) | 1);
+        run_phase_ = Run::Packaging;
+    }
+
+    // A vote another player began: Join or Stay, once this player is free.
+    void answer_vote() {
+        const bool timed_out = frames_ > vote_since_ + 30 * 60;
+        uint64_t ground = 0;
+        const bool free = coop::own_walker(ground).free && ground != seamless_ground_;
+        if (!free && !timed_out && !std::getenv("EOS_SEAMLESS_VOTE")) return;
+        const int from = vote_from_, dungeon = vote_dungeon_;
+        vote_from_ = -1;
+        bool join = false;
+        if (const char* v = std::getenv("EOS_SEAMLESS_VOTE")) {
+            join = std::strcmp(v, "join") == 0;
+        } else if (free) {
+            bool decided = false;
+            if (ui_ready_) {
+                auto modal = std::make_unique<ui::Modal>(ui::Modal::Props{
+                    .title = "Join the dungeon?",
+                    .bodyText = "Player " + std::to_string(from + 1) + " is going to a dungeon.",
+                    .actions = {ui::ModalAction{.label = "Join", .onPressed = [&](ui::Modal& m) { join = decided = true, m.pop(); }, .id = "seamless-join"},
+                                ui::ModalAction{.label = "Stay", .onPressed = [&](ui::Modal& m) { decided = true, m.pop(); }, .id = "seamless-stay"}},
+                    .onDismiss = [&](ui::Modal& m) { decided = true, m.pop(); },
+                });
+                ui::Modal* box = modal.get();
+                ui::push_document(std::move(modal));
+                const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+                while (!decided && std::chrono::steady_clock::now() < until && pump_events()) {
+                    seamless_dispatch();
+                    presenter_.set_vsync(false);
+                    present_ui_only();
+                    SDL_Delay(10);
+                }
+                if (!decided) box->pop();
+            }
+        }
+        std::vector<uint8_t> answer{'A', uint8_t(join)};
+        if (join) {
+            character_kept_.clear();
+            keep_character();
+            const std::vector<uint8_t> own = character_to_bring();
+            answer.insert(answer.end(), own.begin(), own.end());
+            run_phase_ = Run::Waiting, run_starter_ = from, run_since_ = frames_, run_package_.clear(), run_mail_.clear();
+        }
+        std::fprintf(stderr, "seamless: %s dungeon %d of player %d\n", join ? "joining" : "staying out of", dungeon, from + 1);
+        seamless_->mail(from, answer);
+    }
+
+    // The package message: u8 players, u8 yours, 3 characters (zeroes: none), u16 length + settings line, the game state.
+    void send_package(const std::vector<uint8_t>& state) {
+        const std::string require = settings_line();
+        for (int k = 0; k < run_joiners_; ++k) {
+            std::vector<uint8_t> m{'K', uint8_t(1 + run_joiners_), uint8_t(k + 1)};
+            for (int c = 0; c < 3; ++c) {
+                std::vector<uint8_t> own(coop::kCharacter, 0);
+                if (c < run_joiners_ && answers_[run_slots_[c]].size() == 1 + coop::kCharacter)
+                    own.assign(answers_[run_slots_[c]].begin() + 1, answers_[run_slots_[c]].end());
+                m.insert(m.end(), own.begin(), own.end());
+            }
+            m.push_back(uint8_t(require.size())), m.push_back(uint8_t(require.size() >> 8));
+            m.insert(m.end(), require.begin(), require.end());
+            m.insert(m.end(), state.begin(), state.end());
+            seamless_->mail(run_slots_[k], m);
+        }
+    }
+
+    void take_up_package() {
+        const std::vector<uint8_t> m = std::move(run_package_);
+        run_package_.clear();
+        constexpr size_t kHead = 2 + 3 * coop::kCharacter + 2;
+        if (m.size() < kHead) return run_end("a package that does not fit");
+        const size_t length = size_t(m[kHead - 2] | m[kHead - 1] << 8);
+        if (m.size() < kHead + length || m[0] < 2 || m[0] > 4 || m[1] < 1 || m[1] >= m[0]) return run_end("a package that does not fit");
+        run_joiners_ = m[0] - 1, run_index_ = m[1];
+        for (int c = 0; c < 3; ++c) {
+            const std::vector<uint8_t> own(m.begin() + 2 + c * coop::kCharacter, m.begin() + 2 + (c + 1) * coop::kCharacter);
+            coop::set_character(c + 1, coop::character_ok(own) ? own : std::vector<uint8_t>{});
+        }
+        const std::string require(m.begin() + kHead, m.begin() + kHead + length);
+        run_settings(require);
+        run_ach_ = ach_paused_, run_unpaced_ = unpaced;
+        ach_paused_ = true;
+        if (!coop::run::join({m.begin() + kHead + length, m.end()})) return run_end("a package that does not fit");
+        run_phase_ = Run::Arriving;
+    }
+
+    void run_tick() {
+        int dungeon = -1;
+        if (coop::run::take_request(dungeon) && run_phase_ == Run::None) ask_to_join(dungeon);
+        if (!seamless_) return;
+        if (vote_from_ >= 0 && run_phase_ == Run::None) answer_vote();
+        if (run_phase_ == Run::Waiting) {
+            if (!run_package_.empty()) take_up_package();
+            else if (frames_ > run_since_ + 90 * 60 || !(seamless_->present() >> run_starter_ & 1)) run_end("it did not start");
+        }
+        std::vector<uint8_t> state;
+        if (run_phase_ == Run::Packaging && coop::run::take_package(state)) {
+            send_package(state);
+            run_phase_ = Run::Arriving;
+        }
+        // Everyone is in step from the making of the first floor on: how long it takes is the same everywhere, but not what
+        // each player pressed meanwhile.
+        if (run_phase_ == Run::Arriving && coop::run::in_floor()) {
+            std::string error;
+            const netplay::Session::Carrier c = carrier();
+            const auto idle = [this] { return pump_events(); };
+            std::unique_ptr<netplay::Session> session =
+                run_index_ == 0 ? netplay::Session::host(c, run_game_, {"run", {}, {}}, 120, error, idle, run_joiners_)
+                                : netplay::Session::join(c, run_game_, 120, error, idle);
+            if (!session) return run_end(error.c_str());
+            net_ = std::move(session);
+            net_base_ = frames_, net_held_ = 0, net_left_ = 0, net_desync_ = false;
+            cfie::coop_view = run_index_;
+            if (run_index_ > 0) unpaced = true;
+            run_phase_ = Run::On;
+            std::fprintf(stderr, "seamless: in step from frame %llu (player %d of %d)\n", (unsigned long long)frames_, run_index_ + 1, run_joiners_ + 1);
+        }
+        if ((run_phase_ == Run::On || run_phase_ == Run::Arriving) && coop::run::take_over()) run_end("the dungeon ended");
+    }
+
+    void seamless_tick() {
+        seamless_dispatch();
+        const int me = seamless_->slot();
+        run_tick();
+        if (!seamless_) return;
         const unsigned present = seamless_->present();
         for (int slot = 0; slot < 4; ++slot)
-            if (slot != me && (!(present >> slot & 1) || frames_ > seamless_seen_[slot] + 600)) coop::set_other(index_of(slot), {});
+            if (slot != me && (!(present >> slot & 1) || frames_ > seamless_seen_[slot] + 600)) coop::set_other(index_of(slot, me), {});
         if (present != seamless_present_) {
             if (seamless_present_)
                 ui::push_toast({"info", present > seamless_present_ ? "A player joined" : "A player left", "", std::chrono::seconds(4)});
@@ -2840,6 +3102,7 @@ private:
             seamless_present_ = present;
         }
         if (!seamless_->error().empty()) {
+            if (run_phase_ != Run::None) run_end("the connection is gone");
             std::fprintf(stderr, "seamless: the session is over (%s)\n", seamless_->error().c_str());
             ui::push_toast({"warning", "Seamless play ended", seamless_->error(), std::chrono::seconds(8)});
             for (int k = 1; k < 4; ++k) coop::set_other(k, {});
@@ -2866,14 +3129,15 @@ private:
         if (home_applied_ && frames_ == home_applied_ + 200 && std::getenv("EOS_TEST_SAVE_AFTER_HOME")) save_dirty_ = true;
         if (!net_) return;
         if (!net_->hosting() && frames_ % 30 == 0) keep_result();
-        net_->done(frames_, frames_ % netplay::Session::kHashEvery == 0 ? net_hash() : 0);
+        const uint64_t at_frame = frames_ - net_base_;
+        net_->done(at_frame, at_frame % netplay::Session::kHashEvery == 0 ? net_hash() : 0);
         if (const uint64_t at = net_->desync(); at && !net_desync_) {
             net_desync_ = true;
             std::fprintf(stderr, "coop: DESYNC at frame %llu\n", (unsigned long long)at);
             ui::push_toast({"warning", "Co-op: the two games are no longer the same", "", std::chrono::seconds(10)});
         }
-        if (frames_ % 600 == 0)
-            std::fprintf(stderr, "coop: frame %llu state %016llx\n", (unsigned long long)frames_, (unsigned long long)net_hash());
+        if ((frames_ - net_base_) % 600 == 0)
+            std::fprintf(stderr, "coop: frame %llu state %016llx\n", (unsigned long long)(frames_ - net_base_), (unsigned long long)net_hash());
     }
 
     // What both games must agree on. Not all of memory: the two cameras look at different places (cfie::coop_view), so
@@ -2885,7 +3149,7 @@ private:
             for (uint32_t i = 0; i < size; ++i) state.push_back(uint8_t(runtime_->peek8(address + i)));
         };
         const auto in_ram = [](uint32_t p) { return p >= 0x02000000 && p < 0x02400000; };
-        for (int i = 0; i < 8; ++i) state.push_back(uint8_t(frames_ >> (8 * i)));
+        for (int i = 0; i < 8; ++i) state.push_back(uint8_t((frames_ - net_base_) >> (8 * i)));
         take(0x020AF7CC, 2);      // PRNG_SEQUENCE_NUM
         take(0x022AB9EC, 0x400);  // the script variables
         const uint32_t d = runtime_->overlay_loaded(29) ? runtime_->peek32(0x02354138) : 0;  // DUNGEON_PTR
@@ -2911,14 +3175,16 @@ public:
     bool coop_from_menu = false;              // started by the Co-op window: giving up goes back to the start screen
     bool explicit_rom = false;                // the ROM was named on the command line
 
+    std::string settings_line() const {
+        std::string line = "language=" + std::to_string(int(settings.language));
+        for (const auto& [key, value] : emulation_settings(settings)) line += " " + key + "=" + value;
+        return line;
+    }
+
     // Connects to the other player before the game is made, the interface showing how it stands. False: no session
     // (given up or failed): the program ends, or starts again without co-op.
     bool connect_coop(const std::vector<uint8_t>& rom, ntr::RuntimeOptions& options) {
-        const auto settings_line = [this] {
-            std::string line = "language=" + std::to_string(int(settings.language));
-            for (const auto& [key, value] : emulation_settings(settings)) line += " " + key + "=" + value;
-            return line;
-        };
+        const auto settings_line = [this] { return this->settings_line(); };
         const std::string require = settings_line();
         const std::string id = report::version() + " " + ntr::crc32_hex(ntr::crc32(rom));
         const bool hosting = coop_port != 0;
@@ -2985,6 +3251,7 @@ public:
         }
         std::fprintf(stderr, "coop: connected\n");
         if (coop_seamless) {
+            run_game_ = id;
             seamless_ = std::move(session);
             cfie::seamless = true;
             return true;
@@ -3805,7 +4072,7 @@ private:
         recorder.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
         checkpoint_recorder_.add(frames_ + 1, b, presses_, touching, tx, ty, stick.x, stick.y);
         if (net_) {  // (co-op host: the guest plays what this game gets)
-            net_->send({frames_ + 1,
+            net_->send({frames_ + 1 - net_base_,
                         {b, presses_, touching, int16_t(tx), int16_t(ty), stick.x, stick.y, uint8_t(c.analog_movement)},
                         compare_steps_});
             if (!compare_) compare_steps_.clear();
@@ -3958,7 +4225,7 @@ private:
     // Online, a dungeon begins with a ready check: nothing reaches the game until every player has pressed A (player 1's
     // Start begins without waiting). The guests are told with `ready MASK NEEDED` commands. True: input was held back.
     bool ready_check(uint32_t& b, bool& touching, cfie::Stick& stick, const uint32_t (&pressed)[4], const bool (&present)[4]) {
-        if (!net_) return false;
+        if (!net_ || seamless_) return false;  // (seamless runs: the vote before the dungeon is the check)
         const uint32_t mine = presses_ | (b & ~ready_held_);  // what player 1 newly pressed
         ready_held_ = b;
         if (const unsigned n = cfie::coop_dungeons.load(std::memory_order_relaxed); n != ready_seen_) {
@@ -4496,7 +4763,7 @@ private:
 
     void flush_save() {
         frames_since_save_ = 0;
-        if (!save_dirty_ || save_path_.empty() || read_only_save) return;
+        if (!save_dirty_ || save_path_.empty() || read_only_save || coop::run::borrowed()) return;
         std::error_code ec;  // (a bare file name has no folder to make)
         if (save_path_.has_parent_path()) std::filesystem::create_directories(save_path_.parent_path(), ec);
         std::ofstream f(save_path_, std::ios::binary);
@@ -4724,6 +4991,15 @@ public:
     std::unique_ptr<netplay::Session> seamless_;  // seamless play: presence and messages, no shared game
     uint64_t seamless_seen_[4] = {}, seamless_ground_ = 0;
     unsigned seamless_present_ = 0;
+    // A shared dungeon run (coop_run.cpp): the player who starts it is run player 0, joiners 1-3.
+    enum class Run { None, Waiting, Packaging, Arriving, On } run_phase_ = Run::None;
+    int run_index_ = -1, run_joiners_ = 0, run_slots_[3] = {}, run_starter_ = 0, vote_from_ = -1, vote_dungeon_ = 0;
+    uint64_t vote_since_ = 0, run_since_ = 0, net_base_ = 0;
+    bool run_ach_ = false, run_unpaced_ = false;
+    std::vector<uint8_t> answers_[4], run_package_;
+    std::deque<std::pair<int, netplay::Bytes>> run_mail_;
+    std::optional<Settings> run_saved_;
+    std::string run_game_;
     uint32_t net_held_ = 0;
     bool net_desync_ = false;
     std::optional<app_icon::Icon> icon_;  // the game's icon, once it is set up

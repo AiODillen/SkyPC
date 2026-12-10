@@ -104,6 +104,7 @@ void set_character(int slot, const std::vector<uint8_t>& entry) {
 // As a dungeon starts (RunDungeon) the guests' characters join the team after the host's own members; of those, who no
 // longer fits stays out of this dungeon (owner's decision, 2026-12-10).
 extern "C" void eos_coop_team(NtrCpu* c) {
+    coop::run::dungeon_begins(c);  // (seamless: the package out, or in, before the team is touched)
     if (!cfie::coop) return;
     ++cfie::coop_dungeons;
     load_test_character();

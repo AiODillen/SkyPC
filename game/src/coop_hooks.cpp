@@ -335,6 +335,7 @@ extern "C" void eos_coop_dungeon_over(NtrCpu* c, const uint32_t* args) {  // aft
     coop::ground_reset();  // (the town's actors are made anew)
     coop::restore_team(c, end == 1 || end == 2 || end == 4, guest_bags);
     guest_bags = host_bag = 0;
+    coop::run::dungeon_ends(c);
 }
 
 namespace {

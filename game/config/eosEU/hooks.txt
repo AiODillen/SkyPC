@@ -295,6 +295,10 @@ ov029 0233b2bc before eos_coop_enemy_density    # GenerateFloor
 # Co-op bags: one page per player.
 main 0200ee2c after eos_coop_bag_capacity       # GetCurrentBagCapacity
 ov029 022df878 before eos_coop_team             # RunDungeon: guests' own characters join the team
+main 0204ec84 before eos_run_enter_set          # SetEnterDungeon (seamless runs, coop_run.cpp)
+ov011 022e9ecc before eos_run_jump              # the ground's jump into dungeon mode
+ov029 022eb318 before eos_run_seed              # SetDungeonRngPreseed23Bit
+ov029 022eb39c after eos_run_floor              # InitDungeonRng
 ov029 022df878 after eos_coop_dungeon_over      # RunDungeon
 # Netplay: floor items and monsters are drawn by this player's own camera.
 ov029 023463b4 before eos_coop_draw_begin       # DisplayItem

@@ -1631,6 +1631,10 @@ extern "C" void eos_coop_enemy_density(NtrCpu*);
 extern "C" void eos_coop_bag_capacity(NtrCpu*, const uint32_t*);
 extern "C" void eos_coop_dungeon_over(NtrCpu*, const uint32_t*);
 extern "C" void eos_coop_team(NtrCpu*);
+extern "C" void eos_run_enter_set(NtrCpu*);
+extern "C" void eos_run_jump(NtrCpu*);
+extern "C" void eos_run_seed(NtrCpu*);
+extern "C" void eos_run_floor(NtrCpu*, const uint32_t*);
 extern "C" void eos_coop_guest_species(NtrCpu*, const uint32_t*);
 extern "C" void eos_coop_ground_control(NtrCpu*);
 extern "C" void eos_coop_ground_camera(NtrCpu*);
@@ -1761,6 +1765,10 @@ void* find_hook(const char* name) {
         {"eos_coop_enemy_hp", reinterpret_cast<void*>(&eos_coop_enemy_hp)},
         {"eos_coop_bag_capacity", reinterpret_cast<void*>(&eos_coop_bag_capacity)},
         {"eos_coop_team", reinterpret_cast<void*>(&eos_coop_team)},
+        {"eos_run_enter_set", reinterpret_cast<void*>(&eos_run_enter_set)},
+        {"eos_run_jump", reinterpret_cast<void*>(&eos_run_jump)},
+        {"eos_run_seed", reinterpret_cast<void*>(&eos_run_seed)},
+        {"eos_run_floor", reinterpret_cast<void*>(&eos_run_floor)},
         {"eos_coop_guest_species", reinterpret_cast<void*>(&eos_coop_guest_species)},
         {"eos_coop_ground_camera", reinterpret_cast<void*>(&eos_coop_ground_camera)},
         {"eos_coop_ground_control", reinterpret_cast<void*>(&eos_coop_ground_control)},

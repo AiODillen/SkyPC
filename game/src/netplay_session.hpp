@@ -28,6 +28,17 @@ public:
                                          const std::string& relay = {}, const Idle& idle = {}, const Bytes& character = {});
     ~Session();
 
+    // A lockstep session carried by something else (seamless play: mail between players): `send` puts a datagram out for
+    // `peer` (the host sees guests as 1-3, a guest sees the host as 0), `receive` gets the next one that came, if any.
+    struct Carrier {
+        std::function<void(std::uint64_t peer, const Bytes&)> send;
+        std::function<bool(std::uint64_t& peer, Bytes&)> receive;
+    };
+    static std::unique_ptr<Session> host(const Carrier& carrier, const std::string& game, const Start& start, int seconds,
+                                         std::string& error, const Idle& idle, int guests);
+    static std::unique_ptr<Session> join(const Carrier& carrier, const std::string& game, int seconds, std::string& error,
+                                         const Idle& idle);
+
     bool hosting() const;
     const Start& start() const;  // guest: what the host sent
 

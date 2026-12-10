@@ -25,6 +25,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--save", default=os.path.join(ROOT, "scenarios", "eos-guild", "start", "game.sav"))
     ap.add_argument("--save2", help="the second player's save (default: the same)")
+    ap.add_argument("--run", action="store_true", help="player one goes to a dungeon, player two joins (another save)")
+    ap.add_argument("--stay", action="store_true", help="with --run: player two stays")
     a = ap.parse_args()
     if not os.path.exists(a.rom) or not os.path.exists(a.save):
         print("skip: no ROM or no test save")
@@ -39,6 +41,13 @@ def main():
     env = dict(os.environ, SDL_AUDIO_DRIVER="dummy", FFCC_NO_CRASH_DIALOG="1", EOS_COOP_TRACE="1")
     env.setdefault("SDL_VIDEODRIVER", "offscreen")
     end = 3000
+    extra = {"one": [], "two": []}
+    if a.run:
+        end = 6000
+        scripts["one"] = resume + ["1300 acting story:s:D03P11A/M03A0601"] + [f"{f} press A 2" for f in range(1400, 3600, 45)] \
+            + [f"{f} press Right 20" for f in range(4800, 5800, 200)]
+        scripts["two"] = resume + [f"{f} press Up 20" for f in range(4500, 5800, 200)]
+        extra["one"] = ["--story-point", "4"]
     procs, logs = {}, {}
     for side, lines in scripts.items():
         d = os.path.join(out, side)
@@ -51,9 +60,11 @@ def main():
         cmd = [a.skypc, a.rom, "--data-dir", os.path.join(d, "data"), "--input-script", os.path.join(d, "script.txt"),
                "--save-file", os.path.join(d, "game.sav"), "--read-only-save", "--renderer", "software", "--no-interpolate",
                "--window-size", "512x384", "--exit-after-frames", str(end if side == "two" else end + 300), "--seamless"]
+        cmd += extra[side]
+        side_env = dict(env, EOS_SEAMLESS_VOTE="stay" if a.stay else "join") if side == "two" else env
         cmd += ["--coop-host", str(port)] if side == "one" else ["--coop-join", f"127.0.0.1:{port}"]
         logs[side] = os.path.join(d, "run.log")
-        procs[side] = subprocess.Popen(cmd, stdout=open(logs[side], "w"), stderr=subprocess.STDOUT, env=env, cwd=ROOT)
+        procs[side] = subprocess.Popen(cmd, stdout=open(logs[side], "w"), stderr=subprocess.STDOUT, env=side_env, cwd=ROOT)
         time.sleep(3 if side == "one" else 0)  # (the second joins a game already running)
     fails = []
     for side, p in procs.items():
@@ -64,6 +75,29 @@ def main():
             p.kill()
             fails.append(f"{side}: timed out")
     text = {side: open(path, errors="replace").read() for side, path in logs.items()}
+    if a.run:
+        want = ["seamless: 0 join"] if a.stay else ["seamless: in step"]
+        for side, t in text.items():
+            if "coop: DESYNC" in t:
+                fails.append(f"{side}: " + re.search(r"coop: DESYNC.*", t).group(0))
+            if a.stay:
+                continue
+            fails += [f"{side}: no line {w!r}" for w in want if w not in t]
+            if not re.search(r"^coop: frame \d+ state", t, re.M):
+                fails.append(f"{side}: no states compared")
+        if a.stay and "seamless: 0 join" not in text["one"]:
+            fails.append("one: the vote did not end with nobody joining")
+        states = {side: dict(re.findall(r"^coop: frame (\d+) state ([0-9a-f]+)", t, re.M)) for side, t in text.items()}
+        common = set(states["one"]) & set(states["two"])
+        if not a.stay and any(states["one"][f] != states["two"][f] for f in common):
+            fails.append(f"the states differ: {states}")
+        if fails:
+            print(f"FAIL seamless run (files in {out}):")
+            for f in fails:
+                print("  - " + f)
+            return 1
+        print("PASS seamless run")
+        return 0
     own = {side: re.findall(r"^seamless: map (\d+) own (\d+),(\d+)", t, re.M) for side, t in text.items()}
     seen = {side: re.findall(r"^seamless: map (\d+) other \d at (\d+),(\d+)", t, re.M) for side, t in text.items()}
     for side, other in (("one", "two"), ("two", "one")):

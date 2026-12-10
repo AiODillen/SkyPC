@@ -67,6 +67,22 @@ int seat(int player);
 void own_room(NtrCpu* c, std::uint32_t& room);
 }  // namespace coop
 
+// Seamless play's shared dungeon runs (coop_run.cpp).
+namespace coop::run {
+void arm_start(uint32_t seed);  // this player's next dungeon is a shared one: package it
+bool join(const std::vector<uint8_t>& package);  // walk into that dungeon with the starter's state
+void cancel();
+bool take_request(int& dungeon);  // this player's game is about to enter a dungeon
+bool take_package(std::vector<uint8_t>& out);  // the starter's, once the dungeon has begun
+bool running();   // a shared dungeon is on
+bool in_floor();  // ... and its first floor is being made: from here on every game gets the same input
+bool borrowed();  // this game holds the starter's state: nothing of it may be saved
+bool take_over();  // the shared dungeon just ended
+void ground_frame(NtrCpu* c);
+void dungeon_begins(NtrCpu* c);
+void dungeon_ends(NtrCpu* c);
+}  // namespace coop::run
+
 namespace coop {
 // The player (0 = player 1, 1 = player 2) who plays team member `entity`, or -1 for the AI (and when co-op is off).
 int owner(NtrCpu* c, uint32_t entity);

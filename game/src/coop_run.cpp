@@ -1,0 +1,183 @@
+// Seamless play's shared dungeon runs (docs/COOP.md "Seamless design"), the game's side. The player who goes to a dungeon
+// starts it as usual; when it begins, everything the dungeon is built from is copied into a package. Every other
+// player who joins puts that package into their own game (keeping what was there) and walks into the same dungeon; from
+// there all games get the same input. At the end each takes its own state back; what the Pokemon earned comes home as in
+// co-op (coop_character.cpp).
+#include "coop.hpp"
+#include "ntr/recomp.h"
+
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+
+namespace {
+constexpr uint32_t kTeamTablePtr = 0x020B138C, kGameStatePtr = 0x020AFF70, kScriptVars = 0x022AB9EC, kSequence = 0x020AF7CC;
+constexpr uint32_t kSetEnterDungeon = 0x0204EC84, kJumpToDungeon = 0x022E9ECC;  // main, ov11
+constexpr uint32_t kInitSize = 0x1AC, kTableSize = 0x9880, kStateSize = 900, kVarsSize = 0x400, kSequenceSize = 4;
+constexpr size_t kPackage = 6 + kInitSize + kTableSize + kStateSize + kVarsSize + kSequenceSize;  // u16 dungeon, u32 seed
+
+std::mutex lock;
+enum class State { Idle, Starter, Joining, Running };
+State state = State::Idle;
+bool joined = false;                // Running as a joiner: own state is set aside
+int requested = -1;                 // a dungeon this player's game is about to enter (for the vote)
+int last_dungeon = -1;              // SetEnterDungeon's latest
+bool enter_now = false, over = false, floor_begun = false;
+std::vector<uint8_t> package, own;  // the starter's blocks; a joiner's own while it is away
+uint32_t floor_seed = 0;
+
+template <class F>
+void blocks(NtrCpu* c, uint32_t init, F each) {  // (the package's order)
+    const uint32_t table = ntr_rd32(c, kTeamTablePtr), game = ntr_rd32(c, kGameStatePtr);
+    size_t at = 6;
+    const struct { uint32_t address, size; } all[] = {
+        {init, kInitSize}, {table, kTableSize}, {game, kStateSize}, {kScriptVars, kVarsSize}, {kSequence, kSequenceSize}};
+    for (const auto& b : all) {
+        each(b.address, b.size, at);
+        at += b.size;
+    }
+}
+
+void read_into(NtrCpu* c, uint32_t init, std::vector<uint8_t>& to) {
+    to.resize(kPackage);
+    blocks(c, init, [&](uint32_t a, uint32_t n, size_t at) {
+        for (uint32_t i = 0; i < n; ++i) to[at + i] = ntr_rd8(c, a + i);
+    });
+}
+}  // namespace
+
+namespace coop::run {
+void arm_start(uint32_t seed) {
+    std::lock_guard<std::mutex> hold(lock);
+    state = State::Starter, over = false, floor_begun = false;
+    package.assign(kPackage, 0);
+    for (int i = 0; i < 4; ++i) package[2 + i] = uint8_t(seed >> (8 * i));
+    floor_seed = seed;
+}
+
+bool join(const std::vector<uint8_t>& from_starter) {
+    std::lock_guard<std::mutex> hold(lock);
+    if (from_starter.size() != kPackage) return false;
+    package = from_starter;
+    floor_seed = uint32_t(package[2] | package[3] << 8 | package[4] << 16 | uint32_t(package[5]) << 24);
+    state = State::Joining, enter_now = true, over = false, floor_begun = false;
+    return true;
+}
+
+void cancel() {
+    std::lock_guard<std::mutex> hold(lock);
+    if (state == State::Starter || state == State::Joining) state = State::Idle;
+    enter_now = false;
+}
+
+bool take_request(int& dungeon) {
+    std::lock_guard<std::mutex> hold(lock);
+    dungeon = requested;
+    requested = -1;
+    return dungeon >= 0;
+}
+
+bool take_package(std::vector<uint8_t>& out) {
+    std::lock_guard<std::mutex> hold(lock);
+    if (state != State::Running || joined || package.empty()) return false;
+    out.swap(package);
+    package.clear();
+    return true;
+}
+
+bool running() {
+    std::lock_guard<std::mutex> hold(lock);
+    return state == State::Running;
+}
+
+bool in_floor() {
+    std::lock_guard<std::mutex> hold(lock);
+    return state == State::Running && floor_begun;
+}
+
+bool borrowed() {
+    std::lock_guard<std::mutex> hold(lock);
+    return state == State::Joining || (state == State::Running && joined);
+}
+
+bool take_over() {
+    std::lock_guard<std::mutex> hold(lock);
+    const bool was = over;
+    over = false;
+    return was;
+}
+
+void ground_frame(NtrCpu* c) {  // once per ground frame: a joiner walks in
+    int dungeon;
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        if (!enter_now) return;
+        enter_now = false;
+        dungeon = package[0] | package[1] << 8;
+    }
+    uint32_t regs[16];
+    std::memcpy(regs, c->r, sizeof regs);
+    c->r[0] = uint32_t(dungeon);
+    ntr_call(c, kSetEnterDungeon);
+    c->r[0] = 0;
+    ntr_call(c, kJumpToDungeon);
+    std::fprintf(stderr, "seamless: walking into dungeon %d (%u)\n", dungeon, c->r[0]);
+    std::memcpy(c->r, regs, sizeof regs);
+}
+
+void dungeon_begins(NtrCpu* c) {  // RunDungeon's entry: r0 = dungeon_init
+    std::lock_guard<std::mutex> hold(lock);
+    const uint32_t init = c->r[0];
+    if (state == State::Starter) {
+        const std::vector<uint8_t> seed(package.begin() + 2, package.begin() + 6);
+        read_into(c, init, package);
+        const int dungeon = last_dungeon >= 0 ? last_dungeon : 0;
+        package[0] = uint8_t(dungeon), package[1] = uint8_t(dungeon >> 8);
+        std::copy(seed.begin(), seed.end(), package.begin() + 2);
+        state = State::Running, joined = false;
+    } else if (state == State::Joining) {
+        read_into(c, init, own);
+        blocks(c, init, [&](uint32_t a, uint32_t n, size_t at) {
+            for (uint32_t i = 0; i < n; ++i) ntr_wr8(c, a + i, package[at + i]);
+        });
+        state = State::Running, joined = true;
+    }
+}
+
+void dungeon_ends(NtrCpu* c) {  // after RunDungeon (and the co-op team's return)
+    std::lock_guard<std::mutex> hold(lock);
+    if (state != State::Running) return;
+    if (joined) {  // everything but the dungeon's own result goes back to what this player had
+        size_t skip = 6 + kInitSize;
+        blocks(c, 0, [&](uint32_t a, uint32_t n, size_t at) {
+            if (at < skip) return;
+            for (uint32_t i = 0; i < n; ++i) ntr_wr8(c, a + i, own[at + i]);
+        });
+    }
+    state = State::Idle, joined = false, over = true;
+}
+}  // namespace coop::run
+
+extern "C" void eos_run_enter_set(NtrCpu* c) {  // SetEnterDungeon's entry: which dungeon
+    std::lock_guard<std::mutex> hold(lock);
+    last_dungeon = int16_t(c->r[0]);
+}
+
+extern "C" void eos_run_jump(NtrCpu*) {  // the ground's jump to dungeon mode
+    std::lock_guard<std::mutex> hold(lock);
+    if (cfie::seamless && state == State::Idle && last_dungeon >= 0) requested = last_dungeon;
+}
+
+extern "C" void eos_run_seed(NtrCpu* c) {  // SetDungeonRngPreseed23Bit's entry
+    std::lock_guard<std::mutex> hold(lock);
+    if (state == State::Running) c->r[0] = floor_seed;
+}
+
+// The general-purpose generator (enemies' wandering among others) also starts each floor from the floor's seed: each
+// game's own had been drawn from a different number of times.
+extern "C" void eos_run_floor(NtrCpu* c, const uint32_t* args) {  // after InitDungeonRng(seed)
+    std::lock_guard<std::mutex> hold(lock);
+    if (state != State::Running) return;
+    ntr_wr16(c, kSequence, uint16_t(args[0] ^ args[0] >> 16));
+    floor_begun = true;
+}

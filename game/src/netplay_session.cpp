@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 
 namespace netplay {
 namespace {
@@ -120,11 +121,13 @@ struct Session::Impl {
     Bytes cookie, token;
     std::string code;
     int slot = -1, refused = 0;
+    Carrier carrier;  // instead of the socket
 
     ~Impl() {
         if (socket != kNoSocket) close_socket(socket);
     }
     void put(std::uint64_t peer, const Bytes& d) {
+        if (carrier.send) return carrier.send(peer, d);
         if (!relay) return send_to(peer, d);
         Bytes m = relay_message(kData);
         append(m, token);
@@ -192,7 +195,19 @@ struct Session::Impl {
     // Takes what has arrived (waiting up to `wait_ms` for the first datagram) and sends what is due.
     void pump(int wait_ms) {
         std::uint8_t buffer[2048];
-        for (int i = 0; i < 512 && readable(socket, i ? 0 : wait_ms); i++) {
+        if (carrier.receive) {
+            std::uint64_t peer = 0;
+            Bytes d;
+            bool any = false;
+            for (int i = 0; i < 512 && carrier.receive(peer, d); i++, any = true) {
+                if (host)
+                    host->receive(peer, d.data(), d.size(), now_ms());
+                else if (client)
+                    client->receive(d.data(), d.size(), now_ms());
+            }
+            if (!any && wait_ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        for (int i = 0; !carrier.send && i < 512 && readable(socket, i ? 0 : wait_ms); i++) {
             sockaddr_in from{};
             socklen_t size = sizeof from;
             const auto n = recvfrom(socket, reinterpret_cast<char*>(buffer), sizeof buffer, 0, reinterpret_cast<sockaddr*>(&from), &size);
@@ -306,6 +321,35 @@ std::unique_ptr<Session> Session::join(const std::string& address, const std::st
         return nullptr;
     }
     c.ready(character);
+    impl->pump(0);
+    return std::unique_ptr<Session>(new Session(std::move(impl)));
+}
+
+std::unique_ptr<Session> Session::host(const Carrier& carrier, const std::string& game, const Start& start, int seconds,
+                                       std::string& error, const Idle& idle, int guests) {
+    auto impl = std::make_unique<Impl>();
+    impl->carrier = carrier;
+    impl->host = std::make_unique<Host>(game, start);
+    Host& h = *impl->host;
+    if (!impl->wait([&] { return h.guests() >= guests && h.all_ready(); }, now_ms() + std::uint64_t(seconds) * 1000, idle)) {
+        error = "not everyone arrived";
+        return nullptr;
+    }
+    h.begin();
+    return std::unique_ptr<Session>(new Session(std::move(impl)));
+}
+
+std::unique_ptr<Session> Session::join(const Carrier& carrier, const std::string& game, int seconds, std::string& error,
+                                       const Idle& idle) {
+    auto impl = std::make_unique<Impl>();
+    impl->carrier = carrier;
+    impl->client = std::make_unique<Client>(game);
+    Client& c = *impl->client;
+    if (!impl->wait([&] { return c.start() != nullptr; }, now_ms() + std::uint64_t(seconds) * 1000, idle)) {
+        error = c.error().empty() ? "the others do not answer" : c.error();
+        return nullptr;
+    }
+    c.ready();
     impl->pump(0);
     return std::unique_ptr<Session>(new Session(std::move(impl)));
 }
