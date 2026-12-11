@@ -70,7 +70,13 @@ void own_room(NtrCpu* c, std::uint32_t& room);
 // Seamless play's shared dungeon runs (coop_run.cpp).
 namespace coop::run {
 void arm_start(uint32_t seed);  // this player's next dungeon is a shared one: package it
-bool join(const std::vector<uint8_t>& package);  // walk into that dungeon with the starter's state
+// The starter's state for that dungeon; `walk_in`: take this game there (not needed when it is going by itself).
+bool join(const std::vector<uint8_t>& package, bool walk_in);
+// While a joiner watches the starter's story its own state is kept (borrowed()), until restore_home().
+void keep_home();
+void restore_home();
+bool story_visit(const std::vector<std::uint8_t>& package, std::uint8_t (&scenario)[4]);  // the starter's story there
+bool ran_for_story();  // the last run was a visit for the story
 void cancel();
 bool take_request(int& dungeon);  // this player's game is about to enter a dungeon
 bool take_package(std::vector<uint8_t>& out);  // the starter's, once the dungeon has begun
@@ -79,6 +85,7 @@ bool in_floor();  // ... and its first floor is being made: from here on every g
 bool borrowed();  // this game holds the starter's state: nothing of it may be saved
 bool take_over();  // the shared dungeon just ended
 void ground_frame(NtrCpu* c);
+void set_players(int players);  // how many are in the run (the money's shares)
 void dungeon_begins(NtrCpu* c);
 void dungeon_ends(NtrCpu* c, uint32_t init);
 bool cleared(int& dungeon);  // how the last run ended, and which dungeon it was

@@ -14,6 +14,8 @@
 namespace {
 constexpr uint32_t kTeamTablePtr = 0x020B138C, kGameStatePtr = 0x020AFF70, kScriptVars = 0x022AB9EC, kSequence = 0x020AF7CC;
 constexpr uint32_t kSetEnterDungeon = 0x0204EC84, kJumpToDungeon = 0x022E9ECC;  // main, ov11
+constexpr uint32_t kGetMoney = 0x0200EDA4, kAddMoney = 0x0200EE00;               // the money carried
+constexpr uint32_t kRoster = 0x984C, kRosterEntry = 0x68, kMemberIndex = 8, kHeld = 0x3E;
 constexpr uint32_t kInitSize = 0x1AC, kTableSize = 0x9880, kStateSize = 900, kVarsSize = 0x400, kSequenceSize = 4;
 constexpr size_t kPackage = 6 + kInitSize + kTableSize + kStateSize + kVarsSize + kSequenceSize;  // u16 dungeon, u32 seed
 
@@ -25,10 +27,13 @@ int requested = -1;                 // a dungeon this player's game is about to 
 int last_dungeon = -1;              // SetEnterDungeon's latest
 bool enter_now = false, over = false, floor_begun = false, was_cleared = false;
 int ran_dungeon = 0;  // dungeon_init::id of the run
+bool story_run = false;                                 // the run was a visit for the story
+bool holding_home = false, restore_now = false;         // a joiner watching another's story: `own` is kept for later
+uint32_t money_at_start = 0;
+int run_players = 2;
 std::vector<uint8_t> package, own;  // the starter's blocks; a joiner's own while it is away
 uint32_t floor_seed = 0;
 std::atomic<bool> in_a_run{false};  // the first floor is made: until the dungeon ends
-bool stirring = false;
 
 template <class F>
 void blocks(NtrCpu* c, uint32_t init, F each) {  // (the package's order)
@@ -39,6 +44,37 @@ void blocks(NtrCpu* c, uint32_t init, F each) {  // (the package's order)
     for (const auto& b : all) {
         each(b.address, b.size, at);
         at += b.size;
+    }
+}
+
+uint32_t call(NtrCpu* c, uint32_t function, uint32_t r0) {
+    uint32_t regs[16];
+    std::memcpy(regs, c->r, sizeof regs);
+    c->r[0] = r0;
+    ntr_call(c, function);
+    const uint32_t result = c->r[0];
+    std::memcpy(c->r, regs, sizeof regs);
+    return result;
+}
+
+// What was found in the dungeon is shared out; a joiner's defeat costs what it brought: now and then the held item.
+void settle(NtrCpu* c, bool cleared, bool defeated, uint32_t money_now) {
+    const uint32_t share = cleared && money_now > money_at_start ? (money_now - money_at_start) / uint32_t(run_players) : 0;
+    if (!joined) {
+        if (share) call(c, kAddMoney, uint32_t(-int32_t(share * uint32_t(run_players - 1))));
+        return;
+    }
+    if (share) {
+        call(c, kAddMoney, share);
+        std::fprintf(stderr, "seamless: your share of the money: %u\n", share);
+    }
+    if (!defeated || !(floor_seed & 2)) return;
+    const uint32_t table = ntr_rd32(c, kTeamTablePtr), roster = table ? ntr_rd32(c, table + kRoster) : 0;
+    for (uint32_t i = 0; roster && i < 4; ++i) {
+        const uint32_t e = roster + i * kRosterEntry;
+        if (ntr_rd16(c, e + kMemberIndex) != 0 || !(ntr_rd8(c, e + kHeld) & 1)) continue;  // (the hero, holding something)
+        for (uint32_t k = 0; k < 6; ++k) ntr_wr8(c, e + kHeld + k, 0);
+        std::fprintf(stderr, "seamless: the held item was lost\n");
     }
 }
 
@@ -59,12 +95,12 @@ void arm_start(uint32_t seed) {
     floor_seed = seed;
 }
 
-bool join(const std::vector<uint8_t>& from_starter) {
+bool join(const std::vector<uint8_t>& from_starter, bool walk_in) {
     std::lock_guard<std::mutex> hold(lock);
     if (from_starter.size() != kPackage) return false;
     package = from_starter;
     floor_seed = uint32_t(package[2] | package[3] << 8 | package[4] << 16 | uint32_t(package[5]) << 24);
-    state = State::Joining, enter_now = true, over = false, floor_begun = false;
+    state = State::Joining, enter_now = walk_in, over = false, floor_begun = false;
     return true;
 }
 
@@ -101,13 +137,35 @@ bool in_floor() {
 
 bool borrowed() {
     std::lock_guard<std::mutex> hold(lock);
-    return state == State::Joining || (state == State::Running && joined);
+    return holding_home || state == State::Joining || (state == State::Running && joined);
+}
+
+void keep_home() {
+    std::lock_guard<std::mutex> hold(lock);
+    holding_home = !own.empty();
+}
+
+void restore_home() {
+    std::lock_guard<std::mutex> hold(lock);
+    restore_now = holding_home;
 }
 
 bool cleared(int& dungeon) {
     std::lock_guard<std::mutex> hold(lock);
     dungeon = ran_dungeon;
     return was_cleared;
+}
+
+bool story_visit(const std::vector<uint8_t>& from_starter, uint8_t (&theirs)[4]) {
+    constexpr size_t kVarsAt = 6 + kInitSize + kTableSize + kStateSize, kObjective = 6 + 0xD;
+    if (from_starter.size() != kPackage || from_starter[kObjective] != 0) return false;
+    std::memcpy(theirs, &from_starter[kVarsAt + 0xBA], 4);
+    return true;
+}
+
+bool ran_for_story() {
+    std::lock_guard<std::mutex> hold(lock);
+    return story_run;
 }
 
 int story_step(const std::vector<uint8_t>& from_starter, const uint8_t (&own)[4]) {
@@ -128,6 +186,14 @@ void ground_frame(NtrCpu* c) {  // once per ground frame: a joiner walks in
     int dungeon;
     {
         std::lock_guard<std::mutex> hold(lock);
+        if (restore_now) {  // the other's story has been watched: this player's own state again
+            restore_now = holding_home = false;
+            const size_t skip = 6 + kInitSize;
+            blocks(c, 0, [&](uint32_t a, uint32_t n, size_t at) {
+                if (at < skip) return;
+                for (uint32_t i = 0; i < n; ++i) ntr_wr8(c, a + i, own[at + i]);
+            });
+        }
         if (!enter_now) return;
         enter_now = false;
         dungeon = package[0] | package[1] << 8;
@@ -152,13 +218,20 @@ void dungeon_begins(NtrCpu* c) {  // RunDungeon's entry: r0 = dungeon_init
         package[0] = uint8_t(dungeon), package[1] = uint8_t(dungeon >> 8);
         std::copy(seed.begin(), seed.end(), package.begin() + 2);
         state = State::Running, joined = false;
+        money_at_start = call(c, kGetMoney, 0);
     } else if (state == State::Joining) {
-        read_into(c, init, own);
+        if (!holding_home) read_into(c, init, own);  // (straight on from another's story: still the one kept)
         blocks(c, init, [&](uint32_t a, uint32_t n, size_t at) {
             for (uint32_t i = 0; i < n; ++i) ntr_wr8(c, a + i, package[at + i]);
         });
         state = State::Running, joined = true;
+        money_at_start = call(c, kGetMoney, 0);
     }
+}
+
+void set_players(int players) {
+    std::lock_guard<std::mutex> hold(lock);
+    run_players = players < 2 ? 2 : players;
 }
 
 void dungeon_ends(NtrCpu* c, uint32_t init) {  // after RunDungeon (and the co-op team's return)
@@ -167,11 +240,22 @@ void dungeon_ends(NtrCpu* c, uint32_t init) {  // after RunDungeon (and the co-o
     const int32_t end = init ? int32_t(ntr_rd32(c, init + 0xB0)) : 0;  // 1, 2, 4 = cleared
     was_cleared = end == 1 || end == 2 || end == 4;
     ran_dungeon = init ? ntr_rd8(c, init) : 0;
+    story_run = init && ntr_rd8(c, init + 0xD) == 0;
+    const uint32_t money_now = call(c, kGetMoney, 0);  // (still the dungeon's: the starter's, with what was found)
     if (joined) {  // everything but the dungeon's own result goes back to what this player had
         size_t skip = 6 + kInitSize;
         blocks(c, 0, [&](uint32_t a, uint32_t n, size_t at) {
             if (at < skip) return;
             for (uint32_t i = 0; i < n; ++i) ntr_wr8(c, a + i, own[at + i]);
+        });
+    }
+    settle(c, was_cleared, end == -1, money_now);
+    if (joined) {
+        holding_home = false;  // (own again; keep_home() holds it anew for another's scenes)
+        const size_t skip = 6 + kInitSize;  // (what settle() changed belongs to what is kept)
+        blocks(c, 0, [&](uint32_t a, uint32_t n, size_t at) {
+            if (at < skip) return;
+            for (uint32_t i = 0; i < n; ++i) own[at + i] = ntr_rd8(c, a + i);
         });
     }
     state = State::Idle, joined = false, over = true, in_a_run = false;
@@ -204,14 +288,9 @@ extern "C" void eos_run_floor(NtrCpu* c, const uint32_t* args) {  // after InitD
 
 // The input thread also draws from it, once a frame and again while a button is held, to stir it. When those draws fall
 // between the game's own depends on how long the game took, which differs a little between games that came here by
-// different ways. In a run they are taken back.
-extern "C" void eos_run_rand(NtrCpu* c) {  // Rand16Bit's entry
-    stirring = c->r[14] == 0x020036B4 || c->r[14] == 0x020036E4;
-}
-extern "C" void eos_run_rand_done(NtrCpu* c, const uint32_t*) {
-    if (!stirring || !in_a_run.load(std::memory_order_relaxed)) return;
-    stirring = false;
-    // x' = 0x6D x + 0x3FD (mod 2^16), and 0x6D * 0x965 = 1
-    ntr_wr16(c, kSequence, uint16_t((ntr_rd16(c, kSequence) - 0x3FD) * 0x965));
+// different ways. In a run they are not made.
+extern "C" int eos_run_rand(NtrCpu* c) {  // instead of Rand16Bit, for those two calls
+    if ((c->r[14] != 0x020036B4 && c->r[14] != 0x020036E4) || !in_a_run.load(std::memory_order_relaxed)) return 0;
     c->r[0] = ntr_rd16(c, kSequence);
+    return 1;
 }

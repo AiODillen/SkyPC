@@ -30,6 +30,7 @@ def main():
     ap.add_argument("--lost", action="store_true", help="with --run: player one quits mid-dungeon; player two goes on alone")
     ap.add_argument("--menu", action="store_true", help="with --run: player two answers in the real vote window")
     ap.add_argument("--story", action="store_true", help="with --leave: player two is at the same story point")
+    ap.add_argument("--on", action="store_true", help="with --leave: the starter goes straight on into another dungeon")
     ap.add_argument("--stay", action="store_true", help="with --run: player two stays")
     a = ap.parse_args()
     if not os.path.exists(a.rom) or not os.path.exists(a.save):
@@ -42,6 +43,8 @@ def main():
         port = s.getsockname()[1]
     resume = [f"{f} press A 2" for f in range(600, 870, 45)]
     scripts = {"one": resume + ["1600 press Left 60"], "two": resume + ["1900 press Right 20", "1920 press Down 30"]}
+    if a.on:
+        end = 14000
     env = dict(os.environ, SDL_AUDIO_DRIVER="dummy", FFCC_NO_CRASH_DIALOG="1", EOS_COOP_TRACE="1")
     env.setdefault("SDL_VIDEODRIVER", "offscreen")
     end = 3000
@@ -55,8 +58,6 @@ def main():
         if a.story:
             extra["two"] = ["--story-point", "4"]
             scripts["two"] += [f"{f} shot {os.path.join(out, 'two', f'scene{f}.png')}" for f in (8100, 8500, 8900)]
-        elif a.leave:
-            extra["two"] = ["--story-point", "5"]  # (further on: it goes home)
         if a.lost:
             scripts["two"] = resume + [f"{f} press Up 20" for f in range(3600, 7800, 200)]
         if a.leave:
@@ -65,13 +66,18 @@ def main():
             scripts["two"] = [l for l in scripts["two"] if " press Up " not in l]
             scripts["one"] += ["4400 levelup 5"] + [f"{f} press A 2" for f in range(4500, 6900, 60)] + ["7000 skipfloors"] \
                 + [f"{f} press A 2" for f in range(7100, 7900, 60)] + ["8000 skipfloors"] + [f"{f} press A 2" for f in range(8200, 10800, 45)]
-            scripts["two"] += [f"{f} press A 2" for f in range(4500, 9000, 60)] + ["9600 press Left 40"]
+            scripts["two"] += [f"{f} press A 2" for f in range(4500, 10200, 60)] + ["10400 press Left 60", "10500 press Down 40"]
     procs, logs = {}, {}
     for side, lines in scripts.items():
         d = os.path.join(out, side)
         os.makedirs(os.path.join(d, "data"))
         with open(os.path.join(d, "data", "settings.ini"), "w") as f:
             f.write("interface.achievement_toasts=false\n")
+        if a.on:
+            if side == "one":
+                lines = lines + ["8100 acting story:s:D03P11A/M03A0601"] + [f"{f} press A 2" for f in range(10800, 13800, 45)]
+            else:
+                lines = [l for l in lines if " press Left " not in l and " press Down " not in l] + [f"{f} press A 2" for f in range(10230, 13800, 60)]
         with open(os.path.join(d, "script.txt"), "w") as f:
             f.write("".join(line + "\n" for line in sorted(lines, key=lambda l: int(l.split()[0]))) + f"{end - 200} shot {os.path.join(d, 'town.png')}\n")
         shutil.copy(a.save2 if side == "two" and a.save2 else a.save, os.path.join(d, "game.sav"))
@@ -83,6 +89,8 @@ def main():
         if not (a.leave and side == "two"):  # (--leave: the joiner takes progress home into its copy of the save)
             cmd += ["--read-only-save"]
         side_env = dict(env, EOS_SEAMLESS_VOTE="stay" if a.stay else "join") if side == "two" else env
+        if a.leave and not a.story and side == "two":
+            side_env = dict(side_env, EOS_SEAMLESS_ELSEWHERE="1")
         if a.menu and side == "two":
             del side_env["EOS_SEAMLESS_VOTE"]
             side_env["EOS_SEAMLESS_SHOT"] = os.path.join(d, "vote.png")
@@ -110,9 +118,15 @@ def main():
             if not re.search(r"^coop: frame \d+ state", t, re.M):
                 fails.append(f"{side}: no states compared")
         if a.leave:
-            fails += [f"two: no line {w!r}" for w in ["coop: team back", "seamless: run over (the dungeon ended", "seamless: the story goes on" if a.story else "seamless: home to map",
+            fails += [f"two: no line {w!r}" for w in ["coop: team back", "seamless: run over (the dungeon ended", "seamless: the story goes on" if a.story else "seamless: watching their story",
+                       "seamless: the scenes are over",
                        "coop: brought home"]
-                      if w not in text["two"] and not (a.story and w == "coop: brought home")]
+                      if w not in text["two"] and not (a.story and w in ("coop: brought home", "seamless: the scenes are over"))]
+            if not a.story:
+                after = text["two"][text["two"].find("seamless: home to map"):] if "seamless: home to map" in text["two"] else ""
+                spots = set(re.findall(r"^seamless: map \d+ own (\d+,\d+)", after, re.M))
+                if len(spots) < 2:
+                    fails.append(f"two: not home and walking after watching: {spots}")
         if a.lost:
             t = text["two"]
             after = t[t.find("seamless: alone in the dungeon"):]
@@ -120,6 +134,12 @@ def main():
                 fails.append("two: did not go on alone")
             elif "coop: slot" not in after:
                 fails.append("two: nobody took a turn after the other was gone")
+        if a.on:
+            for side, t in text.items():
+                if t.count("seamless: in step") < 2:
+                    fails.append(f"{side}: not in step a second time")
+            if "seamless: going on with player 1" not in text["two"]:
+                fails.append("two: was asked again instead of going on")
         if a.stay and "seamless: 0 join" not in text["one"]:
             fails.append("one: the vote did not end with nobody joining")
         states = {side: dict(re.findall(r"^coop: frame (\d+) state ([0-9a-f]+)", t, re.M)) for side, t in text.items()}

@@ -2843,7 +2843,11 @@ private:
                 if (run_mail_.size() < 4096) run_mail_.emplace_back(mail.from, netplay::Bytes(d.begin() + 1, d.end()));
                 continue;
             }
-            if (d[0] == 'V' && d.size() == 3) {
+            if (d[0] == 'V' && d.size() == 4) {
+                if (d[3] && tail_ != Tail::None && mail.from == run_starter_ && run_phase_ == Run::None) {
+                    join_on(mail.from);  // (the same company goes on: no question)
+                    continue;
+                }
                 if (asking_ || run_phase_ != Run::None)  // (busy: nobody waits for this player)
                     seamless_->mail(mail.from, {'A', 0});
                 else
@@ -2933,6 +2937,7 @@ private:
         if (!require.empty()) apply_emulation_settings(settings, require);
         settings.coop = true;
         settings.coop_players = 1 + run_joiners_;
+        coop::run::set_players(1 + run_joiners_);
         settings.layout.layout = video::Layout::Single;
         apply_settings();
         restore_extra_ = window_extra(1280, 720);
@@ -2947,7 +2952,7 @@ private:
         if (run_index_ > 0 && run_phase_ != Run::Waiting) {
             go_home_at_ = frames_ + 60;  // (its game was taken to the dungeon)
             int dungeon = 0;
-            run_story_dungeon_ = coop::run::cleared(dungeon) && run_story_step_ >= 0 ? dungeon : -1;
+            run_story_dungeon_ = coop::run::cleared(dungeon) && coop::run::ran_for_story() && run_visit_ ? dungeon : -1;
         }
         if (run_saved_) {
             settings = *run_saved_;
@@ -2958,6 +2963,13 @@ private:
         cfie::coop_view = 0;
         if (run_index_ > 0) ach_paused_ = run_ach_, unpaced = run_unpaced_;
         for (int k = 1; k < 4; ++k) coop::set_character(k, {});
+        if (run_index_ == 0) {  // a story dungeon cleared: the same company may go straight on (a boss behind a scene)
+            int dungeon = 0;
+            if (coop::run::cleared(dungeon) && coop::run::ran_for_story()) {
+                group_.assign(run_slots_, run_slots_ + run_joiners_);
+                free_frames_ = 0;
+            }
+        }
         run_phase_ = Run::None, run_index_ = -1, run_joiners_ = 0, run_mail_.clear(), run_package_.clear(), net_base_ = 0;
         std::fprintf(stderr, "seamless: run over (%s, frame %llu)\n", why, (unsigned long long)frames_);
     }
@@ -2968,10 +2980,19 @@ private:
         const int me = seamless_->slot();
         if (!(present & ~(1u << me))) return;
         for (auto& a : answers_) a.clear();
-        seamless_->mail(netplay::kEveryone, {'V', uint8_t(dungeon), uint8_t(dungeon >> 8)});
-        const auto all = [this, present, me] {
+        unsigned asked = present & ~(1u << me);
+        const bool going_on = !group_.empty();
+        if (going_on) {
+            asked = 0;
+            for (const int s : group_) asked |= present & 1u << s;
+            group_.clear();
+            if (!asked) return;
+        }
+        for (int s = 0; s < 4; ++s)
+            if (asked >> s & 1) seamless_->mail(s, {'V', uint8_t(dungeon), uint8_t(dungeon >> 8), uint8_t(going_on)});
+        const auto all = [this, asked] {
             for (int s = 0; s < 4; ++s)
-                if (s != me && (present >> s & 1) && answers_[s].empty()) return false;
+                if ((asked >> s & 1) && answers_[s].empty()) return false;
             return true;
         };
         bool alone = false;
@@ -3067,7 +3088,7 @@ private:
         }
     }
 
-    void take_up_package() {
+    void take_up_package(bool walk_in) {
         const std::vector<uint8_t> m = std::move(run_package_);
         run_package_.clear();
         constexpr size_t kHead = 2 + 3 * coop::kCharacter + 2;
@@ -3081,15 +3102,21 @@ private:
         }
         const std::string require(m.begin() + kHead, m.begin() + kHead + length);
         run_settings(require);
-        run_map_ = int16_t(runtime_->peek16(0x022AB9EC + 0x34));  // (script variables: where this player stands)
-        run_place_ = int16_t(runtime_->peek16(0x022AB9EC + 0x36));
+        if (tail_ == Tail::None) {  // (script variables: where this player stands)
+            run_map_ = int16_t(runtime_->peek16(0x022AB9EC + 0x34));
+            run_place_ = int16_t(runtime_->peek16(0x022AB9EC + 0x36));
+        }
         uint8_t scenario[4];
         for (int i = 0; i < 4; ++i) scenario[i] = uint8_t(runtime_->peek8(0x022AB9EC + 0xBA + i));
-        run_story_step_ = coop::run::story_step({m.begin() + kHead + length, m.end()}, scenario);
+        const std::vector<uint8_t> state(m.begin() + kHead + length, m.end());
+        run_story_step_ = coop::run::story_step(state, scenario);
+        if (std::getenv("EOS_SEAMLESS_ELSEWHERE")) run_story_step_ = -1;  // (testing: as if at another point of the story)
+        run_visit_ = coop::run::story_visit(state, run_theirs_);
         run_story_dungeon_ = -1;
         run_ach_ = ach_paused_, run_unpaced_ = unpaced;
         ach_paused_ = true;
-        if (!coop::run::join({m.begin() + kHead + length, m.end()})) return run_end("a package that does not fit");
+        if (!coop::run::join(state, walk_in)) return run_end("a package that does not fit");
+        tail_ = Tail::None, go_home_at_ = 0;
         run_phase_ = Run::Arriving;
     }
 
@@ -3120,14 +3147,25 @@ private:
         poke16(0x022AB9EC + 0x34, run_map_), poke16(0x022AB9EC + 0x36, run_place_);
         go_home_at_ = 0;
         if (run_story_dungeon_ >= 0) {
-            // This was this player's next story step too: the game's story router takes it from "back from the dungeon"
-            // (as queue_story's Back), so its scenes play here with this player's party and the story goes on.
-            runtime_->poke8(0x022AB9EC + 0xBD, uint32_t(run_story_step_));  // (the scenes before the dungeon are behind)
+            // The scenes after a story dungeon play for everyone who was there, with their own party: the game's story
+            // router takes it from "back from the dungeon" (as queue_story's Back). If this was this player's next story
+            // step too, their story goes on; if not, it is only watched, and their own state is put back afterwards.
+            if (run_story_step_ >= 0) {
+                runtime_->poke8(0x022AB9EC + 0xBD, uint32_t(run_story_step_));  // (the scenes before are behind)
+                tail_ = Tail::Own;
+            } else {
+                coop::run::keep_home();
+                for (int i = 0; i < 4; ++i) runtime_->poke8(0x022AB9EC + 0xBA + i, run_theirs_[i]);
+                tail_ = Tail::Watching;
+            }
+            tail_since_ = frames_, free_frames_ = 0;
             poke16(0x022AB9EC + 0x62, run_story_dungeon_);
             runtime_->poke8(0x022AB9EC + 0x11C, (runtime_->peek8(0x022AB9EC + 0x11C) & ~0xC8u) | 8);
             poke16(gs + 0x110, 60), runtime_->poke8(gs + 0x11D, 0);  // EVENT_DIVIDE
             runtime_->poke8(gs + 0x10C, 2);
-            std::fprintf(stderr, "seamless: the story goes on (dungeon %d, frame %llu)\n", run_story_dungeon_, (unsigned long long)frames_);
+            std::fprintf(stderr, "seamless: %s (dungeon %d, frame %llu)\n",
+                         tail_ == Tail::Own ? "the story goes on" : "watching their story", run_story_dungeon_, (unsigned long long)frames_);
+            run_story_dungeon_ = -1;
             return;
         }
         poke16(gs + 0x110, -1), poke16(gs + 0x112, run_map_);  // Enter(-1)
@@ -3135,16 +3173,60 @@ private:
         std::fprintf(stderr, "seamless: home to map %d (frame %llu)\n", run_map_, (unsigned long long)frames_);
     }
 
+    // The scenes after a run are over when the player walks again.
+    void follow_story() {
+        uint64_t ground = 0;
+        const coop::Walker w = coop::own_walker(ground);
+        const bool walking = w.free && ground != story_ground_;
+        story_ground_ = ground;
+        free_frames_ = walking ? free_frames_ + 1 : 0;
+        if (free_frames_ < 120) return;
+        if (!group_.empty()) group_.clear();  // (the starter's chain of scenes ended without another dungeon)
+        if (tail_ == Tail::None || run_phase_ != Run::None || frames_ < tail_since_ + 300) return;
+        if (tail_ == Tail::Watching) {
+            coop::run::restore_home();
+            save_dirty_ = false;  // (a save offered in their story is not this player's)
+            go_home_at_ = frames_ + 30, run_story_dungeon_ = -1;
+        }
+        tail_ = Tail::None;
+        std::fprintf(stderr, "seamless: the scenes are over (frame %llu)\n", (unsigned long long)frames_);
+    }
+
+    // Straight on with the same company: say yes and wait for the package.
+    void join_on(int from) {
+        std::vector<uint8_t> answer{'A', 1};
+        character_kept_.clear();
+        keep_character();
+        const std::vector<uint8_t> own = character_to_bring();
+        answer.insert(answer.end(), own.begin(), own.end());
+        run_phase_ = Run::Waiting, run_starter_ = from, run_since_ = frames_, run_package_.clear(), run_mail_.clear();
+        std::fprintf(stderr, "seamless: going on with player %d\n", from + 1);
+        seamless_->mail(from, answer);
+    }
+
     void run_tick() {
         go_home();
         if (run_phase_ == Run::On && coop::run::take_over()) run_end("the dungeon ended");
         if (!seamless_) return;
+        follow_story();
         int dungeon = -1;
-        if (coop::run::take_request(dungeon) && run_phase_ == Run::None) ask_to_join(dungeon);
+        if (coop::run::take_request(dungeon)) {
+            if (tail_ != Tail::None) {
+                // This game is going on into the next dungeon by itself, as the starter's will: wait for theirs.
+                wait_for_others([this] { return !run_package_.empty() || !(seamless_->present() >> run_starter_ & 1); }, 600,
+                                "Waiting for the others", "They go on into the next dungeon too.", "Go alone");
+                if (!seamless_) return;
+                if (!run_package_.empty()) take_up_package(false);
+                else if (run_phase_ == Run::Waiting) run_end("they did not come along");
+            } else if (run_phase_ == Run::None) {
+                ask_to_join(dungeon);
+            }
+        }
         if (!seamless_) return;
         if (vote_from_ >= 0 && run_phase_ == Run::None) answer_vote();
         if (run_phase_ == Run::Waiting) {
-            if (!run_package_.empty()) take_up_package();
+            // (going on: this game may still be in a scene that leads to the dungeon by itself; only take it there if not)
+            if (!run_package_.empty() && (tail_ == Tail::None || free_frames_ >= 60)) take_up_package(true);
             else if (frames_ > run_since_ + 90 * 60 || !(seamless_->present() >> run_starter_ & 1)) run_end("it did not start");
         }
         std::vector<uint8_t> state;
@@ -3157,10 +3239,13 @@ private:
         if (run_phase_ == Run::Arriving && coop::run::in_floor()) {
             std::string error;
             const netplay::Session::Carrier c = carrier();
-            const auto idle = [this] { return pump_events(); };
+            const auto idle = [this] {  // (a joiner may still be watching scenes)
+                present_waiting();
+                return pump_events();
+            };
             std::unique_ptr<netplay::Session> session =
-                run_index_ == 0 ? netplay::Session::host(c, run_game_, {"run", {}, {}}, 120, error, idle, run_joiners_)
-                                : netplay::Session::join(c, run_game_, 120, error, idle);
+                run_index_ == 0 ? netplay::Session::host(c, run_game_, {"run", {}, {}}, 600, error, idle, run_joiners_)
+                                : netplay::Session::join(c, run_game_, 600, error, idle);
             if (!session) return run_end(error.c_str());
             net_ = std::move(session);
             net_base_ = frames_, net_held_ = 0, net_left_ = 0, net_desync_ = false;
@@ -3398,6 +3483,7 @@ public:
         const coop::Progress& p = coop::progress(net_->slot());
         if (p.revision == home_kept_ || p.entry.size() != coop::kCharacter || home_.brought.empty() || save_path_.empty()) return;
         home_kept_ = p.revision;
+        home_stale_ = true;  // (something this game has not taken in yet)
         Home h{p.entry, home_.brought, home_.items};
         h.items.insert(h.items.end(), p.items.begin(), p.items.end());
         write_result(h);
@@ -3405,12 +3491,13 @@ public:
     }
     // The save was written after progress was taken in: it is the game's now. Items that found no room stay recorded.
     void home_saved() {
-        if (!home_applied_ || frames_ < home_applied_ + 120 || runtime_->peek32(0x02354138)) return;
+        if (!home_applied_ || home_stale_ || frames_ < home_applied_ + 120 || runtime_->peek32(0x02354138)) return;
         home_applied_ = 0;
         Home h = read_result();
         if (h.now.empty()) return;
         h.brought = h.now;
         h.items = coop::undelivered();
+        home_given_ = h.items.size();
         std::error_code ec;
         if (h.items.empty()) std::filesystem::remove(result_path(), ec);
         else write_result(h);
@@ -3418,9 +3505,10 @@ public:
     // Alone again: the hero gets the experience, level and stats from co-op, and the partner is raised to the same level.
     // Values only ever rise, so doing it again (the game was not saved in between) changes nothing more.
     void bring_home() {
-        if (net_ || read_only_save || save_path_.empty() || runtime_->peek32(0x02354138)) return;  // (not in a dungeon)
+        if (net_ || read_only_save || save_path_.empty() || runtime_->peek32(0x02354138) || tail_ == Tail::Watching) return;
+        if (go_home_at_ || coop::run::borrowed()) return;  // (this player's own state is about to be put back)
         const Home home = read_result();
-        if (home.now.empty() || home_applied_) return;
+        if (home.now.empty() || (home_applied_ && !home_stale_)) return;
         const std::vector<uint8_t>&now = home.now, &brought = home.brought;
         const uint32_t table = runtime_->peek32(0x020B138C);
         if (table < 0x02000000 || table >= 0x02400000) return;
@@ -3464,8 +3552,8 @@ public:
             const size_t at = 0x1C + 8 * i;
             const uint32_t has = (byte(g) & 1) ? half(g + 2) : 0, left = (brought[at] & 1) ? of(brought, at + 4) : 0,
                            got = (now[at] & 1) ? of(now, at + 4) : 0;
-            same &= has == left;
-            changed |= left != got;
+            same &= has == left || (!home_moves_.empty() && has == ((home_moves_[at] & 1) ? of(home_moves_, at + 4) : 0));
+            changed |= has != got;
         }
         for (uint32_t i = 0; same && changed && i < 4; ++i) {
             const uint32_t g = table + 0x22 + 6 * i;
@@ -3484,8 +3572,11 @@ public:
             levels.add_gains(species, level, now[2], stats);
             if (const int total = levels.total_exp(species, now[2]); total >= 0) raise(1, now[2], uint32_t(total), half(m + 8), stats);
         }
-        coop::deliver(home.items);
-        home_applied_ = frames_;
+        std::vector<uint8_t> pending = coop::undelivered();
+        if (home_given_ < home.items.size()) pending.insert(pending.end(), home.items.begin() + home_given_, home.items.end());
+        coop::deliver(pending);
+        home_given_ = home.items.size(), home_moves_ = now;
+        home_applied_ = frames_, home_stale_ = false;
         if (!gained && !(same && changed) && home.items.empty()) return;
         std::fprintf(stderr, "coop: brought home: hero level %u exp %u, partner level %u%s, %zu items\n", unsigned(byte(table + 1)),
                      unsigned(runtime_->peek32(table + 0x10)), unsigned(byte(table + 0x44 + 1)), same && changed ? ", new moves" : "",
@@ -4889,6 +4980,9 @@ private:
     Home home_;                            // guest: what was brought into this session
     unsigned home_kept_ = 0;               // guest: the progress revision last written
     uint64_t home_applied_ = 0;            // alone: the frame progress was taken into this game (0: not yet)
+    bool home_stale_ = false;              // newer progress than what was taken in
+    size_t home_given_ = 0;                // bytes of recorded items already on their way to the bag
+    std::vector<uint8_t> home_moves_;      // the character last taken in (its moves count as this game's)
     uint32_t coop_held_[4] = {};       // co-op: the other players' DS buttons last frame (their presses are the new ones)
     ntr::Runtime* runtime_ = nullptr;
     std::chrono::steady_clock::time_point next_frame_;
@@ -5085,6 +5179,13 @@ public:
     int run_map_ = 0, run_place_ = 0, run_story_dungeon_ = -1;
     int run_story_step_ = -1;
     const ntr::Frame* waiting_frame_ = nullptr;
+    // After a story run: this player's own story went on, or the starter's is being watched.
+    enum class Tail { None, Own, Watching } tail_ = Tail::None;
+    bool run_visit_ = false;
+    uint8_t run_theirs_[4] = {};
+    uint64_t tail_since_ = 0, story_ground_ = 0;
+    int free_frames_ = 0;
+    std::vector<int> group_;  // (starter) who was along in the story dungeon just cleared
     bool asking_ = false;
     uint64_t go_home_at_ = 0;
     std::vector<uint8_t> answers_[4], run_package_;
