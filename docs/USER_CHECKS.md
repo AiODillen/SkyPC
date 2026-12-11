@@ -7,6 +7,8 @@ with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
 
+- Seamless (back up both saves first): two PCs, Co-op > Mode Seamless > Host / Join. See each other in town, one goes to a
+  dungeon, the other presses Join. Check: both pictures agree, no "no longer the same" warning, XP and story after, saving.
 - Co-op town: walk around Treasure Town and the beach with a guest (back up saves): anything stuck, odd sprites or
   "the two games are no longer the same"?
 - Level-up cheat with a team under 4 also levels the first enemies (reads the monster list, not the team).

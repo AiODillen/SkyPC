@@ -109,6 +109,13 @@ runs the tests that cover the change (`./dev port test -R <regex>`).
   same save).
 - Not done: deploying a server, team snapshots, invasions. Held items in town were not looked at (in dungeons they are bag items).
 
+## Seamless play (branch `online`) - 2026-12-11
+- `coop_run.cpp` (package, restore, seed), `main.cpp` `seamless_dispatch`/`run_tick`; netplay mail + `Session::Carrier`.
+- Trap: the input thread calls `Rand16Bit` every frame, twice with a button held; games that reached a dungeon by other
+  ways drift without taking those draws back. Lockstep must start before local input can change timing (first floor).
+- Debugging a mismatch: dump `net_hash`'s bytes on both sides and compare by section; log `Rand16Bit` callers (r14).
+- Test switches: `EOS_SEAMLESS_VOTE=join|stay`, `EOS_SEAMLESS_SHOT=png` (real window, then Enter).
+
 ## Co-op online (branch `online`) - 2026-12-11
 - Own characters `coop_character.cpp` (+ main.cpp `bring_home`/`keep_result`), town `coop_ground.cpp`, ready check
   main.cpp `ready_check`. Test switches: `EOS_TEST_CHARACTER=<.coopchar>`, `EOS_TEST_GUEST_ITEM`, `EOS_COOP_NO_READY`.

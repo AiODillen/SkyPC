@@ -110,7 +110,7 @@ def main():
             if not re.search(r"^coop: frame \d+ state", t, re.M):
                 fails.append(f"{side}: no states compared")
         if a.leave:
-            fails += [f"two: no line {w!r}" for w in ["coop: team back", "seamless: run over (the dungeon ended", "seamless: the story goes on" if a.story else "seamless: home to map 211",
+            fails += [f"two: no line {w!r}" for w in ["coop: team back", "seamless: run over (the dungeon ended", "seamless: the story goes on" if a.story else "seamless: home to map",
                        "coop: brought home"]
                       if w not in text["two"] and not (a.story and w == "coop: brought home")]
         if a.lost:

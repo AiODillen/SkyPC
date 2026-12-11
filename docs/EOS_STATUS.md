@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-12-11 (2): seamless play, first version (branch `online`)
+
+**Done**
+- One game per player on their own save, others visible in town; the player entering a dungeon asks, others join from
+  their own town, run in lockstep, come home with XP; a same-chapter story visit advances the joiner's story. Co-op
+  window has a Mode switch. Details and the list of what is missing: docs/COOP.md "Seamless".
+
+**Broken / open**
+- Not played by hand or over a real network; only 2 players, one dungeon (Mt. Bristle), one save pair per test.
+- Joiners elsewhere in the story see no cutscenes; defeat costs joiners nothing; boss scenes in a run are untested.
+
+**Next**
+- Owner plays it (docs/USER_CHECKS.md). Then: defeat rules, scenes between floors, cutscenes with seen flags
+  (`game/src/coop_run.cpp`, `main.cpp run_tick`).
+
 ## 2026-12-11: co-op: progress home, ready check, town walking (branch `online`)
 
 **Done**
