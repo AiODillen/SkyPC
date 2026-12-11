@@ -258,6 +258,11 @@ bool Presenter::init(SDL_Window* window, bool allow_flip_model) {
     SDL_GL_SetSwapInterval(0);  // the frontend paces frames to the DS refresh rate itself
     std::printf("OpenGL %s (%s)\n", reinterpret_cast<const char*>(glGetString(GL_VERSION)),
                 reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
+    GLint max_texture = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture);
+    const char* vendor = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
+    std::printf("graphics in use: vendor %s, GLSL %s, largest texture %d, compute renderer %s\n", vendor ? vendor : "?",
+                reinterpret_cast<const char*>(glGetString(GL_SHADING_LANGUAGE_VERSION)), int(max_texture), gl43_ ? "possible" : "no");
 
     GLuint prog = 0;
     if (!melonDS::OpenGL::CompileVertexFragmentProgram(prog, kVS, kFS, "ScreenShader", {{"vPos", 0}}, {{"oColor", 0}}))
@@ -315,6 +320,10 @@ bool Presenter::init(SDL_Window* window, bool allow_flip_model) {
     (void)allow_flip_model;
 #endif
     return true;
+}
+
+unsigned Presenter::take_gl_error() {
+    return context_ ? unsigned(glGetError()) : 0u;
 }
 
 void Presenter::set_picture(const std::uint8_t* rgb, int w, int h, std::uint64_t serial, const Rect& ds) {

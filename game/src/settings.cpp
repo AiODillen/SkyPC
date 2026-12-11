@@ -1,5 +1,6 @@
 #include "settings.hpp"
 
+#include <cstring>
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -316,6 +317,21 @@ bool set_setting(Settings& s, const std::string& key, const std::string& value) 
     for (const Field& fd : kFields)
         if (key == fd.key) return fd.set(s, value);
     return set_binding(s, key, value);
+}
+
+std::string settings_summary(const Settings& s) {
+    const Settings fresh;
+    std::string out;
+    for (const char* group : {"graphics.", "display.", "audio.", "debug."}) {
+        std::string line;
+        for (const Field& fd : kFields) {
+            const std::string key = fd.key, value = fd.get(s);
+            if (key.rfind(group, 0) != 0 || (key.rfind("debug.", 0) == 0 && value == fd.get(fresh))) continue;
+            line += " " + key.substr(std::strlen(group)) + "=" + value;
+        }
+        if (!line.empty()) out += "settings " + std::string(group, std::strlen(group) - 1) + ":" + line + "\n";
+    }
+    return out;
 }
 
 bool save_settings(const std::filesystem::path& path, const Settings& s) {

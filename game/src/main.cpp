@@ -233,12 +233,23 @@ public:
         update_layout();
         presenter_.overlay = [this] { draw_ui(); };
         init_ui();
+        log_window();
+        log_settings();
 
         SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 48000};
         audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
         if (audio_) {
             SDL_SetAudioStreamGain(audio_, settings.volume / 100.0f);
             SDL_ResumeAudioStreamDevice(audio_);
+            const SDL_AudioDeviceID device = SDL_GetAudioStreamDevice(audio_);
+            SDL_AudioSpec out{};
+            int buffer = 0;
+            SDL_GetAudioDeviceFormat(device, &out, &buffer);
+            const char* name = SDL_GetAudioDeviceName(device);
+            std::printf("audio: %s, \"%s\", %d Hz, %d channels, buffer %d frames, volume %d%%\n", SDL_GetCurrentAudioDriver(),
+                        name ? name : "?", out.freq, out.channels, buffer, int(settings.volume));
+        } else {
+            std::printf("audio: no sound, cannot open the device: %s\n", SDL_GetError());
         }
         next_frame_ = std::chrono::steady_clock::now();
         skipping_ = settings.skip_logos;
@@ -1983,6 +1994,7 @@ public:
 
     // Presents a picture; with --perf-log, times it (the k-th of the emulated frame).
     void present_timed(const ntr::Frame* f, const char* shot_path, int k, double interp_ms, double late_ms) {
+        ++pictures_;
         if (!perf_log.is_open()) {
             presenter_.present(f, settings.filter, shot_path);
             return;
@@ -2050,7 +2062,13 @@ public:
         if (!audio_ || skipping_ || scene_skip_ || restore_frame) return;
         if (fast_forward_ && settings.speedup == 0) return;  // (speed-up as fast as possible: no sound)
         // Keep latency bounded: drop audio if the queue grows past ~100 ms.
-        if (SDL_GetAudioStreamQueued(audio_) > 48000 * 4 / 10) return;
+        const int queued = SDL_GetAudioStreamQueued(audio_);
+        if (queued > 48000 * 4 / 10) {
+            ++audio_dropped_;
+            return;
+        }
+        if (queued == 0 && audio_started_) ++audio_ran_dry_;
+        audio_started_ = true;
         SDL_PutAudioStreamData(audio_, samples, int(frames * 4));
     }
 
@@ -2122,6 +2140,7 @@ private:
         if (settings_changed_) {
             settings_changed_ = false;
             apply_settings();
+            log_settings();
         }
         // The start screen shows a newer release itself; with it gone (or skipped), a note over the game.
         if (!update_noted_) {
@@ -3512,6 +3531,42 @@ private:
         last_refresh_ = t;
     }
 
+    void log_window() {
+        int w = 0, h = 0, pw = 0, ph = 0;
+        SDL_GetWindowSize(window_, &w, &h);
+        SDL_GetWindowSizeInPixels(window_, &pw, &ph);
+        const SDL_DisplayID display = SDL_GetDisplayForWindow(window_);
+        const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display);
+        const char* driver = SDL_GetCurrentVideoDriver();
+        std::printf("window: %dx%d (%dx%d pixels), driver %s, on display %u: %dx%d at %.0f Hz, scale %.2f\n", w, h, pw, ph,
+                    driver ? driver : "?", unsigned(display), mode ? mode->w : 0, mode ? mode->h : 0,
+                    mode ? mode->refresh_rate : 0.0f, SDL_GetDisplayContentScale(display));
+    }
+
+    void log_settings() {
+        const std::string now = settings_summary(settings);
+        if (now != logged_settings_) std::printf("%s", now.c_str());
+        logged_settings_ = now;
+    }
+
+    // Every 30 seconds (the first after 10): how well it runs, so a log shows what a player means by "slow".
+    void log_speed() {
+        const double t = seconds();
+        if (speed_since_ == 0) speed_since_ = speed_last_ = t, speed_frames_ = frames_;
+        speed_gap_ = std::max(speed_gap_, t - speed_last_);
+        speed_last_ = t;
+        const double span = t - speed_since_;
+        if (span < (speed_logged_ ? 30.0 : 10.0)) return;
+        speed_logged_ = true;
+        std::printf("speed: frame %llu: %.1f game frames/s, %.1f pictures/s, longest frame %.0f ms, %d late; sound ran dry %d times, "
+                    "dropped %d",
+                    (unsigned long long)frames_, double(frames_ - speed_frames_) / span, double(pictures_) / span,
+                    speed_gap_ * 1000.0, speed_late_, audio_ran_dry_.exchange(0), audio_dropped_.exchange(0));
+        if (const unsigned error = presenter_.take_gl_error()) std::printf("; OpenGL error 0x%04X", error);
+        std::printf("\n");
+        speed_since_ = t, speed_frames_ = frames_, pictures_ = 0, speed_late_ = 0, speed_gap_ = 0;
+    }
+
     // Speed-up: the sound plays as much faster as the game (higher too); none at "as fast as possible" (on_audio drops it).
     void speed_audio() {
         if (!audio_) return;
@@ -3522,6 +3577,7 @@ private:
 
     void pace() {
         using clock = std::chrono::steady_clock;
+        log_speed();
         if (scene_skip_ || (fast_forward_ && settings.speedup == 0)) return;  // (speed-up as fast as possible, a seen scene)
         const double period = fast_forward_ ? kFrameSeconds / settings.speedup : kFrameSeconds;
         next_frame_ += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(period));
@@ -3530,6 +3586,7 @@ private:
             std::fprintf(stderr, "perf: frame %llu: %.1f ms late\n", (unsigned long long)frames_,
                          std::chrono::duration<double>(now - next_frame_).count() * 1000.0);
         pace_late_ms_ = std::max(0.0, std::chrono::duration<double>(now - next_frame_).count()) * 1000.0;
+        if (!fast_forward_ && pace_late_ms_ > kFrameSeconds * 500.0) ++speed_late_;
         if (next_frame_ < now - std::chrono::milliseconds(100)) next_frame_ = now;  // fell behind: resync
         while (clock::now() < next_frame_) {
             auto left = next_frame_ - clock::now();
@@ -3563,6 +3620,12 @@ private:
     ntr::VideoSettings sent_video_;
     bool title_dirty_ = false;
     SDL_AudioStream* audio_ = nullptr;
+    std::atomic<int> audio_ran_dry_{0}, audio_dropped_{0};  // since the last "speed:" line
+    bool audio_started_ = false, speed_logged_ = false;
+    double speed_since_ = 0, speed_last_ = 0, speed_gap_ = 0;
+    std::uint64_t speed_frames_ = 0, pictures_ = 0;
+    int speed_late_ = 0;
+    std::string logged_settings_;
     SDL_Gamepad* gamepad_ = nullptr;
     ntr::Runtime* runtime_ = nullptr;
     std::chrono::steady_clock::time_point next_frame_;
@@ -4396,6 +4459,8 @@ int main(int argc, char** argv) {
     }
     report::set_data_dir(data_dir);
     if (!testing) report::start_log();
+    // What a report of a problem needs first: the build, the system, the CPU, memory, every graphics chip and display.
+    std::printf("%s", report::redact(report::system_info()).c_str());
     crash_report::install(testing || data_dir.empty() ? std::filesystem::path{} : data_dir / "crashes", !testing);
     if (argc >= 2 && (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
         std::fprintf(stderr,

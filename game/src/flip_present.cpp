@@ -265,7 +265,11 @@ void FlipPresenter::present(bool vsync, bool tearing) {
     // shows the latest frame at the next refresh without tearing. Sync interval 1: in step with the refresh.
     ComPtr<ID3D11Texture2D> back;
     if (SUCCEEDED(m.swapchain->GetBuffer(0, IID_PPV_ARGS(&back)))) m.context->CopyResource(back.Get(), m.shared_tex.Get());
-    m.swapchain->Present(vsync ? 1 : 0, !vsync && tearing && m.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    const HRESULT shown = m.swapchain->Present(vsync ? 1 : 0, !vsync && tearing && m.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    static int failures = 0;  // (a black window leaves no other trace)
+    if (FAILED(shown) && failures++ < 5)
+        std::printf("presentation: Present failed 0x%08lX (device: 0x%08lX)\n", static_cast<unsigned long>(shown),
+                    static_cast<unsigned long>(m.device->GetDeviceRemovedReason()));
 }
 
 }  // namespace video

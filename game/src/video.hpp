@@ -219,6 +219,7 @@ public:
     // call's. The context must be current (the thread that presents).
     void set_picture(const std::uint8_t* rgb, int w, int h, std::uint64_t serial, const Rect& ds);
     void clear_picture() { picture_on_ = false; }
+    unsigned take_gl_error();  // (logging) the oldest OpenGL error since the last call, 0 for none
     // Drawn over every frame that present() shows (the settings menu), before it is saved or swapped in.
     std::function<void()> overlay;
     void present(const ntr::Frame* frame, Filter filter, const char* screenshot = nullptr) {
