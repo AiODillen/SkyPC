@@ -58,3 +58,16 @@ pseudonymous identifier; no IP address is ever written to disk.
 - Name deny list: `name_denylist = "/path/deny.txt"` in the config, one lowercase word per line (`#` comments). It is
   read at start (a missing file stops the start); a name whose look-alike form contains a word is refused with the
   generic `invalid_name`. Matching is by substring, so keep words specific. Restart to reload.
+
+## Friends and blocks
+
+- Routes and the exact answers are in the module docs of `src/friends.rs`. Limits (all in the config): `max_friends` 200,
+  `max_requests_sent` / `max_requests_received` 50, `max_blocks` 500, `friend_request_ttl_days` 30, per-key bucket
+  `friend_req_key_per_min` 10 (burst 10), looser per-address bucket `friend_req_addr_per_min` 120 (burst 60).
+- A key waits `new_key_wait_s` (30 min) after registering before it can send a friend request (`429 too_soon`);
+  it can already accept requests.
+- Unknown tags, blocked tags (either direction), your own tag, an accept without a request and a full inbox on the
+  other side all answer the same `404 not_found`; do not "fix" that to be more helpful, it keeps tags from being probed.
+- Open requests older than 30 days are dead at once and deleted by the periodic `sweep_async`; make sure the sweep job runs.
+- Friendships, requests and blocks are the only friend data on disk; presence stays in memory (Task 6 plugs into
+  `PresenceView`).

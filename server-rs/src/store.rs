@@ -15,9 +15,9 @@
 //! | --- | --- | --- |
 //! | `accounts` | `key` (32 bytes, PK), `key_id` (8 bytes, unique), `name`, `display`, `display_skel`, `number`, `created_ms`, `renamed_ms` | one tag per key; `(display_skel, number)` unique |
 //! | `quarantine` | `skel`, `number` (PK together), `until_ms`, `holder` | freed numbers; `holder` is the renaming key (it may take its number back), NULL after a delete |
-//! | `friends` | `a`, `b`, `created_ms` | filled by the friends API (later) |
-//! | `requests` | `from_key`, `to_key`, `created_ms` | open friend requests (later) |
-//! | `blocks` | `blocker`, `blocked`, `created_ms` | (later) |
+//! | `friends` | `a`, `b`, `created_ms` | one row per friendship, `a < b` (byte order); see [`crate::friends`] |
+//! | `requests` | `from_key`, `to_key`, `created_ms` | open friend requests; older than `friend_request_ttl_days` they are dead and swept |
+//! | `blocks` | `blocker`, `blocked`, `created_ms` | one row per block; hides both ways |
 //! | `reports` | `id`, `reported`, `reporter`, `title`, `created_ms` | reports about a key are kept `report_retention_days`, also after `DELETE /v1/me`; reports made by a deleted key are removed |
 //! | `bans` | `key` (PK), `created_ms` | by key only; never addresses; kept after `DELETE /v1/me` |
 //!
@@ -150,6 +150,12 @@ pub struct StoreLimits {
     quarantine_ms: u64,
     rename_interval_ms: u64,
     report_retention_ms: u64,
+    max_friends: u32,
+    max_sent: u32,
+    max_received: u32,
+    max_blocks: u32,
+    new_key_wait_ms: u64,
+    request_ttl_ms: u64,
 }
 
 impl StoreLimits {
@@ -167,6 +173,12 @@ impl StoreLimits {
             quarantine_ms: u64::from(c.tag_quarantine_days).saturating_mul(MS_PER_DAY),
             rename_interval_ms: u64::from(c.rename_interval_days).saturating_mul(MS_PER_DAY),
             report_retention_ms: u64::from(c.report_retention_days).saturating_mul(MS_PER_DAY),
+            max_friends: c.max_friends,
+            max_sent: c.max_requests_sent,
+            max_received: c.max_requests_received,
+            max_blocks: c.max_blocks,
+            new_key_wait_ms: c.new_key_wait_s.saturating_mul(1000),
+            request_ttl_ms: u64::from(c.friend_request_ttl_days).saturating_mul(MS_PER_DAY),
         })
     }
 }
@@ -521,7 +533,8 @@ impl Store {
         self.call_async(move |db| db.set_ban(key, false, 0)).await?
     }
 
-    /// Drop expired quarantine entries and reports past their retention (run periodically).
+    /// Drop expired quarantine entries, reports past their retention and friend requests past
+    /// their lifetime (run periodically).
     ///
     /// # Errors
     /// [`StoreError`].
@@ -571,6 +584,10 @@ impl Db {
         let cutoff = now.saturating_sub(self.limits.report_retention_ms);
         self.conn
             .execute("DELETE FROM reports WHERE created_ms < ?1", [ms_to_sql(cutoff)])?;
+        self.conn.execute(
+            "DELETE FROM requests WHERE created_ms <= ?1",
+            [ms_to_sql(self.request_cutoff(now))],
+        )?;
         Ok(())
     }
 
@@ -815,5 +832,313 @@ enum Renamed {
 impl From<StoreError> for Renamed {
     fn from(_: StoreError) -> Self {
         Self::Store
+    }
+}
+
+/// Why a friends operation was refused. The HTTP answers are generic (see [`crate::friends`]):
+/// `NotFound` covers an unknown tag, yourself, a block in either direction, a request that was
+/// never sent and a full inbox on the other side, so none of those can be told apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FriendError {
+    /// Generic "no such tag / nothing to accept".
+    NotFound,
+    /// The sending key is younger than the new-key wait.
+    TooNew,
+    /// A limit of the caller's own (friends, requests sent, blocks) is reached.
+    Limit,
+    /// The store failed.
+    Unavailable,
+}
+
+impl From<rusqlite::Error> for FriendError {
+    fn from(_: rusqlite::Error) -> Self {
+        Self::Unavailable
+    }
+}
+
+impl From<StoreError> for FriendError {
+    fn from(_: StoreError) -> Self {
+        Self::Unavailable
+    }
+}
+
+/// What a friend request did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestOutcome {
+    /// The request is open (new, or it already was).
+    Pending,
+    /// The two are friends (they already were, or the other side had asked first).
+    Friends,
+}
+
+/// The two keys of a friendship in storage order.
+fn pair<'a>(a: &'a [u8; 32], b: &'a [u8; 32]) -> (&'a [u8; 32], &'a [u8; 32]) {
+    if a <= b { (a, b) } else { (b, a) }
+}
+
+/// Friends and blocks. Every method is one job on the writer; the HTTP layer never reads
+/// SQLite any other way.
+impl Db {
+    fn request_cutoff(&self, now: u64) -> u64 {
+        now.saturating_sub(self.limits.request_ttl_ms)
+    }
+
+    fn count(&self, sql: &str, p: impl rusqlite::Params) -> Result<u32, rusqlite::Error> {
+        let n: i64 = self.conn.query_row(sql, p, |r| r.get(0))?;
+        Ok(u32::try_from(n).unwrap_or(u32::MAX))
+    }
+
+    /// The key holding the tag `name#number` (matched by name skeleton, like the tag itself).
+    ///
+    /// # Errors
+    /// SQLite errors.
+    pub fn key_of_tag(&self, name: &str, number: u16) -> Result<Option<[u8; 32]>, rusqlite::Error> {
+        let k: Option<Vec<u8>> = self
+            .conn
+            .query_row(
+                "SELECT key FROM accounts WHERE display_skel = ?1 AND number = ?2",
+                params![skeleton(name), number],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(k.and_then(|k| blob32(&k)))
+    }
+
+    fn blocked_either(&self, a: &[u8; 32], b: &[u8; 32]) -> Result<bool, rusqlite::Error> {
+        Ok(self.count(
+            "SELECT COUNT(*) FROM blocks WHERE (blocker = ?1 AND blocked = ?2) OR (blocker = ?2 AND blocked = ?1)",
+            params![a.as_slice(), b.as_slice()],
+        )? > 0)
+    }
+
+    fn are_friends(&self, a: &[u8; 32], b: &[u8; 32]) -> Result<bool, rusqlite::Error> {
+        let (lo, hi) = pair(a, b);
+        Ok(self.count(
+            "SELECT COUNT(*) FROM friends WHERE a = ?1 AND b = ?2",
+            params![lo.as_slice(), hi.as_slice()],
+        )? > 0)
+    }
+
+    fn friend_count(&self, k: &[u8; 32]) -> Result<u32, rusqlite::Error> {
+        self.count("SELECT COUNT(*) FROM friends WHERE a = ?1 OR b = ?1", [k.as_slice()])
+    }
+
+    fn pending(&self, from: &[u8; 32], to: &[u8; 32], now: u64) -> Result<bool, rusqlite::Error> {
+        Ok(self.count(
+            "SELECT COUNT(*) FROM requests WHERE from_key = ?1 AND to_key = ?2 AND created_ms > ?3",
+            params![from.as_slice(), to.as_slice(), ms_to_sql(self.request_cutoff(now))],
+        )? > 0)
+    }
+
+    /// The other side of a request or accept: any tag that exists, is not `me` and is not
+    /// blocked in either direction; everything else is the same `NotFound`.
+    fn target(&self, me: &[u8; 32], name: &str, number: u16) -> Result<[u8; 32], FriendError> {
+        match self.key_of_tag(name, number)? {
+            Some(t) if t != *me && !self.blocked_either(me, &t)? => Ok(t),
+            _ => Err(FriendError::NotFound),
+        }
+    }
+
+    /// Make `me` and `t` friends (each side within its cap) and drop the requests between them.
+    fn befriend(&mut self, me: &[u8; 32], t: &[u8; 32], now: u64) -> Result<(), FriendError> {
+        if self.friend_count(me)? >= self.limits.max_friends {
+            return Err(FriendError::Limit);
+        }
+        if self.friend_count(t)? >= self.limits.max_friends {
+            return Err(FriendError::NotFound);
+        }
+        let (lo, hi) = pair(me, t);
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM requests WHERE (from_key = ?1 AND to_key = ?2) OR (from_key = ?2 AND to_key = ?1)",
+            params![lo.as_slice(), hi.as_slice()],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO friends (a, b, created_ms) VALUES (?1, ?2, ?3)",
+            params![lo.as_slice(), hi.as_slice(), ms_to_sql(now)],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// `me` asks `name#number` to be friends. A key younger than the new-key wait cannot ask;
+    /// if the other side already asked, they become friends.
+    ///
+    /// # Errors
+    /// [`FriendError`].
+    pub fn friend_request(&mut self, me: [u8; 32], name: &str, number: u16, now: u64) -> Result<RequestOutcome, FriendError> {
+        let acc = self.account(&me)?.ok_or(FriendError::NotFound)?;
+        if now < acc.created_ms.saturating_add(self.limits.new_key_wait_ms) {
+            return Err(FriendError::TooNew);
+        }
+        let t = self.target(&me, name, number)?;
+        if self.are_friends(&me, &t)? {
+            return Ok(RequestOutcome::Friends);
+        }
+        if self.pending(&t, &me, now)? {
+            self.befriend(&me, &t, now)?;
+            return Ok(RequestOutcome::Friends);
+        }
+        if self.pending(&me, &t, now)? {
+            return Ok(RequestOutcome::Pending);
+        }
+        let cutoff = ms_to_sql(self.request_cutoff(now));
+        if self.count(
+            "SELECT COUNT(*) FROM requests WHERE from_key = ?1 AND created_ms > ?2",
+            params![me.as_slice(), cutoff],
+        )? >= self.limits.max_sent
+            || self.friend_count(&me)? >= self.limits.max_friends
+        {
+            return Err(FriendError::Limit);
+        }
+        // A full inbox is told like an unknown tag: it must not show that the tag exists.
+        if self.count(
+            "SELECT COUNT(*) FROM requests WHERE to_key = ?1 AND created_ms > ?2",
+            params![t.as_slice(), cutoff],
+        )? >= self.limits.max_received
+        {
+            return Err(FriendError::NotFound);
+        }
+        self.conn.execute(
+            "INSERT OR REPLACE INTO requests (from_key, to_key, created_ms) VALUES (?1, ?2, ?3)",
+            params![me.as_slice(), t.as_slice(), ms_to_sql(now)],
+        )?;
+        Ok(RequestOutcome::Pending)
+    }
+
+    /// `me` accepts the open request from `name#number`.
+    ///
+    /// # Errors
+    /// [`FriendError`].
+    pub fn friend_accept(&mut self, me: [u8; 32], name: &str, number: u16, now: u64) -> Result<(), FriendError> {
+        let t = self.target(&me, name, number)?;
+        if !self.pending(&t, &me, now)? {
+            return Err(FriendError::NotFound);
+        }
+        self.befriend(&me, &t, now)
+    }
+
+    /// End a friendship and cancel or decline requests either way. Never fails for a missing
+    /// tag, friendship or request (idempotent, and it says nothing about the tag).
+    ///
+    /// # Errors
+    /// [`FriendError::Unavailable`].
+    pub fn friend_remove(&mut self, me: [u8; 32], name: &str, number: u16) -> Result<(), FriendError> {
+        let Some(t) = self.key_of_tag(name, number)? else { return Ok(()) };
+        self.unlink(&me, &t)
+    }
+
+    fn unlink(&mut self, me: &[u8; 32], t: &[u8; 32]) -> Result<(), FriendError> {
+        let (lo, hi) = pair(me, t);
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM friends WHERE a = ?1 AND b = ?2",
+            params![lo.as_slice(), hi.as_slice()],
+        )?;
+        tx.execute(
+            "DELETE FROM requests WHERE (from_key = ?1 AND to_key = ?2) OR (from_key = ?2 AND to_key = ?1)",
+            params![lo.as_slice(), hi.as_slice()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Block `name#number`: removes the friendship and requests both ways. Blocking someone who
+    /// blocked `me` works like any other block.
+    ///
+    /// # Errors
+    /// [`FriendError`].
+    pub fn friend_block(&mut self, me: [u8; 32], name: &str, number: u16, now: u64) -> Result<(), FriendError> {
+        let t = match self.key_of_tag(name, number)? {
+            Some(t) if t != me => t,
+            _ => return Err(FriendError::NotFound),
+        };
+        let already = self.count(
+            "SELECT COUNT(*) FROM blocks WHERE blocker = ?1 AND blocked = ?2",
+            params![me.as_slice(), t.as_slice()],
+        )? > 0;
+        if !already {
+            if self.count("SELECT COUNT(*) FROM blocks WHERE blocker = ?1", [me.as_slice()])? >= self.limits.max_blocks {
+                return Err(FriendError::Limit);
+            }
+            self.conn.execute(
+                "INSERT INTO blocks (blocker, blocked, created_ms) VALUES (?1, ?2, ?3)",
+                params![me.as_slice(), t.as_slice(), ms_to_sql(now)],
+            )?;
+        }
+        self.unlink(&me, &t)
+    }
+
+    /// Lift a block. Idempotent; says nothing about the tag.
+    ///
+    /// # Errors
+    /// [`FriendError::Unavailable`].
+    pub fn friend_unblock(&mut self, me: [u8; 32], name: &str, number: u16) -> Result<(), FriendError> {
+        let Some(t) = self.key_of_tag(name, number)? else { return Ok(()) };
+        self.conn.execute(
+            "DELETE FROM blocks WHERE blocker = ?1 AND blocked = ?2",
+            params![me.as_slice(), t.as_slice()],
+        )?;
+        Ok(())
+    }
+
+    /// The friends of `me` (key and tag), without anyone who blocked or is blocked by `me`.
+    ///
+    /// # Errors
+    /// [`FriendError::Unavailable`].
+    pub fn friends_of(&self, me: [u8; 32]) -> Result<Vec<([u8; 32], Tag)>, FriendError> {
+        let mut st = self.conn.prepare(
+            "SELECT acc.key, acc.display, acc.number FROM ( \
+                 SELECT b AS o FROM friends WHERE a = ?1 UNION ALL SELECT a AS o FROM friends WHERE b = ?1) f \
+             JOIN accounts acc ON acc.key = f.o \
+             WHERE NOT EXISTS (SELECT 1 FROM blocks \
+                 WHERE (blocker = ?1 AND blocked = f.o) OR (blocker = f.o AND blocked = ?1)) \
+             ORDER BY acc.display_skel, acc.number",
+        )?;
+        let rows = st.query_map([me.as_slice()], |r| {
+            Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (k, name, n) = row?;
+            if let (Some(k), Ok(number)) = (blob32(&k), u16::try_from(n)) {
+                out.push((k, Tag { name, number }));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Open requests `(incoming, outgoing)` of `me` as tags, live ones only and without blocked
+    /// keys.
+    ///
+    /// # Errors
+    /// [`FriendError::Unavailable`].
+    pub fn requests_of(&self, me: [u8; 32], now: u64) -> Result<(Vec<Tag>, Vec<Tag>), FriendError> {
+        let cutoff = ms_to_sql(self.request_cutoff(now));
+        let run = |sql: &str| -> Result<Vec<Tag>, FriendError> {
+            let mut st = self.conn.prepare(sql)?;
+            let rows = st.query_map(params![me.as_slice(), cutoff], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (name, n) = row?;
+                if let Ok(number) = u16::try_from(n) {
+                    out.push(Tag { name, number });
+                }
+            }
+            Ok(out)
+        };
+        let blocked = "NOT EXISTS (SELECT 1 FROM blocks \
+             WHERE (blocker = ?1 AND blocked = acc.key) OR (blocker = acc.key AND blocked = ?1))";
+        let incoming = run(&format!(
+            "SELECT acc.display, acc.number FROM requests r JOIN accounts acc ON acc.key = r.from_key \
+             WHERE r.to_key = ?1 AND r.created_ms > ?2 AND {blocked} ORDER BY r.created_ms, acc.number"
+        ))?;
+        let outgoing = run(&format!(
+            "SELECT acc.display, acc.number FROM requests r JOIN accounts acc ON acc.key = r.to_key \
+             WHERE r.from_key = ?1 AND r.created_ms > ?2 AND {blocked} ORDER BY r.created_ms, acc.number"
+        ))?;
+        Ok((incoming, outgoing))
     }
 }

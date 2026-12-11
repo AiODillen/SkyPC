@@ -4,6 +4,7 @@
 pub mod auth;
 pub mod clock;
 pub mod config;
+pub mod friends;
 pub mod limits;
 pub mod register;
 pub mod server;

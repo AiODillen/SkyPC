@@ -6,6 +6,7 @@
 //! | `POST /v1/register` | [`Auth::gate_register`] + [`Auth::verify_register`] | [`crate::register::register`] |
 //! | `POST /v1/me/rename` | [`require_signed`] | [`crate::register::rename`] |
 //! | `DELETE /v1/me` | [`require_signed`] | [`crate::register::delete_me`] |
+//! | `GET /v1/friends`, `GET /v1/friends/requests`, `POST /v1/friends/{request,accept,remove,block,unblock}` | [`require_signed`] | [`crate::friends`] |
 //!
 //! Serve with `into_make_service_with_connect_info::<SocketAddr>()`: every route needs the peer
 //! address and fails closed (`429`) without it.
@@ -19,6 +20,7 @@ use axum::routing::{delete, get, post};
 use crate::auth::{Auth, BanCheck, KeyLookup, require_signed};
 use crate::clock::Clock;
 use crate::config::{Config, ConfigError};
+use crate::friends::{self, FriendLimits, NoPresence, PresenceView};
 use crate::register::{self, Registrar};
 use crate::store::{Store, StoreLimits};
 use crate::tags::NameFilter;
@@ -30,6 +32,8 @@ pub struct AppState {
     store: Store,
     registrar: Arc<Registrar>,
     names: Arc<NameFilter>,
+    presence: Arc<dyn PresenceView>,
+    friend_limits: Arc<FriendLimits>,
 }
 
 impl AppState {
@@ -63,7 +67,28 @@ impl AppState {
             store,
             registrar: Arc::new(Registrar::new(config)?),
             names: Arc::new(names),
+            presence: Arc::new(NoPresence),
+            friend_limits: Arc::new(FriendLimits::new(config)),
         })
+    }
+
+    /// Use `presence` for friend status (default: nobody is online).
+    #[must_use]
+    pub fn with_presence(mut self, presence: Arc<dyn PresenceView>) -> Self {
+        self.presence = presence;
+        self
+    }
+
+    /// The presence table, read-only.
+    #[must_use]
+    pub fn presence(&self) -> &dyn PresenceView {
+        &*self.presence
+    }
+
+    /// The friend-request buckets.
+    #[must_use]
+    pub fn friend_limits(&self) -> &FriendLimits {
+        &self.friend_limits
     }
 
     /// The signed-request check.
@@ -102,6 +127,13 @@ pub fn router(state: AppState) -> Router {
     let signed = Router::new()
         .route("/v1/me/rename", post(register::rename))
         .route("/v1/me", delete(register::delete_me))
+        .route("/v1/friends", get(friends::list))
+        .route("/v1/friends/requests", get(friends::requests))
+        .route("/v1/friends/request", post(friends::request))
+        .route("/v1/friends/accept", post(friends::accept))
+        .route("/v1/friends/remove", post(friends::remove))
+        .route("/v1/friends/block", post(friends::block))
+        .route("/v1/friends/unblock", post(friends::unblock))
         .route_layer(from_fn_with_state(state.auth(), require_signed));
     Router::new()
         .route("/v1/register/challenge", get(register::challenge))

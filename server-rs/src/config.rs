@@ -23,6 +23,18 @@ pub struct Config {
     pub max_requests_sent: u32,
     /// Max pending friend requests received per key.
     pub max_requests_received: u32,
+    /// Max blocked keys per key.
+    pub max_blocks: u32,
+    /// Open friend requests older than this are dropped by the sweep, days.
+    pub friend_request_ttl_days: u32,
+    /// Friend requests: per-key bucket refill, requests per minute (checked first).
+    pub friend_req_key_per_min: u32,
+    /// Friend requests: per-key bucket size.
+    pub friend_req_key_burst: u32,
+    /// Friend requests: per-address bucket refill, requests per minute (loose: CGNAT is shared).
+    pub friend_req_addr_per_min: u32,
+    /// Friend requests: per-address bucket size.
+    pub friend_req_addr_burst: u32,
     /// Presence entry lifetime, seconds.
     pub presence_ttl_s: u64,
     /// Public listing lifetime, seconds.
@@ -113,6 +125,12 @@ impl Default for Config {
             max_friends: 200,
             max_requests_sent: 50,
             max_requests_received: 50,
+            max_blocks: 500,
+            friend_request_ttl_days: 30,
+            friend_req_key_per_min: 10,
+            friend_req_key_burst: 10,
+            friend_req_addr_per_min: 120,
+            friend_req_addr_burst: 60,
             presence_ttl_s: 45,
             listing_ttl_s: 60,
             new_key_wait_s: 30 * 60,
@@ -218,10 +236,16 @@ impl Config {
         {
             return bad("need 1 <= pow_base_difficulty <= pow_max_difficulty <= 32");
         }
-        let nonzero: [(&str, u64); 33] = [
+        let nonzero: &[(&str, u64)] = &[
             ("max_friends", self.max_friends.into()),
             ("max_requests_sent", self.max_requests_sent.into()),
             ("max_requests_received", self.max_requests_received.into()),
+            ("max_blocks", self.max_blocks.into()),
+            ("friend_request_ttl_days", self.friend_request_ttl_days.into()),
+            ("friend_req_key_per_min", self.friend_req_key_per_min.into()),
+            ("friend_req_key_burst", self.friend_req_key_burst.into()),
+            ("friend_req_addr_per_min", self.friend_req_addr_per_min.into()),
+            ("friend_req_addr_burst", self.friend_req_addr_burst.into()),
             ("presence_ttl_s", self.presence_ttl_s),
             ("listing_ttl_s", self.listing_ttl_s),
             ("relay_replay_window", self.relay_replay_window.into()),
@@ -253,7 +277,7 @@ impl Config {
             ("pow_rate_threshold_per_min", self.pow_rate_threshold_per_min.into()),
             ("pow_challenge_ttl_s", self.pow_challenge_ttl_s),
         ];
-        for (name, v) in nonzero {
+        for &(name, v) in nonzero {
             if v == 0 {
                 return Err(ConfigError(format!("{name} must be non-zero")));
             }
@@ -274,6 +298,9 @@ mod tests {
         let c = Config::default();
         assert_eq!((c.max_friends, c.max_requests_sent, c.max_requests_received), (200, 50, 50));
         assert_eq!((c.presence_ttl_s, c.listing_ttl_s, c.new_key_wait_s), (45, 60, 1800));
+        assert_eq!((c.max_blocks, c.friend_request_ttl_days), (500, 30));
+        assert_eq!((c.friend_req_key_per_min, c.friend_req_key_burst), (10, 10));
+        assert_eq!((c.friend_req_addr_per_min, c.friend_req_addr_burst), (120, 60));
         assert_eq!(c.relay_replay_window, 1024);
         assert_eq!((c.relay_room_bytes_per_s, c.relay_room_burst_bytes), (32768, 524_288));
         assert_eq!((c.relay_players_per_room, c.relay_rooms_per_key, c.relay_rooms_per_addr), (4, 2, 4));
@@ -315,6 +342,12 @@ mod tests {
         bad(|c| c.tag_min = 5000);
         bad(|c| c.max_owners_per_name = 9001);
         bad(|c| c.max_friends = 0);
+        bad(|c| c.max_blocks = 0);
+        bad(|c| c.friend_request_ttl_days = 0);
+        bad(|c| c.friend_req_key_per_min = 0);
+        bad(|c| c.friend_req_key_burst = 0);
+        bad(|c| c.friend_req_addr_per_min = 0);
+        bad(|c| c.friend_req_addr_burst = 0);
         bad(|c| c.relay_replay_window = 0);
         bad(|c| c.relay_room_bytes_per_s = 0);
         bad(|c| c.relay_room_burst_bytes = 100);
