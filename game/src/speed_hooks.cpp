@@ -263,6 +263,7 @@ extern "C" void eos_tc_wait_check(NtrCpu* c) {
 extern "C" void eos_tc_action_begin(NtrCpu* c) {
     // (every way of choosing an action ends here, the menus' own too: this is where a turn is told to the other games)
     coop::turns::chosen(c);
+    coop::turns::after_chosen(c);  // (tests only)
     if (!tc_on()) return;
     tc_current = ntr_rd32(c, kLeaderPtr);
     if (cfie::coop && tc_current && std::getenv("EOS_COOP_TRACE")) {  // (testing: which member does what, enum action)

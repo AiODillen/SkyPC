@@ -408,3 +408,11 @@ correcting positions or HP if they ever differ (only the generator is set right)
 
 The game's own local wireless (Friend Rescue, mail exchange) could run over melonDS's Wi-Fi emulation (`Wifi.cpp` is
 built) between two PCs; see the inherited plan in ARCHITECTURE.md.
+
+### Recruiting (2026-12-11)
+Only the player whose Pokemon defeated the one that may join is asked (join, nickname, name keyboard). The recruit goes to
+that player's roster (Chimecho assembly), never into a team slot, so the floor stays identical in all games; the others see a
+"Player N is recruiting a Pokemon" notice and wait. Hooks: `eos_try_recruit` (instead TryRecruit), `eos_recruit_tail` (jump
+0230ed98 -> 0230ef98). The dungeon team has no AI members in co-op (only the players' own Pokemon). Test: `--recruit`
+(`EOS_TEST_RECRUIT`, `EOS_TEST_ANSWERS=1,1,1`: enemy forced into a recruit on turn 6, scripted answers).
+Not yet: custom "sent to assembly" text (the stock "joined" message shows), shop and trap tests.

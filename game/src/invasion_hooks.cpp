@@ -427,7 +427,9 @@ extern "C" int eos_invasion_swap(NtrCpu* c) {  // r7: the user, r6: the target (
     return invasion::holds_on(c, c->r[7], "swap") || invasion::holds_on(c, c->r[6], "swap");
 }
 extern "C" int eos_invasion_evolve(NtrCpu* c) { return invasion::is_invader(c, c->r[6]); }  // r6: the victor
+extern "C" int eos_test_recruit(NtrCpu* c);  // (coop_run.cpp: tests only)
 extern "C" int eos_invasion_recruit(NtrCpu* c) {  // RecruitCheck(leader, target)
+    if (eos_test_recruit(c)) return 1;
     if (!invasion::is_invader(c, invasion::monster_of(c, c->r[1]))) return 0;
     invasion::note("no recruit");
     c->r[0] = 0;

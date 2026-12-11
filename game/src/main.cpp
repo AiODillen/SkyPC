@@ -4504,6 +4504,13 @@ private:
                     record_step("gpad " + std::to_string(who) + " " + std::to_string(v));
                 }
             }
+        {  // Someone else's Pokemon recruited one: that player answers the questions, this game waits (shown while it lasts).
+            static int shown = 0;
+            const int who = coop::turns::recruiting_player();
+            if (who != shown && who > 0)
+                ui::push_toast({"info", "Player " + std::to_string(who) + " is recruiting a Pokemon", "Please wait until they are done.", std::chrono::seconds(30)});
+            shown = who;
+        }
         // Turn sync, another game's turn: only what closes messages (movement is read by more than one road in the game).
         if (presenter_.dungeon() && !coop::turns::asking() &&
             coop::turns::elsewhere(cfie::coop_acting_slot.load(std::memory_order_relaxed))) {

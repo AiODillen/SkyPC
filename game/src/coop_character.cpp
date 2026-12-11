@@ -128,7 +128,10 @@ extern "C" void eos_coop_team(NtrCpu* c) {
         if (was.entries[size_t(i) * kEntry] & 1) own.push_back(i);
     for (int k = 1; k < cfie::coop_players; ++k)
         if (!characters[size_t(k)].empty()) guests.push_back(k);
-    const int kept = std::min(int(own.size()), 4 - int(guests.size()));
+    // No AI party members (owner, 2026-12-11): the host's hero, and only as many more of the host's members as there are
+    // players without a character of their own (tests and old saves) to play them.
+    const int without = std::max(0, cfie::coop_players - 1 - int(guests.size()));
+    const int kept = std::min({int(own.size()), 1 + without, 4 - int(guests.size())});
     std::array<int, 4> seat{-1, -1, -1, -1};
     int place = 0;
     for (; place < kept; ++place) {

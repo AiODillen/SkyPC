@@ -361,6 +361,44 @@ int walk_of(NtrCpu* c, const std::vector<uint8_t>& m) {  // the direction, if th
     return -1;
 }
 
+// Testing (EOS_TEST_RECRUIT=1): every enemy is down to 1 HP at each turn, and every defeated one asks to join the team, so
+// an ordinary attack leads to the recruiting questions. All games do it at the same turn.
+bool defeat_due = false;  // (testing) this turn's action is the enemy's defeat
+bool recruit_test_on() {
+    static const bool on = std::getenv("EOS_TEST_RECRUIT") != nullptr;
+    return on;
+}
+void hurt_enemies(NtrCpu* c) {
+    if (!recruit_test_on()) return;
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    for (uint32_t i = 4; d && i < 20; ++i) {
+        const uint32_t e = ntr_rd32(c, d + kEntities + 4 * i);
+        if (!e || ntr_rd32(c, e) != 1) continue;
+        if (const uint32_t info = ntr_rd32(c, e + 0xB4); ntr_rd16(c, info + 0x10) > 1) ntr_wr16(c, info + 0x10, 1);
+    }
+}
+
+// (turn 6, once) the first enemy is defeated by the acting Pokemon: the game goes on to ask about recruiting it.
+void defeat_first_enemy(NtrCpu* c) {
+    const uint32_t d = ntr_rd32(c, kDungeonPtr), killer = ntr_rd32(c, kLeaderPtrAt);
+    for (uint32_t i = 4; d && killer && i < 20; ++i) {
+        const uint32_t e = ntr_rd32(c, d + kEntities + 4 * i);
+        if (!e || ntr_rd32(c, e) != 1) continue;
+        uint32_t saved[16];
+        std::memcpy(saved, c->r, sizeof saved);
+        c->r[13] = (c->r[13] - 0x60) & ~7u;
+        const uint32_t info = c->r[13] + 0x10;  // (0x48 bytes, as in the damage code)
+        std::fprintf(stderr, "seamless: test: enemy %u is defeated and offered to join\n", i);
+        c->r[0] = info, c->r[1] = e;
+        ntr_call(c, 0x022F9A64);  // FillRecruitInfo
+        c->r[0] = killer, c->r[1] = e, c->r[2] = info;
+        ntr_call(c, 0x0230EAD8);  // TryRecruit
+        std::fprintf(stderr, "seamless: test: recruited %u\n", c->r[0] & 0xFF);
+        std::memcpy(c->r, saved, sizeof saved);
+        return;
+    }
+}
+
 uint64_t state_hash(NtrCpu* c) {  // what every game must agree on at a turn: the generator, who stands where, their HP
     uint64_t h = 1469598103934665603ull;
     const auto mix = [&h](uint32_t v) { h = (h ^ v) * 1099511628211ull; };
@@ -483,8 +521,33 @@ namespace {
 // A question the game asks while turns run (learn a move, yes or no) comes up in every game at the same point. One player
 // answers it; the other games wait there and take the answer. `fn` is the game function that asks, `data`/`size` what it
 // changes besides its result.
+int test_answer() {  // testing: the next of EOS_TEST_ANSWERS, or -1
+    static std::vector<int> answers = [] {
+        std::vector<int> v;
+        if (const char* s = std::getenv("EOS_TEST_ANSWERS"))
+            for (const char* p = s; *p;) {
+                v.push_back(std::atoi(p));
+                while (*p && *p != ',') ++p;
+                if (*p == ',') ++p;
+            }
+        return v;
+    }();
+    static size_t next = 0;
+    return next < answers.size() ? answers[next++] : -1;
+}
+std::atomic<int> recruiting_who{0};  // (1-based) whose recruiting this game waits for; 0: none
+bool recruiting_here = false;  // this game runs the recruiting (the tail of TryRecruit sends it to the roster)
 bool inside = false;  // (what a question asks in turn, such as its "are you sure?", belongs to who answers it)
 int ask(NtrCpu* c, uint32_t fn, int chooser, uint32_t data, uint32_t size) {
+    if (inside && recruiting_here) {  // (a question of the recruiting: only this game is asking; tests answer it by script)
+        if (const int a = test_answer(); a >= 0) {
+            if (fn == 0x0234FC14)
+                for (uint32_t i = 0; i < 7; ++i) ntr_wr8(c, data + i, uint8_t("Tester"[i]));
+            c->r[0] = uint32_t(a);
+            return 1;
+        }
+        return 0;
+    }
     if (inside || !active() || size + 0 > kAnswerBytes) return 0;
     {
         std::lock_guard<std::mutex> hold(lock);
@@ -525,7 +588,13 @@ int ask(NtrCpu* c, uint32_t fn, int chooser, uint32_t data, uint32_t size) {
             continue;
         }
         inside = true, question_here = true;  // (ours, or theirs and they are gone)
-        ntr_call(c, fn);
+        if (const int auto_answer = fn == 0x0230EAD8 ? -1 : test_answer(); auto_answer >= 0) {
+            if (fn == 0x0234FC14)  // the name keyboard: "Tester" is typed
+                for (uint32_t i = 0; i < 7; ++i) ntr_wr8(c, data + i, uint8_t("Tester"[i]));
+            c->r[0] = uint32_t(auto_answer);
+        } else {
+            ntr_call(c, fn);
+        }
         inside = false, question_here = false;
         result = c->r[0] & 0xFF;
         std::vector<uint8_t> m(kMessage);
@@ -543,7 +612,17 @@ int ask(NtrCpu* c, uint32_t fn, int chooser, uint32_t data, uint32_t size) {
     return 1;
 }
 }  // namespace
+bool test_recruit() { return recruit_test_on(); }
+void after_chosen(NtrCpu* c) {  // (testing) once the turn is told: the action runs, the first enemy is defeated first
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        if (!defeat_due) return;
+        defeat_due = false;
+    }
+    defeat_first_enemy(c);
+}
 bool asking() { return question_here.load(std::memory_order_relaxed); }
+int recruiting_player() { return recruiting_who.load(std::memory_order_relaxed); }
 
 void loop_top(NtrCpu* c) {
     if (!active()) return;
@@ -575,9 +654,11 @@ void chosen(NtrCpu* c) {
             for (uint32_t i = 0; i < kept_prng.size(); ++i) ntr_wr8(c, kPrng + i, kept_prng[i]);
     }
     executing = true;
+    hurt_enemies(c);
     const uint64_t h = state_hash(c);
     std::lock_guard<std::mutex> hold(lock);
     ++seq;
+    defeat_due = recruit_test_on() && seq == 6;
     if (std::getenv("EOS_COOP_TRACE")) {
         std::fprintf(stderr, "seamless: turn %u slot %d action %u state %016llx\n", seq, slot, unsigned(info ? ntr_rd16(c, info + kActionAt) : 0),
                      static_cast<unsigned long long>(h));
@@ -628,17 +709,53 @@ int ask_moves(NtrCpu* c) {  // which move to forget: the player of that Pokemon,
 int ask_yes_no(NtrCpu* c) {  // buying, selling and the like: whoever started the dungeon
     return ask(c, 0x0234E118, 0, 0, 0);
 }
-int ask_message_yes_no(NtrCpu* c) {  // a recruit asking to join, and whether to name it
-    return ask(c, 0x0234E3C0, 0, 0, 0);
+// Recruiting: only the player whose Pokemon defeated the one that may join is asked (join, nickname, name) and gets it, into the
+// roster (Chimecho assembly), not the team. The other games show a notice and wait; the floor stays the same in all of them.
+int ask_message_yes_no(NtrCpu* c) { return ask(c, 0x0234E3C0, 0, 0, 0); }
+int ask_name(NtrCpu* c) { return ask(c, 0x0234FC14, 0, c->r[0], 10); }
+int try_recruit(NtrCpu* c) {  // TryRecruit(defeater, recruit, info)
+    if (inside || !active()) return 0;
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        if (!executing) return 0;
+    }
+    const uint32_t user = c->r[0], recruit = c->r[1];
+    const int who = std::max(0, coop::owner(c, user));
+    recruiting_who = who == local ? 0 : who + 1;
+    recruiting_here = who == local;
+    const int done = ask(c, 0x0230EAD8, who, 0, 0);
+    recruiting_here = false;
+    recruiting_who = 0;
+    if (done && who != local && (c->r[0] & 0xFF)) {  // joined elsewhere: it leaves the floor here as well
+        c->r[0] = recruit, c->r[1] = 563 /* DAMAGE_SOURCE_TRANSFORM_FRIEND */, c->r[2] = user;
+        ntr_call(c, 0x022F8938);  // HandleFaint
+        c->r[0] = 1;
+    }
+    return done;
 }
-int ask_name(NtrCpu* c) {  // the recruit's name keyboard: the name is written to r0 (10 characters)
-    return ask(c, 0x0234FC14, 0, c->r[0], 10);
+// Inside TryRecruit, where it would put the recruit into a team slot: it goes to the roster instead, and leaves the floor.
+int recruit_tail(NtrCpu* c) {
+    if (!recruiting_here) return 0;
+    c->r[0] = c->r[13] + 0xAC, c->r[1] = 0xFFFFFFFFu;
+    ntr_call(c, 0x0230F070);  // adds the member to the roster
+    c->r[0] = c->r[9], c->r[1] = 563, c->r[2] = c->r[10];
+    ntr_call(c, 0x022F8938);  // HandleFaint(recruit, TRANSFORM_FRIEND, defeater)
+    c->r[4] = 1, c->r[5] = 0;
+    std::fprintf(stderr, "seamless: recruit sent to the assembly\n");
+    return 1;
 }
 }  // namespace coop::turns
 
 extern "C" int eos_ask_moves(NtrCpu* c) { return coop::turns::ask_moves(c); }
 extern "C" int eos_ask_yes_no(NtrCpu* c) { return coop::turns::ask_yes_no(c); }
+extern "C" int eos_test_recruit(NtrCpu* c) {  // RecruitCheck: (testing) a defeated enemy always asks to join
+    if (!coop::turns::test_recruit()) return 0;
+    c->r[0] = 1;
+    return 1;
+}
 extern "C" int eos_ask_join(NtrCpu* c) { return coop::turns::ask_message_yes_no(c); }
+extern "C" int eos_try_recruit(NtrCpu* c) { return coop::turns::try_recruit(c); }
+extern "C" int eos_recruit_tail(NtrCpu* c) { return coop::turns::recruit_tail(c); }
 extern "C" int eos_ask_name(NtrCpu* c) { return coop::turns::ask_name(c); }
 
 extern "C" int eos_turn_stairs(NtrCpu* c) {  // StairsMenuAfterStep: only the one whose turn it is answers it

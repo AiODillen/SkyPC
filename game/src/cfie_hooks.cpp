@@ -1655,6 +1655,8 @@ extern "C" int eos_ask_moves(NtrCpu*);
 extern "C" int eos_ask_yes_no(NtrCpu*);
 extern "C" int eos_ask_join(NtrCpu*);
 extern "C" int eos_ask_name(NtrCpu*);
+extern "C" int eos_try_recruit(NtrCpu*);
+extern "C" int eos_recruit_tail(NtrCpu*);
 extern "C" int eos_turn_stairs(NtrCpu*);
 extern "C" int eos_run_rand(NtrCpu*);
 extern "C" void eos_run_floor(NtrCpu*, const uint32_t*);
@@ -1794,6 +1796,8 @@ void* find_hook(const char* name) {
         {"eos_run_rand", reinterpret_cast<void*>(&eos_run_rand)},
         {"eos_ask_moves", reinterpret_cast<void*>(&eos_ask_moves)},
         {"eos_ask_join", reinterpret_cast<void*>(&eos_ask_join)},
+        {"eos_try_recruit", reinterpret_cast<void*>(&eos_try_recruit)},
+        {"eos_recruit_tail", reinterpret_cast<void*>(&eos_recruit_tail)},
         {"eos_ask_name", reinterpret_cast<void*>(&eos_ask_name)},
         {"eos_ask_yes_no", reinterpret_cast<void*>(&eos_ask_yes_no)},
         {"eos_turn_stairs", reinterpret_cast<void*>(&eos_turn_stairs)},

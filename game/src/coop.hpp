@@ -126,9 +126,14 @@ void write(NtrCpu* c);
 void note_cheats(std::uint8_t cheats);
 void chosen(NtrCpu* c);
 void loop_top(NtrCpu* c);  // each pass of the turn's wait
+void after_chosen(NtrCpu* c);
+bool test_recruit();         // testing: EOS_TEST_RECRUIT
 bool asking();             // this game's player is answering a question every game asked
 int ask_moves(NtrCpu* c);
 int ask_yes_no(NtrCpu* c);
 int ask_message_yes_no(NtrCpu* c);
 int ask_name(NtrCpu* c);
+int try_recruit(NtrCpu* c);
+int recruit_tail(NtrCpu* c);
+int recruiting_player();  // (1-based) whose recruiting this game waits for; 0: none
 }  // namespace coop::turns

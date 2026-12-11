@@ -31,6 +31,7 @@ def main():
     ap.add_argument("--menu", action="store_true", help="with --run: player two answers in the real vote window")
     ap.add_argument("--story", action="store_true", help="with --leave: player two is at the same story point")
     ap.add_argument("--on", action="store_true", help="with --leave: the starter goes straight on into another dungeon")
+    ap.add_argument("--recruit", action="store_true", help="with --run: defeated enemies ask to join; one player answers for all")
     ap.add_argument("--learn", action="store_true", help="with --run: levels bring new moves; the menu is answered once for all")
     ap.add_argument("--stairs", action="store_true", help="with --run: the stairs are taken and the next floor is played")
     ap.add_argument("--defeat", action="store_true", help="with --run: the dungeon is lost")
@@ -90,6 +91,16 @@ def main():
         scripts["one"] = ["4400 stairs" if l.startswith("4400 ") else l for l in scripts["one"]]
         if "4400 stairs" not in scripts["one"]:
             scripts["one"].append("4400 stairs")
+    if a.recruit:  # (the recruiting messages take many presses)
+        for side in ("one", "two"):
+            scripts[side] += [f"{f} press {'A' if f // 5 % 2 else 'B'} 2" for f in range(4600, end - 700, 55)
+                              if not any(l.startswith(f"{f} ") for l in scripts[side])]
+        for side in ("one", "two"):  # (the name keyboard: Start picks "END", then A)
+            scripts[side] += [f"{f} press Start 2" for f in range(6000, end - 700, 220)
+                              if not any(l.startswith(f"{f} ") for l in scripts[side])]
+        env["EOS_TEST_RECRUIT"] = "1"
+        env["EOS_TEST_ANSWERS"] = "1,1,1"  # (whoever is asked: yes, give it a name, "Tester")
+        end = max(end, 12000)
     if a.learn:
         end = max(end, 17000)  # (four Pokemon level up one message at a time)
     if a.learn:  # (15 levels: more moves than fit)
@@ -157,13 +168,29 @@ def main():
             if a.stay:
                 continue
             fails += [f"{side}: no line {w!r}" for w in want if w not in t]
-            least = 5 if a.learn else 10  # (--learn: the questions take most of the run)
+            least = 5 if a.learn or a.recruit else 10  # (--learn: the questions take most of the run)
             if not a.lost and len(re.findall(r"^seamless: turn \d+ ", t, re.M)) < least:
                 fails.append(f"{side}: fewer than {least} turns taken")
             if not a.stay and not a.lost and t.count(" (a guest's)") < min(a.players - 1, 3):
                 fails.append(f"{side}: not every joiner's own character is in the team")
             if "strayed" in t:
                 fails.append(f"{side}: " + re.search(r"seamless: turn \d+: strayed.*", t).group(0))
+        if a.recruit:
+            asked = {side: len(re.findall(r"^seamless: question asked", t, re.M)) for side, t in text.items()}
+            here = sum(t.count("seamless: answered ") for t in text.values())
+            if min(asked.values()) < 1 or len(set(asked.values())) != 1:
+                fails.append(f"no recruiting question, or not in every game: {asked}")
+            elif here != asked["one"] or sum(len(re.findall(r"^seamless: player \d answered ", t, re.M)) for t in text.values()) != here * (a.players - 1):
+                fails.append("a question was not answered once and taken by the others")
+            lists = {side: re.findall(r"^seamless: question settled .*$", t, re.M) for side, t in text.items()}
+            if len({tuple(v) for v in lists.values()}) != 1:
+                fails.append("the answers differ between the games")
+            done = {side: re.findall(r"^seamless: test: recruited (\d+)", t, re.M) for side, t in text.items()}
+            sent = {side: len(re.findall(r"^seamless: recruit sent to the assembly", t, re.M)) for side, t in text.items()}
+            if sorted(sent.values()) != [0, 1]:  # only the defeater's game gets the recruit, and in its roster
+                fails.append(f"the recruit should go to one game's assembly only: {sent}")
+            if len({tuple(v) for v in done.values()}) != 1 or not all(done.values()):
+                fails.append(f"the recruit did not end the same everywhere: {done}")
         if a.learn:
             here = sum(t.count("seamless: answered ") for t in text.values())
             there = {side: len(re.findall(r"^seamless: player \d answered ", t, re.M)) for side, t in text.items()}
