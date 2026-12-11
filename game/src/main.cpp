@@ -235,6 +235,7 @@ public:
         init_ui();
         log_window();
         log_settings();
+        gpu_chosen_ = settings.gpu;
 
         SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 48000};
         audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
@@ -2300,6 +2301,7 @@ private:
         a.settings = &settings;
         a.bindings = &settings.controls;
         a.compute_available = presenter_.has_compute();
+        a.gpu_name = presenter_.gpu_name();
         a.settings_changed = [this] { settings_changed_ = true; };
         a.save_settings = [this] {
             if (!settings_path.empty()) save_settings(settings_path, settings);
@@ -2658,6 +2660,8 @@ private:
     // Puts edited settings into effect as they are changed (the game is running behind the menu).
     void apply_settings() {
         settings_dirty_ = true;
+        if (gpu_chosen_ < 0) gpu_chosen_ = settings.gpu;
+        if (gpu_chosen_ != settings.gpu) report::prefer_gpu(gpu_chosen_ = settings.gpu, true);
         if (checkpoint_recorder_.is_open()) checkpoint_settings_.push_back({uint64_t(frames_), settings});
         // A setting that changes the emulation, changed during a recording: the replay drifts from here.
         if (recorder.is_open()) {
@@ -3626,6 +3630,7 @@ private:
     std::uint64_t speed_frames_ = 0, pictures_ = 0;
     int speed_late_ = 0;
     std::string logged_settings_;
+    int gpu_chosen_ = -1;  // Settings::gpu as last asked of the system
     SDL_Gamepad* gamepad_ = nullptr;
     ntr::Runtime* runtime_ = nullptr;
     std::chrono::steady_clock::time_point next_frame_;
@@ -4575,6 +4580,7 @@ int main(int argc, char** argv) {
     }
     Settings settings;
     if (!settings_path.empty()) load_settings(settings_path, settings);
+    report::prefer_gpu(settings.gpu, false);
 
     ntr::RuntimeOptions options;
     uint64_t exit_after_frames = 0, crash_at_frame = 0, abort_at_frame = 0, report_at_frame = 0;

@@ -255,6 +255,7 @@ bool Presenter::init(SDL_Window* window, bool allow_flip_model) {
         return false;
     }
     gl43_ = GLAD_GL_VERSION_4_3 != 0;
+    if (const char* name = reinterpret_cast<const char*>(glGetString(GL_RENDERER))) gpu_name_ = name;
     SDL_GL_SetSwapInterval(0);  // the frontend paces frames to the DS refresh rate itself
     std::printf("OpenGL %s (%s)\n", reinterpret_cast<const char*>(glGetString(GL_VERSION)),
                 reinterpret_cast<const char*>(glGetString(GL_RENDERER)));

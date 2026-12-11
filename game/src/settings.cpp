@@ -76,6 +76,7 @@ const char* const kPacings[] = {"vsync", "variable"};
 const char* const kAligns[] = {"top", "middle", "bottom"};
 const char* const kRenderers[] = {"software", "opengl", "compute"};
 const char* const kFilters[] = {"nearest", "linear", "sharp"};
+const char* const kGpus[] = {"auto", "high", "low"};
 const char* const kTextureSmoothings[] = {"off", "smooth", "sharp"};
 const char* const kSpriteSmoothings[] = {"off", "sharp", "pixel-art"};
 const char* const kLanguages[] = {"english", "french", "german", "spanish"};
@@ -163,6 +164,7 @@ const Field kFields[] = {
               return parse_int(v, 1, 16, s.scale);
           }},
     ENUM_FIELD("graphics.filter", filter, kFilters),
+    ENUM_FIELD("graphics.gpu", gpu, kGpus),
     BOOL_FIELD("graphics.better_polygons", better_polygons),
     BOOL_FIELD("graphics.hires_coordinates", hires_coordinates),
     BOOL_FIELD("graphics.stable_textures", stable_textures),

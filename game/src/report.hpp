@@ -38,6 +38,10 @@ void attach_parent_console();
 // run's log is kept as skypc.prev.log). Windows only.
 void start_log();
 std::filesystem::path log_path();
+// The graphics chip setting (Settings::gpu), to be asked of the system before the window opens. Windows: this program's
+// entry among Windows' own graphics preferences (`chosen`: the player just changed it, so Automatic removes the entry;
+// otherwise Automatic leaves what Windows has). Linux: the PRIME offload variables, for this run.
+void prefer_gpu(int choice, bool chosen);
 // The head (`head` lines) and tail (`tail` lines) of a text file, with a note where lines were left out.
 std::string read_lines(const std::filesystem::path& path, size_t head, size_t tail);
 std::vector<uint8_t> read_file(const std::filesystem::path& path);

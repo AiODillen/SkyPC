@@ -106,6 +106,7 @@ struct Settings {
     bool display_rate = false;  // with interpolate: 3D at the display's refresh rate (OpenGL/compute renderers)
     Pacing pacing = Pacing::Vsync;  // with display_rate
     int rate_cap = 0;           // with Pacing::Variable: frames per second to present (0 = the display's refresh rate)
+    int gpu = 0;  // graphics chip: 0 automatic, 1 high performance, 2 power saving (takes effect at the next start)
     // Audio
     int volume = 100;  // percent
     bool menu_sounds = true;  // the game's own sounds for the menus

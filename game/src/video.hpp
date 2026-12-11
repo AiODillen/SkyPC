@@ -2,6 +2,7 @@
 // and scales the two screens into the window.
 #pragma once
 
+#include <string>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -219,6 +220,7 @@ public:
     // call's. The context must be current (the thread that presents).
     void set_picture(const std::uint8_t* rgb, int w, int h, std::uint64_t serial, const Rect& ds);
     void clear_picture() { picture_on_ = false; }
+    const std::string& gpu_name() const { return gpu_name_; }
     unsigned take_gl_error();  // (logging) the oldest OpenGL error since the last call, 0 for none
     // Drawn over every frame that present() shows (the settings menu), before it is saved or swapped in.
     std::function<void()> overlay;
@@ -254,6 +256,7 @@ public:
     bool poll_gpu_time(std::uint64_t& serial, double& ms);
 
 private:
+    std::string gpu_name_;
     SDL_Surface* read_back(unsigned target, int width, int height);  // the pixels of a framebuffer, top row first
     void save_png(const char* path, unsigned target, int width, int height);
     void gpu_begin();

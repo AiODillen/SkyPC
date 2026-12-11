@@ -6,6 +6,8 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- Settings > Video > Graphics chip on a two-chip laptop (Windows): each choice, restart, the log's `OpenGL` line names the
+  expected chip - in particular that Power saving beats the .exe's own high-performance request.
 - Windows laptop with two graphics chips (next release): the log's `OpenGL ... (...)` line names the NVIDIA/AMD chip.
 - Reports on 0.6.9-3 (recomplauncher.com): "black screen and audio lag" (id 197519: ran on Intel HD 630; black screen
   cause unknown, ask for a retry on the new build, then `--no-flip-model`); "screen twitches sometimes" (GTX 1650, ask

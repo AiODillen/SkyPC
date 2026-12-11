@@ -227,6 +227,45 @@ std::string redact(std::string text) {
     return text;
 }
 
+void prefer_gpu(int choice, bool chosen) {
+#ifdef _WIN32
+    if (choice == 0 && !chosen) return;
+    wchar_t exe[MAX_PATH] = {};
+    const DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (!length || length >= MAX_PATH) return;
+    const wchar_t* const key = L"Software\\Microsoft\\DirectX\\UserGpuPreferences";
+    wchar_t have[256] = {};
+    DWORD size = sizeof have - sizeof(wchar_t);
+    RegGetValueW(HKEY_CURRENT_USER, key, exe, RRF_RT_REG_SZ, nullptr, have, &size);
+    std::wstring value = have;  // (other preferences of the same entry are kept)
+    if (const size_t at = value.find(L"GpuPreference="); at != std::wstring::npos) {
+        const size_t end = value.find(L';', at);
+        value.erase(at, end == std::wstring::npos ? std::wstring::npos : end - at + 1);
+    }
+    if (choice) value += choice == 1 ? L"GpuPreference=2;" : L"GpuPreference=1;";
+    HKEY open = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, key, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &open, nullptr) != ERROR_SUCCESS) {
+        std::printf("graphics chip: cannot write the Windows preference\n");
+        return;
+    }
+    if (value.empty())
+        RegDeleteValueW(open, exe);
+    else
+        RegSetValueExW(open, exe, 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
+                       DWORD((value.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(open);
+#elif defined(__linux__)
+    if (choice != 1 || chosen) return;  // (set before the window opens; Power saving is the system's default)
+    setenv("DRI_PRIME", "1", 0);
+    if (std::filesystem::exists("/proc/driver/nvidia/version")) {
+        setenv("__NV_PRIME_RENDER_OFFLOAD", "1", 0);
+        setenv("__GLX_VENDOR_LIBRARY_NAME", "nvidia", 0);
+    }
+#else
+    (void)choice, (void)chosen;
+#endif
+}
+
 std::string system_info() {
     std::ostringstream o;
     o << "skypc " << version() << "\n";

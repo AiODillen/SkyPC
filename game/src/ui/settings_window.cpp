@@ -99,7 +99,7 @@ std::string path_text(const fs::path& path) {
 // Features that are still being proven (alpha): their row carries the warning icon and a note heads their help.
 bool is_experimental(const Rml::String& key) {
     static const char* const kRows[] = {"Aspect ratio", "3D frame rate", "Frame pacing", "Frame rate limit",
-                                        "Texture smoothing"};
+                                        "Texture smoothing", "Graphics chip"};
     return std::find(std::begin(kRows), std::end(kRows), key) != std::end(kRows);
 }
 
@@ -494,6 +494,13 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                            cfg().pacing != Pacing::Variable;
                 });
         }
+#ifndef __APPLE__
+        enum_row(
+            leftPane, rightPane, "Graphics chip", SETTING(gpu), {0, 1, 2},
+            {"Automatic", "High performance", "Power saving"},
+            "For PCs with two graphics chips, such as most gaming laptops. Takes effect the next time the game starts."
+            "<br/><br/>In use now: " + app().gpu_name);
+#endif
         enum_row(
             leftPane, rightPane, "Scaling filter", SETTING(filter), {0, 1, 2},
             {"Nearest (pixel edges)", "Linear (smooth)", "Sharp (crisp pixels)"},
