@@ -331,6 +331,7 @@ std::unique_ptr<Session> Session::host(const Carrier& carrier, const std::string
     impl->carrier = carrier;
     impl->host = std::make_unique<Host>(game, start);
     Host& h = *impl->host;
+    h.name_seats();
     if (!impl->wait([&] { return h.guests() >= guests && h.all_ready(); }, now_ms() + std::uint64_t(seconds) * 1000, idle)) {
         error = "not everyone arrived";
         return nullptr;

@@ -2801,6 +2801,11 @@ private:
     bool net_frame() {
         netplay::Frame f;
         if (!net_->next_frame(local_pad(), f, [this] { return pump_events(); })) {
+            if (run_phase_ == Run::On && !quit_requested_) {  // (seamless: the game goes on)
+                run_alone("the one who started it is gone");
+                update_input();
+                return true;
+            }
             std::fprintf(stderr, "coop: the session is over (%s)\n", net_->error().empty() ? "stopped" : net_->error().c_str());
             net_over_ = net_->error().empty() ? "The host ended the game." : net_->error();
             return false;
@@ -2836,7 +2841,10 @@ private:
                 continue;
             }
             if (d[0] == 'V' && d.size() == 3) {
-                vote_from_ = mail.from, vote_dungeon_ = d[1] | d[2] << 8, vote_since_ = frames_;
+                if (asking_ || run_phase_ != Run::None)  // (busy: nobody waits for this player)
+                    seamless_->mail(mail.from, {'A', 0});
+                else
+                    vote_from_ = mail.from, vote_dungeon_ = d[1] | d[2] << 8, vote_since_ = frames_;
                 continue;
             }
             if (d[0] == 'A' && d.size() >= 2) {
@@ -2927,6 +2935,7 @@ private:
             net_.reset();
         }
         coop::run::cancel();
+        if (run_index_ > 0 && run_phase_ != Run::Waiting) go_home_at_ = frames_ + 60;  // (its game was taken to the dungeon)
         if (run_saved_) {
             settings = *run_saved_;
             run_saved_.reset();
@@ -2953,7 +2962,10 @@ private:
             return true;
         };
         bool alone = false;
+        asking_ = true;
+        if (vote_from_ >= 0) seamless_->mail(vote_from_, {'A', 0}), vote_from_ = -1;
         wait_for_others(all, 40, "Asking the others", "Waiting for them to join your dungeon or stay.", "Go now", &alone);
+        asking_ = false;
         run_joiners_ = 0;
         for (int s = 0; s < 4; ++s)
             if (s != me && !answers_[s].empty() && answers_[s][0] && run_joiners_ < 3) run_slots_[run_joiners_++] = s;
@@ -3047,13 +3059,49 @@ private:
         }
         const std::string require(m.begin() + kHead, m.begin() + kHead + length);
         run_settings(require);
+        run_map_ = int16_t(runtime_->peek16(0x022AB9EC + 0x34));  // (script variables: where this player stands)
+        run_place_ = int16_t(runtime_->peek16(0x022AB9EC + 0x36));
         run_ach_ = ach_paused_, run_unpaced_ = unpaced;
         ach_paused_ = true;
         if (!coop::run::join({m.begin() + kHead + length, m.end()})) return run_end("a package that does not fit");
         run_phase_ = Run::Arriving;
     }
 
+    // The others are gone while the dungeon is on: it stays this player's to finish (own controls for everyone), and
+    // ends as any run does. Before the first floor there is nothing to finish: the run is called off.
+    void run_alone(const char* why) {
+        if (run_phase_ != Run::On && !coop::run::running()) return run_end(why);
+        if (net_) {
+            if (!net_->hosting()) keep_result();
+            net_.reset();
+        }
+        net_base_ = 0;
+        if (run_index_ > 0) unpaced = run_unpaced_;
+        run_phase_ = Run::On;
+        std::fprintf(stderr, "seamless: alone in the dungeon (%s)\n", why);
+        ui::push_toast({"warning", "The others are gone", "The dungeon is yours to finish.", std::chrono::seconds(8)});
+    }
+
+    // After a run the joiner's game has no story to continue with: it is sent back to the map it was on (as end_scene
+    // does after a single scene).
+    void go_home() {
+        if (!go_home_at_ || frames_ < go_home_at_ || !ground_) return;
+        const uint32_t gs = runtime_->peek32(0x02325834);
+        if (gs < 0x02000000 || gs >= 0x02400000 || runtime_->peek32(gs + 0x10C)) return;
+        const auto poke16 = [this](uint32_t at, int v) {
+            runtime_->poke8(at, uint32_t(v) & 0xFF), runtime_->poke8(at + 1, uint32_t(v) >> 8 & 0xFF);
+        };
+        poke16(0x022AB9EC + 0x34, run_map_), poke16(0x022AB9EC + 0x36, run_place_);
+        poke16(gs + 0x110, -1), poke16(gs + 0x112, run_map_);  // Enter(-1)
+        runtime_->poke8(gs + 0x10C, 3);
+        go_home_at_ = 0;
+        std::fprintf(stderr, "seamless: home to map %d (frame %llu)\n", run_map_, (unsigned long long)frames_);
+    }
+
     void run_tick() {
+        go_home();
+        if (run_phase_ == Run::On && coop::run::take_over()) run_end("the dungeon ended");
+        if (!seamless_) return;
         int dungeon = -1;
         if (coop::run::take_request(dungeon) && run_phase_ == Run::None) ask_to_join(dungeon);
         if (!seamless_) return;
@@ -3084,7 +3132,7 @@ private:
             run_phase_ = Run::On;
             std::fprintf(stderr, "seamless: in step from frame %llu (player %d of %d)\n", (unsigned long long)frames_, run_index_ + 1, run_joiners_ + 1);
         }
-        if ((run_phase_ == Run::On || run_phase_ == Run::Arriving) && coop::run::take_over()) run_end("the dungeon ended");
+        if (run_phase_ == Run::Arriving && coop::run::take_over()) run_end("the dungeon ended");
     }
 
     void seamless_tick() {
@@ -3102,7 +3150,7 @@ private:
             seamless_present_ = present;
         }
         if (!seamless_->error().empty()) {
-            if (run_phase_ != Run::None) run_end("the connection is gone");
+            if (run_phase_ != Run::None) run_alone("the connection is gone");
             std::fprintf(stderr, "seamless: the session is over (%s)\n", seamless_->error().c_str());
             ui::push_toast({"warning", "Seamless play ended", seamless_->error(), std::chrono::seconds(8)});
             for (int k = 1; k < 4; ++k) coop::set_other(k, {});
@@ -3124,6 +3172,7 @@ private:
     // Co-op: the state both sides should have after this frame.
     void net_check() {
         if (seamless_) seamless_tick();
+        else if (run_phase_ != Run::None || go_home_at_) run_tick();
         if (frames_ % 600 == 599) bring_home(), keep_character();
         // Testing: as if the player saved some time after progress was taken in.
         if (home_applied_ && frames_ == home_applied_ + 200 && std::getenv("EOS_TEST_SAVE_AFTER_HOME")) save_dirty_ = true;
@@ -4996,6 +5045,9 @@ public:
     int run_index_ = -1, run_joiners_ = 0, run_slots_[3] = {}, run_starter_ = 0, vote_from_ = -1, vote_dungeon_ = 0;
     uint64_t vote_since_ = 0, run_since_ = 0, net_base_ = 0;
     bool run_ach_ = false, run_unpaced_ = false;
+    int run_map_ = 0, run_place_ = 0;
+    bool asking_ = false;
+    uint64_t go_home_at_ = 0;
     std::vector<uint8_t> answers_[4], run_package_;
     std::deque<std::pair<int, netplay::Bytes>> run_mail_;
     std::optional<Settings> run_saved_;

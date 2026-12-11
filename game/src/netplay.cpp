@@ -188,8 +188,8 @@ void Host::receive(std::uint64_t peer, const std::uint8_t* data, std::size_t siz
         if (begun_ || size < kHeader + kFragmentHeader) return;
         Reader r{data + kHeader, size - kHeader};
         if (r.u32() != 0) return;
-        if (peer > 0 && peer < std::uint64_t(kMaxPlayers) && (!guest_[peer].peer || guest_[peer].gone)) slot = int(peer);
-        for (int i = 1; i < kMaxPlayers && !slot; i++)  // (a carried session names its seats; socket peers never are 1-3)
+        if (named_ && peer > 0 && peer < std::uint64_t(kMaxPlayers) && (!guest_[peer].peer || guest_[peer].gone)) slot = int(peer);
+        for (int i = 1; i < kMaxPlayers && !slot; i++)
             if (!guest_[i].peer || guest_[i].gone) slot = i;
         if (!slot) return;
         guest_[slot] = Guest{};

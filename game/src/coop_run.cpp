@@ -6,6 +6,7 @@
 #include "coop.hpp"
 #include "ntr/recomp.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -25,6 +26,8 @@ int last_dungeon = -1;              // SetEnterDungeon's latest
 bool enter_now = false, over = false, floor_begun = false;
 std::vector<uint8_t> package, own;  // the starter's blocks; a joiner's own while it is away
 uint32_t floor_seed = 0;
+std::atomic<bool> in_a_run{false};  // the first floor is made: until the dungeon ends
+bool stirring = false;
 
 template <class F>
 void blocks(NtrCpu* c, uint32_t init, F each) {  // (the package's order)
@@ -67,7 +70,7 @@ bool join(const std::vector<uint8_t>& from_starter) {
 void cancel() {
     std::lock_guard<std::mutex> hold(lock);
     if (state == State::Starter || state == State::Joining) state = State::Idle;
-    enter_now = false;
+    enter_now = false, in_a_run = false;
 }
 
 bool take_request(int& dungeon) {
@@ -154,7 +157,7 @@ void dungeon_ends(NtrCpu* c) {  // after RunDungeon (and the co-op team's return
             for (uint32_t i = 0; i < n; ++i) ntr_wr8(c, a + i, own[at + i]);
         });
     }
-    state = State::Idle, joined = false, over = true;
+    state = State::Idle, joined = false, over = true, in_a_run = false;
 }
 }  // namespace coop::run
 
@@ -179,5 +182,19 @@ extern "C" void eos_run_floor(NtrCpu* c, const uint32_t* args) {  // after InitD
     std::lock_guard<std::mutex> hold(lock);
     if (state != State::Running) return;
     ntr_wr16(c, kSequence, uint16_t(args[0] ^ args[0] >> 16));
-    floor_begun = true;
+    floor_begun = true, in_a_run = true;
+}
+
+// The input thread also draws from it, once a frame and again while a button is held, to stir it. When those draws fall
+// between the game's own depends on how long the game took, which differs a little between games that came here by
+// different ways. In a run they are taken back.
+extern "C" void eos_run_rand(NtrCpu* c) {  // Rand16Bit's entry
+    stirring = c->r[14] == 0x020036B4 || c->r[14] == 0x020036E4;
+}
+extern "C" void eos_run_rand_done(NtrCpu* c, const uint32_t*) {
+    if (!stirring || !in_a_run.load(std::memory_order_relaxed)) return;
+    stirring = false;
+    // x' = 0x6D x + 0x3FD (mod 2^16), and 0x6D * 0x965 = 1
+    ntr_wr16(c, kSequence, uint16_t((ntr_rd16(c, kSequence) - 0x3FD) * 0x965));
+    c->r[0] = ntr_rd16(c, kSequence);
 }

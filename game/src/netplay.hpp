@@ -109,6 +109,8 @@ public:
     bool all_ready() const;
     // Starts the game: from here nobody else can join.
     void begin() { begun_ = true; }
+    // The peer ids 1-3 are the seats to give them (a carried session knows who is who).
+    void name_seats() { named_ = true; }
     // Tells the guests the session is over; idle() is true once they have everything.
     void end();
     bool idle() const;
@@ -149,7 +151,7 @@ private:
     std::map<std::uint64_t, std::uint64_t> hashes_;
     std::uint64_t made_ = 0, desync_ = 0;
     int desync_slot_ = 0;
-    bool begun_ = false;
+    bool begun_ = false, named_ = false;
 };
 
 class Client {

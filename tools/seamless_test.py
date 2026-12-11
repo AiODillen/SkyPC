@@ -26,6 +26,8 @@ def main():
     ap.add_argument("--save", default=os.path.join(ROOT, "scenarios", "eos-guild", "start", "game.sav"))
     ap.add_argument("--save2", help="the second player's save (default: the same)")
     ap.add_argument("--run", action="store_true", help="player one goes to a dungeon, player two joins (another save)")
+    ap.add_argument("--leave", action="store_true", help="with --run: the dungeon is cleared and both come home")
+    ap.add_argument("--lost", action="store_true", help="with --run: player one quits mid-dungeon; player two goes on alone")
     ap.add_argument("--stay", action="store_true", help="with --run: player two stays")
     a = ap.parse_args()
     if not os.path.exists(a.rom) or not os.path.exists(a.save):
@@ -48,6 +50,15 @@ def main():
             + [f"{f} press Right 20" for f in range(4800, 5800, 200)]
         scripts["two"] = resume + [f"{f} press Up 20" for f in range(4500, 5800, 200)]
         extra["one"] = ["--story-point", "4"]
+        if a.lost:
+            scripts["two"] = resume + [f"{f} press Up 20" for f in range(3600, 7800, 200)]
+        if a.leave:
+            end = 11000
+            scripts["one"] = [l for l in scripts["one"] if " press Right " not in l]
+            scripts["two"] = [l for l in scripts["two"] if " press Up " not in l]
+            scripts["one"] += ["4400 levelup 5"] + [f"{f} press A 2" for f in range(4500, 6900, 60)] + ["7000 skipfloors"] \
+                + [f"{f} press A 2" for f in range(7100, 7900, 60)] + ["8000 skipfloors"] + [f"{f} press A 2" for f in range(8200, 10800, 45)]
+            scripts["two"] += [f"{f} press A 2" for f in range(4500, 9000, 60)] + ["9600 press Left 40"]
     procs, logs = {}, {}
     for side, lines in scripts.items():
         d = os.path.join(out, side)
@@ -58,9 +69,12 @@ def main():
             f.write("".join(line + "\n" for line in lines) + f"{end - 200} shot {os.path.join(d, 'town.png')}\n")
         shutil.copy(a.save2 if side == "two" and a.save2 else a.save, os.path.join(d, "game.sav"))
         cmd = [a.skypc, a.rom, "--data-dir", os.path.join(d, "data"), "--input-script", os.path.join(d, "script.txt"),
-               "--save-file", os.path.join(d, "game.sav"), "--read-only-save", "--renderer", "software", "--no-interpolate",
-               "--window-size", "512x384", "--exit-after-frames", str(end if side == "two" else end + 300), "--seamless"]
+               "--save-file", os.path.join(d, "game.sav"), "--renderer", "software", "--no-interpolate",
+               "--window-size", "512x384", "--exit-after-frames",
+               str(end + (2000 if a.lost else 0) if side == "two" else 4200 if a.lost else end + 300), "--seamless"]
         cmd += extra[side]
+        if not (a.leave and side == "two"):  # (--leave: the joiner takes progress home into its copy of the save)
+            cmd += ["--read-only-save"]
         side_env = dict(env, EOS_SEAMLESS_VOTE="stay" if a.stay else "join") if side == "two" else env
         cmd += ["--coop-host", str(port)] if side == "one" else ["--coop-join", f"127.0.0.1:{port}"]
         logs[side] = os.path.join(d, "run.log")
@@ -85,6 +99,16 @@ def main():
             fails += [f"{side}: no line {w!r}" for w in want if w not in t]
             if not re.search(r"^coop: frame \d+ state", t, re.M):
                 fails.append(f"{side}: no states compared")
+        if a.leave:
+            fails += [f"two: no line {w!r}" for w in ["coop: team back", "seamless: run over (the dungeon ended", "seamless: home to map 211", "coop: brought home"]
+                      if w not in text["two"]]
+        if a.lost:
+            t = text["two"]
+            after = t[t.find("seamless: alone in the dungeon"):]
+            if "seamless: alone in the dungeon" not in t:
+                fails.append("two: did not go on alone")
+            elif "coop: slot" not in after:
+                fails.append("two: nobody took a turn after the other was gone")
         if a.stay and "seamless: 0 join" not in text["one"]:
             fails.append("one: the vote did not end with nobody joining")
         states = {side: dict(re.findall(r"^coop: frame (\d+) state ([0-9a-f]+)", t, re.M)) for side, t in text.items()}
