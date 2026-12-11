@@ -1,6 +1,6 @@
 # SkyPC online server (Rust): design (2026-12-11)
 
-Status: **design, reviewed by an Opus security/design reviewer on 2026-12-11 (see the last section, which supersedes earlier text); not approved yet.** Approach A was chosen by the owner on 2026-12-11. Lines marked **(call)** were decided
+Status: **design, reviewed by an Opus security/design reviewer on 2026-12-11 (see the last section, which supersedes earlier text); **approved by the owner on 2026-12-11** (deployment: option 2, below).** Approach A was chosen by the owner on 2026-12-11. Lines marked **(call)** were decided
 by the writer; everything else was said by the owner.
 
 ## Intent
@@ -269,3 +269,11 @@ Accepted (the reviewer was right); the writer's calls unless stated.
 - Migration: `skypc_relay.py`, the old room codes and `--coop-relay` are removed when the client switches; no compatibility.
 - Crate list: drop `snow`; add `crypto_box`/`chacha20poly1305` (or `sodiumoxide`-free `libsodium-sys` only for the test client),
   keep `axum`, `rustls`, `ed25519-dalek`, `rusqlite`, `tokio`, `governor`, `tracing`.
+
+## Deployment decision (owner, 2026-12-11; replaces revision 1)
+
+Launch **without a CDN**: the HTTPS API is served by the server behind the owner's existing reverse proxy on aio.rest, with the
+server's own limits (per key, per address, global) and the host's and provider's DDoS filtering; the relay's UDP port is
+published directly. No Cloudflare Tunnel for now. The server must work unchanged if a tunnel or CDN is put in front later:
+the trusted client-address header and its source are config values (off by default). The design doc's CDN remarks stay as
+the upgrade path, to be used if the API is attacked.
