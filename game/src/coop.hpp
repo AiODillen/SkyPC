@@ -129,4 +129,6 @@ void loop_top(NtrCpu* c);  // each pass of the turn's wait
 bool asking();             // this game's player is answering a question every game asked
 int ask_moves(NtrCpu* c);
 int ask_yes_no(NtrCpu* c);
+int ask_message_yes_no(NtrCpu* c);
+int ask_name(NtrCpu* c);
 }  // namespace coop::turns

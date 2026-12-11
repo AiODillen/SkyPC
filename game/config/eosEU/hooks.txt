@@ -378,4 +378,6 @@ ov011 022ebd30 before eos_coop_ground_camera    # the cameras' update: online, f
 # Seamless turn sync (coop_run.cpp).
 ov029 0234f504 instead eos_turn_stairs           # StairsMenuAfterStep
 ov029 023506f8 instead eos_ask_moves             # the "forget which move?" menu: one player answers for all games
-ov029 0234e118 instead eos_ask_yes_no            # YesNoMenu while turns run
+ov029 0234e118 instead eos_ask_yes_no            # YesNoMenu while turns run (the shop's buy and sell)
+ov029 0234e3c0 instead eos_ask_join              # ov29_0234D7C0: a recruit's "may I join?" and "a nickname?"
+ov029 0234fc14 instead eos_ask_name              # DungeonModeSetupAndShowNameKeyboard

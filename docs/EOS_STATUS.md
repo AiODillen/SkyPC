@@ -9,11 +9,12 @@
 - Tests use a fixed dungeon seed (`EOS_TEST_RUN_SEED`).
 
 **Broken / open**
-- Not synced: naming a recruit, shops. Recruiting itself is untested (no scripted recruit).
+- Shop buy/sell, recruit questions and the name keyboard are hooked the same way but **untried** (no scripted run reaches
+  them): hooks.txt `eos_ask_*`.
 - `--learn` does not show play going on after all questions: the blind key script cannot finish the chain of menus.
 - Not played by hand or over a network.
 
-**Next**: Kecleon shop payment and recruit naming, the same way.
+**Next**: play it by hand on two PCs; try a shop and a recruit.
 
 ## 2026-12-11 (4): seamless runs use turn sync (branch `online`)
 

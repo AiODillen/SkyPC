@@ -394,11 +394,13 @@ Every game runs its own dungeon; only decisions travel (the usual method for tur
 - On another player's turn only A/B reach the game, and only while a message holds it.
 - Menu settings (tactics, IQ skills, move switches and order) travel with the turn's message.
 - Questions the game asks while turns run come up in every game at the same point; one player answers and the others wait
-  and take the answer: which move to forget (that Pokemon's player), yes/no such as recruiting (whoever started the run).
+  and take the answer: which move to forget (that Pokemon's player), yes/no such as the
+  Kecleon shop's buy and sell, a recruit asking to join, and the recruit's name (whoever started the run).
   What a question asks in turn ("are you sure?") stays with who answers. `--learn` tests it.
 - Tests: `tools/seamless_test.py --run` with `--stairs`, `--leave [--story]`, `--defeat`, `--players 4`, `--lost`.
 
-**Not built / not synced:** naming a recruit, shops and Kecleon payment, other menus the game opens by itself;
+**Not tried:** the shop, recruiting and naming (hooked, no scripted run reaches them). Other menus the game opens by
+itself are not synced; neither is
 correcting positions or HP if they ever differ (only the generator is set right).
 **Never tried:** two real computers over a network; played by hand.
 

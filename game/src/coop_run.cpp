@@ -516,7 +516,9 @@ int ask(NtrCpu* c, uint32_t fn, int chooser, uint32_t data, uint32_t size) {
             break;
         }
         std::memcpy(c->r, saved, sizeof saved);
+        const uint32_t fifth = ntr_rd32(c, c->r[13]);  // (menus take a fifth argument on the stack)
         c->r[13] = (c->r[13] - 32) & ~7u;
+        ntr_wr32(c, c->r[13], fifth);
         if (theirs) {  // wait a frame
             c->r[0] = 0;
             ntr_call(c, 0x022EA990);  // AdvanceFrame
@@ -623,13 +625,21 @@ int ask_moves(NtrCpu* c) {  // which move to forget: the player of that Pokemon,
     const int slot = coop::owner(c, c->r[0]);
     return ask(c, 0x023506F8, slot < 0 ? 0 : slot, c->r[1], 64);  // (the moves: 8 of 8 bytes, edited in place)
 }
-int ask_yes_no(NtrCpu* c) {  // recruiting and the like: whoever started the dungeon
+int ask_yes_no(NtrCpu* c) {  // buying, selling and the like: whoever started the dungeon
     return ask(c, 0x0234E118, 0, 0, 0);
+}
+int ask_message_yes_no(NtrCpu* c) {  // a recruit asking to join, and whether to name it
+    return ask(c, 0x0234E3C0, 0, 0, 0);
+}
+int ask_name(NtrCpu* c) {  // the recruit's name keyboard: the name is written to r0 (10 characters)
+    return ask(c, 0x0234FC14, 0, c->r[0], 10);
 }
 }  // namespace coop::turns
 
 extern "C" int eos_ask_moves(NtrCpu* c) { return coop::turns::ask_moves(c); }
 extern "C" int eos_ask_yes_no(NtrCpu* c) { return coop::turns::ask_yes_no(c); }
+extern "C" int eos_ask_join(NtrCpu* c) { return coop::turns::ask_message_yes_no(c); }
+extern "C" int eos_ask_name(NtrCpu* c) { return coop::turns::ask_name(c); }
 
 extern "C" int eos_turn_stairs(NtrCpu* c) {  // StairsMenuAfterStep: only the one whose turn it is answers it
     if (coop::turns::mine(c)) return 0;
