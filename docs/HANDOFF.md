@@ -110,6 +110,8 @@ runs the tests that cover the change (`./dev port test -R <regex>`).
 - Not done: deploying a server, team snapshots, invasions. Held items in town were not looked at (in dungeons they are bag items).
 
 ## Seamless play (branch `online`) - 2026-12-11
+- Turn sync traps: leader pointer 0x0235415C; every action runs through 022ECE38, talking and looking never get there;
+  walking must be pressed, not written; a joiner with `--read-only-save` brings no character.
 - `coop_run.cpp` (package, restore, seed), `main.cpp` `seamless_dispatch`/`run_tick`; netplay mail + `Session::Carrier`.
 - Trap: the input thread calls `Rand16Bit` every frame, twice with a button held; games that reached a dungeon by other
   ways drift without taking those draws back. Lockstep must start before local input can change timing (first floor).

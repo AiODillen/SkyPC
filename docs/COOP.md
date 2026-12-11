@@ -376,19 +376,27 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 - Start: Co-op window > Mode "Seamless" (or `--seamless` with `--coop-host`/`--coop-join`). Anyone joins at any time.
 - Town: the others on the same map walk as their own Pokemon (`coop_ground.cpp walk_others`).
 - Runs (`coop_run.cpp`, `main.cpp run_tick`): the player whose game enters a dungeon asks ('Join the dungeon?'); joiners
-  get the package, walk in, and are in lockstep from the first floor's creation. Their own hero joins the team. Afterwards
-  own state is restored, XP/moves/items come home, and they are put back on the map they left.
-- Same story: a story visit in the same chapter, with the joiner not further than the starter, plays the aftermath in the
-  joiner's own game and advances their story (the scenes before the dungeon are skipped for them).
+  get the package and walk in. Their own hero joins the team. Afterwards own state is restored, XP/moves/items come home,
+  they get a share of found money, and they are put back on the map they left. On a defeat a joiner may lose the held item.
+- Same story: a story visit that was the joiner's next step plays in the joiner's own game and advances their story;
+  otherwise they watch the scenes. A boss behind a scene is entered together.
 - Lost connection: whoever is in the dungeon finishes it alone; own saves are not written while holding a borrowed state.
-- Determinism: the input thread's `Rand16Bit` draws are taken back during runs, and the generator restarts per floor from
-  the floor's seed. 15 of 15 identical two-save runs before the later changes.
-- Tests: `seamless_town`, `_run`, `_leave`, `_story`, `_stay`, `_lost` (paced, real time).
+- No cheats in online play.
 
-**Not built yet:** cutscenes for joiners whose story is elsewhere (they go straight home; the seen flags are not there);
-scenes between floors (boss intros) in a shared run; loss rules for joiners on defeat (they lose nothing); money split and
-recruits; a vote window over the game picture (it shows on black); a left player's Pokemon is run by the starter, not AI.
-**Never tried:** 3-4 players in a run; two real computers over the internet; a defeat; recruits, shops or traps in a run.
+### Seamless: turn sync (2026-12-11, `coop::turns`; replaces lockstep inside seamless runs)
+Every game runs its own dungeon; only decisions travel (the usual method for turn-based games).
+- The turn's owner chooses. Where the action runs (`RunLeaderTurn`, before `ExecuteMonsterAction`) their game sends: turn
+  number, the four team members' action fields, the dungeon's random state. Every way of choosing passes there (menus too).
+- The others wait in the game's own turn loop, write the actions and go on. A step is not written but pressed, so their
+  game does the walking (an ally in the way changes places while the D-pad is read).
+- Whatever a game draws from the generator while waiting (talk, menus) is dropped: each turn starts from the state the
+  wait began with. A difference at the action is logged ("strayed") and the sender's state is taken.
+- On another player's turn only A/B reach the game, and only while a message holds it.
+- Tests: `tools/seamless_test.py --run` with `--stairs`, `--leave [--story]`, `--defeat`, `--players 4`, `--lost`.
+
+**Not built / not synced:** recruit prompts, learning a move, shops and Kecleon payment, tactics changes, answers to any
+other in-dungeon question; correcting positions or HP if they ever differ (only the generator is set right).
+**Never tried:** two real computers over a network; played by hand.
 
 ## Related, separate
 

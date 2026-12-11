@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-12-11 (4): seamless runs use turn sync (branch `online`)
+
+**Done**
+- Lockstep and its drift are gone from seamless runs: only choices are sent (docs/COOP.md "turn sync"). Scripted runs
+  with 2 and 4 players, stairs, clearing, story together, defeat and lost connection: same turns, no stray.
+- Cheat keys are off in online play (owner).
+
+**Broken / open**
+- In-dungeon questions other than the stairs are not synced (list in COOP.md). Not played by hand or over a network.
+- ctest `seamless_*` not rerun since turn sync.
+
+**Next**: recruit / learn-move / shop prompts: owner of the turn answers, the others get the answer.
+
 ## 2026-12-11 (3): seamless, the open problem (branch `online`)
 
 **Done**

@@ -31,6 +31,7 @@ def main():
     ap.add_argument("--menu", action="store_true", help="with --run: player two answers in the real vote window")
     ap.add_argument("--story", action="store_true", help="with --leave: player two is at the same story point")
     ap.add_argument("--on", action="store_true", help="with --leave: the starter goes straight on into another dungeon")
+    ap.add_argument("--stairs", action="store_true", help="with --run: the stairs are taken and the next floor is played")
     ap.add_argument("--defeat", action="store_true", help="with --run: the dungeon is lost")
     ap.add_argument("--players", type=int, default=2, help="with --run: how many (2-4)")
     ap.add_argument("--stay", action="store_true", help="with --run: player two stays")
@@ -66,7 +67,8 @@ def main():
             end = 11000
             scripts["one"] = [l for l in scripts["one"] if " press Right " not in l]
             scripts["two"] = [l for l in scripts["two"] if " press Up " not in l]
-            scripts["one"] += ["4400 levelup 5"] + [f"{f} press A 2" for f in range(4500, 6900, 60)] + ["7000 skipfloors"] \
+            scripts["one"] += ["4400 levelup 5"]  # (more levels offer new moves: that menu is not synced yet)
+            scripts["one"] += [f"{f} press A 2" for f in range(4500, 6900, 60)] + ["7000 skipfloors"] \
                 + [f"{f} press A 2" for f in range(7100, 7900, 60)] + ["8000 skipfloors"] + [f"{f} press A 2" for f in range(8200, 10800, 45)]
             scripts["two"] += [f"{f} press A 2" for f in range(4500, 10200, 60)] + ["10400 press Left 60", "10500 press Down 40"]
         if a.defeat:
@@ -83,6 +85,10 @@ def main():
     if a.run:  # (B closes the message log, which A does not; late presses only, so walking home is not disturbed)
         for side in ("one", "two"):
             scripts[side] += [f"{f} press B 2" for f in range(4430, end - 900, 170) if not any(l.startswith(f"{f} ") for l in scripts[side])]
+    if a.stairs:  # (warped onto the stairs; A answers "Proceed")
+        scripts["one"] = ["4400 stairs" if l.startswith("4400 ") else l for l in scripts["one"]]
+        if "4400 stairs" not in scripts["one"]:
+            scripts["one"].append("4400 stairs")
     others = ["two", "three", "four"][:a.players - 1]
     for side in others[1:]:
         scripts[side], extra[side] = list(scripts["two"]), list(extra["two"])
@@ -106,7 +112,7 @@ def main():
                "--window-size", "512x384", "--exit-after-frames",
                str(end + (2000 if a.lost else 0) if side != "one" else 4200 if a.lost else end + 300), "--seamless"]
         cmd += extra[side]
-        if not ((a.leave or a.defeat) and side != "one"):  # (--leave: the joiner takes progress home into its copy of the save)
+        if side == "one":  # (joiners write their copies: a read-only game brings no character along)
             cmd += ["--read-only-save"]
         side_env = dict(env, EOS_SEAMLESS_VOTE="stay" if a.stay else "join") if side != "one" else env
         if a.leave:
@@ -141,10 +147,20 @@ def main():
             fails += [f"{side}: no line {w!r}" for w in want if w not in t]
             if not a.lost and len(re.findall(r"^seamless: turn \d+ ", t, re.M)) < 10:
                 fails.append(f"{side}: fewer than 10 turns taken")
+            if not a.stay and not a.lost and t.count(" (a guest's)") < min(a.players - 1, 3):
+                fails.append(f"{side}: not every joiner's own character is in the team")
             if "strayed" in t:
                 fails.append(f"{side}: " + re.search(r"seamless: turn \d+: strayed.*", t).group(0))
+        if a.stairs:  # (action 38: the stairs; turns after it prove both are on the next floor)
+            for side, t in text.items():
+                m = re.search(r"^seamless: turn (\d+) slot -?\d+ action 38 ", t, re.M)
+                if not m:
+                    fails.append(f"{side}: the stairs were not taken")
+                elif len(re.findall(r"^seamless: turn \d+ ", t[m.end():], re.M)) < 5:
+                    fails.append(f"{side}: fewer than 5 turns after the stairs")
         if a.leave:
-            share = f"seamless: your share of the money: {600 // a.players}"
+            found = re.search(r"seamless: dungeon result 1, money (\d+)", text["one"])  # (600 given, plus coins picked up)
+            share = f"seamless: your share of the money: {int(found.group(1)) // a.players if found else 600 // a.players}"
             fails += [f"{s}: no line {share!r}" for s in others if share not in text[s]]
         if a.defeat:
             for s in others:

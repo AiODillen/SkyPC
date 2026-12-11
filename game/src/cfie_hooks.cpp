@@ -1249,17 +1249,17 @@ extern "C" int eos_leader_cheats(NtrCpu* c) {
             if (got == 1) coop::turns::write(c);
             return got;
         }
-        levels = cheats >> 4, skip = (cheats & 1) != 0, faint = (cheats & 2) != 0;
+        levels = cheats >> 4, skip = (cheats & 1) != 0, faint = (cheats & 2) != 0, stairs = (cheats & 4) != 0;
     } else if (uint8_t cheats = 0; coop::turns::active() && coop::turns::cheat(cheats)) {  // (theirs, while it is our turn)
-        levels = cheats >> 4, skip = (cheats & 1) != 0, faint = (cheats & 2) != 0;
+        levels = cheats >> 4, skip = (cheats & 1) != 0, faint = (cheats & 2) != 0, stairs = (cheats & 4) != 0;
     } else {
         eos_auto_explore(c);  // (Auto-explore: picks the D-pad step the frontend presses next frame)
         stairs = cfie::request_stairs.exchange(false, std::memory_order_relaxed);
         levels = cfie::request_levels.exchange(0, std::memory_order_relaxed);
         skip = cfie::request_skip.exchange(false, std::memory_order_relaxed);
         faint = cfie::request_faint.exchange(false, std::memory_order_relaxed);
-        if (coop::turns::active() && (levels > 0 || skip || faint))
-            coop::turns::note_cheats(uint8_t((skip ? 1 : 0) | (faint ? 2 : 0) | levels << 4));
+        if (coop::turns::active() && (levels > 0 || skip || faint || stairs))  // (tests; players have no cheats online)
+            coop::turns::note_cheats(uint8_t((skip ? 1 : 0) | (faint ? 2 : 0) | (stairs ? 4 : 0) | levels << 4));
     }
     const uint32_t d = ntr_rd32(c, kDungeonPtr);
     if ((!stairs && levels <= 0 && !skip && !faint) || !d) return 0;
