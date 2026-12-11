@@ -41,6 +41,7 @@ pub struct AppState {
     presence_table: Arc<Presence>,
     hub: Arc<Hub>,
     events_wait_max_s: u64,
+    new_key_wait_ms: u64,
     friend_limits: Arc<FriendLimits>,
 }
 
@@ -86,6 +87,7 @@ impl AppState {
             presence_table,
             hub,
             events_wait_max_s: config.events_wait_max_s,
+            new_key_wait_ms: config.new_key_wait_s.saturating_mul(1000),
             friend_limits: Arc::new(FriendLimits::new(config)),
         })
     }
@@ -119,6 +121,12 @@ impl AppState {
     #[must_use]
     pub fn events_wait_max_s(&self) -> u64 {
         self.events_wait_max_s
+    }
+
+    /// Age a key needs before its polls may use the reserved share, milliseconds.
+    #[must_use]
+    pub fn new_key_wait_ms(&self) -> u64 {
+        self.new_key_wait_ms
     }
 
     /// The friend-request buckets.

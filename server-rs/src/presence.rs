@@ -15,7 +15,7 @@
 //! Nothing is written to disk. Presence is only ever read for the accepted, unblocked friends of
 //! the asker (the friends list, [`crate::friends::list`]); there is no other route that shows it.
 //! When a player goes from not-visible to visible (offline or lapsed to online and not hidden),
-//! each friend that is online itself, not blocked and not hidden from gets a
+//! (at most once per `presence_announce_cooldown_s`, 30) each friend that is online itself, not blocked and not hidden from gets a
 //! [`crate::events::Event::FriendOnline`]; heartbeats and status changes do not.
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -83,6 +83,7 @@ pub struct Presence {
     ttl_ms: u64,
     max_entries: usize,
     limit: KeyedLimiter<[u8; 32]>,
+    announce: KeyedLimiter<[u8; 32]>,
 }
 
 impl Presence {
@@ -99,6 +100,8 @@ impl Presence {
                 f64::from(config.presence_key_burst),
                 LIMITER_KEYS,
             ),
+            // One token, refilled over the cooldown: one fan-out per source per cooldown.
+            announce: KeyedLimiter::new(1.0 / config.presence_announce_cooldown_s.max(1) as f64, 1.0, LIMITER_KEYS),
         }
     }
 
@@ -110,6 +113,12 @@ impl Presence {
     #[must_use]
     pub fn allow(&self, key: &[u8; 32], now: u64) -> bool {
         self.limit.allow(key, now, 1.0)
+    }
+
+    /// May `key` tell its friends it came online now (once per `presence_announce_cooldown_s`)?
+    #[must_use]
+    pub fn allow_announce(&self, key: &[u8; 32], now: u64) -> bool {
+        self.announce.allow(key, now, 1.0)
     }
 
     /// Record a heartbeat. Returns whether the player just became visible (it was offline,
@@ -209,22 +218,26 @@ pub async fn update(
     };
     match table.update(me, hb.status, hb.hidden, now) {
         Err(TableFull) => return error_with(StatusCode::SERVICE_UNAVAILABLE, "unavailable", now),
-        Ok(true) => announce(&st, me).await,
-        Ok(false) => {}
+        Ok(true) if table.allow_announce(&me, now) => announce(&st, me).await,
+        Ok(_) => {}
     }
     Json(serde_json::json!({ "ok": true })).into_response()
 }
 
 /// Tell the online friends of `me` that it came online (best effort).
 async fn announce(st: &AppState, me: [u8; 32]) {
-    let Ok(Ok(Some((tag, friends)))) = st.store().call_async(move |db| db.online_targets(me)).await else {
+    let found = st.store().call_async(move |db| db.online_targets(me)).await;
+    let Ok(Ok(Some((tag, friends)))) = found else {
+        if found.is_err() {
+            st.hub().note_dropped_notice();
+        }
         return;
     };
     let table = st.presence_table();
     let hub = st.hub();
     for f in friends {
         if table.is_online(&f) {
-            hub.push(f, Event::FriendOnline { tag: tag.to_string() });
+            hub.push_from(f, Some(me), Event::FriendOnline { tag: tag.to_string() });
         }
     }
 }

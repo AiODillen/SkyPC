@@ -1050,7 +1050,8 @@ fn slash48(v6: Ipv6Addr) -> Ipv6Addr {
 }
 
 /// Bucket key: IPv4 as is, IPv6 by its /64 (one end site holds a whole /64).
-fn bucket_ip(ip: IpAddr) -> IpAddr {
+#[must_use]
+pub fn bucket_ip(ip: IpAddr) -> IpAddr {
     match canon_ip(ip) {
         IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from(u128::from(v6) & !u128::from(u64::MAX))),
         v4 @ IpAddr::V4(_) => v4,

@@ -218,11 +218,16 @@ impl StoreLimits {
 #[derive(Debug, Default)]
 pub struct StoreCache {
     keys: RwLock<HashMap<[u8; 8], [u8; 32]>>,
+    created: RwLock<HashMap<[u8; 32], u64>>,
     banned: RwLock<HashSet<[u8; 32]>>,
 }
 
 impl StoreCache {
-    fn put_key(&self, key: [u8; 32]) {
+    fn put_key(&self, key: [u8; 32], created_ms: u64) {
+        self.created
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, created_ms);
         self.keys
             .write()
             .unwrap_or_else(PoisonError::into_inner)
@@ -230,6 +235,7 @@ impl StoreCache {
     }
 
     fn drop_key(&self, key: &[u8; 32]) {
+        self.created.write().unwrap_or_else(PoisonError::into_inner).remove(key);
         let mut m = self.keys.write().unwrap_or_else(PoisonError::into_inner);
         let id = key_id(key);
         if m.get(&id) == Some(key) {
@@ -244,6 +250,16 @@ impl StoreCache {
         } else {
             s.remove(&key);
         }
+    }
+
+    /// When `key` registered (ms), if it is registered. No store access.
+    #[must_use]
+    pub fn created_ms(&self, key: &[u8; 32]) -> Option<u64> {
+        self.created
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(key)
+            .copied()
     }
 
     /// Number of registered keys.
@@ -372,11 +388,12 @@ impl Store {
         conn.execute_batch(SCHEMA)?;
         let cache = Arc::new(StoreCache::default());
         {
-            let mut st = conn.prepare("SELECT key FROM accounts")?;
-            let rows = st.query_map([], |r| r.get::<_, Vec<u8>>(0))?;
-            for k in rows {
-                if let Some(k) = blob32(&k?) {
-                    cache.put_key(k);
+            let mut st = conn.prepare("SELECT key, created_ms FROM accounts")?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, i64>(1)?)))?;
+            for row in rows {
+                let (k, created) = row?;
+                if let Some(k) = blob32(&k) {
+                    cache.put_key(k, ms_from_sql(created));
                 }
             }
             let mut st = conn.prepare("SELECT key FROM bans")?;
@@ -747,7 +764,7 @@ impl Db {
                 params![key.as_slice(), kid.as_slice(), name, skel, number, ms_to_sql(now)],
             )
             .map_err(StoreError::from)?;
-        self.cache.put_key(key);
+        self.cache.put_key(key, now);
         Ok(Tag { name: name.to_string(), number })
     }
 
@@ -908,10 +925,14 @@ pub type OnlineTargets = (Tag, Vec<[u8; 32]>);
 /// What a friend request did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RequestOutcome {
-    /// The request is open (new, or it already was).
-    Pending,
-    /// The two are friends (they already were, or the other side had asked first).
-    Friends,
+    /// A new request was recorded.
+    Created,
+    /// The request was open already (nothing changed).
+    AlreadyPending,
+    /// The two were friends already (nothing changed).
+    AlreadyFriends,
+    /// The other side had asked first: they are friends now.
+    BecameFriends,
 }
 
 /// Whether unlinking two keys starts a request cooldown for the other side.
@@ -1025,14 +1046,14 @@ impl Db {
         }
         let t = self.target(&me, name, number)?;
         if self.are_friends(&me, &t)? {
-            return Ok(RequestOutcome::Friends);
+            return Ok(RequestOutcome::AlreadyFriends);
         }
         if self.pending(&t, &me, now)? {
             self.befriend(&me, &t, now)?;
-            return Ok(RequestOutcome::Friends);
+            return Ok(RequestOutcome::BecameFriends);
         }
         if self.pending(&me, &t, now)? {
-            return Ok(RequestOutcome::Pending);
+            return Ok(RequestOutcome::AlreadyPending);
         }
         // A cooldown after a decline, removal or block, and the daily cap of the target: both
         // are told like an unknown tag (the sender must not learn the target's state).
@@ -1079,7 +1100,7 @@ impl Db {
             params![t.as_slice(), day],
         )?;
         tx.commit()?;
-        Ok(RequestOutcome::Pending)
+        Ok(RequestOutcome::Created)
     }
 
     /// `me` accepts the open request from `name#number`.

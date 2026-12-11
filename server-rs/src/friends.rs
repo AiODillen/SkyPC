@@ -210,6 +210,14 @@ fn unavailable(now: u64) -> Response {
     failure(FriendError::Unavailable, now)
 }
 
+/// A relationship with `other` ended: neither side may keep news about the other.
+fn purge_both(st: &AppState, me: &[u8; 32], other: Option<[u8; 32]>) {
+    if let Some(o) = other {
+        st.hub().purge_from(&o, me);
+        st.hub().purge_from(me, &o);
+    }
+}
+
 fn ok() -> Response {
     Json(serde_json::json!({ "ok": true })).into_response()
 }
@@ -241,19 +249,18 @@ pub async fn request(
         .await;
     match done {
         Ok((Ok(outcome), peer)) => {
+            // Only a change is news: repeats must not refill the target's queue.
             if let Some((to, mine)) = peer {
                 let tag = mine.to_string();
-                st.hub().push(
-                    to,
-                    match outcome {
-                        RequestOutcome::Pending => Event::FriendRequest { tag },
-                        RequestOutcome::Friends => Event::FriendAccepted { tag },
-                    },
-                );
+                match outcome {
+                    RequestOutcome::Created => st.hub().push_from(to, Some(me), Event::FriendRequest { tag }),
+                    RequestOutcome::BecameFriends => st.hub().push_from(to, Some(me), Event::FriendAccepted { tag }),
+                    RequestOutcome::AlreadyPending | RequestOutcome::AlreadyFriends => {}
+                }
             }
             let word = match outcome {
-                RequestOutcome::Pending => "pending",
-                RequestOutcome::Friends => "friends",
+                RequestOutcome::Created | RequestOutcome::AlreadyPending => "pending",
+                RequestOutcome::BecameFriends | RequestOutcome::AlreadyFriends => "friends",
             };
             Json(serde_json::json!({ "status": word })).into_response()
         }
@@ -289,7 +296,7 @@ pub async fn accept(
     match done {
         Ok((Ok(()), peer)) => {
             if let Some((to, mine)) = peer {
-                st.hub().push(to, Event::FriendAccepted { tag: mine.to_string() });
+                st.hub().push_from(to, Some(me), Event::FriendAccepted { tag: mine.to_string() });
             }
             ok()
         }
@@ -314,13 +321,19 @@ pub async fn remove(
         Ok(t) => t,
         Err(r) => return r,
     };
-    match st
+    let done = st
         .store()
-        .call_async(move |db| db.friend_remove(me, &name, number, now))
-        .await
-    {
-        Ok(Ok(())) => ok(),
-        Ok(Err(e)) => failure(e, now),
+        .call_async(move |db| {
+            let other = db.key_of_tag(&name, number).ok().flatten();
+            (db.friend_remove(me, &name, number, now), other)
+        })
+        .await;
+    match done {
+        Ok((Ok(()), other)) => {
+            purge_both(&st, &me, other);
+            ok()
+        }
+        Ok((Err(e), _)) => failure(e, now),
         Err(_) => unavailable(now),
     }
 }
@@ -341,13 +354,19 @@ pub async fn block(
         Ok(t) => t,
         Err(r) => return r,
     };
-    match st
+    let done = st
         .store()
-        .call_async(move |db| db.friend_block(me, &name, number, now))
-        .await
-    {
-        Ok(Ok(())) => ok(),
-        Ok(Err(e)) => failure(e, now),
+        .call_async(move |db| {
+            let other = db.key_of_tag(&name, number).ok().flatten();
+            (db.friend_block(me, &name, number, now), other)
+        })
+        .await;
+    match done {
+        Ok((Ok(()), other)) => {
+            purge_both(&st, &me, other);
+            ok()
+        }
+        Ok((Err(e), _)) => failure(e, now),
         Err(_) => unavailable(now),
     }
 }
@@ -404,13 +423,22 @@ pub async fn hide(
     let Ok(b) = serde_json::from_slice::<HideBody>(&body) else { return invalid() };
     let Some((name, number)) = parse_tag(&b.tag) else { return invalid() };
     let name = name.to_string();
-    match st
+    let done = st
         .store()
-        .call_async(move |db| db.friend_hide(me, &name, number, b.hidden))
-        .await
-    {
-        Ok(Ok(())) => ok(),
-        Ok(Err(e)) => failure(e, now),
+        .call_async(move |db| {
+            let other = db.key_of_tag(&name, number).ok().flatten();
+            (db.friend_hide(me, &name, number, b.hidden), other)
+        })
+        .await;
+    match done {
+        Ok((Ok(()), other)) => {
+            // Hiding from a friend: what it was told about me already must not outlive that.
+            if let (true, Some(o)) = (b.hidden, other) {
+                st.hub().purge_from(&o, &me);
+            }
+            ok()
+        }
+        Ok((Err(e), _)) => failure(e, now),
         Err(_) => unavailable(now),
     }
 }

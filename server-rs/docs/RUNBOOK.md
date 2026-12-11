@@ -86,9 +86,23 @@ pseudonymous identifier; no IP address is ever written to disk.
   or 2 file is upgraded on open), removed with the friendship, a block or `DELETE /v1/me`.
 - Limits (config): `presence_ttl_s` 45, `presence_key_per_min` 12 / `presence_key_burst` 3, `presence_max_entries`
   100000 (a new key past it gets `503` until the sweep frees room), `events_wait_max_s` 25, `events_waiters_max` 5000
-  (more long-polls get `503`), `events_queue_cap` 64 (oldest dropped), `events_ttl_s` 300, `events_max_keys` 100000
-  (events for other keys are dropped), `events_key_per_min` 60 / `events_key_burst` 20. At most 2 long-polls wait per
+  (more long-polls get `503`), `events_queue_cap` 64 (oldest dropped), `events_ttl_s` 300, `events_max_keys` 20000
+  (events for other keys are dropped), `events_total_max` 200000 queued events in all (the pushing target's oldest goes first),
+  `events_waiters_per_addr` 8 (IPv6 by /64), `events_reserved_aged_pct` 20 (share of the waiter cap kept for keys older than
+  `new_key_wait_s`), `presence_announce_cooldown_s` 30 (one "came online" fan-out per key per 30 s; `FriendOnline`
+  events also coalesce per tag), `events_key_per_min` 60 / `events_key_burst` 20. At most 2 long-polls wait per
   key; the oldest is answered with `[]`. Size `events_waiters_max` below the file-descriptor limit.
 - **The periodic sweep must run**: the binary has to call `skypc_server::sweep::spawn(state)` (every 30 s) once it
   serves; it sweeps presence, event queues and `Store::sweep_async`. Tests do not start it.
 - Put the reverse proxy's read timeout above 30 s for `/v1/events` (a poll holds 25 s).
+
+### Checklist for the server `main` (nothing serves yet)
+
+- Serve with `into_make_service_with_connect_info::<SocketAddr>()` (every route fails closed without the peer address).
+- Call `skypc_server::sweep::spawn(state)` once serving (presence, event queues, store sweep every 30 s).
+- If the server has a request-timeout layer, exempt `/v1/events` (a poll holds up to `events_wait_max_s`, 25 s), and keep
+  any reverse-proxy read timeout above 30 s.
+- Watch `Hub::dropped_notices()`: it counts `FriendOnline` fan-outs dropped because the store writer queue was full
+  (a counter only; no identities are logged).
+- A request, accept or mutual request pushes an event only when it changes something (repeats push nothing); removing or
+  blocking a friend, or hiding from one, purges the events each side had queued about the other.

@@ -65,6 +65,14 @@ pub struct Config {
     pub events_ttl_s: u64,
     /// Most keys with queued events or waiting polls; events for other keys are dropped.
     pub events_max_keys: usize,
+    /// Most events queued in all, over every key; past it the pushing target's oldest goes first.
+    pub events_total_max: usize,
+    /// Long-polls one address (IPv6 by /64) may hold at once.
+    pub events_waiters_per_addr: usize,
+    /// Share of `events_waiters_max`, percent, kept for keys older than `new_key_wait_s`.
+    pub events_reserved_aged_pct: u32,
+    /// A key announces "came online" to its friends at most once per this many seconds.
+    pub presence_announce_cooldown_s: u64,
     /// `GET /v1/events`: per-key bucket refill, per minute.
     pub events_key_per_min: u32,
     /// `GET /v1/events`: per-key burst.
@@ -177,7 +185,11 @@ impl Default for Config {
             events_waiters_max: 5000,
             events_queue_cap: 64,
             events_ttl_s: 300,
-            events_max_keys: 100_000,
+            events_max_keys: 20_000,
+            events_total_max: 200_000,
+            events_waiters_per_addr: 8,
+            events_reserved_aged_pct: 20,
+            presence_announce_cooldown_s: 30,
             events_key_per_min: 60,
             events_key_burst: 20,
             listing_ttl_s: 60,
@@ -309,6 +321,9 @@ impl Config {
             ("events_queue_cap", self.events_queue_cap as u64),
             ("events_ttl_s", self.events_ttl_s),
             ("events_max_keys", self.events_max_keys as u64),
+            ("events_total_max", self.events_total_max as u64),
+            ("events_waiters_per_addr", self.events_waiters_per_addr as u64),
+            ("presence_announce_cooldown_s", self.presence_announce_cooldown_s),
             ("events_key_per_min", self.events_key_per_min.into()),
             ("events_key_burst", self.events_key_burst.into()),
             ("listing_ttl_s", self.listing_ttl_s),
@@ -345,6 +360,9 @@ impl Config {
             if v == 0 {
                 return Err(ConfigError(format!("{name} must be non-zero")));
             }
+        }
+        if self.events_reserved_aged_pct > 90 {
+            return bad("events_reserved_aged_pct must be 0 to 90");
         }
         if self.relay_room_burst_bytes < self.relay_room_bytes_per_s {
             return bad("relay_room_burst_bytes must be >= relay_room_bytes_per_s");

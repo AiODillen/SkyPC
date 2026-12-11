@@ -15,7 +15,12 @@
 //! - A key's queue holds `events_queue_cap` (64) events; the oldest is dropped past it.
 //! - An event older than `events_ttl_s` (5 minutes) is dropped, on delivery and by [`Hub::sweep`].
 //! - At most [`MAX_POLLS_PER_KEY`] (2) polls wait per key; a newer poll answers the oldest with `[]`.
-//! - At most `events_waiters_max` polls wait in all; excess polls get `503`.
+//! - At most `events_waiters_max` polls wait in all; excess polls get `503`. A poll that replaces the
+//!   same key's older one needs no room. One address (IPv6 by /64) holds at most `events_waiters_per_addr`
+//!   polls, and `events_reserved_aged_pct` of the cap is kept for keys older than `new_key_wait_s`.
+//! - `FriendOnline` events coalesce per tag; at most `events_total_max` events are queued in all.
+//! - Each event remembers the key that caused it; [`Hub::purge_from`] drops them when a
+//!   friendship, request or hide ends.
 //! - At most `events_max_keys` keys hold a queue or a waiting poll. Events for any other key are
 //!   dropped, as are events for keys that are not registered or are banned (so a deleted key
 //!   cannot collect events).
@@ -24,16 +29,17 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::State;
-use axum::http::{StatusCode, Uri};
+use axum::extract::{ConnectInfo, State};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
-use crate::auth::{AuthError, AuthedKey, BanCheck, KeyLookup, error_response, error_with, key_id};
+use crate::auth::{AuthError, AuthedKey, BanCheck, KeyLookup, bucket_ip, error_response, error_with, key_id};
 use crate::clock::Clock;
 use crate::config::Config;
 use crate::limits::KeyedLimiter;
@@ -125,10 +131,18 @@ pub struct HubFull;
 struct Waiter {
     id: u64,
     kick: Arc<Notify>,
+    addr: IpAddr,
+}
+
+struct Queued {
+    at: u64,
+    /// The key the event is about (who caused it), for [`Hub::purge_from`].
+    from: Option<[u8; 32]>,
+    event: Event,
 }
 
 struct Slot {
-    queue: VecDeque<(u64, Event)>,
+    queue: VecDeque<Queued>,
     notify: Arc<Notify>,
     waiters: Vec<Waiter>,
 }
@@ -147,6 +161,43 @@ impl Slot {
 struct Inner {
     slots: HashMap<[u8; 32], Slot>,
     waiters: usize,
+    by_addr: HashMap<IpAddr, usize>,
+    /// Events queued over all slots.
+    total: usize,
+}
+
+impl Inner {
+    /// Forget a waiter's counts (it left or was replaced).
+    fn release(&mut self, w: &Waiter) {
+        self.waiters = self.waiters.saturating_sub(1);
+        if let Some(n) = self.by_addr.get_mut(&w.addr) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                self.by_addr.remove(&w.addr);
+            }
+        }
+    }
+
+    /// Remove a whole slot: its queue count and its waiters (they answer `[]`).
+    fn remove_slot(&mut self, key: &[u8; 32]) {
+        if let Some(slot) = self.slots.remove(key) {
+            self.total = self.total.saturating_sub(slot.queue.len());
+            for w in &slot.waiters {
+                self.release(w);
+                w.kick.notify_one();
+            }
+        }
+    }
+
+    fn sweep(&mut self, now: u64, ttl_ms: u64) {
+        let mut total = 0;
+        for slot in self.slots.values_mut() {
+            slot.queue.retain(|q| now.saturating_sub(q.at) < ttl_ms);
+            total += slot.queue.len();
+        }
+        self.total = total;
+        self.slots.retain(|_, s| !s.unused());
+    }
 }
 
 /// The per-key event queues and the waiting polls.
@@ -158,8 +209,12 @@ pub struct Hub {
     ttl_ms: u64,
     queue_cap: usize,
     max_keys: usize,
+    max_total: usize,
     max_waiters: usize,
+    reserved_waiters: usize,
+    per_addr: usize,
     next_id: AtomicU64,
+    dropped_notices: AtomicU64,
     poll_limit: KeyedLimiter<[u8; 32]>,
 }
 
@@ -168,6 +223,8 @@ impl Hub {
     /// `bans` does not ban.
     #[must_use]
     pub fn new(config: &Config, clock: Arc<dyn Clock>, keys: Arc<dyn KeyLookup>, bans: Arc<dyn BanCheck>) -> Self {
+        let max_waiters = config.events_waiters_max.max(1);
+        let pct = usize::try_from(config.events_reserved_aged_pct.min(90)).unwrap_or(0);
         Self {
             inner: Mutex::new(Inner::default()),
             clock,
@@ -176,8 +233,12 @@ impl Hub {
             ttl_ms: config.events_ttl_s.saturating_mul(1000),
             queue_cap: config.events_queue_cap.max(1),
             max_keys: config.events_max_keys.max(1),
-            max_waiters: config.events_waiters_max.max(1),
+            max_total: config.events_total_max.max(1),
+            max_waiters,
+            reserved_waiters: max_waiters.saturating_mul(pct) / 100,
+            per_addr: config.events_waiters_per_addr.max(1),
             next_id: AtomicU64::new(0),
+            dropped_notices: AtomicU64::new(0),
             poll_limit: KeyedLimiter::new(
                 f64::from(config.events_key_per_min) / 60.0,
                 f64::from(config.events_key_burst),
@@ -194,33 +255,78 @@ impl Hub {
         self.keys.known(&key_id(key)) == Some(*key) && !self.bans.banned(key)
     }
 
-    /// Queue `event` for `key` and wake a waiting poll. Dropped (silently) for an unregistered
-    /// or banned key and when `events_max_keys` keys are already in use; the oldest event of a
-    /// full queue is dropped.
+    /// Queue `event` for `key` and wake a waiting poll; see [`Hub::push_from`].
     pub fn push(&self, key: [u8; 32], event: Event) {
+        self.push_from(key, None, event);
+    }
+
+    /// Queue `event` for `key`, caused by `source`, and wake a waiting poll.
+    ///
+    /// Dropped (silently) for an unregistered or banned key and when `events_max_keys` keys are
+    /// in use. A `FriendOnline` replaces a queued one for the same tag (moved to the back). Past
+    /// the per-key cap the oldest event goes; past `events_total_max` in all, the oldest of this
+    /// key's queue goes first (and the event is dropped if the key has none).
+    pub fn push_from(&self, key: [u8; 32], source: Option<[u8; 32]>, event: Event) {
         if !self.registered(&key) {
             return;
         }
         let now = self.clock.now_ms();
         let mut g = self.lock();
+        let g = &mut *g;
         if !g.slots.contains_key(&key) && g.slots.len() >= self.max_keys {
-            Self::sweep_locked(&mut g, now, self.ttl_ms);
+            g.sweep(now, self.ttl_ms);
             if g.slots.len() >= self.max_keys {
                 return;
             }
         }
+        if g.total >= self.max_total {
+            g.sweep(now, self.ttl_ms);
+        }
+        if g.total >= self.max_total {
+            if g.slots.get_mut(&key).and_then(|s| s.queue.pop_front()).is_none() {
+                return;
+            }
+            g.total -= 1;
+        }
         let slot = g.slots.entry(key).or_insert_with(Slot::new);
+        if let Event::FriendOnline { tag } = &event {
+            let before = slot.queue.len();
+            slot.queue
+                .retain(|q| !matches!(&q.event, Event::FriendOnline { tag: t } if t == tag));
+            g.total -= before - slot.queue.len();
+        }
         while slot.queue.len() >= self.queue_cap {
             slot.queue.pop_front();
+            g.total -= 1;
         }
-        slot.queue.push_back((now, event));
+        slot.queue.push_back(Queued { at: now, from: source, event });
+        g.total += 1;
         slot.notify.notify_one();
+    }
+
+    /// Drop the events queued for `target` that `source` caused (the relationship ended).
+    pub fn purge_from(&self, target: &[u8; 32], source: &[u8; 32]) {
+        let mut g = self.lock();
+        let g = &mut *g;
+        let Some(slot) = g.slots.get_mut(target) else { return };
+        let before = slot.queue.len();
+        slot.queue.retain(|q| q.from.as_ref() != Some(source));
+        g.total -= before - slot.queue.len();
+        if slot.unused() {
+            g.slots.remove(target);
+        }
     }
 
     /// Events waiting for `key` (expired ones included until they are dropped).
     #[must_use]
     pub fn queued(&self, key: &[u8; 32]) -> usize {
         self.lock().slots.get(key).map_or(0, |s| s.queue.len())
+    }
+
+    /// Events queued over all keys.
+    #[must_use]
+    pub fn total_queued(&self) -> usize {
+        self.lock().total
     }
 
     /// Keys holding a queue or a waiting poll.
@@ -235,51 +341,67 @@ impl Hub {
         self.lock().waiters
     }
 
+    /// Addresses with a waiting poll.
+    #[must_use]
+    pub fn addr_tracked(&self) -> usize {
+        self.lock().by_addr.len()
+    }
+
+    /// Have the polls of keys younger than `new_key_wait_s` used up their share (the rest of the
+    /// waiter cap is kept for older keys)?
+    #[must_use]
+    pub fn fresh_full(&self) -> bool {
+        self.lock().waiters >= self.max_waiters.saturating_sub(self.reserved_waiters)
+    }
+
+    /// Count a `FriendOnline` that could not be sent because the store queue was full.
+    pub fn note_dropped_notice(&self) {
+        self.dropped_notices.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// `FriendOnline` fan-outs dropped so far (no identities; for the operator's metrics).
+    #[must_use]
+    pub fn dropped_notices(&self) -> u64 {
+        self.dropped_notices.load(Ordering::Relaxed)
+    }
+
     /// Forget everything about `key` (deleted account); its waiting polls answer `[]`.
     pub fn drop_key(&self, key: &[u8; 32]) {
-        let mut g = self.lock();
-        if let Some(slot) = g.slots.remove(key) {
-            g.waiters = g.waiters.saturating_sub(slot.waiters.len());
-            for w in &slot.waiters {
-                w.kick.notify_one();
-            }
-        }
+        self.lock().remove_slot(key);
     }
 
     /// Drop expired events and keys that hold nothing, and the queues of keys that are no
     /// longer registered. Run periodically ([`crate::sweep::spawn`]).
     pub fn sweep(&self, now: u64) {
+        let keys: Vec<[u8; 32]> = {
+            let mut g = self.lock();
+            g.sweep(now, self.ttl_ms);
+            g.slots.keys().copied().collect()
+        };
+        // The key and ban lookups take their own locks: not under ours.
+        let gone: Vec<[u8; 32]> = keys.into_iter().filter(|k| !self.registered(k)).collect();
+        if gone.is_empty() {
+            return;
+        }
         let mut g = self.lock();
-        Self::sweep_locked(&mut g, now, self.ttl_ms);
-        let gone: Vec<[u8; 32]> = g.slots.keys().filter(|k| !self.registered(k)).copied().collect();
-        for k in gone {
-            if let Some(slot) = g.slots.remove(&k) {
-                g.waiters = g.waiters.saturating_sub(slot.waiters.len());
-                for w in &slot.waiters {
-                    w.kick.notify_one();
-                }
-            }
+        for k in &gone {
+            g.remove_slot(k);
         }
-    }
-
-    fn sweep_locked(g: &mut Inner, now: u64, ttl_ms: u64) {
-        for slot in g.slots.values_mut() {
-            slot.queue.retain(|(t, _)| now.saturating_sub(*t) < ttl_ms);
-        }
-        g.slots.retain(|_, s| !s.unused());
     }
 
     /// Take the live events of `key`.
     fn drain(&self, key: &[u8; 32]) -> Vec<Event> {
         let now = self.clock.now_ms();
         let mut g = self.lock();
+        let g = &mut *g;
         let Some(slot) = g.slots.get_mut(key) else { return Vec::new() };
+        g.total = g.total.saturating_sub(slot.queue.len());
         let ttl = self.ttl_ms;
         let out: Vec<Event> = slot
             .queue
             .drain(..)
-            .filter(|(t, _)| now.saturating_sub(*t) < ttl)
-            .map(|(_, e)| e)
+            .filter(|q| now.saturating_sub(q.at) < ttl)
+            .map(|q| q.event)
             .collect();
         if slot.unused() {
             g.slots.remove(key);
@@ -288,39 +410,62 @@ impl Hub {
     }
 
     /// Answer the queued events of `key` or wait up to `wait` for one. At most
-    /// [`MAX_POLLS_PER_KEY`] polls wait per key (the oldest is answered with an empty list).
+    /// [`MAX_POLLS_PER_KEY`] polls wait per key (the oldest is answered with an empty list, and
+    /// that replacement is never refused for a cap). `addr` is the client address (IPv6 is
+    /// counted by /64); `aged` says the key is older than the new-key wait and may use the
+    /// share of the waiter cap kept for such keys.
     ///
     /// # Errors
-    /// [`HubFull`] when `events_waiters_max` polls wait already, or the key table is full.
-    pub async fn poll(&self, key: [u8; 32], wait: Duration) -> Result<Vec<Event>, HubFull> {
+    /// [`HubFull`] when the waiter cap (or this address's, or the fresh keys' share) is used up,
+    /// or the key table is full.
+    pub async fn poll(&self, key: [u8; 32], addr: IpAddr, aged: bool, wait: Duration) -> Result<Vec<Event>, HubFull> {
         let first = self.drain(&key);
         if !first.is_empty() {
             return Ok(first);
         }
+        let addr = bucket_ip(addr);
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let kick = Arc::new(Notify::new());
         let notify = {
             let now = self.clock.now_ms();
             let mut g = self.lock();
-            if g.waiters >= self.max_waiters {
+            let g = &mut *g;
+            // A client that reconnects replaces its own oldest poll: that needs no new room.
+            let oldest = g
+                .slots
+                .get(&key)
+                .filter(|s| s.waiters.len() >= MAX_POLLS_PER_KEY)
+                .and_then(|s| s.waiters.first())
+                .map(|w| w.addr);
+            if oldest.is_none() {
+                let limit = if aged { self.max_waiters } else { self.max_waiters.saturating_sub(self.reserved_waiters) };
+                if g.waiters >= limit {
+                    return Err(HubFull);
+                }
+            }
+            let mine = g.by_addr.get(&addr).copied().unwrap_or(0);
+            if mine.saturating_sub(usize::from(oldest == Some(addr))) >= self.per_addr {
                 return Err(HubFull);
             }
             if !g.slots.contains_key(&key) && g.slots.len() >= self.max_keys {
-                Self::sweep_locked(&mut g, now, self.ttl_ms);
+                g.sweep(now, self.ttl_ms);
                 if g.slots.len() >= self.max_keys {
                     return Err(HubFull);
                 }
             }
             let slot = g.slots.entry(key).or_insert_with(Slot::new);
-            let mut dropped = 0;
+            let mut replaced = Vec::new();
             while slot.waiters.len() >= MAX_POLLS_PER_KEY {
-                let old = slot.waiters.remove(0);
-                old.kick.notify_one();
-                dropped += 1;
+                replaced.push(slot.waiters.remove(0));
             }
-            slot.waiters.push(Waiter { id, kick: kick.clone() });
+            slot.waiters.push(Waiter { id, kick: kick.clone(), addr });
             let notify = slot.notify.clone();
-            g.waiters = (g.waiters + 1).saturating_sub(dropped);
+            for old in &replaced {
+                old.kick.notify_one();
+                g.release(old);
+            }
+            g.waiters += 1;
+            *g.by_addr.entry(addr).or_insert(0) += 1;
             notify
         };
         let _guard = WaitGuard { hub: self, key, id };
@@ -357,14 +502,23 @@ struct WaitGuard<'a> {
 impl Drop for WaitGuard<'_> {
     fn drop(&mut self) {
         let mut g = self.hub.lock();
+        let g = &mut *g;
         let Some(slot) = g.slots.get_mut(&self.key) else { return };
-        let before = slot.waiters.len();
-        slot.waiters.retain(|w| w.id != self.id);
-        let removed = before - slot.waiters.len();
+        let mut gone = Vec::new();
+        let mut i = 0;
+        while let Some(w) = slot.waiters.get(i) {
+            if w.id == self.id {
+                gone.push(slot.waiters.remove(i));
+            } else {
+                i += 1;
+            }
+        }
         if slot.unused() {
             g.slots.remove(&self.key);
         }
-        g.waiters = g.waiters.saturating_sub(removed);
+        for w in &gone {
+            g.release(w);
+        }
     }
 }
 
@@ -384,7 +538,13 @@ fn wait_param(uri: &Uri, max_s: u64) -> Option<u64> {
 }
 
 /// `GET /v1/events?wait=25`.
-pub async fn poll(State(st): State<AppState>, AuthedKey(me): AuthedKey, uri: Uri) -> Response {
+pub async fn poll(
+    State(st): State<AppState>,
+    AuthedKey(me): AuthedKey,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Response {
     let now = st.auth().now_ms();
     let hub = st.hub();
     if !hub.allow_poll(&me, now) {
@@ -393,7 +553,17 @@ pub async fn poll(State(st): State<AppState>, AuthedKey(me): AuthedKey, uri: Uri
     let Some(wait) = wait_param(&uri, st.events_wait_max_s()) else {
         return error_with(StatusCode::BAD_REQUEST, "invalid", now);
     };
-    match hub.poll(me, Duration::from_secs(wait)).await {
+    let Some(addr) = st.auth().client_addr(&headers, Some(peer.ip())) else {
+        return error_response(AuthError::Limited, now);
+    };
+    // The age of the key only matters when fresh keys have used up their share of the polls.
+    let aged = !hub.fresh_full()
+        || st
+            .store()
+            .cache()
+            .created_ms(&me)
+            .is_some_and(|c| now >= c.saturating_add(st.new_key_wait_ms()));
+    match hub.poll(me, addr, aged, Duration::from_secs(wait)).await {
         Ok(events) => Json(events).into_response(),
         Err(HubFull) => error_with(StatusCode::SERVICE_UNAVAILABLE, "unavailable", now),
     }

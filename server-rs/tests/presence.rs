@@ -15,6 +15,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{Value, json};
 use skypc_server::auth::{self, MemoryKeys, NoBans, canonical, key_id};
 use skypc_server::events::{Event, Hub};
+use std::net::Ipv6Addr;
 use skypc_server::presence::{Presence, PresenceStatus};
 use skypc_server::server::{AppState, router};
 use skypc_server::store::Store;
@@ -105,6 +106,10 @@ impl Env {
     }
 
     fn signed(&mut self, key: &SigningKey, method: &str, pq: &str, body: &[u8]) -> Request<Body> {
+        self.signed_from(key, method, pq, body, addr(1))
+    }
+
+    fn signed_from(&mut self, key: &SigningKey, method: &str, pq: &str, body: &[u8], from: SocketAddr) -> Request<Body> {
         self.nonce_ctr += 1;
         let mut n = [0u8; 16];
         n[..4].copy_from_slice(&self.nonce_ctr.to_be_bytes());
@@ -122,7 +127,7 @@ impl Env {
             .header(auth::HDR_SIG, hex(&sig))
             .body(Body::from(body.to_vec()))
             .unwrap();
-        r.extensions_mut().insert(ConnectInfo(addr(1)));
+        r.extensions_mut().insert(ConnectInfo(from));
         r
     }
 
@@ -137,6 +142,12 @@ impl Env {
             .assign_tag_async(pk(&k), name, self.now() - DAY)
             .await
             .unwrap();
+        (k, tag.to_string())
+    }
+
+    async fn user_at_now(&self, seed: u16, name: &str) -> (SigningKey, String) {
+        let k = sk(seed);
+        let tag = self.store.assign_tag_async(pk(&k), name, self.now()).await.unwrap();
         (k, tag.to_string())
     }
 
@@ -347,12 +358,17 @@ async fn friend_online_event_only_on_offline_to_online() {
     assert_eq!(e.hub.queued(&a_key), 1);
     let got = e.poll(&a, 1).await;
     assert_eq!(got, vec![json!({ "type": "friend_online", "tag": b_tag })]);
-    // Offline, then online again.
+    // Offline, then online again, but not twice within the announce cooldown.
     e.presence_post(&b, json!("offline"), false).await;
+    e.online(&b).await;
+    assert_eq!(e.hub.queued(&a_key), 0, "30 s cooldown per source");
+    e.presence_post(&b, json!("offline"), false).await;
+    e.clock.advance(31_000);
     e.online(&b).await;
     assert_eq!(e.hub.queued(&a_key), 1);
     // A lapsed entry counts as offline too.
     e.clock.advance(46_000);
+    e.poll(&a, 1).await;
     e.online(&a).await;
     e.poll(&a, 1).await;
     e.online(&b).await;
@@ -364,7 +380,7 @@ async fn friend_online_event_only_on_offline_to_online() {
     e.presence_post(&b, json!("offline"), false).await;
     e.post(&b, "/v1/friends/hide", json!({ "tag": a_tag, "hidden": true })).await;
     e.online(&b).await;
-    assert_eq!(e.hub.queued(&a_key), 1, "hidden from A: no notice");
+    assert_eq!(e.hub.queued(&a_key), 0, "hidden from A: no notice, and the old one is purged");
 }
 
 #[tokio::test]
@@ -593,4 +609,237 @@ async fn events_for_deleted_key_are_dropped() {
     // A late push to the now unknown key is dropped, not stored.
     e.hub.push(pk(&a), invite(3));
     assert_eq!((e.hub.queued(&pk(&a)), e.hub.key_count()), (0, 0));
+}
+
+fn reg_hub(cfg: &Config, clock: &Arc<TestClock>) -> (Hub, Arc<MemoryKeys>) {
+    let keys = Arc::new(MemoryKeys::default());
+    let hub = Hub::new(cfg, clock.clone() as Arc<dyn Clock>, keys.clone(), Arc::new(NoBans));
+    (hub, keys)
+}
+
+fn key_n(i: u32) -> [u8; 32] {
+    let mut k = [0u8; 32];
+    k[..4].copy_from_slice(&i.to_be_bytes());
+    k
+}
+
+#[tokio::test]
+async fn repeated_friend_request_queues_one_event() {
+    let mut e = env();
+    let (a, a_tag) = e.user(1, "Ash").await;
+    let (b, b_tag) = e.user(2, "Bea").await;
+    for _ in 0..3 {
+        let r = e.post(&b, "/v1/friends/request", json!({ "tag": a_tag })).await;
+        assert_eq!(body_json(r).await["status"], "pending");
+    }
+    assert_eq!(e.hub.queued(&pk(&a)), 1, "repeats are no news");
+    // The other side asking back makes friends: one FriendAccepted for B, once.
+    for _ in 0..3 {
+        let r = e.post(&a, "/v1/friends/request", json!({ "tag": b_tag })).await;
+        assert_eq!(body_json(r).await["status"], "friends");
+    }
+    assert_eq!(e.hub.queued(&pk(&b)), 1);
+    assert_eq!(e.hub.queued(&pk(&a)), 1, "A got nothing new");
+}
+
+#[test]
+fn friend_online_coalesces_per_tag() {
+    let clock = Arc::new(TestClock::new(T0));
+    let (hub, keys) = reg_hub(&Config::default(), &clock);
+    let k = key_n(1);
+    keys.insert(k);
+    let on = |t: &str| Event::FriendOnline { tag: t.to_string() };
+    hub.push(k, on("A#1000"));
+    hub.push(k, on("B#1000"));
+    hub.push(k, on("A#1000"));
+    hub.push(k, on("A#1000"));
+    assert_eq!(hub.queued(&k), 2);
+    assert_eq!(hub.total_queued(), 2);
+    hub.push(k, invite(1));
+    hub.push(k, invite(1));
+    assert_eq!(hub.queued(&k), 4, "only FriendOnline coalesces");
+}
+
+#[tokio::test(start_paused = true)]
+async fn reconnecting_client_is_never_turned_away() {
+    let mut e = env_with(&Config { events_waiters_max: 2, ..cfg() });
+    let (a, _) = e.user(1, "Ash").await;
+    let mut tasks = Vec::new();
+    for _ in 0..3 {
+        let req = e.signed(&a, "GET", "/v1/events?wait=25", b"");
+        let app = e.app.clone();
+        tasks.push(tokio::spawn(async move { app.oneshot(req).await.unwrap() }));
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+    }
+    let first = tasks.remove(0);
+    let resp = tokio::time::timeout(Duration::from_secs(2), first).await.unwrap().unwrap();
+    assert_eq!(resp.status(), StatusCode::OK, "replaced, not 503");
+    assert_eq!(e.hub.waiters(), 2);
+    for t in tasks {
+        t.abort();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_address_cannot_fill_the_global_cap() {
+    let mut e = env_with(&Config { events_waiters_max: 100, events_waiters_per_addr: 3, ..cfg() });
+    let mut users = Vec::new();
+    for i in 0..5u16 {
+        users.push(e.user(20 + i, &format!("U{i}")).await.0);
+    }
+    let mut tasks = Vec::new();
+    for u in users.iter().take(3) {
+        let req = e.signed_from(u, "GET", "/v1/events?wait=25", b"", addr(1));
+        let app = e.app.clone();
+        tasks.push(tokio::spawn(async move { app.oneshot(req).await.unwrap() }));
+    }
+    while e.hub.waiters() < 3 {
+        tokio::task::yield_now().await;
+    }
+    let req = e.signed_from(&users[3], "GET", "/v1/events?wait=25", b"", addr(1));
+    let resp = e.send(req).await;
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    // The same /64 of an IPv6 address counts as one address, a mapped IPv4 as its IPv4.
+    let v6 = |last: u16| SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 1, 2, 0, 0, 0, last)), 1);
+    let mut v6_tasks = Vec::new();
+    for (i, u) in users.iter().enumerate().skip(3) {
+        let req = e.signed_from(u, "GET", "/v1/events?wait=25", b"", v6(u16::try_from(i).unwrap()));
+        let app = e.app.clone();
+        v6_tasks.push(tokio::spawn(async move { app.oneshot(req).await.unwrap() }));
+    }
+    while e.hub.waiters() < 5 {
+        tokio::task::yield_now().await;
+    }
+    for t in tasks.into_iter().chain(v6_tasks) {
+        t.abort();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn aged_key_gets_a_poll_when_fresh_keys_fill_their_share() {
+    let mut e = env_with(&Config {
+        events_waiters_max: 10,
+        events_waiters_per_addr: 100,
+        events_reserved_aged_pct: 20,
+        ..cfg()
+    });
+    // Store calls stop under paused time (the runtime looks idle and the clock jumps), so all
+    // accounts are made before the polls start.
+    let (fresh, _) = e.user_at_now(50, "Fresh").await;
+    let (aged, _) = e.user(51, "Aged").await;
+    let mut tasks = Vec::new();
+    for i in 0..8u16 {
+        let (k, _) = e.user_at_now(30 + i, &format!("F{i}")).await;
+        let req = e.signed(&k, "GET", "/v1/events?wait=25", b"");
+        let app = e.app.clone();
+        tasks.push(tokio::spawn(async move { app.oneshot(req).await.unwrap() }));
+    }
+    while e.hub.waiters() < 8 {
+        tokio::task::yield_now().await;
+    }
+    let resp = e.poll_raw(&fresh, "25").await;
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE, "the share is for aged keys");
+    let req = e.signed(&aged, "GET", "/v1/events?wait=25", b"");
+    let app = e.app.clone();
+    tasks.push(tokio::spawn(async move { app.oneshot(req).await.unwrap() }));
+    while e.hub.waiters() < 9 {
+        tokio::task::yield_now().await;
+    }
+    for t in tasks {
+        t.abort();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn dropped_poll_frees_its_counts() {
+    let mut e = env();
+    let (a, _) = e.user(1, "Ash").await;
+    let req = e.signed(&a, "GET", "/v1/events?wait=25", b"");
+    let app = e.app.clone();
+    let t = tokio::spawn(async move { app.oneshot(req).await.unwrap() });
+    while e.hub.waiters() < 1 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(e.hub.addr_tracked(), 1);
+    t.abort();
+    let _ = t.await;
+    assert_eq!((e.hub.waiters(), e.hub.addr_tracked(), e.hub.key_count()), (0, 0, 0));
+}
+
+#[tokio::test]
+async fn unlink_block_and_hide_purge_events_from_that_source() {
+    let mut e = env();
+    let (a, a_tag) = e.user(1, "Ash").await;
+    let (b, b_tag) = e.user(2, "Bea").await;
+    let (c, c_tag) = e.user(3, "Cy").await;
+    let (d, d_tag) = e.user(4, "Dee").await;
+    for (k, t) in [(&b, &b_tag), (&c, &c_tag), (&d, &d_tag)] {
+        e.befriend(&a, &a_tag, k, t).await;
+        e.online(k).await;
+    }
+    for k in [&a, &b, &c, &d] {
+        e.poll(k, 1).await;
+    }
+    e.online(&a).await;
+    for k in [&b, &c, &d] {
+        assert_eq!(e.hub.queued(&pk(k)), 1);
+    }
+    e.post(&a, "/v1/friends/hide", json!({ "tag": d_tag, "hidden": true })).await;
+    assert_eq!(e.hub.queued(&pk(&d)), 0);
+    e.post(&a, "/v1/friends/remove", json!({ "tag": b_tag })).await;
+    assert_eq!(e.hub.queued(&pk(&b)), 0);
+    e.post(&a, "/v1/friends/block", json!({ "tag": c_tag })).await;
+    assert_eq!(e.hub.queued(&pk(&c)), 0);
+    // A request that is cancelled disappears from the target's queue.
+    let (f, f_tag) = e.user(5, "Flo").await;
+    e.post(&f, "/v1/friends/request", json!({ "tag": a_tag })).await;
+    assert_eq!(e.hub.queued(&pk(&a)), 1);
+    e.post(&f, "/v1/friends/remove", json!({ "tag": a_tag })).await;
+    assert_eq!(e.hub.queued(&pk(&a)), 0);
+    let _ = f_tag;
+}
+
+#[test]
+fn purge_from_works_both_ways_and_keeps_totals() {
+    let clock = Arc::new(TestClock::new(T0));
+    let (hub, keys) = reg_hub(&Config::default(), &clock);
+    let (x, y) = (key_n(1), key_n(2));
+    keys.insert(x);
+    keys.insert(y);
+    hub.push_from(y, Some(x), invite(1));
+    hub.push_from(y, None, invite(2));
+    hub.push_from(x, Some(y), invite(3));
+    assert_eq!(hub.total_queued(), 3);
+    hub.purge_from(&y, &x);
+    hub.purge_from(&x, &y);
+    assert_eq!((hub.queued(&y), hub.queued(&x), hub.total_queued()), (1, 0, 1));
+}
+
+#[test]
+fn total_queued_events_are_capped() {
+    let cfg = Config { events_total_max: 100, events_max_keys: 1000, ..Config::default() };
+    let clock = Arc::new(TestClock::new(T0));
+    let (hub, keys) = reg_hub(&cfg, &clock);
+    let (a, b, c) = (key_n(1), key_n(2), key_n(3));
+    for k in [a, b, c] {
+        keys.insert(k);
+    }
+    for i in 0..60 {
+        hub.push(a, invite(i));
+    }
+    for i in 0..60 {
+        hub.push(b, invite(i));
+        assert!(hub.total_queued() <= 100);
+    }
+    assert_eq!(hub.total_queued(), 100);
+    assert_eq!(hub.queued(&b), 40, "the pushing target gave up its oldest");
+    assert_eq!(hub.queued(&a), 60);
+    // A target with nothing queued gets nothing while the table is full.
+    hub.push(c, invite(1));
+    assert_eq!((hub.queued(&c), hub.total_queued()), (0, 100));
+    // Delivery frees room.
+    clock.advance(1);
+    let _ = hub.queued(&a);
 }
