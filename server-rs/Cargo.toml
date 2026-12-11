@@ -1,0 +1,27 @@
+[package]
+name = "skypc-server"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "SkyPC online server"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "skypc_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "skypc-server"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"

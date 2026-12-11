@@ -1,0 +1,14 @@
+//! SkyPC online server library. Later modules (protocol, store, handlers) are added here.
+#![forbid(unsafe_code)]
+
+/// Program name as printed by `--version`.
+pub const NAME: &str = "skypc-server";
+
+/// Crate version from `Cargo.toml`.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The `--version` line: `skypc-server 0.1.0`.
+#[must_use]
+pub fn version_line() -> String {
+    format!("{NAME} {VERSION}")
+}
