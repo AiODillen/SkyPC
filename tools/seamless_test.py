@@ -75,6 +75,9 @@ def main():
                 + ["7000 faint"] + [f"{f} press A 2" for f in range(7100, 9800, 45)]
             scripts["two"] = [l for l in scripts["two"] if " press Up " not in l] \
                 + [f"{f} press A 2" for f in range(4500, 9800, 60)] + ["10400 press Left 60", "10500 press Down 40"]
+    if a.run:
+        for side in ("one", "two"):
+            scripts[side] += [f"{f} press A 2" for f in range(3600, end - 400, 50) if not any(l.startswith(f"{f} ") for l in scripts[side])]
     others = ["two", "three", "four"][:a.players - 1]
     for side in others[1:]:
         scripts[side], extra[side] = list(scripts["two"]), list(extra["two"])
@@ -131,8 +134,10 @@ def main():
             if a.stay:
                 continue
             fails += [f"{side}: no line {w!r}" for w in want if w not in t]
-            if not re.search(r"^coop: frame \d+ state", t, re.M):
-                fails.append(f"{side}: no states compared")
+            if not a.lost and len(re.findall(r"^seamless: turn \d+ ", t, re.M)) < 10:
+                fails.append(f"{side}: fewer than 10 turns taken")
+            if "strayed" in t:
+                fails.append(f"{side}: " + re.search(r"seamless: turn \d+: strayed.*", t).group(0))
         if a.leave:
             share = f"seamless: your share of the money: {600 // a.players}"
             fails += [f"{s}: no line {share!r}" for s in others if share not in text[s]]
@@ -169,7 +174,7 @@ def main():
                 fails.append("two: was asked again instead of going on")
         if a.stay and "seamless: 0 join" not in text["one"]:
             fails.append("one: the vote did not end with nobody joining")
-        states = {side: dict(re.findall(r"^coop: frame (\d+) state ([0-9a-f]+)", t, re.M)) for side, t in text.items()}
+        states = {side: dict(re.findall(r"^seamless: turn (\d+) slot -?\d+ action \d+ state ([0-9a-f]+)", t, re.M)) for side, t in text.items()}
         if not a.stay and any(states["one"][f] != states[s][f] for s in others for f in set(states["one"]) & set(states[s])):
             fails.append(f"the states differ: {states}")
         if fails:

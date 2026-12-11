@@ -6,6 +6,8 @@
 #include "coop.hpp"
 #include "ntr/recomp.h"
 
+#include <vector>
+#include <deque>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -296,5 +298,140 @@ extern "C" void eos_run_floor(NtrCpu* c, const uint32_t* args) {  // after InitD
 extern "C" int eos_run_rand(NtrCpu* c) {  // instead of Rand16Bit, for those two calls
     if ((c->r[14] != 0x020036B4 && c->r[14] != 0x020036E4) || !in_a_run.load(std::memory_order_relaxed)) return 0;
     c->r[0] = ntr_rd16(c, kSequence);
+    return 1;
+}
+
+// Turn sync (docs/COOP.md "Seamless: turn sync"): the games of a run are not in step frame by frame. What each player
+// chooses on their turn is sent, and every game applies it at the same turn, however long it took to get there. The
+// dungeon's generator state goes along, so a game that strayed is noticed and set right.
+namespace coop::turns {
+namespace {
+constexpr uint32_t kLeaderPtrAt = 0x0235415C, kDungeonPtr = 0x02354138, kPrng = 0x02354170, kEntities = 0x12B28;
+constexpr uint32_t kActionAt = 0x4A, kActionSize = 20, kPrngSize = 0x28;
+constexpr size_t kMessage = 4 + 1 + 1 + kActionSize + kPrngSize;
+constexpr uint32_t kInput = 0x0237D294;  // DUNGEON_BUTTON_INPUT: +0 held, +2 pressed
+
+std::mutex lock;
+std::atomic<bool> on{false};
+int local = 0;
+unsigned others = 0;                         // seats played elsewhere
+uint32_t seq = 0;                            // turns taken
+std::deque<std::vector<uint8_t>> in, out;
+std::vector<uint8_t> applying;               // the command written this turn
+uint8_t my_cheats = 0;
+
+uint32_t acting(NtrCpu* c) {  // the monster whose turn it is: its info
+    const uint32_t e = ntr_rd32(c, kLeaderPtrAt);
+    return e ? ntr_rd32(c, e + 0xB4) : 0;
+}
+
+uint64_t state_hash(NtrCpu* c) {  // what every game must agree on at a turn: the generator, who stands where, their HP
+    uint64_t h = 1469598103934665603ull;
+    const auto mix = [&h](uint32_t v) { h = (h ^ v) * 1099511628211ull; };
+    for (uint32_t i = 0; i < kPrngSize; i += 4) mix(ntr_rd32(c, kPrng + i));
+    const uint32_t d = ntr_rd32(c, kDungeonPtr);
+    for (uint32_t i = 0; d && i < 20; ++i) {
+        const uint32_t e = ntr_rd32(c, d + kEntities + 4 * i);
+        if (!e || ntr_rd32(c, e) != 1) continue;
+        mix(ntr_rd32(c, e + 4)), mix(ntr_rd16(c, ntr_rd32(c, e + 0xB4) + 0x10));
+    }
+    return h;
+}
+}  // namespace
+
+void start(int me, unsigned elsewhere) {
+    std::lock_guard<std::mutex> hold(lock);
+    local = me, others = elsewhere, seq = 0, applying.clear(), my_cheats = 0, out.clear();
+    on = true;  // (what already arrived stays: another game may be ahead)
+}
+void stop() {
+    std::lock_guard<std::mutex> hold(lock);
+    on = false, in.clear(), out.clear();
+}
+bool active() { return on.load(std::memory_order_relaxed); }
+void present(unsigned elsewhere) {
+    std::lock_guard<std::mutex> hold(lock);
+    others &= elsewhere;
+}
+void receive(const std::vector<uint8_t>& message) {
+    std::lock_guard<std::mutex> hold(lock);
+    if (message.size() == kMessage) in.push_back(message);
+}
+bool take_outgoing(std::vector<uint8_t>& message) {
+    std::lock_guard<std::mutex> hold(lock);
+    if (out.empty()) return false;
+    message = std::move(out.front());
+    out.pop_front();
+    return true;
+}
+bool mine(NtrCpu* c) {
+    if (!active()) return true;
+    const int slot = coop::owner(c, ntr_rd32(c, kLeaderPtrAt));
+    std::lock_guard<std::mutex> hold(lock);
+    return slot < 0 || slot == local || !(others >> slot & 1);  // (nobody else's: the one who is here chooses)
+}
+void note_cheats(uint8_t cheats) {
+    std::lock_guard<std::mutex> hold(lock);
+    my_cheats |= cheats;
+}
+
+// In the turn's wait for input, on another player's turn: nothing of this player's reaches the game. True once their choice
+// is here, with the cheats that went with it.
+bool arrived(NtrCpu* c, uint8_t& cheats) {
+    ntr_wr16(c, kInput, 0), ntr_wr16(c, kInput + 2, 0);
+    std::lock_guard<std::mutex> hold(lock);
+    while (!in.empty()) {
+        uint32_t n = 0;
+        std::memcpy(&n, in.front().data(), 4);
+        if (n >= seq + 1) break;
+        in.pop_front();  // (a turn this game already took)
+    }
+    if (in.empty()) return false;
+    applying = std::move(in.front());
+    in.pop_front();
+    cheats = applying[5];
+    return true;
+}
+
+// Writes the choice that arrived (after its cheats ran).
+void write(NtrCpu* c) {
+    std::lock_guard<std::mutex> hold(lock);
+    const uint32_t info = acting(c);
+    if (!info || applying.size() != kMessage) return;
+    for (uint32_t i = 0; i < kActionSize; ++i) ntr_wr8(c, info + kActionAt + i, applying[6 + i]);
+    bool strayed = false;
+    for (uint32_t i = 0; i < kPrngSize; ++i) strayed |= ntr_rd8(c, kPrng + i) != applying[6 + kActionSize + i];
+    if (!strayed) return;
+    std::fprintf(stderr, "seamless: turn %u: strayed, set right\n", seq + 1);
+    for (uint32_t i = 0; i < kPrngSize; ++i) ntr_wr8(c, kPrng + i, applying[6 + kActionSize + i]);
+}
+
+// The turn's wait is over: a choice is set.
+void chosen(NtrCpu* c) {
+    if (!active()) return;
+    const int slot = coop::owner(c, ntr_rd32(c, kLeaderPtrAt));
+    const uint64_t h = state_hash(c);
+    std::lock_guard<std::mutex> hold(lock);
+    const uint32_t info = acting(c);
+    ++seq;
+    if (std::getenv("EOS_COOP_TRACE"))
+        std::fprintf(stderr, "seamless: turn %u slot %d action %u state %016llx\n", seq, slot, unsigned(info ? ntr_rd16(c, info + kActionAt) : 0),
+                     static_cast<unsigned long long>(h));
+    if (applying.empty() && info) {  // (chosen here: tell the others)
+        std::vector<uint8_t> m(kMessage);
+        std::memcpy(m.data(), &seq, 4);
+        m[4] = uint8_t(slot < 0 ? 0 : slot), m[5] = my_cheats;
+        for (uint32_t i = 0; i < kActionSize; ++i) m[6 + i] = ntr_rd8(c, info + kActionAt + i);
+        for (uint32_t i = 0; i < kPrngSize; ++i) m[6 + kActionSize + i] = ntr_rd8(c, kPrng + i);
+        out.push_back(std::move(m));
+    }
+    applying.clear(), my_cheats = 0;
+}
+}  // namespace coop::turns
+
+extern "C" void eos_turn_chosen(NtrCpu* c) { coop::turns::chosen(c); }  // SetLeaderAction, an action is set
+extern "C" int eos_turn_stairs(NtrCpu* c) {  // StairsMenuAfterStep: only the one whose turn it is answers it
+    if (coop::turns::mine(c)) return 0;
+    c->r[0] = 0;
     return 1;
 }

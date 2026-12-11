@@ -1239,13 +1239,28 @@ extern "C" int eos_leader_cheats(NtrCpu* c) {
     constexpr uint32_t kDungeonPtr = 0x02354138, kGetLeader = 0x022E9F30, kTryWarp = 0x02321770, kGetStairsPos = 0x02336F90,
                        kStairsMenu = 0x0234F504, kLevelUpItemEffect = 0x02303488, kGetNbFloors = 0x0204F8B4,
                        kBossFight = 0x022E11C0, kHandleFaint = 0x022F8938;
-    eos_auto_explore(c);  // (Auto-explore: picks the D-pad step the frontend presses next frame)
+    const bool theirs = coop::turns::active() && !coop::turns::mine(c);
+    if (theirs) {  // another player's turn: wait for their choice, which comes with the cheats they used
+        uint8_t cheats = 0;
+        if (!coop::turns::arrived(c, cheats)) return 0;
+        cfie::request_stairs = false;
+        cfie::request_levels = cheats >> 4;
+        cfie::request_skip = (cheats & 1) != 0;
+        cfie::request_faint = (cheats & 2) != 0;
+    } else {
+        eos_auto_explore(c);  // (Auto-explore: picks the D-pad step the frontend presses next frame)
+    }
     const bool stairs = cfie::request_stairs.exchange(false, std::memory_order_relaxed);
     const int levels = cfie::request_levels.exchange(0, std::memory_order_relaxed);
     const bool skip = cfie::request_skip.exchange(false, std::memory_order_relaxed);
     const uint32_t d = ntr_rd32(c, kDungeonPtr);
     const bool faint = cfie::request_faint.exchange(false, std::memory_order_relaxed);
-    if ((!stairs && levels <= 0 && !skip && !faint) || !d) return 0;
+    if (!theirs && coop::turns::active() && (levels > 0 || skip || faint))
+        coop::turns::note_cheats(uint8_t((skip ? 1 : 0) | (faint ? 2 : 0) | (levels > 0 ? levels : 0) << 4));
+    if ((!stairs && levels <= 0 && !skip && !faint) || !d) {
+        if (theirs) coop::turns::write(c);
+        return theirs ? 1 : 0;
+    }
     uint32_t saved[16];
     std::memcpy(saved, c->r, sizeof saved);
     c->r[13] = (c->r[13] - 32) & ~7u;
@@ -1317,7 +1332,8 @@ extern "C" int eos_leader_cheats(NtrCpu* c) {
         }
     }
     std::memcpy(c->r, saved, sizeof saved);
-    return leave;
+    if (theirs) coop::turns::write(c);
+    return theirs ? 1 : leave;
 }
 
 extern "C" void eos_dungeon_tasks_dispatch(NtrCpu* c) {
@@ -1634,6 +1650,8 @@ extern "C" void eos_coop_team(NtrCpu*);
 extern "C" void eos_run_enter_set(NtrCpu*);
 extern "C" void eos_run_jump(NtrCpu*);
 extern "C" void eos_run_seed(NtrCpu*);
+extern "C" void eos_turn_chosen(NtrCpu*);
+extern "C" int eos_turn_stairs(NtrCpu*);
 extern "C" int eos_run_rand(NtrCpu*);
 extern "C" void eos_run_floor(NtrCpu*, const uint32_t*);
 extern "C" void eos_coop_guest_species(NtrCpu*, const uint32_t*);
@@ -1770,6 +1788,8 @@ void* find_hook(const char* name) {
         {"eos_run_jump", reinterpret_cast<void*>(&eos_run_jump)},
         {"eos_run_seed", reinterpret_cast<void*>(&eos_run_seed)},
         {"eos_run_rand", reinterpret_cast<void*>(&eos_run_rand)},
+        {"eos_turn_chosen", reinterpret_cast<void*>(&eos_turn_chosen)},
+        {"eos_turn_stairs", reinterpret_cast<void*>(&eos_turn_stairs)},
         {"eos_run_floor", reinterpret_cast<void*>(&eos_run_floor)},
         {"eos_coop_guest_species", reinterpret_cast<void*>(&eos_coop_guest_species)},
         {"eos_coop_ground_camera", reinterpret_cast<void*>(&eos_coop_ground_camera)},

@@ -2843,6 +2843,13 @@ private:
                 if (run_mail_.size() < 4096) run_mail_.emplace_back(mail.from, netplay::Bytes(d.begin() + 1, d.end()));
                 continue;
             }
+            if (d[0] == 'C') {  // a turn's choice
+                coop::turns::receive(netplay::Bytes(d.begin() + 1, d.end()));
+                if (run_index_ == 0)  // (from one joiner: on to the others)
+                    for (int i = 0; i < run_joiners_; ++i)
+                        if (run_slots_[i] != mail.from) seamless_->mail(run_slots_[i], d);
+                continue;
+            }
             if (d[0] == 'V' && d.size() == 4) {
                 if (d[3] && tail_ != Tail::None && mail.from == run_starter_ && run_phase_ == Run::None) {
                     join_on(mail.from);  // (the same company goes on: no question)
@@ -2945,9 +2952,11 @@ private:
 
     void run_end(const char* why) {
         if (net_) {
-            if (!net_->hosting()) keep_result();
+            if (!net_->hosting()) keep_result(net_->slot());
             net_.reset();
         }
+        if (coop::turns::active() && run_index_ > 0) keep_result(run_index_);
+        coop::turns::stop();
         coop::run::cancel();
         if (run_index_ > 0 && run_phase_ != Run::Waiting) {
             go_home_at_ = frames_ + 60;  // (its game was taken to the dungeon)
@@ -3125,9 +3134,11 @@ private:
     void run_alone(const char* why) {
         if (run_phase_ != Run::On && !coop::run::running()) return run_end(why);
         if (net_) {
-            if (!net_->hosting()) keep_result();
+            if (!net_->hosting()) keep_result(net_->slot());
             net_.reset();
         }
+        if (coop::turns::active() && run_index_ > 0) keep_result(run_index_);
+        coop::turns::stop();  // (every turn is chosen here from now on)
         net_base_ = 0;
         if (run_index_ > 0) unpaced = run_unpaced_;
         run_phase_ = Run::On;
@@ -3204,6 +3215,19 @@ private:
         seamless_->mail(from, answer);
     }
 
+    // The choices made here go to the others in the run.
+    void send_turns() {
+        std::vector<uint8_t> message;
+        while (coop::turns::take_outgoing(message)) {
+            message.insert(message.begin(), 'C');
+            if (run_index_ == 0) {
+                for (int i = 0; i < run_joiners_; ++i) seamless_->mail(run_slots_[i], message);
+            } else {
+                seamless_->mail(run_starter_, message);
+            }
+        }
+    }
+
     void run_tick() {
         go_home();
         if (run_phase_ == Run::On && coop::run::take_over()) run_end("the dungeon ended");
@@ -3237,22 +3261,18 @@ private:
         // Everyone is in step from the making of the first floor on: how long it takes is the same everywhere, but not what
         // each player pressed meanwhile.
         if (run_phase_ == Run::Arriving && coop::run::in_floor()) {
-            std::string error;
-            const netplay::Session::Carrier c = carrier();
-            const auto idle = [this] {  // (a joiner may still be watching scenes)
-                present_waiting();
-                return pump_events();
-            };
-            std::unique_ptr<netplay::Session> session =
-                run_index_ == 0 ? netplay::Session::host(c, run_game_, {"run", {}, {}}, 600, error, idle, run_joiners_)
-                                : netplay::Session::join(c, run_game_, 600, error, idle);
-            if (!session) return run_end(error.c_str());
-            net_ = std::move(session);
-            net_base_ = frames_, net_held_ = 0, net_left_ = 0, net_desync_ = false;
+            // Not in step frame by frame: each game runs at its own pace and the turns are exchanged (coop::turns).
+            unsigned elsewhere = 0;
+            for (int i = 0; i <= run_joiners_; ++i)
+                if (i != run_index_) elsewhere |= 1u << i;
+            coop::turns::start(run_index_, elsewhere);
             cfie::coop_view = run_index_;
-            if (run_index_ > 0) unpaced = true;
             run_phase_ = Run::On;
             std::fprintf(stderr, "seamless: in step from frame %llu (player %d of %d)\n", (unsigned long long)frames_, run_index_ + 1, run_joiners_ + 1);
+        }
+        if (coop::turns::active()) {
+            send_turns();
+            if (run_index_ > 0 && frames_ % 30 == 0) keep_result(run_index_);
         }
         if (run_phase_ == Run::Arriving && coop::run::take_over()) run_end("the dungeon ended");
     }
@@ -3270,6 +3290,16 @@ private:
                 ui::push_toast({"info", present > seamless_present_ ? "A player joined" : "A player left", "", std::chrono::seconds(4)});
             std::fprintf(stderr, "seamless: players %x\n", present);
             seamless_present_ = present;
+        }
+        if (coop::turns::active()) {
+            if (run_index_ > 0 && !(present >> run_starter_ & 1)) {
+                run_alone("the one who started it is gone");
+            } else if (run_index_ == 0) {
+                unsigned here = 0;
+                for (int i = 0; i < run_joiners_; ++i)
+                    if (present >> run_slots_[i] & 1) here |= 1u << (i + 1);
+                coop::turns::present(here);
+            }
         }
         if (!seamless_->error().empty()) {
             if (run_phase_ != Run::None) run_alone("the connection is gone");
@@ -3299,7 +3329,7 @@ private:
         // Testing: as if the player saved some time after progress was taken in.
         if (home_applied_ && frames_ == home_applied_ + 200 && std::getenv("EOS_TEST_SAVE_AFTER_HOME")) save_dirty_ = true;
         if (!net_) return;
-        if (!net_->hosting() && frames_ % 30 == 0) keep_result();
+        if (!net_->hosting() && frames_ % 30 == 0) keep_result(net_->slot());
         const uint64_t at_frame = frames_ - net_base_;
         net_->done(at_frame, at_frame % netplay::Session::kHashEvery == 0 ? net_hash() : 0);
         if (const uint64_t at = net_->desync(); at && !net_desync_) {
@@ -3483,8 +3513,8 @@ public:
         std::fprintf(stderr, "coop: bringing your own character (species %u, level %u)\n", unsigned(own[0xC] | own[0xD] << 8), unsigned(own[2]));
         return own;
     }
-    void keep_result() {
-        const coop::Progress& p = coop::progress(net_->slot());
+    void keep_result(int slot) {
+        const coop::Progress& p = coop::progress(slot);
         if (p.revision == home_kept_ || p.entry.size() != coop::kCharacter || home_.brought.empty() || save_path_.empty()) return;
         home_kept_ = p.revision;
         home_stale_ = true;  // (something this game has not taken in yet)

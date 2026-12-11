@@ -375,3 +375,6 @@ main 02065818 after eos_coop_guest_species      # entity id -> species lookup, w
 ov011 022eb364 before eos_coop_ground_control   # actor control (reads the pad); r0 = actor + 0x12C
 ov011 022eb400 point eos_coop_ground_buttons    # after its pad reads
 ov011 022ebd30 before eos_coop_ground_camera    # the cameras' update: online, follow the own Pokemon
+# Seamless turn sync (coop_run.cpp).
+ov029 022f3324 point eos_turn_chosen             # SetLeaderAction: an action is set
+ov029 0234f504 instead eos_turn_stairs           # StairsMenuAfterStep

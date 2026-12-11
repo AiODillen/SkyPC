@@ -108,3 +108,17 @@ void switch_to(NtrCpu* c, uint32_t entity);
 // with auto-explore's CanSeeTarget).
 bool enemy_in_view(NtrCpu* c);
 }  // namespace coop
+
+namespace coop::turns {  // turn sync between the games of a seamless run (coop_run.cpp)
+void start(int me, unsigned elsewhere);  // the seats played in other games
+void stop();
+bool active();
+void present(unsigned elsewhere);  // who is still there
+void receive(const std::vector<std::uint8_t>& message);
+bool take_outgoing(std::vector<std::uint8_t>& message);
+bool mine(NtrCpu* c);                       // the turn is chosen in this game
+bool arrived(NtrCpu* c, std::uint8_t& cheats);  // another's turn: their choice is here
+void write(NtrCpu* c);
+void note_cheats(std::uint8_t cheats);
+void chosen(NtrCpu* c);
+}  // namespace coop::turns
