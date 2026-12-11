@@ -3007,8 +3007,18 @@ private:
                 ui::Modal* box = modal.get();
                 ui::push_document(std::move(modal));
                 const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-                while (!decided && std::chrono::steady_clock::now() < until && pump_events()) {
+                for (int turns = 0; !decided && std::chrono::steady_clock::now() < until && pump_events(); ++turns) {
                     seamless_dispatch();
+                    if (const char* shot = std::getenv("EOS_SEAMLESS_SHOT")) {  // (testing: a picture, then Enter)
+                        if (turns == 100) script_shot_ = shot;
+                        if (turns == 130 || turns == 140) {
+                            SDL_Event key{};
+                            key.type = turns == 130 ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+                            key.key.windowID = SDL_GetWindowID(window_);
+                            key.key.key = SDLK_RETURN, key.key.scancode = SDL_SCANCODE_RETURN, key.key.down = turns == 130;
+                            SDL_PushEvent(&key);
+                        }
+                    }
                     presenter_.set_vsync(false);
                     present_ui_only();
                     SDL_Delay(10);

@@ -28,6 +28,7 @@ def main():
     ap.add_argument("--run", action="store_true", help="player one goes to a dungeon, player two joins (another save)")
     ap.add_argument("--leave", action="store_true", help="with --run: the dungeon is cleared and both come home")
     ap.add_argument("--lost", action="store_true", help="with --run: player one quits mid-dungeon; player two goes on alone")
+    ap.add_argument("--menu", action="store_true", help="with --run: player two answers in the real vote window")
     ap.add_argument("--stay", action="store_true", help="with --run: player two stays")
     a = ap.parse_args()
     if not os.path.exists(a.rom) or not os.path.exists(a.save):
@@ -76,6 +77,9 @@ def main():
         if not (a.leave and side == "two"):  # (--leave: the joiner takes progress home into its copy of the save)
             cmd += ["--read-only-save"]
         side_env = dict(env, EOS_SEAMLESS_VOTE="stay" if a.stay else "join") if side == "two" else env
+        if a.menu and side == "two":
+            del side_env["EOS_SEAMLESS_VOTE"]
+            side_env["EOS_SEAMLESS_SHOT"] = os.path.join(d, "vote.png")
         cmd += ["--coop-host", str(port)] if side == "one" else ["--coop-join", f"127.0.0.1:{port}"]
         logs[side] = os.path.join(d, "run.log")
         procs[side] = subprocess.Popen(cmd, stdout=open(logs[side], "w"), stderr=subprocess.STDOUT, env=side_env, cwd=ROOT)
