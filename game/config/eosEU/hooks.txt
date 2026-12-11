@@ -377,3 +377,5 @@ ov011 022eb400 point eos_coop_ground_buttons    # after its pad reads
 ov011 022ebd30 before eos_coop_ground_camera    # the cameras' update: online, follow the own Pokemon
 # Seamless turn sync (coop_run.cpp).
 ov029 0234f504 instead eos_turn_stairs           # StairsMenuAfterStep
+ov029 023506f8 instead eos_ask_moves             # the "forget which move?" menu: one player answers for all games
+ov029 0234e118 instead eos_ask_yes_no            # YesNoMenu while turns run

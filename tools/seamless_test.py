@@ -31,6 +31,7 @@ def main():
     ap.add_argument("--menu", action="store_true", help="with --run: player two answers in the real vote window")
     ap.add_argument("--story", action="store_true", help="with --leave: player two is at the same story point")
     ap.add_argument("--on", action="store_true", help="with --leave: the starter goes straight on into another dungeon")
+    ap.add_argument("--learn", action="store_true", help="with --run: levels bring new moves; the menu is answered once for all")
     ap.add_argument("--stairs", action="store_true", help="with --run: the stairs are taken and the next floor is played")
     ap.add_argument("--defeat", action="store_true", help="with --run: the dungeon is lost")
     ap.add_argument("--players", type=int, default=2, help="with --run: how many (2-4)")
@@ -70,13 +71,13 @@ def main():
             scripts["one"] += ["4400 levelup 5"]  # (more levels offer new moves: that menu is not synced yet)
             scripts["one"] += [f"{f} press A 2" for f in range(4500, 6900, 60)] + ["7000 skipfloors"] \
                 + [f"{f} press A 2" for f in range(7100, 7900, 60)] + ["8000 skipfloors"] + [f"{f} press A 2" for f in range(8200, 10800, 45)]
-            scripts["two"] += [f"{f} press A 2" for f in range(4500, 10200, 60)] + ["10400 press Left 60", "10500 press Down 40"]
+            scripts["two"] += [f"{f} press A 2" for f in range(4500, 10200, 60)] + ["10400 press Left 60", "10500 press Down 40", "10560 press Right 40"]
         if a.defeat:
             end = 11000
             scripts["one"] = [l for l in scripts["one"] if " press Right " not in l] \
                 + ["7000 faint"] + [f"{f} press A 2" for f in range(7100, 9800, 45)]
             scripts["two"] = [l for l in scripts["two"] if " press Up " not in l] \
-                + [f"{f} press A 2" for f in range(4500, 9800, 60)] + ["10400 press Left 60", "10500 press Down 40"]
+                + [f"{f} press A 2" for f in range(4500, 9800, 60)] + ["10400 press Left 60", "10500 press Down 40", "10560 press Right 40"]
     if a.run:
         for side in ("one", "two"):
             keys = ["Right 4", "Down 4", "A 2", "Left 4", "Up 4"]  # (walking is a turn; A facing a teammate only talks)
@@ -89,6 +90,16 @@ def main():
         scripts["one"] = ["4400 stairs" if l.startswith("4400 ") else l for l in scripts["one"]]
         if "4400 stairs" not in scripts["one"]:
             scripts["one"].append("4400 stairs")
+    if a.learn:
+        end = max(end, 17000)  # (four Pokemon level up one message at a time)
+    if a.learn:  # (15 levels: more moves than fit)
+        scripts["one"] += ["4400 levelup 15"]
+        for side in ("one", "two"):
+            scripts[side] = [l for l in scripts[side] if int(l.split()[0]) < 4400 or " press " not in l]
+            keys = ["A 2", "A 2", "Up 2", "A 2"]  # (a move, "Forget", then "Yes" above the default "No")
+            scripts[side] += [f"{f} press {keys[(f - 4520) // 40 % 4]}" for f in range(4520, 14500, 40)]
+            walk = ["Right 4", "Down 4", "B 2", "Left 4", "Up 4"]
+            scripts[side] += [f"{f} press {walk[f // 50 % 5]}" for f in range(14550, 16500, 50)]
     others = ["two", "three", "four"][:a.players - 1]
     for side in others[1:]:
         scripts[side], extra[side] = list(scripts["two"]), list(extra["two"])
@@ -102,7 +113,7 @@ def main():
             if side == "one":
                 lines = lines + ["8100 acting story:s:D03P11A/M03A0601"] + [f"{f} press A 2" for f in range(10800, 13800, 45)]
             else:
-                lines = [l for l in lines if " press Left " not in l and " press Down " not in l] + [f"{f} press A 2" for f in range(10230, 13800, 60)]
+                lines = [l for l in lines if " press Left " not in l and " press Down " not in l and " press Right " not in l] + [f"{f} press A 2" for f in range(10230, 13800, 60)]
         lines = lines + [f"{f} shot {os.path.join(d, f'at{f}.png')}" for f in os.environ.get("SEAMLESS_SHOTS", "").split()]
         with open(os.path.join(d, "script.txt"), "w") as f:
             f.write("".join(line + "\n" for line in sorted(lines, key=lambda l: int(l.split()[0]))) + f"{end - 200} shot {os.path.join(d, 'town.png')}\n")
@@ -114,6 +125,7 @@ def main():
         cmd += extra[side]
         if side == "one":  # (joiners write their copies: a read-only game brings no character along)
             cmd += ["--read-only-save"]
+        env.setdefault("EOS_TEST_RUN_SEED", "7")
         side_env = dict(env, EOS_SEAMLESS_VOTE="stay" if a.stay else "join") if side != "one" else env
         if a.leave:
             side_env = dict(side_env, EOS_TEST_FOUND_MONEY="600")
@@ -145,12 +157,21 @@ def main():
             if a.stay:
                 continue
             fails += [f"{side}: no line {w!r}" for w in want if w not in t]
-            if not a.lost and len(re.findall(r"^seamless: turn \d+ ", t, re.M)) < 10:
-                fails.append(f"{side}: fewer than 10 turns taken")
+            least = 5 if a.learn else 10  # (--learn: the questions take most of the run)
+            if not a.lost and len(re.findall(r"^seamless: turn \d+ ", t, re.M)) < least:
+                fails.append(f"{side}: fewer than {least} turns taken")
             if not a.stay and not a.lost and t.count(" (a guest's)") < min(a.players - 1, 3):
                 fails.append(f"{side}: not every joiner's own character is in the team")
             if "strayed" in t:
                 fails.append(f"{side}: " + re.search(r"seamless: turn \d+: strayed.*", t).group(0))
+        if a.learn:
+            here = sum(t.count("seamless: answered ") for t in text.values())
+            there = {side: len(re.findall(r"^seamless: player \d answered ", t, re.M)) for side, t in text.items()}
+            if not here or sum(there.values()) != here * (a.players - 1):
+                fails.append(f"questions answered {here} times, taken by the others {there}")
+            lists = {side: re.findall(r"^seamless: question settled .*\) ?([0-9a-f]*)$", t, re.M) for side, t in text.items()}
+            if len({tuple(v) for v in lists.values()}) != 1:
+                fails.append("the move lists after the questions differ between the games")
         if a.stairs:  # (action 38: the stairs; turns after it prove both are on the next floor)
             for side, t in text.items():
                 m = re.search(r"^seamless: turn (\d+) slot -?\d+ action 38 ", t, re.M)

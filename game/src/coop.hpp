@@ -126,4 +126,7 @@ void write(NtrCpu* c);
 void note_cheats(std::uint8_t cheats);
 void chosen(NtrCpu* c);
 void loop_top(NtrCpu* c);  // each pass of the turn's wait
+bool asking();             // this game's player is answering a question every game asked
+int ask_moves(NtrCpu* c);
+int ask_yes_no(NtrCpu* c);
 }  // namespace coop::turns

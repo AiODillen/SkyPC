@@ -1,5 +1,20 @@
 # Explorers of Sky port status
 
+## 2026-12-11 (5): seamless: questions and menu settings synced (branch `online`)
+
+**Done**
+- "Forget which move?" and yes/no questions: one player answers for all games. `--learn`: the answer arrived and the move
+  lists were identical, the next question came up in both.
+- Tactics, IQ skills and move settings go with each turn (not covered by a test of their own).
+- Tests use a fixed dungeon seed (`EOS_TEST_RUN_SEED`).
+
+**Broken / open**
+- Not synced: naming a recruit, shops. Recruiting itself is untested (no scripted recruit).
+- `--learn` does not show play going on after all questions: the blind key script cannot finish the chain of menus.
+- Not played by hand or over a network.
+
+**Next**: Kecleon shop payment and recruit naming, the same way.
+
 ## 2026-12-11 (4): seamless runs use turn sync (branch `online`)
 
 **Done**

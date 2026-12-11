@@ -3021,7 +3021,8 @@ private:
         }
         run_settings({});
         std::random_device random;
-        coop::run::arm_start((random() & 0xFFFFFF) | 1);
+        const char* fixed = std::getenv("EOS_TEST_RUN_SEED");  // (testing: the same floors every time)
+        coop::run::arm_start(fixed ? uint32_t(std::strtoul(fixed, nullptr, 0)) : (random() & 0xFFFFFF) | 1);
         run_phase_ = Run::Packaging;
     }
 
@@ -4504,7 +4505,8 @@ private:
                 }
             }
         // Turn sync, another game's turn: only what closes messages (movement is read by more than one road in the game).
-        if (presenter_.dungeon() && coop::turns::elsewhere(cfie::coop_acting_slot.load(std::memory_order_relaxed))) {
+        if (presenter_.dungeon() && !coop::turns::asking() &&
+            coop::turns::elsewhere(cfie::coop_acting_slot.load(std::memory_order_relaxed))) {
             // A and B close messages; while the game is waiting for the turn itself they would act on it.
             const unsigned loops = coop::turns::loops();
             message_frames_ = loops == turn_loops_ ? message_frames_ + 1 : 0;
