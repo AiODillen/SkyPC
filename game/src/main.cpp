@@ -1538,7 +1538,9 @@ public:
     bool show_frame(const ntr::Frame& frame) {
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         ++frames_;
+        waiting_frame_ = &frame;  // (what a wait inside net_check shows behind its window)
         net_check();
+        waiting_frame_ = nullptr;
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         // Past the ground map's left/right edge the picture is black (Presenter::set_map_edges; at a side with a screen transition the
         // camera already stops at the edge: eos_ground_camera). The picture shows the previous frame's camera (the window drawn now
@@ -2864,6 +2866,13 @@ private:
         }
     }
 
+    // The game's picture, standing still, under the window that asks or waits.
+    void present_waiting() {
+        presenter_.set_vsync(false);
+        presenter_.present(waiting_frame_, settings.filter, script_shot_.empty() ? nullptr : script_shot_.c_str());
+        script_shot_.clear();
+    }
+
     // Keeps the window alive while the others are waited for (the game stands still). False: given up.
     bool wait_for_others(const std::function<bool()>& done, int seconds, const std::string& title, const std::string& body,
                          const char* give_up_label = "Cancel", bool* gave_up = nullptr) {
@@ -2884,8 +2893,7 @@ private:
         bool ok = false;
         while (!(ok = done()) && !cancelled && std::chrono::steady_clock::now() < until && pump_events()) {
             if (seamless_) seamless_dispatch();
-            presenter_.set_vsync(false);
-            present_ui_only();
+            present_waiting();
             SDL_Delay(10);
         }
         if (box && !cancelled) box->pop();
@@ -3023,8 +3031,7 @@ private:
                             SDL_PushEvent(&key);
                         }
                     }
-                    presenter_.set_vsync(false);
-                    present_ui_only();
+                    present_waiting();
                     SDL_Delay(10);
                 }
                 if (!decided) box->pop();
@@ -5077,6 +5084,7 @@ public:
     bool run_ach_ = false, run_unpaced_ = false;
     int run_map_ = 0, run_place_ = 0, run_story_dungeon_ = -1;
     int run_story_step_ = -1;
+    const ntr::Frame* waiting_frame_ = nullptr;
     bool asking_ = false;
     uint64_t go_home_at_ = 0;
     std::vector<uint8_t> answers_[4], run_package_;
