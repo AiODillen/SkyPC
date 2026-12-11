@@ -33,9 +33,9 @@ void text_row(Pane& pane, const char* label, const char* key, const char* id, st
 std::unique_ptr<Document> make_coop_window() {
     auto window = std::make_unique<Modal>(Modal::Props{
         .title = "Co-op",
-        .bodyText = "Up to four players, one adventure. The host's save is played; in dungeons player 2 controls the partner, "
-                    "players 3 and 4 the third and fourth team member (without one they watch). All need the same version of SkyPC and the same ROM. With a relay server, the guest joins with the "
-                    "room code the host is shown; without one, with the host's address.",
+        .bodyText = "Seamless: everyone plays their own save and meets in town; going to a dungeon asks the others to join. "
+                    "Story together: one game from the host's save. Up to four players with the same SkyPC and ROM. With a relay "
+                    "server, join with the room code; without one, with the host's address.",
         .actions =
             {
                 ModalAction{.label = "Host",
@@ -50,8 +50,17 @@ std::unique_ptr<Document> make_coop_window() {
         .onDismiss = [](Modal& m) { m.pop(); },
     });
     Pane& pane = window->content_pane();
+    auto& mode = pane.add_child<ControlledSelectButton>(ControlledSelectButton::Props{
+        .key = "Mode",
+        .getValue = [] { return Rml::String(app().settings->coop_seamless ? "Seamless" : "Story together"); },
+    });
+    mode.on_pressed([] {
+        app().settings->coop_seamless = !app().settings->coop_seamless;
+        if (app().save_settings) app().save_settings();
+    });
+    mode.root()->SetId("coop-mode");
     auto& players = pane.add_child<ControlledSelectButton>(ControlledSelectButton::Props{
-        .key = "Players (when hosting)",
+        .key = "Players (story together)",
         .getValue = [] { return Rml::String(std::to_string(app().settings->coop_players)); },
     });
     players.on_pressed([] {

@@ -161,6 +161,7 @@ struct Settings {
     // Co-op over the network (netplay.hpp): the start screen's Co-op window.
     std::string coop_relay;  // the relay both players use ("address:port"); empty: connect to the host's address
     std::string coop_join;   // the address or room code last joined
+    bool coop_seamless = true;  // the Co-op window's mode: everyone in their own game, or one story together
     // Controls
     input::Bindings controls = input::Bindings::defaults();
 };

@@ -266,6 +266,7 @@ const Field kFields[] = {
               s.coop_relay = v;
               return true;
           }},
+    BOOL_FIELD("coop.seamless", coop_seamless),
     Field{"coop.join", [](const Settings& s) { return s.coop_join; },
           [](Settings& s, const std::string& v) {
               if (v.size() > 200 || v.find_first_of(" \t\r\n") != std::string::npos) return false;

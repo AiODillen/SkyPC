@@ -2427,6 +2427,7 @@ private:
             if (hosting) args.insert(args.end(), {"--coop-host", std::to_string(kCoopPort)});
             else args.insert(args.end(), {"--coop-join", settings.coop_join});
             if (!settings.coop_relay.empty()) args.insert(args.end(), {"--coop-relay", settings.coop_relay});
+            if (settings.coop_seamless) args.push_back("--seamless");
             args.push_back("--coop-from-menu");
             if (exe.empty() || !proc::respawn(exe, args)) show_error("Co-op did not start", "Could not start the program again.");
             else quit_requested_ = true;
