@@ -1,5 +1,14 @@
 # Explorers of Sky port status
 
+## 2026-12-11: 0.6.9-4: hardware logging, graphics chip setting
+
+**Done**
+- Log now names the hardware, the graphics chip in use, window, settings, sound device, and a regular speed line.
+- Windows asks for the high-performance chip on laptops; setting "Graphics chip" (experimental, after a restart).
+- Settings, launcher settings and UI smoke tests pass; CI green on Windows and Linux. Full scenario suite not rerun.
+
+**Open** none of the chip selection has been checked on a PC with two graphics chips (`USER_CHECKS.md`).
+
 ## 2026-12-10: cheap drawing between screenshots: identical to full quality
 
 **Done**

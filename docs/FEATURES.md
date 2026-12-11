@@ -10,6 +10,8 @@ Back to the [README](../README.md) · Controls and hotkeys: [PLAYING.md](PLAYING
 
 ## Getting started
 
+- **Graphics chip** (experimental): on a PC with two graphics chips, choose which one the game uses (applies after a
+  restart). The log names the chip in use.
 - **Plug and play.** Download, run, choose your ROM. The game is checked and built on your PC in a minute or two, once.
   The compiler comes in the package, nothing else to install. An update that changes how the game is built rebuilds it
   by itself from the copy it kept.
