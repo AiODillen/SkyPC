@@ -2936,7 +2936,11 @@ private:
             net_.reset();
         }
         coop::run::cancel();
-        if (run_index_ > 0 && run_phase_ != Run::Waiting) go_home_at_ = frames_ + 60;  // (its game was taken to the dungeon)
+        if (run_index_ > 0 && run_phase_ != Run::Waiting) {
+            go_home_at_ = frames_ + 60;  // (its game was taken to the dungeon)
+            int dungeon = 0;
+            run_story_dungeon_ = coop::run::cleared(dungeon) && run_story_step_ >= 0 ? dungeon : -1;
+        }
         if (run_saved_) {
             settings = *run_saved_;
             run_saved_.reset();
@@ -3072,6 +3076,10 @@ private:
         run_settings(require);
         run_map_ = int16_t(runtime_->peek16(0x022AB9EC + 0x34));  // (script variables: where this player stands)
         run_place_ = int16_t(runtime_->peek16(0x022AB9EC + 0x36));
+        uint8_t scenario[4];
+        for (int i = 0; i < 4; ++i) scenario[i] = uint8_t(runtime_->peek8(0x022AB9EC + 0xBA + i));
+        run_story_step_ = coop::run::story_step({m.begin() + kHead + length, m.end()}, scenario);
+        run_story_dungeon_ = -1;
         run_ach_ = ach_paused_, run_unpaced_ = unpaced;
         ach_paused_ = true;
         if (!coop::run::join({m.begin() + kHead + length, m.end()})) return run_end("a package that does not fit");
@@ -3103,9 +3111,20 @@ private:
             runtime_->poke8(at, uint32_t(v) & 0xFF), runtime_->poke8(at + 1, uint32_t(v) >> 8 & 0xFF);
         };
         poke16(0x022AB9EC + 0x34, run_map_), poke16(0x022AB9EC + 0x36, run_place_);
+        go_home_at_ = 0;
+        if (run_story_dungeon_ >= 0) {
+            // This was this player's next story step too: the game's story router takes it from "back from the dungeon"
+            // (as queue_story's Back), so its scenes play here with this player's party and the story goes on.
+            runtime_->poke8(0x022AB9EC + 0xBD, uint32_t(run_story_step_));  // (the scenes before the dungeon are behind)
+            poke16(0x022AB9EC + 0x62, run_story_dungeon_);
+            runtime_->poke8(0x022AB9EC + 0x11C, (runtime_->peek8(0x022AB9EC + 0x11C) & ~0xC8u) | 8);
+            poke16(gs + 0x110, 60), runtime_->poke8(gs + 0x11D, 0);  // EVENT_DIVIDE
+            runtime_->poke8(gs + 0x10C, 2);
+            std::fprintf(stderr, "seamless: the story goes on (dungeon %d, frame %llu)\n", run_story_dungeon_, (unsigned long long)frames_);
+            return;
+        }
         poke16(gs + 0x110, -1), poke16(gs + 0x112, run_map_);  // Enter(-1)
         runtime_->poke8(gs + 0x10C, 3);
-        go_home_at_ = 0;
         std::fprintf(stderr, "seamless: home to map %d (frame %llu)\n", run_map_, (unsigned long long)frames_);
     }
 
@@ -5056,7 +5075,8 @@ public:
     int run_index_ = -1, run_joiners_ = 0, run_slots_[3] = {}, run_starter_ = 0, vote_from_ = -1, vote_dungeon_ = 0;
     uint64_t vote_since_ = 0, run_since_ = 0, net_base_ = 0;
     bool run_ach_ = false, run_unpaced_ = false;
-    int run_map_ = 0, run_place_ = 0;
+    int run_map_ = 0, run_place_ = 0, run_story_dungeon_ = -1;
+    int run_story_step_ = -1;
     bool asking_ = false;
     uint64_t go_home_at_ = 0;
     std::vector<uint8_t> answers_[4], run_package_;

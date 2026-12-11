@@ -29,6 +29,7 @@ def main():
     ap.add_argument("--leave", action="store_true", help="with --run: the dungeon is cleared and both come home")
     ap.add_argument("--lost", action="store_true", help="with --run: player one quits mid-dungeon; player two goes on alone")
     ap.add_argument("--menu", action="store_true", help="with --run: player two answers in the real vote window")
+    ap.add_argument("--story", action="store_true", help="with --leave: player two is at the same story point")
     ap.add_argument("--stay", action="store_true", help="with --run: player two stays")
     a = ap.parse_args()
     if not os.path.exists(a.rom) or not os.path.exists(a.save):
@@ -51,6 +52,11 @@ def main():
             + [f"{f} press Right 20" for f in range(4800, 5800, 200)]
         scripts["two"] = resume + [f"{f} press Up 20" for f in range(4500, 5800, 200)]
         extra["one"] = ["--story-point", "4"]
+        if a.story:
+            extra["two"] = ["--story-point", "4"]
+            scripts["two"] += [f"{f} shot {os.path.join(out, 'two', f'scene{f}.png')}" for f in (8100, 8500, 8900)]
+        elif a.leave:
+            extra["two"] = ["--story-point", "5"]  # (further on: it goes home)
         if a.lost:
             scripts["two"] = resume + [f"{f} press Up 20" for f in range(3600, 7800, 200)]
         if a.leave:
@@ -67,7 +73,7 @@ def main():
         with open(os.path.join(d, "data", "settings.ini"), "w") as f:
             f.write("interface.achievement_toasts=false\n")
         with open(os.path.join(d, "script.txt"), "w") as f:
-            f.write("".join(line + "\n" for line in lines) + f"{end - 200} shot {os.path.join(d, 'town.png')}\n")
+            f.write("".join(line + "\n" for line in sorted(lines, key=lambda l: int(l.split()[0]))) + f"{end - 200} shot {os.path.join(d, 'town.png')}\n")
         shutil.copy(a.save2 if side == "two" and a.save2 else a.save, os.path.join(d, "game.sav"))
         cmd = [a.skypc, a.rom, "--data-dir", os.path.join(d, "data"), "--input-script", os.path.join(d, "script.txt"),
                "--save-file", os.path.join(d, "game.sav"), "--renderer", "software", "--no-interpolate",
@@ -104,8 +110,9 @@ def main():
             if not re.search(r"^coop: frame \d+ state", t, re.M):
                 fails.append(f"{side}: no states compared")
         if a.leave:
-            fails += [f"two: no line {w!r}" for w in ["coop: team back", "seamless: run over (the dungeon ended", "seamless: home to map 211", "coop: brought home"]
-                      if w not in text["two"]]
+            fails += [f"two: no line {w!r}" for w in ["coop: team back", "seamless: run over (the dungeon ended", "seamless: the story goes on" if a.story else "seamless: home to map 211",
+                       "coop: brought home"]
+                      if w not in text["two"] and not (a.story and w == "coop: brought home")]
         if a.lost:
             t = text["two"]
             after = t[t.find("seamless: alone in the dungeon"):]

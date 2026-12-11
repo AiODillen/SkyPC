@@ -80,7 +80,11 @@ bool borrowed();  // this game holds the starter's state: nothing of it may be s
 bool take_over();  // the shared dungeon just ended
 void ground_frame(NtrCpu* c);
 void dungeon_begins(NtrCpu* c);
-void dungeon_ends(NtrCpu* c);
+void dungeon_ends(NtrCpu* c, uint32_t init);
+bool cleared(int& dungeon);  // how the last run ended, and which dungeon it was
+// The run is the next step of this player's main story too (a story visit, the same chapter, not further than the
+// starter): the story step to go on from, else -1. `scenario`: SCENARIO_SELECT and SCENARIO_MAIN.
+int story_step(const std::vector<std::uint8_t>& package, const std::uint8_t (&scenario)[4]);
 }  // namespace coop::run
 
 namespace coop {

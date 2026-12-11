@@ -366,6 +366,10 @@ if(TARGET skypc AND FFCC_ROM)
     --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --out ${CMAKE_BINARY_DIR}/scenario_out/seamless_lost
     --save2 ${PROJECT_SOURCE_DIR}/scenarios/eos-town/start/game.sav)
   set_tests_properties(seamless_lost PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+  # The run is player two's next story step too: its own scenes play afterwards and its story goes on.
+  add_test(NAME seamless_story COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/seamless_test.py --run --leave --story
+    --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --out ${CMAKE_BINARY_DIR}/scenario_out/seamless_story)
+  set_tests_properties(seamless_story PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   add_test(NAME netplay_town COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py
       --save ${PROJECT_SOURCE_DIR}/scenarios/eos-guild/start/game.sav
       --guest-card ${PROJECT_SOURCE_DIR}/tests/coop_guest.card --rooms= "--host-steps=915 press A 2|960 press A 2|1005 press A 2|1050 press A 2|1095 press A 2|1140 press A 2|1185 press A 2|1230 press A 2|1275 press A 2|1320 press A 2|1365 press A 2|1410 press A 2|1455 press A 2|1500 press A 2|1545 press A 2|1590 press A 2|1635 press A 2|1680 press A 2|1725 press A 2|1770 press A 2|1815 press A 2|1860 press A 2|1905 press A 2|1950 press A 2|1995 press A 2|2040 press A 2|2085 press A 2|2130 press A 2|2175 press A 2|2220 press A 2|2265 press A 2|2310 press A 2|2355 press A 2|4000 press Left 400|4450 press A 2|4500 press A 2|4550 press A 2|4600 press A 2|4700 press A 2|4790 press A 2|4880 press A 2|4970 press A 2|5060 press A 2|5150 press A 2|5240 press A 2|5330 press A 2|5420 press A 2|5510 press A 2|5600 press A 2|5690 press A 2|5780 press A 2|5870 press A 2|5960 press A 2|6050 press A 2|6140 press A 2|6230 press A 2|6320 press A 2|6410 press A 2|6500 press A 2|6590 press A 2|6680 press A 2|6770 press A 2|6860 press A 2|6950 press A 2|7040 press A 2|7130 press A 2|7220 press A 2|7310 press A 2"

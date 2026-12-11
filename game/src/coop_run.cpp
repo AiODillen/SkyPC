@@ -23,7 +23,8 @@ State state = State::Idle;
 bool joined = false;                // Running as a joiner: own state is set aside
 int requested = -1;                 // a dungeon this player's game is about to enter (for the vote)
 int last_dungeon = -1;              // SetEnterDungeon's latest
-bool enter_now = false, over = false, floor_begun = false;
+bool enter_now = false, over = false, floor_begun = false, was_cleared = false;
+int ran_dungeon = 0;  // dungeon_init::id of the run
 std::vector<uint8_t> package, own;  // the starter's blocks; a joiner's own while it is away
 uint32_t floor_seed = 0;
 std::atomic<bool> in_a_run{false};  // the first floor is made: until the dungeon ends
@@ -103,6 +104,19 @@ bool borrowed() {
     return state == State::Joining || (state == State::Running && joined);
 }
 
+bool cleared(int& dungeon) {
+    std::lock_guard<std::mutex> hold(lock);
+    dungeon = ran_dungeon;
+    return was_cleared;
+}
+
+int story_step(const std::vector<uint8_t>& from_starter, const uint8_t (&own)[4]) {
+    constexpr size_t kVarsAt = 6 + kInitSize + kTableSize + kStateSize, kObjective = 6 + 0xD;
+    if (from_starter.size() != kPackage || from_starter[kObjective] != 0) return -1;  // (0: a visit for the story)
+    const uint8_t* theirs = &from_starter[kVarsAt + 0xBA];  // SCENARIO_SELECT, then SCENARIO_MAIN chapter and step
+    return theirs[0] == own[0] && theirs[1] == own[1] && theirs[2] == own[2] && own[3] <= theirs[3] ? theirs[3] : -1;
+}
+
 bool take_over() {
     std::lock_guard<std::mutex> hold(lock);
     const bool was = over;
@@ -147,9 +161,12 @@ void dungeon_begins(NtrCpu* c) {  // RunDungeon's entry: r0 = dungeon_init
     }
 }
 
-void dungeon_ends(NtrCpu* c) {  // after RunDungeon (and the co-op team's return)
+void dungeon_ends(NtrCpu* c, uint32_t init) {  // after RunDungeon (and the co-op team's return)
     std::lock_guard<std::mutex> hold(lock);
     if (state != State::Running) return;
+    const int32_t end = init ? int32_t(ntr_rd32(c, init + 0xB0)) : 0;  // 1, 2, 4 = cleared
+    was_cleared = end == 1 || end == 2 || end == 4;
+    ran_dungeon = init ? ntr_rd8(c, init) : 0;
     if (joined) {  // everything but the dungeon's own result goes back to what this player had
         size_t skip = 6 + kInitSize;
         blocks(c, 0, [&](uint32_t a, uint32_t n, size_t at) {

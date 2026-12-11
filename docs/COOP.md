@@ -372,6 +372,24 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 - Order: (1) peer messaging, (2) own towns with presence, (3) joining a run from a package, (4) vote menu,
   (5) restore, story advance and save blocking, (6) cutscenes with seen flags.
 
+### Seamless: what is built (2026-12-11)
+- Start: Co-op window > Mode "Seamless" (or `--seamless` with `--coop-host`/`--coop-join`). Anyone joins at any time.
+- Town: the others on the same map walk as their own Pokemon (`coop_ground.cpp walk_others`).
+- Runs (`coop_run.cpp`, `main.cpp run_tick`): the player whose game enters a dungeon asks ('Join the dungeon?'); joiners
+  get the package, walk in, and are in lockstep from the first floor's creation. Their own hero joins the team. Afterwards
+  own state is restored, XP/moves/items come home, and they are put back on the map they left.
+- Same story: a story visit in the same chapter, with the joiner not further than the starter, plays the aftermath in the
+  joiner's own game and advances their story (the scenes before the dungeon are skipped for them).
+- Lost connection: whoever is in the dungeon finishes it alone; own saves are not written while holding a borrowed state.
+- Determinism: the input thread's `Rand16Bit` draws are taken back during runs, and the generator restarts per floor from
+  the floor's seed. 15 of 15 identical two-save runs before the later changes.
+- Tests: `seamless_town`, `_run`, `_leave`, `_story`, `_stay`, `_lost` (paced, real time).
+
+**Not built yet:** cutscenes for joiners whose story is elsewhere (they go straight home; the seen flags are not there);
+scenes between floors (boss intros) in a shared run; loss rules for joiners on defeat (they lose nothing); money split and
+recruits; a vote window over the game picture (it shows on black); a left player's Pokemon is run by the starter, not AI.
+**Never tried:** 3-4 players in a run; two real computers over the internet; a defeat; recruits, shops or traps in a run.
+
 ## Related, separate
 
 The game's own local wireless (Friend Rescue, mail exchange) could run over melonDS's Wi-Fi emulation (`Wifi.cpp` is
