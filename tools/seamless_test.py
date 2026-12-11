@@ -78,6 +78,9 @@ def main():
     if a.run:
         for side in ("one", "two"):
             scripts[side] += [f"{f} press A 2" for f in range(3600, end - 400, 50) if not any(l.startswith(f"{f} ") for l in scripts[side])]
+    if a.leave or a.defeat:  # (B closes the message log, which A does not; late presses only, so walking home is not disturbed)
+        for side in ("one", "two"):
+            scripts[side] += [f"{f} press B 2" for f in range(4430, end - 900, 170) if not any(l.startswith(f"{f} ") for l in scripts[side])]
     others = ["two", "three", "four"][:a.players - 1]
     for side in others[1:]:
         scripts[side], extra[side] = list(scripts["two"]), list(extra["two"])

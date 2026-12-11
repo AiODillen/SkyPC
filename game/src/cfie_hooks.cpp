@@ -1240,27 +1240,27 @@ extern "C" int eos_leader_cheats(NtrCpu* c) {
                        kStairsMenu = 0x0234F504, kLevelUpItemEffect = 0x02303488, kGetNbFloors = 0x0204F8B4,
                        kBossFight = 0x022E11C0, kHandleFaint = 0x022F8938;
     const bool theirs = coop::turns::active() && !coop::turns::mine(c);
-    if (theirs) {  // another player's turn: wait for their choice, which comes with the cheats they used
+    bool stairs = false, skip = false, faint = false;
+    int levels = 0;
+    if (theirs) {  // another player's turn: wait for their choice (and do what they cheated first)
         uint8_t cheats = 0;
-        if (!coop::turns::arrived(c, cheats)) return 0;
-        cfie::request_stairs = false;
-        cfie::request_levels = cheats >> 4;
-        cfie::request_skip = (cheats & 1) != 0;
-        cfie::request_faint = (cheats & 2) != 0;
+        const int got = coop::turns::arrived(c, cheats);
+        if (got != 2) {
+            if (got == 1) coop::turns::write(c);
+            return got;
+        }
+        levels = cheats >> 4, skip = (cheats & 1) != 0, faint = (cheats & 2) != 0;
     } else {
         eos_auto_explore(c);  // (Auto-explore: picks the D-pad step the frontend presses next frame)
+        stairs = cfie::request_stairs.exchange(false, std::memory_order_relaxed);
+        levels = cfie::request_levels.exchange(0, std::memory_order_relaxed);
+        skip = cfie::request_skip.exchange(false, std::memory_order_relaxed);
+        faint = cfie::request_faint.exchange(false, std::memory_order_relaxed);
+        if (coop::turns::active() && (levels > 0 || skip || faint))
+            coop::turns::note_cheats(uint8_t((skip ? 1 : 0) | (faint ? 2 : 0) | levels << 4));
     }
-    const bool stairs = cfie::request_stairs.exchange(false, std::memory_order_relaxed);
-    const int levels = cfie::request_levels.exchange(0, std::memory_order_relaxed);
-    const bool skip = cfie::request_skip.exchange(false, std::memory_order_relaxed);
     const uint32_t d = ntr_rd32(c, kDungeonPtr);
-    const bool faint = cfie::request_faint.exchange(false, std::memory_order_relaxed);
-    if (!theirs && coop::turns::active() && (levels > 0 || skip || faint))
-        coop::turns::note_cheats(uint8_t((skip ? 1 : 0) | (faint ? 2 : 0) | (levels > 0 ? levels : 0) << 4));
-    if ((!stairs && levels <= 0 && !skip && !faint) || !d) {
-        if (theirs) coop::turns::write(c);
-        return theirs ? 1 : 0;
-    }
+    if ((!stairs && levels <= 0 && !skip && !faint) || !d) return 0;
     uint32_t saved[16];
     std::memcpy(saved, c->r, sizeof saved);
     c->r[13] = (c->r[13] - 32) & ~7u;
@@ -1332,8 +1332,7 @@ extern "C" int eos_leader_cheats(NtrCpu* c) {
         }
     }
     std::memcpy(c->r, saved, sizeof saved);
-    if (theirs) coop::turns::write(c);
-    return theirs ? 1 : leave;
+    return leave;
 }
 
 extern "C" void eos_dungeon_tasks_dispatch(NtrCpu* c) {

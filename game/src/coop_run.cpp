@@ -310,6 +310,7 @@ constexpr uint32_t kLeaderPtrAt = 0x0235415C, kDungeonPtr = 0x02354138, kPrng = 
 constexpr uint32_t kActionAt = 0x4A, kActionSize = 20, kPrngSize = 0x28;
 constexpr size_t kMessage = 4 + 1 + 1 + kActionSize + kPrngSize;
 constexpr uint32_t kInput = 0x0237D294;  // DUNGEON_BUTTON_INPUT: +0 held, +2 pressed
+constexpr uint8_t kCheat = 0x80;
 
 std::mutex lock;
 std::atomic<bool> on{false};
@@ -318,7 +319,6 @@ unsigned others = 0;                         // seats played elsewhere
 uint32_t seq = 0;                            // turns taken
 std::deque<std::vector<uint8_t>> in, out;
 std::vector<uint8_t> applying;               // the command written this turn
-uint8_t my_cheats = 0;
 
 uint32_t acting(NtrCpu* c) {  // the monster whose turn it is: its info
     const uint32_t e = ntr_rd32(c, kLeaderPtrAt);
@@ -341,7 +341,7 @@ uint64_t state_hash(NtrCpu* c) {  // what every game must agree on at a turn: th
 
 void start(int me, unsigned elsewhere) {
     std::lock_guard<std::mutex> hold(lock);
-    local = me, others = elsewhere, seq = 0, applying.clear(), my_cheats = 0, out.clear();
+    local = me, others = elsewhere, seq = 0, applying.clear(), out.clear();
     on = true;  // (what already arrived stays: another game may be ahead)
 }
 void stop() {
@@ -370,14 +370,19 @@ bool mine(NtrCpu* c) {
     std::lock_guard<std::mutex> hold(lock);
     return slot < 0 || slot == local || !(others >> slot & 1);  // (nobody else's: the one who is here chooses)
 }
+// A cheat used here: the others do the same before this turn's choice (a message of its own, marked in the slot byte).
 void note_cheats(uint8_t cheats) {
     std::lock_guard<std::mutex> hold(lock);
-    my_cheats |= cheats;
+    std::vector<uint8_t> m(kMessage);
+    const uint32_t turn = seq + 1;
+    std::memcpy(m.data(), &turn, 4);
+    m[4] = kCheat, m[5] = cheats;
+    out.push_back(std::move(m));
 }
 
 // In the turn's wait for input, on another player's turn: nothing of this player's reaches the game. True once their choice
-// is here, with the cheats that went with it.
-bool arrived(NtrCpu* c, uint8_t& cheats) {
+// is here (1), or a cheat they used first (2).
+int arrived(NtrCpu* c, uint8_t& cheats) {
     ntr_wr16(c, kInput, 0), ntr_wr16(c, kInput + 2, 0);
     std::lock_guard<std::mutex> hold(lock);
     while (!in.empty()) {
@@ -386,11 +391,15 @@ bool arrived(NtrCpu* c, uint8_t& cheats) {
         if (n >= seq + 1) break;
         in.pop_front();  // (a turn this game already took)
     }
-    if (in.empty()) return false;
+    if (in.empty()) return 0;
+    if (in.front()[4] == kCheat) {
+        cheats = in.front()[5];
+        in.pop_front();
+        return 2;
+    }
     applying = std::move(in.front());
     in.pop_front();
-    cheats = applying[5];
-    return true;
+    return 1;
 }
 
 // Writes the choice that arrived (after its cheats ran).
@@ -417,15 +426,16 @@ void chosen(NtrCpu* c) {
     if (std::getenv("EOS_COOP_TRACE"))
         std::fprintf(stderr, "seamless: turn %u slot %d action %u state %016llx\n", seq, slot, unsigned(info ? ntr_rd16(c, info + kActionAt) : 0),
                      static_cast<unsigned long long>(h));
-    if (applying.empty() && info) {  // (chosen here: tell the others)
+    const bool theirs = slot >= 0 && slot != local && (others >> slot & 1);
+    if (!theirs && info) {  // (chosen here: tell the others)
         std::vector<uint8_t> m(kMessage);
         std::memcpy(m.data(), &seq, 4);
-        m[4] = uint8_t(slot < 0 ? 0 : slot), m[5] = my_cheats;
+        m[4] = uint8_t(slot < 0 ? 0 : slot);
         for (uint32_t i = 0; i < kActionSize; ++i) m[6 + i] = ntr_rd8(c, info + kActionAt + i);
         for (uint32_t i = 0; i < kPrngSize; ++i) m[6 + kActionSize + i] = ntr_rd8(c, kPrng + i);
         out.push_back(std::move(m));
     }
-    applying.clear(), my_cheats = 0;
+    applying.clear();
 }
 }  // namespace coop::turns
 
