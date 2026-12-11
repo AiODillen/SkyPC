@@ -80,7 +80,7 @@ def main():
             keys = ["Right 4", "Down 4", "A 2", "Left 4", "Up 4"]  # (walking is a turn; A facing a teammate only talks)
             scripts[side] += [f"{f} press {keys[(f // 50) % 5]}" for f in range(3600, end - 400, 50)
                               if not any(l.startswith(f"{f} ") for l in scripts[side])]
-    if a.leave or a.defeat:  # (B closes the message log, which A does not; late presses only, so walking home is not disturbed)
+    if a.run:  # (B closes the message log, which A does not; late presses only, so walking home is not disturbed)
         for side in ("one", "two"):
             scripts[side] += [f"{f} press B 2" for f in range(4430, end - 900, 170) if not any(l.startswith(f"{f} ") for l in scripts[side])]
     others = ["two", "three", "four"][:a.players - 1]

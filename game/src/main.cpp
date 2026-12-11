@@ -4501,8 +4501,18 @@ private:
             }
         // Turn sync, another game's turn: only what closes messages (movement is read by more than one road in the game).
         if (presenter_.dungeon() && coop::turns::elsewhere(cfie::coop_acting_slot.load(std::memory_order_relaxed))) {
-            b &= ntr::KeyA | ntr::KeyB;
-            presses_ &= ntr::KeyA | ntr::KeyB;
+            // A and B close messages; while the game is waiting for the turn itself they would act on it.
+            const unsigned loops = coop::turns::loops();
+            message_frames_ = loops == turn_loops_ ? message_frames_ + 1 : 0;
+            turn_loops_ = loops;
+            const uint32_t allowed = message_frames_ >= 10 ? ntr::KeyA | ntr::KeyB : 0;
+            b &= allowed;
+            presses_ &= allowed;
+            if (const int dir = coop::turns::walking(); dir >= 0) {  // their step, taken by pressing it here
+                static const uint32_t kPad[8] = {ntr::KeyDown, ntr::KeyDown | ntr::KeyRight, ntr::KeyRight, ntr::KeyUp | ntr::KeyRight,
+                                                 ntr::KeyUp, ntr::KeyUp | ntr::KeyLeft, ntr::KeyLeft, ntr::KeyDown | ntr::KeyLeft};
+                b = presses_ = kPad[dir];
+            }
             touching = false;
             stick = {};
             cfie::stick = stick;
@@ -5222,6 +5232,7 @@ public:
     int run_map_ = 0, run_place_ = 0, run_story_dungeon_ = -1;
     int run_story_step_ = -1;
     const ntr::Frame* waiting_frame_ = nullptr;
+    unsigned turn_loops_ = 0, message_frames_ = 0;  // (turn sync, another game's turn)
     // After a story run: this player's own story went on, or the starter's is being watched.
     enum class Tail { None, Own, Watching } tail_ = Tail::None;
     bool run_visit_ = false;

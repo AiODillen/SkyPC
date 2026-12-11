@@ -6,6 +6,7 @@
 #include "coop.hpp"
 #include "ntr/recomp.h"
 
+#include <string>
 #include <vector>
 #include <deque>
 #include <atomic>
@@ -326,11 +327,27 @@ unsigned others = 0;                         // seats played elsewhere
 uint32_t seq = 0;                            // turns taken
 std::deque<std::vector<uint8_t>> in, out;
 std::vector<uint8_t> applying;               // the command written this turn
+// Walking moves Pokemon while the game reads the D-pad (an ally in the way changes places), so another game's walk is not
+// written: this game presses the same direction and its own code does the rest.
+std::atomic<int> walk_dir{-1};
+int walk_waited = 0;
+std::atomic<unsigned> loop_count{0};  // passes of the turn's wait
+uint8_t before_walk[0x28];  // the generator at this turn, to compare with the sender's
+
 std::vector<uint8_t> kept_prng;              // the dungeon's generator from before a local-only action
 
 uint32_t acting(NtrCpu* c) {  // the monster whose turn it is: its info
     const uint32_t e = ntr_rd32(c, kLeaderPtrAt);
     return e ? ntr_rd32(c, e + 0xB4) : 0;
+}
+
+int walk_of(NtrCpu* c, const std::vector<uint8_t>& m) {  // the direction, if the acting Pokemon's choice is a step
+    const uint32_t info = acting(c);
+    for (uint32_t k = 0; k < 4; ++k) {
+        const size_t at = kActions + k * kActionSize;
+        if (info && member(c, k) == info) return m[at] == 2 && !m[at + 1] ? m[at + 2] & 7 : -1;
+    }
+    return -1;
 }
 
 uint64_t state_hash(NtrCpu* c) {  // what every game must agree on at a turn: the generator, who stands where, their HP
@@ -349,12 +366,12 @@ uint64_t state_hash(NtrCpu* c) {  // what every game must agree on at a turn: th
 
 void start(int me, unsigned elsewhere) {
     std::lock_guard<std::mutex> hold(lock);
-    local = me, others = elsewhere, seq = 0, applying.clear(), out.clear();
+    local = me, others = elsewhere, seq = 0, applying.clear(), out.clear(), walk_dir = -1;
     on = true;  // (what already arrived stays: another game may be ahead)
 }
 void stop() {
     std::lock_guard<std::mutex> hold(lock);
-    on = false, in.clear(), out.clear();
+    on = false, in.clear(), out.clear(), walk_dir = -1;
 }
 bool active() { return on.load(std::memory_order_relaxed); }
 void present(unsigned elsewhere) {
@@ -372,6 +389,8 @@ bool take_outgoing(std::vector<uint8_t>& message) {
     out.pop_front();
     return true;
 }
+int walking() { return walk_dir.load(std::memory_order_relaxed); }
+unsigned loops() { return loop_count.load(std::memory_order_relaxed); }
 bool elsewhere(int slot) {
     if (!active() || slot < 0) return false;
     std::lock_guard<std::mutex> hold(lock);
@@ -396,13 +415,18 @@ void note_cheats(uint8_t cheats) {
 // In the turn's wait for input, on another player's turn: nothing of this player's reaches the game. True once their choice
 // is here (1), or a cheat they used first (2).
 int arrived(NtrCpu* c, uint8_t& cheats) {
-    ntr_wr16(c, kInput, 0), ntr_wr16(c, kInput + 2, 0);
     std::lock_guard<std::mutex> hold(lock);
     while (!in.empty()) {
         uint32_t n = 0;
         std::memcpy(&n, in.front().data(), 4);
         if (n >= seq + 1) break;
         in.pop_front();  // (a turn this game already took)
+    }
+    if (walk_dir >= 0) {  // pressing: chosen() ends it; a step that will not happen is written instead
+        if (++walk_waited < 240) return 0;
+        std::fprintf(stderr, "seamless: turn %u: the step did not happen here, written\n", seq + 1);
+        walk_dir = -1;
+        return 1;
     }
     if (in.empty()) return 0;
     if (in.front()[4] == kCheat) {
@@ -412,6 +436,11 @@ int arrived(NtrCpu* c, uint8_t& cheats) {
     }
     applying = std::move(in.front());
     in.pop_front();
+    if (const int dir = walk_of(c, applying); dir >= 0) {
+        walk_dir = dir, walk_waited = 0;
+        for (uint32_t i = 0; i < kPrngSize; ++i) before_walk[i] = ntr_rd8(c, kPrng + i);
+        return 0;
+    }
     return 1;
 }
 
@@ -433,12 +462,13 @@ void write(NtrCpu* c) {
 // The turn's wait is over: a choice is set.
 void loop_top(NtrCpu* c) {
     if (!active()) return;
+    loop_count.fetch_add(1, std::memory_order_relaxed);
     {
         std::lock_guard<std::mutex> hold(lock);
         for (uint32_t i = 0; i < kept_prng.size(); ++i) ntr_wr8(c, kPrng + i, kept_prng[i]);
         kept_prng.clear();
     }
-    if (!mine(c)) ntr_wr16(c, kInput, 0), ntr_wr16(c, kInput + 2, 0);  // (another game's turn: no input here)
+    if (walk_dir < 0 && !mine(c)) ntr_wr16(c, kInput, 0), ntr_wr16(c, kInput + 2, 0);  // (another game's turn)
 }
 
 void chosen(NtrCpu* c) {
@@ -459,10 +489,26 @@ void chosen(NtrCpu* c) {
     const uint64_t h = state_hash(c);
     std::lock_guard<std::mutex> hold(lock);
     ++seq;
-    if (std::getenv("EOS_COOP_TRACE"))
+    if (std::getenv("EOS_COOP_TRACE")) {
         std::fprintf(stderr, "seamless: turn %u slot %d action %u state %016llx\n", seq, slot, unsigned(info ? ntr_rd16(c, info + kActionAt) : 0),
                      static_cast<unsigned long long>(h));
+        if (const uint32_t d = ntr_rd32(c, kDungeonPtr)) {  // (what the hash is made of, to find a difference)
+            std::string board;
+            for (uint32_t i = 0; i < 20; ++i)
+                if (const uint32_t e = ntr_rd32(c, d + kEntities + 4 * i); e && ntr_rd32(c, e) == 1)
+                    board += " " + std::to_string(ntr_rd16(c, e + 4)) + "," + std::to_string(ntr_rd16(c, e + 6)) + ":" +
+                             std::to_string(ntr_rd16(c, ntr_rd32(c, e + 0xB4) + 0x10));
+            std::fprintf(stderr, "seamless: board %u%s\n", seq, board.c_str());
+        }
+    }
     const bool theirs = slot >= 0 && slot != local && (others >> slot & 1);
+    if (theirs && walk_dir >= 0 && applying.size() == kMessage) {  // the step pressed here was taken
+        walk_dir = -1;
+        if (std::memcmp(&applying[kGenerator], before_walk, kPrngSize) != 0) {
+            std::fprintf(stderr, "seamless: turn %u: strayed, set right\n", seq);
+            for (uint32_t i = 0; i < kPrngSize; ++i) ntr_wr8(c, kPrng + i, applying[kGenerator + i]);
+        }
+    }
     if (!theirs && info) {  // (chosen here: tell the others)
         std::vector<uint8_t> m(kMessage);
         std::memcpy(m.data(), &seq, 4);

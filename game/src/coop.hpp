@@ -117,6 +117,8 @@ void present(unsigned elsewhere);  // who is still there
 void receive(const std::vector<std::uint8_t>& message);
 bool take_outgoing(std::vector<std::uint8_t>& message);
 bool elsewhere(int slot);                   // that seat's turns are chosen in another game
+int walking();                              // another game's step to press here (0-7: down, then anticlockwise), or -1
+unsigned loops();                           // counts up while the game waits for a turn (not while a message holds it)
 bool mine(NtrCpu* c);                       // the turn is chosen in this game
 int arrived(NtrCpu* c, std::uint8_t& cheats);  // another's turn: their choice is here (1) or a cheat of theirs (2)
 void write(NtrCpu* c);
