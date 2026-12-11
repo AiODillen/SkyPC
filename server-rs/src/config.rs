@@ -101,7 +101,53 @@ impl Config {
     /// # Errors
     /// Returns [`ConfigError`] on syntax errors or unknown keys.
     pub fn from_toml(text: &str) -> Result<Self, ConfigError> {
-        toml::from_str(text).map_err(|e| ConfigError(e.to_string()))
+        let c: Self = toml::from_str(text).map_err(|e| ConfigError(e.to_string()))?;
+        c.validate()?;
+        Ok(c)
+    }
+
+    /// Check the limits are consistent (tag range, non-zero limits, burst covers a second).
+    ///
+    /// # Errors
+    /// Returns [`ConfigError`] naming the first offending field.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        let bad = |m: &str| Err(ConfigError(m.to_string()));
+        if self.tag_min > self.tag_max {
+            return bad("tag_min must be <= tag_max");
+        }
+        if u64::from(self.max_owners_per_name) > u64::from(self.tag_max - self.tag_min) + 1 {
+            return bad("max_owners_per_name exceeds the tag number range");
+        }
+        let nonzero: [(&str, u64); 19] = [
+            ("max_friends", self.max_friends.into()),
+            ("max_requests_sent", self.max_requests_sent.into()),
+            ("max_requests_received", self.max_requests_received.into()),
+            ("presence_ttl_s", self.presence_ttl_s),
+            ("listing_ttl_s", self.listing_ttl_s),
+            ("relay_replay_window", self.relay_replay_window.into()),
+            ("relay_room_bytes_per_s", self.relay_room_bytes_per_s.into()),
+            ("relay_room_burst_bytes", self.relay_room_burst_bytes.into()),
+            ("relay_players_per_room", self.relay_players_per_room.into()),
+            ("relay_rooms_per_key", self.relay_rooms_per_key.into()),
+            ("relay_rooms_per_addr", self.relay_rooms_per_addr.into()),
+            ("relay_idle_s", self.relay_idle_s),
+            ("clock_skew_s", self.clock_skew_s),
+            ("body_limit_bytes", self.body_limit_bytes as u64),
+            ("max_owners_per_name", self.max_owners_per_name.into()),
+            ("tag_quarantine_days", self.tag_quarantine_days.into()),
+            ("rename_interval_days", self.rename_interval_days.into()),
+            ("report_retention_days", self.report_retention_days.into()),
+            ("tag_max", self.tag_max.into()),
+        ];
+        for (name, v) in nonzero {
+            if v == 0 {
+                return Err(ConfigError(format!("{name} must be non-zero")));
+            }
+        }
+        if self.relay_room_burst_bytes < self.relay_room_bytes_per_s {
+            return bad("relay_room_burst_bytes must be >= relay_room_bytes_per_s");
+        }
+        Ok(())
     }
 }
 
@@ -130,5 +176,25 @@ mod tests {
         assert_eq!(c.max_requests_sent, 50);
         assert!(Config::from_toml("max_frends = 10\n").is_err());
         assert_eq!(Config::from_toml("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn validate_accepts_defaults_and_rejects_nonsense() {
+        assert!(Config::default().validate().is_ok());
+        let bad = |f: fn(&mut Config)| {
+            let mut c = Config::default();
+            f(&mut c);
+            assert!(c.validate().is_err());
+        };
+        bad(|c| c.tag_min = 5000);
+        bad(|c| c.max_owners_per_name = 9001);
+        bad(|c| c.max_friends = 0);
+        bad(|c| c.relay_replay_window = 0);
+        bad(|c| c.relay_room_bytes_per_s = 0);
+        bad(|c| c.relay_room_burst_bytes = 100);
+        bad(|c| c.body_limit_bytes = 0);
+        bad(|c| c.clock_skew_s = 0);
+        assert!(Config::from_toml("tag_min = 9000\ntag_max = 1000\n").is_err());
+        assert!(Config::from_toml("relay_players_per_room = 0\n").is_err());
     }
 }
