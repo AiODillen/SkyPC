@@ -116,9 +116,11 @@ bool active();
 void present(unsigned elsewhere);  // who is still there
 void receive(const std::vector<std::uint8_t>& message);
 bool take_outgoing(std::vector<std::uint8_t>& message);
+bool elsewhere(int slot);                   // that seat's turns are chosen in another game
 bool mine(NtrCpu* c);                       // the turn is chosen in this game
 int arrived(NtrCpu* c, std::uint8_t& cheats);  // another's turn: their choice is here (1) or a cheat of theirs (2)
 void write(NtrCpu* c);
 void note_cheats(std::uint8_t cheats);
 void chosen(NtrCpu* c);
+void loop_top(NtrCpu* c);  // each pass of the turn's wait
 }  // namespace coop::turns

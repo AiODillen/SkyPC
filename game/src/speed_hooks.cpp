@@ -532,7 +532,8 @@ bool try_push(NtrCpu* c, uint32_t e, int dir, uint32_t* chain, int depth) {
 // SetLeaderAction (EU 0x022F3034): the leader walks into an ally that may swap (r6 = leader, [sp+0x14] = ally, fp = leader info).
 // Continues at 0x022F30FC with r0 = 1 (pushed, the turn is taken) or 0 (still the player's turn).
 extern "C" int eos_push_ally(NtrCpu* c) {
-    if (!cfie::push_allies || (ntr_rd16(c, kHeldButtons) & 2)) return 0;
+    // (not between games that exchange turns: pushing moves Pokemon right here, which the turn's actions do not tell)
+    if (!cfie::push_allies || coop::turns::active() || (ntr_rd16(c, kHeldButtons) & 2)) return 0;
     const uint32_t leader = c->r[6], ally = ntr_rd32(c, c->r[13] + 0x14), info = c->r[11];
     uint32_t chain[4] = {};
     if (!try_push(c, ally, ntr_rd8(c, info + 0x4C) & 7, chain, 0)) {
@@ -556,7 +557,7 @@ extern "C" int eos_push_ally(NtrCpu* c) {
 
 // SetLeaderAction (EU 0x022F3078 -> 0x022F3090): with pushing on, the B + direction swap keeps the leader's flag as a plain swap.
 extern "C" int eos_push_swap(NtrCpu* c) {
-    if (!cfie::push_allies) return 0;
+    if (!cfie::push_allies || coop::turns::active()) return 0;
     c->r[0] = 1, c->r[1] = 2;
     return 1;
 }

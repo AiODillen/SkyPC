@@ -4499,6 +4499,15 @@ private:
                     record_step("gpad " + std::to_string(who) + " " + std::to_string(v));
                 }
             }
+        // Turn sync, another game's turn: only what closes messages (movement is read by more than one road in the game).
+        if (presenter_.dungeon() && coop::turns::elsewhere(cfie::coop_acting_slot.load(std::memory_order_relaxed))) {
+            b &= ntr::KeyA | ntr::KeyB;
+            presses_ &= ntr::KeyA | ntr::KeyB;
+            touching = false;
+            stick = {};
+            cfie::stick = stick;
+            return;
+        }
         if (ready_check(b, touching, stick, pressed, present)) return;
         if (!cfie::coop || !(present[1] || present[2] || present[3]) || !presenter_.dungeon() || input_hold_) return;
         const int slot = cfie::coop_acting_slot.load(std::memory_order_relaxed);

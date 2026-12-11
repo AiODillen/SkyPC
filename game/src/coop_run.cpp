@@ -307,8 +307,15 @@ extern "C" int eos_run_rand(NtrCpu* c) {  // instead of Rand16Bit, for those two
 namespace coop::turns {
 namespace {
 constexpr uint32_t kLeaderPtrAt = 0x0235415C, kDungeonPtr = 0x02354138, kPrng = 0x02354170, kEntities = 0x12B28;
-constexpr uint32_t kActionAt = 0x4A, kActionSize = 20, kPrngSize = 0x28;
-constexpr size_t kMessage = 4 + 1 + 1 + kActionSize + kPrngSize;
+constexpr uint32_t kActionAt = 0x4A, kActionSize = 20, kPrngSize = 0x28, kTeam = 0x12B78;
+// A choice: u32 turn, u8 seat, u8 cheats, the four team members' actions (walking into an ally gives the ally one too),
+// the dungeon's generator.
+constexpr size_t kActions = 6, kGenerator = kActions + 4 * kActionSize, kMessage = kGenerator + kPrngSize;
+
+uint32_t member(NtrCpu* c, uint32_t i) {  // a team member's info, 0 if there is none
+    const uint32_t d = ntr_rd32(c, 0x02354138), e = d ? ntr_rd32(c, d + kTeam + 4 * i) : 0;
+    return e && ntr_rd32(c, e) == 1 ? ntr_rd32(c, e + 0xB4) : 0;
+}
 constexpr uint32_t kInput = 0x0237D294;  // DUNGEON_BUTTON_INPUT: +0 held, +2 pressed
 constexpr uint8_t kCheat = 0x80;
 
@@ -319,6 +326,7 @@ unsigned others = 0;                         // seats played elsewhere
 uint32_t seq = 0;                            // turns taken
 std::deque<std::vector<uint8_t>> in, out;
 std::vector<uint8_t> applying;               // the command written this turn
+std::vector<uint8_t> kept_prng;              // the dungeon's generator from before a local-only action
 
 uint32_t acting(NtrCpu* c) {  // the monster whose turn it is: its info
     const uint32_t e = ntr_rd32(c, kLeaderPtrAt);
@@ -364,6 +372,11 @@ bool take_outgoing(std::vector<uint8_t>& message) {
     out.pop_front();
     return true;
 }
+bool elsewhere(int slot) {
+    if (!active() || slot < 0) return false;
+    std::lock_guard<std::mutex> hold(lock);
+    return slot != local && (others >> slot & 1);
+}
 bool mine(NtrCpu* c) {
     if (!active()) return true;
     const int slot = coop::owner(c, ntr_rd32(c, kLeaderPtrAt));
@@ -407,21 +420,44 @@ void write(NtrCpu* c) {
     std::lock_guard<std::mutex> hold(lock);
     const uint32_t info = acting(c);
     if (!info || applying.size() != kMessage) return;
-    for (uint32_t i = 0; i < kActionSize; ++i) ntr_wr8(c, info + kActionAt + i, applying[6 + i]);
+    for (uint32_t m = 0; m < 4; ++m)
+        if (const uint32_t at = member(c, m))
+            for (uint32_t i = 0; i < kActionSize; ++i) ntr_wr8(c, at + kActionAt + i, applying[kActions + m * kActionSize + i]);
     bool strayed = false;
-    for (uint32_t i = 0; i < kPrngSize; ++i) strayed |= ntr_rd8(c, kPrng + i) != applying[6 + kActionSize + i];
+    for (uint32_t i = 0; i < kPrngSize; ++i) strayed |= ntr_rd8(c, kPrng + i) != applying[kGenerator + i];
     if (!strayed) return;
     std::fprintf(stderr, "seamless: turn %u: strayed, set right\n", seq + 1);
-    for (uint32_t i = 0; i < kPrngSize; ++i) ntr_wr8(c, kPrng + i, applying[6 + kActionSize + i]);
+    for (uint32_t i = 0; i < kPrngSize; ++i) ntr_wr8(c, kPrng + i, applying[kGenerator + i]);
 }
 
 // The turn's wait is over: a choice is set.
+void loop_top(NtrCpu* c) {
+    if (!active()) return;
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        for (uint32_t i = 0; i < kept_prng.size(); ++i) ntr_wr8(c, kPrng + i, kept_prng[i]);
+        kept_prng.clear();
+    }
+    if (!mine(c)) ntr_wr16(c, kInput, 0), ntr_wr16(c, kInput + 2, 0);  // (another game's turn: no input here)
+}
+
 void chosen(NtrCpu* c) {
     if (!active()) return;
     const int slot = coop::owner(c, ntr_rd32(c, kLeaderPtrAt));
+    const uint32_t info = acting(c);
+    if (!info) return;
+    // Not turns: the loop also ends with nothing chosen (a window closed), and looking or talking uses none up. Those stay
+    // in the game of the player who does them.
+    const uint16_t what = ntr_rd16(c, info + kActionAt);
+    for (const uint16_t local_only : {0, 12, 19, 25, 27, 28})  // nothing, item text, talk, move list, summary, talk (menu)
+        if (what == local_only) {
+            std::lock_guard<std::mutex> hold(lock);
+            kept_prng.resize(kPrngSize);  // (what it draws here, no other game draws: put back at the next loop)
+            for (uint32_t i = 0; i < kPrngSize; ++i) kept_prng[i] = ntr_rd8(c, kPrng + i);
+            return;
+        }
     const uint64_t h = state_hash(c);
     std::lock_guard<std::mutex> hold(lock);
-    const uint32_t info = acting(c);
     ++seq;
     if (std::getenv("EOS_COOP_TRACE"))
         std::fprintf(stderr, "seamless: turn %u slot %d action %u state %016llx\n", seq, slot, unsigned(info ? ntr_rd16(c, info + kActionAt) : 0),
@@ -431,8 +467,10 @@ void chosen(NtrCpu* c) {
         std::vector<uint8_t> m(kMessage);
         std::memcpy(m.data(), &seq, 4);
         m[4] = uint8_t(slot < 0 ? 0 : slot);
-        for (uint32_t i = 0; i < kActionSize; ++i) m[6 + i] = ntr_rd8(c, info + kActionAt + i);
-        for (uint32_t i = 0; i < kPrngSize; ++i) m[6 + kActionSize + i] = ntr_rd8(c, kPrng + i);
+        for (uint32_t k = 0; k < 4; ++k)
+            if (const uint32_t at = member(c, k))
+                for (uint32_t i = 0; i < kActionSize; ++i) m[kActions + k * kActionSize + i] = ntr_rd8(c, at + kActionAt + i);
+        for (uint32_t i = 0; i < kPrngSize; ++i) m[kGenerator + i] = ntr_rd8(c, kPrng + i);
         out.push_back(std::move(m));
     }
     applying.clear();
