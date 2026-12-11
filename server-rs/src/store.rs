@@ -9,7 +9,7 @@
 //! memory. The writer updates it after each commit; [`KeyLookup`] and [`BanCheck`] read only the
 //! cache, so the signed-request check never waits for SQLite.
 //!
-//! # Schema (version 1, `PRAGMA user_version`)
+//! # Schema (version 2, `PRAGMA user_version`)
 //!
 //! | Table | Columns | Notes |
 //! | --- | --- | --- |
@@ -18,6 +18,10 @@
 //! | `friends` | `a`, `b`, `created_ms` | one row per friendship, `a < b` (byte order); see [`crate::friends`] |
 //! | `requests` | `from_key`, `to_key`, `created_ms` | open friend requests; older than `friend_request_ttl_days` they are dead and swept |
 //! | `blocks` | `blocker`, `blocked`, `created_ms` | one row per block; hides both ways |
+//! | `request_cooldowns` | `from_key`, `to_key`, `until_ms` | `from_key` may not ask `to_key` again before `until_ms` (after a decline, removal or block); swept |
+//! | `request_daily` | `to_key`, `day` (UTC day number), `n` | requests received per UTC day, for the daily cap; swept |
+//!
+//! Version 2 added the last two tables (`CREATE TABLE IF NOT EXISTS`, so a version 1 file is upgraded on open).
 //! | `reports` | `id`, `reported`, `reporter`, `title`, `created_ms` | reports about a key are kept `report_retention_days`, also after `DELETE /v1/me`; reports made by a deleted key are removed |
 //! | `bans` | `key` (PK), `created_ms` | by key only; never addresses; kept after `DELETE /v1/me` |
 //!
@@ -42,7 +46,7 @@ pub const QUEUE_LEN: usize = 1024;
 const PROBES: usize = 16;
 const MS_PER_DAY: u64 = 86_400_000;
 /// Schema version written by this build (`PRAGMA user_version`); newer files are refused.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS accounts (
@@ -85,6 +89,20 @@ CREATE TABLE IF NOT EXISTS blocks (
     PRIMARY KEY (blocker, blocked)
 );
 CREATE INDEX IF NOT EXISTS blocks_blocked ON blocks (blocked);
+CREATE TABLE IF NOT EXISTS request_cooldowns (
+    from_key BLOB NOT NULL,
+    to_key BLOB NOT NULL,
+    until_ms INTEGER NOT NULL,
+    PRIMARY KEY (from_key, to_key)
+);
+CREATE INDEX IF NOT EXISTS request_cooldowns_until ON request_cooldowns (until_ms);
+CREATE INDEX IF NOT EXISTS request_cooldowns_to ON request_cooldowns (to_key);
+CREATE TABLE IF NOT EXISTS request_daily (
+    to_key BLOB NOT NULL,
+    day INTEGER NOT NULL,
+    n INTEGER NOT NULL,
+    PRIMARY KEY (to_key, day)
+);
 CREATE TABLE IF NOT EXISTS reports (
     id INTEGER PRIMARY KEY,
     reported BLOB NOT NULL,
@@ -97,7 +115,7 @@ CREATE TABLE IF NOT EXISTS bans (
     key BLOB PRIMARY KEY NOT NULL,
     created_ms INTEGER NOT NULL
 );
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 ";
 
 /// Store failure. Never shown to clients (they get a generic `503`).
@@ -156,6 +174,8 @@ pub struct StoreLimits {
     max_blocks: u32,
     new_key_wait_ms: u64,
     request_ttl_ms: u64,
+    cooldown_ms: u64,
+    per_target_day: u32,
 }
 
 impl StoreLimits {
@@ -179,6 +199,8 @@ impl StoreLimits {
             max_blocks: c.max_blocks,
             new_key_wait_ms: c.new_key_wait_s.saturating_mul(1000),
             request_ttl_ms: u64::from(c.friend_request_ttl_days).saturating_mul(MS_PER_DAY),
+            cooldown_ms: u64::from(c.friend_cooldown_days).saturating_mul(MS_PER_DAY),
+            per_target_day: c.friend_requests_per_target_per_day,
         })
     }
 }
@@ -533,8 +555,8 @@ impl Store {
         self.call_async(move |db| db.set_ban(key, false, 0)).await?
     }
 
-    /// Drop expired quarantine entries, reports past their retention and friend requests past
-    /// their lifetime (run periodically).
+    /// Drop expired quarantine entries, reports past their retention, friend requests past
+    /// their lifetime, expired request cooldowns and old daily counters (run periodically).
     ///
     /// # Errors
     /// [`StoreError`].
@@ -587,6 +609,12 @@ impl Db {
         self.conn.execute(
             "DELETE FROM requests WHERE created_ms <= ?1",
             [ms_to_sql(self.request_cutoff(now))],
+        )?;
+        self.conn
+            .execute("DELETE FROM request_cooldowns WHERE until_ms <= ?1", [ms_to_sql(now)])?;
+        self.conn.execute(
+            "DELETE FROM request_daily WHERE day < ?1",
+            [ms_to_sql(now / MS_PER_DAY)],
         )?;
         Ok(())
     }
@@ -788,6 +816,8 @@ impl Db {
         tx.execute("DELETE FROM friends WHERE a = ?1 OR b = ?1", [k])?;
         tx.execute("DELETE FROM requests WHERE from_key = ?1 OR to_key = ?1", [k])?;
         tx.execute("DELETE FROM blocks WHERE blocker = ?1 OR blocked = ?1", [k])?;
+        tx.execute("DELETE FROM request_cooldowns WHERE from_key = ?1 OR to_key = ?1", [k])?;
+        tx.execute("DELETE FROM request_daily WHERE to_key = ?1", [k])?;
         // Reports BY the key go; reports ABOUT it stay for their retention (abuse handling).
         tx.execute("DELETE FROM reports WHERE reporter = ?1", [k])?;
         // A rename quarantine names this key as holder: forget it (the entry stays, anonymous).
@@ -871,6 +901,15 @@ pub enum RequestOutcome {
     Friends,
 }
 
+/// Whether unlinking two keys starts a request cooldown for the other side.
+#[derive(Clone, Copy)]
+enum Cool {
+    /// Only if `t` had an open request to `me` (a decline).
+    IfRequested,
+    /// Always (a block).
+    Always,
+}
+
 /// The two keys of a friendship in storage order.
 fn pair<'a>(a: &'a [u8; 32], b: &'a [u8; 32]) -> (&'a [u8; 32], &'a [u8; 32]) {
     if a <= b { (a, b) } else { (b, a) }
@@ -934,7 +973,7 @@ impl Db {
     /// blocked in either direction; everything else is the same `NotFound`.
     fn target(&self, me: &[u8; 32], name: &str, number: u16) -> Result<[u8; 32], FriendError> {
         match self.key_of_tag(name, number)? {
-            Some(t) if t != *me && !self.blocked_either(me, &t)? => Ok(t),
+            Some(t) if t != *me && !self.cache.banned(&t) && !self.blocked_either(me, &t)? => Ok(t),
             _ => Err(FriendError::NotFound),
         }
     }
@@ -982,6 +1021,23 @@ impl Db {
         if self.pending(&me, &t, now)? {
             return Ok(RequestOutcome::Pending);
         }
+        // A cooldown after a decline, removal or block, and the daily cap of the target: both
+        // are told like an unknown tag (the sender must not learn the target's state).
+        if self.count(
+            "SELECT COUNT(*) FROM request_cooldowns WHERE from_key = ?1 AND to_key = ?2 AND until_ms > ?3",
+            params![me.as_slice(), t.as_slice(), ms_to_sql(now)],
+        )? > 0
+        {
+            return Err(FriendError::NotFound);
+        }
+        let day = ms_to_sql(now / MS_PER_DAY);
+        if self.count(
+            "SELECT COALESCE(SUM(n), 0) FROM request_daily WHERE to_key = ?1 AND day = ?2",
+            params![t.as_slice(), day],
+        )? >= self.limits.per_target_day
+        {
+            return Err(FriendError::NotFound);
+        }
         let cutoff = ms_to_sql(self.request_cutoff(now));
         if self.count(
             "SELECT COUNT(*) FROM requests WHERE from_key = ?1 AND created_ms > ?2",
@@ -999,10 +1055,17 @@ impl Db {
         {
             return Err(FriendError::NotFound);
         }
-        self.conn.execute(
+        let tx = self.conn.transaction()?;
+        tx.execute(
             "INSERT OR REPLACE INTO requests (from_key, to_key, created_ms) VALUES (?1, ?2, ?3)",
             params![me.as_slice(), t.as_slice(), ms_to_sql(now)],
         )?;
+        tx.execute(
+            "INSERT INTO request_daily (to_key, day, n) VALUES (?1, ?2, 1) \
+             ON CONFLICT (to_key, day) DO UPDATE SET n = n + 1",
+            params![t.as_slice(), day],
+        )?;
+        tx.commit()?;
         Ok(RequestOutcome::Pending)
     }
 
@@ -1023,14 +1086,31 @@ impl Db {
     ///
     /// # Errors
     /// [`FriendError::Unavailable`].
-    pub fn friend_remove(&mut self, me: [u8; 32], name: &str, number: u16) -> Result<(), FriendError> {
+    pub fn friend_remove(&mut self, me: [u8; 32], name: &str, number: u16, now: u64) -> Result<(), FriendError> {
         let Some(t) = self.key_of_tag(name, number)? else { return Ok(()) };
-        self.unlink(&me, &t)
+        // Declining an open request from `t` starts the cooldown for `t`.
+        self.unlink(&me, &t, now, Cool::IfRequested)
     }
 
-    fn unlink(&mut self, me: &[u8; 32], t: &[u8; 32]) -> Result<(), FriendError> {
+    fn unlink(&mut self, me: &[u8; 32], t: &[u8; 32], now: u64, cool: Cool) -> Result<(), FriendError> {
         let (lo, hi) = pair(me, t);
+        let until = ms_to_sql(now.saturating_add(self.limits.cooldown_ms));
         let tx = self.conn.transaction()?;
+        match cool {
+            Cool::IfRequested => {
+                tx.execute(
+                    "INSERT OR REPLACE INTO request_cooldowns (from_key, to_key, until_ms) \
+                     SELECT from_key, to_key, ?3 FROM requests WHERE from_key = ?1 AND to_key = ?2",
+                    params![t.as_slice(), me.as_slice(), until],
+                )?;
+            }
+            Cool::Always => {
+                tx.execute(
+                    "INSERT OR REPLACE INTO request_cooldowns (from_key, to_key, until_ms) VALUES (?1, ?2, ?3)",
+                    params![t.as_slice(), me.as_slice(), until],
+                )?;
+            }
+        }
         tx.execute(
             "DELETE FROM friends WHERE a = ?1 AND b = ?2",
             params![lo.as_slice(), hi.as_slice()],
@@ -1043,30 +1123,58 @@ impl Db {
         Ok(())
     }
 
-    /// Block `name#number`: removes the friendship and requests both ways. Blocking someone who
-    /// blocked `me` works like any other block.
+    /// Block `name#number`: removes the friendship and requests both ways and starts a cooldown
+    /// for the blocked key. An unknown tag or your own is a no-op `Ok`, and a full block list
+    /// answers `Limit` for any tag that is not already blocked, so nothing here tells which tags
+    /// exist.
     ///
     /// # Errors
-    /// [`FriendError`].
+    /// [`FriendError::Limit`], [`FriendError::Unavailable`].
     pub fn friend_block(&mut self, me: [u8; 32], name: &str, number: u16, now: u64) -> Result<(), FriendError> {
-        let t = match self.key_of_tag(name, number)? {
-            Some(t) if t != me => t,
-            _ => return Err(FriendError::NotFound),
+        let t = self.key_of_tag(name, number)?.filter(|t| *t != me);
+        let full = self.count("SELECT COUNT(*) FROM blocks WHERE blocker = ?1", [me.as_slice()])? >= self.limits.max_blocks;
+        let already = match &t {
+            Some(t) => self.count(
+                "SELECT COUNT(*) FROM blocks WHERE blocker = ?1 AND blocked = ?2",
+                params![me.as_slice(), t.as_slice()],
+            )? > 0,
+            None => false,
         };
-        let already = self.count(
-            "SELECT COUNT(*) FROM blocks WHERE blocker = ?1 AND blocked = ?2",
-            params![me.as_slice(), t.as_slice()],
-        )? > 0;
+        if full && !already {
+            return Err(FriendError::Limit);
+        }
+        let Some(t) = t else { return Ok(()) };
         if !already {
-            if self.count("SELECT COUNT(*) FROM blocks WHERE blocker = ?1", [me.as_slice()])? >= self.limits.max_blocks {
-                return Err(FriendError::Limit);
-            }
             self.conn.execute(
                 "INSERT INTO blocks (blocker, blocked, created_ms) VALUES (?1, ?2, ?3)",
                 params![me.as_slice(), t.as_slice(), ms_to_sql(now)],
             )?;
         }
-        self.unlink(&me, &t)
+        self.unlink(&me, &t, now, Cool::Always)
+    }
+
+    /// Drop every open request to `me` (no block slots used) and start a cooldown for each
+    /// sender. Returns how many were open.
+    ///
+    /// # Errors
+    /// [`FriendError::Unavailable`].
+    pub fn friend_clear_requests(&mut self, me: [u8; 32], now: u64) -> Result<u32, FriendError> {
+        let until = ms_to_sql(now.saturating_add(self.limits.cooldown_ms));
+        let cutoff = ms_to_sql(self.request_cutoff(now));
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT OR REPLACE INTO request_cooldowns (from_key, to_key, until_ms) \
+             SELECT from_key, to_key, ?2 FROM requests WHERE to_key = ?1",
+            params![me.as_slice(), until],
+        )?;
+        let live: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM requests WHERE to_key = ?1 AND created_ms > ?2",
+            params![me.as_slice(), cutoff],
+            |r| r.get(0),
+        )?;
+        tx.execute("DELETE FROM requests WHERE to_key = ?1", [me.as_slice()])?;
+        tx.commit()?;
+        Ok(u32::try_from(live).unwrap_or(u32::MAX))
     }
 
     /// Lift a block. Idempotent; says nothing about the tag.

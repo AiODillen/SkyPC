@@ -129,6 +129,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/me", delete(register::delete_me))
         .route("/v1/friends", get(friends::list))
         .route("/v1/friends/requests", get(friends::requests))
+        .route("/v1/friends/requests/clear", post(friends::clear_requests))
         .route("/v1/friends/request", post(friends::request))
         .route("/v1/friends/accept", post(friends::accept))
         .route("/v1/friends/remove", post(friends::remove))

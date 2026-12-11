@@ -7,6 +7,7 @@
 //! | `POST /v1/friends/remove {tag}` | `200 {"ok": true}`, always (idempotent; also cancels or declines a request) |
 //! | `POST /v1/friends/block {tag}` | `200 {"ok": true}`; removes the friendship and requests both ways |
 //! | `POST /v1/friends/unblock {tag}` | `200 {"ok": true}`, always |
+//! | `POST /v1/friends/requests/clear` | `200 {"cleared": n}`: drops all open requests to the caller, free of block slots |
 //! | `GET /v1/friends` | `[{"tag", "status", "last_seen_s"}]`, accepted friends only |
 //! | `GET /v1/friends/requests` | `{"incoming": [tag], "outgoing": [tag]}` |
 //!
@@ -15,10 +16,12 @@
 //!
 //! # Generic answers
 //!
-//! `request`, `accept` and `block` answer `404 not_found` for an unknown tag, your own tag, a
-//! tag blocked in either direction, an accept without an open request, and a request to
-//! someone whose inbox is full, so the answer says nothing about whether a tag exists or who
-//! blocked whom. `remove` and `unblock` never answer anything but `200`. Statuses that only
+//! `request` and `accept` answer `404 not_found` for an unknown tag, your own tag, a banned key,
+//! a tag blocked in either direction, an accept without an open request, a sender on cooldown
+//! and a target whose inbox or daily intake is full, so the answer says nothing about whether
+//! a tag exists, who blocked whom or what state the target is in. `remove`, `unblock` and
+//! `block` answer `200` for any tag, known or not (`block` answers `409 limit` for every tag
+//! that is not yet blocked once the block list is full, known or not). Statuses that only
 //! describe the caller's own state may differ:
 //!
 //! | Status | `error` | When |
@@ -27,7 +30,7 @@
 //! | 404 | `not_found` | see above |
 //! | 409 | `limit` | the caller's own friends (200), requests sent (50) or blocks are full |
 //! | 429 | `too_soon` | the key is younger than `new_key_wait_s` (request only) |
-//! | 429 | `rate_limited` | per-key bucket, then per-address bucket (request only) |
+//! | 429 | `rate_limited` | writes: per-address bucket, then the key's (`friend_req_*` for request, `friend_write_*` for the rest); reads: the key's (`friend_read_*`) |
 //! | 503 | `unavailable` | store busy |
 //!
 //! # Rules
@@ -37,12 +40,16 @@
 //!   sender, the new request makes them friends. Requests older than
 //!   `friend_request_ttl_days` (30) are dead (never accepted or counted) and removed by
 //!   [`crate::Store::sweep_async`].
+//! - A declined or removed request, a block and `requests/clear` start a cooldown
+//!   (`friend_cooldown_days`, 30): that sender cannot ask that target again. A target takes at
+//!   most `friend_requests_per_target_per_day` (20) new requests per UTC day, so an attacker
+//!   cannot keep an inbox full; `requests/clear` empties it in one call.
 //! - Accepting is not held back by the new-key wait; only sending a request is.
 //! - A block removes the friendship and both requests and hides each from the other: friends
 //!   lists and request lists skip blocked keys even if an old row survived. Presence status is
 //!   only ever looked up for friends that pass that filter.
-//! - Limits per key come first (the bucket in `friend_req_key_*`), then the looser
-//!   per-address bucket (`friend_req_addr_*`).
+//! - Writes take the loose per-address bucket first (`friend_req_addr_*`), and the key's bucket
+//!   only if the address passed, so rejected addresses do not burn key tokens.
 use std::net::SocketAddr;
 
 use axum::Json;
@@ -52,7 +59,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
-use crate::auth::{AuthError, AuthedKey, error_response, error_with};
+use crate::auth::{AuthError, BanCheck, AuthedKey, error_response, error_with};
 use crate::config::Config;
 use crate::limits::KeyedLimiter;
 use crate::server::AppState;
@@ -94,9 +101,13 @@ impl PresenceView for NoPresence {
     }
 }
 
-/// The friend-request buckets: per key first, then per address.
+/// The friend buckets. Writes: the address bucket first, then the key's (so a rejected address
+/// does not burn key tokens). Reads: the key's bucket only (the address is already limited by
+/// [`crate::Auth`], and polling friends behind one shared address must not starve each other).
 pub struct FriendLimits {
-    by_key: KeyedLimiter<[u8; 32]>,
+    request_by_key: KeyedLimiter<[u8; 32]>,
+    write_by_key: KeyedLimiter<[u8; 32]>,
+    read_by_key: KeyedLimiter<[u8; 32]>,
     by_addr: KeyedLimiter<std::net::IpAddr>,
 }
 
@@ -104,24 +115,50 @@ impl FriendLimits {
     /// Buckets from the config.
     #[must_use]
     pub fn new(c: &Config) -> Self {
+        fn keyed<K: std::hash::Hash + Eq + Clone>(per_min: u32, burst: u32) -> KeyedLimiter<K> {
+            KeyedLimiter::new(f64::from(per_min) / 60.0, f64::from(burst), LIMITER_KEYS)
+        }
         Self {
-            by_key: KeyedLimiter::new(
-                f64::from(c.friend_req_key_per_min) / 60.0,
-                f64::from(c.friend_req_key_burst),
-                LIMITER_KEYS,
-            ),
-            by_addr: KeyedLimiter::new(
-                f64::from(c.friend_req_addr_per_min) / 60.0,
-                f64::from(c.friend_req_addr_burst),
-                LIMITER_KEYS,
-            ),
+            request_by_key: keyed(c.friend_req_key_per_min, c.friend_req_key_burst),
+            write_by_key: keyed(c.friend_write_per_min, c.friend_write_burst),
+            read_by_key: keyed(c.friend_read_per_min, c.friend_read_burst),
+            by_addr: keyed(c.friend_req_addr_per_min, c.friend_req_addr_burst),
         }
     }
 
-    /// Take a token from the key's bucket, then from the address's.
-    fn check(&self, key: &[u8; 32], addr: std::net::IpAddr, now: u64) -> bool {
-        self.by_key.allow(key, now, 1.0) && self.by_addr.allow(&addr, now, 1.0)
+    fn request(&self, key: &[u8; 32], addr: std::net::IpAddr, now: u64) -> bool {
+        self.by_addr.allow(&addr, now, 1.0) && self.request_by_key.allow(key, now, 1.0)
     }
+
+    fn write(&self, key: &[u8; 32], addr: std::net::IpAddr, now: u64) -> bool {
+        self.by_addr.allow(&addr, now, 1.0) && self.write_by_key.allow(key, now, 1.0)
+    }
+
+    fn read(&self, key: &[u8; 32], now: u64) -> bool {
+        self.read_by_key.allow(key, now, 1.0)
+    }
+}
+
+/// Which bucket a route takes from.
+#[derive(Clone, Copy)]
+enum Gate {
+    Request,
+    Write,
+}
+
+/// The rate limits of a friend write; `Err` is the `429` to send.
+fn gate(st: &AppState, me: &[u8; 32], peer: SocketAddr, headers: &HeaderMap, now: u64, kind: Gate) -> Result<(), Response> {
+    let limited = || error_response(AuthError::Limited, now);
+    let addr = st
+        .auth()
+        .client_addr(headers, Some(peer.ip()))
+        .ok_or_else(limited)?;
+    let l = st.friend_limits();
+    let ok = match kind {
+        Gate::Request => l.request(me, addr, now),
+        Gate::Write => l.write(me, addr, now),
+    };
+    if ok { Ok(()) } else { Err(limited()) }
 }
 
 #[derive(Deserialize)]
@@ -189,11 +226,8 @@ pub async fn request(
         Ok(t) => t,
         Err(r) => return r,
     };
-    let Some(addr) = auth.client_addr(&headers, Some(peer.ip())) else {
-        return error_response(AuthError::Limited, now);
-    };
-    if !st.friend_limits().check(&me, addr, now) {
-        return error_response(AuthError::Limited, now);
+    if let Err(r) = gate(&st, &me, peer, &headers, now, Gate::Request) {
+        return r;
     }
     match st
         .store()
@@ -208,8 +242,17 @@ pub async fn request(
 }
 
 /// `POST /v1/friends/accept {tag}`.
-pub async fn accept(State(st): State<AppState>, AuthedKey(me): AuthedKey, body: Bytes) -> Response {
+pub async fn accept(
+    State(st): State<AppState>,
+    AuthedKey(me): AuthedKey,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     let now = st.auth().now_ms();
+    if let Err(r) = gate(&st, &me, peer, &headers, now, Gate::Write) {
+        return r;
+    }
     let (name, number) = match parse_body(&body, now) {
         Ok(t) => t,
         Err(r) => return r,
@@ -226,15 +269,24 @@ pub async fn accept(State(st): State<AppState>, AuthedKey(me): AuthedKey, body: 
 }
 
 /// `POST /v1/friends/remove {tag}`.
-pub async fn remove(State(st): State<AppState>, AuthedKey(me): AuthedKey, body: Bytes) -> Response {
+pub async fn remove(
+    State(st): State<AppState>,
+    AuthedKey(me): AuthedKey,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     let now = st.auth().now_ms();
+    if let Err(r) = gate(&st, &me, peer, &headers, now, Gate::Write) {
+        return r;
+    }
     let (name, number) = match parse_body(&body, now) {
         Ok(t) => t,
         Err(r) => return r,
     };
     match st
         .store()
-        .call_async(move |db| db.friend_remove(me, &name, number))
+        .call_async(move |db| db.friend_remove(me, &name, number, now))
         .await
     {
         Ok(Ok(())) => ok(),
@@ -244,8 +296,17 @@ pub async fn remove(State(st): State<AppState>, AuthedKey(me): AuthedKey, body: 
 }
 
 /// `POST /v1/friends/block {tag}`.
-pub async fn block(State(st): State<AppState>, AuthedKey(me): AuthedKey, body: Bytes) -> Response {
+pub async fn block(
+    State(st): State<AppState>,
+    AuthedKey(me): AuthedKey,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     let now = st.auth().now_ms();
+    if let Err(r) = gate(&st, &me, peer, &headers, now, Gate::Write) {
+        return r;
+    }
     let (name, number) = match parse_body(&body, now) {
         Ok(t) => t,
         Err(r) => return r,
@@ -262,8 +323,17 @@ pub async fn block(State(st): State<AppState>, AuthedKey(me): AuthedKey, body: B
 }
 
 /// `POST /v1/friends/unblock {tag}`.
-pub async fn unblock(State(st): State<AppState>, AuthedKey(me): AuthedKey, body: Bytes) -> Response {
+pub async fn unblock(
+    State(st): State<AppState>,
+    AuthedKey(me): AuthedKey,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     let now = st.auth().now_ms();
+    if let Err(r) = gate(&st, &me, peer, &headers, now, Gate::Write) {
+        return r;
+    }
     let (name, number) = match parse_body(&body, now) {
         Ok(t) => t,
         Err(r) => return r,
@@ -282,12 +352,18 @@ pub async fn unblock(State(st): State<AppState>, AuthedKey(me): AuthedKey, body:
 /// `GET /v1/friends`: accepted friends (never anyone blocked either way) with their presence.
 pub async fn list(State(st): State<AppState>, AuthedKey(me): AuthedKey) -> Response {
     let now = st.auth().now_ms();
+    if !st.friend_limits().read(&me, now) {
+        return error_response(AuthError::Limited, now);
+    }
+    let cache = st.store().cache();
     match st.store().call_async(move |db| db.friends_of(me)).await {
         Ok(Ok(friends)) => {
             let out: Vec<FriendEntry> = friends
                 .into_iter()
                 .map(|(key, tag)| {
-                    let (status, last_seen_s, dungeon) = match st.presence().status_of(&key) {
+                    // A banned key never shows as online.
+                    let seen = if cache.banned(&key) { None } else { st.presence().status_of(&key) };
+                    let (status, last_seen_s, dungeon) = match seen {
                         None => ("offline", None, None),
                         Some((s, secs)) => {
                             let (name, dungeon) = match s {
@@ -312,11 +388,37 @@ pub async fn list(State(st): State<AppState>, AuthedKey(me): AuthedKey) -> Respo
 /// `GET /v1/friends/requests`: open requests to and from the caller.
 pub async fn requests(State(st): State<AppState>, AuthedKey(me): AuthedKey) -> Response {
     let now = st.auth().now_ms();
+    if !st.friend_limits().read(&me, now) {
+        return error_response(AuthError::Limited, now);
+    }
     match st.store().call_async(move |db| db.requests_of(me, now)).await {
         Ok(Ok((incoming, outgoing))) => {
             let s = |v: Vec<crate::tags::Tag>| v.iter().map(ToString::to_string).collect::<Vec<_>>();
             Json(serde_json::json!({ "incoming": s(incoming), "outgoing": s(outgoing) })).into_response()
         }
+        Ok(Err(e)) => failure(e, now),
+        Err(_) => unavailable(now),
+    }
+}
+
+/// `POST /v1/friends/requests/clear` (body ignored): drops every open request to the caller and
+/// starts a cooldown for each sender. `200 {"cleared": n}`.
+pub async fn clear_requests(
+    State(st): State<AppState>,
+    AuthedKey(me): AuthedKey,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    let now = st.auth().now_ms();
+    if let Err(r) = gate(&st, &me, peer, &headers, now, Gate::Write) {
+        return r;
+    }
+    match st
+        .store()
+        .call_async(move |db| db.friend_clear_requests(me, now))
+        .await
+    {
+        Ok(Ok(n)) => Json(serde_json::json!({ "cleared": n })).into_response(),
         Ok(Err(e)) => failure(e, now),
         Err(_) => unavailable(now),
     }

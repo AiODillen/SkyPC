@@ -41,6 +41,10 @@ fn cfg() -> Config {
         friend_req_key_burst: 1000,
         friend_req_addr_per_min: 60_000,
         friend_req_addr_burst: 10_000,
+        friend_write_per_min: 6000,
+        friend_write_burst: 1000,
+        friend_read_per_min: 6000,
+        friend_read_burst: 1000,
         ..Config::default()
     }
 }
@@ -334,6 +338,9 @@ async fn blocked_user_sees_nothing_and_cannot_request() {
     // Unblocking lets them ask again (the friendship is not restored).
     assert_eq!(e.act(&a, "unblock", &tb).await.status(), StatusCode::OK);
     assert!(e.friends(&a).await.is_empty());
+    // The block left a cooldown: the same sender cannot ask again for 30 days.
+    assert_eq!(e.act(&b, "request", &ta).await.status(), StatusCode::NOT_FOUND);
+    e.clock.advance(31 * DAY);
     assert_eq!(e.act(&b, "request", &ta).await.status(), StatusCode::OK);
     assert_eq!(e.get(&a, "/v1/friends/requests").await["incoming"], json!([tb]));
 }
@@ -345,7 +352,9 @@ async fn unknown_and_blocked_tag_answers_identically() {
     let (b, _tb) = e.user(2, "Brock").await;
     assert_eq!(e.act(&b, "block", &ta).await.status(), StatusCode::OK);
     let tb = e.store.account_async(pk(&b)).await.unwrap().unwrap().tag().to_string();
-    for action in ["request", "accept"] {
+    // The same five actions, an unknown tag against a tag that blocked the caller: status,
+    // body and header names are identical. (Block last: it adds a row for the existing tag.)
+    for action in ["request", "accept", "remove", "unblock", "block"] {
         let blocked = e.act(&a, action, &tb).await;
         let blocked_headers = blocked.headers().clone();
         let blocked = shape(blocked).await;
@@ -353,19 +362,12 @@ async fn unknown_and_blocked_tag_answers_identically() {
         let unknown_headers = unknown.headers().clone();
         let unknown = shape(unknown).await;
         assert_eq!(blocked, unknown, "{action}");
-        assert_eq!(blocked.0, StatusCode::NOT_FOUND);
         let names = |h: &axum::http::HeaderMap| {
             let mut v: Vec<String> = h.keys().map(|k| k.to_string()).collect();
             v.sort();
             v
         };
-        assert_eq!(names(&blocked_headers), names(&unknown_headers));
-    }
-    // Remove and unblock never say anything about a tag.
-    for action in ["remove", "unblock"] {
-        let r1 = shape(e.act(&a, action, &tb).await).await;
-        let r2 = shape(e.act(&a, action, "Nobody#4321").await).await;
-        assert_eq!(r1, r2, "{action}");
+        assert_eq!(names(&blocked_headers), names(&unknown_headers), "{action}");
     }
 }
 
@@ -375,7 +377,7 @@ async fn cannot_request_self() {
     let (a, ta) = e.user(1, "Ash").await;
     let resp = e.act(&a, "request", &ta).await;
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(e.act(&a, "block", &ta).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(e.act(&a, "block", &ta).await.status(), StatusCode::OK, "no-op, like an unknown tag");
     assert_eq!(e.count("SELECT COUNT(*) FROM requests").await, 0);
     assert_eq!(e.count("SELECT COUNT(*) FROM blocks").await, 0);
 }
@@ -433,8 +435,9 @@ async fn block_removes_existing_friendship_and_pending_requests() {
     // Blocking twice is fine and does not add a row.
     assert_eq!(e.act(&a, "block", &tb).await.status(), StatusCode::OK);
     assert_eq!(e.count("SELECT COUNT(*) FROM blocks").await, 3);
-    // An unknown tag cannot be blocked.
-    assert_eq!(e.act(&a, "block", "Nobody#1234").await.status(), StatusCode::NOT_FOUND);
+    // An unknown tag is a no-op, not an error (block must not tell which tags exist).
+    assert_eq!(e.act(&a, "block", "Nobody#1234").await.status(), StatusCode::OK);
+    assert_eq!(e.count("SELECT COUNT(*) FROM blocks").await, 3);
     let _ = (d, c);
 }
 
@@ -604,4 +607,198 @@ async fn tag_lookup_follows_the_name_skeleton_and_rejects_junk() {
     // A body with other fields is refused.
     let r = e.signed(&a, "POST", "/v1/friends/request", br#"{"tag":"Brock#1234","x":1}"#, addr(1));
     assert_eq!(e.send(r).await.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn block_at_the_cap_does_not_tell_unknown_from_known() {
+    let mut e = env_with(&Config { max_blocks: 1, ..cfg() }, None);
+    let (a, _) = e.user(1, "Ash").await;
+    let (_b, tb) = e.user(2, "Brock").await;
+    let (_c, tc) = e.user(3, "Cilan").await;
+    assert_eq!(e.act(&a, "block", &tb).await.status(), StatusCode::OK);
+    let known = shape(e.act(&a, "block", &tc).await).await;
+    let unknown = shape(e.act(&a, "block", "Nobody#1234").await).await;
+    assert_eq!(known, unknown);
+    assert_eq!(known.0, StatusCode::CONFLICT);
+    assert_eq!(e.act(&a, "block", &tb).await.status(), StatusCode::OK, "already blocked stays idempotent");
+}
+
+#[tokio::test]
+async fn every_friend_route_has_a_per_key_limit() {
+    let mut e = env_with(
+        &Config {
+            friend_write_per_min: 1,
+            friend_write_burst: 3,
+            friend_read_per_min: 1,
+            friend_read_burst: 2,
+            ..cfg()
+        },
+        None,
+    );
+    let (a, _) = e.user(1, "Ash").await;
+    let (o, _) = e.user(2, "Other").await;
+    let (_b, tb) = e.user(3, "Brock").await;
+    // Writes share one bucket (3): accept, remove, block ok, then limited, on every write route.
+    for action in ["accept", "remove", "unblock"] {
+        let st = e.act(&a, action, &tb).await.status();
+        assert_ne!(st, StatusCode::TOO_MANY_REQUESTS, "{action}");
+    }
+    for action in ["accept", "remove", "block", "unblock"] {
+        let resp = e.act(&a, action, &tb).await;
+        assert_eq!(shape(resp).await, (StatusCode::TOO_MANY_REQUESTS, json!({"error": "rate_limited"})), "{action}");
+    }
+    let r = e.signed(&a, "POST", "/v1/friends/requests/clear", b"{}", addr(1));
+    assert_eq!(e.send(r).await.status(), StatusCode::TOO_MANY_REQUESTS);
+    // Another key is unaffected.
+    assert_eq!(e.act(&o, "block", &tb).await.status(), StatusCode::OK);
+    // Reads (2): list, requests, then limited.
+    for path in ["/v1/friends", "/v1/friends/requests"] {
+        let r = e.signed(&a, "GET", path, b"", addr(1));
+        assert_eq!(e.send(r).await.status(), StatusCode::OK, "{path}");
+    }
+    for path in ["/v1/friends", "/v1/friends/requests"] {
+        let r = e.signed(&a, "GET", path, b"", addr(1));
+        assert_eq!(e.send(r).await.status(), StatusCode::TOO_MANY_REQUESTS, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn block_unblock_cycling_cannot_enumerate_tags_faster_than_the_limit() {
+    let mut e = env_with(
+        &Config { friend_write_per_min: 1, friend_write_burst: 10, ..cfg() },
+        None,
+    );
+    let (a, _) = e.user(1, "Ash").await;
+    let mut ok = 0;
+    for i in 0..40u32 {
+        let tag = format!("Guess#{}", 1000 + i);
+        let action = if i % 2 == 0 { "block" } else { "unblock" };
+        if e.act(&a, action, &tag).await.status() == StatusCode::OK {
+            ok += 1;
+        }
+    }
+    assert_eq!(ok, 10, "only the burst gets through");
+}
+
+#[tokio::test]
+async fn address_bucket_is_taken_first_and_key_tokens_are_kept() {
+    let mut e = env_with(
+        &Config {
+            friend_req_addr_per_min: 1,
+            friend_req_addr_burst: 1,
+            friend_req_key_per_min: 1,
+            friend_req_key_burst: 3,
+            ..cfg()
+        },
+        None,
+    );
+    let (a, _) = e.user(1, "Ash").await;
+    let (_b, tb) = e.user(2, "Brock").await;
+    let (_c, tc) = e.user(3, "Cilan").await;
+    assert_eq!(e.act_from(&a, "request", &tb, addr(7)).await.status(), StatusCode::OK);
+    // Address bucket empty: refused without spending the key's tokens.
+    for _ in 0..5 {
+        assert_eq!(e.act_from(&a, "request", &tc, addr(7)).await.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+    assert_eq!(e.act_from(&a, "request", &tc, addr(8)).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn removed_or_declined_request_gets_a_cooldown() {
+    let mut e = env();
+    let (a, ta) = e.user(1, "Ash").await;
+    let (b, tb) = e.user(2, "Brock").await;
+    assert_eq!(e.act(&a, "request", &tb).await.status(), StatusCode::OK);
+    assert_eq!(e.act(&b, "remove", &ta).await.status(), StatusCode::OK, "decline");
+    let again = shape(e.act(&a, "request", &tb).await).await;
+    assert_eq!(again, shape(e.act(&a, "request", "Nobody#1234").await).await);
+    assert_eq!(again.0, StatusCode::NOT_FOUND);
+    assert_eq!(e.count("SELECT COUNT(*) FROM requests").await, 0);
+    // The cooldown is one-directional: B may still ask A.
+    assert_eq!(e.act(&b, "request", &ta).await.status(), StatusCode::OK);
+    assert_eq!(e.act(&a, "remove", &tb).await.status(), StatusCode::OK);
+    // Cancelling your own request is not a decline: no cooldown for B->A... but A declined B's.
+    e.clock.advance(30 * DAY - 1);
+    assert_eq!(e.act(&a, "request", &tb).await.status(), StatusCode::NOT_FOUND);
+    e.clock.advance(1);
+    assert_eq!(e.act(&a, "request", &tb).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn per_target_daily_cap_and_clear_keep_an_inbox_usable() {
+    let mut e = env();
+    let (v, tv) = e.user(1, "Victim").await;
+    // 50 aged attacker keys, each asks the victim once.
+    let mut attackers = vec![];
+    for i in 0..50u16 {
+        attackers.push(e.user(100 + i, "Atk").await);
+    }
+    let mut accepted = 0;
+    for (k, _) in &attackers {
+        if e.act(k, "request", &tv).await.status() == StatusCode::OK {
+            accepted += 1;
+        }
+    }
+    assert_eq!(accepted, 20, "daily cap");
+    let inbox = e.get(&v, "/v1/friends/requests").await["incoming"].as_array().unwrap().len();
+    assert_eq!(inbox, 20, "the inbox never fills up (50)");
+    // The over-cap answer is the generic one.
+    let over = shape(e.act(&attackers[49].0, "request", &tv).await).await;
+    assert_eq!(over, shape(e.act(&attackers[49].0, "request", "Nobody#1234").await).await);
+    // One call clears the inbox, free of block slots.
+    let r = e.signed(&v, "POST", "/v1/friends/requests/clear", b"{}", addr(1));
+    let resp = e.send(r).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(body_json(resp).await["cleared"], 20);
+    assert_eq!(e.count("SELECT COUNT(*) FROM requests").await, 0);
+    assert_eq!(e.count("SELECT COUNT(*) FROM blocks").await, 0);
+    // Same day: the cap still holds (clearing does not reset it).
+    assert_eq!(e.act(&attackers[49].0, "request", &tv).await.status(), StatusCode::NOT_FOUND);
+    // Next UTC day: the cleared senders are on cooldown; fresh senders get 20 more at most.
+    e.clock.advance(DAY);
+    assert_eq!(e.act(&attackers[0].0, "request", &tv).await.status(), StatusCode::NOT_FOUND, "cooldown");
+    let mut again = 0;
+    for (k, _) in &attackers[20..] {
+        if e.act(k, "request", &tv).await.status() == StatusCode::OK {
+            again += 1;
+        }
+    }
+    assert_eq!(again, 20);
+    assert!(e.get(&v, "/v1/friends/requests").await["incoming"].as_array().unwrap().len() <= 20);
+}
+
+#[tokio::test]
+async fn cooldown_rows_and_daily_counters_are_swept() {
+    let mut e = env();
+    let (a, ta) = e.user(1, "Ash").await;
+    let (b, tb) = e.user(2, "Brock").await;
+    assert_eq!(e.act(&a, "request", &tb).await.status(), StatusCode::OK);
+    assert_eq!(e.act(&b, "remove", &ta).await.status(), StatusCode::OK);
+    assert_eq!(e.count("SELECT COUNT(*) FROM request_cooldowns").await, 1);
+    assert_eq!(e.count("SELECT COUNT(*) FROM request_daily").await, 1);
+    e.clock.advance(31 * DAY);
+    e.store.sweep_async().await.unwrap();
+    assert_eq!(e.count("SELECT COUNT(*) FROM request_cooldowns").await, 0);
+    assert_eq!(e.count("SELECT COUNT(*) FROM request_daily").await, 0);
+}
+
+#[tokio::test]
+async fn banned_key_is_not_online_and_gets_no_requests() {
+    let mut e = env_with(&cfg(), Some(Arc::new(EveryoneOnline)));
+    let (a, ta) = e.user(1, "Ash").await;
+    let (b, tb) = e.user(2, "Brock").await;
+    let (c, tc) = e.user(3, "Cilan").await;
+    e.make_friends(&a, &ta, &b, &tb).await;
+    e.make_friends(&a, &ta, &c, &tc).await;
+    e.store.ban_async(pk(&b)).await.unwrap();
+    let list = e.friends(&a).await;
+    let by = |t: &str| list.iter().find(|f| f["tag"] == t).unwrap().clone();
+    assert_eq!(by(&tb)["status"], "offline");
+    assert!(by(&tb)["last_seen_s"].is_null());
+    assert_eq!(by(&tc)["status"], "in_dungeon");
+    // Nobody can send a request to a banned key: generic answer.
+    let (d, _) = e.user(4, "Dawn").await;
+    let banned = shape(e.act(&d, "request", &tb).await).await;
+    assert_eq!(banned, shape(e.act(&d, "request", "Nobody#1234").await).await);
+    assert_eq!(banned.0, StatusCode::NOT_FOUND);
 }

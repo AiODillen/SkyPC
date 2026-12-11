@@ -35,6 +35,18 @@ pub struct Config {
     pub friend_req_addr_per_min: u32,
     /// Friend requests: per-address bucket size.
     pub friend_req_addr_burst: u32,
+    /// A declined, removed or blocked request: the same sender cannot ask that target again for this many days.
+    pub friend_cooldown_days: u32,
+    /// Friend requests one key may receive per UTC day (so an inbox cannot be kept full).
+    pub friend_requests_per_target_per_day: u32,
+    /// Other friend writes (accept, remove, block, unblock, clear): per-key bucket refill, per minute.
+    pub friend_write_per_min: u32,
+    /// Friend writes: per-key bucket size.
+    pub friend_write_burst: u32,
+    /// Friend reads (list, requests): per-key bucket refill, per minute.
+    pub friend_read_per_min: u32,
+    /// Friend reads: per-key bucket size.
+    pub friend_read_burst: u32,
     /// Presence entry lifetime, seconds.
     pub presence_ttl_s: u64,
     /// Public listing lifetime, seconds.
@@ -131,6 +143,12 @@ impl Default for Config {
             friend_req_key_burst: 10,
             friend_req_addr_per_min: 120,
             friend_req_addr_burst: 60,
+            friend_cooldown_days: 30,
+            friend_requests_per_target_per_day: 20,
+            friend_write_per_min: 30,
+            friend_write_burst: 10,
+            friend_read_per_min: 60,
+            friend_read_burst: 20,
             presence_ttl_s: 45,
             listing_ttl_s: 60,
             new_key_wait_s: 30 * 60,
@@ -246,6 +264,12 @@ impl Config {
             ("friend_req_key_burst", self.friend_req_key_burst.into()),
             ("friend_req_addr_per_min", self.friend_req_addr_per_min.into()),
             ("friend_req_addr_burst", self.friend_req_addr_burst.into()),
+            ("friend_cooldown_days", self.friend_cooldown_days.into()),
+            ("friend_requests_per_target_per_day", self.friend_requests_per_target_per_day.into()),
+            ("friend_write_per_min", self.friend_write_per_min.into()),
+            ("friend_write_burst", self.friend_write_burst.into()),
+            ("friend_read_per_min", self.friend_read_per_min.into()),
+            ("friend_read_burst", self.friend_read_burst.into()),
             ("presence_ttl_s", self.presence_ttl_s),
             ("listing_ttl_s", self.listing_ttl_s),
             ("relay_replay_window", self.relay_replay_window.into()),
@@ -301,6 +325,9 @@ mod tests {
         assert_eq!((c.max_blocks, c.friend_request_ttl_days), (500, 30));
         assert_eq!((c.friend_req_key_per_min, c.friend_req_key_burst), (10, 10));
         assert_eq!((c.friend_req_addr_per_min, c.friend_req_addr_burst), (120, 60));
+        assert_eq!((c.friend_cooldown_days, c.friend_requests_per_target_per_day), (30, 20));
+        assert_eq!((c.friend_write_per_min, c.friend_write_burst), (30, 10));
+        assert_eq!((c.friend_read_per_min, c.friend_read_burst), (60, 20));
         assert_eq!(c.relay_replay_window, 1024);
         assert_eq!((c.relay_room_bytes_per_s, c.relay_room_burst_bytes), (32768, 524_288));
         assert_eq!((c.relay_players_per_room, c.relay_rooms_per_key, c.relay_rooms_per_addr), (4, 2, 4));
@@ -343,6 +370,12 @@ mod tests {
         bad(|c| c.max_owners_per_name = 9001);
         bad(|c| c.max_friends = 0);
         bad(|c| c.max_blocks = 0);
+        bad(|c| c.friend_cooldown_days = 0);
+        bad(|c| c.friend_requests_per_target_per_day = 0);
+        bad(|c| c.friend_write_per_min = 0);
+        bad(|c| c.friend_write_burst = 0);
+        bad(|c| c.friend_read_per_min = 0);
+        bad(|c| c.friend_read_burst = 0);
         bad(|c| c.friend_request_ttl_days = 0);
         bad(|c| c.friend_req_key_per_min = 0);
         bad(|c| c.friend_req_key_burst = 0);

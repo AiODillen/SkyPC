@@ -68,6 +68,13 @@ pseudonymous identifier; no IP address is ever written to disk.
   it can already accept requests.
 - Unknown tags, blocked tags (either direction), your own tag, an accept without a request and a full inbox on the
   other side all answer the same `404 not_found`; do not "fix" that to be more helpful, it keeps tags from being probed.
+- Every friend route has a per-key bucket (`friend_req_key_*` for request, `friend_write_*` for accept, remove, block,
+  unblock and clear, `friend_read_*` for the two GETs); writes take the per-address bucket first. A decline, removal,
+  block or `requests/clear` starts a 30-day cooldown for that sender (`friend_cooldown_days`); each key takes at most
+  20 new requests per UTC day (`friend_requests_per_target_per_day`). Both answer the generic 404. Banned keys
+  never show as online and get no requests.
+- Schema version is now 2 (tables `request_cooldowns`, `request_daily`); a version 1 file is upgraded on open. The
+  periodic sweep also removes expired cooldowns and old daily counters.
 - Open requests older than 30 days are dead at once and deleted by the periodic `sweep_async`; make sure the sweep job runs.
 - Friendships, requests and blocks are the only friend data on disk; presence stays in memory (Task 6 plugs into
   `PresenceView`).
