@@ -1,18 +1,25 @@
-//! SkyPC online server library. Later modules (protocol, store, handlers) are added here.
+//! SkyPC online server library.
 #![forbid(unsafe_code)]
 
 pub mod auth;
 pub mod clock;
 pub mod config;
 pub mod limits;
+pub mod register;
+pub mod server;
+pub mod store;
+pub mod tags;
 
 pub use auth::{
-    Auth, AuthError, AuthedKey, BanCheck, KeyLookup, MemoryKeys, NoBans, NonceWindow, RegisterGate,
-    canonical, key_id, require_signed, verify_with_key,
+    Auth, AuthError, AuthedKey, BanCheck, KeyLookup, KeyProven, MemoryKeys, NoBans, NonceWindow,
+    RegisterGate, canonical, key_id, require_signed, verify_with_key,
 };
 pub use clock::{Clock, SystemClock, TestClock};
 pub use config::{Config, ConfigError};
 pub use limits::{KeyedLimiter, TokenBucket};
+pub use server::{AppState, router};
+pub use store::{Store, StoreError};
+pub use tags::{NameError, Region, Tag, TagError, normalise_name};
 
 /// Program name as printed by `--version`.
 pub const NAME: &str = "skypc-server";

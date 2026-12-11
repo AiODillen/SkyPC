@@ -600,8 +600,8 @@ async fn non_strict_signature_rejected() {
     let msg = canonical(AUD, "POST", "/v1/echo", b"x", ts, &[3; 16], &kid);
     let gate = e.auth.gate_register(addr(1).ip()).unwrap();
     assert_eq!(
-        auth::verify_with_key(&gate, &msg, &identity, &sig),
-        Err(AuthError::BadSignature)
+        auth::verify_with_key(gate, &msg, &identity, &sig).err(),
+        Some(AuthError::BadSignature)
     );
 }
 
@@ -988,17 +988,22 @@ fn verify_with_key_accepts_proof_of_possession() {
         &key_id(&pk),
     );
     let sig = key.sign(&msg).to_bytes();
-    assert_eq!(auth::verify_with_key(&gate, &msg, &pk, &sig), Ok(()));
-    assert_eq!(e.auth.check_nonce(&gate, &pk, T0, &[1; 16]), Ok(()));
+    let proven = auth::verify_with_key(gate, &msg, &pk, &sig).unwrap();
+    assert_eq!(proven.key(), &pk);
+    assert_eq!(e.auth.check_nonce(proven, T0, &[1; 16]), Ok(pk));
+    // A second attempt needs a new gate and a new proof; the nonce is then a replay.
+    let gate = e.auth.gate_register(addr(1).ip()).unwrap();
+    let proven = auth::verify_with_key(gate, &msg, &pk, &sig).unwrap();
     assert_eq!(
-        e.auth.check_nonce(&gate, &pk, T0, &[1; 16]),
+        e.auth.check_nonce(proven, T0, &[1; 16]),
         Err(AuthError::Replay)
     );
     let mut bad = sig;
     bad[63] ^= 0x10;
+    let gate = e.auth.gate_register(addr(1).ip()).unwrap();
     assert_eq!(
-        auth::verify_with_key(&gate, &msg, &pk, &bad),
-        Err(AuthError::BadSignature)
+        auth::verify_with_key(gate, &msg, &pk, &bad).err(),
+        Some(AuthError::BadSignature)
     );
 }
 
@@ -1103,35 +1108,8 @@ fn register_gate_applies_address_and_registration_buckets() {
     );
 }
 
-#[tokio::test]
-async fn fresh_keypair_flood_cannot_fill_the_window() {
-    let config = Config {
-        auth_register_burst: 10_000,
-        auth_register_per_s: 1,
-        auth_new_key_nonce_share_pct: 1,
-        ..cfg()
-    };
-    let mut e = env_with(config, Arc::new(NoBans));
-    let share = auth::DEFAULT_NONCE_CAPACITY / 100;
-    let mut ok = 0;
-    for i in 0..(share + 50) as u32 {
-        let ip = IpAddr::V4(Ipv4Addr::from(0x0a00_0000 + i));
-        let gate = e.auth.gate_register(ip).unwrap();
-        let mut pk = [0u8; 32];
-        pk[..4].copy_from_slice(&i.to_be_bytes());
-        let mut n = [0u8; 16];
-        n[..4].copy_from_slice(&i.to_be_bytes());
-        match e.auth.check_nonce(&gate, &pk, e.now(), &n) {
-            Ok(()) => ok += 1,
-            Err(err) => assert_eq!(err, AuthError::Limited),
-        }
-    }
-    assert_eq!(ok, share, "new keys hold at most their share");
-    assert_eq!(e.auth.remembered_nonces(), share);
-    // An established key keeps working.
-    let r = e.post(b"x", e.now());
-    assert_eq!(e.send(r).await.status(), StatusCode::OK);
-}
+// `fresh_keypair_flood_cannot_fill_the_window` moved to the unit tests in `src/auth.rs`: it needs
+// a `KeyProven` without paying for thousands of real signatures.
 
 #[test]
 fn nonce_window_caps_the_share_of_new_keys() {

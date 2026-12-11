@@ -44,9 +44,13 @@
 //!    ([`Config::auth_nonce_quota_per_key`], `429`) so one key cannot fill the shared memory.
 //!
 //! `register` cannot use the middleware (the key is not known yet). It goes through
-//! [`Auth::gate_register`] (address, /48, registration and global buckets), which returns the
-//! [`RegisterGate`] that [`verify_with_key`] and [`Auth::check_nonce`] require; its nonces count
-//! against the new-key share of the window (`auth_new_key_nonce_share_pct`).
+//! [`Auth::gate_register`] (address, /48, per-address registration, global registration and
+//! global buckets), which returns the [`RegisterGate`]; [`Auth::verify_register`] consumes it
+//! (by value, so one gate allows one verification) and does the header parse, key id match, time
+//! check, `verify_strict` and nonce in one place. Its nonces count against the new-key share of
+//! the window (`auth_new_key_nonce_share_pct`). The lower-level pair [`verify_with_key`] (consumes
+//! the gate, returns [`KeyProven`]) and [`Auth::check_nonce`] (consumes the proof) is single-use
+//! the same way.
 //!
 //! Every error answer has a JSON body `{"error": <code>, "server_ms": <server time>}` and an
 //! `X-Server-Time` header (decimal ms), so a client with a wrong clock can correct itself and
@@ -150,6 +154,12 @@ impl std::error::Error for AuthError {}
 #[must_use]
 pub fn error_response(err: AuthError, server_ms: u64) -> Response {
     let (status, code) = err.status_and_code();
+    error_with(status, code, server_ms)
+}
+
+/// An error answer with any status and code, in the same shape as [`error_response`].
+#[must_use]
+pub fn error_with(status: StatusCode, code: &str, server_ms: u64) -> Response {
     let mut r = (
         status,
         Json(serde_json::json!({ "error": code, "server_ms": server_ms })),
@@ -205,27 +215,46 @@ pub fn key_id(public_key: &[u8; 32]) -> [u8; 8] {
 }
 
 /// Verify `sig` over `msg` with an explicitly given public key using `verify_strict`: the proof
-/// of possession for `register`, where the key comes in the request. Needs a [`RegisterGate`]
-/// from [`Auth::gate_register`], so the rate limits have been applied first.
+/// of possession for `register`, where the key comes in the request. Consumes the
+/// [`RegisterGate`] from [`Auth::gate_register`] (so the rate limits were applied, once per
+/// verification) and returns the [`KeyProven`] that [`Auth::check_nonce`] needs. Prefer
+/// [`Auth::verify_register`], which does every step.
 ///
 /// # Errors
 /// [`AuthError::BadSignature`] for an invalid key encoding, a small-order key, a
 /// non-canonical signature or a wrong signature.
 pub fn verify_with_key(
-    _gate: &RegisterGate,
+    gate: RegisterGate,
     msg: &[u8],
     public_key: &[u8; 32],
     sig: &[u8; 64],
-) -> Result<(), AuthError> {
-    verify_strict(msg, public_key, sig)
+) -> Result<KeyProven, AuthError> {
+    let RegisterGate { _private: () } = gate;
+    verify_strict(msg, public_key, sig)?;
+    Ok(KeyProven { key: *public_key })
 }
 
-/// Proof that [`Auth::gate_register`] let a registration attempt through (address, /48, global
-/// verify and registration buckets). Only that function makes one; it is neither `Clone` nor
-/// `Copy`.
+/// Proof that [`Auth::gate_register`] let a registration attempt through (address, /48,
+/// per-address registration, global registration and global verify buckets). Only that function
+/// makes one; it is neither `Clone` nor `Copy`, and everything that uses it takes it by value.
 #[derive(Debug)]
 pub struct RegisterGate {
     _private: (),
+}
+
+/// Proof that a registering key signed its request ([`verify_with_key`]); consumed by
+/// [`Auth::check_nonce`]. Neither `Clone` nor `Copy`.
+#[derive(Debug)]
+pub struct KeyProven {
+    key: [u8; 32],
+}
+
+impl KeyProven {
+    /// The verified public key.
+    #[must_use]
+    pub fn key(&self) -> &[u8; 32] {
+        &self.key
+    }
 }
 
 fn verify_strict(msg: &[u8], public_key: &[u8; 32], sig: &[u8; 64]) -> Result<(), AuthError> {
@@ -534,6 +563,7 @@ pub struct Auth {
     by_48: KeyedLimiter<Ipv6Addr>,
     global: Mutex<TokenBucket>,
     register: Mutex<TokenBucket>,
+    register_by_addr: KeyedLimiter<IpAddr>,
     by_key: KeyedLimiter<[u8; 32]>,
     dummy_key: [u8; 32],
     client_header: Option<HeaderName>,
@@ -612,6 +642,11 @@ impl Auth {
                 f64::from(config.auth_register_per_s),
                 f64::from(config.auth_register_burst),
             )),
+            register_by_addr: KeyedLimiter::new(
+                f64::from(config.auth_register_addr_per_s),
+                f64::from(config.auth_register_addr_burst),
+                ADDR_LIMITER_KEYS,
+            ),
             dummy_key: SigningKey::from_bytes(&[0x5a; 32])
                 .verifying_key()
                 .to_bytes(),
@@ -653,37 +688,111 @@ impl Auth {
     }
 
     /// Rate limits for a registration attempt, applied before any verify: the address bucket,
-    /// the IPv6 /48 bucket, the global registration bucket and the global verify bucket. The
-    /// returned gate is required by [`verify_with_key`] and [`Auth::check_nonce`]. Use
-    /// [`Auth::client_addr`] to find `addr`.
+    /// the IPv6 /48 bucket, the per-address registration bucket (before the global one, so one
+    /// address cannot drain it), the global registration bucket and the global verify bucket.
+    /// The returned gate is consumed by [`Auth::verify_register`]. Use [`Auth::client_addr`] to
+    /// find `addr`.
     ///
     /// # Errors
     /// [`AuthError::Limited`] when a bucket is empty.
     pub fn gate_register(&self, addr: IpAddr) -> Result<RegisterGate, AuthError> {
         let now = self.now_ms();
         self.address_buckets(addr, now)?;
+        if !self.register_by_addr.allow(&bucket_ip(addr), now, 1.0) {
+            return Err(AuthError::Limited);
+        }
         take(&self.register, now)?;
         take(&self.global, now)?;
         Ok(RegisterGate { _private: () })
     }
 
-    /// Record the nonce of a registration (a key never seen before), after [`verify_with_key`]
-    /// succeeded. Counted against the key's quota and the shared new-key share of the window.
+    /// The per-address buckets alone (address, IPv6 /48), for unsigned endpoints such as the
+    /// registration challenge.
+    ///
+    /// # Errors
+    /// [`AuthError::Limited`] when a bucket is empty.
+    pub fn address_limit(&self, addr: IpAddr) -> Result<(), AuthError> {
+        self.address_buckets(addr, self.now_ms())
+    }
+
+    /// Record the nonce of a registration (a key never seen before), consuming the proof from
+    /// [`verify_with_key`]. Counted against the key's quota and the shared new-key share of the
+    /// window. Returns the key.
     ///
     /// # Errors
     /// As [`NonceWindow::check_new_key`].
     pub fn check_nonce(
         &self,
-        _gate: &RegisterGate,
-        key: &[u8; 32],
+        proven: KeyProven,
         ts_ms: u64,
         nonce: &[u8; 16],
-    ) -> Result<(), AuthError> {
+    ) -> Result<[u8; 32], AuthError> {
         let now = self.now_ms();
         self.nonces
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .check_new_key(key, ts_ms, nonce, now)
+            .check_new_key(&proven.key, ts_ms, nonce, now)?;
+        Ok(proven.key)
+    }
+
+    /// The whole check of a `register` request in one place, consuming the gate: parse the
+    /// signature headers, require the header key id to be the id of `public_key` (the key sent
+    /// in the body), the time check, `verify_strict` over [`canonical`] (`path_and_query` as
+    /// sent), then the nonce. Returns the verified key.
+    ///
+    /// One gate, one use:
+    ///
+    /// ```no_run
+    /// # use skypc_server::auth::{Auth, RegisterGate};
+    /// # fn f(auth: &Auth, gate: RegisterGate, h: &axum::http::HeaderMap, pk: &[u8; 32]) {
+    /// let _ = auth.verify_register(gate, h, "POST", "/v1/register", b"", pk);
+    /// # }
+    /// ```
+    ///
+    /// A gate cannot be used twice:
+    ///
+    /// ```compile_fail
+    /// # use skypc_server::auth::{Auth, RegisterGate};
+    /// # fn f(auth: &Auth, gate: RegisterGate, h: &axum::http::HeaderMap, pk: &[u8; 32]) {
+    /// let _ = auth.verify_register(gate, h, "POST", "/v1/register", b"", pk);
+    /// let _ = auth.verify_register(gate, h, "POST", "/v1/register", b"", pk);
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    /// [`AuthError::BadSignature`] (headers, key id, signature), [`AuthError::Skew`],
+    /// [`AuthError::TooOld`], [`AuthError::Replay`] or [`AuthError::Limited`].
+    pub fn verify_register(
+        &self,
+        gate: RegisterGate,
+        headers: &HeaderMap,
+        method: &str,
+        path_and_query: &str,
+        body: &[u8],
+        public_key: &[u8; 32],
+    ) -> Result<[u8; 32], AuthError> {
+        let h = SignedHeaders::parse(headers).ok_or(AuthError::BadSignature)?;
+        if key_id(public_key) != h.key_id {
+            return Err(AuthError::BadSignature);
+        }
+        check_time(h.ts, self.now_ms(), self.skew_ms, self.started_ms)?;
+        let msg = canonical(
+            &self.audience,
+            method,
+            path_and_query,
+            body,
+            h.ts,
+            &h.nonce,
+            &h.key_id,
+        );
+        let proven = verify_with_key(gate, &msg, public_key, &h.sig)?;
+        self.check_nonce(proven, h.ts, &h.nonce)
+    }
+
+    /// The configured request body limit in bytes.
+    #[must_use]
+    pub fn body_limit(&self) -> usize {
+        self.body_limit
     }
 
     /// Seconds until the post-start warm-up ends (timestamps must be later than start + skew),
@@ -871,7 +980,7 @@ fn nibble(c: u8) -> Option<u8> {
 }
 
 /// Exactly `2 * N` lowercase hex characters.
-fn hex_array<const N: usize>(s: &str) -> Option<[u8; N]> {
+pub(crate) fn hex_array<const N: usize>(s: &str) -> Option<[u8; N]> {
     let b = s.as_bytes();
     if b.len() != 2 * N {
         return None;
@@ -941,6 +1050,46 @@ mod tests {
         assert_eq!(bucket_ip(m), "198.51.100.7".parse::<IpAddr>().unwrap());
         let v6: Ipv6Addr = "2001:db8:1:2:aaaa::1".parse().unwrap();
         assert_eq!(slash48(v6), "2001:db8:1::".parse::<Ipv6Addr>().unwrap());
+    }
+
+    #[test]
+    fn fresh_keypair_flood_cannot_fill_the_window() {
+        use crate::clock::TestClock;
+        const T0: u64 = 1_800_000_000_000;
+        let config = Config {
+            audience: "online.skypc.test".into(),
+            auth_register_burst: 10_000,
+            auth_register_per_s: 1,
+            auth_new_key_nonce_share_pct: 1,
+            ..Config::default()
+        };
+        let clock = Arc::new(TestClock::new(T0 - 61_000));
+        let auth = Auth::new(&config, clock.clone(), Arc::new(MemoryKeys::default()), Arc::new(NoBans)).unwrap();
+        clock.set(T0);
+        let share = DEFAULT_NONCE_CAPACITY / 100;
+        let mut ok = 0;
+        for i in 0..u32::try_from(share + 50).unwrap() {
+            let ip = IpAddr::V4(std::net::Ipv4Addr::from(0x0a00_0000 + i));
+            let gate = auth.gate_register(ip).unwrap();
+            let mut pk = [0u8; 32];
+            pk[..4].copy_from_slice(&i.to_be_bytes());
+            let mut n = [0u8; 16];
+            n[..4].copy_from_slice(&i.to_be_bytes());
+            // Stands in for verify_with_key(gate, ...) with a real signature.
+            let RegisterGate { _private: () } = gate;
+            match auth.check_nonce(KeyProven { key: pk }, T0, &n) {
+                Ok(_) => ok += 1,
+                Err(err) => assert_eq!(err, AuthError::Limited),
+            }
+        }
+        assert_eq!(ok, share, "new keys hold at most their share");
+        assert_eq!(auth.remembered_nonces(), share);
+        // An established key keeps working.
+        let n = [0xee; 16];
+        assert_eq!(
+            auth.nonces.lock().unwrap().check_key(&[0xee; 32], T0, &n, T0),
+            Ok(())
+        );
     }
 
     #[test]

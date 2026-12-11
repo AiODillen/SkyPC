@@ -82,6 +82,19 @@ pub struct Config {
     pub auth_register_per_s: u32,
     /// Registration: global bucket size.
     pub auth_register_burst: u32,
+    /// Registration: per-address (IPv6: per /64) bucket refill, applied before the global
+    /// registration bucket so one address cannot drain it.
+    pub auth_register_addr_per_s: u32,
+    /// Registration: per-address bucket size.
+    pub auth_register_addr_burst: u32,
+    /// Registration proof of work: leading zero bits required at normal load (1 to 32).
+    pub pow_base_difficulty: u32,
+    /// Registration proof of work: the most bits ever required (`pow_base_difficulty` to 32).
+    pub pow_max_difficulty: u32,
+    /// Registrations per minute above which the difficulty rises (one bit per doubling).
+    pub pow_rate_threshold_per_min: u32,
+    /// Lifetime of a registration challenge, seconds.
+    pub pow_challenge_ttl_s: u64,
     /// Share of the nonce memory (percent, 1 to 100) that keys never seen before (the
     /// `register` path) may hold together.
     pub auth_new_key_nonce_share_pct: u32,
@@ -126,6 +139,12 @@ impl Default for Config {
             auth_global_burst: 6000,
             auth_register_per_s: 5,
             auth_register_burst: 20,
+            auth_register_addr_per_s: 1,
+            auth_register_addr_burst: 5,
+            pow_base_difficulty: 16,
+            pow_max_difficulty: 24,
+            pow_rate_threshold_per_min: 60,
+            pow_challenge_ttl_s: 300,
             auth_new_key_nonce_share_pct: 25,
             trusted_client_header: None,
             trusted_proxy_source: None,
@@ -165,6 +184,9 @@ impl Config {
         if self.tag_min > self.tag_max {
             return bad("tag_min must be <= tag_max");
         }
+        if self.tag_min < 1000 || self.tag_max > 9999 {
+            return bad("tag numbers must have four digits (1000 to 9999)");
+        }
         if u64::from(self.max_owners_per_name) > u64::from(self.tag_max - self.tag_min) + 1 {
             return bad("max_owners_per_name exceeds the tag number range");
         }
@@ -186,7 +208,13 @@ impl Config {
         if !(1..=100).contains(&self.auth_new_key_nonce_share_pct) {
             return bad("auth_new_key_nonce_share_pct must be 1 to 100");
         }
-        let nonzero: [(&str, u64); 29] = [
+        if self.pow_base_difficulty == 0
+            || self.pow_base_difficulty > self.pow_max_difficulty
+            || self.pow_max_difficulty > 32
+        {
+            return bad("need 1 <= pow_base_difficulty <= pow_max_difficulty <= 32");
+        }
+        let nonzero: [(&str, u64); 33] = [
             ("max_friends", self.max_friends.into()),
             ("max_requests_sent", self.max_requests_sent.into()),
             ("max_requests_received", self.max_requests_received.into()),
@@ -216,6 +244,10 @@ impl Config {
             ("auth_global_burst", self.auth_global_burst.into()),
             ("auth_register_per_s", self.auth_register_per_s.into()),
             ("auth_register_burst", self.auth_register_burst.into()),
+            ("auth_register_addr_per_s", self.auth_register_addr_per_s.into()),
+            ("auth_register_addr_burst", self.auth_register_addr_burst.into()),
+            ("pow_rate_threshold_per_min", self.pow_rate_threshold_per_min.into()),
+            ("pow_challenge_ttl_s", self.pow_challenge_ttl_s),
         ];
         for (name, v) in nonzero {
             if v == 0 {
@@ -251,6 +283,9 @@ mod tests {
         assert_eq!((c.auth_global_per_s, c.auth_global_burst), (3000, 6000));
         assert_eq!((c.auth_register_per_s, c.auth_register_burst), (5, 20));
         assert_eq!(c.auth_new_key_nonce_share_pct, 25);
+        assert_eq!((c.auth_register_addr_per_s, c.auth_register_addr_burst), (1, 5));
+        assert_eq!((c.pow_base_difficulty, c.pow_max_difficulty), (16, 24));
+        assert_eq!((c.pow_rate_threshold_per_min, c.pow_challenge_ttl_s), (60, 300));
     }
 
     #[test]
@@ -304,6 +339,15 @@ mod tests {
         bad(|c| c.auth_new_key_nonce_share_pct = 101);
         bad(|c| c.auth_addr_burst = 0);
         bad(|c| c.auth_key_per_s = 0);
+        bad(|c| c.auth_register_addr_per_s = 0);
+        bad(|c| c.auth_register_addr_burst = 0);
+        bad(|c| c.pow_base_difficulty = 0);
+        bad(|c| c.pow_base_difficulty = 25);
+        bad(|c| c.pow_max_difficulty = 33);
+        bad(|c| c.pow_rate_threshold_per_min = 0);
+        bad(|c| c.pow_challenge_ttl_s = 0);
+        bad(|c| c.tag_min = 999);
+        bad(|c| c.tag_max = 10_000);
         assert!(Config::from_toml("tag_min = 9000\ntag_max = 1000\n").is_err());
         assert!(Config::from_toml("relay_players_per_room = 0\n").is_err());
     }

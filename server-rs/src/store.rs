@@ -1,0 +1,783 @@
+//! The on-disk store (SQLite, `rusqlite` with bundled SQLite) behind one writer thread.
+//!
+//! Every database access runs on the writer thread, one job at a time, so there are no write
+//! races and no `SQLITE_BUSY` inside the process. The queue to it is bounded
+//! ([`QUEUE_LEN`]); when it is full, async callers get [`StoreError::Busy`] (answer `503`)
+//! instead of piling up work.
+//!
+//! [`StoreCache`] mirrors the registered keys (key id to public key) and the banned keys in
+//! memory. The writer updates it after each commit; [`KeyLookup`] and [`BanCheck`] read only the
+//! cache, so the signed-request check never waits for SQLite.
+//!
+//! # Schema (version 1, `PRAGMA user_version`)
+//!
+//! | Table | Columns | Notes |
+//! | --- | --- | --- |
+//! | `accounts` | `key` (32 bytes, PK), `key_id` (8 bytes, unique), `name`, `display`, `display_skel`, `number`, `created_ms`, `renamed_ms` | one tag per key; `(display_skel, number)` unique |
+//! | `quarantine` | `skel`, `number` (PK together), `until_ms`, `holder` | freed numbers; `holder` is the renaming key (it may take its number back), NULL after a delete |
+//! | `friends` | `a`, `b`, `created_ms` | filled by the friends API (later) |
+//! | `requests` | `from_key`, `to_key`, `created_ms` | open friend requests (later) |
+//! | `blocks` | `blocker`, `blocked`, `created_ms` | (later) |
+//! | `reports` | `id`, `reported`, `reporter`, `title`, `created_ms` | kept `report_retention_days`, also after `DELETE /v1/me` |
+//! | `bans` | `key` (PK), `created_ms` | by key only; never addresses |
+//!
+//! No IP addresses are stored.
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
+use std::sync::{Arc, PoisonError, RwLock};
+
+use rand::Rng;
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::auth::{BanCheck, KeyLookup, key_id};
+use crate::clock::Clock;
+use crate::config::{Config, ConfigError};
+use crate::tags::{RenameError, Tag, TagError, is_normal, skeleton};
+
+/// Jobs that may wait for the writer.
+pub const QUEUE_LEN: usize = 1024;
+/// Random probes for a free number before the full scan.
+const PROBES: usize = 16;
+const MS_PER_DAY: u64 = 86_400_000;
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS accounts (
+    key BLOB PRIMARY KEY NOT NULL CHECK (length(key) = 32),
+    key_id BLOB NOT NULL UNIQUE CHECK (length(key_id) = 8),
+    name TEXT NOT NULL,
+    display TEXT NOT NULL,
+    display_skel TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    created_ms INTEGER NOT NULL,
+    renamed_ms INTEGER,
+    UNIQUE (display_skel, number)
+);
+CREATE TABLE IF NOT EXISTS quarantine (
+    skel TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    until_ms INTEGER NOT NULL,
+    holder BLOB,
+    PRIMARY KEY (skel, number)
+);
+CREATE INDEX IF NOT EXISTS quarantine_until ON quarantine (until_ms);
+CREATE TABLE IF NOT EXISTS friends (
+    a BLOB NOT NULL,
+    b BLOB NOT NULL,
+    created_ms INTEGER NOT NULL,
+    PRIMARY KEY (a, b)
+);
+CREATE INDEX IF NOT EXISTS friends_b ON friends (b);
+CREATE TABLE IF NOT EXISTS requests (
+    from_key BLOB NOT NULL,
+    to_key BLOB NOT NULL,
+    created_ms INTEGER NOT NULL,
+    PRIMARY KEY (from_key, to_key)
+);
+CREATE INDEX IF NOT EXISTS requests_to ON requests (to_key);
+CREATE TABLE IF NOT EXISTS blocks (
+    blocker BLOB NOT NULL,
+    blocked BLOB NOT NULL,
+    created_ms INTEGER NOT NULL,
+    PRIMARY KEY (blocker, blocked)
+);
+CREATE INDEX IF NOT EXISTS blocks_blocked ON blocks (blocked);
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY,
+    reported BLOB NOT NULL,
+    reporter BLOB NOT NULL,
+    title TEXT NOT NULL,
+    created_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reports_created ON reports (created_ms);
+CREATE TABLE IF NOT EXISTS bans (
+    key BLOB PRIMARY KEY NOT NULL,
+    created_ms INTEGER NOT NULL
+);
+PRAGMA user_version = 1;
+";
+
+/// Store failure. Never shown to clients (they get a generic `503`).
+#[derive(Debug)]
+pub enum StoreError {
+    /// SQLite error.
+    Sql(rusqlite::Error),
+    /// The writer queue is full.
+    Busy,
+    /// The writer thread is gone.
+    Closed,
+    /// Bad limits in the config.
+    Config(ConfigError),
+    /// The writer thread could not be started.
+    Thread(std::io::Error),
+}
+
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Sql(e) => write!(f, "store: {e}"),
+            Self::Busy => f.write_str("store: busy"),
+            Self::Closed => f.write_str("store: closed"),
+            Self::Config(e) => write!(f, "store: {e}"),
+            Self::Thread(e) => write!(f, "store: writer thread: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Sql(e)
+    }
+}
+
+/// The tag limits the store enforces (from [`Config`]).
+#[derive(Debug, Clone, Copy)]
+pub struct StoreLimits {
+    tag_min: u16,
+    tag_max: u16,
+    max_owners: u32,
+    quarantine_ms: u64,
+    rename_interval_ms: u64,
+    report_retention_ms: u64,
+}
+
+impl StoreLimits {
+    /// Take the tag limits from a config.
+    ///
+    /// # Errors
+    /// [`ConfigError`] if the config is invalid.
+    pub fn from_config(c: &Config) -> Result<Self, ConfigError> {
+        c.validate()?;
+        let n = |v: u32| u16::try_from(v).map_err(|_| ConfigError("tag number out of range".into()));
+        Ok(Self {
+            tag_min: n(c.tag_min)?,
+            tag_max: n(c.tag_max)?,
+            max_owners: c.max_owners_per_name,
+            quarantine_ms: u64::from(c.tag_quarantine_days).saturating_mul(MS_PER_DAY),
+            rename_interval_ms: u64::from(c.rename_interval_days).saturating_mul(MS_PER_DAY),
+            report_retention_ms: u64::from(c.report_retention_days).saturating_mul(MS_PER_DAY),
+        })
+    }
+}
+
+/// In-memory mirror of registered and banned keys, updated by the writer after each commit.
+#[derive(Debug, Default)]
+pub struct StoreCache {
+    keys: RwLock<HashMap<[u8; 8], [u8; 32]>>,
+    banned: RwLock<HashSet<[u8; 32]>>,
+}
+
+impl StoreCache {
+    fn put_key(&self, key: [u8; 32]) {
+        self.keys
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key_id(&key), key);
+    }
+
+    fn drop_key(&self, key: &[u8; 32]) {
+        let mut m = self.keys.write().unwrap_or_else(PoisonError::into_inner);
+        let id = key_id(key);
+        if m.get(&id) == Some(key) {
+            m.remove(&id);
+        }
+    }
+
+    fn set_banned(&self, key: [u8; 32], banned: bool) {
+        let mut s = self.banned.write().unwrap_or_else(PoisonError::into_inner);
+        if banned {
+            s.insert(key);
+        } else {
+            s.remove(&key);
+        }
+    }
+
+    /// Number of registered keys.
+    #[must_use]
+    pub fn key_count(&self) -> usize {
+        self.keys.read().unwrap_or_else(PoisonError::into_inner).len()
+    }
+}
+
+impl KeyLookup for StoreCache {
+    fn known(&self, key_id: &[u8; 8]) -> Option<[u8; 32]> {
+        self.keys
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(key_id)
+            .copied()
+    }
+}
+
+impl BanCheck for StoreCache {
+    fn banned(&self, key: &[u8; 32]) -> bool {
+        self.banned
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(key)
+    }
+}
+
+/// A registered key and its tag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    /// The public key.
+    pub key: [u8; 32],
+    /// The name registered with (the hero's name).
+    pub name: String,
+    /// The display name (part of the tag).
+    pub display: String,
+    /// The tag number.
+    pub number: u16,
+    /// Registration time; new keys wait `new_key_wait_s` before friend requests and listings.
+    pub created_ms: u64,
+    /// Last rename, if any.
+    pub renamed_ms: Option<u64>,
+}
+
+impl Account {
+    /// The tag shown to others: `display#number`.
+    #[must_use]
+    pub fn tag(&self) -> Tag {
+        Tag { name: self.display.clone(), number: self.number }
+    }
+}
+
+/// The writer's side: the connection, the number RNG and the cache. Jobs get `&mut Db`.
+pub struct Db {
+    conn: Connection,
+    rng: Box<dyn Rng + Send>,
+    cache: Arc<StoreCache>,
+    limits: StoreLimits,
+}
+
+type Job = Box<dyn FnOnce(&mut Db) + Send>;
+
+/// Handle to the store; cheap to clone. All work runs on the single writer thread.
+#[derive(Clone)]
+pub struct Store {
+    tx: SyncSender<Job>,
+    cache: Arc<StoreCache>,
+    clock: Arc<dyn Clock>,
+}
+
+fn ms_to_sql(ms: u64) -> i64 {
+    i64::try_from(ms).unwrap_or(i64::MAX)
+}
+
+fn ms_from_sql(v: i64) -> u64 {
+    u64::try_from(v).unwrap_or(0)
+}
+
+fn blob32(v: &[u8]) -> Option<[u8; 32]> {
+    <[u8; 32]>::try_from(v).ok()
+}
+
+impl Store {
+    /// Open (or create) the store at `path` (`:memory:` for tests) with the default limits and
+    /// tag numbers drawn from a generator seeded by the OS.
+    ///
+    /// # Errors
+    /// [`StoreError`] if the file cannot be opened or the schema created.
+    pub fn open(path: &Path, clock: Arc<dyn Clock>) -> Result<Self, StoreError> {
+        let rng: rand::rngs::StdRng = rand::make_rng();
+        Self::open_with(path, clock, &Config::default(), Box::new(rng))
+    }
+
+    /// As [`Store::open`] with the limits of `config` and an injected generator for tag numbers.
+    ///
+    /// # Errors
+    /// As [`Store::open`], or [`StoreError::Config`] for invalid limits.
+    pub fn open_with(
+        path: &Path,
+        clock: Arc<dyn Clock>,
+        config: &Config,
+        rng: Box<dyn Rng + Send>,
+    ) -> Result<Self, StoreError> {
+        let limits = StoreLimits::from_config(config).map_err(StoreError::Config)?;
+        let conn = Connection::open(path)?;
+        if path != Path::new(":memory:") {
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+        }
+        conn.execute_batch(SCHEMA)?;
+        let cache = Arc::new(StoreCache::default());
+        {
+            let mut st = conn.prepare("SELECT key FROM accounts")?;
+            let rows = st.query_map([], |r| r.get::<_, Vec<u8>>(0))?;
+            for k in rows {
+                if let Some(k) = blob32(&k?) {
+                    cache.put_key(k);
+                }
+            }
+            let mut st = conn.prepare("SELECT key FROM bans")?;
+            let rows = st.query_map([], |r| r.get::<_, Vec<u8>>(0))?;
+            for k in rows {
+                if let Some(k) = blob32(&k?) {
+                    cache.set_banned(k, true);
+                }
+            }
+        }
+        let mut db = Db { conn, rng, cache: cache.clone(), limits };
+        let (tx, rx) = sync_channel::<Job>(QUEUE_LEN);
+        std::thread::Builder::new()
+            .name("skypc-store".into())
+            .spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    job(&mut db);
+                }
+            })
+            .map_err(StoreError::Thread)?;
+        Ok(Self { tx, cache, clock })
+    }
+
+    /// The in-memory key and ban cache ([`KeyLookup`] and [`BanCheck`] for `Auth`).
+    #[must_use]
+    pub fn cache(&self) -> Arc<StoreCache> {
+        self.cache.clone()
+    }
+
+    /// Run `f` on the writer and wait for it, blocking the calling thread. For tools, tests and
+    /// non-async code; async code uses [`Store::call_async`].
+    ///
+    /// # Errors
+    /// [`StoreError::Closed`] if the writer is gone.
+    pub fn call<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Db) -> R + Send + 'static,
+    ) -> Result<R, StoreError> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.tx
+            .send(Box::new(move |db| {
+                let _ = tx.send(f(db));
+            }))
+            .map_err(|_| StoreError::Closed)?;
+        rx.recv().map_err(|_| StoreError::Closed)
+    }
+
+    /// Run `f` on the writer and await the result; never blocks the async runtime.
+    ///
+    /// # Errors
+    /// [`StoreError::Busy`] when the queue is full, [`StoreError::Closed`] if the writer is gone.
+    pub async fn call_async<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Db) -> R + Send + 'static,
+    ) -> Result<R, StoreError> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.tx
+            .try_send(Box::new(move |db| {
+                let _ = tx.send(f(db));
+            }))
+            .map_err(|e| match e {
+                TrySendError::Full(_) => StoreError::Busy,
+                TrySendError::Disconnected(_) => StoreError::Closed,
+            })?;
+        rx.await.map_err(|_| StoreError::Closed)
+    }
+
+    /// Give `key` a tag for `name` (already normalised with [`crate::tags::normalise_name`]);
+    /// records `now_ms` as the key's creation time. Blocking; see [`Store::assign_tag_async`].
+    ///
+    /// # Errors
+    /// [`TagError`].
+    pub fn assign_tag(&self, key: [u8; 32], name: &str, now_ms: u64) -> Result<Tag, TagError> {
+        let name = name.to_string();
+        self.call(move |db| db.assign_tag(key, &name, now_ms))
+            .map_err(|_| TagError::Unavailable)?
+    }
+
+    /// Async [`Store::assign_tag`].
+    ///
+    /// # Errors
+    /// [`TagError`].
+    pub async fn assign_tag_async(&self, key: [u8; 32], name: &str, now_ms: u64) -> Result<Tag, TagError> {
+        let name = name.to_string();
+        self.call_async(move |db| db.assign_tag(key, &name, now_ms))
+            .await
+            .map_err(|_| TagError::Unavailable)?
+    }
+
+    /// Change the display name of `key` (normalised); at most once per rename interval. The
+    /// number stays. Blocking; see [`Store::rename_async`].
+    ///
+    /// # Errors
+    /// [`RenameError`].
+    pub fn rename(&self, key: [u8; 32], display: &str, now_ms: u64) -> Result<Tag, RenameError> {
+        let display = display.to_string();
+        self.call(move |db| db.rename(key, &display, now_ms))
+            .map_err(|_| RenameError::Unavailable)?
+    }
+
+    /// Async [`Store::rename`].
+    ///
+    /// # Errors
+    /// [`RenameError`].
+    pub async fn rename_async(&self, key: [u8; 32], display: &str, now_ms: u64) -> Result<Tag, RenameError> {
+        let display = display.to_string();
+        self.call_async(move |db| db.rename(key, &display, now_ms))
+            .await
+            .map_err(|_| RenameError::Unavailable)?
+    }
+
+    /// Remove everything about `key` except reports and bans; its number is quarantined.
+    /// Returns whether the key had an account. Blocking; see [`Store::delete_key_async`].
+    ///
+    /// # Errors
+    /// [`StoreError`].
+    pub fn delete_key(&self, key: [u8; 32], now_ms: u64) -> Result<bool, StoreError> {
+        self.call(move |db| db.delete_key(key, now_ms))?
+    }
+
+    /// Async [`Store::delete_key`].
+    ///
+    /// # Errors
+    /// [`StoreError`].
+    pub async fn delete_key_async(&self, key: [u8; 32], now_ms: u64) -> Result<bool, StoreError> {
+        self.call_async(move |db| db.delete_key(key, now_ms)).await?
+    }
+
+    /// The account of `key`, if registered. Blocking; see [`Store::account_async`].
+    ///
+    /// # Errors
+    /// [`StoreError`].
+    pub fn account(&self, key: [u8; 32]) -> Result<Option<Account>, StoreError> {
+        self.call(move |db| db.account(&key))?
+    }
+
+    /// Async [`Store::account`].
+    ///
+    /// # Errors
+    /// [`StoreError`].
+    pub async fn account_async(&self, key: [u8; 32]) -> Result<Option<Account>, StoreError> {
+        self.call_async(move |db| db.account(&key)).await?
+    }
+
+    /// Ban `key` (moderation). Blocking.
+    ///
+    /// # Errors
+    /// [`StoreError`].
+    pub fn ban(&self, key: [u8; 32]) -> Result<(), StoreError> {
+        let now = self.clock.now_ms();
+        self.call(move |db| db.set_ban(key, true, now))?
+    }
+
+    /// Async [`Store::ban`].
+    ///
+    /// # Errors
+    /// [`StoreError`].
+    pub async fn ban_async(&self, key: [u8; 32]) -> Result<(), StoreError> {
+        let now = self.clock.now_ms();
+        self.call_async(move |db| db.set_ban(key, true, now)).await?
+    }
+
+    /// Lift a ban. Blocking.
+    ///
+    /// # Errors
+    /// [`StoreError`].
+    pub fn unban(&self, key: [u8; 32]) -> Result<(), StoreError> {
+        self.call(move |db| db.set_ban(key, false, 0))?
+    }
+
+    /// Async [`Store::unban`].
+    ///
+    /// # Errors
+    /// [`StoreError`].
+    pub async fn unban_async(&self, key: [u8; 32]) -> Result<(), StoreError> {
+        self.call_async(move |db| db.set_ban(key, false, 0)).await?
+    }
+
+    /// Drop expired quarantine entries and reports past their retention (run periodically).
+    ///
+    /// # Errors
+    /// [`StoreError`].
+    pub async fn sweep_async(&self) -> Result<(), StoreError> {
+        let now = self.clock.now_ms();
+        self.call_async(move |db| db.sweep(now)).await?
+    }
+}
+
+impl Db {
+    /// The connection, for tests and tools. Writes made here bypass the cache.
+    #[must_use]
+    pub fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    fn account(&self, key: &[u8; 32]) -> Result<Option<Account>, StoreError> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT name, display, number, created_ms, renamed_ms FROM accounts WHERE key = ?1",
+                [key.as_slice()],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, Option<i64>>(4)?,
+                    ))
+                },
+            )
+            .optional()?;
+        Ok(row.map(|(name, display, number, created, renamed)| Account {
+            key: *key,
+            name,
+            display,
+            number: u16::try_from(number).unwrap_or(0),
+            created_ms: ms_from_sql(created),
+            renamed_ms: renamed.map(ms_from_sql),
+        }))
+    }
+
+    fn sweep(&self, now: u64) -> Result<(), StoreError> {
+        self.conn
+            .execute("DELETE FROM quarantine WHERE until_ms <= ?1", [ms_to_sql(now)])?;
+        let cutoff = now.saturating_sub(self.limits.report_retention_ms);
+        self.conn
+            .execute("DELETE FROM reports WHERE created_ms < ?1", [ms_to_sql(cutoff)])?;
+        Ok(())
+    }
+
+    /// Is `(skel, n)` free for `me`: not held by another account and not quarantined (except
+    /// for `me`'s own rename quarantine)?
+    fn number_free(&self, skel: &str, n: u16, now: u64, me: &[u8; 32]) -> Result<bool, StoreError> {
+        let held: Option<Vec<u8>> = self
+            .conn
+            .query_row(
+                "SELECT key FROM accounts WHERE display_skel = ?1 AND number = ?2",
+                params![skel, n],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if held.is_some_and(|k| k != me.as_slice()) {
+            return Ok(false);
+        }
+        let q: Option<Option<Vec<u8>>> = self
+            .conn
+            .query_row(
+                "SELECT holder FROM quarantine WHERE skel = ?1 AND number = ?2 AND until_ms > ?3",
+                params![skel, n, ms_to_sql(now)],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(match q {
+            None => true,
+            Some(holder) => holder.is_some_and(|h| h == me.as_slice()),
+        })
+    }
+
+    /// Owners of a name plus its quarantined numbers.
+    fn used_count(&self, skel: &str, now: u64) -> Result<u64, StoreError> {
+        let n: i64 = self.conn.query_row(
+            "SELECT (SELECT COUNT(*) FROM accounts WHERE display_skel = ?1) + \
+             (SELECT COUNT(*) FROM quarantine WHERE skel = ?1 AND until_ms > ?2)",
+            params![skel, ms_to_sql(now)],
+            |r| r.get(0),
+        )?;
+        Ok(u64::try_from(n).unwrap_or(u64::MAX))
+    }
+
+    /// A random free number for `skel`, or `None` if the name is full. Tries a few random
+    /// numbers first, then picks uniformly among the free ones.
+    fn pick_number(&mut self, skel: &str, now: u64, me: &[u8; 32]) -> Result<Option<u16>, StoreError> {
+        let (min, max) = (self.limits.tag_min, self.limits.tag_max);
+        let span = u64::from(max - min) + 1;
+        if self.used_count(skel, now)? >= u64::from(self.limits.max_owners) {
+            return Ok(None);
+        }
+        for _ in 0..PROBES {
+            // span <= 9000, so the modulo bias is below 2^-50.
+            let n = min.saturating_add(u16::try_from(self.rng.next_u64() % span).unwrap_or(0));
+            if self.number_free(skel, n, now, me)? {
+                return Ok(Some(n));
+            }
+        }
+        let mut taken = HashSet::new();
+        {
+            let mut st = self
+                .conn
+                .prepare("SELECT number FROM accounts WHERE display_skel = ?1")?;
+            for n in st.query_map([skel], |r| r.get::<_, i64>(0))? {
+                taken.insert(n?);
+            }
+            let mut st = self.conn.prepare(
+                "SELECT number FROM quarantine WHERE skel = ?1 AND until_ms > ?2 \
+                 AND (holder IS NULL OR holder != ?3)",
+            )?;
+            for n in st.query_map(params![skel, ms_to_sql(now), me.as_slice()], |r| r.get::<_, i64>(0))? {
+                taken.insert(n?);
+            }
+        }
+        let free: Vec<u16> = (min..=max).filter(|n| !taken.contains(&i64::from(*n))).collect();
+        if free.is_empty() {
+            return Ok(None);
+        }
+        let len = u64::try_from(free.len()).unwrap_or(1);
+        let i = usize::try_from(self.rng.next_u64() % len).unwrap_or(0);
+        Ok(free.get(i).copied())
+    }
+
+    fn assign_tag(&mut self, key: [u8; 32], name: &str, now: u64) -> Result<Tag, TagError> {
+        self.assign_tag_inner(key, name, now).map_err(|e| match e {
+            Assign::Tag(t) => t,
+            Assign::Store => TagError::Unavailable,
+        })
+    }
+
+    fn assign_tag_inner(&mut self, key: [u8; 32], name: &str, now: u64) -> Result<Tag, Assign> {
+        if !is_normal(name) {
+            return Err(Assign::Tag(TagError::Invalid));
+        }
+        let kid = key_id(&key);
+        let holder: Option<Vec<u8>> = self
+            .conn
+            .query_row("SELECT key FROM accounts WHERE key_id = ?1", [kid.as_slice()], |r| r.get(0))
+            .optional()
+            .map_err(StoreError::from)?;
+        match holder {
+            Some(k) if k == key.as_slice() => return Err(Assign::Tag(TagError::KeyHasTag)),
+            Some(_) => return Err(Assign::Tag(TagError::KeyIdTaken)),
+            None => {}
+        }
+        let banned: bool = self
+            .conn
+            .query_row("SELECT EXISTS (SELECT 1 FROM bans WHERE key = ?1)", [key.as_slice()], |r| r.get(0))
+            .map_err(StoreError::from)?;
+        if banned {
+            return Err(Assign::Tag(TagError::Banned));
+        }
+        let skel = skeleton(name);
+        let Some(number) = self.pick_number(&skel, now, &key)? else {
+            return Err(Assign::Tag(TagError::NameFull));
+        };
+        self.conn
+            .execute(
+                "INSERT INTO accounts (key, key_id, name, display, display_skel, number, created_ms) \
+                 VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6)",
+                params![key.as_slice(), kid.as_slice(), name, skel, number, ms_to_sql(now)],
+            )
+            .map_err(StoreError::from)?;
+        self.cache.put_key(key);
+        Ok(Tag { name: name.to_string(), number })
+    }
+
+    fn rename(&mut self, key: [u8; 32], display: &str, now: u64) -> Result<Tag, RenameError> {
+        self.rename_inner(key, display, now).map_err(|e| match e {
+            Renamed::Rename(r) => r,
+            Renamed::Store => RenameError::Unavailable,
+        })
+    }
+
+    fn rename_inner(&mut self, key: [u8; 32], display: &str, now: u64) -> Result<Tag, Renamed> {
+        if !is_normal(display) {
+            return Err(Renamed::Rename(RenameError::Invalid));
+        }
+        let Some(acc) = self.account(&key)? else {
+            return Err(Renamed::Rename(RenameError::NoTag));
+        };
+        if acc
+            .renamed_ms
+            .is_some_and(|r| now < r.saturating_add(self.limits.rename_interval_ms))
+        {
+            return Err(Renamed::Rename(RenameError::TooSoon));
+        }
+        let old_skel = skeleton(&acc.display);
+        let new_skel = skeleton(display);
+        if new_skel != old_skel
+            && (!self.number_free(&new_skel, acc.number, now, &key)?
+                || self.used_count(&new_skel, now)? >= u64::from(self.limits.max_owners))
+        {
+            return Err(Renamed::Rename(RenameError::Taken));
+        }
+        let tx = self.conn.transaction().map_err(StoreError::from)?;
+        if new_skel != old_skel {
+            // The old tag is quarantined; this key may take it back.
+            tx.execute(
+                "INSERT OR REPLACE INTO quarantine (skel, number, until_ms, holder) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    old_skel,
+                    acc.number,
+                    ms_to_sql(now.saturating_add(self.limits.quarantine_ms)),
+                    key.as_slice()
+                ],
+            )
+            .map_err(StoreError::from)?;
+            tx.execute(
+                "DELETE FROM quarantine WHERE skel = ?1 AND number = ?2",
+                params![new_skel, acc.number],
+            )
+            .map_err(StoreError::from)?;
+        }
+        tx.execute(
+            "UPDATE accounts SET display = ?1, display_skel = ?2, renamed_ms = ?3 WHERE key = ?4",
+            params![display, new_skel, ms_to_sql(now), key.as_slice()],
+        )
+        .map_err(StoreError::from)?;
+        tx.commit().map_err(StoreError::from)?;
+        Ok(Tag { name: display.to_string(), number: acc.number })
+    }
+
+    fn delete_key(&mut self, key: [u8; 32], now: u64) -> Result<bool, StoreError> {
+        let acc = self.account(&key)?;
+        let k = key.as_slice();
+        let tx = self.conn.transaction()?;
+        if let Some(acc) = &acc {
+            tx.execute(
+                "INSERT OR REPLACE INTO quarantine (skel, number, until_ms, holder) VALUES (?1, ?2, ?3, NULL)",
+                params![
+                    skeleton(&acc.display),
+                    acc.number,
+                    ms_to_sql(now.saturating_add(self.limits.quarantine_ms))
+                ],
+            )?;
+        }
+        tx.execute("DELETE FROM accounts WHERE key = ?1", [k])?;
+        tx.execute("DELETE FROM friends WHERE a = ?1 OR b = ?1", [k])?;
+        tx.execute("DELETE FROM requests WHERE from_key = ?1 OR to_key = ?1", [k])?;
+        tx.execute("DELETE FROM blocks WHERE blocker = ?1 OR blocked = ?1", [k])?;
+        // A rename quarantine names this key as holder: forget it (the entry stays, anonymous).
+        tx.execute("UPDATE quarantine SET holder = NULL WHERE holder = ?1", [k])?;
+        tx.commit()?;
+        self.cache.drop_key(&key);
+        Ok(acc.is_some())
+    }
+
+    fn set_ban(&mut self, key: [u8; 32], banned: bool, now: u64) -> Result<(), StoreError> {
+        if banned {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO bans (key, created_ms) VALUES (?1, ?2)",
+                params![key.as_slice(), ms_to_sql(now)],
+            )?;
+        } else {
+            self.conn.execute("DELETE FROM bans WHERE key = ?1", [key.as_slice()])?;
+        }
+        self.cache.set_banned(key, banned);
+        Ok(())
+    }
+}
+
+/// Internal error of `assign_tag`: a refusal, or a store failure (answered as unavailable).
+enum Assign {
+    Tag(TagError),
+    Store,
+}
+
+impl From<StoreError> for Assign {
+    fn from(_: StoreError) -> Self {
+        Self::Store
+    }
+}
+
+/// Internal error of `rename`.
+enum Renamed {
+    Rename(RenameError),
+    Store,
+}
+
+impl From<StoreError> for Renamed {
+    fn from(_: StoreError) -> Self {
+        Self::Store
+    }
+}
