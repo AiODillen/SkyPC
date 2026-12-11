@@ -24,8 +24,23 @@ remembers nonces in memory only.
   change. Edits made to the file while the server runs (for example with the `sqlite3` tool) are not seen by that
   cache until a restart: ban and unban through the server's own functions.
 - No IP addresses are stored. Bans are by key only.
-- `DELETE /v1/me` removes the key's account, friends, requests and blocks; reports about it stay until their 30-day
-  retention ends, and its tag number stays quarantined for 60 days.
+- The schema version is in `PRAGMA user_version`; a build refuses a file with a newer version (no silent downgrade).
+- The store must be opened with the same tag limits as the config; the server refuses to start otherwise.
+
+## Privacy note: what `DELETE /v1/me` keeps
+
+`DELETE /v1/me` removes the key's account (tag, names, creation time), its friends, friend requests and blocks (in
+both directions), and every report the key **made**. Its rename quarantine entries stay (so the old tag cannot be
+taken over at once) but no longer name the key. Two things are kept, on purpose:
+
+- **Reports about the key**, until their 30-day retention ends: abuse handling must still work if someone deletes
+  their account right after being reported. They hold the reported key, the reporter's key, the listing title and a
+  time; nothing else.
+- **A ban on the key**: deleting must not lift a ban. A banned key cannot call `DELETE /v1/me` anyway (signed requests
+  of banned keys are refused), and a new key is a new identity.
+
+The freed tag number is quarantined for 60 days under the name only (no key). The public key is a stable
+pseudonymous identifier; no IP address is ever written to disk.
 
 ## Registration
 
@@ -33,5 +48,13 @@ remembers nonces in memory only.
   before a restart are refused (clients fetch a new one, a few seconds of work at most).
 - Difficulty: `pow_base_difficulty` bits (default 16) while successful registrations stay at or below
   `pow_rate_threshold_per_min` (60), one more bit per doubling above it, at most `pow_max_difficulty` (24).
-- Per-address registration bucket (`auth_register_addr_per_s` 1/s, burst 5) is checked before the global one
-  (`auth_register_per_s` 5/s, burst 20), so one address cannot use up the global allowance.
+- Per-address registration bucket (`auth_register_addr_per_s` 1/s, burst 5) is checked first; the global registration
+  bucket (`auth_register_per_s` 5/s, burst 20) and the global verify bucket are taken only after the challenge and
+  proof of work check out, so neither one address nor junk without a valid proof can use up the global allowance.
+- A challenge more than 2 bits easier than the current difficulty is refused (clients fetch a new one).
+- Names: EU/US allow ASCII letters and digits, `.`, `-`, `'`, single spaces and the accented letters of the game's
+  Western set (Latin-1 letters, `Œ`, `œ`); JP names are ASCII only for now (this port targets the EU ROM). Look-alike
+  spellings (case, accents, punctuation, digits for letters) share one number pool.
+- Name deny list: `name_denylist = "/path/deny.txt"` in the config, one lowercase word per line (`#` comments). It is
+  read at start (a missing file stops the start); a name whose look-alike form contains a word is refused with the
+  generic `invalid_name`. Matching is by substring, so keep words specific. Restart to reload.

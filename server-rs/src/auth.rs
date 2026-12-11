@@ -242,6 +242,14 @@ pub struct RegisterGate {
     _private: (),
 }
 
+/// Proof that a registration attempt passed the per-address buckets
+/// ([`Auth::gate_register_addr`]); consumed by [`Auth::gate_register_global`]. Neither `Clone`
+/// nor `Copy`.
+#[derive(Debug)]
+pub struct AddrGate {
+    _private: (),
+}
+
 /// Proof that a registering key signed its request ([`verify_with_key`]); consumed by
 /// [`Auth::check_nonce`]. Neither `Clone` nor `Copy`.
 #[derive(Debug)]
@@ -696,11 +704,35 @@ impl Auth {
     /// # Errors
     /// [`AuthError::Limited`] when a bucket is empty.
     pub fn gate_register(&self, addr: IpAddr) -> Result<RegisterGate, AuthError> {
+        let g = self.gate_register_addr(addr)?;
+        self.gate_register_global(g)
+    }
+
+    /// First stage of [`Auth::gate_register`]: the per-address buckets only (address, IPv6
+    /// /48, per-address registration). The `register` handler does the cheap checks (body,
+    /// name, challenge MAC and proof of work) after this stage and takes the global tokens
+    /// ([`Auth::gate_register_global`]) only when they pass, so junk without a valid proof
+    /// cannot drain the global registration bucket.
+    ///
+    /// # Errors
+    /// [`AuthError::Limited`] when a bucket is empty.
+    pub fn gate_register_addr(&self, addr: IpAddr) -> Result<AddrGate, AuthError> {
         let now = self.now_ms();
         self.address_buckets(addr, now)?;
         if !self.register_by_addr.allow(&bucket_ip(addr), now, 1.0) {
             return Err(AuthError::Limited);
         }
+        Ok(AddrGate { _private: () })
+    }
+
+    /// Second stage of [`Auth::gate_register`], consuming the first: the global registration
+    /// bucket, then the global verify bucket.
+    ///
+    /// # Errors
+    /// [`AuthError::Limited`] when a bucket is empty.
+    pub fn gate_register_global(&self, gate: AddrGate) -> Result<RegisterGate, AuthError> {
+        let AddrGate { _private: () } = gate;
+        let now = self.now_ms();
         take(&self.register, now)?;
         take(&self.global, now)?;
         Ok(RegisterGate { _private: () })

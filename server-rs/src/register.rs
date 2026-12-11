@@ -13,16 +13,19 @@
 //! cannot be precomputed (the challenge expires) or reused for another key. The difficulty is
 //! `pow_base_difficulty` while successful registrations stay at or below
 //! `pow_rate_threshold_per_min`, plus one bit per doubling above it, up to
-//! `pow_max_difficulty`. It is a speed bump, not a wall: the 30-minute new-key wait is the real
-//! brake.
+//! `pow_max_difficulty`. A challenge whose difficulty is more than 2 bits below the current one
+//! is refused (so a stock of cheap challenges fetched before a rise cannot be spent during it).
+//! It is a speed bump, not a wall: the 30-minute new-key wait is the real brake.
 //!
 //! # `POST /v1/register`
 //!
 //! Signed by the key being registered (the signature headers of [`crate::auth`]; proof of
 //! possession). Body (JSON, unknown fields refused):
 //! `{"public_key": hex32, "name": str, "region": "eu"|"us"|"jp", "challenge": {..}, "pow": u64}`.
-//! Order: address and registration buckets ([`Auth::gate_register`]), body size, parse, name,
-//! challenge and proof, signature and nonce ([`Auth::verify_register`]), ban, store. Success:
+//! Order: per-address buckets ([`Auth::gate_register_addr`]), body size, parse, name (charset
+//! and deny list), challenge and proof, then the global registration and verify buckets
+//! ([`Auth::gate_register_global`], so junk without a valid proof never takes a global token),
+//! signature and nonce ([`Auth::verify_register`]), ban, store. Success:
 //! `200 {"tag": "Name#1234", "name", "number"}`.
 //!
 //! # Errors (generic, `{"error", "server_ms"}` plus `X-Server-Time`)
@@ -51,7 +54,7 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::auth::{AuthError, AuthedKey, error_response, error_with, hex_array};
+use crate::auth::{Auth, AuthError, AuthedKey, error_response, error_with, hex_array};
 use crate::config::{Config, ConfigError};
 use crate::server::AppState;
 use crate::tags::{Region, RenameError, TagError, normalise_name};
@@ -62,6 +65,8 @@ type HmacSha256 = Hmac<Sha256>;
 const CHAL_DOMAIN: &[u8] = b"SKYPC-CHAL\0";
 const CHAL_VERSION: u8 = 1;
 const MINUTE_MS: u64 = 60_000;
+/// A challenge may be at most this many bits easier than the current difficulty.
+const STALE_BITS: u8 = 2;
 
 /// A registration challenge as sent to and returned by the client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -232,6 +237,9 @@ impl Registrar {
         if ch.server_ms > now || now - ch.server_ms > self.ttl_ms {
             return false;
         }
+        if ch.difficulty.saturating_add(STALE_BITS) < self.difficulty(now) {
+            return false;
+        }
         pow_ok(&given, public_key, pow, ch.difficulty)
     }
 }
@@ -259,6 +267,12 @@ struct RegisterBody {
 struct RenameBody {
     display_name: String,
     region: Region,
+}
+
+/// The normalised name if it is allowed for the region and passes the deny list.
+fn checked_name(st: &AppState, raw: &str, region: Region) -> Option<String> {
+    let name = normalise_name(raw, region).ok()?;
+    st.name_filter().allows(&name).then_some(name)
 }
 
 fn peer(req: &Request) -> Option<std::net::IpAddr> {
@@ -290,7 +304,7 @@ pub async fn register(State(st): State<AppState>, req: Request) -> Response {
     let Some(addr) = auth.client_addr(req.headers(), peer(&req)) else {
         return error_response(AuthError::Limited, now);
     };
-    let gate = match auth.gate_register(addr) {
+    let addr_gate = match auth.gate_register_addr(addr) {
         Ok(g) => g,
         Err(e) => return error_response(e, now),
     };
@@ -320,13 +334,17 @@ pub async fn register(State(st): State<AppState>, req: Request) -> Response {
     let Some(public_key) = hex_array::<32>(&rb.public_key) else {
         return error_with(StatusCode::BAD_REQUEST, "invalid", now);
     };
-    let Ok(name) = normalise_name(&rb.name, rb.region) else {
+    let Some(name) = checked_name(&st, &rb.name, rb.region) else {
         return error_with(StatusCode::BAD_REQUEST, "invalid_name", now);
     };
     let registrar = st.registrar();
     if !registrar.check(&rb.challenge, &public_key, rb.pow, now) {
         return error_with(StatusCode::FORBIDDEN, "pow", now);
     }
+    let gate = match Auth::gate_register_global(&auth, addr_gate) {
+        Ok(g) => g,
+        Err(e) => return error_response(e, now),
+    };
     let key = match auth.verify_register(gate, &parts.headers, parts.method.as_str(), &pq, &bytes, &public_key) {
         Ok(k) => k,
         Err(e) => return error_response(e, now),
@@ -359,7 +377,7 @@ pub async fn rename(State(st): State<AppState>, AuthedKey(key): AuthedKey, body:
     let Ok(rb) = serde_json::from_slice::<RenameBody>(&body) else {
         return error_with(StatusCode::BAD_REQUEST, "invalid", now);
     };
-    let Ok(display) = normalise_name(&rb.display_name, rb.region) else {
+    let Some(display) = checked_name(&st, &rb.display_name, rb.region) else {
         return error_with(StatusCode::BAD_REQUEST, "invalid_name", now);
     };
     match st.store().rename_async(key, &display, now).await {
@@ -426,6 +444,34 @@ mod tests {
         assert!(!r.check(&c, &pk, pow, t - 1), "from the future");
         assert!(r.check(&c, &pk, pow, t + 300_000));
         assert!(!r.check(&c, &pk, pow, t + 300_001));
+    }
+
+    #[test]
+    fn stale_low_difficulty_challenge_refused() {
+        let r = Registrar::new(&Config {
+            pow_base_difficulty: 2,
+            pow_max_difficulty: 10,
+            pow_rate_threshold_per_min: 1,
+            ..Config::default()
+        })
+        .unwrap();
+        let t = 1_800_000_000_000 - (1_800_000_000_000 % MINUTE_MS);
+        let c = r.challenge(t).unwrap();
+        assert_eq!(c.difficulty, 2);
+        let pk = [3u8; 32];
+        let pow = solve_pow(&c, &pk);
+        // 4 successes in the minute: 2 + 2 bits (threshold 1, doubled twice). Still accepted.
+        for _ in 0..4 {
+            r.record_success(t);
+        }
+        assert_eq!(r.difficulty(t), 4);
+        assert!(r.check(&c, &pk, pow, t));
+        // 8: 2 + 3 bits; the old challenge is now more than 2 bits too easy.
+        for _ in 0..4 {
+            r.record_success(t);
+        }
+        assert_eq!(r.difficulty(t), 5);
+        assert!(!r.check(&c, &pk, pow, t));
     }
 
     #[test]

@@ -95,6 +95,9 @@ pub struct Config {
     pub pow_rate_threshold_per_min: u32,
     /// Lifetime of a registration challenge, seconds.
     pub pow_challenge_ttl_s: u64,
+    /// Name deny list: a file with one lowercase word per line, loaded at startup; a name whose
+    /// look-alike skeleton contains a word is refused. Off (None) by default.
+    pub name_denylist: Option<std::path::PathBuf>,
     /// Share of the nonce memory (percent, 1 to 100) that keys never seen before (the
     /// `register` path) may hold together.
     pub auth_new_key_nonce_share_pct: u32,
@@ -145,6 +148,7 @@ impl Default for Config {
             pow_max_difficulty: 24,
             pow_rate_threshold_per_min: 60,
             pow_challenge_ttl_s: 300,
+            name_denylist: None,
             auth_new_key_nonce_share_pct: 25,
             trusted_client_header: None,
             trusted_proxy_source: None,
@@ -286,6 +290,9 @@ mod tests {
         assert_eq!((c.auth_register_addr_per_s, c.auth_register_addr_burst), (1, 5));
         assert_eq!((c.pow_base_difficulty, c.pow_max_difficulty), (16, 24));
         assert_eq!((c.pow_rate_threshold_per_min, c.pow_challenge_ttl_s), (60, 300));
+        assert!(c.name_denylist.is_none());
+        let d = Config::from_toml("name_denylist = \"/etc/skypc/deny.txt\"\n").unwrap();
+        assert_eq!(d.name_denylist.as_deref(), Some(std::path::Path::new("/etc/skypc/deny.txt")));
     }
 
     #[test]

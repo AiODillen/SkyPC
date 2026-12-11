@@ -18,11 +18,12 @@
 //! | `friends` | `a`, `b`, `created_ms` | filled by the friends API (later) |
 //! | `requests` | `from_key`, `to_key`, `created_ms` | open friend requests (later) |
 //! | `blocks` | `blocker`, `blocked`, `created_ms` | (later) |
-//! | `reports` | `id`, `reported`, `reporter`, `title`, `created_ms` | kept `report_retention_days`, also after `DELETE /v1/me` |
-//! | `bans` | `key` (PK), `created_ms` | by key only; never addresses |
+//! | `reports` | `id`, `reported`, `reporter`, `title`, `created_ms` | reports about a key are kept `report_retention_days`, also after `DELETE /v1/me`; reports made by a deleted key are removed |
+//! | `bans` | `key` (PK), `created_ms` | by key only; never addresses; kept after `DELETE /v1/me` |
 //!
 //! No IP addresses are stored.
 use std::collections::{HashMap, HashSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, PoisonError, RwLock};
@@ -40,6 +41,8 @@ pub const QUEUE_LEN: usize = 1024;
 /// Random probes for a free number before the full scan.
 const PROBES: usize = 16;
 const MS_PER_DAY: u64 = 86_400_000;
+/// Schema version written by this build (`PRAGMA user_version`); newer files are refused.
+pub const SCHEMA_VERSION: i64 = 1;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS accounts (
@@ -106,6 +109,10 @@ pub enum StoreError {
     Busy,
     /// The writer thread is gone.
     Closed,
+    /// The job failed (it panicked) and produced no result; the writer carries on.
+    Failed,
+    /// The file has a newer schema version than this build knows.
+    Schema(i64),
     /// Bad limits in the config.
     Config(ConfigError),
     /// The writer thread could not be started.
@@ -118,6 +125,8 @@ impl std::fmt::Display for StoreError {
             Self::Sql(e) => write!(f, "store: {e}"),
             Self::Busy => f.write_str("store: busy"),
             Self::Closed => f.write_str("store: closed"),
+            Self::Failed => f.write_str("store: job failed"),
+            Self::Schema(v) => write!(f, "store: schema version {v} is newer than {SCHEMA_VERSION}"),
             Self::Config(e) => write!(f, "store: {e}"),
             Self::Thread(e) => write!(f, "store: writer thread: {e}"),
         }
@@ -133,7 +142,7 @@ impl From<rusqlite::Error> for StoreError {
 }
 
 /// The tag limits the store enforces (from [`Config`]).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StoreLimits {
     tag_min: u16,
     tag_max: u16,
@@ -261,6 +270,7 @@ pub struct Store {
     tx: SyncSender<Job>,
     cache: Arc<StoreCache>,
     clock: Arc<dyn Clock>,
+    limits: StoreLimits,
 }
 
 fn ms_to_sql(ms: u64) -> i64 {
@@ -276,14 +286,25 @@ fn blob32(v: &[u8]) -> Option<[u8; 32]> {
 }
 
 impl Store {
-    /// Open (or create) the store at `path` (`:memory:` for tests) with the default limits and
-    /// tag numbers drawn from a generator seeded by the OS.
+    /// Open (or create) the store at `path` (`:memory:` for tests) with the **default** tag
+    /// limits ([`Config::default`]) and tag numbers drawn from a generator seeded by the OS.
+    /// The server uses [`Store::open_configured`]; [`crate::server::AppState::new`] refuses a
+    /// store whose limits differ from its config.
     ///
     /// # Errors
-    /// [`StoreError`] if the file cannot be opened or the schema created.
+    /// [`StoreError`] if the file cannot be opened, has a newer schema
+    /// ([`StoreError::Schema`]) or the schema cannot be created.
     pub fn open(path: &Path, clock: Arc<dyn Clock>) -> Result<Self, StoreError> {
+        Self::open_configured(path, clock, &Config::default())
+    }
+
+    /// As [`Store::open`] with the limits of `config`.
+    ///
+    /// # Errors
+    /// As [`Store::open`], or [`StoreError::Config`] for invalid limits.
+    pub fn open_configured(path: &Path, clock: Arc<dyn Clock>, config: &Config) -> Result<Self, StoreError> {
         let rng: rand::rngs::StdRng = rand::make_rng();
-        Self::open_with(path, clock, &Config::default(), Box::new(rng))
+        Self::open_with(path, clock, config, Box::new(rng))
     }
 
     /// As [`Store::open`] with the limits of `config` and an injected generator for tag numbers.
@@ -298,6 +319,10 @@ impl Store {
     ) -> Result<Self, StoreError> {
         let limits = StoreLimits::from_config(config).map_err(StoreError::Config)?;
         let conn = Connection::open(path)?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version > SCHEMA_VERSION {
+            return Err(StoreError::Schema(version));
+        }
         if path != Path::new(":memory:") {
             conn.pragma_update(None, "journal_mode", "WAL")?;
         }
@@ -325,11 +350,19 @@ impl Store {
             .name("skypc-store".into())
             .spawn(move || {
                 while let Ok(job) = rx.recv() {
-                    job(&mut db);
+                    // A panicking job drops its reply sender (the caller gets `Failed`); an open
+                    // transaction is rolled back when it unwinds. The writer keeps going.
+                    let _ = catch_unwind(AssertUnwindSafe(|| job(&mut db)));
                 }
             })
             .map_err(StoreError::Thread)?;
-        Ok(Self { tx, cache, clock })
+        Ok(Self { tx, cache, clock, limits })
+    }
+
+    /// The tag limits this store enforces.
+    #[must_use]
+    pub fn limits(&self) -> StoreLimits {
+        self.limits
     }
 
     /// The in-memory key and ban cache ([`KeyLookup`] and [`BanCheck`] for `Auth`).
@@ -353,7 +386,7 @@ impl Store {
                 let _ = tx.send(f(db));
             }))
             .map_err(|_| StoreError::Closed)?;
-        rx.recv().map_err(|_| StoreError::Closed)
+        rx.recv().map_err(|_| StoreError::Failed)
     }
 
     /// Run `f` on the writer and await the result; never blocks the async runtime.
@@ -373,7 +406,7 @@ impl Store {
                 TrySendError::Full(_) => StoreError::Busy,
                 TrySendError::Disconnected(_) => StoreError::Closed,
             })?;
-        rx.await.map_err(|_| StoreError::Closed)
+        rx.await.map_err(|_| StoreError::Failed)
     }
 
     /// Give `key` a tag for `name` (already normalised with [`crate::tags::normalise_name`]);
@@ -420,7 +453,8 @@ impl Store {
             .map_err(|_| RenameError::Unavailable)?
     }
 
-    /// Remove everything about `key` except reports and bans; its number is quarantined.
+    /// Remove everything about `key` except reports about it and its ban; reports it made are
+    /// removed and its number is quarantined.
     /// Returns whether the key had an account. Blocking; see [`Store::delete_key_async`].
     ///
     /// # Errors
@@ -737,6 +771,8 @@ impl Db {
         tx.execute("DELETE FROM friends WHERE a = ?1 OR b = ?1", [k])?;
         tx.execute("DELETE FROM requests WHERE from_key = ?1 OR to_key = ?1", [k])?;
         tx.execute("DELETE FROM blocks WHERE blocker = ?1 OR blocked = ?1", [k])?;
+        // Reports BY the key go; reports ABOUT it stay for their retention (abuse handling).
+        tx.execute("DELETE FROM reports WHERE reporter = ?1", [k])?;
         // A rename quarantine names this key as holder: forget it (the entry stays, anonymous).
         tx.execute("UPDATE quarantine SET holder = NULL WHERE holder = ?1", [k])?;
         tx.commit()?;

@@ -4,17 +4,34 @@
 //! and a number 1000 to 9999 fixed at registration. Names are restricted to the game's own name
 //! characters per region and normalised (NFKC, outer spaces trimmed) before anything else.
 //!
-//! Look-alikes: two names are the *same name* when their [`skeleton`] is equal (case folded,
-//! `0`/`o`, `1`/`l`/`i`, `5`/`s`, `2`/`z`, `8`/`b`, `rn`/`m`, `vv`/`w`). Numbers are unique per
-//! skeleton, so `Ash#1234` and `A5H#1234` can never both exist; each tag keeps its own
-//! spelling. Characters outside the allowed set (Cyrillic or Greek look-alikes, zero-width and
-//! control characters, `#`) are refused outright.
+//! Look-alikes: two names are the *same name* when their [`skeleton`] is equal: case folded,
+//! accents folded to the base letter (`é`/`e`, `ß`/`ss`, `œ`/`oe`), punctuation and spaces
+//! dropped, digits mapped to the letters they resemble (`0`/`o`, `1`/`l`/`i`, `2`/`z`, `3`/`e`,
+//! `4`/`a`, `5`/`s`, `6`/`9`/`g`, `7`/`t`, `8`/`b`), `rn`/`m`, `vv`/`w`. Numbers are unique per
+//! skeleton, so `Ash#1234`, `A5H#1234` and `A-sh#1234` can never all exist; each tag keeps its
+//! own spelling. Characters outside the allowed set (Cyrillic or Greek look-alikes, zero-width
+//! and control characters, `#`) are refused outright, and a name needs a letter or digit.
 //!
-//! **Character set:** every region currently allows ASCII letters, digits, single inner spaces
-//! and `.`, `-`, `'` only. The game's own Western set also has accented letters, and the JP set
-//! has kana; both are a TODO (accents need a skeleton that folds them to their base letter,
-//! kana need kana-specific look-alike rules) and are refused until then.
+//! **Character set** (an explicit allow-list, checked after NFKC):
+//! - EU and US: ASCII letters and digits, single inner spaces, `.`, `-`, `'`, and the accented
+//!   letters of the game's Western name set: the Latin-1 Supplement letters (`À`-`ÿ` without
+//!   `×` and `÷`) and `Œ`/`œ` from Latin Extended-A.
+//! - JP: not supported yet (this port targets the EU ROM). TODO: the JP game set (kana) with
+//!   kana-specific look-alike rules; until then JP names are ASCII only and non-ASCII is refused.
+//!
+//! A deny list ([`NameFilter`], `Config::name_denylist`) refuses names whose skeleton contains
+//! a listed word.
+use std::path::Path;
+
 use unicode_normalization::UnicodeNormalization;
+
+use crate::config::ConfigError;
+
+/// Accented letters of the game's EU/US name set (Latin-1 Supplement letters and `Œ`, `œ`).
+pub const WESTERN_LETTERS: &str = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿŒœ";
+
+/// Largest deny-list file read, bytes.
+const DENYLIST_MAX_BYTES: u64 = 1 << 20;
 
 /// Most characters in a name (the game's hero name limit).
 pub const NAME_MAX_CHARS: usize = 10;
@@ -43,6 +60,8 @@ pub enum NameError {
     TooLong,
     /// A character outside the region's set, or two spaces in a row.
     BadChar,
+    /// No letter or digit at all.
+    NoLetter,
 }
 
 impl std::fmt::Display for NameError {
@@ -51,6 +70,7 @@ impl std::fmt::Display for NameError {
             Self::Empty => "empty name",
             Self::TooLong => "name too long",
             Self::BadChar => "character not allowed",
+            Self::NoLetter => "name needs a letter or digit",
         })
     }
 }
@@ -81,6 +101,9 @@ pub fn normalise_name(raw: &str, region: Region) -> Result<String, NameError> {
         }
         prev_space = c == ' ';
     }
+    if !t.chars().any(char::is_alphanumeric) {
+        return Err(NameError::NoLetter);
+    }
     Ok(t.to_string())
 }
 
@@ -93,29 +116,123 @@ pub fn is_normal(name: &str) -> bool {
 }
 
 fn allowed(c: char, region: Region) -> bool {
+    let ascii = c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '\'');
     match region {
-        // TODO: accented letters (EU/US game set) and kana (JP) with their own look-alike rules.
-        Region::Eu | Region::Us | Region::Jp => {
-            c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '\'')
-        }
+        Region::Eu | Region::Us => ascii || WESTERN_LETTERS.contains(c),
+        // TODO: the JP name set (kana) with kana look-alike rules; this port targets the EU ROM.
+        Region::Jp => ascii,
     }
 }
 
+/// An accented letter (lower case) folded to its base letters.
+fn fold_accent(c: char) -> Option<&'static str> {
+    Some(match c {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => "a",
+        'æ' => "ae",
+        'ç' => "c",
+        'è' | 'é' | 'ê' | 'ë' => "e",
+        'ì' | 'í' | 'î' | 'ï' => "i",
+        'ð' => "d",
+        'ñ' => "n",
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' => "o",
+        'ù' | 'ú' | 'û' | 'ü' => "u",
+        'ý' | 'ÿ' => "y",
+        'þ' => "p",
+        'ß' => "ss",
+        'œ' => "oe",
+        _ => return None,
+    })
+}
+
 /// The comparison key of a (normalised) name: names with the same skeleton are the same name.
+/// Only `a`-`z` remain.
 #[must_use]
 pub fn skeleton(name: &str) -> String {
-    let folded: String = name
-        .chars()
-        .map(|c| match c.to_ascii_lowercase() {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if let Some(base) = fold_accent(c) {
+            out.push_str(base);
+            continue;
+        }
+        let m = match c {
             '0' => 'o',
             '1' | 'l' => 'i',
-            '5' => 's',
             '2' => 'z',
+            '3' => 'e',
+            '4' => 'a',
+            '5' => 's',
+            '6' | '9' => 'g',
+            '7' => 't',
             '8' => 'b',
-            other => other,
-        })
-        .collect();
-    folded.replace("rn", "m").replace("vv", "w")
+            c if c.is_ascii_lowercase() => c,
+            _ => continue,
+        };
+        out.push(m);
+    }
+    out.replace("rn", "m").replace("vv", "w")
+}
+
+/// Words no name may contain: matched as substrings of the name's [`skeleton`] (the words are
+/// skeletonised too, so look-alike spellings are caught).
+#[derive(Debug, Clone, Default)]
+pub struct NameFilter {
+    words: Vec<String>,
+}
+
+impl NameFilter {
+    /// A filter from words; blank lines and lines starting with `#` are skipped.
+    pub fn from_words<I, S>(words: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let words = words
+            .into_iter()
+            .filter_map(|w| {
+                let w = w.as_ref().trim();
+                if w.is_empty() || w.starts_with('#') {
+                    return None;
+                }
+                let sk = skeleton(&w.nfkc().collect::<String>());
+                (!sk.is_empty()).then_some(sk)
+            })
+            .collect();
+        Self { words }
+    }
+
+    /// Load a deny-list file: one lowercase word per line (UTF-8, at most 1 MiB).
+    ///
+    /// # Errors
+    /// [`ConfigError`] if the file cannot be read or is too large.
+    pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        let meta = std::fs::metadata(path)
+            .map_err(|e| ConfigError(format!("name_denylist {}: {e}", path.display())))?;
+        if meta.len() > DENYLIST_MAX_BYTES {
+            return Err(ConfigError("name_denylist is larger than 1 MiB".into()));
+        }
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| ConfigError(format!("name_denylist {}: {e}", path.display())))?;
+        Ok(Self::from_words(text.lines()))
+    }
+
+    /// True if `name` contains no denied word.
+    #[must_use]
+    pub fn allows(&self, name: &str) -> bool {
+        let sk = skeleton(name);
+        !self.words.iter().any(|w| sk.contains(w.as_str()))
+    }
+
+    /// Number of words.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.words.len()
+    }
+
+    /// True if no word is listed.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.words.is_empty()
+    }
 }
 
 /// A player's tag: name and number, shown as `Name#1234`.
@@ -245,12 +362,95 @@ mod tests {
     }
 
     #[test]
-    fn look_alike_name_rejected() {
+    fn non_ascii_look_alike_refused() {
+        for region in [Region::Eu, Region::Us, Region::Jp] {
+            // Characters outside the game's set (Cyrillic A, Greek O, zero-width space, dotless i,
+            // Latin Extended-B) are refused outright.
+            assert_eq!(normalise_name("\u{410}sh", region), Err(NameError::BadChar));
+            assert_eq!(normalise_name("Br\u{39f}ck", region), Err(NameError::BadChar));
+            assert_eq!(normalise_name("A\u{200b}sh", region), Err(NameError::BadChar));
+            assert_eq!(normalise_name("L\u{131}l", region), Err(NameError::BadChar));
+            assert_eq!(normalise_name("\u{1a0}sh", region), Err(NameError::BadChar));
+        }
+        let s = store();
+        assert_eq!(s.assign_tag(key(5), "\u{410}sh", T0), Err(TagError::Invalid));
+        assert_eq!(s.assign_tag(key(5), " Ash", T0), Err(TagError::Invalid));
+    }
+
+    #[test]
+    fn accented_names_by_region() {
+        // EU/US: the game's Latin-1 and Latin Extended-A letters.
+        for region in [Region::Eu, Region::Us] {
+            assert_eq!(normalise_name("Zo\u{e9}", region), Ok("Zo\u{e9}".to_string()));
+            for n in ["J\u{fc}rgen", "Pe\u{f1}a", "Fran\u{e7}ois", "Stra\u{df}e", "C\u{153}ur", "\u{c9}lise"] {
+                assert_eq!(normalise_name(n, region), Ok(n.to_string()), "{n}");
+            }
+            // Multiplication and division signs are in Latin-1 but are not letters.
+            assert_eq!(normalise_name("A\u{d7}B", region), Err(NameError::BadChar));
+            assert_eq!(normalise_name("A\u{f7}B", region), Err(NameError::BadChar));
+        }
+        // NFKC: a decomposed e + combining acute becomes the single letter; full-width folds.
+        assert_eq!(normalise_name("Zoe\u{301}", Region::Eu), Ok("Zo\u{e9}".to_string()));
+        assert_eq!(normalise_name("\u{ff3a}o\u{e9}", Region::Eu), Ok("Zo\u{e9}".to_string()));
+        // JP: not supported yet (this port targets the EU ROM); non-ASCII refused.
+        assert_eq!(normalise_name("Zo\u{e9}", Region::Jp), Err(NameError::BadChar));
+        assert_eq!(normalise_name("Zoe", Region::Jp), Ok("Zoe".to_string()));
+        // Accents fold to the base letter in the look-alike skeleton.
+        assert_eq!(skeleton("Zo\u{e9}"), skeleton("Zoe"));
+        assert_eq!(skeleton("Stra\u{df}e"), skeleton("Strasse"));
+        assert_eq!(skeleton("C\u{153}ur"), skeleton("Coeur"));
+        // So "Zoe" and "Zoé" share one number pool.
+        let s = tiny();
+        let a = s.assign_tag(key(1), "Zoe", T0).unwrap();
+        let b = s.assign_tag(key(2), "Zo\u{e9}", T0).unwrap();
+        assert_ne!(a.number, b.number);
+        assert_eq!(s.assign_tag(key(3), "ZO\u{c9}", T0), Err(TagError::NameFull));
+    }
+
+    #[test]
+    fn punctuation_and_digits_fold_into_pool() {
+        assert_eq!(skeleton("Ash."), skeleton("Ash"));
+        assert_eq!(skeleton("A-sh"), skeleton("Ash"));
+        assert_eq!(skeleton("A sh"), skeleton("Ash"));
+        assert_eq!(skeleton("Mr. Mime"), "mrmime");
+        assert_eq!(skeleton("3"), skeleton("e"));
+        assert_eq!(skeleton("4"), skeleton("a"));
+        assert_eq!(skeleton("6"), skeleton("g"));
+        assert_eq!(skeleton("9"), skeleton("g"));
+        assert_eq!(skeleton("7"), skeleton("t"));
+        // A name needs a letter or digit.
+        for n in ["...", "- '", "'"] {
+            assert_eq!(normalise_name(n, Region::Us), Err(NameError::NoLetter), "{n}");
+        }
+        let s = tiny();
+        s.assign_tag(key(1), "Ash.", T0).unwrap();
+        s.assign_tag(key(2), "A-sh", T0).unwrap();
+        assert_eq!(s.assign_tag(key(3), "Ash", T0), Err(TagError::NameFull));
+    }
+
+    #[test]
+    fn name_filter_denies_substrings_of_skeleton() {
+        let f = NameFilter::from_words(["# comment", "", "BadWord", "  ", "x"]);
+        assert!(!f.allows("Badword"));
+        assert!(!f.allows("xBADW0RD"));
+        assert!(!f.allows("Bad-Word"));
+        assert!(!f.allows("B\u{e4}dword"));
+        assert!(f.allows("Bad"));
+        // "x" is a word too: any name with an x is refused.
+        assert!(!f.allows("Max"));
+        assert!(NameFilter::default().allows("Badword"));
+        let dir = std::env::temp_dir().join(format!("skypc-filter-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("deny.txt");
+        std::fs::write(&p, "badword\n").unwrap();
+        assert!(!NameFilter::load(&p).unwrap().allows("BADWORD"));
+        assert!(NameFilter::load(&dir.join("missing")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn look_alike_names_share_one_number_pool() {
         let us = Region::Us;
-        // Characters outside the game's set (Cyrillic A, Greek O, zero-width space) are refused.
-        assert_eq!(normalise_name("\u{410}sh", us), Err(NameError::BadChar));
-        assert_eq!(normalise_name("Br\u{39f}ck", us), Err(NameError::BadChar));
-        assert_eq!(normalise_name("A\u{200b}sh", us), Err(NameError::BadChar));
         assert_eq!(normalise_name("Ash#1", us), Err(NameError::BadChar));
         assert_eq!(normalise_name("A\u{0}", us), Err(NameError::BadChar));
         assert_eq!(normalise_name("Ash  Ketch", us), Err(NameError::BadChar));
@@ -285,9 +485,6 @@ mod tests {
         let other = s.assign_tag(key(4), "Misty", T0).unwrap();
         let clash = if other.number == t1.number { "a5h" } else { "ASH" };
         assert_eq!(s.rename(key(4), clash, T0), Err(RenameError::Taken));
-        // Invalid names never reach the table.
-        assert_eq!(s.assign_tag(key(5), "\u{410}sh", T0), Err(TagError::Invalid));
-        assert_eq!(s.assign_tag(key(5), " Ash", T0), Err(TagError::Invalid));
     }
 
     #[test]
@@ -329,6 +526,39 @@ mod tests {
         })
         .unwrap();
         assert_eq!(s.assign_tag(other, "Misty", T0), Err(TagError::KeyIdTaken));
+    }
+
+    #[test]
+    fn job_panic_fails_only_that_job() {
+        let s = store();
+        #[allow(clippy::panic)]
+        let r = s.call(|_| -> u32 { panic!("job failed on purpose") });
+        assert!(matches!(r, Err(crate::store::StoreError::Failed)));
+        // The writer survives and keeps serving.
+        assert_eq!(s.call(|_| 7).unwrap(), 7);
+        assert!(s.assign_tag(key(1), "Ash", T0).is_ok());
+    }
+
+    #[test]
+    fn store_checks_schema_version_and_exposes_limits() {
+        let dir = std::env::temp_dir().join(format!("skypc-schema-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("s.sqlite");
+        let _ = std::fs::remove_file(&p);
+        let clock = Arc::new(TestClock::new(T0));
+        let cfg = Config { tag_quarantine_days: 90, ..Config::default() };
+        let s = Store::open_configured(&p, clock.clone() as Arc<dyn Clock>, &cfg).unwrap();
+        assert_eq!(s.limits(), crate::store::StoreLimits::from_config(&cfg).unwrap());
+        assert_ne!(s.limits(), crate::store::StoreLimits::from_config(&Config::default()).unwrap());
+        drop(s);
+        // Reopening the current version works; a newer schema is refused.
+        assert!(Store::open(&p, clock.clone() as Arc<dyn Clock>).is_ok());
+        rusqlite::Connection::open(&p).unwrap().pragma_update(None, "user_version", 2).unwrap();
+        assert!(matches!(
+            Store::open(&p, clock as Arc<dyn Clock>),
+            Err(crate::store::StoreError::Schema(2))
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

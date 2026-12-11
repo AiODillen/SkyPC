@@ -43,9 +43,10 @@ fn cfg() -> Config {
 
 fn env_with(config: &Config) -> Env {
     let clock = Arc::new(TestClock::new(START));
-    let store = Store::open(
+    let store = Store::open_configured(
         std::path::Path::new(":memory:"),
         clock.clone() as Arc<dyn Clock>,
+        config,
     )
     .unwrap();
     let state = AppState::new(config, clock.clone() as Arc<dyn Clock>, store.clone()).unwrap();
@@ -277,9 +278,14 @@ async fn delete_me_removes_friends_and_tag() {
             c.execute("INSERT INTO requests (from_key, to_key, created_ms) VALUES (?1, ?2, ?3)", rusqlite::params![kb.as_slice(), ka.as_slice(), now]).unwrap();
             c.execute("INSERT INTO blocks (blocker, blocked, created_ms) VALUES (?1, ?2, ?3)", rusqlite::params![ka.as_slice(), kb.as_slice(), now]).unwrap();
             c.execute("INSERT INTO reports (reported, reporter, title, created_ms) VALUES (?1, ?2, 'x', ?3)", rusqlite::params![ka.as_slice(), kb.as_slice(), now]).unwrap();
+            // A report BY the key (about b): removed with the key.
+            c.execute("INSERT INTO reports (reported, reporter, title, created_ms) VALUES (?1, ?2, 'y', ?3)", rusqlite::params![kb.as_slice(), ka.as_slice(), now]).unwrap();
         })
         .await
         .unwrap();
+    // A rename leaves a quarantine entry for "Ash" naming a as its holder.
+    assert_eq!(e.rename(&a, "Misty").await.status(), StatusCode::OK);
+    assert_eq!(e.count("SELECT COUNT(*) FROM quarantine WHERE holder = ?1", ka).await, 1);
     let resp = e.delete_me(&a).await;
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
     assert_eq!(e.count("SELECT COUNT(*) FROM accounts WHERE key = ?1", ka).await, 0);
@@ -288,6 +294,10 @@ async fn delete_me_removes_friends_and_tag() {
     assert_eq!(e.count("SELECT COUNT(*) FROM blocks WHERE blocker = ?1 OR blocked = ?1", ka).await, 0);
     // Reports about the key stay (30 days, abuse handling).
     assert_eq!(e.count("SELECT COUNT(*) FROM reports WHERE reported = ?1", ka).await, 1);
+    // Reports made by the key go.
+    assert_eq!(e.count("SELECT COUNT(*) FROM reports WHERE reporter = ?1", ka).await, 0);
+    // The rename quarantine no longer names the key.
+    assert_eq!(e.count("SELECT COUNT(*) FROM quarantine WHERE holder = ?1", ka).await, 0);
     // b keeps its tag.
     assert_eq!(e.count("SELECT COUNT(*) FROM accounts WHERE key = ?1", kb).await, 1);
     // The freed number is quarantined.
@@ -296,14 +306,18 @@ async fn delete_me_removes_friends_and_tag() {
         .store
         .call_async(move |db| {
             db.conn()
-                .query_row("SELECT COUNT(*) FROM quarantine WHERE skel = 'ash' AND number = ?1", [number], |r| r.get::<_, i64>(0))
+                .query_row("SELECT COUNT(*) FROM quarantine WHERE skel IN ('ash', 'misty') AND number = ?1 AND holder IS NULL", [number], |r| r.get::<_, i64>(0))
                 .unwrap()
         })
         .await
         .unwrap();
-    assert_eq!(q, 1);
+    assert_eq!(q, 2, "old (rename) and last display name, both anonymous");
     // The key is gone: its signed requests are refused.
     assert_eq!(e.delete_me(&a).await.status(), StatusCode::UNAUTHORIZED);
+    // A ban outlives deleting the account (moderation data, like reports about the key).
+    e.store.ban_async(kb).await.unwrap();
+    assert!(e.store.delete_key_async(kb, e.now()).await.unwrap());
+    assert_eq!(e.count("SELECT COUNT(*) FROM bans WHERE key = ?1", kb).await, 1);
 }
 
 #[tokio::test]
@@ -441,4 +455,138 @@ async fn register_gate_consumed_once() {
         auth.verify_register(gate, &parts.headers, "POST", "/v1/register", &body, &pk(&a)),
         Err(AuthError::Replay)
     );
+}
+
+fn hex_pk(key: &SigningKey) -> String {
+    hex(&pk(key))
+}
+
+#[tokio::test]
+async fn junk_without_pow_cannot_drain_registration_bucket() {
+    let config = Config {
+        auth_register_burst: 2,
+        auth_register_per_s: 1,
+        ..cfg()
+    };
+    let mut e = env_with(&config);
+    // Five addresses send registrations with a bad proof, one per second each, for 10 s.
+    for round in 0..10u8 {
+        for i in 0..5u8 {
+            let from = addr(100 + i);
+            let ch = e.challenge(from).await;
+            let junk = sk(200 + i);
+            let mut bad = 0u64;
+            while skypc_server::register::pow_ok(&ch.mac_bytes().unwrap(), &pk(&junk), bad, ch.difficulty) {
+                bad += 1;
+            }
+            let r = e.register_req(&junk, "Junk", &ch, bad, from);
+            let resp = e.send(r).await;
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN, "round {round} addr {i}");
+        }
+        e.clock.advance(1000);
+    }
+    // The global registration bucket is untouched: an honest client registers at once.
+    let resp = e.register(&sk(1), "Ash", addr(50)).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn name_full_over_http() {
+    let config = Config {
+        tag_min: 1000,
+        tag_max: 1000,
+        max_owners_per_name: 1,
+        ..cfg()
+    };
+    let mut e = env_with(&config);
+    assert_eq!(e.register_ok(&sk(1), "Ash").await, "Ash#1000");
+    let resp = e.register(&sk(2), "A5h", addr(1)).await;
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    assert_eq!(body_json(resp).await["error"], "name_full");
+}
+
+#[tokio::test]
+async fn second_registration_same_key_conflict() {
+    let mut e = env();
+    e.register_ok(&sk(1), "Ash").await;
+    let resp = e.register(&sk(1), "Misty", addr(1)).await;
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    assert_eq!(body_json(resp).await["error"], "conflict");
+}
+
+#[tokio::test]
+async fn rename_name_taken_by_other_key() {
+    let config = Config {
+        tag_min: 1000,
+        tag_max: 1000,
+        max_owners_per_name: 1,
+        ..cfg()
+    };
+    let mut e = env_with(&config);
+    e.register_ok(&sk(1), "Ash").await;
+    e.register_ok(&sk(2), "Misty").await;
+    // Both hold number 1000: Misty cannot become Ash#1000 (nor a look-alike of it).
+    let resp = e.rename(&sk(2), "ASH").await;
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    assert_eq!(body_json(resp).await["error"], "name_taken");
+    assert_eq!(e.rename(&sk(2), "Brock").await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn eu_accented_name_registers() {
+    let mut e = env();
+    let key = sk(1);
+    let ch = e.challenge(addr(1)).await;
+    let pow = solve_pow(&ch, &pk(&key));
+    let body = json!({"public_key": hex_pk(&key), "name": "Zo\u{e9}", "region": "eu", "challenge": ch, "pow": pow}).to_string();
+    let r = e.signed(&key, "POST", "/v1/register", body.as_bytes(), addr(1));
+    let resp = e.send(r).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(body_json(resp).await["tag"].as_str().unwrap().starts_with("Zo\u{e9}#"));
+    // A Cyrillic look-alike is refused.
+    let resp = e.register(&sk(2), "\u{410}sh", addr(1)).await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(resp).await["error"], "invalid_name");
+}
+
+#[tokio::test]
+async fn denylisted_name_refused() {
+    let dir = std::env::temp_dir().join(format!("skypc-deny-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("deny.txt");
+    std::fs::write(&path, "# comment\nbadword\n\n").unwrap();
+    let config = Config {
+        name_denylist: Some(path.clone()),
+        ..cfg()
+    };
+    let mut e = env_with(&config);
+    for name in ["Badword", "xBADW0RDx", "Bad-word"] {
+        let resp = e.register(&sk(1), name, addr(1)).await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{name}");
+        assert_eq!(body_json(resp).await["error"], "invalid_name");
+    }
+    e.register_ok(&sk(1), "Ash").await;
+    let resp = e.rename(&sk(1), "Badword").await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    // A missing list file is a startup error.
+    let missing = Config {
+        name_denylist: Some(dir.join("nope.txt")),
+        ..cfg()
+    };
+    let clock = Arc::new(TestClock::new(START));
+    let store = Store::open_configured(std::path::Path::new(":memory:"), clock.clone() as Arc<dyn Clock>, &missing).unwrap();
+    assert!(AppState::new(&missing, clock as Arc<dyn Clock>, store).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn app_state_refuses_store_with_other_limits() {
+    let clock = Arc::new(TestClock::new(START));
+    let store = Store::open(std::path::Path::new(":memory:"), clock.clone() as Arc<dyn Clock>).unwrap();
+    let other = Config {
+        tag_quarantine_days: 90,
+        ..cfg()
+    };
+    assert!(AppState::new(&other, clock.clone() as Arc<dyn Clock>, store.clone()).is_err());
+    assert!(AppState::new(&cfg(), clock as Arc<dyn Clock>, store).is_ok());
 }

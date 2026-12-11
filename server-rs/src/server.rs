@@ -20,7 +20,8 @@ use crate::auth::{Auth, BanCheck, KeyLookup, require_signed};
 use crate::clock::Clock;
 use crate::config::{Config, ConfigError};
 use crate::register::{self, Registrar};
-use crate::store::Store;
+use crate::store::{Store, StoreLimits};
+use crate::tags::NameFilter;
 
 /// Shared state of every handler; cheap to clone.
 #[derive(Clone)]
@@ -28,16 +29,28 @@ pub struct AppState {
     auth: Arc<Auth>,
     store: Store,
     registrar: Arc<Registrar>,
+    names: Arc<NameFilter>,
 }
 
 impl AppState {
-    /// Build the signed-request check (backed by the store's key and ban cache) and the
-    /// registrar. Open `store` with the same config ([`Store::open_with`]). The process start
-    /// time for the signed-request warm-up is taken from `clock` now.
+    /// Build the signed-request check (backed by the store's key and ban cache), the registrar
+    /// and the name deny list (loaded from `config.name_denylist`). `store` must have been
+    /// opened with the same config ([`Store::open_configured`]): its tag limits are compared.
+    /// The process start time for the signed-request warm-up is taken from `clock` now.
     ///
     /// # Errors
-    /// [`ConfigError`] for an invalid config.
+    /// [`ConfigError`] for an invalid config, a store opened with other tag limits, or an
+    /// unreadable deny list.
     pub fn new(config: &Config, clock: Arc<dyn Clock>, store: Store) -> Result<Self, ConfigError> {
+        if StoreLimits::from_config(config)? != store.limits() {
+            return Err(ConfigError(
+                "the store was opened with other tag limits than this config".into(),
+            ));
+        }
+        let names = match &config.name_denylist {
+            Some(p) => NameFilter::load(p)?,
+            None => NameFilter::default(),
+        };
         let cache = store.cache();
         let auth = Auth::new(
             config,
@@ -49,6 +62,7 @@ impl AppState {
             auth: Arc::new(auth),
             store,
             registrar: Arc::new(Registrar::new(config)?),
+            names: Arc::new(names),
         })
     }
 
@@ -62,6 +76,12 @@ impl AppState {
     #[must_use]
     pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// The name deny list.
+    #[must_use]
+    pub fn name_filter(&self) -> &NameFilter {
+        &self.names
     }
 
     /// The registration challenge and difficulty state.
