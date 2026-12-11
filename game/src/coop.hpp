@@ -135,5 +135,6 @@ int ask_message_yes_no(NtrCpu* c);
 int ask_name(NtrCpu* c);
 int try_recruit(NtrCpu* c);
 int recruit_tail(NtrCpu* c);
+int recruit_message(NtrCpu* c);
 int recruiting_player();  // (1-based) whose recruiting this game waits for; 0: none
 }  // namespace coop::turns

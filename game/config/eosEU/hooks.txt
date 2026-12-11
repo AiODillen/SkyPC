@@ -380,6 +380,7 @@ ov029 0234f504 instead eos_turn_stairs           # StairsMenuAfterStep
 ov029 023506f8 instead eos_ask_moves             # the "forget which move?" menu: one player answers for all games
 ov029 0234e118 instead eos_ask_yes_no            # YesNoMenu while turns run (the shop's buy and sell)
 ov029 0234e3c0 instead eos_ask_join              # ov29_0234D7C0: a recruit's "may I join?" and "a nickname?"
+ov029 0230f0cc instead eos_recruit_message         # ov29_0230E658(message id): "joined the team" -> "sent to Chimecho Assembly"
 ov029 0230ed98 jump eos_recruit_tail 0230ef98       # TryRecruit: the recruit goes to the roster (assembly), not into a team slot
 ov029 0230ead8 instead eos_try_recruit            # TryRecruit: who defeated the recruit answers about it
 ov029 0234fc14 instead eos_ask_name              # DungeonModeSetupAndShowNameKeyboard

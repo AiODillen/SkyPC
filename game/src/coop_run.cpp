@@ -733,6 +733,28 @@ int try_recruit(NtrCpu* c) {  // TryRecruit(defeater, recruit, info)
     }
     return done;
 }
+// The "joined the team" message of TryRecruit, said for the assembly instead (the name is the member's, at +0x5E).
+int recruit_message(NtrCpu* c) {
+    if (!recruiting_here || c->r[0] != 0xC7E) return 0;
+    const uint32_t member = c->r[13] + 0xAC;
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    ntr_call(c, 0x02025B54);  // AllocateTemp1024ByteBufferFromPool
+    const uint32_t buf = c->r[0];
+    std::string text;
+    for (uint32_t i = 0; i < 10 && ntr_rd8(c, member + 0x5E + i); ++i) text += char(ntr_rd8(c, member + 0x5E + i));
+    text += " was sent to Chimecho Assembly!";
+    for (size_t i = 0; i <= text.size(); ++i) ntr_wr8(c, buf + uint32_t(i), i < text.size() ? uint8_t(text[i]) : 0);
+    c->r[0] = buf;
+    ntr_call(c, 0x0234C750);  // ov29_0234BB50
+    ntr_call(c, 0x0234BC34);  // GetMessageLogPreprocessorArgs
+    c->r[1] = c->r[0], c->r[0] = buf, c->r[2] = 0, c->r[3] = 0;
+    c->r[13] = (c->r[13] - 32) & ~7u;
+    ntr_wr32(c, c->r[13], 1);
+    ntr_call(c, 0x0234E2C8);  // ov29_0234D6C8: the message window
+    std::memcpy(c->r, saved, sizeof saved);
+    return 1;
+}
 // Inside TryRecruit, where it would put the recruit into a team slot: it goes to the roster instead, and leaves the floor.
 int recruit_tail(NtrCpu* c) {
     if (!recruiting_here) return 0;
@@ -755,6 +777,7 @@ extern "C" int eos_test_recruit(NtrCpu* c) {  // RecruitCheck: (testing) a defea
 }
 extern "C" int eos_ask_join(NtrCpu* c) { return coop::turns::ask_message_yes_no(c); }
 extern "C" int eos_try_recruit(NtrCpu* c) { return coop::turns::try_recruit(c); }
+extern "C" int eos_recruit_message(NtrCpu* c) { return coop::turns::recruit_message(c); }
 extern "C" int eos_recruit_tail(NtrCpu* c) { return coop::turns::recruit_tail(c); }
 extern "C" int eos_ask_name(NtrCpu* c) { return coop::turns::ask_name(c); }
 

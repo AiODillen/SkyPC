@@ -186,6 +186,8 @@ def main():
             if len({tuple(v) for v in lists.values()}) != 1:
                 fails.append("the answers differ between the games")
             done = {side: re.findall(r"^seamless: test: recruited (\d+)", t, re.M) for side, t in text.items()}
+            if not re.search(r"sent to the assembly", text["two"] + text["one"]):
+                fails.append("no recruit was sent to the assembly")
             sent = {side: len(re.findall(r"^seamless: recruit sent to the assembly", t, re.M)) for side, t in text.items()}
             if sorted(sent.values()) != [0, 1]:  # only the defeater's game gets the recruit, and in its roster
                 fails.append(f"the recruit should go to one game's assembly only: {sent}")
