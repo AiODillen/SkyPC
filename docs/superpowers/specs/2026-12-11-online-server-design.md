@@ -1,6 +1,6 @@
 # SkyPC online server (Rust): design (2026-12-11)
 
-Status: **design, not approved yet.** Approach A was chosen by the owner on 2026-12-11. Lines marked **(call)** were decided
+Status: **design, reviewed by an Opus security/design reviewer on 2026-12-11 (see the last section, which supersedes earlier text); not approved yet.** Approach A was chosen by the owner on 2026-12-11. Lines marked **(call)** were decided
 by the writer; everything else was said by the owner.
 
 ## Intent
@@ -204,3 +204,68 @@ deny-list format, and the container hardening details.
 - **Full names.** A name with 9000 owners answers "name full"; the player picks another. One tag per key.
 - **Certificates and testing.** Stages 1 to 4 run and are tested with a self-signed certificate (the test client trusts it
   by an explicit option); the real domain and ACME or origin certificates come in stage 6.
+
+## Revisions after the Opus review (2026-12-11; these supersede anything above that disagrees)
+
+Accepted (the reviewer was right); the writer's calls unless stated.
+
+**Security and protocol**
+1. **Origin protection.** The API and relay are one process, and the relay's IP is public (players reach it), so a CDN in front of
+   HTTPS alone protects nothing. The HTTPS origin gets **no inbound HTTPS**: Cloudflare Tunnel (outbound only) or, if a tunnel
+   is not used, Authenticated Origin Pulls (mTLS) in addition to the IP allow-list. The docs say plainly that the relay IP is public.
+2. **Tickets are random single-use tokens** (128 bit) in the room's pending-join table, bound to the joiner's identity key hash.
+   At the relay the client signs (cookie || ticket) with that key. One pending join per listing per joiner. This replaces the
+   signed-ticket design and its rotating server key (nothing key-related is persisted for tickets).
+3. **Host consent first.** A join request goes to the host at once over the relay control channel (or `GET /v1/events?wait=25`
+   long-poll while the host is not connected); the ticket is issued only after the host accepts (or auto-accept is on). Relay
+   control messages: `KICK slot` by the host; a block of someone in the room kicks them.
+4. **No Noise.** libsodium has no Noise and hand-rolling it in C++ would be the custom crypto approach B was rejected for.
+   Instead: the **host makes a per-session key and seals it to each guest's certified X25519 key** (`crypto_box_seal`); game
+   packets use `crypto_aead_xchacha20poly1305_ietf` with an explicit 64-bit counter in the header. The header (room id, slot,
+   counter) is the additional data. Topology is a **star** (guests talk to the host), as in `docs/COOP.md` turn sync. The
+   guest's X25519 key is certified by its Ed25519 identity key; clients **pin the Ed25519 identity key per tag** (not the X25519 key).
+   A client-crypto spike (libsodium seal/AEAD in C++, test vectors against the Rust server's tests) moves to stage 2.
+5. **Replay and addresses.** A sliding replay window of 1024 counters (RFC 6479 style); a per-session counter limit forces a
+   new session key before 2^40 packets. The relay accepts member packets only from the (connection id, source address) pair
+   that proved itself; a changed address (NAT rebinding) needs a fresh cookie and a new identity-key signature.
+6. **No addresses in relay control messages**, ever: PEER-style messages carry slot numbers and tags only (the old
+   `skypc_relay.py` leaked them; a test asserts it).
+7. **Bandwidth.** Real traffic is a few KiB/s per room. Limits: 32 KiB/s sustained per room, a one-time burst sized to a
+   save plus slack (only when a transfer is announced), a global egress cap, and at most two rooms per identity key and four
+   per address; fan-out (1 to 3) counts against the budget.
+8. **Signed requests.** The signed string has a domain prefix and version, the audience (host name), method, path **and query**,
+   body hash, timestamp, nonce and key id; `verify_strict`. Nonce window at least as long as the skew tolerance (60 s), and
+   timestamps from before process start are refused. Every error carries the server time so clients with a wrong clock can
+   correct themselves. Check order: address bucket, size and parse, key lookup (cached), verify. `register` is signed by the
+   key being registered (proof of possession).
+9. **CGNAT-safe limits.** Authenticated endpoints are limited per key first, per address only with a loose ceiling; strict
+   per-address limits apply to unauthenticated endpoints (challenge, register) only.
+10. **Registration PoW** uses a stateless HMAC'd challenge (`GET /v1/register/challenge`: server time, difficulty); the proof
+    covers challenge || public key. Stated plainly: a speed bump, not a wall. The 30-minute new-key gate is the real brake.
+    Moderators can ban an address or /64 **in memory for hours** (not on disk).
+11. **Restart.** On SIGTERM the server drains (no new rooms, announces, closes after N seconds). Members hold a server-signed
+    room credential (HMAC key, room id, slot, key hash, expiry 6 h); after a restart the relay recreates the room from the first
+    valid credential, the peers' sessions survive (the relay is blind). The game treats "relay gone" as pause and reconnect.
+12. **Firewall.** `notrack` for the relay's UDP port in the raw table (no conntrack exhaustion); the cookie check is the per-source
+    decision; no connection-rate meter that can fill a table.
+
+**Identity, tags and privacy**
+13. **Tags.** Names are limited to the game's own name character set per region (no look-alike characters), compared after
+    normalisation; a freed number is **quarantined 60 days** before reuse; the **display name is a separate field** that
+    defaults to the hero's name, with a rate-limited rename (one per 30 days), so "name full" no longer blocks anyone.
+14. **No contradiction on addresses:** logs hold no addresses; a keyed hash that rotates daily is logged for abuse correlation.
+    `DELETE /v1/me` removes everything except reports about the key (kept 30 days for abuse handling; stated in the menu).
+    A privacy note is part of the docs: the public key is a stable pseudonymous identifier; the CDN sees friend graph and
+    presence unless a tunnel is used; the audience includes minors, so no free chat, no voice, no location.
+15. **Listings.** Titles are **preset phrases and tags**, not free text (no moderation queue needed); listings carry the ROM
+    region/hash and the build id, and the server has a minimum client version (old builds get a readable refusal).
+
+**Smaller points accepted**
+- Presence and invitations over a long-poll `GET /v1/events?wait=25` (instant delivery without a persistent connection).
+- "Appear offline" setting and per-friend hiding. Report someone in a current session, not only a listing.
+- Key file: Windows user-only ACL (or DPAPI) instead of a file mode; key export/import (a recovery file) in settings.
+- SQLite: one writer through `spawn_blocking`, plus a backup job (loss of the file loses every tag).
+- Tests: an injectable clock for expiry, nonce window and buckets; the load test reports Ed25519 verifies per second on 1 vCPU.
+- Migration: `skypc_relay.py`, the old room codes and `--coop-relay` are removed when the client switches; no compatibility.
+- Crate list: drop `snow`; add `crypto_box`/`chacha20poly1305` (or `sodiumoxide`-free `libsodium-sys` only for the test client),
+  keep `axum`, `rustls`, `ed25519-dalek`, `rusqlite`, `tokio`, `governor`, `tracing`.
