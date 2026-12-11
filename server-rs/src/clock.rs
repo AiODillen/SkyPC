@@ -37,6 +37,11 @@ impl TestClock {
     pub fn advance(&self, ms: u64) {
         self.now.fetch_add(ms, Ordering::SeqCst);
     }
+
+    /// Set the clock to `ms` (also backwards, to simulate a clock step).
+    pub fn set(&self, ms: u64) {
+        self.now.store(ms, Ordering::SeqCst);
+    }
 }
 
 impl Clock for TestClock {
@@ -54,6 +59,8 @@ mod tests {
         let c = TestClock::new(10);
         c.advance(5);
         assert_eq!(c.now_ms(), 15);
+        c.set(3);
+        assert_eq!(c.now_ms(), 3);
         assert!(SystemClock.now_ms() > 0);
     }
 }

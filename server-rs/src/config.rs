@@ -69,6 +69,15 @@ pub struct Config {
     pub auth_key_per_s: u32,
     /// Signed requests: per-key bucket size.
     pub auth_key_burst: u32,
+    /// Signed requests: per-/48 bucket refill for IPv6 (a coarser second level, so cycling
+    /// through the 65536 /64s of one /48 does not multiply the per-address allowance).
+    pub auth_addr48_per_s: u32,
+    /// Signed requests: per-/48 bucket size.
+    pub auth_addr48_burst: u32,
+    /// Signed requests: global bucket refill, verifications per second (guards the CPU).
+    pub auth_global_per_s: u32,
+    /// Signed requests: global bucket size.
+    pub auth_global_burst: u32,
     /// Header carrying the real client address behind a reverse proxy; off (None) by default.
     pub trusted_client_header: Option<String>,
     /// Only trust that header when the peer is this proxy; off (None) by default.
@@ -104,6 +113,10 @@ impl Default for Config {
             auth_addr_burst: 200,
             auth_key_per_s: 10,
             auth_key_burst: 40,
+            auth_addr48_per_s: 200,
+            auth_addr48_burst: 800,
+            auth_global_per_s: 3000,
+            auth_global_burst: 6000,
             trusted_client_header: None,
             trusted_proxy_source: None,
         }
@@ -111,6 +124,18 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Live nonces one key may hold in the replay window: per-key rate x skew x 2 (a nonce
+    /// lives up to two skews when its timestamp is ahead) + the per-key burst. A key within
+    /// its rate limit never hits this; it only stops one key from filling the shared memory.
+    #[must_use]
+    pub fn auth_nonce_quota_per_key(&self) -> usize {
+        let n = u64::from(self.auth_key_per_s)
+            .saturating_mul(self.clock_skew_s)
+            .saturating_mul(2)
+            .saturating_add(u64::from(self.auth_key_burst));
+        usize::try_from(n).unwrap_or(usize::MAX)
+    }
+
     /// Parse a TOML document; missing keys take defaults, unknown keys are an error.
     ///
     /// # Errors
@@ -136,7 +161,19 @@ impl Config {
         if self.audience.is_empty() || !self.audience.bytes().all(|b| b.is_ascii_graphic()) {
             return bad("audience must be a non-empty host name");
         }
-        let nonzero: [(&str, u64); 23] = [
+        match (&self.trusted_client_header, &self.trusted_proxy_source) {
+            (None, None) => {}
+            (Some(h), Some(p)) => {
+                if axum::http::HeaderName::try_from(h.as_str()).is_err() {
+                    return bad("trusted_client_header is not a header name");
+                }
+                if p.parse::<std::net::IpAddr>().is_err() {
+                    return bad("trusted_proxy_source is not an IP address");
+                }
+            }
+            _ => return bad("trusted_client_header and trusted_proxy_source must be set together"),
+        }
+        let nonzero: [(&str, u64); 27] = [
             ("max_friends", self.max_friends.into()),
             ("max_requests_sent", self.max_requests_sent.into()),
             ("max_requests_received", self.max_requests_received.into()),
@@ -160,6 +197,10 @@ impl Config {
             ("auth_addr_burst", self.auth_addr_burst.into()),
             ("auth_key_per_s", self.auth_key_per_s.into()),
             ("auth_key_burst", self.auth_key_burst.into()),
+            ("auth_addr48_per_s", self.auth_addr48_per_s.into()),
+            ("auth_addr48_burst", self.auth_addr48_burst.into()),
+            ("auth_global_per_s", self.auth_global_per_s.into()),
+            ("auth_global_burst", self.auth_global_burst.into()),
         ];
         for (name, v) in nonzero {
             if v == 0 {
@@ -191,6 +232,8 @@ mod tests {
         assert!(c.trusted_client_header.is_none() && c.trusted_proxy_source.is_none());
         assert_eq!(c.audience, "localhost");
         assert_eq!((c.auth_addr_per_s, c.auth_addr_burst, c.auth_key_per_s, c.auth_key_burst), (50, 200, 10, 40));
+        assert_eq!((c.auth_addr48_per_s, c.auth_addr48_burst), (200, 800));
+        assert_eq!((c.auth_global_per_s, c.auth_global_burst), (3000, 6000));
     }
 
     #[test]
@@ -220,6 +263,24 @@ mod tests {
         bad(|c| c.clock_skew_s = 0);
         bad(|c| c.audience.clear());
         bad(|c| c.audience = "a b".into());
+        bad(|c| c.trusted_client_header = Some("CF-Connecting-IP".into()));
+        bad(|c| c.trusted_proxy_source = Some("198.51.100.1".into()));
+        bad(|c| {
+            c.trusted_client_header = Some("CF-Connecting-IP".into());
+            c.trusted_proxy_source = Some("not-an-ip".into());
+        });
+        bad(|c| {
+            c.trusted_client_header = Some("bad header".into());
+            c.trusted_proxy_source = Some("198.51.100.1".into());
+        });
+        let ok = Config {
+            trusted_client_header: Some("CF-Connecting-IP".into()),
+            trusted_proxy_source: Some("198.51.100.1".into()),
+            ..Config::default()
+        };
+        assert!(ok.validate().is_ok());
+        bad(|c| c.auth_global_burst = 0);
+        bad(|c| c.auth_addr48_per_s = 0);
         bad(|c| c.auth_addr_burst = 0);
         bad(|c| c.auth_key_per_s = 0);
         assert!(Config::from_toml("tag_min = 9000\ntag_max = 1000\n").is_err());

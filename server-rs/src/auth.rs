@@ -24,14 +24,22 @@
 //!
 //! # Checks, in order
 //!
-//! 1. Per-address token bucket (IPv6 grouped per /64), before any parsing: `429`.
-//! 2. Header parse (`401`) and body size against `Config::body_limit_bytes` (`413`), then the
-//!    timestamp: within `clock_skew_s` of server time and not before process start (`401`,
-//!    error `clock`). The nonce memory is in RAM only, so a timestamp from before the process
-//!    started could be a replay of a request the previous process accepted.
-//! 3. Key lookup by key id ([`KeyLookup`], cached by the store): `401`.
-//! 4. `verify_strict` (rejects small-order keys and non-canonical signatures): `401`.
-//! 5. Nonce window (replay), ban check ([`BanCheck`]) and the per-key bucket (`401`/`401`/`429`).
+//! 1. Address buckets, before any parsing: per address (IPv4) or /64 (IPv6), then for IPv6 a
+//!    coarser per-/48 bucket so cycling through the /64s of one site gains nothing: `429`.
+//!    The address is the connection peer; `trusted_client_header` is used only when configured
+//!    together with `trusted_proxy_source` and only for requests from that peer.
+//! 2. Header parse (`401`) and the time check against the real clock, before the body is read:
+//!    within `clock_skew_s` of server time and later than process start + skew (`401`, error
+//!    `clock`). The nonce memory is in RAM only and the old process may have accepted timestamps
+//!    up to one skew ahead, so for about 60 s after each start every request gets `401 clock`.
+//! 3. Global bucket (`auth_global_*`) in front of the expensive work: `429`.
+//! 4. Body size against `Config::body_limit_bytes` (`413`).
+//! 5. Key lookup by key id ([`KeyLookup`], cached by the store), then `verify_strict` (rejects
+//!    small-order keys and non-canonical signatures): `401`. An unknown key id costs one dummy
+//!    verify too, so timing does not tell whether a key is registered.
+//! 6. Ban ([`BanCheck`], `401`) and per-key bucket (`429`), before anything is stored.
+//! 7. Nonce window (replay, `401`) with a per-key quota of live nonces
+//!    ([`Config::auth_nonce_quota_per_key`], `429`) so one key cannot fill the shared memory.
 //!
 //! Every error answer has a JSON body `{"error": <code>, "server_ms": <server time>}` and an
 //! `X-Server-Time` header (decimal ms), so a client with a wrong clock can correct itself and
@@ -42,23 +50,23 @@
 //! The [`require_signed`] middleware does the checks, then puts the verified body back and adds
 //! [`AuthedKey`] to the request; handlers take `AuthedKey` as an extractor. A handler reached
 //! without the middleware refuses with `401` (fail closed).
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::Json;
 use axum::body::{Body, to_bytes};
-use axum::extract::{ConnectInfo, FromRequestParts, OriginalUri, Request, State};
+use axum::extract::{ConnectInfo, FromRef, FromRequestParts, OriginalUri, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use ed25519_dalek::{Signature, VerifyingKey};
+use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
 use sha2::{Digest, Sha256};
 
-use crate::clock::{Clock, SystemClock};
+use crate::clock::Clock;
 use crate::config::{Config, ConfigError};
-use crate::limits::KeyedLimiter;
+use crate::limits::{KeyedLimiter, TokenBucket};
 
 /// Header carrying the key id (16 lowercase hex chars).
 pub const HDR_KEY_ID: &str = "x-skypc-key-id";
@@ -201,36 +209,51 @@ pub fn verify_with_key(msg: &[u8], public_key: &[u8; 32], sig: &[u8; 64]) -> Res
         .map_err(|_| AuthError::BadSignature)
 }
 
-/// The stateless time check: within `skew_ms` of `now_ms` and not before `started_ms`.
+/// The stateless time check against the real clock: within `skew_ms` of `now_ms`, and later
+/// than `started_ms + skew_ms`.
+///
+/// The second rule closes replays across a restart: the previous process may have accepted a
+/// request stamped up to one skew ahead of its clock, and its nonce memory is gone. So for about
+/// one skew (60 s) after each start every signed request gets `401 clock`; the answer carries the
+/// server time and clients retry.
 ///
 /// # Errors
-/// [`AuthError::Skew`] or [`AuthError::TooOld`].
+/// [`AuthError::Skew`] (carrying `now_ms`, the time compared) or [`AuthError::TooOld`].
 pub fn check_time(ts_ms: u64, now_ms: u64, skew_ms: u64, started_ms: u64) -> Result<(), AuthError> {
     if ts_ms.abs_diff(now_ms) > skew_ms {
         return Err(AuthError::Skew { server_ms: now_ms });
     }
-    if ts_ms < started_ms {
+    if ts_ms <= started_ms.saturating_add(skew_ms) {
         return Err(AuthError::TooOld);
     }
     Ok(())
 }
 
 /// Remembers nonces for as long as their timestamp passes the skew check, so a replay inside
-/// the window is caught and one outside it fails the time check. Bounded: when full and nothing
-/// has expired, new requests are refused ([`AuthError::Limited`]) rather than forgetting a live
-/// nonce (which would allow a replay).
+/// the window is caught and one outside it fails the time check.
+///
+/// Bounded twice: a global capacity, and a per-key quota so one key can never fill the shared
+/// memory. When full (globally or for the key) and nothing has expired, new requests are refused
+/// ([`AuthError::Limited`]) rather than forgetting a live nonce (which would allow a replay).
+///
+/// Clock steps: the skew check always uses the real clock. Sweeping uses it too, and the window
+/// remembers the newest timestamp it ever swept (`floor`); any timestamp at or below the floor is
+/// refused ([`AuthError::TooOld`]). So a clock that jumps ahead and back cannot revive a swept
+/// nonce, while honest requests (stamped after the swept ones) keep working without a restart.
 #[derive(Debug)]
 pub struct NonceWindow {
     skew_ms: u64,
     started_ms: u64,
     capacity: usize,
-    high_ms: u64,
-    seen: HashSet<[u8; 16]>,
+    per_key: usize,
+    floor: Option<u64>,
+    seen: HashMap<[u8; 16], Option<[u8; 32]>>,
     order: BTreeSet<(u64, [u8; 16])>,
+    live: HashMap<[u8; 32], usize>,
 }
 
 impl NonceWindow {
-    /// A window accepting timestamps within `skew_ms` of now and not before `started_ms`.
+    /// A window accepting timestamps within `skew_ms` of now and later than `started_ms + skew_ms`.
     #[must_use]
     pub fn new(skew_ms: u64, started_ms: u64) -> Self {
         Self::with_capacity(skew_ms, started_ms, DEFAULT_NONCE_CAPACITY)
@@ -239,46 +262,94 @@ impl NonceWindow {
     /// As [`NonceWindow::new`] with an explicit cap on remembered nonces (at least 1).
     #[must_use]
     pub fn with_capacity(skew_ms: u64, started_ms: u64, capacity: usize) -> Self {
+        Self::with_limits(skew_ms, started_ms, capacity, capacity)
+    }
+
+    /// As [`NonceWindow::with_capacity`] plus a cap of live nonces per key (at least 1) for
+    /// [`NonceWindow::check_key`].
+    #[must_use]
+    pub fn with_limits(skew_ms: u64, started_ms: u64, capacity: usize, per_key: usize) -> Self {
         Self {
             skew_ms,
             started_ms,
             capacity: capacity.max(1),
-            high_ms: 0,
-            seen: HashSet::new(),
+            per_key: per_key.max(1),
+            floor: None,
+            seen: HashMap::new(),
             order: BTreeSet::new(),
+            live: HashMap::new(),
         }
     }
 
-    /// Check the timestamp and record the nonce. Time never runs backwards here: the highest
-    /// `now_ms` seen is used, so a clock step back cannot revive a swept nonce.
+    /// Check the timestamp and record the nonce, without a per-key quota.
     ///
     /// # Errors
     /// [`AuthError::Skew`], [`AuthError::TooOld`], [`AuthError::Replay`] or
     /// [`AuthError::Limited`] (memory full).
     pub fn check(&mut self, ts_ms: u64, nonce: &[u8; 16], now_ms: u64) -> Result<(), AuthError> {
-        let now = now_ms.max(self.high_ms);
-        self.high_ms = now;
-        check_time(ts_ms, now, self.skew_ms, self.started_ms)?;
-        self.sweep(now);
-        if self.seen.contains(nonce) {
+        self.record(None, ts_ms, nonce, now_ms)
+    }
+
+    /// As [`NonceWindow::check`], counted against `key`'s quota of live nonces.
+    ///
+    /// # Errors
+    /// As [`NonceWindow::check`]; [`AuthError::Limited`] also when `key` is at its quota.
+    pub fn check_key(
+        &mut self,
+        key: &[u8; 32],
+        ts_ms: u64,
+        nonce: &[u8; 16],
+        now_ms: u64,
+    ) -> Result<(), AuthError> {
+        self.record(Some(*key), ts_ms, nonce, now_ms)
+    }
+
+    fn record(
+        &mut self,
+        key: Option<[u8; 32]>,
+        ts_ms: u64,
+        nonce: &[u8; 16],
+        now_ms: u64,
+    ) -> Result<(), AuthError> {
+        check_time(ts_ms, now_ms, self.skew_ms, self.started_ms)?;
+        self.sweep(now_ms);
+        if self.floor.is_some_and(|f| ts_ms <= f) {
+            return Err(AuthError::TooOld);
+        }
+        if self.seen.contains_key(nonce) {
             return Err(AuthError::Replay);
         }
         if self.seen.len() >= self.capacity {
             return Err(AuthError::Limited);
         }
-        self.seen.insert(*nonce);
+        if let Some(k) = key {
+            let n = self.live.entry(k).or_insert(0);
+            if *n >= self.per_key {
+                return Err(AuthError::Limited);
+            }
+            *n += 1;
+        }
+        self.seen.insert(*nonce, key);
         self.order.insert((ts_ms, *nonce));
         Ok(())
     }
 
-    /// Drop nonces whose timestamp can no longer pass the skew check.
+    /// Drop nonces whose timestamp can no longer pass the skew check; raise the floor.
     fn sweep(&mut self, now: u64) {
         while let Some(&(ts, n)) = self.order.first() {
             if ts.saturating_add(self.skew_ms) >= now {
                 break;
             }
             self.order.pop_first();
-            self.seen.remove(&n);
+            self.floor = Some(self.floor.map_or(ts, |f| f.max(ts)));
+            if let Some(Some(k)) = self.seen.remove(&n)
+                && let Some(c) = self.live.get_mut(&k)
+            {
+                *c = c.saturating_sub(1);
+                if *c == 0 {
+                    self.live.remove(&k);
+                }
+            }
         }
     }
 
@@ -347,15 +418,22 @@ impl BanCheck for NoBans {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AuthedKey(pub [u8; 32]);
 
-impl<S: Send + Sync> FromRequestParts<S> for AuthedKey {
+/// Needs `Arc<Auth>` in the router state (for the server time in the rejection).
+impl<S> FromRequestParts<S> for AuthedKey
+where
+    S: Send + Sync,
+    Arc<Auth>: FromRef<S>,
+{
     type Rejection = Response;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        parts
-            .extensions
-            .get::<AuthedKey>()
-            .copied()
-            .ok_or_else(|| error_response(AuthError::BadSignature, SystemClock.now_ms()))
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        match parts.extensions.get::<AuthedKey>() {
+            Some(k) => Ok(*k),
+            None => {
+                let auth = Arc::<Auth>::from_ref(state);
+                Err(error_response(AuthError::BadSignature, auth.now_ms()))
+            }
+        }
     }
 }
 
@@ -370,7 +448,10 @@ pub struct Auth {
     bans: Arc<dyn BanCheck>,
     nonces: Mutex<NonceWindow>,
     by_addr: KeyedLimiter<IpAddr>,
+    by_48: KeyedLimiter<Ipv6Addr>,
+    global: Mutex<TokenBucket>,
     by_key: KeyedLimiter<[u8; 32]>,
+    dummy_key: [u8; 32],
     client_header: Option<HeaderName>,
     proxy_source: Option<IpAddr>,
 }
@@ -379,7 +460,8 @@ impl Auth {
     /// Build from config. The process start time is taken from `clock` now.
     ///
     /// # Errors
-    /// [`ConfigError`] if the config is invalid or the trusted header / proxy address do not parse.
+    /// [`ConfigError`] if the config is invalid, the audience is the placeholder `localhost`,
+    /// or the per-key nonce quota is not well below the global nonce capacity.
     pub fn new(
         config: &Config,
         clock: Arc<dyn Clock>,
@@ -387,6 +469,17 @@ impl Auth {
         bans: Arc<dyn BanCheck>,
     ) -> Result<Self, ConfigError> {
         config.validate()?;
+        if config.audience == "localhost" {
+            return Err(ConfigError(
+                "audience must be the public host name, not the default localhost".into(),
+            ));
+        }
+        let quota = config.auth_nonce_quota_per_key();
+        if quota.saturating_mul(4) > DEFAULT_NONCE_CAPACITY {
+            return Err(ConfigError(
+                "per-key nonce quota (auth_key_per_s x clock_skew_s x 2 + auth_key_burst) too large".into(),
+            ));
+        }
         let client_header = config
             .trusted_client_header
             .as_deref()
@@ -403,11 +496,6 @@ impl Auth {
                     .map_err(|_| ConfigError("trusted_proxy_source is not an IP address".into()))
             })
             .transpose()?;
-        if proxy_source.is_some() && client_header.is_none() {
-            return Err(ConfigError(
-                "trusted_proxy_source needs trusted_client_header".into(),
-            ));
-        }
         let skew_ms = config.clock_skew_s.saturating_mul(1000);
         let started_ms = clock.now_ms();
         Ok(Self {
@@ -418,12 +506,29 @@ impl Auth {
             clock,
             keys,
             bans,
-            nonces: Mutex::new(NonceWindow::new(skew_ms, started_ms)),
+            nonces: Mutex::new(NonceWindow::with_limits(
+                skew_ms,
+                started_ms,
+                DEFAULT_NONCE_CAPACITY,
+                quota,
+            )),
             by_addr: KeyedLimiter::new(
                 f64::from(config.auth_addr_per_s),
                 f64::from(config.auth_addr_burst),
                 ADDR_LIMITER_KEYS,
             ),
+            by_48: KeyedLimiter::new(
+                f64::from(config.auth_addr48_per_s),
+                f64::from(config.auth_addr48_burst),
+                ADDR_LIMITER_KEYS,
+            ),
+            global: Mutex::new(TokenBucket::new(
+                f64::from(config.auth_global_per_s),
+                f64::from(config.auth_global_burst),
+            )),
+            dummy_key: SigningKey::from_bytes(&[0x5a; 32])
+                .verifying_key()
+                .to_bytes(),
             by_key: KeyedLimiter::new(
                 f64::from(config.auth_key_per_s),
                 f64::from(config.auth_key_burst),
@@ -432,6 +537,15 @@ impl Auth {
             client_header,
             proxy_source,
         })
+    }
+
+    /// Number of nonces in the replay window.
+    #[must_use]
+    pub fn remembered_nonces(&self) -> usize {
+        self.nonces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
     }
 
     /// Server time in ms.
@@ -446,7 +560,7 @@ impl Auth {
         &self.audience
     }
 
-    /// Process start time in ms; earlier timestamps are refused.
+    /// Process start time in ms; timestamps up to one skew after it are refused.
     #[must_use]
     pub fn started_ms(&self) -> u64 {
         self.started_ms
@@ -456,13 +570,18 @@ impl Auth {
     /// [`verify_with_key`]); call only after the signature was verified.
     ///
     /// # Errors
-    /// As [`NonceWindow::check`].
-    pub fn check_nonce(&self, ts_ms: u64, nonce: &[u8; 16]) -> Result<(), AuthError> {
+    /// As [`NonceWindow::check_key`].
+    pub fn check_nonce(
+        &self,
+        key: &[u8; 32],
+        ts_ms: u64,
+        nonce: &[u8; 16],
+    ) -> Result<(), AuthError> {
         let now = self.now_ms();
         self.nonces
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .check(ts_ms, nonce, now)
+            .check_key(key, ts_ms, nonce, now)
     }
 
     /// The address used for the per-address bucket: the connection's peer, or the trusted
@@ -483,7 +602,8 @@ impl Auth {
 
     async fn check(&self, req: Request) -> Result<Request, AuthError> {
         let now = self.now_ms();
-        // 1. Address bucket, before anything else is looked at.
+        // 1. Address buckets, before anything else is looked at: the address (IPv6 by /64),
+        //    then for IPv6 its /48, so cycling through the /64s of one site gains nothing.
         let peer = req
             .extensions()
             .get::<ConnectInfo<SocketAddr>>()
@@ -491,12 +611,29 @@ impl Auth {
         let addr = self
             .client_addr(req.headers(), peer)
             .ok_or(AuthError::Limited)?;
-        if !self.by_addr.allow(&bucket_ip(addr), now, 1.0) {
+        let bucket = bucket_ip(addr);
+        if !self.by_addr.allow(&bucket, now, 1.0) {
             return Err(AuthError::Limited);
         }
-        // 2. Size and parse.
+        if let IpAddr::V6(v6) = bucket
+            && !self.by_48.allow(&slash48(v6), now, 1.0)
+        {
+            return Err(AuthError::Limited);
+        }
+        // 2. Parse and the stateless time check, before the body is read.
         let (parts, body) = req.into_parts();
         let h = SignedHeaders::parse(&parts.headers).ok_or(AuthError::BadSignature)?;
+        check_time(h.ts, now, self.skew_ms, self.started_ms)?;
+        // 3. Global bucket in front of the expensive part (body read, SHA-256, verify).
+        if !self
+            .global
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take(now, 1.0)
+        {
+            return Err(AuthError::Limited);
+        }
+        // 4. Size.
         let declared = parts
             .headers
             .get(header::CONTENT_LENGTH)
@@ -508,10 +645,8 @@ impl Auth {
         let bytes = to_bytes(body, self.body_limit)
             .await
             .map_err(|_| AuthError::TooLarge)?;
-        check_time(h.ts, now, self.skew_ms, self.started_ms)?;
-        // 3. Key lookup.
-        let key = self.keys.known(&h.key_id).ok_or(AuthError::UnknownKey)?;
-        // 4. Verify.
+        // 5. Key lookup and verify. An unknown key id still costs one verify (against a fixed
+        //    dummy key) so the answer time does not tell whether a key is registered.
         let uri = parts
             .extensions
             .get::<OriginalUri>()
@@ -526,18 +661,23 @@ impl Auth {
             &h.nonce,
             &h.key_id,
         );
+        let Some(key) = self.keys.known(&h.key_id) else {
+            let _ = verify_with_key(&msg, &self.dummy_key, &h.sig);
+            return Err(AuthError::UnknownKey);
+        };
         verify_with_key(&msg, &key, &h.sig)?;
-        // 5. Replay, ban, per-key limit.
-        self.nonces
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .check(h.ts, &h.nonce, now)?;
+        // 6. Ban and per-key bucket, before anything is stored for this key.
         if self.bans.banned(&key) {
             return Err(AuthError::Banned);
         }
         if !self.by_key.allow(&key, now, 1.0) {
             return Err(AuthError::Limited);
         }
+        // 7. Replay window (per-key quota inside).
+        self.nonces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .check_key(&key, h.ts, &h.nonce, now)?;
         let mut req = Request::from_parts(parts, Body::from(bytes));
         req.extensions_mut().insert(AuthedKey(key));
         Ok(req)
@@ -631,6 +771,11 @@ fn canon_ip(ip: IpAddr) -> IpAddr {
     }
 }
 
+/// The /48 of an IPv6 address (the usual end-site allocation).
+fn slash48(v6: Ipv6Addr) -> Ipv6Addr {
+    Ipv6Addr::from(u128::from(v6) & (!0u128 << 80))
+}
+
 /// Bucket key: IPv4 as is, IPv6 by its /64 (one end site holds a whole /64).
 fn bucket_ip(ip: IpAddr) -> IpAddr {
     match canon_ip(ip) {
@@ -662,6 +807,8 @@ mod tests {
         assert_eq!(bucket_ip(a), "2001:db8:1:2::".parse::<IpAddr>().unwrap());
         let m: IpAddr = "::ffff:198.51.100.7".parse().unwrap();
         assert_eq!(bucket_ip(m), "198.51.100.7".parse::<IpAddr>().unwrap());
+        let v6: Ipv6Addr = "2001:db8:1:2:aaaa::1".parse().unwrap();
+        assert_eq!(slash48(v6), "2001:db8:1::".parse::<Ipv6Addr>().unwrap());
     }
 
     #[test]

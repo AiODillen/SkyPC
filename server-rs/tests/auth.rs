@@ -23,6 +23,10 @@ use tower::ServiceExt;
 
 const T0: u64 = 1_800_000_000_000;
 const AUD: &str = "online.skypc.test";
+/// Default skew in ms.
+const SKEW: u64 = 60_000;
+/// Process start in the tests: requests at T0 are just past the post-start window.
+const START: u64 = T0 - SKEW - 1000;
 
 /// Key lookup that counts calls, to prove which checks run before it.
 struct Counting {
@@ -46,6 +50,7 @@ impl BanCheck for BanAll {
 
 struct Env {
     app: Router,
+    auth: Arc<Auth>,
     clock: Arc<TestClock>,
     keys: Arc<Counting>,
     sk: SigningKey,
@@ -63,30 +68,47 @@ fn cfg() -> Config {
     }
 }
 
-fn env_with(config: Config, bans: Arc<dyn BanCheck>) -> Env {
-    let clock = Arc::new(TestClock::new(T0));
-    let key = sk(7);
-    let mem = MemoryKeys::default();
-    mem.insert(key.verifying_key().to_bytes());
-    let keys = Arc::new(Counting {
-        inner: mem,
-        calls: AtomicUsize::new(0),
-    });
-    let auth = Arc::new(
+fn router(auth: Arc<Auth>) -> Router {
+    Router::new()
+        .route("/v1/echo", post(echo))
+        .route("/v1/listings", get(echo))
+        .route_layer(from_fn_with_state(auth.clone(), require_signed))
+        .with_state(auth)
+}
+
+fn new_auth(
+    config: &Config,
+    clock: &Arc<TestClock>,
+    keys: &Arc<Counting>,
+    bans: Arc<dyn BanCheck>,
+) -> Arc<Auth> {
+    Arc::new(
         Auth::new(
-            &config,
+            config,
             clock.clone() as Arc<dyn Clock>,
             keys.clone() as Arc<dyn KeyLookup>,
             bans,
         )
         .unwrap(),
-    );
-    let app = Router::new()
-        .route("/v1/echo", post(echo))
-        .route("/v1/listings", get(echo))
-        .route_layer(from_fn_with_state(auth, require_signed));
+    )
+}
+
+/// Process starts at START; the clock is then moved to T0, past the post-start window.
+fn env_with(config: Config, bans: Arc<dyn BanCheck>) -> Env {
+    let clock = Arc::new(TestClock::new(START));
+    let key = sk(7);
+    let mem = MemoryKeys::default();
+    mem.insert(key.verifying_key().to_bytes());
+    mem.insert(sk(8).verifying_key().to_bytes());
+    let keys = Arc::new(Counting {
+        inner: mem,
+        calls: AtomicUsize::new(0),
+    });
+    let auth = new_auth(&config, &clock, &keys, bans);
+    clock.advance(T0 - START);
     Env {
-        app,
+        app: router(auth.clone()),
+        auth,
         clock,
         keys,
         sk: key,
@@ -252,9 +274,11 @@ async fn replayed_nonce_rejected() {
 
 #[tokio::test]
 async fn timestamp_before_process_start_rejected() {
-    // Within the 60 s skew, but older than process start: the nonce memory of the previous
-    // process is gone, so this could be a replay of a request it accepted.
+    // Within the 60 s skew, but not after process start + skew: the nonce memory of the
+    // previous process is gone, so this could be a replay of a request it accepted (its
+    // timestamp may have been up to one skew ahead of the old process's clock).
     let mut e = env();
+    assert_eq!(T0 - 1000, START + SKEW);
     let r = e.post(b"x", T0 - 1000);
     let lookups = e.lookups();
     let resp = e.send(r).await;
@@ -265,9 +289,250 @@ async fn timestamp_before_process_start_rejected() {
     assert_eq!(j["error"], "clock");
     assert_eq!(j["server_ms"], T0);
 
-    let mut w = NonceWindow::new(60_000, T0);
+    let r = e.post(b"x", T0 - 999);
+    assert_eq!(e.send(r).await.status(), StatusCode::OK);
+
+    let mut w = NonceWindow::new(SKEW, T0);
     assert_eq!(w.check(T0 - 1, &[1; 16], T0 + 5), Err(AuthError::TooOld));
-    assert_eq!(w.check(T0, &[1; 16], T0 + 5), Ok(()));
+    assert_eq!(
+        w.check(T0 + SKEW, &[1; 16], T0 + SKEW + 5),
+        Err(AuthError::TooOld)
+    );
+    assert_eq!(w.check(T0 + SKEW + 1, &[1; 16], T0 + SKEW + 5), Ok(()));
+}
+
+#[tokio::test]
+async fn replay_after_restart_with_future_timestamp_refused() {
+    // Process A accepts a request stamped 55 s in the future (inside the skew).
+    let mut e = env();
+    let key = e.sk.clone();
+    let n = e.nonce();
+    let t = e.now();
+    let mk = |e: &Env| {
+        e.raw(
+            &key,
+            AUD,
+            "POST",
+            "/v1/echo",
+            "/v1/echo",
+            b"x",
+            b"x",
+            t + 55_000,
+            n,
+        )
+    };
+    assert_eq!(e.send(mk(&e)).await.status(), StatusCode::OK);
+    assert_eq!(
+        e.send(mk(&e)).await.status(),
+        StatusCode::UNAUTHORIZED,
+        "A remembers it"
+    );
+    // Process B starts 5 s later with an empty nonce memory: the captured request is refused.
+    e.clock.advance(5_000);
+    let b = router(new_auth(&cfg(), &e.clock, &e.keys, Arc::new(NoBans)));
+    let resp = b.clone().oneshot(mk(&e)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(server_time(&resp), t + 5_000);
+    assert_eq!(body_json(resp).await["error"], "clock");
+    // Honest requests work again once B is one skew past its start.
+    e.clock.advance(SKEW + 1);
+    let r = e.post(b"x", e.now());
+    assert_eq!(b.oneshot(r).await.unwrap().status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn hostile_key_flooding_nonces_gets_429_while_honest_key_succeeds() {
+    let mut e = env();
+    let hostile = sk(8);
+    let mut limited = 0;
+    for _ in 0..100 {
+        let n = e.nonce();
+        let mut r = e.raw(
+            &hostile,
+            AUD,
+            "POST",
+            "/v1/echo",
+            "/v1/echo",
+            b"x",
+            b"x",
+            e.now(),
+            n,
+        );
+        r.extensions_mut().insert(ConnectInfo(addr(3)));
+        if e.send(r).await.status() == StatusCode::TOO_MANY_REQUESTS {
+            limited += 1;
+        }
+    }
+    assert_eq!(limited, 100 - 40, "the per-key burst is 40");
+    // Refused requests store no nonce: ban and per-key bucket run before the insert.
+    assert_eq!(e.auth.remembered_nonces(), 40);
+    assert!(e.auth.remembered_nonces() <= cfg().auth_nonce_quota_per_key());
+    let r = e.post(b"x", e.now());
+    assert_eq!(e.send(r).await.status(), StatusCode::OK);
+}
+
+#[test]
+fn per_key_nonce_quota_keeps_the_global_cap_out_of_reach() {
+    let c = Config::default();
+    // per-key rate x skew window x 2 (future timestamps live up to two skews) + burst.
+    assert_eq!(c.auth_nonce_quota_per_key(), 10 * 60 * 2 + 40);
+    assert!(c.auth_nonce_quota_per_key() * 4 <= auth::DEFAULT_NONCE_CAPACITY);
+    let (a, b) = ([1u8; 32], [2u8; 32]);
+    let mut w = NonceWindow::with_limits(SKEW, 0, 10, 3);
+    for i in 0..3u8 {
+        assert_eq!(w.check_key(&a, T0, &[i; 16], T0), Ok(()));
+    }
+    assert_eq!(w.check_key(&a, T0, &[50; 16], T0), Err(AuthError::Limited));
+    assert_eq!(w.len(), 3, "one key holds at most its quota");
+    assert_eq!(w.check_key(&b, T0, &[60; 16], T0), Ok(()));
+    // The quota frees up as the key's nonces expire.
+    assert_eq!(
+        w.check_key(&a, T0 + SKEW + 1, &[51; 16], T0 + SKEW + 1),
+        Ok(())
+    );
+}
+
+#[tokio::test]
+async fn global_bucket_stops_verify_flood_and_refills() {
+    let config = Config {
+        auth_global_burst: 5,
+        auth_global_per_s: 1,
+        ..cfg()
+    };
+    let mut e = env_with(config, Arc::new(NoBans));
+    let kid = key_id(&e.sk.verifying_key().to_bytes());
+    for i in 0..8u8 {
+        let n = e.nonce();
+        let mut r = Request::builder()
+            .method("POST")
+            .uri("/v1/echo")
+            .header(auth::HDR_KEY_ID, hex(&kid))
+            .header(auth::HDR_TS, e.now().to_string())
+            .header(auth::HDR_NONCE, hex(&n))
+            .header(auth::HDR_SIG, hex(&[0x55; 64]))
+            .body(Body::from("x"))
+            .unwrap();
+        r.extensions_mut().insert(ConnectInfo(addr(10 + i)));
+        let want = if i < 5 {
+            StatusCode::UNAUTHORIZED
+        } else {
+            StatusCode::TOO_MANY_REQUESTS
+        };
+        assert_eq!(e.send(r).await.status(), want, "flood request {i}");
+    }
+    assert_eq!(
+        e.lookups(),
+        5,
+        "no lookup or verify once the global bucket is empty"
+    );
+    let r = e.post(b"x", e.now());
+    assert_eq!(e.send(r).await.status(), StatusCode::TOO_MANY_REQUESTS);
+    e.clock.advance(1000);
+    let r = e.post(b"x", e.now());
+    assert_eq!(e.send(r).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn ipv6_slash48_bucket_limits_64_cycling() {
+    let config = Config {
+        auth_addr_burst: 1,
+        auth_addr_per_s: 1,
+        auth_addr48_burst: 3,
+        auth_addr48_per_s: 1,
+        ..cfg()
+    };
+    let mut e = env_with(config, Arc::new(NoBans));
+    let a = |sub: u16, net: u16| {
+        SocketAddr::new(
+            IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, net, sub, 0, 0, 0, 1)),
+            1,
+        )
+    };
+    for sub in 0..6u16 {
+        let mut r = e.post(b"x", e.now());
+        r.extensions_mut().insert(ConnectInfo(a(sub, 1)));
+        let want = if sub < 3 {
+            StatusCode::OK
+        } else {
+            StatusCode::TOO_MANY_REQUESTS
+        };
+        assert_eq!(e.send(r).await.status(), want, "/64 number {sub}");
+    }
+    let mut r = e.post(b"x", e.now());
+    r.extensions_mut().insert(ConnectInfo(a(0, 2)));
+    assert_eq!(e.send(r).await.status(), StatusCode::OK, "another /48");
+}
+
+#[tokio::test]
+async fn clock_step_forward_and_back_recovers_without_restart() {
+    let mut e = env();
+    let key = e.sk.clone();
+    let n1 = e.nonce();
+    let first = |e: &Env| {
+        e.raw(
+            &key, AUD, "POST", "/v1/echo", "/v1/echo", b"x", b"x", T0, n1,
+        )
+    };
+    assert_eq!(e.send(first(&e)).await.status(), StatusCode::OK);
+    // The server clock jumps 10 minutes ahead.
+    e.clock.advance(600_000);
+    let r = e.post(b"x", T0 + 1000);
+    let resp = e.send(r).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(server_time(&resp), T0 + 600_000);
+    assert_eq!(
+        body_json(resp).await["server_ms"],
+        T0 + 600_000,
+        "the time actually compared"
+    );
+    let r = e.post(b"x", e.now());
+    assert_eq!(
+        e.send(r).await.status(),
+        StatusCode::OK,
+        "a corrected client works"
+    );
+    // ...and is set back to the real time: honest requests work again.
+    e.clock.set(T0 + 2000);
+    let r = e.post(b"x", T0 + 2000);
+    assert_eq!(e.send(r).await.status(), StatusCode::OK);
+    // A nonce swept while the clock was ahead cannot be replayed.
+    assert_eq!(e.send(first(&e)).await.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn time_is_checked_before_the_body_is_read() {
+    let mut e = env();
+    let big = vec![b'a'; Config::default().body_limit_bytes + 1];
+    let mut r = e.post(&big, e.now() - 600_000);
+    r.headers_mut().remove(axum::http::header::CONTENT_LENGTH);
+    let (parts, _) = r.into_parts();
+    let chunk: Result<Bytes, std::io::Error> = Ok(Bytes::from(big));
+    let r = Request::from_parts(
+        parts,
+        Body::from_stream(futures_util::stream::iter([chunk])),
+    );
+    let resp = e.send(r).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(body_json(resp).await["error"], "clock");
+}
+
+#[test]
+fn localhost_audience_refused() {
+    let clock = Arc::new(TestClock::new(T0));
+    let keys = Arc::new(Counting {
+        inner: MemoryKeys::default(),
+        calls: AtomicUsize::new(0),
+    });
+    let mk = |c: &Config| {
+        Auth::new(
+            c,
+            clock.clone() as Arc<dyn Clock>,
+            keys.clone() as Arc<dyn KeyLookup>,
+            Arc::new(NoBans),
+        )
+    };
+    assert!(mk(&Config::default()).is_err());
+    assert!(mk(&cfg()).is_ok());
 }
 
 #[tokio::test]
@@ -637,7 +902,10 @@ async fn per_key_limit_after_verification() {
 
 #[tokio::test]
 async fn handler_without_middleware_is_refused() {
-    let app: Router = Router::new().route("/v1/echo", post(echo));
+    let e = env();
+    let app: Router = Router::new()
+        .route("/v1/echo", post(echo))
+        .with_state(e.auth.clone());
     let r = Request::builder()
         .method("POST")
         .uri("/v1/echo")
@@ -645,6 +913,11 @@ async fn handler_without_middleware_is_refused() {
         .unwrap();
     let resp = app.oneshot(r).await.unwrap();
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        server_time(&resp),
+        T0,
+        "the injected clock, not the system clock"
+    );
 }
 
 #[test]
@@ -683,7 +956,7 @@ fn key_id_is_sha256_prefix() {
 
 #[test]
 fn nonce_window_sweeps_and_is_bounded() {
-    let mut w = NonceWindow::with_capacity(60_000, T0, 4);
+    let mut w = NonceWindow::with_capacity(60_000, 0, 4);
     for i in 0..4u8 {
         assert_eq!(w.check(T0 + 10, &[i; 16], T0 + 10), Ok(()));
     }
