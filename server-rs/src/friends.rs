@@ -8,6 +8,7 @@
 //! | `POST /v1/friends/block {tag}` | `200 {"ok": true}`; removes the friendship and requests both ways |
 //! | `POST /v1/friends/unblock {tag}` | `200 {"ok": true}`, always |
 //! | `POST /v1/friends/requests/clear` | `200 {"cleared": n}`: drops all open requests to the caller, free of block slots |
+//! | `POST /v1/friends/hide {tag, hidden}` | `200 {"ok": true}`; appear offline to that friend only (`404 not_found` unless an unblocked friend; `hidden: false` is always `200`) |
 //! | `GET /v1/friends` | `[{"tag", "status", "last_seen_s"}]`, accepted friends only |
 //! | `GET /v1/friends/requests` | `{"incoming": [tag], "outgoing": [tag]}` |
 //!
@@ -63,6 +64,7 @@ use crate::auth::{AuthError, BanCheck, AuthedKey, error_response, error_with};
 use crate::config::Config;
 use crate::limits::KeyedLimiter;
 use crate::server::AppState;
+use crate::events::Event;
 use crate::store::{FriendError, RequestOutcome};
 
 /// Longest tag string accepted, bytes.
@@ -70,7 +72,7 @@ const MAX_TAG_LEN: usize = 64;
 /// Tracked keys and addresses in the friend-request buckets.
 const LIMITER_KEYS: usize = 1 << 16;
 
-/// What a friend is doing, as reported by the presence heartbeat (Task 6).
+/// What a friend is doing, as reported by the presence heartbeat ([`crate::presence`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
@@ -229,14 +231,33 @@ pub async fn request(
     if let Err(r) = gate(&st, &me, peer, &headers, now, Gate::Request) {
         return r;
     }
-    match st
+    let done = st
         .store()
-        .call_async(move |db| db.friend_request(me, &name, number, now))
-        .await
-    {
-        Ok(Ok(RequestOutcome::Pending)) => Json(serde_json::json!({ "status": "pending" })).into_response(),
-        Ok(Ok(RequestOutcome::Friends)) => Json(serde_json::json!({ "status": "friends" })).into_response(),
-        Ok(Err(e)) => failure(e, now),
+        .call_async(move |db| {
+            let r = db.friend_request(me, &name, number, now);
+            let peer = if r.is_ok() { db.event_peer(me, &name, number).ok().flatten() } else { None };
+            (r, peer)
+        })
+        .await;
+    match done {
+        Ok((Ok(outcome), peer)) => {
+            if let Some((to, mine)) = peer {
+                let tag = mine.to_string();
+                st.hub().push(
+                    to,
+                    match outcome {
+                        RequestOutcome::Pending => Event::FriendRequest { tag },
+                        RequestOutcome::Friends => Event::FriendAccepted { tag },
+                    },
+                );
+            }
+            let word = match outcome {
+                RequestOutcome::Pending => "pending",
+                RequestOutcome::Friends => "friends",
+            };
+            Json(serde_json::json!({ "status": word })).into_response()
+        }
+        Ok((Err(e), _)) => failure(e, now),
         Err(_) => unavailable(now),
     }
 }
@@ -257,13 +278,22 @@ pub async fn accept(
         Ok(t) => t,
         Err(r) => return r,
     };
-    match st
+    let done = st
         .store()
-        .call_async(move |db| db.friend_accept(me, &name, number, now))
-        .await
-    {
-        Ok(Ok(())) => ok(),
-        Ok(Err(e)) => failure(e, now),
+        .call_async(move |db| {
+            let r = db.friend_accept(me, &name, number, now);
+            let peer = if r.is_ok() { db.event_peer(me, &name, number).ok().flatten() } else { None };
+            (r, peer)
+        })
+        .await;
+    match done {
+        Ok((Ok(()), peer)) => {
+            if let Some((to, mine)) = peer {
+                st.hub().push(to, Event::FriendAccepted { tag: mine.to_string() });
+            }
+            ok()
+        }
+        Ok((Err(e), _)) => failure(e, now),
         Err(_) => unavailable(now),
     }
 }
@@ -349,6 +379,42 @@ pub async fn unblock(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HideBody {
+    tag: String,
+    hidden: bool,
+}
+
+/// `POST /v1/friends/hide {tag, hidden}`: appear offline to that friend only (`hidden: true`),
+/// or show yourself to it again. Hiding needs an accepted, unblocked friend (`404 not_found`
+/// otherwise); showing again is always `200`. The setting is forgotten when the friendship ends.
+pub async fn hide(
+    State(st): State<AppState>,
+    AuthedKey(me): AuthedKey,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let now = st.auth().now_ms();
+    if let Err(r) = gate(&st, &me, peer, &headers, now, Gate::Write) {
+        return r;
+    }
+    let invalid = || error_with(StatusCode::BAD_REQUEST, "invalid", now);
+    let Ok(b) = serde_json::from_slice::<HideBody>(&body) else { return invalid() };
+    let Some((name, number)) = parse_tag(&b.tag) else { return invalid() };
+    let name = name.to_string();
+    match st
+        .store()
+        .call_async(move |db| db.friend_hide(me, &name, number, b.hidden))
+        .await
+    {
+        Ok(Ok(())) => ok(),
+        Ok(Err(e)) => failure(e, now),
+        Err(_) => unavailable(now),
+    }
+}
+
 /// `GET /v1/friends`: accepted friends (never anyone blocked either way) with their presence.
 pub async fn list(State(st): State<AppState>, AuthedKey(me): AuthedKey) -> Response {
     let now = st.auth().now_ms();
@@ -356,13 +422,23 @@ pub async fn list(State(st): State<AppState>, AuthedKey(me): AuthedKey) -> Respo
         return error_response(AuthError::Limited, now);
     }
     let cache = st.store().cache();
-    match st.store().call_async(move |db| db.friends_of(me)).await {
-        Ok(Ok(friends)) => {
+    let both = st
+        .store()
+        .call_async(move |db| db.friends_of(me).and_then(|f| Ok((f, db.hidden_from(me)?))))
+        .await;
+    match both {
+        Ok(Ok((friends, hidden_from_me))) => {
             let out: Vec<FriendEntry> = friends
                 .into_iter()
                 .map(|(key, tag)| {
                     // A banned key never shows as online.
-                    let seen = if cache.banned(&key) { None } else { st.presence().status_of(&key) };
+                    // Nor does a friend that hides from the asker (the global "appear offline"
+                    // flag is applied by the presence table itself).
+                    let seen = if cache.banned(&key) || hidden_from_me.contains(&key) {
+                        None
+                    } else {
+                        st.presence().status_of(&key)
+                    };
                     let (status, last_seen_s, dungeon) = match seen {
                         None => ("offline", None, None),
                         Some((s, secs)) => {

@@ -76,5 +76,19 @@ pseudonymous identifier; no IP address is ever written to disk.
 - Schema version is now 2 (tables `request_cooldowns`, `request_daily`); a version 1 file is upgraded on open. The
   periodic sweep also removes expired cooldowns and old daily counters.
 - Open requests older than 30 days are dead at once and deleted by the periodic `sweep_async`; make sure the sweep job runs.
-- Friendships, requests and blocks are the only friend data on disk; presence stays in memory (Task 6 plugs into
-  `PresenceView`).
+- Friendships, requests and blocks are the only friend data on disk; presence stays in memory (see below).
+
+## Presence and events
+
+- Presence (`POST /v1/presence`) and the event queues (`GET /v1/events`) live in memory only; a restart empties them
+  (clients re-send a heartbeat within 45 s and keep polling). Nothing about them is logged or stored, except the
+  per-friend "appear offline" list (`POST /v1/friends/hide`): table `presence_hidden`, schema version 3 (a version 1
+  or 2 file is upgraded on open), removed with the friendship, a block or `DELETE /v1/me`.
+- Limits (config): `presence_ttl_s` 45, `presence_key_per_min` 12 / `presence_key_burst` 3, `presence_max_entries`
+  100000 (a new key past it gets `503` until the sweep frees room), `events_wait_max_s` 25, `events_waiters_max` 5000
+  (more long-polls get `503`), `events_queue_cap` 64 (oldest dropped), `events_ttl_s` 300, `events_max_keys` 100000
+  (events for other keys are dropped), `events_key_per_min` 60 / `events_key_burst` 20. At most 2 long-polls wait per
+  key; the oldest is answered with `[]`. Size `events_waiters_max` below the file-descriptor limit.
+- **The periodic sweep must run**: the binary has to call `skypc_server::sweep::spawn(state)` (every 30 s) once it
+  serves; it sweeps presence, event queues and `Store::sweep_async`. Tests do not start it.
+- Put the reverse proxy's read timeout above 30 s for `/v1/events` (a poll holds 25 s).

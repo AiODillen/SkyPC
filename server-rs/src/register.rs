@@ -394,7 +394,12 @@ pub async fn rename(State(st): State<AppState>, AuthedKey(key): AuthedKey, body:
 pub async fn delete_me(State(st): State<AppState>, AuthedKey(key): AuthedKey) -> Response {
     let now = st.auth().now_ms();
     match st.store().delete_key_async(key, now).await {
-        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Ok(_) => {
+            // Nothing in memory may outlive the account.
+            st.hub().drop_key(&key);
+            st.presence_table().remove(&key);
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(_) => error_with(StatusCode::SERVICE_UNAVAILABLE, "unavailable", now),
     }
 }

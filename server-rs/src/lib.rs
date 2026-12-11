@@ -4,11 +4,14 @@
 pub mod auth;
 pub mod clock;
 pub mod config;
+pub mod events;
 pub mod friends;
 pub mod limits;
+pub mod presence;
 pub mod register;
 pub mod server;
 pub mod store;
+pub mod sweep;
 pub mod tags;
 
 pub use auth::{

@@ -7,6 +7,9 @@
 //! | `POST /v1/me/rename` | [`require_signed`] | [`crate::register::rename`] |
 //! | `DELETE /v1/me` | [`require_signed`] | [`crate::register::delete_me`] |
 //! | `GET /v1/friends`, `GET /v1/friends/requests`, `POST /v1/friends/{request,accept,remove,block,unblock}` | [`require_signed`] | [`crate::friends`] |
+//! | `POST /v1/friends/hide` | [`require_signed`] | [`crate::friends::hide`] |
+//! | `POST /v1/presence` | [`require_signed`] | [`crate::presence::update`] |
+//! | `GET /v1/events` | [`require_signed`] | [`crate::events::poll`] |
 //!
 //! Serve with `into_make_service_with_connect_info::<SocketAddr>()`: every route needs the peer
 //! address and fails closed (`429`) without it.
@@ -20,7 +23,9 @@ use axum::routing::{delete, get, post};
 use crate::auth::{Auth, BanCheck, KeyLookup, require_signed};
 use crate::clock::Clock;
 use crate::config::{Config, ConfigError};
-use crate::friends::{self, FriendLimits, NoPresence, PresenceView};
+use crate::events::{self, Hub};
+use crate::friends::{self, FriendLimits, PresenceView};
+use crate::presence::{self, Presence};
 use crate::register::{self, Registrar};
 use crate::store::{Store, StoreLimits};
 use crate::tags::NameFilter;
@@ -33,6 +38,9 @@ pub struct AppState {
     registrar: Arc<Registrar>,
     names: Arc<NameFilter>,
     presence: Arc<dyn PresenceView>,
+    presence_table: Arc<Presence>,
+    hub: Arc<Hub>,
+    events_wait_max_s: u64,
     friend_limits: Arc<FriendLimits>,
 }
 
@@ -58,21 +66,31 @@ impl AppState {
         let cache = store.cache();
         let auth = Auth::new(
             config,
+            clock.clone(),
+            cache.clone() as Arc<dyn KeyLookup>,
+            cache.clone() as Arc<dyn BanCheck>,
+        )?;
+        let presence_table = Arc::new(Presence::new(config, clock.clone()));
+        let hub = Arc::new(Hub::new(
+            config,
             clock,
             cache.clone() as Arc<dyn KeyLookup>,
             cache as Arc<dyn BanCheck>,
-        )?;
+        ));
         Ok(Self {
             auth: Arc::new(auth),
             store,
             registrar: Arc::new(Registrar::new(config)?),
             names: Arc::new(names),
-            presence: Arc::new(NoPresence),
+            presence: presence_table.clone(),
+            presence_table,
+            hub,
+            events_wait_max_s: config.events_wait_max_s,
             friend_limits: Arc::new(FriendLimits::new(config)),
         })
     }
 
-    /// Use `presence` for friend status (default: nobody is online).
+    /// Use `presence` for friend status (default: the presence table, [`AppState::presence_table`]).
     #[must_use]
     pub fn with_presence(mut self, presence: Arc<dyn PresenceView>) -> Self {
         self.presence = presence;
@@ -83,6 +101,24 @@ impl AppState {
     #[must_use]
     pub fn presence(&self) -> &dyn PresenceView {
         &*self.presence
+    }
+
+    /// The in-memory presence table (heartbeats and TTL).
+    #[must_use]
+    pub fn presence_table(&self) -> Arc<Presence> {
+        self.presence_table.clone()
+    }
+
+    /// The event queues and long-polls.
+    #[must_use]
+    pub fn hub(&self) -> Arc<Hub> {
+        self.hub.clone()
+    }
+
+    /// Longest `wait` of `GET /v1/events`, seconds.
+    #[must_use]
+    pub fn events_wait_max_s(&self) -> u64 {
+        self.events_wait_max_s
     }
 
     /// The friend-request buckets.
@@ -135,6 +171,9 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/friends/remove", post(friends::remove))
         .route("/v1/friends/block", post(friends::block))
         .route("/v1/friends/unblock", post(friends::unblock))
+        .route("/v1/friends/hide", post(friends::hide))
+        .route("/v1/presence", post(presence::update))
+        .route("/v1/events", get(events::poll))
         .route_layer(from_fn_with_state(state.auth(), require_signed));
     Router::new()
         .route("/v1/register/challenge", get(register::challenge))

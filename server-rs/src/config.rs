@@ -49,6 +49,26 @@ pub struct Config {
     pub friend_read_burst: u32,
     /// Presence entry lifetime, seconds.
     pub presence_ttl_s: u64,
+    /// Presence updates: per-key bucket refill, per minute (12 = one per 5 s).
+    pub presence_key_per_min: u32,
+    /// Presence updates: per-key burst.
+    pub presence_key_burst: u32,
+    /// Most keys in the presence table; a new key past it gets `503` until the sweep frees room.
+    pub presence_max_entries: usize,
+    /// Longest `wait` of `GET /v1/events`, seconds (the request is clamped to 1..=this).
+    pub events_wait_max_s: u64,
+    /// Long-polls held at once, all keys together; more get `503`.
+    pub events_waiters_max: usize,
+    /// Queued events per key; the oldest is dropped past it.
+    pub events_queue_cap: usize,
+    /// Queued events older than this are dropped, seconds.
+    pub events_ttl_s: u64,
+    /// Most keys with queued events or waiting polls; events for other keys are dropped.
+    pub events_max_keys: usize,
+    /// `GET /v1/events`: per-key bucket refill, per minute.
+    pub events_key_per_min: u32,
+    /// `GET /v1/events`: per-key burst.
+    pub events_key_burst: u32,
     /// Public listing lifetime, seconds.
     pub listing_ttl_s: u64,
     /// Wait before a new key may send friend requests or list publicly, seconds.
@@ -150,6 +170,16 @@ impl Default for Config {
             friend_read_per_min: 60,
             friend_read_burst: 20,
             presence_ttl_s: 45,
+            presence_key_per_min: 12,
+            presence_key_burst: 3,
+            presence_max_entries: 100_000,
+            events_wait_max_s: 25,
+            events_waiters_max: 5000,
+            events_queue_cap: 64,
+            events_ttl_s: 300,
+            events_max_keys: 100_000,
+            events_key_per_min: 60,
+            events_key_burst: 20,
             listing_ttl_s: 60,
             new_key_wait_s: 30 * 60,
             relay_replay_window: 1024,
@@ -271,6 +301,16 @@ impl Config {
             ("friend_read_per_min", self.friend_read_per_min.into()),
             ("friend_read_burst", self.friend_read_burst.into()),
             ("presence_ttl_s", self.presence_ttl_s),
+            ("presence_key_per_min", self.presence_key_per_min.into()),
+            ("presence_key_burst", self.presence_key_burst.into()),
+            ("presence_max_entries", self.presence_max_entries as u64),
+            ("events_wait_max_s", self.events_wait_max_s),
+            ("events_waiters_max", self.events_waiters_max as u64),
+            ("events_queue_cap", self.events_queue_cap as u64),
+            ("events_ttl_s", self.events_ttl_s),
+            ("events_max_keys", self.events_max_keys as u64),
+            ("events_key_per_min", self.events_key_per_min.into()),
+            ("events_key_burst", self.events_key_burst.into()),
             ("listing_ttl_s", self.listing_ttl_s),
             ("relay_replay_window", self.relay_replay_window.into()),
             ("relay_room_bytes_per_s", self.relay_room_bytes_per_s.into()),

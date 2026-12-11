@@ -1,0 +1,31 @@
+//! The periodic sweep: one task that keeps every in-memory map and the store tidy.
+use std::time::Duration;
+
+use tokio::task::JoinHandle;
+
+use crate::server::AppState;
+
+/// Seconds between sweeps.
+pub const INTERVAL_S: u64 = 30;
+
+/// Sweep the presence table, the event hub and the store once, now.
+pub async fn run_once(state: &AppState) {
+    let now = state.auth().now_ms();
+    state.presence_table().sweep(now);
+    state.hub().sweep(now);
+    // A store failure is retried at the next tick; nothing to tell the client.
+    let _ = state.store().sweep_async().await;
+}
+
+/// Start the sweep task (every [`INTERVAL_S`] seconds). The server binary starts it; tests do
+/// not. Must be called inside a Tokio runtime.
+pub fn spawn(state: AppState) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(INTERVAL_S));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            run_once(&state).await;
+        }
+    })
+}

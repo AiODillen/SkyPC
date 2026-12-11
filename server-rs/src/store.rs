@@ -9,7 +9,7 @@
 //! memory. The writer updates it after each commit; [`KeyLookup`] and [`BanCheck`] read only the
 //! cache, so the signed-request check never waits for SQLite.
 //!
-//! # Schema (version 2, `PRAGMA user_version`)
+//! # Schema (version 3, `PRAGMA user_version`)
 //!
 //! | Table | Columns | Notes |
 //! | --- | --- | --- |
@@ -21,7 +21,10 @@
 //! | `request_cooldowns` | `from_key`, `to_key`, `until_ms` | `from_key` may not ask `to_key` again before `until_ms` (after a decline, removal or block); swept |
 //! | `request_daily` | `to_key`, `day` (UTC day number), `n` | requests received per UTC day, for the daily cap; swept |
 //!
-//! Version 2 added the last two tables (`CREATE TABLE IF NOT EXISTS`, so a version 1 file is upgraded on open).
+//! | `presence_hidden` | `owner`, `friend` (PK together) | `owner` appears offline to `friend`; only between friends, removed with the friendship, a block or a delete |
+//!
+//! Version 2 added `request_cooldowns` and `request_daily`, version 3 `presence_hidden`
+//! (`CREATE TABLE IF NOT EXISTS`, so an older file is upgraded on open).
 //! | `reports` | `id`, `reported`, `reporter`, `title`, `created_ms` | reports about a key are kept `report_retention_days`, also after `DELETE /v1/me`; reports made by a deleted key are removed |
 //! | `bans` | `key` (PK), `created_ms` | by key only; never addresses; kept after `DELETE /v1/me` |
 //!
@@ -46,7 +49,7 @@ pub const QUEUE_LEN: usize = 1024;
 const PROBES: usize = 16;
 const MS_PER_DAY: u64 = 86_400_000;
 /// Schema version written by this build (`PRAGMA user_version`); newer files are refused.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS accounts (
@@ -103,6 +106,12 @@ CREATE TABLE IF NOT EXISTS request_daily (
     n INTEGER NOT NULL,
     PRIMARY KEY (to_key, day)
 );
+CREATE TABLE IF NOT EXISTS presence_hidden (
+    owner BLOB NOT NULL,
+    friend BLOB NOT NULL,
+    PRIMARY KEY (owner, friend)
+);
+CREATE INDEX IF NOT EXISTS presence_hidden_friend ON presence_hidden (friend);
 CREATE TABLE IF NOT EXISTS reports (
     id INTEGER PRIMARY KEY,
     reported BLOB NOT NULL,
@@ -115,7 +124,7 @@ CREATE TABLE IF NOT EXISTS bans (
     key BLOB PRIMARY KEY NOT NULL,
     created_ms INTEGER NOT NULL
 );
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 ";
 
 /// Store failure. Never shown to clients (they get a generic `503`).
@@ -814,6 +823,7 @@ impl Db {
         }
         tx.execute("DELETE FROM accounts WHERE key = ?1", [k])?;
         tx.execute("DELETE FROM friends WHERE a = ?1 OR b = ?1", [k])?;
+        tx.execute("DELETE FROM presence_hidden WHERE owner = ?1 OR friend = ?1", [k])?;
         tx.execute("DELETE FROM requests WHERE from_key = ?1 OR to_key = ?1", [k])?;
         tx.execute("DELETE FROM blocks WHERE blocker = ?1 OR blocked = ?1", [k])?;
         tx.execute("DELETE FROM request_cooldowns WHERE from_key = ?1 OR to_key = ?1", [k])?;
@@ -891,6 +901,9 @@ impl From<StoreError> for FriendError {
         Self::Unavailable
     }
 }
+
+/// A key's own tag and the friends to tell that it came online.
+pub type OnlineTargets = (Tag, Vec<[u8; 32]>);
 
 /// What a friend request did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1116,6 +1129,10 @@ impl Db {
             params![lo.as_slice(), hi.as_slice()],
         )?;
         tx.execute(
+            "DELETE FROM presence_hidden WHERE (owner = ?1 AND friend = ?2) OR (owner = ?2 AND friend = ?1)",
+            params![lo.as_slice(), hi.as_slice()],
+        )?;
+        tx.execute(
             "DELETE FROM requests WHERE (from_key = ?1 AND to_key = ?2) OR (from_key = ?2 AND to_key = ?1)",
             params![lo.as_slice(), hi.as_slice()],
         )?;
@@ -1188,6 +1205,91 @@ impl Db {
             params![me.as_slice(), t.as_slice()],
         )?;
         Ok(())
+    }
+
+    /// `me` hides (`hidden`) from or shows itself again to the friend `name#number`. Hiding is
+    /// only for a friend that is not blocked either way (anything else is `NotFound`, like an
+    /// unknown tag); showing again is idempotent and says nothing about the tag.
+    ///
+    /// # Errors
+    /// [`FriendError::NotFound`], [`FriendError::Unavailable`].
+    pub fn friend_hide(&mut self, me: [u8; 32], name: &str, number: u16, hidden: bool) -> Result<(), FriendError> {
+        let t = self.key_of_tag(name, number)?;
+        if !hidden {
+            if let Some(t) = t {
+                self.conn.execute(
+                    "DELETE FROM presence_hidden WHERE owner = ?1 AND friend = ?2",
+                    params![me.as_slice(), t.as_slice()],
+                )?;
+            }
+            return Ok(());
+        }
+        match t {
+            Some(t) if t != me && self.are_friends(&me, &t)? && !self.blocked_either(&me, &t)? => {
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO presence_hidden (owner, friend) VALUES (?1, ?2)",
+                    params![me.as_slice(), t.as_slice()],
+                )?;
+                Ok(())
+            }
+            _ => Err(FriendError::NotFound),
+        }
+    }
+
+    /// The keys that hide from `viewer` (their owners showed themselves offline to it).
+    ///
+    /// # Errors
+    /// [`FriendError::Unavailable`].
+    pub fn hidden_from(&self, viewer: [u8; 32]) -> Result<HashSet<[u8; 32]>, FriendError> {
+        let mut st = self
+            .conn
+            .prepare("SELECT owner FROM presence_hidden WHERE friend = ?1")?;
+        let rows = st.query_map([viewer.as_slice()], |r| r.get::<_, Vec<u8>>(0))?;
+        let mut out = HashSet::new();
+        for row in rows {
+            if let Some(k) = blob32(&row?) {
+                out.insert(k);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Whom to tell that `me` came online: its own tag and its unblocked, unbanned friends that
+    /// `me` has not hidden from. `None` for an unknown key.
+    ///
+    /// # Errors
+    /// [`FriendError::Unavailable`].
+    pub fn online_targets(&self, me: [u8; 32]) -> Result<Option<OnlineTargets>, FriendError> {
+        let Some(acc) = self.account(&me)? else { return Ok(None) };
+        let mut st = self
+            .conn
+            .prepare("SELECT friend FROM presence_hidden WHERE owner = ?1")?;
+        let rows = st.query_map([me.as_slice()], |r| r.get::<_, Vec<u8>>(0))?;
+        let mut hidden = HashSet::new();
+        for row in rows {
+            if let Some(k) = blob32(&row?) {
+                hidden.insert(k);
+            }
+        }
+        let friends = self
+            .friends_of(me)?
+            .into_iter()
+            .map(|(k, _)| k)
+            .filter(|k| !hidden.contains(k) && !self.cache.banned(k))
+            .collect();
+        Ok(Some((acc.tag(), friends)))
+    }
+
+    /// The key behind `name#number` and the tag of `me`: who an event about `me` goes to, and
+    /// what it says.
+    ///
+    /// # Errors
+    /// [`FriendError::Unavailable`].
+    pub fn event_peer(&self, me: [u8; 32], name: &str, number: u16) -> Result<Option<([u8; 32], Tag)>, FriendError> {
+        let (Some(t), Some(acc)) = (self.key_of_tag(name, number)?, self.account(&me)?) else {
+            return Ok(None);
+        };
+        Ok(Some((t, acc.tag())))
     }
 
     /// The friends of `me` (key and tag), without anyone who blocked or is blocked by `me`.
