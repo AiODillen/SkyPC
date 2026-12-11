@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 
@@ -241,7 +242,10 @@ void dungeon_ends(NtrCpu* c, uint32_t init) {  // after RunDungeon (and the co-o
     was_cleared = end == 1 || end == 2 || end == 4;
     ran_dungeon = init ? ntr_rd8(c, init) : 0;
     story_run = init && ntr_rd8(c, init + 0xD) == 0;
+    if (const char* found = std::getenv("EOS_TEST_FOUND_MONEY"))  // (testing; set in every game of the run)
+        if (was_cleared) call(c, kAddMoney, uint32_t(std::atoi(found)));
     const uint32_t money_now = call(c, kGetMoney, 0);  // (still the dungeon's: the starter's, with what was found)
+    std::fprintf(stderr, "seamless: dungeon result %d, money %u\n", int(end), unsigned(money_now));
     if (joined) {  // everything but the dungeon's own result goes back to what this player had
         size_t skip = 6 + kInitSize;
         blocks(c, 0, [&](uint32_t a, uint32_t n, size_t at) {

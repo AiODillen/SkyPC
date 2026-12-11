@@ -3336,6 +3336,10 @@ private:
                 if (in_ram(e)) take(e, 0x2C);
             }
         }
+        // Debugging a mismatch: each compared state into that folder, to compare the two games' byte by byte.
+        if (const char* to = std::getenv("EOS_HASH_DUMP"))
+            std::ofstream(std::string(to) + "/hash." + std::to_string(frames_ - net_base_), std::ios::binary)
+                .write(reinterpret_cast<const char*>(state.data()), std::streamsize(state.size()));
         return ntr::hash64(state.data(), state.size());
     }
 

@@ -1,5 +1,23 @@
 # Explorers of Sky port status
 
+## 2026-12-11 (3): seamless, the open problem (branch `online`)
+
+**Done**
+- Vote window over the game; a story dungeon's scenes play for everyone (own story advances only if it was the next step,
+  otherwise only watched); going straight on with the same company; money split; a joiner can lose the held item on
+  defeat; progress from a second run in one session is kept. `seamless_story` and `seamless_leave` pass.
+
+**Broken / open**
+- **Runs drift now and then** (`coop: DESYNC`). 4 players, 2026-12-11: the three joiners agree, only the starter differs
+  (dungeon PRNG and monsters from frame 2460). Likely (not proven): joiners reach the dungeon from another memory state
+  than the starter, timing differs by a frame and a press lands differently. 2 players: rare (28 of 28 short runs clean).
+- `--lost`, `--defeat`, `--on` of tools/seamless_test.py fail; a dungeon menu is often open at the end of unattended
+  runs (opener unknown), so those tests prove nothing yet. Money split and defeat loss are untested.
+
+**Next**
+- Owner's decision (asked): everyone, the starter too, restarts from the same data at dungeon entry (as normal co-op),
+  or keep the instant entry and hunt causes. Dumps: `SEAMLESS_DUMP=1 tools/seamless_test.py ...` (`EOS_HASH_DUMP`).
+
 ## 2026-12-11 (2): seamless play, first version (branch `online`)
 
 **Done**

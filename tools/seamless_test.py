@@ -31,6 +31,8 @@ def main():
     ap.add_argument("--menu", action="store_true", help="with --run: player two answers in the real vote window")
     ap.add_argument("--story", action="store_true", help="with --leave: player two is at the same story point")
     ap.add_argument("--on", action="store_true", help="with --leave: the starter goes straight on into another dungeon")
+    ap.add_argument("--defeat", action="store_true", help="with --run: the dungeon is lost")
+    ap.add_argument("--players", type=int, default=2, help="with --run: how many (2-4)")
     ap.add_argument("--stay", action="store_true", help="with --run: player two stays")
     a = ap.parse_args()
     if not os.path.exists(a.rom) or not os.path.exists(a.save):
@@ -67,6 +69,15 @@ def main():
             scripts["one"] += ["4400 levelup 5"] + [f"{f} press A 2" for f in range(4500, 6900, 60)] + ["7000 skipfloors"] \
                 + [f"{f} press A 2" for f in range(7100, 7900, 60)] + ["8000 skipfloors"] + [f"{f} press A 2" for f in range(8200, 10800, 45)]
             scripts["two"] += [f"{f} press A 2" for f in range(4500, 10200, 60)] + ["10400 press Left 60", "10500 press Down 40"]
+        if a.defeat:
+            end = 11000
+            scripts["one"] = [l for l in scripts["one"] if " press Right " not in l] \
+                + ["7000 faint"] + [f"{f} press A 2" for f in range(7100, 9800, 45)]
+            scripts["two"] = [l for l in scripts["two"] if " press Up " not in l] \
+                + [f"{f} press A 2" for f in range(4500, 9800, 60)] + ["10400 press Left 60", "10500 press Down 40"]
+    others = ["two", "three", "four"][:a.players - 1]
+    for side in others[1:]:
+        scripts[side], extra[side] = list(scripts["two"]), list(extra["two"])
     procs, logs = {}, {}
     for side, lines in scripts.items():
         d = os.path.join(out, side)
@@ -78,22 +89,27 @@ def main():
                 lines = lines + ["8100 acting story:s:D03P11A/M03A0601"] + [f"{f} press A 2" for f in range(10800, 13800, 45)]
             else:
                 lines = [l for l in lines if " press Left " not in l and " press Down " not in l] + [f"{f} press A 2" for f in range(10230, 13800, 60)]
+        lines = lines + [f"{f} shot {os.path.join(d, f'at{f}.png')}" for f in os.environ.get("SEAMLESS_SHOTS", "").split()]
         with open(os.path.join(d, "script.txt"), "w") as f:
             f.write("".join(line + "\n" for line in sorted(lines, key=lambda l: int(l.split()[0]))) + f"{end - 200} shot {os.path.join(d, 'town.png')}\n")
-        shutil.copy(a.save2 if side == "two" and a.save2 else a.save, os.path.join(d, "game.sav"))
+        shutil.copy(a.save2 if side != "one" and a.save2 else a.save, os.path.join(d, "game.sav"))
         cmd = [a.skypc, a.rom, "--data-dir", os.path.join(d, "data"), "--input-script", os.path.join(d, "script.txt"),
                "--save-file", os.path.join(d, "game.sav"), "--renderer", "software", "--no-interpolate",
                "--window-size", "512x384", "--exit-after-frames",
-               str(end + (2000 if a.lost else 0) if side == "two" else 4200 if a.lost else end + 300), "--seamless"]
+               str(end + (2000 if a.lost else 0) if side != "one" else 4200 if a.lost else end + 300), "--seamless"]
         cmd += extra[side]
-        if not (a.leave and side == "two"):  # (--leave: the joiner takes progress home into its copy of the save)
+        if not ((a.leave or a.defeat) and side != "one"):  # (--leave: the joiner takes progress home into its copy of the save)
             cmd += ["--read-only-save"]
-        side_env = dict(env, EOS_SEAMLESS_VOTE="stay" if a.stay else "join") if side == "two" else env
-        if a.leave and not a.story and side == "two":
+        side_env = dict(env, EOS_SEAMLESS_VOTE="stay" if a.stay else "join") if side != "one" else env
+        if a.leave:
+            side_env = dict(side_env, EOS_TEST_FOUND_MONEY="600")
+        if a.leave and not a.story and side != "one":
             side_env = dict(side_env, EOS_SEAMLESS_ELSEWHERE="1")
         if a.menu and side == "two":
             del side_env["EOS_SEAMLESS_VOTE"]
             side_env["EOS_SEAMLESS_SHOT"] = os.path.join(d, "vote.png")
+        if os.environ.get("SEAMLESS_DUMP"):
+            side_env = dict(side_env, EOS_HASH_DUMP=d)
         cmd += ["--coop-host", str(port)] if side == "one" else ["--coop-join", f"127.0.0.1:{port}"]
         logs[side] = os.path.join(d, "run.log")
         procs[side] = subprocess.Popen(cmd, stdout=open(logs[side], "w"), stderr=subprocess.STDOUT, env=side_env, cwd=ROOT)
@@ -117,6 +133,17 @@ def main():
             fails += [f"{side}: no line {w!r}" for w in want if w not in t]
             if not re.search(r"^coop: frame \d+ state", t, re.M):
                 fails.append(f"{side}: no states compared")
+        if a.leave:
+            share = f"seamless: your share of the money: {600 // a.players}"
+            fails += [f"{s}: no line {share!r}" for s in others if share not in text[s]]
+        if a.defeat:
+            for s in others:
+                t = text[s]
+                after = t[t.find("seamless: home to map"):] if "seamless: home to map" in t else ""
+                if len(set(re.findall(r"^seamless: map \d+ own (\d+,\d+)", after, re.M))) < 2:
+                    fails.append(f"{s}: not home and walking after the defeat")
+                if "seamless: watching their story" in t or "your share" in t:
+                    fails.append(f"{s}: treated as a win")
         if a.leave:
             fails += [f"two: no line {w!r}" for w in ["coop: team back", "seamless: run over (the dungeon ended", "seamless: the story goes on" if a.story else "seamless: watching their story",
                        "seamless: the scenes are over",
@@ -143,8 +170,7 @@ def main():
         if a.stay and "seamless: 0 join" not in text["one"]:
             fails.append("one: the vote did not end with nobody joining")
         states = {side: dict(re.findall(r"^coop: frame (\d+) state ([0-9a-f]+)", t, re.M)) for side, t in text.items()}
-        common = set(states["one"]) & set(states["two"])
-        if not a.stay and any(states["one"][f] != states["two"][f] for f in common):
+        if not a.stay and any(states["one"][f] != states[s][f] for s in others for f in set(states["one"]) & set(states[s])):
             fails.append(f"the states differ: {states}")
         if fails:
             print(f"FAIL seamless run (files in {out}):")
