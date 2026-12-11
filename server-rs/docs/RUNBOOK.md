@@ -106,3 +106,9 @@ pseudonymous identifier; no IP address is ever written to disk.
   (a counter only; no identities are logged).
 - A request, accept or mutual request pushes an event only when it changes something (repeats push nothing); removing or
   blocking a friend, or hiding from one, purges the events each side had queued about the other.
+- **Client address.** The per-address caps (`events_waiters_per_addr`, default 8 long-polls per address, IPv6 by /64) and the
+  auth address buckets use the connection's peer address. Behind a reverse proxy without `trusted_client_header` /
+  `trusted_proxy_source` configured, every client shares the proxy's address and the per-address caps starve everyone: set
+  both. Players behind one shared IPv4 (CGNAT, campus, family router) also share these caps; raise
+  `events_waiters_per_addr` if that shows up (each client holds at most 2 polls, normally 1).
+- A held-back `FriendOnline` (cooldown) is sent by the periodic sweep, so it can lag the cooldown end by up to one sweep interval.

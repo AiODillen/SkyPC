@@ -84,6 +84,9 @@ pub struct Presence {
     max_entries: usize,
     limit: KeyedLimiter<[u8; 32]>,
     announce: KeyedLimiter<[u8; 32]>,
+    cooldown_ms: u64,
+    /// Keys whose "came online" notice the cooldown held back, with the time it may go out.
+    deferred: Mutex<HashMap<[u8; 32], u64>>,
 }
 
 impl Presence {
@@ -102,6 +105,8 @@ impl Presence {
             ),
             // One token, refilled over the cooldown: one fan-out per source per cooldown.
             announce: KeyedLimiter::new(1.0 / config.presence_announce_cooldown_s.max(1) as f64, 1.0, LIMITER_KEYS),
+            cooldown_ms: config.presence_announce_cooldown_s.saturating_mul(1000),
+            deferred: Mutex::new(HashMap::new()),
         }
     }
 
@@ -121,6 +126,29 @@ impl Presence {
         self.announce.allow(key, now, 1.0)
     }
 
+    /// Remember that `key`'s notice was held back until `now` plus the cooldown. Bounded by
+    /// `presence_max_entries`.
+    fn defer_announce(&self, key: [u8; 32], now: u64) {
+        let mut d = self.deferred.lock().unwrap_or_else(PoisonError::into_inner);
+        if d.len() < self.max_entries || d.contains_key(&key) {
+            d.insert(key, now.saturating_add(self.cooldown_ms));
+        }
+    }
+
+    /// Keys whose held-back notice is due at `now` and that are still visible (online, not
+    /// hidden). Due entries are removed either way.
+    pub fn take_due_announces(&self, now: u64) -> Vec<[u8; 32]> {
+        let due: Vec<[u8; 32]> = {
+            let mut d = self.deferred.lock().unwrap_or_else(PoisonError::into_inner);
+            let due: Vec<[u8; 32]> = d.iter().filter(|&(_, &t)| t <= now).map(|(k, _)| *k).collect();
+            for k in &due {
+                d.remove(k);
+            }
+            due
+        };
+        due.into_iter().filter(|k| self.status_of(k).is_some()).collect()
+    }
+
     /// Record a heartbeat. Returns whether the player just became visible (it was offline,
     /// lapsed or hidden before, and is online and not hidden now).
     ///
@@ -131,6 +159,7 @@ impl Presence {
         let was_visible = m.get(&key).is_some_and(|e| self.fresh(e, now) && !e.hidden);
         let Some(shown) = status.shown() else {
             m.remove(&key);
+            self.deferred.lock().unwrap_or_else(PoisonError::into_inner).remove(&key);
             return Ok(false);
         };
         if !m.contains_key(&key) && m.len() >= self.max_entries {
@@ -158,6 +187,7 @@ impl Presence {
     /// Forget `key` (deleted account).
     pub fn remove(&self, key: &[u8; 32]) {
         self.map.lock().unwrap_or_else(PoisonError::into_inner).remove(key);
+        self.deferred.lock().unwrap_or_else(PoisonError::into_inner).remove(key);
     }
 
     /// Drop lapsed entries. Run periodically ([`crate::sweep::spawn`]).
@@ -167,6 +197,12 @@ impl Presence {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|_, e| now.saturating_sub(e.seen_ms) < ttl);
+        // A held-back notice nobody can send any more (the key lapsed) is forgotten.
+        let m = self.map.lock().unwrap_or_else(PoisonError::into_inner);
+        self.deferred
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|k, _| m.contains_key(k));
     }
 
     /// Entries held (lapsed ones until swept).
@@ -218,26 +254,39 @@ pub async fn update(
     };
     match table.update(me, hb.status, hb.hidden, now) {
         Err(TableFull) => return error_with(StatusCode::SERVICE_UNAVAILABLE, "unavailable", now),
-        Ok(true) if table.allow_announce(&me, now) => announce(&st, me).await,
-        Ok(_) => {}
+        Ok(true) => announce(&st, me, now, false).await,
+        Ok(false) => {}
     }
     Json(serde_json::json!({ "ok": true })).into_response()
 }
 
-/// Tell the online friends of `me` that it came online (best effort).
-async fn announce(st: &AppState, me: [u8; 32]) {
-    let found = st.store().call_async(move |db| db.online_targets(me)).await;
-    let Ok(Ok(Some((tag, friends)))) = found else {
-        if found.is_err() {
-            st.hub().note_dropped_notice();
-        }
-        return;
-    };
+/// Tell the online friends of `me` that it came online (best effort). The announce token is
+/// spent only when somebody is there to hear it; when the cooldown holds the notice back it is
+/// sent by the periodic sweep once the cooldown ends, if `me` is still visible (`retry` is
+/// that second go: it is not held back again).
+pub(crate) async fn announce(st: &AppState, me: [u8; 32], now: u64, retry: bool) {
     let table = st.presence_table();
     let hub = st.hub();
-    for f in friends {
-        if table.is_online(&f) {
-            hub.push_from(f, Some(me), Event::FriendOnline { tag: tag.to_string() });
+    let (tag, friends) = match st.store().call_async(move |db| db.online_targets(me)).await {
+        Ok(Ok(Some(t))) => t,
+        Ok(Ok(None)) => return,
+        // The writer queue was full or the query failed: count it, nothing else.
+        Ok(Err(_)) | Err(_) => {
+            hub.note_dropped_notice();
+            return;
         }
+    };
+    let listening: Vec<[u8; 32]> = friends.into_iter().filter(|f| table.is_online(f)).collect();
+    if listening.is_empty() {
+        return;
+    }
+    if !table.allow_announce(&me, now) {
+        if !retry {
+            table.defer_announce(me, now);
+        }
+        return;
+    }
+    for f in listening {
+        hub.push_from(f, Some(me), Event::FriendOnline { tag: tag.to_string() });
     }
 }

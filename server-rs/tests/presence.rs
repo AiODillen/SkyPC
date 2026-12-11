@@ -30,6 +30,7 @@ const DAY: u64 = 86_400_000;
 
 struct Env {
     app: Router,
+    state: AppState,
     clock: Arc<TestClock>,
     store: Store,
     hub: Arc<Hub>,
@@ -69,7 +70,7 @@ fn env_with(config: &Config) -> Env {
     let hub = state.hub();
     let presence = state.presence_table();
     clock.advance(T0 - START);
-    Env { app: router(state), clock, store, hub, presence, nonce_ctr: 0 }
+    Env { app: router(state.clone()), state, clock, store, hub, presence, nonce_ctr: 0 }
 }
 
 fn env() -> Env {
@@ -200,6 +201,18 @@ impl Env {
             .find(|f| f["tag"] == tag)
             .map(|f| f["status"].as_str().unwrap().to_string())
     }
+}
+
+/// Yield until `n` polls wait. Bounded by turns, not by a timer: under paused time a spinning
+/// task never lets the clock move, so a timeout would never fire.
+async fn reach(hub: &Hub, n: usize) {
+    for _ in 0..20_000 {
+        if hub.waiters() >= n {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert!(hub.waiters() >= n, "{n} polls never waited (got {})", hub.waiters());
 }
 
 fn invite(n: u32) -> Event {
@@ -410,9 +423,7 @@ async fn event_delivered_to_waiting_poll_immediately() {
     let req = e.signed(&a, "GET", "/v1/events?wait=25", b"");
     let app = e.app.clone();
     let task = tokio::spawn(async move { app.oneshot(req).await.unwrap() });
-    while e.hub.waiters() < 1 {
-        tokio::task::yield_now().await;
-    }
+    reach(&e.hub, 1).await;
     let t0 = tokio::time::Instant::now();
     e.hub.push(pk(&a), invite(1));
     let resp = tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap();
@@ -523,9 +534,7 @@ async fn waiter_cap_returns_503() {
         let app = e.app.clone();
         tasks.push(tokio::spawn(async move { app.oneshot(req).await.unwrap() }));
     }
-    while e.hub.waiters() < 2 {
-        tokio::task::yield_now().await;
-    }
+    reach(&e.hub, 2).await;
     let resp = e.poll_raw(&users[2], "25").await;
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body_json(resp).await["error"], "unavailable");
@@ -686,33 +695,38 @@ async fn reconnecting_client_is_never_turned_away() {
 async fn one_address_cannot_fill_the_global_cap() {
     let mut e = env_with(&Config { events_waiters_max: 100, events_waiters_per_addr: 3, ..cfg() });
     let mut users = Vec::new();
-    for i in 0..5u16 {
+    for i in 0..9u16 {
         users.push(e.user(20 + i, &format!("U{i}")).await.0);
     }
+    let v4 = |last: u8| SocketAddr::new(IpAddr::V4(Ipv4Addr::new(198, 51, 100, last)), 1);
+    let mapped = SocketAddr::new(IpAddr::V6(Ipv4Addr::new(198, 51, 100, 1).to_ipv6_mapped()), 1);
+    // Several addresses inside one /64 (and one more /64).
+    let v6 = |net: u16, last: u16| SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 1, net, 0, 0, 0, last)), 1);
     let mut tasks = Vec::new();
+    let spawn = |e: &mut Env, k: &SigningKey, from: SocketAddr| {
+        let req = e.signed_from(k, "GET", "/v1/events?wait=25", b"", from);
+        let app = e.app.clone();
+        tokio::spawn(async move { app.oneshot(req).await.unwrap() })
+    };
     for u in users.iter().take(3) {
-        let req = e.signed_from(u, "GET", "/v1/events?wait=25", b"", addr(1));
-        let app = e.app.clone();
-        tasks.push(tokio::spawn(async move { app.oneshot(req).await.unwrap() }));
+        tasks.push(spawn(&mut e, u, v4(1)));
     }
-    while e.hub.waiters() < 3 {
-        tokio::task::yield_now().await;
+    reach(&e.hub, 3).await;
+    for from in [v4(1), mapped] {
+        let req = e.signed_from(&users[3], "GET", "/v1/events?wait=25", b"", from);
+        assert_eq!(e.send(req).await.status(), StatusCode::SERVICE_UNAVAILABLE, "{from}");
     }
-    let req = e.signed_from(&users[3], "GET", "/v1/events?wait=25", b"", addr(1));
-    let resp = e.send(req).await;
-    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
-    // The same /64 of an IPv6 address counts as one address, a mapped IPv4 as its IPv4.
-    let v6 = |last: u16| SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 1, 2, 0, 0, 0, last)), 1);
-    let mut v6_tasks = Vec::new();
-    for (i, u) in users.iter().enumerate().skip(3) {
-        let req = e.signed_from(u, "GET", "/v1/events?wait=25", b"", v6(u16::try_from(i).unwrap()));
-        let app = e.app.clone();
-        v6_tasks.push(tokio::spawn(async move { app.oneshot(req).await.unwrap() }));
+    // Three hosts of one /64 fill that address; the fourth host in it is refused.
+    for (i, u) in users.iter().enumerate().skip(4).take(3) {
+        tasks.push(spawn(&mut e, u, v6(2, u16::try_from(i).unwrap())));
     }
-    while e.hub.waiters() < 5 {
-        tokio::task::yield_now().await;
-    }
-    for t in tasks.into_iter().chain(v6_tasks) {
+    reach(&e.hub, 6).await;
+    let req = e.signed_from(&users[7], "GET", "/v1/events?wait=25", b"", v6(2, 99));
+    assert_eq!(e.send(req).await.status(), StatusCode::SERVICE_UNAVAILABLE);
+    // Another /64 is another address.
+    tasks.push(spawn(&mut e, &users[7], v6(3, 1)));
+    reach(&e.hub, 7).await;
+    for t in tasks {
         t.abort();
     }
 }
@@ -736,17 +750,13 @@ async fn aged_key_gets_a_poll_when_fresh_keys_fill_their_share() {
         let app = e.app.clone();
         tasks.push(tokio::spawn(async move { app.oneshot(req).await.unwrap() }));
     }
-    while e.hub.waiters() < 8 {
-        tokio::task::yield_now().await;
-    }
+    reach(&e.hub, 8).await;
     let resp = e.poll_raw(&fresh, "25").await;
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE, "the share is for aged keys");
     let req = e.signed(&aged, "GET", "/v1/events?wait=25", b"");
     let app = e.app.clone();
     tasks.push(tokio::spawn(async move { app.oneshot(req).await.unwrap() }));
-    while e.hub.waiters() < 9 {
-        tokio::task::yield_now().await;
-    }
+    reach(&e.hub, 9).await;
     for t in tasks {
         t.abort();
     }
@@ -759,9 +769,7 @@ async fn dropped_poll_frees_its_counts() {
     let req = e.signed(&a, "GET", "/v1/events?wait=25", b"");
     let app = e.app.clone();
     let t = tokio::spawn(async move { app.oneshot(req).await.unwrap() });
-    while e.hub.waiters() < 1 {
-        tokio::task::yield_now().await;
-    }
+    reach(&e.hub, 1).await;
     assert_eq!(e.hub.addr_tracked(), 1);
     t.abort();
     let _ = t.await;
@@ -817,8 +825,8 @@ fn purge_from_works_both_ways_and_keeps_totals() {
     assert_eq!((hub.queued(&y), hub.queued(&x), hub.total_queued()), (1, 0, 1));
 }
 
-#[test]
-fn total_queued_events_are_capped() {
+#[tokio::test]
+async fn total_queued_events_are_capped() {
     let cfg = Config { events_total_max: 100, events_max_keys: 1000, ..Config::default() };
     let clock = Arc::new(TestClock::new(T0));
     let (hub, keys) = reg_hub(&cfg, &clock);
@@ -840,6 +848,150 @@ fn total_queued_events_are_capped() {
     hub.push(c, invite(1));
     assert_eq!((hub.queued(&c), hub.total_queued()), (0, 100));
     // Delivery frees room.
-    clock.advance(1);
-    let _ = hub.queued(&a);
+    let got = hub.poll(a, IpAddr::V4(Ipv4Addr::LOCALHOST), true, Duration::from_secs(1)).await.unwrap();
+    assert_eq!((got.len(), hub.total_queued()), (60, 40));
+    hub.push(c, invite(2));
+    assert_eq!((hub.queued(&c), hub.total_queued()), (1, 41));
+}
+
+#[test]
+fn full_caps_do_not_sweep_on_every_push() {
+    let cfg = Config { events_total_max: 10, events_max_keys: 5, ..Config::default() };
+    let clock = Arc::new(TestClock::new(T0));
+    let (hub, keys) = reg_hub(&cfg, &clock);
+    for i in 0..200 {
+        keys.insert(key_n(i));
+    }
+    // Total cap: one key holds all of it, nothing expires.
+    for i in 0..10 {
+        hub.push(key_n(0), invite(i));
+    }
+    assert_eq!((hub.total_queued(), hub.sweeps()), (10, 0));
+    for i in 0..100 {
+        hub.push(key_n(1), invite(i));
+    }
+    assert_eq!(hub.sweeps(), 1, "100 refused pushes, one sweep");
+    // After a second the sweep may run again, once.
+    clock.advance(1000);
+    for i in 0..100 {
+        hub.push(key_n(1), invite(i));
+    }
+    assert_eq!(hub.sweeps(), 2);
+    // Key cap: the same.
+    let (hub, keys) = reg_hub(&Config { events_max_keys: 5, ..Config::default() }, &clock);
+    for i in 0..200 {
+        keys.insert(key_n(i));
+    }
+    for i in 0..5 {
+        hub.push(key_n(i), invite(i));
+    }
+    for i in 5..200 {
+        hub.push(key_n(i), invite(i));
+    }
+    assert_eq!((hub.key_count(), hub.sweeps()), (5, 1));
+}
+
+#[tokio::test]
+async fn same_tag_online_notice_does_not_evict_an_unrelated_event() {
+    let cfg = Config { events_total_max: 10, ..Config::default() };
+    let clock = Arc::new(TestClock::new(T0));
+    let (hub, keys) = reg_hub(&cfg, &clock);
+    let k = key_n(1);
+    keys.insert(k);
+    let on = Event::FriendOnline { tag: "A#1000".into() };
+    hub.push(k, invite(0));
+    hub.push(k, on.clone());
+    for i in 1..9 {
+        hub.push(k, invite(i));
+    }
+    assert_eq!(hub.total_queued(), 10);
+    hub.push(k, on.clone());
+    assert_eq!((hub.queued(&k), hub.total_queued()), (10, 10));
+    let got = hub.poll(k, IpAddr::V4(Ipv4Addr::LOCALHOST), true, Duration::from_secs(1)).await.unwrap();
+    assert_eq!(got.first(), Some(&invite(0)), "the oldest event survived");
+    assert_eq!(got.last(), Some(&on), "the notice moved to the back");
+}
+
+#[test]
+fn dropped_notice_counter_is_readable() {
+    let clock = Arc::new(TestClock::new(T0));
+    let (hub, _) = reg_hub(&Config::default(), &clock);
+    assert_eq!(hub.dropped_notices(), 0);
+    hub.note_dropped_notice();
+    hub.note_dropped_notice();
+    assert_eq!(hub.dropped_notices(), 2);
+}
+
+#[tokio::test]
+async fn announce_token_is_kept_when_nobody_can_be_told() {
+    let mut e = env();
+    let (a, a_tag) = e.user(1, "Ash").await;
+    let (b, b_tag) = e.user(2, "Bea").await;
+    e.befriend(&a, &a_tag, &b, &b_tag).await;
+    e.poll(&a, 1).await;
+    e.poll(&b, 1).await;
+    e.online(&b).await; // A is offline: nobody to tell, no token spent
+    e.online(&a).await; // B hears about A
+    assert_eq!(e.hub.queued(&pk(&b)), 1);
+    e.presence_post(&b, json!("offline"), false).await;
+    e.online(&b).await;
+    assert_eq!(e.hub.queued(&pk(&a)), 1, "B's token was still there");
+}
+
+#[tokio::test]
+async fn suppressed_online_notice_fires_when_the_cooldown_ends() {
+    let mut e = env();
+    let (a, a_tag) = e.user(1, "Ash").await;
+    let (b, b_tag) = e.user(2, "Bea").await;
+    let (c, c_tag) = e.user(3, "Cy").await;
+    e.befriend(&a, &a_tag, &b, &b_tag).await;
+    e.befriend(&a, &a_tag, &c, &c_tag).await;
+    for k in [&a, &b, &c] {
+        e.poll(k, 1).await;
+    }
+    e.online(&a).await;
+    e.online(&b).await;
+    e.online(&c).await;
+    e.poll(&a, 1).await;
+    // B flips inside the cooldown: no notice now, but it is still online when it ends.
+    e.presence_post(&b, json!("offline"), false).await;
+    e.online(&b).await;
+    assert_eq!(e.hub.queued(&pk(&a)), 0);
+    // C flips too and then really leaves: nothing is owed for C.
+    e.presence_post(&c, json!("offline"), false).await;
+    e.online(&c).await;
+    e.presence_post(&c, json!("offline"), false).await;
+    e.clock.advance(31_000);
+    e.online(&a).await; // A stays online
+    skypc_server::sweep::run_once(&e.state).await;
+    let got = e.poll(&a, 1).await;
+    assert_eq!(got, vec![json!({ "type": "friend_online", "tag": b_tag })]);
+    // Only once.
+    skypc_server::sweep::run_once(&e.state).await;
+    assert_eq!(e.hub.queued(&pk(&a)), 0);
+}
+
+#[tokio::test]
+async fn purge_leaves_other_sources_events_intact() {
+    let mut e = env();
+    let (a, a_tag) = e.user(1, "Ash").await;
+    let (b, b_tag) = e.user(2, "Bea").await;
+    let (c, c_tag) = e.user(3, "Cy").await;
+    let (d, d_tag) = e.user(4, "Dee").await;
+    for (k, t) in [(&a, &a_tag), (&c, &c_tag), (&d, &d_tag)] {
+        e.befriend(&b, &b_tag, k, t).await;
+    }
+    for k in [&a, &b, &c, &d] {
+        e.poll(k, 1).await;
+    }
+    e.online(&b).await;
+    for k in [&a, &c, &d] {
+        e.online(k).await;
+    }
+    assert_eq!(e.hub.queued(&pk(&b)), 3);
+    e.post(&a, "/v1/friends/remove", json!({ "tag": b_tag })).await;
+    assert_eq!(e.hub.queued(&pk(&b)), 2);
+    e.post(&c, "/v1/friends/block", json!({ "tag": b_tag })).await;
+    assert_eq!(e.hub.queued(&pk(&b)), 1);
+    assert_eq!(e.poll(&b, 1).await, vec![json!({ "type": "friend_online", "tag": d_tag })]);
 }

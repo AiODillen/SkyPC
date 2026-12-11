@@ -47,6 +47,8 @@ use crate::server::AppState;
 
 /// Long-polls that may wait at once for one key.
 pub const MAX_POLLS_PER_KEY: usize = 2;
+/// Least time between two sweeps triggered by a full table, milliseconds.
+const SWEEP_RETRY_MS: u64 = 1000;
 /// Tracked keys in the poll bucket.
 const LIMITER_KEYS: usize = 1 << 16;
 
@@ -164,6 +166,9 @@ struct Inner {
     by_addr: HashMap<IpAddr, usize>,
     /// Events queued over all slots.
     total: usize,
+    /// When the last sweep ran (ms) and how many ran.
+    last_sweep: Option<u64>,
+    sweeps: u64,
 }
 
 impl Inner {
@@ -189,7 +194,18 @@ impl Inner {
         }
     }
 
+    /// A sweep from a full table, at most once per [`SWEEP_RETRY_MS`]: a flood of pushes that
+    /// find the table full must not each walk it.
+    fn try_sweep(&mut self, now: u64, ttl_ms: u64) {
+        if self.last_sweep.is_some_and(|l| now.abs_diff(l) < SWEEP_RETRY_MS) {
+            return;
+        }
+        self.sweep(now, ttl_ms);
+    }
+
     fn sweep(&mut self, now: u64, ttl_ms: u64) {
+        self.last_sweep = Some(now);
+        self.sweeps += 1;
         let mut total = 0;
         for slot in self.slots.values_mut() {
             slot.queue.retain(|q| now.saturating_sub(q.at) < ttl_ms);
@@ -274,13 +290,20 @@ impl Hub {
         let mut g = self.lock();
         let g = &mut *g;
         if !g.slots.contains_key(&key) && g.slots.len() >= self.max_keys {
-            g.sweep(now, self.ttl_ms);
+            g.try_sweep(now, self.ttl_ms);
             if g.slots.len() >= self.max_keys {
                 return;
             }
         }
+        // A repeated notice replaces its older twin first, so it never costs another event.
+        if let (Event::FriendOnline { tag }, Some(slot)) = (&event, g.slots.get_mut(&key)) {
+            let before = slot.queue.len();
+            slot.queue
+                .retain(|q| !matches!(&q.event, Event::FriendOnline { tag: t } if t == tag));
+            g.total -= before - slot.queue.len();
+        }
         if g.total >= self.max_total {
-            g.sweep(now, self.ttl_ms);
+            g.try_sweep(now, self.ttl_ms);
         }
         if g.total >= self.max_total {
             if g.slots.get_mut(&key).and_then(|s| s.queue.pop_front()).is_none() {
@@ -289,12 +312,6 @@ impl Hub {
             g.total -= 1;
         }
         let slot = g.slots.entry(key).or_insert_with(Slot::new);
-        if let Event::FriendOnline { tag } = &event {
-            let before = slot.queue.len();
-            slot.queue
-                .retain(|q| !matches!(&q.event, Event::FriendOnline { tag: t } if t == tag));
-            g.total -= before - slot.queue.len();
-        }
         while slot.queue.len() >= self.queue_cap {
             slot.queue.pop_front();
             g.total -= 1;
@@ -339,6 +356,12 @@ impl Hub {
     #[must_use]
     pub fn waiters(&self) -> usize {
         self.lock().waiters
+    }
+
+    /// Sweeps run so far (periodic and from a full table).
+    #[must_use]
+    pub fn sweeps(&self) -> u64 {
+        self.lock().sweeps
     }
 
     /// Addresses with a waiting poll.
@@ -448,7 +471,7 @@ impl Hub {
                 return Err(HubFull);
             }
             if !g.slots.contains_key(&key) && g.slots.len() >= self.max_keys {
-                g.sweep(now, self.ttl_ms);
+                g.try_sweep(now, self.ttl_ms);
                 if g.slots.len() >= self.max_keys {
                     return Err(HubFull);
                 }

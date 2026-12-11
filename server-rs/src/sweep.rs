@@ -13,6 +13,10 @@ pub async fn run_once(state: &AppState) {
     let now = state.auth().now_ms();
     state.presence_table().sweep(now);
     state.hub().sweep(now);
+    // Notices the announce cooldown held back are due now (if the player is still online).
+    for key in state.presence_table().take_due_announces(now) {
+        crate::presence::announce(state, key, now, true).await;
+    }
     // A store failure is retried at the next tick; nothing to tell the client.
     let _ = state.store().sweep_async().await;
 }
