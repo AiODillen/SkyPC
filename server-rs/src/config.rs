@@ -78,6 +78,13 @@ pub struct Config {
     pub auth_global_per_s: u32,
     /// Signed requests: global bucket size.
     pub auth_global_burst: u32,
+    /// Registration (`register`): global bucket refill, registrations per second.
+    pub auth_register_per_s: u32,
+    /// Registration: global bucket size.
+    pub auth_register_burst: u32,
+    /// Share of the nonce memory (percent, 1 to 100) that keys never seen before (the
+    /// `register` path) may hold together.
+    pub auth_new_key_nonce_share_pct: u32,
     /// Header carrying the real client address behind a reverse proxy; off (None) by default.
     pub trusted_client_header: Option<String>,
     /// Only trust that header when the peer is this proxy; off (None) by default.
@@ -117,6 +124,9 @@ impl Default for Config {
             auth_addr48_burst: 800,
             auth_global_per_s: 3000,
             auth_global_burst: 6000,
+            auth_register_per_s: 5,
+            auth_register_burst: 20,
+            auth_new_key_nonce_share_pct: 25,
             trusted_client_header: None,
             trusted_proxy_source: None,
         }
@@ -173,7 +183,10 @@ impl Config {
             }
             _ => return bad("trusted_client_header and trusted_proxy_source must be set together"),
         }
-        let nonzero: [(&str, u64); 27] = [
+        if !(1..=100).contains(&self.auth_new_key_nonce_share_pct) {
+            return bad("auth_new_key_nonce_share_pct must be 1 to 100");
+        }
+        let nonzero: [(&str, u64); 29] = [
             ("max_friends", self.max_friends.into()),
             ("max_requests_sent", self.max_requests_sent.into()),
             ("max_requests_received", self.max_requests_received.into()),
@@ -201,6 +214,8 @@ impl Config {
             ("auth_addr48_burst", self.auth_addr48_burst.into()),
             ("auth_global_per_s", self.auth_global_per_s.into()),
             ("auth_global_burst", self.auth_global_burst.into()),
+            ("auth_register_per_s", self.auth_register_per_s.into()),
+            ("auth_register_burst", self.auth_register_burst.into()),
         ];
         for (name, v) in nonzero {
             if v == 0 {
@@ -234,6 +249,8 @@ mod tests {
         assert_eq!((c.auth_addr_per_s, c.auth_addr_burst, c.auth_key_per_s, c.auth_key_burst), (50, 200, 10, 40));
         assert_eq!((c.auth_addr48_per_s, c.auth_addr48_burst), (200, 800));
         assert_eq!((c.auth_global_per_s, c.auth_global_burst), (3000, 6000));
+        assert_eq!((c.auth_register_per_s, c.auth_register_burst), (5, 20));
+        assert_eq!(c.auth_new_key_nonce_share_pct, 25);
     }
 
     #[test]
@@ -281,6 +298,10 @@ mod tests {
         assert!(ok.validate().is_ok());
         bad(|c| c.auth_global_burst = 0);
         bad(|c| c.auth_addr48_per_s = 0);
+        bad(|c| c.auth_register_per_s = 0);
+        bad(|c| c.auth_register_burst = 0);
+        bad(|c| c.auth_new_key_nonce_share_pct = 0);
+        bad(|c| c.auth_new_key_nonce_share_pct = 101);
         bad(|c| c.auth_addr_burst = 0);
         bad(|c| c.auth_key_per_s = 0);
         assert!(Config::from_toml("tag_min = 9000\ntag_max = 1000\n").is_err());

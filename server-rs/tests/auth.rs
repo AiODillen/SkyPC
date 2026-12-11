@@ -598,8 +598,9 @@ async fn non_strict_signature_rejected() {
     assert_eq!(e.send(r).await.status(), StatusCode::UNAUTHORIZED);
 
     let msg = canonical(AUD, "POST", "/v1/echo", b"x", ts, &[3; 16], &kid);
+    let gate = e.auth.gate_register(addr(1).ip()).unwrap();
     assert_eq!(
-        auth::verify_with_key(&msg, &identity, &sig),
+        auth::verify_with_key(&gate, &msg, &identity, &sig),
         Err(AuthError::BadSignature)
     );
 }
@@ -973,6 +974,8 @@ fn nonce_window_sweeps_and_is_bounded() {
 
 #[test]
 fn verify_with_key_accepts_proof_of_possession() {
+    let e = env();
+    let gate = e.auth.gate_register(addr(1).ip()).unwrap();
     let key = sk(11);
     let pk = key.verifying_key().to_bytes();
     let msg = canonical(
@@ -985,11 +988,168 @@ fn verify_with_key_accepts_proof_of_possession() {
         &key_id(&pk),
     );
     let sig = key.sign(&msg).to_bytes();
-    assert_eq!(auth::verify_with_key(&msg, &pk, &sig), Ok(()));
+    assert_eq!(auth::verify_with_key(&gate, &msg, &pk, &sig), Ok(()));
+    assert_eq!(e.auth.check_nonce(&gate, &pk, T0, &[1; 16]), Ok(()));
+    assert_eq!(
+        e.auth.check_nonce(&gate, &pk, T0, &[1; 16]),
+        Err(AuthError::Replay)
+    );
     let mut bad = sig;
     bad[63] ^= 0x10;
     assert_eq!(
-        auth::verify_with_key(&msg, &pk, &bad),
+        auth::verify_with_key(&gate, &msg, &pk, &bad),
         Err(AuthError::BadSignature)
+    );
+}
+
+#[tokio::test]
+async fn clock_stepped_back_after_sweeping_while_ahead_is_refused_until_floor_or_restart() {
+    // Pins the accepted, replay-safe behaviour (see RUNBOOK.md "Clock"): traffic swept while the
+    // clock was ahead raises the floor; after a step back honest requests get 401 clock until
+    // real time passes the floor, or the process is restarted.
+    let mut e = env();
+    e.clock.advance(600_000);
+    let ahead = e.now();
+    let r = e.post(b"x", ahead);
+    assert_eq!(e.send(r).await.status(), StatusCode::OK);
+    e.clock.advance(SKEW + 1);
+    let r = e.post(b"x", e.now());
+    assert_eq!(
+        e.send(r).await.status(),
+        StatusCode::OK,
+        "this one sweeps the first"
+    );
+    // Step back to the real time.
+    e.clock.set(T0 + 2000);
+    let r = e.post(b"x", e.now());
+    let resp = e.send(r).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(body_json(resp).await["error"], "clock");
+    // Recovery 1: real time passes the floor.
+    e.clock.set(ahead + 1);
+    let r = e.post(b"x", e.now());
+    assert_eq!(e.send(r).await.status(), StatusCode::OK);
+    // Recovery 2: a restart after the step back (after its warm-up).
+    e.clock.set(T0 + 2000);
+    let b = router(new_auth(&cfg(), &e.clock, &e.keys, Arc::new(NoBans)));
+    e.clock.advance(SKEW + 1);
+    let r = e.post(b"x", e.now());
+    assert_eq!(b.oneshot(r).await.unwrap().status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn warm_up_answer_carries_retry_after() {
+    let clock = Arc::new(TestClock::new(START));
+    let keys = Arc::new(Counting {
+        inner: MemoryKeys::default(),
+        calls: AtomicUsize::new(0),
+    });
+    let key = sk(7);
+    keys.inner.insert(key.verifying_key().to_bytes());
+    let auth = new_auth(&cfg(), &clock, &keys, Arc::new(NoBans));
+    let mut e = Env {
+        app: router(auth.clone()),
+        auth,
+        clock,
+        keys,
+        sk: key,
+        nonce_ctr: 0,
+    };
+    e.clock.advance(5_000);
+    let r = e.post(b"x", e.now());
+    let resp = e.send(r).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(resp.headers().get("retry-after").unwrap(), "56");
+    assert_eq!(body_json(resp).await["error"], "clock");
+    e.clock.advance(56_000);
+    let r = e.post(b"x", e.now());
+    assert_eq!(e.send(r).await.status(), StatusCode::OK);
+    // A wrong client clock after warm-up gets no Retry-After.
+    let r = e.post(b"x", e.now() - 600_000);
+    let resp = e.send(r).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert!(resp.headers().get("retry-after").is_none());
+}
+
+#[test]
+fn register_gate_applies_address_and_registration_buckets() {
+    let config = Config {
+        auth_register_burst: 3,
+        auth_register_per_s: 1,
+        ..cfg()
+    };
+    let e = env_with(config, Arc::new(NoBans));
+    for i in 0..3u8 {
+        assert!(e.auth.gate_register(addr(20 + i).ip()).is_ok());
+    }
+    assert_eq!(
+        e.auth.gate_register(addr(30).ip()).err(),
+        Some(AuthError::Limited),
+        "global registration bucket"
+    );
+    e.clock.advance(1000);
+    assert!(e.auth.gate_register(addr(31).ip()).is_ok());
+    // The address bucket applies too.
+    let config = Config {
+        auth_addr_burst: 1,
+        auth_addr_per_s: 1,
+        ..cfg()
+    };
+    let e = env_with(config, Arc::new(NoBans));
+    assert!(e.auth.gate_register(addr(1).ip()).is_ok());
+    assert_eq!(
+        e.auth.gate_register(addr(1).ip()).err(),
+        Some(AuthError::Limited)
+    );
+}
+
+#[tokio::test]
+async fn fresh_keypair_flood_cannot_fill_the_window() {
+    let config = Config {
+        auth_register_burst: 10_000,
+        auth_register_per_s: 1,
+        auth_new_key_nonce_share_pct: 1,
+        ..cfg()
+    };
+    let mut e = env_with(config, Arc::new(NoBans));
+    let share = auth::DEFAULT_NONCE_CAPACITY / 100;
+    let mut ok = 0;
+    for i in 0..(share + 50) as u32 {
+        let ip = IpAddr::V4(Ipv4Addr::from(0x0a00_0000 + i));
+        let gate = e.auth.gate_register(ip).unwrap();
+        let mut pk = [0u8; 32];
+        pk[..4].copy_from_slice(&i.to_be_bytes());
+        let mut n = [0u8; 16];
+        n[..4].copy_from_slice(&i.to_be_bytes());
+        match e.auth.check_nonce(&gate, &pk, e.now(), &n) {
+            Ok(()) => ok += 1,
+            Err(err) => assert_eq!(err, AuthError::Limited),
+        }
+    }
+    assert_eq!(ok, share, "new keys hold at most their share");
+    assert_eq!(e.auth.remembered_nonces(), share);
+    // An established key keeps working.
+    let r = e.post(b"x", e.now());
+    assert_eq!(e.send(r).await.status(), StatusCode::OK);
+}
+
+#[test]
+fn nonce_window_caps_the_share_of_new_keys() {
+    let mut w = NonceWindow::with_limits(SKEW, 0, 20, 5).new_key_share_pct(25);
+    for i in 0..5u8 {
+        assert_eq!(w.check_new_key(&[i; 32], T0, &[i; 16], T0), Ok(()));
+    }
+    assert_eq!(
+        w.check_new_key(&[9; 32], T0, &[9; 16], T0),
+        Err(AuthError::Limited)
+    );
+    for i in 0..5u8 {
+        assert_eq!(w.check_key(&[100; 32], T0, &[100 + i; 16], T0), Ok(()));
+    }
+    assert_eq!(w.len(), 10);
+    // The share frees up when the new keys' nonces expire.
+    assert_eq!(
+        w.check_new_key(&[9; 32], T0 + SKEW + 1, &[9; 16], T0 + SKEW + 1),
+        Ok(())
     );
 }

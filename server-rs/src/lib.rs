@@ -7,8 +7,8 @@ pub mod config;
 pub mod limits;
 
 pub use auth::{
-    Auth, AuthError, AuthedKey, BanCheck, KeyLookup, MemoryKeys, NoBans, NonceWindow, canonical, key_id,
-    require_signed, verify_with_key,
+    Auth, AuthError, AuthedKey, BanCheck, KeyLookup, MemoryKeys, NoBans, NonceWindow, RegisterGate,
+    canonical, key_id, require_signed, verify_with_key,
 };
 pub use clock::{Clock, SystemClock, TestClock};
 pub use config::{Config, ConfigError};
