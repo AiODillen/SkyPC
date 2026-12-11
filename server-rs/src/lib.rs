@@ -1,10 +1,15 @@
 //! SkyPC online server library. Later modules (protocol, store, handlers) are added here.
 #![forbid(unsafe_code)]
 
+pub mod auth;
 pub mod clock;
 pub mod config;
 pub mod limits;
 
+pub use auth::{
+    Auth, AuthError, AuthedKey, BanCheck, KeyLookup, MemoryKeys, NoBans, NonceWindow, canonical, key_id,
+    require_signed, verify_with_key,
+};
 pub use clock::{Clock, SystemClock, TestClock};
 pub use config::{Config, ConfigError};
 pub use limits::{KeyedLimiter, TokenBucket};

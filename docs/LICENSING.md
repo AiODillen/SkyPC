@@ -27,6 +27,11 @@ This is required, not a choice: FFCCEOT-Recomp and melonDS are both GPL-3.0.
 | Rust toolchain, cargo-deny, cargo-audit, cargo-fuzz (developer tools only, `server-rs/`) | rust-lang.org; EmbarkStudios/cargo-deny; rustsec/cargo-audit; rust-fuzz/cargo-fuzz; installed in the dev container (`container/dev.Containerfile`) | MIT OR Apache-2.0 (all four) | build, lint, licence and advisory checks of the Rust online server; never shipped. every direct dependency of `skypc-server` gets its own row here | none |
 | serde (`skypc-server`) | crates.io/crates/serde | MIT OR Apache-2.0 | derive-based config deserialisation in the Rust online server (`server-rs/src/config.rs`) | none (not distributed; licence texts kept if ever shipped) |
 | toml (`skypc-server`) | crates.io/crates/toml | MIT OR Apache-2.0 | parses the server config file (`server-rs/src/config.rs`) | none (not distributed; licence texts kept if ever shipped) |
+| axum (`skypc-server`) | crates.io/crates/axum | MIT | HTTP routing, the signed-request middleware and `AuthedKey` extractor (`server-rs/src/auth.rs`) | none (not distributed; licence texts kept if ever shipped) |
+| ed25519-dalek (`skypc-server`) | crates.io/crates/ed25519-dalek | BSD-3-Clause | Ed25519 `verify_strict` of signed requests (`server-rs/src/auth.rs`); v3 (curve25519-dalek 5, clear of RUSTSEC-2026-0620) | none (not distributed; licence texts kept if ever shipped) |
+| sha2 (`skypc-server`) | crates.io/crates/sha2 | MIT OR Apache-2.0 | body hash and key id of signed requests (`server-rs/src/auth.rs`) | none (not distributed; licence texts kept if ever shipped) |
+| serde_json (`skypc-server`) | crates.io/crates/serde_json | MIT OR Apache-2.0 | JSON error bodies (`server-rs/src/auth.rs`) | none (not distributed; licence texts kept if ever shipped) |
+| tokio, tower, futures-util (`skypc-server` dev-dependencies) | crates.io/crates/tokio; crates.io/crates/tower; crates.io/crates/futures-util | MIT; MIT; MIT OR Apache-2.0 | test runtime and `ServiceExt::oneshot` in `server-rs/tests/auth.rs`; test builds only | none (tests only, never shipped) |
 
 ## Rules
 1. No ROM, no ROM-derived data, no generated C, no Nintendo/Spike Chunsoft/Square Enix art or fonts in repo or releases.

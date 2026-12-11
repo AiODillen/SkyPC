@@ -59,6 +59,16 @@ pub struct Config {
     pub rename_interval_days: u32,
     /// Report retention, days.
     pub report_retention_days: u32,
+    /// Audience bound into every signed request: the public host name clients sign for.
+    pub audience: String,
+    /// Signed requests: per-address bucket refill, requests per second (loose: CGNAT is shared).
+    pub auth_addr_per_s: u32,
+    /// Signed requests: per-address bucket size.
+    pub auth_addr_burst: u32,
+    /// Signed requests: per-key bucket refill, requests per second.
+    pub auth_key_per_s: u32,
+    /// Signed requests: per-key bucket size.
+    pub auth_key_burst: u32,
     /// Header carrying the real client address behind a reverse proxy; off (None) by default.
     pub trusted_client_header: Option<String>,
     /// Only trust that header when the peer is this proxy; off (None) by default.
@@ -89,6 +99,11 @@ impl Default for Config {
             tag_quarantine_days: 60,
             rename_interval_days: 30,
             report_retention_days: 30,
+            audience: "localhost".to_string(),
+            auth_addr_per_s: 50,
+            auth_addr_burst: 200,
+            auth_key_per_s: 10,
+            auth_key_burst: 40,
             trusted_client_header: None,
             trusted_proxy_source: None,
         }
@@ -118,7 +133,10 @@ impl Config {
         if u64::from(self.max_owners_per_name) > u64::from(self.tag_max - self.tag_min) + 1 {
             return bad("max_owners_per_name exceeds the tag number range");
         }
-        let nonzero: [(&str, u64); 19] = [
+        if self.audience.is_empty() || !self.audience.bytes().all(|b| b.is_ascii_graphic()) {
+            return bad("audience must be a non-empty host name");
+        }
+        let nonzero: [(&str, u64); 23] = [
             ("max_friends", self.max_friends.into()),
             ("max_requests_sent", self.max_requests_sent.into()),
             ("max_requests_received", self.max_requests_received.into()),
@@ -138,6 +156,10 @@ impl Config {
             ("rename_interval_days", self.rename_interval_days.into()),
             ("report_retention_days", self.report_retention_days.into()),
             ("tag_max", self.tag_max.into()),
+            ("auth_addr_per_s", self.auth_addr_per_s.into()),
+            ("auth_addr_burst", self.auth_addr_burst.into()),
+            ("auth_key_per_s", self.auth_key_per_s.into()),
+            ("auth_key_burst", self.auth_key_burst.into()),
         ];
         for (name, v) in nonzero {
             if v == 0 {
@@ -167,6 +189,8 @@ mod tests {
         assert_eq!((c.tag_min, c.tag_max, c.max_owners_per_name), (1000, 9999, 9000));
         assert_eq!((c.tag_quarantine_days, c.rename_interval_days, c.report_retention_days), (60, 30, 30));
         assert!(c.trusted_client_header.is_none() && c.trusted_proxy_source.is_none());
+        assert_eq!(c.audience, "localhost");
+        assert_eq!((c.auth_addr_per_s, c.auth_addr_burst, c.auth_key_per_s, c.auth_key_burst), (50, 200, 10, 40));
     }
 
     #[test]
@@ -194,6 +218,10 @@ mod tests {
         bad(|c| c.relay_room_burst_bytes = 100);
         bad(|c| c.body_limit_bytes = 0);
         bad(|c| c.clock_skew_s = 0);
+        bad(|c| c.audience.clear());
+        bad(|c| c.audience = "a b".into());
+        bad(|c| c.auth_addr_burst = 0);
+        bad(|c| c.auth_key_per_s = 0);
         assert!(Config::from_toml("tag_min = 9000\ntag_max = 1000\n").is_err());
         assert!(Config::from_toml("relay_players_per_room = 0\n").is_err());
     }
