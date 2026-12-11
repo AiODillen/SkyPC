@@ -6,6 +6,10 @@ you cannot do headless to **Verify**, and every bug you notice (or the user repo
 with the native work. Tick/remove items when the user confirms them.
 
 ## Verify (the user does these in the real game)
+- Windows laptop with two graphics chips (next release): the log's `OpenGL ... (...)` line names the NVIDIA/AMD chip.
+- Reports on 0.6.9-3 (recomplauncher.com): "black screen and audio lag" (id 197519: ran on Intel HD 630; black screen
+  cause unknown, ask for a retry on the new build, then `--no-flip-model`); "screen twitches sometimes" (GTX 1650, ask
+  whether it stops with interpolation off; the new log shows frame and sound trouble).
 - 2026-12-06 Issues #2 and #3 (0.6.9-2): with a gamepad, open the menu with R + Start while walking in town: no partner talk
   starts and the screen does not change (R alone still talks to the partner; the pad wiring cannot be tested headless).
   Keyboard: R in town opens the partner's talk box over the world, never the game's Controls chart. In a special episode

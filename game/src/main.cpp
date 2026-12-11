@@ -4407,6 +4407,15 @@ bool parse_filter(const std::string& s, video::Filter& f) {
 
 }  // namespace
 
+#ifdef _WIN32
+// Laptops with two graphics chips: ask the NVIDIA and AMD drivers for the strong one (a report from a GTX 1050 laptop
+// showed the game on the Intel chip, with sound that could not keep up). The drivers look for these exports in the .exe.
+extern "C" {
+__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 int main(int argc, char** argv) {
     report::attach_parent_console();
     if (argc >= 2 && std::strcmp(argv[1], "--crash-dialog") == 0) return crash_report::run_dialog();
