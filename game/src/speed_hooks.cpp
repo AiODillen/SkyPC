@@ -261,6 +261,8 @@ extern "C" void eos_tc_wait_check(NtrCpu* c) {
 // RunLeaderTurn around `bl ExecuteMonsterAction` (EU 0x022ECE38 / after it 0x022ECE3C): the first member is the leader while the
 // action runs (a fainting member then ends the game only if it is the real leader), then control goes back.
 extern "C" void eos_tc_action_begin(NtrCpu* c) {
+    // (every way of choosing an action ends here, the menus' own too: this is where a turn is told to the other games)
+    coop::turns::chosen(c);
     if (!tc_on()) return;
     tc_current = ntr_rd32(c, kLeaderPtr);
     if (cfie::coop && tc_current && std::getenv("EOS_COOP_TRACE")) {  // (testing: which member does what, enum action)

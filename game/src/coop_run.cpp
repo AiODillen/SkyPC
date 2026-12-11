@@ -332,9 +332,11 @@ std::vector<uint8_t> applying;               // the command written this turn
 std::atomic<int> walk_dir{-1};
 int walk_waited = 0;
 std::atomic<unsigned> loop_count{0};  // passes of the turn's wait
-uint8_t before_walk[0x28];  // the generator at this turn, to compare with the sender's
 
-std::vector<uint8_t> kept_prng;              // the dungeon's generator from before a local-only action
+// Whatever a game does while a turn waits (talking, menus) may draw random numbers the others never draw. So every game
+// keeps the generator as the turn's wait began and gives it back when the turn's action runs.
+std::vector<uint8_t> kept_prng;
+uint32_t kept_turn = ~0u;
 
 uint32_t acting(NtrCpu* c) {  // the monster whose turn it is: its info
     const uint32_t e = ntr_rd32(c, kLeaderPtrAt);
@@ -366,7 +368,7 @@ uint64_t state_hash(NtrCpu* c) {  // what every game must agree on at a turn: th
 
 void start(int me, unsigned elsewhere) {
     std::lock_guard<std::mutex> hold(lock);
-    local = me, others = elsewhere, seq = 0, applying.clear(), out.clear(), walk_dir = -1;
+    local = me, others = elsewhere, seq = 0, applying.clear(), out.clear(), walk_dir = -1, kept_turn = ~0u;
     on = true;  // (what already arrived stays: another game may be ahead)
 }
 void stop() {
@@ -405,6 +407,7 @@ bool mine(NtrCpu* c) {
 // A cheat used here: the others do the same before this turn's choice (a message of its own, marked in the slot byte).
 void note_cheats(uint8_t cheats) {
     std::lock_guard<std::mutex> hold(lock);
+    kept_turn = ~0u;
     std::vector<uint8_t> m(kMessage);
     const uint32_t turn = seq + 1;
     std::memcpy(m.data(), &turn, 4);
@@ -414,6 +417,14 @@ void note_cheats(uint8_t cheats) {
 
 // In the turn's wait for input, on another player's turn: nothing of this player's reaches the game. True once their choice
 // is here (1), or a cheat they used first (2).
+bool cheat(uint8_t& cheats) {
+    std::lock_guard<std::mutex> hold(lock);
+    if (in.empty() || in.front()[4] != kCheat) return false;
+    cheats = in.front()[5];
+    in.pop_front();
+    kept_turn = ~0u;
+    return true;
+}
 int arrived(NtrCpu* c, uint8_t& cheats) {
     std::lock_guard<std::mutex> hold(lock);
     while (!in.empty()) {
@@ -432,13 +443,13 @@ int arrived(NtrCpu* c, uint8_t& cheats) {
     if (in.front()[4] == kCheat) {
         cheats = in.front()[5];
         in.pop_front();
+        kept_turn = ~0u;  // (a cheat may change the floor: take the generator anew)
         return 2;
     }
     applying = std::move(in.front());
     in.pop_front();
     if (const int dir = walk_of(c, applying); dir >= 0) {
         walk_dir = dir, walk_waited = 0;
-        for (uint32_t i = 0; i < kPrngSize; ++i) before_walk[i] = ntr_rd8(c, kPrng + i);
         return 0;
     }
     return 1;
@@ -452,21 +463,17 @@ void write(NtrCpu* c) {
     for (uint32_t m = 0; m < 4; ++m)
         if (const uint32_t at = member(c, m))
             for (uint32_t i = 0; i < kActionSize; ++i) ntr_wr8(c, at + kActionAt + i, applying[kActions + m * kActionSize + i]);
-    bool strayed = false;
-    for (uint32_t i = 0; i < kPrngSize; ++i) strayed |= ntr_rd8(c, kPrng + i) != applying[kGenerator + i];
-    if (!strayed) return;
-    std::fprintf(stderr, "seamless: turn %u: strayed, set right\n", seq + 1);
-    for (uint32_t i = 0; i < kPrngSize; ++i) ntr_wr8(c, kPrng + i, applying[kGenerator + i]);
 }
 
-// The turn's wait is over: a choice is set.
 void loop_top(NtrCpu* c) {
     if (!active()) return;
     loop_count.fetch_add(1, std::memory_order_relaxed);
     {
         std::lock_guard<std::mutex> hold(lock);
-        for (uint32_t i = 0; i < kept_prng.size(); ++i) ntr_wr8(c, kPrng + i, kept_prng[i]);
-        kept_prng.clear();
+        if (kept_turn != seq) {
+            kept_turn = seq, kept_prng.resize(kPrngSize);
+            for (uint32_t i = 0; i < kPrngSize; ++i) kept_prng[i] = ntr_rd8(c, kPrng + i);
+        }
     }
     if (walk_dir < 0 && !mine(c)) ntr_wr16(c, kInput, 0), ntr_wr16(c, kInput + 2, 0);  // (another game's turn)
 }
@@ -479,13 +486,13 @@ void chosen(NtrCpu* c) {
     // Not turns: the loop also ends with nothing chosen (a window closed), and looking or talking uses none up. Those stay
     // in the game of the player who does them.
     const uint16_t what = ntr_rd16(c, info + kActionAt);
-    for (const uint16_t local_only : {0, 12, 19, 25, 27, 28})  // nothing, item text, talk, move list, summary, talk (menu)
-        if (what == local_only) {
-            std::lock_guard<std::mutex> hold(lock);
-            kept_prng.resize(kPrngSize);  // (what it draws here, no other game draws: put back at the next loop)
-            for (uint32_t i = 0; i < kPrngSize; ++i) kept_prng[i] = ntr_rd8(c, kPrng + i);
-            return;
-        }
+    for (const uint16_t local_only : {0, 12, 19, 25, 27, 28})
+        if (what == local_only) return;
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        if (kept_turn == seq)
+            for (uint32_t i = 0; i < kept_prng.size(); ++i) ntr_wr8(c, kPrng + i, kept_prng[i]);
+    }
     const uint64_t h = state_hash(c);
     std::lock_guard<std::mutex> hold(lock);
     ++seq;
@@ -502,12 +509,15 @@ void chosen(NtrCpu* c) {
         }
     }
     const bool theirs = slot >= 0 && slot != local && (others >> slot & 1);
-    if (theirs && walk_dir >= 0 && applying.size() == kMessage) {  // the step pressed here was taken
+    if (theirs && applying.size() == kMessage) {  // their choice runs now: the same point the sender took its generator at
         walk_dir = -1;
-        if (std::memcmp(&applying[kGenerator], before_walk, kPrngSize) != 0) {
+        bool strayed = false;
+        for (uint32_t i = 0; i < kPrngSize; ++i) strayed |= ntr_rd8(c, kPrng + i) != applying[kGenerator + i];
+        if (strayed) {
             std::fprintf(stderr, "seamless: turn %u: strayed, set right\n", seq);
             for (uint32_t i = 0; i < kPrngSize; ++i) ntr_wr8(c, kPrng + i, applying[kGenerator + i]);
         }
+        applying.clear();
     }
     if (!theirs && info) {  // (chosen here: tell the others)
         std::vector<uint8_t> m(kMessage);
@@ -523,7 +533,6 @@ void chosen(NtrCpu* c) {
 }
 }  // namespace coop::turns
 
-extern "C" void eos_turn_chosen(NtrCpu* c) { coop::turns::chosen(c); }  // SetLeaderAction, an action is set
 extern "C" int eos_turn_stairs(NtrCpu* c) {  // StairsMenuAfterStep: only the one whose turn it is answers it
     if (coop::turns::mine(c)) return 0;
     c->r[0] = 0;

@@ -3803,6 +3803,10 @@ private:
         case input::Action::SkipFloors: {  // (cheats: recorded as script steps, so a replay repeats them)
             const char* title = a == input::Action::WarpStairs ? "Onto the stairs" : a == input::Action::LevelUp ? "Team +5 levels" : "Skip floors";
             if ((restore_frame || !script.empty()) && !mix_real_input) return;  // (a replay's own steps do this)
+            if (net_ || seamless_) {
+                ui::push_toast({"info", title, "Cheats are off in online play.", std::chrono::seconds(2)});
+                return;
+            }
             if (!runtime_->overlay_loaded(29)) {
                 ui::push_toast({"info", title, "Only in a dungeon.", std::chrono::seconds(2)});
                 return;

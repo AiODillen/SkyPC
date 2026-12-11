@@ -120,6 +120,7 @@ bool elsewhere(int slot);                   // that seat's turns are chosen in a
 int walking();                              // another game's step to press here (0-7: down, then anticlockwise), or -1
 unsigned loops();                           // counts up while the game waits for a turn (not while a message holds it)
 bool mine(NtrCpu* c);                       // the turn is chosen in this game
+bool cheat(uint8_t& cheats);                // another game cheated: do the same here
 int arrived(NtrCpu* c, std::uint8_t& cheats);  // another's turn: their choice is here (1) or a cheat of theirs (2)
 void write(NtrCpu* c);
 void note_cheats(std::uint8_t cheats);
