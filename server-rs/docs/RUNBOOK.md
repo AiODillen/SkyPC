@@ -178,6 +178,9 @@ pseudonymous identifier; no IP address is ever written to disk.
 
 - The wire format and the flow are in `src/relay/wire.rs` and `src/relay/mod.rs`. The relay's port is public and
   published directly; put `notrack` on it in the raw table (no conntrack entries for a flood).
+- Spoofed-source floods are not stopped by `notrack` or the cookies: they still reach the worker and compete with
+  real handshakes in the slow lane (the per-source sketch runs in the worker, after the queue). If HELLO/JOIN
+  answers stall under such a flood, filter upstream (provider or firewall rate limits on the UDP port).
 - Nothing is stored for an address before it returns a valid cookie: a HELLO costs one HMAC and is answered with a
   smaller COOKIE. Limits, in order: a fixed-size per-source sketch (no allocation; IPv6 /64 or IPv4 /32
   `relay_hello_per_src_per_s` 20/s, IPv6 /48 or IPv4 /24 `relay_hello_per_48_per_s` 400/s, IPv6 /32 or IPv4 /16
@@ -190,12 +193,13 @@ pseudonymous identifier; no IP address is ever written to disk.
 - Every member message ends in a 16-byte HMAC-SHA256 tag over the whole datagram (DATA body included) under the
   connection's up key (X25519 + HKDF at JOIN, label 0x01); a wrong tag is dropped before anything changes. Every
   message the relay sends a member (DELIVER, KEEP_ACK, PEER, GONE, REBOUND) is sealed with the down key (label 0x02)
-  and a relay counter, so nobody else can fake a kick or a closed room. COOKIE, WELCOME and REFUSED stay
-  unauthenticated by design (no session yet); clients take REFUSED as a hint only.
+  and a relay counter, so nobody else can fake a kick or a closed room. COOKIE and REFUSED stay
+  unauthenticated by design (no session yet); clients take REFUSED as a hint only. WELCOME carries a MAC under the
+  new down key (key confirmation), so a blind WELCOME cannot desync a join.
 - A REBIND needs the connection's tag (proves the session) and a cookie of the new address (proves the address).
 - The relay has no long-term key: a client cannot authenticate the relay itself, so a man in the middle of the
   handshake could stand in for it. The MACs only keep third parties out of a session. Game data is still end-to-end
-  AEAD between the players (the DELIVER slot and counter are its additional data), so a fake relay can drop or delay
+  AEAD between the players (additional data = version || from slot || sender counter), so a fake relay can drop or delay
   traffic but cannot read or alter it.
 - Per connection: `relay_conn_pkts_per_s` 200 (burst 400) and `relay_conn_bytes_per_s` 64 KiB/s (burst 1 MiB),
   charged for every authenticated packet, including dropped ones. Per member: `relay_member_share_pct` 60 % of the
@@ -214,7 +218,7 @@ pseudonymous identifier; no IP address is ever written to disk.
   `net.core.rmem_max` / `net.core.wmem_max`; raise those on the host, e.g. `sysctl -w net.core.rmem_max=4194304
   net.core.wmem_max=4194304` (persist in `/etc/sysctl.d/`). In a container these are the host's settings.
 - The relay never decrypts game data: DATA bodies are the clients' ciphertext (XChaCha20-Poly1305 with the
-  header as additional data, see the design spec), forwarded as they are.
+  additional data = version || from slot || sender counter, the DELIVER fields), forwarded as they are.
 
 ### Logs and supervision
 

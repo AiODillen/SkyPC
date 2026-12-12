@@ -10,7 +10,7 @@
 //! | Type | Name | Fields (offset: length) | Length |
 //! | --- | --- | --- | --- |
 //! | 0x01 | HELLO | 2: zero padding 62 | [`HELLO_LEN`] 64 |
-//! | 0x03 | JOIN | 2: cookie 16, 18: ticket 16, 34: Ed25519 key 32, 66: X25519 ephemeral 32, 98: signature 64, 162: zero padding 70 | [`JOIN_LEN`] 232 |
+//! | 0x03 | JOIN | 2: cookie 16, 18: ticket 16, 34: Ed25519 key 32, 66: X25519 ephemeral 32, 98: signature 64, 162: zero padding 86 | [`JOIN_LEN`] 248 |
 //!
 //! Member messages: `2: conn 16, 18: counter u64, 26: fields, [body], mac 16 (last 16 bytes)`.
 //! The MAC is HMAC-SHA256 under the connection's up key, truncated to 16 bytes, over **every
@@ -32,8 +32,15 @@
 //! | Type | Name | Fields | Length |
 //! | --- | --- | --- | --- |
 //! | 0x02 | COOKIE | 2: cookie 16 | 18 |
-//! | 0x04 | WELCOME | 2: conn 16, 18: slot u8, 19: relay X25519 ephemeral 32 | 51 |
 //! | 0x05 | REFUSED | - | 2 |
+//!
+//! Key confirmation: WELCOME carries a MAC under the new down key over bytes 0..51, so the client
+//! accepts it only after deriving the keys from the relay's ephemeral key and its own transcript
+//! (a blind off-path WELCOME cannot desync a join; [`client::accept_welcome`]).
+//!
+//! | Type | Name | Fields | Length |
+//! | --- | --- | --- | --- |
+//! | 0x04 | WELCOME | 2: conn 16, 18: slot u8, 19: relay X25519 ephemeral 32, 51: mac 16 | 67 |
 //!
 //! Sealed (to a member): `2: relay counter u64, 10: fields, mac 16 (last 16 bytes)`, the MAC
 //! under the connection's down key over every byte before it. The relay counter starts at 1 and
@@ -78,7 +85,8 @@
 //!   key, the finder's [`crate::finder::key_hash`]) instead of the key. Clients match it against
 //!   the keys they already know from the finder; the relay hands out no keys.
 //! - No amplification: JOIN is padded so that WELCOME and a PEER for each of the other three
-//!   members fit inside it; COOKIE is smaller than HELLO; REFUSED is 2 bytes.
+//!   members fit inside it (a rejoin that replaces the same key's connection at the same address
+//!   sends no GONE to that address, so this is the largest burst); COOKIE is smaller than HELLO; REFUSED is 2 bytes.
 
 /// Protocol version.
 pub const VERSION: u8 = 1;
@@ -89,7 +97,7 @@ pub const MAX_PLAYERS: usize = 4;
 /// HELLO length: larger than every answer the relay gives an unproven address.
 pub const HELLO_LEN: usize = 64;
 /// JOIN length (with zero padding up to WELCOME and three sealed PEERs).
-pub const JOIN_LEN: usize = 232;
+pub const JOIN_LEN: usize = 248;
 /// Where the JOIN padding starts.
 pub const JOIN_PAD_AT: usize = 2 + 16 + 16 + 32 + 32 + 64;
 /// MAC length (HMAC-SHA-256 truncated).
@@ -117,7 +125,9 @@ pub const DELIVER_OVERHEAD: usize = DELIVER_BODY_AT + MAC_LEN;
 /// COOKIE length.
 pub const COOKIE_LEN: usize = 2 + 16;
 /// WELCOME length.
-pub const WELCOME_LEN: usize = 2 + 16 + 1 + 32;
+pub const WELCOME_LEN: usize = WELCOME_MAC_AT + MAC_LEN;
+/// Where the WELCOME MAC starts (it covers the bytes before).
+pub const WELCOME_MAC_AT: usize = 2 + 16 + 1 + 32;
 /// KEEP_ACK length.
 pub const KEEP_ACK_LEN: usize = SEALED_PREFIX + MAC_LEN;
 /// PEER length.
@@ -418,13 +428,15 @@ pub fn cookie(c: &[u8; 16]) -> Vec<u8> {
     v
 }
 
-/// WELCOME.
+/// WELCOME, confirmed with a MAC under the connection's down key.
 #[must_use]
-pub fn welcome(conn: &ConnId, slot: u8, eph: &[u8; 32]) -> Vec<u8> {
+pub fn welcome(conn: &ConnId, slot: u8, eph: &[u8; 32], down_key: &[u8; 32]) -> Vec<u8> {
     let mut v = msg(ty::WELCOME, WELCOME_LEN);
     v.extend_from_slice(conn);
     v.push(slot);
     v.extend_from_slice(eph);
+    let tag = super::session::mac(down_key, &v);
+    v.extend_from_slice(&tag);
     v
 }
 
@@ -483,11 +495,50 @@ pub fn rebound(key: &[u8; 32], rctr: u64, conn: &ConnId) -> Vec<u8> {
 /// sealed messages (down key MAC in constant time, then the replay window).
 pub mod client {
     use super::super::replay::ReplayWindow;
-    use super::super::session::{mac, mac_ok};
+    use super::super::session::{Transcript, down_key, mac, mac_key, mac_ok, x25519};
     use super::{
         ConnId, DELIVER_OVERHEAD, GONE_LEN, HELLO_LEN, JOIN_LEN, KEEP_ACK_LEN, MAC_LEN, MAX_COUNTER, MAX_DATAGRAM,
-        PEER_LEN, REBOUND_LEN, SEALED_PREFIX, VERSION, arr, ty,
+        PEER_LEN, REBOUND_LEN, SEALED_PREFIX, VERSION, WELCOME_LEN, WELCOME_MAC_AT, arr, ty,
     };
+
+    /// A joined connection as the client sees it.
+    #[derive(Debug, Clone)]
+    pub struct Session {
+        /// Connection id.
+        pub conn: ConnId,
+        /// Slot.
+        pub slot: u8,
+        /// Up key (MACs of the client's messages).
+        pub up: [u8; 32],
+        /// The check of the relay's sealed messages (down key).
+        pub inbound: Inbound,
+    }
+
+    /// Accept a WELCOME for the JOIN the client sent (`cookie`, `ticket`, its ephemeral secret
+    /// `eph_secret` and public `eph`): parse, X25519 with the relay's ephemeral key, derive both
+    /// keys and check the WELCOME MAC (constant time). `None`: not the answer to this JOIN.
+    #[must_use]
+    pub fn accept_welcome(
+        d: &[u8],
+        cookie: &[u8; 16],
+        ticket: &[u8; 16],
+        eph_secret: &[u8; 32],
+        eph: &[u8; 32],
+    ) -> Option<Session> {
+        if d.len() != WELCOME_LEN || d.first() != Some(&VERSION) || d.get(1) != Some(&ty::WELCOME) {
+            return None;
+        }
+        let conn = arr::<16>(d, 2)?;
+        let slot = *d.get(18)?;
+        let relay_eph = arr::<32>(d, 19)?;
+        let shared = x25519(eph_secret, &relay_eph)?;
+        let t = Transcript { cookie, ticket, client_eph: eph, relay_eph: &relay_eph, conn: &conn, slot };
+        let down = down_key(&shared, &t);
+        if !mac_ok(&down, d.get(..WELCOME_MAC_AT)?, &arr::<16>(d, WELCOME_MAC_AT)?) {
+            return None;
+        }
+        Some(Session { conn, slot, up: mac_key(&shared, &t), inbound: Inbound::new(down) })
+    }
 
     /// HELLO, padded to [`HELLO_LEN`].
     #[must_use]
@@ -706,14 +757,14 @@ mod tests {
     fn relay_answers_have_fixed_sizes() {
         let k = [1u8; 32];
         assert_eq!(cookie(&[0; 16]).len(), COOKIE_LEN);
-        assert_eq!(welcome(&[0; 16], 1, &[0; 32]).len(), WELCOME_LEN);
+        assert_eq!(welcome(&[0; 16], 1, &[0; 32], &k).len(), WELCOME_LEN);
         assert_eq!(refused().len(), 2);
         assert_eq!(rebound(&k, 1, &[0; 16]).len(), REBOUND_LEN);
         assert_eq!(keep_ack(&k, 1).len(), KEEP_ACK_LEN);
         assert_eq!(peer(&k, 1, 1, peer::JOINED, &[0; 32]).len(), PEER_LEN);
         assert_eq!(gone(&k, 1, gone::CLOSED).len(), GONE_LEN);
         assert_eq!(deliver(&k, 1, 1, 2, b"ab").len(), DELIVER_OVERHEAD + 2);
-        assert_eq!((JOIN_LEN, WELCOME_LEN + 3 * PEER_LEN), (232, 231));
+        assert_eq!((JOIN_LEN, WELCOME_LEN + 3 * PEER_LEN), (248, 247));
     }
 
     #[test]

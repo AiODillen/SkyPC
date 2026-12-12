@@ -5,17 +5,21 @@
 //!
 //! 1. **HELLO** (64 bytes, zero padded) gets a **COOKIE** (18 bytes): an HMAC of the source address
 //!    and the time window ([`session`]). Nothing is stored per address: a fixed-size per-source
-//!    sketch ([`sketch`]; IPv6 /64 and /48, IPv4 /32 and /24) and then a global bucket cap the
-//!    answers. A forged-address flood costs one HMAC per packet and never gets an answer larger
+//!    sketch ([`sketch`]; three tiers: IPv6 /64, /48 and /32, IPv4 /32, /24 and /16; it runs in
+//!    the worker) and then a global bucket cap the answers. A forged-address flood costs one HMAC per packet and never gets an answer larger
 //!    than its request; one source cannot take the global budget.
 //! 2. **JOIN** carries the cookie, a finder ticket, the joiner's Ed25519 key, an ephemeral X25519
 //!    key and the identity signature over (cookie || ticket || ephemeral). Without a valid
 //!    cookie for its source address it is dropped silently. Then the per-source and global JOIN
 //!    limits, the signature, X25519 and [`Tickets::redeem`]. Every refusal after the cookie is
 //!    the same 2-byte **REFUSED**. Success: **WELCOME** (connection id, slot, the relay's
-//!    ephemeral key) and **PEER** notices both ways. Both sides derive the connection's MAC key.
+//!    ephemeral key, a MAC under the new down key as key confirmation) and **PEER** notices both
+//!    ways. Both sides derive two keys with HKDF-SHA256: the up key (label 0x01) MACs the
+//!    client's messages, the down key (label 0x02) seals the relay's. A rejoin that replaces the
+//!    same key's connection sends that connection's GONE only to another address.
 //! 3. Member messages (DATA, KEEP, LEAVE, KICK, TRANSFER, REBIND) carry the connection id, a
-//!    counter and a 16-byte MAC over the whole datagram (body included). Check order: connection known, source address
+//!    counter and a 16-byte MAC (up key) over the whole datagram, body included. Check order:
+//!    connection known, source address
 //!    (REBIND: cookie of the new address instead), **MAC (constant time) before any state
 //!    changes**, the connection's packet and byte buckets (junk counts), room live, the replay
 //!    window (1024, jumps of at most 2^20), then the operation.
@@ -507,9 +511,13 @@ impl Relay {
                     .collect()
             })
             .unwrap_or_default();
+        // The replaced connection's GONE is not sent to the joining address itself (a rejoin
+        // from the same address knows): the reply burst to `src` stays WELCOME + PEERs <= JOIN.
+        let mut dropped = Vec::new();
         for s in stale {
-            self.drop_member(&s, gone::REPLACED, peer::REPLACED, out);
+            self.drop_member(&s, gone::REPLACED, peer::REPLACED, &mut dropped);
         }
+        out.extend(dropped.into_iter().filter(|o| o.dst != src));
         let id = random16();
         let relay_eph = x25519_public(&relay_secret);
         let t = Transcript { cookie, ticket, client_eph: eph, relay_eph: &relay_eph, conn: &id, slot: rs.slot };
@@ -541,7 +549,7 @@ impl Relay {
         );
         self.known_set(id, src, true);
         self.stats.joined += 1;
-        out.push(Out { dst: src, bytes: wire::welcome(&id, rs.slot, &relay_eph) });
+        out.push(Out { dst: src, bytes: wire::welcome(&id, rs.slot, &relay_eph, &down) });
         for c in existing {
             let Some((slot, okh)) = self.conns.get_mut(&c).map(|oc| {
                 out.push(oc.peer(rs.slot, peer::JOINED, &kh));

@@ -30,3 +30,10 @@ path = "fuzz_targets/relay_packet.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "relay_inbound"
+path = "fuzz_targets/relay_inbound.rs"
+test = false
+doc = false
+bench = false

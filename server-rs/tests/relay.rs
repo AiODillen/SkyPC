@@ -15,7 +15,7 @@ use skypc_server::finder::{Finder, FinderError, RoomId, Ticket, key_hash};
 use skypc_server::relay::replay::MAX_JUMP;
 use skypc_server::relay::room::UDP_OVERHEAD_V4;
 use skypc_server::relay::serve::{Classifier, Lane, Schedule};
-use skypc_server::relay::session::{Transcript, down_key, mac_key, x25519, x25519_public};
+use skypc_server::relay::session::{Transcript, down_key, x25519, x25519_public};
 use skypc_server::relay::wire::client::{Inbound, Relayed};
 use skypc_server::relay::wire::{self, ConnId, client, gone, peer, ty};
 use skypc_server::relay::{Out, Relay};
@@ -150,12 +150,8 @@ impl Env {
         let out = self.send(addr, &client::join(&c, ticket, &pk(&key), &ep, &sign_join(&key, &c, ticket, &ep)));
         let w = out.iter().find(|o| o.dst == addr && o.bytes[1] == ty::WELCOME).unwrap_or_else(|| panic!("{out:?}"));
         assert_eq!(w.bytes.len(), wire::WELCOME_LEN);
-        let conn: ConnId = w.bytes[2..18].try_into().unwrap();
-        let slot = w.bytes[18];
-        let re: [u8; 32] = w.bytes[19..51].try_into().unwrap();
-        let shared = x25519(&es, &re).unwrap();
-        let t = Transcript { cookie: &c, ticket, client_eph: &ep, relay_eph: &re, conn: &conn, slot };
-        Member { key, addr, conn, slot, mac: mac_key(&shared, &t), ctr: 0, rx: Inbound::new(down_key(&shared, &t)) }
+        let s = client::accept_welcome(&w.bytes, &c, ticket, &es, &ep).expect("WELCOME confirms the keys");
+        Member { key, addr, conn: s.conn, slot: s.slot, mac: s.up, ctr: 0, rx: s.inbound }
     }
 
     /// A room (host seed `seed`, `guests` guests, addresses 203.0.`net`.x), everyone joined.
@@ -1221,6 +1217,61 @@ fn join_spread_over_many_48s_of_one_32_is_bounded() {
     assert_eq!(e.join(host, other, &ht).slot, 0, "another /32 gets in");
 }
 
+#[test]
+fn forged_or_blind_welcome_is_rejected_by_the_client() {
+    let mut e = env();
+    let host = sk(1);
+    let (_, ht, _) = lo_room(&e, &host, &[&sk(2)]);
+    let a = v4(4, 4, 4);
+    let c = e.cookie(a);
+    let es = eph_of(&host);
+    let ep = x25519_public(&es);
+    // A blind off-path attacker: its own ephemeral key, a guessed transcript (it never saw the
+    // cookie or the ticket), any MAC.
+    let attacker = [0x42u8; 32];
+    let ae = x25519_public(&attacker);
+    let shared = x25519(&attacker, &ep).unwrap();
+    let guess = Transcript { cookie: &[0; 16], ticket: &[0; 16], client_eph: &ep, relay_eph: &ae, conn: &[9; 16], slot: 0 };
+    let blind = wire::welcome(&[9; 16], 0, &ae, &down_key(&shared, &guess));
+    assert!(client::accept_welcome(&blind, &c, &ht, &es, &ep).is_none(), "blind WELCOME");
+    let mut junk = blind.clone();
+    junk[60] ^= 1;
+    assert!(client::accept_welcome(&junk, &c, &ht, &es, &ep).is_none());
+    assert!(client::accept_welcome(&blind[..wire::WELCOME_MAC_AT], &c, &ht, &es, &ep).is_none(), "old 51-byte form");
+    // The real one is accepted; a slot or conn changed in transit is not.
+    let out = e.send(a, &client::join(&c, &ht, &pk(&host), &ep, &sign_join(&host, &c, &ht, &ep)));
+    let w = &out[0].bytes;
+    let mut moved = w.clone();
+    moved[18] = 3;
+    assert!(client::accept_welcome(&moved, &c, &ht, &es, &ep).is_none());
+    let sess = client::accept_welcome(w, &c, &ht, &es, &ep).unwrap();
+    assert_eq!(sess.slot, 0);
+}
+
+#[test]
+fn rejoin_reply_burst_fits_in_the_join() {
+    let mut e = env();
+    let (rid, h, _gs) = e.room(10, 3, 1);
+    // The host's game restarts: a new ticket, same key, same slot, same address.
+    let t = e.finder.tickets().mint_host_ticket(&rid, &pk(&h.key), e.now).unwrap();
+    let c = e.cookie(h.addr);
+    let es = eph_of(&h.key);
+    let ep = x25519_public(&es);
+    let join = client::join(&c, &t, &pk(&h.key), &ep, &sign_join(&h.key, &c, &t, &ep));
+    let out = e.send(h.addr, &join);
+    let to_src: Vec<&Out> = out.iter().filter(|o| o.dst == h.addr).collect();
+    let bytes: usize = to_src.iter().map(|o| o.bytes.len()).sum();
+    assert_eq!(
+        to_src.iter().map(|o| o.bytes[1]).collect::<Vec<_>>(),
+        vec![ty::WELCOME, ty::PEER, ty::PEER, ty::PEER],
+        "no GONE for the replaced connection to the same address"
+    );
+    assert!(bytes <= join.len(), "{bytes} > {}", join.len());
+    assert_eq!((bytes, join.len()), (wire::WELCOME_LEN + 3 * wire::PEER_LEN, wire::JOIN_LEN));
+    assert!(client::accept_welcome(&to_src[0].bytes, &c, &t, &es, &ep).is_some());
+    assert_eq!(e.relay.conn_count(), 4, "replaced, not added");
+}
+
 fn lane_index(l: Lane) -> usize {
     match l {
         Lane::Fast => 0,
@@ -1341,11 +1392,8 @@ async fn loopback_session(log_every: Duration) -> Vec<u16> {
         let ep = x25519_public(&es);
         s.send_to(&client::join(&c, t, &pk(key), &ep, &sign_join(key, &c, t, &ep)), server).await.unwrap();
         let w = recv(s, ty::WELCOME).await;
-        let conn: ConnId = w[2..18].try_into().unwrap();
-        let re: [u8; 32] = w[19..51].try_into().unwrap();
-        let tr = Transcript { cookie: &c, ticket: t, client_eph: &ep, relay_eph: &re, conn: &conn, slot: w[18] };
-        let shared = x25519(&es, &re).unwrap();
-        (conn, mac_key(&shared, &tr), Inbound::new(down_key(&shared, &tr)))
+        let sess = client::accept_welcome(&w, &c, t, &es, &ep).expect("confirmed WELCOME");
+        (sess.conn, sess.up, sess.inbound)
     }
 
     let config = cfg();

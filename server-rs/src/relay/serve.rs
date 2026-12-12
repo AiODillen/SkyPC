@@ -18,7 +18,7 @@
 //! without waiting (a full socket buffer drops the datagram). If the worker ends or panics the
 //! reader is aborted; if the reader ends the worker returns an error. Time comes from the injected
 //! [`Clock`] for everything the relay decides; tokio's timer only paces the tick and the log.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
@@ -124,8 +124,9 @@ impl Classifier {
         }
         // Bounded by the proven pairs: forget connections that are gone now and then.
         if self.buckets.len() > n_known.saturating_mul(2).saturating_add(64) {
-            let k = self.known.read().unwrap_or_else(PoisonError::into_inner);
-            self.buckets.retain(|c, _| k.iter().any(|(kc, _)| kc == c));
+            let live: HashSet<ConnId> =
+                self.known.read().unwrap_or_else(PoisonError::into_inner).iter().map(|(c, _)| *c).collect();
+            self.buckets.retain(|c, _| live.contains(c));
         }
         let (per_s, burst) = (self.per_s, self.burst);
         let b = self.buckets.entry(conn).or_insert_with(|| TokenBucket::new(per_s, burst));
