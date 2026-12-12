@@ -277,3 +277,20 @@ server's own limits (per key, per address, global) and the host's and provider's
 published directly. No Cloudflare Tunnel for now. The server must work unchanged if a tunnel or CDN is put in front later:
 the trusted client-address header and its source are config values (off by default). The design doc's CDN remarks stay as
 the upgrade path, to be used if the API is attacked.
+
+## Revision 10 (2026-12-12, moderation step; supersedes earlier text where it disagrees)
+
+- **No address bans.** The "ban an address or /64 in memory for hours" tool (point 10) is **not built** in this step. It needs
+  either an address on disk or a live control channel into the running process (a socket); both are ruled out for now. The
+  brakes against re-registration after a ban are the 30-minute new-key gate, the per-address registration quota and the
+  proof of work. This is a known limit (RUNBOOK).
+- **Bans are moderator-only.** Reports never ban. Enough weighted reports from aged keys (key age 0 below 30 minutes, 1 up to
+  3 days, 2 beyond; one report per reporter and target per 30 days) only **mute** the key from public listings for 24 hours,
+  capped per day for the whole server, and mark it "needs review" for the moderators. A mute never overrides a ban.
+- **Reports** carry `tag` or `listing_id` (anonymous hosts are reported by listing id; the server resolves it to the host key and
+  stores the listing's preset id), a preset reason, and nothing else. Reports from keys younger than the new-key wait are not
+  stored. A room member is reported by tag (relay PEER tags); `session_with` is dropped.
+- **`DELETE /v1/me`** removes everything except reports about the key and a ban on the key: its mutes and moderation state go,
+  and the audit table keeps only its 8-byte key id. Bans survive deletion by design (menu text: "Deleting your account does
+  not lift a ban").
+- The moderation interface is the local `skypc-server admin` command on the database file; there is no admin endpoint.

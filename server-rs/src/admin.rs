@@ -9,9 +9,10 @@
 //!
 //! | Command | Effect |
 //! | --- | --- |
-//! | `ban <tag\|keyid> [--days N] [--reason code]` | ban (permanent without `--days`); `code` is a number or name from [`crate::moderation::REASONS`] |
-//! | `unban <tag\|keyid>` | lift the ban and any mute |
-//! | `list-reports [--tag <tag>]` | the newest 200 reports (key ids, reason, time), of one tag if given |
+//! | `ban <tag\|keyid> [--days N] [--reason code]` | ban (permanent without `--days`; never shortens an existing longer or permanent ban); `code` is a number or name from [`crate::moderation::REASONS`] |
+//! | `unban <tag\|keyid>` | lift the ban and any mute; reports made before now no longer count |
+//! | `list-reports [--tag <tag> \| --pending]` | the newest 200 reports (key ids, reason, time), of one tag, or only of keys marked "needs review"; first line `needs_review_count: N` |
+//! | `dismiss <tag\|keyid>` | clear the "needs review" mark without banning |
 //! | `show <tag\|keyid>` | account, ban, mute, reports and audit entries of one key |
 //! | `purge-expired` | remove what has expired now (reports, ended bans and mutes, old audit rows) |
 //!
@@ -36,7 +37,8 @@ const DAYS_MAX: u32 = 3650;
 const USAGE: &str = "usage: skypc-server [--config <file>] admin <command>
   ban <tag|keyid> [--days N] [--reason code]
   unban <tag|keyid>
-  list-reports [--tag <tag>]
+  list-reports [--tag <tag> | --pending]
+  dismiss <tag|keyid>
   show <tag|keyid>
   purge-expired";
 
@@ -84,26 +86,37 @@ fn exec(db: &mut Db, args: &[String], label: &str, now: u64) -> Result<String, S
             }
             let key = resolve(db, target)?;
             let until = days.map(|d| now.saturating_add(u64::from(d) * MS_PER_DAY));
-            db.set_ban_until(key, true, now, until, reason).map_err(|e| e.to_string())?;
             let detail = format!("reason={reason} until={}", until.map_or("permanent".to_string(), |u| secs(u).to_string()));
-            db.audit("ban", &key, now, label, &detail).map_err(|e| e.to_string())?;
-            Ok(format!("banned {} ({})\n", hex(&key_id(&key)), until.map_or("permanent".to_string(), |u| format!("until {}", secs(u)))))
+            db.ban_key(key, now, until, reason, Some(("ban", label, &detail))).map_err(|e| e.to_string())?;
+            // A ban never shortens an earlier one: say what holds now.
+            let held = match db.ban_state(&key, now).map_err(|e| e.to_string())? {
+                Some(None) | None => "permanent".to_string(),
+                Some(Some(u)) => format!("until {}", secs(u)),
+            };
+            Ok(format!("banned {} ({held})\n", hex(&key_id(&key))))
         }
         "unban" => {
             let [target] = rest else { return Err(usage()) };
             let key = resolve(db, target)?;
             let was = db.ban_state(&key, now).map_err(|e| e.to_string())?.is_some();
-            db.set_ban_until(key, false, now, None, 0).map_err(|e| e.to_string())?;
-            db.audit("unban", &key, now, label, "").map_err(|e| e.to_string())?;
+            db.unban_key(key, now, Some(("unban", label, ""))).map_err(|e| e.to_string())?;
             Ok(format!("unbanned {}{}\n", hex(&key_id(&key)), if was { "" } else { " (was not banned)" }))
         }
         "list-reports" => {
-            let filter = match rest {
-                [] => None,
-                [f, t] if f == "--tag" => Some(resolve(db, t)?),
+            let (filter, pending) = match rest {
+                [] => (None, false),
+                [f] if f == "--pending" => (None, true),
+                [f, t] if f == "--tag" => (Some(resolve(db, t)?), false),
                 _ => return Err(usage()),
             };
-            list_reports(db, filter).map_err(|e| e.to_string())
+            list_reports(db, filter, pending).map_err(|e| e.to_string())
+        }
+        "dismiss" => {
+            let [target] = rest else { return Err(usage()) };
+            let key = resolve(db, target)?;
+            db.clear_review(&key).map_err(|e| e.to_string())?;
+            db.audit("dismiss", &key, now, label, "").map_err(|e| e.to_string())?;
+            Ok(format!("dismissed {}\n", hex(&key_id(&key))))
         }
         "show" => {
             let [target] = rest else { return Err(usage()) };
@@ -171,12 +184,14 @@ fn label_of(db: &Db, key: &[u8; 32]) -> String {
     }
 }
 
-fn list_reports(db: &Db, filter: Option<[u8; 32]>) -> Result<String, StoreError> {
+fn list_reports(db: &Db, filter: Option<[u8; 32]>, pending: bool) -> Result<String, StoreError> {
     let mut st = db.conn().prepare(
         "SELECT id, reported, reporter, reason, created_ms FROM reports \
-         WHERE (?1 IS NULL OR reported = ?1) ORDER BY id DESC LIMIT ?2",
+         WHERE (?1 IS NULL OR reported = ?1) \
+         AND (?3 = 0 OR reported IN (SELECT key FROM mod_state WHERE review_ms IS NOT NULL)) \
+         ORDER BY id DESC LIMIT ?2",
     )?;
-    let rows = st.query_map(rusqlite::params![filter.as_ref().map(<[u8; 32]>::as_slice), LIST_MAX], |r| {
+    let rows = st.query_map(rusqlite::params![filter.as_ref().map(<[u8; 32]>::as_slice), LIST_MAX, i64::from(pending)], |r| {
         Ok((
             r.get::<_, i64>(0)?,
             r.get::<_, Vec<u8>>(1)?,
@@ -185,7 +200,8 @@ fn list_reports(db: &Db, filter: Option<[u8; 32]>) -> Result<String, StoreError>
             r.get::<_, i64>(4)?,
         ))
     })?;
-    let mut out = String::new();
+    let mut out = format!("needs_review_count: {}\n", db.needs_review_count()?);
+    let header = out.len();
     for row in rows {
         let (id, reported, reporter, reason, at) = row?;
         let (Some(reported), Some(reporter)) = (blob32(&reported), blob32(&reporter)) else { continue };
@@ -198,7 +214,7 @@ fn list_reports(db: &Db, filter: Option<[u8; 32]>) -> Result<String, StoreError>
             hex(&key_id(&reporter)),
         );
     }
-    if out.is_empty() {
+    if out.len() == header {
         out.push_str("no reports\n");
     }
     Ok(out)
@@ -227,11 +243,11 @@ fn show(db: &Db, key: &[u8; 32], now: u64) -> Result<String, StoreError> {
         .optional()?;
     let _ = writeln!(out, "mute {}", mute.map_or("none".to_string(), |u| format!("until {}", secs(ms_from_sql(u)))));
     let total = db.count("SELECT COUNT(*) FROM reports WHERE reported = ?1", [key.as_slice()])?;
-    let aged = db
-        .aged_reporters(key, now.saturating_sub(lim.window_ms))
-        ?;
+    let score = db.live_score(key, now)?;
     let filed = db.count("SELECT COUNT(*) FROM reports WHERE reporter = ?1", [key.as_slice()])?;
-    let _ = writeln!(out, "reports about: {total} stored, {aged} distinct aged reporters in the window; filed by it: {filed}");
+    let _ = writeln!(out, "reports about: {total} stored, weighted score {score} (mute at {}); filed by it: {filed}", lim.mute_threshold);
+    let _ = writeln!(out, "needs review: {}", db.review_since(key)?.map_or("no".to_string(), |t| format!("since {}", secs(t))));
+    let _ = writeln!(out, "needs_review_count: {}", db.needs_review_count()?);
     let mut st = db.conn().prepare(
         "SELECT action, at_ms, operator, detail FROM admin_actions WHERE target = ?1 ORDER BY id DESC LIMIT 20",
     )?;

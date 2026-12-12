@@ -1256,6 +1256,13 @@ impl Finder {
         sh.notify(out);
     }
 
+    /// The host key and the preset id of a live listing (for `POST /v1/reports`; anonymous
+    /// listings resolve too: the report names the key, the reporter never sees it).
+    #[must_use]
+    pub fn report_target(&self, id: &[u8; 16], now: u64) -> Option<([u8; 32], u8)> {
+        self.shared.lst().listings.get(id).filter(|l| now < l.expires).map(|l| (l.host, l.preset))
+    }
+
     /// The host and the friends-only flag of a live listing.
     fn host_of(&self, id: &ListingId, now: u64) -> Option<(Key, bool)> {
         self.shared.lst().listings.get(id).filter(|l| now < l.expires).map(|l| (l.host, l.friends_only))

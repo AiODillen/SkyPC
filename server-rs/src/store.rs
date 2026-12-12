@@ -9,7 +9,7 @@
 //! memory. The writer updates it after each commit; [`KeyLookup`] and [`BanCheck`] read only the
 //! cache, so the signed-request check never waits for SQLite.
 //!
-//! # Schema (version 4, `PRAGMA user_version`)
+//! # Schema (version 5, `PRAGMA user_version`)
 //!
 //! | Table | Columns | Notes |
 //! | --- | --- | --- |
@@ -25,14 +25,19 @@
 //!
 //! Version 2 added `request_cooldowns` and `request_daily`, version 3 `presence_hidden`
 //! (`CREATE TABLE IF NOT EXISTS`, so an older file is upgraded on open).
-//! | `reports` | `id`, `reported`, `reporter`, `title`, `created_ms`, `reason` | reports about a key are kept `report_retention_days`, also after `DELETE /v1/me`; reports made by a deleted key are removed; `title` is a preset (empty for `POST /v1/reports`), `reason` a code of [`crate::moderation::reason_name`] |
+//! | `reports` | `id`, `reported`, `reporter`, `title`, `created_ms`, `reason` | reports about a key are kept `report_retention_days`, also after `DELETE /v1/me`; reports made by a deleted key are removed; `title` is the listing's preset id as text for a report made by `listing_id`, empty for a tag report, `reason` a code of [`crate::moderation::reason_name`], `weight` the reporter's age weight when it reported (1 or 2; weight 0 reports are not stored) |
 //! | `bans` | `key` (PK), `created_ms`, `until_ms` (NULL = permanent), `reason` | by key only; never addresses; kept after `DELETE /v1/me`; expired rows are swept |
 //! | `mutes` | `key` (PK), `until_ms` | hidden from public listings until then; swept |
+//! | `mod_state` | `key` (PK), `last_action_ms`, `review_ms` | reports older than `last_action_ms` (a ban, unban or automatic mute) do not count; `review_ms` set = a moderator should look (`needs review`) |
+//! | `report_daily` | `reporter`, `day` (PK together), `n` | reports (stored or not) a key filed on a UTC day, for its daily cap; swept |
 //! | `admin_actions` | `id`, `action`, `target` (key), `at_ms`, `operator` (a config label), `detail` (codes only) | audit of bans, unbans and automatic actions; at most `admin_actions_max` rows, swept after 180 days |
 //!
 //! Version 4 added `mutes`, `admin_actions` and the columns `reports.reason`, `bans.until_ms`
-//! and `bans.reason` (`ALTER TABLE ... ADD COLUMN`, only if missing, then `user_version = 4`:
-//! an interrupted upgrade is redone on the next open).
+//! and `bans.reason`; version 5 `mod_state`, `report_daily` and `reports.weight`
+//! (`ALTER TABLE ... ADD COLUMN`, only if missing, inside one `BEGIN IMMEDIATE` transaction that
+//! ends with `user_version = 5`: an interrupted upgrade is redone on the next open). A server that
+//! finds `user_version` newer than it knows (a newer build upgraded the file under it) stops at
+//! its next sweep.
 //!
 //! Another process (the `skypc-server admin` CLI, see [`crate::admin`]) may open the same file
 //! while the server runs: SQLite's WAL mode lets it read at any time and write after waiting
@@ -60,7 +65,7 @@ pub const QUEUE_LEN: usize = 1024;
 const PROBES: usize = 16;
 pub(crate) const MS_PER_DAY: u64 = 86_400_000;
 /// Schema version written by this build (`PRAGMA user_version`); newer files are refused.
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS accounts (
@@ -129,7 +134,8 @@ CREATE TABLE IF NOT EXISTS reports (
     reporter BLOB NOT NULL,
     title TEXT NOT NULL,
     created_ms INTEGER NOT NULL,
-    reason INTEGER NOT NULL DEFAULT 0
+    reason INTEGER NOT NULL DEFAULT 0,
+    weight INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS reports_created ON reports (created_ms);
 CREATE INDEX IF NOT EXISTS reports_reported ON reports (reported, created_ms);
@@ -153,11 +159,23 @@ CREATE TABLE IF NOT EXISTS admin_actions (
     detail TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS admin_actions_at ON admin_actions (at_ms);
+CREATE TABLE IF NOT EXISTS mod_state (
+    key BLOB PRIMARY KEY NOT NULL,
+    last_action_ms INTEGER NOT NULL DEFAULT 0,
+    review_ms INTEGER
+);
+CREATE TABLE IF NOT EXISTS report_daily (
+    reporter BLOB NOT NULL,
+    day INTEGER NOT NULL,
+    n INTEGER NOT NULL,
+    PRIMARY KEY (reporter, day)
+);
 ";
 
 /// Columns added after version 3 to tables that exist in old files: `(table, column, definition)`.
-const ADDED_COLUMNS: [(&str, &str, &str); 3] = [
+const ADDED_COLUMNS: [(&str, &str, &str); 4] = [
     ("reports", "reason", "INTEGER NOT NULL DEFAULT 0"),
+    ("reports", "weight", "INTEGER NOT NULL DEFAULT 1"),
     ("bans", "until_ms", "INTEGER"),
     ("bans", "reason", "INTEGER NOT NULL DEFAULT 0"),
 ];
@@ -165,7 +183,7 @@ const ADDED_COLUMNS: [(&str, &str, &str); 3] = [
 /// Bring an older file to [`SCHEMA_VERSION`]: add the missing columns (each only if absent, so
 /// the upgrade can be repeated), then write the version.
 fn upgrade(conn: &mut Connection, version: i64) -> Result<(), rusqlite::Error> {
-    let tx = conn.transaction()?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     for (table, column, def) in ADDED_COLUMNS {
         let have: i64 = tx.query_row(
             "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
@@ -399,6 +417,8 @@ pub struct Db {
     rng: Box<dyn Rng + Send>,
     pub(crate) cache: Arc<StoreCache>,
     pub(crate) limits: StoreLimits,
+    /// `PRAGMA data_version` at the last reload of the ban cache (changes when another process commits).
+    pub(crate) data_version: i64,
 }
 
 type Job = Box<dyn FnOnce(&mut Db) + Send>;
@@ -480,7 +500,7 @@ impl Store {
                 }
             }
         }
-        let mut db = Db { conn, rng, cache: cache.clone(), limits };
+        let mut db = Db { conn, rng, cache: cache.clone(), limits, data_version: -1 };
         db.refresh_moderation(clock.now_ms())?;
         let (tx, rx) = sync_channel::<Job>(QUEUE_LEN);
         std::thread::Builder::new()
@@ -672,7 +692,8 @@ impl Store {
     /// # Errors
     /// [`StoreError`].
     pub fn unban(&self, key: [u8; 32]) -> Result<(), StoreError> {
-        self.call(move |db| db.set_ban(key, false, 0))?
+        let now = self.clock.now_ms();
+        self.call(move |db| db.set_ban(key, false, now))?
     }
 
     /// Async [`Store::unban`].
@@ -680,7 +701,8 @@ impl Store {
     /// # Errors
     /// [`StoreError`].
     pub async fn unban_async(&self, key: [u8; 32]) -> Result<(), StoreError> {
-        self.call_async(move |db| db.set_ban(key, false, 0)).await?
+        let now = self.clock.now_ms();
+        self.call_async(move |db| db.set_ban(key, false, now)).await?
     }
 
     /// Drop expired quarantine entries, reports past their retention, friend requests past
@@ -739,6 +761,7 @@ impl Db {
     }
 
     pub(crate) fn sweep(&mut self, now: u64) -> Result<crate::moderation::Swept, StoreError> {
+        self.check_schema()?;
         let mut swept = crate::moderation::Swept::default();
         self.conn
             .execute("DELETE FROM quarantine WHERE until_ms <= ?1", [ms_to_sql(now)])?;
@@ -756,6 +779,8 @@ impl Db {
             "DELETE FROM request_daily WHERE day < ?1",
             [ms_to_sql(now / MS_PER_DAY)],
         )?;
+        self.conn
+            .execute("DELETE FROM report_daily WHERE day < ?1", [ms_to_sql(now / MS_PER_DAY)])?;
         self.sweep_moderation(now, &mut swept)?;
         Ok(swept)
     }
@@ -964,12 +989,22 @@ impl Db {
         tx.execute("DELETE FROM blocks WHERE blocker = ?1 OR blocked = ?1", [k])?;
         tx.execute("DELETE FROM request_cooldowns WHERE from_key = ?1 OR to_key = ?1", [k])?;
         tx.execute("DELETE FROM request_daily WHERE to_key = ?1", [k])?;
+        // Moderation state goes too, except bans and reports about the key; the audit rows keep
+        // their action and time but name the key by its 8-byte id only.
+        tx.execute("DELETE FROM mutes WHERE key = ?1", [k])?;
+        tx.execute("DELETE FROM mod_state WHERE key = ?1", [k])?;
+        tx.execute("DELETE FROM report_daily WHERE reporter = ?1", [k])?;
+        tx.execute(
+            "UPDATE admin_actions SET target = ?2 WHERE target = ?1",
+            params![k, key_id(&key).as_slice()],
+        )?;
         // Reports BY the key go; reports ABOUT it stay for their retention (abuse handling).
         tx.execute("DELETE FROM reports WHERE reporter = ?1", [k])?;
         // A rename quarantine names this key as holder: forget it (the entry stays, anonymous).
         tx.execute("UPDATE quarantine SET holder = NULL WHERE holder = ?1", [k])?;
         tx.commit()?;
         self.cache.drop_key(&key);
+        self.cache.set_muted(key, false);
         Ok(acc.is_some())
     }
 
@@ -988,16 +1023,64 @@ impl Db {
         reason: u8,
     ) -> Result<(), StoreError> {
         if banned {
-            self.conn.execute(
-                "INSERT OR REPLACE INTO bans (key, created_ms, until_ms, reason) VALUES (?1, ?2, ?3, ?4)",
-                params![key.as_slice(), ms_to_sql(now), until.map(ms_to_sql), reason],
-            )?;
+            self.ban_key(key, now, until, reason, None)
         } else {
-            self.conn.execute("DELETE FROM bans WHERE key = ?1", [key.as_slice()])?;
-            self.conn.execute("DELETE FROM mutes WHERE key = ?1", [key.as_slice()])?;
-            self.cache.set_muted(key, false);
+            self.unban_key(key, now, None)
         }
-        self.cache.set_banned(key, banned);
+    }
+
+    /// A moderator's ban, with its audit row, in one transaction. A ban never shortens an
+    /// earlier one: permanent stays permanent, otherwise the later end wins (an ended ban that
+    /// is still in the table is replaced). It marks `now` as the key's last action (earlier
+    /// reports no longer count) and clears "needs review".
+    pub(crate) fn ban_key(
+        &mut self,
+        key: [u8; 32],
+        now: u64,
+        until: Option<u64>,
+        reason: u8,
+        audit: Option<(&str, &str, &str)>,
+    ) -> Result<(), StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM bans WHERE key = ?1 AND until_ms IS NOT NULL AND until_ms <= ?2",
+            params![key.as_slice(), ms_to_sql(now)],
+        )?;
+        tx.execute(
+            "INSERT INTO bans (key, created_ms, until_ms, reason) VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT (key) DO UPDATE SET reason = excluded.reason, until_ms = CASE \
+                 WHEN bans.until_ms IS NULL OR excluded.until_ms IS NULL THEN NULL \
+                 WHEN excluded.until_ms > bans.until_ms THEN excluded.until_ms \
+                 ELSE bans.until_ms END",
+            params![key.as_slice(), ms_to_sql(now), until.map(ms_to_sql), reason],
+        )?;
+        self.touch_state(&key, now)?;
+        if let Some((action, operator, detail)) = audit {
+            self.audit(action, &key, now, operator, detail)?;
+        }
+        tx.commit()?;
+        self.cache.set_banned(key, true);
+        Ok(())
+    }
+
+    /// Lift the ban and any mute of `key` (also the "needs review" mark), with an audit row,
+    /// in one transaction; earlier reports stop counting.
+    pub(crate) fn unban_key(
+        &mut self,
+        key: [u8; 32],
+        now: u64,
+        audit: Option<(&str, &str, &str)>,
+    ) -> Result<(), StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM bans WHERE key = ?1", [key.as_slice()])?;
+        tx.execute("DELETE FROM mutes WHERE key = ?1", [key.as_slice()])?;
+        self.touch_state(&key, now)?;
+        if let Some((action, operator, detail)) = audit {
+            self.audit(action, &key, now, operator, detail)?;
+        }
+        tx.commit()?;
+        self.cache.set_banned(key, false);
+        self.cache.set_muted(key, false);
         Ok(())
     }
 }

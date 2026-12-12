@@ -24,10 +24,32 @@ fn admin_args(args: &[String]) -> Option<(Loaded, &[String])> {
     }
 }
 
+/// The store file must exist and belong to the user running the tool (a root-owned `-wal` file
+/// next to a service user's database would break the server).
+fn check_store_file(path: &std::path::Path) -> Result<(), String> {
+    let meta = std::fs::metadata(path).map_err(|_| "there is no store file at store_path (run the server once, or fix the config)".to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // The effective user is the owner of our own /proc entry.
+        if let Ok(me) = std::fs::metadata("/proc/self")
+            && me.uid() != meta.uid()
+        {
+            return Err("the store file belongs to another user: run the admin tool as the user that runs the server".to_string());
+        }
+    }
+    let _ = meta;
+    Ok(())
+}
+
 /// Run an admin command against the store file of `config`; exit code.
 fn admin(config: &Config, args: &[String]) -> ExitCode {
     if config.store_path.as_os_str() == ":memory:" {
         eprintln!("skypc-server: the store is in memory (no store_path configured): nothing to administer");
+        return ExitCode::from(1);
+    }
+    if let Err(msg) = check_store_file(&config.store_path) {
+        eprintln!("skypc-server: {msg}");
         return ExitCode::from(1);
     }
     let clock = Arc::new(SystemClock);

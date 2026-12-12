@@ -1,6 +1,8 @@
 //! Smoke test: the binary starts and reports its version.
 
 use std::process::Command;
+use std::sync::Arc;
+use skypc_server::SystemClock;
 
 #[test]
 fn binary_prints_version() {
@@ -21,6 +23,12 @@ fn admin_subcommand_works_on_the_store_file() {
     std::fs::create_dir_all(&dir).unwrap();
     let conf = dir.join("c.toml");
     std::fs::write(&conf, format!("store_path = \"{}\"\n", dir.join("s.db").display())).unwrap();
+    // A missing store file is refused (the tool never creates one).
+    let first = Command::new(env!("CARGO_BIN_EXE_skypc-server"))
+        .arg("--config").arg(&conf).args(["admin", "purge-expired"]).output().unwrap();
+    assert_eq!(first.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&first.stderr).contains("no store file"));
+    drop(skypc_server::Store::open(&dir.join("s.db"), Arc::new(SystemClock)).unwrap());
     let run = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_skypc-server"))
             .arg("--config")

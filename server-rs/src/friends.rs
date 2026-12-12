@@ -9,7 +9,7 @@
 //! | `POST /v1/friends/unblock {tag}` | `200 {"ok": true}`, always |
 //! | `POST /v1/friends/requests/clear` | `200 {"cleared": n}`: drops all open requests to the caller, free of block slots |
 //! | `POST /v1/friends/hide {tag, hidden}` | `200 {"ok": true}`; appear offline to that friend only (`404 not_found` unless an unblocked friend; `hidden: false` is always `200`) |
-//! | `GET /v1/friends` | `[{"tag", "status", "last_seen_s"}]`, accepted friends only |
+//! | `GET /v1/friends` | `[{"tag", "status", "last_seen_s"}]`, accepted friends only (a banned friend stays listed as `offline`; decision recorded in the RUNBOOK) |
 //! | `GET /v1/friends/requests` | `{"incoming": [tag], "outgoing": [tag]}` |
 //!
 //! All routes are signed ([`crate::auth::require_signed`]). A tag is `Name#1234`; one that

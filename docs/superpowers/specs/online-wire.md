@@ -166,15 +166,19 @@ writes 30/min (burst 10), reads 60/min.
 
 | Route | Body | Answer |
 | --- | --- | --- |
-| `POST /v1/reports` (signed) | `{"tag": "Name#1234", "reason": u8}` | `200 {"ok": true}` |
+| `POST /v1/reports` (signed) | `{"tag": "Name#1234", "reason": u8}` or `{"listing_id": hex32, "reason": u8}` | `200 {"ok": true}` |
 
-`reason` is a preset: 1 harassment, 2 cheating, 3 inappropriate name, 4 spam, 5 other. There is no free text, address
-or chat content in a report: the server keeps the reported key, your key, the code and the time for 30 days (also if the
-reported player deletes their account; reports you made go with your own account). The answer is `200` whether the
-report was stored or not: unknown tag, your own tag, a banned player, a repeat about the same player within 24 hours
-and a full report table all look the same. `400 invalid` is a malformed body, tag or reason; `429 rate_limited` is your
-own bucket (6/min, burst 3) or your daily cap of 20. Reports from a key younger than 30 minutes are kept but weigh
-nothing. The menu should say so, and that a few reports from established players hide a listing for a day.
+Exactly one of `tag` and `listing_id`. Report a room member by the tag the relay's PEER message gave; report an
+anonymous host (a listing without a tag) by its `listing_id`. `reason` is a preset: 1 harassment, 2 cheating, 3
+inappropriate name, 4 spam, 5 other. There is no free text, address or chat content in a report: the server keeps the
+reported key, your key, the codes (for a listing, its preset id) and the time for 30 days (also if the reported player
+deletes their account; reports you made go with your own account). Every well-formed report answers the same `200`, and
+costs one of your 20 reports a day, whether it was stored or not: unknown tag, unknown or expired listing, your own, a
+banned player, a repeat about the same player within 30 days, a key younger than 30 minutes and a full table all look
+alike. `400 invalid` is a malformed body, tag, id or reason, or both or neither of `tag` and `listing_id`; `429
+rate_limited` is your own bucket (6/min, burst 3) or your daily cap. A few weighted reports from established players hide
+a listing for a day and flag it for a moderator; reports never ban. The menu should say so, and that deleting your account
+does not lift a ban.
 
 ### 2.6 Presence and events
 

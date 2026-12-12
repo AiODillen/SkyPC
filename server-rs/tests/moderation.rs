@@ -64,6 +64,8 @@ fn cfg() -> Config {
         report_per_min: 60_000,
         report_burst: 10_000,
         report_daily_cap: 1000,
+        report_auto_mute_max_per_day: 1000,
+        admin_actions_max: 5000,
         ..Config::default()
     }
 }
@@ -118,6 +120,15 @@ async fn shape(r: Response) -> (StatusCode, Value) {
     (s, v)
 }
 
+/// Status, every header and the body (without `server_ms`): what a client can see.
+async fn full(r: Response) -> (StatusCode, Vec<(String, String)>, Value) {
+    let mut h: Vec<(String, String)> =
+        r.headers().iter().map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string())).collect();
+    h.sort();
+    let (s, v) = shape(r).await;
+    (s, h, v)
+}
+
 fn args(s: &str) -> Vec<String> {
     s.split_whitespace().map(str::to_string).collect()
 }
@@ -159,13 +170,26 @@ impl Env {
         self.req(key, "POST", "/v1/reports", Some(json!({ "tag": tag, "reason": reason }))).await
     }
 
+    async fn report_listing(&mut self, key: &SigningKey, id: &str) -> Response {
+        self.req(key, "POST", "/v1/reports", Some(json!({ "listing_id": id, "reason": 2 }))).await
+    }
+
+    async fn needs_review(&self) -> String {
+        self.admin("list-reports --pending").unwrap().lines().next().unwrap().to_string()
+    }
+
     async fn user_at(&self, seed: u16, name: &str, created: u64) -> (SigningKey, String) {
         let k = sk(seed);
         let tag = self.store.assign_tag_async(pk(&k), name, created).await.unwrap();
         (k, tag.to_string())
     }
 
-    /// An account registered a day ago (aged).
+    /// An account registered four days ago (report weight 2).
+    async fn user_old(&self, seed: u16, name: &str) -> (SigningKey, String) {
+        self.user_at(seed, name, self.now() - 4 * DAY).await
+    }
+
+    /// An account registered a day ago (report weight 1).
     async fn user(&self, seed: u16, name: &str) -> (SigningKey, String) {
         self.user_at(seed, name, self.now() - DAY).await
     }
@@ -189,7 +213,7 @@ impl Env {
         self.store.cache().muted(&pk(k))
     }
 
-    /// `n` aged accounts (seeds from `first`) each report `tag`.
+    /// `n` accounts of weight 1 (seeds from `first`) each report `tag`.
     async fn pile_on(&mut self, first: u16, n: u16, tag: &str) {
         for i in 0..n {
             let (r, _) = self.user(first + i, &format!("Rep{}", first + i)).await;
@@ -225,7 +249,7 @@ async fn report_kept_30_days_then_deleted() {
         })
         .await
         .unwrap();
-    assert_eq!(cols, ["id", "reported", "reporter", "title", "created_ms", "reason"]);
+    assert_eq!(cols, ["id", "reported", "reporter", "title", "created_ms", "reason", "weight"]);
     let (reason, title): (i64, String) = e
         .store
         .call_async(|db| db.conn().query_row("SELECT reason, title FROM reports", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap())
@@ -332,106 +356,23 @@ async fn report_requires_authentication_and_is_rate_limited() {
 }
 
 #[tokio::test]
-async fn daily_cap_per_reporter() {
-    let config = Config { report_daily_cap: 2, ..cfg() };
-    let mut e = env_with(&config);
-    let (a, _) = e.user(1, "Ash").await;
-    let mut tags = Vec::new();
-    for i in 0..3 {
-        tags.push(e.user(10 + i, &format!("Tgt{i}")).await.1);
-    }
-    assert_eq!(e.report(&a, &tags[0], 1).await.status(), StatusCode::OK);
-    assert_eq!(e.report(&a, &tags[1], 1).await.status(), StatusCode::OK);
-    assert_eq!(e.report(&a, &tags[2], 1).await.status(), StatusCode::TOO_MANY_REQUESTS);
-    // The cap does not depend on the target: an unknown tag is capped too.
-    assert_eq!(e.report(&a, "Nobody#1234", 1).await.status(), StatusCode::TOO_MANY_REQUESTS);
-    e.clock.advance(DAY + 1);
-    assert_eq!(e.report(&a, &tags[2], 1).await.status(), StatusCode::OK);
-}
-
-#[tokio::test]
-async fn reports_from_new_keys_count_zero() {
-    let mut e = env();
-    let (_v, tv) = e.user(1, "Victim").await;
-    // Twelve brand-new keys: stored, but they weigh nothing.
-    for i in 0..12 {
-        let (r, _) = e.user_at(100 + i, &format!("New{i}"), e.now()).await;
-        assert_eq!(e.report(&r, &tv, 1).await.status(), StatusCode::OK);
-    }
-    assert_eq!(e.count(SQL_REPORTS).await, 12);
-    let v = sk(1);
-    assert!(!e.muted(&v) && !e.banned(&v));
-    // Aged keys count: three mute (the default threshold), the keys above still do not add.
-    e.pile_on(200, 2, &tv).await;
-    assert!(!e.muted(&v));
-    e.pile_on(300, 1, &tv).await;
-    assert!(e.muted(&v) && !e.banned(&v));
-    let shown = e.admin(&format!("show {tv}")).unwrap();
-    assert!(shown.contains("3 distinct aged reporters"), "{shown}");
-}
-
-#[tokio::test]
-async fn mass_report_by_fresh_keys_cannot_ban() {
-    let config = Config {
-        report_mute_threshold: 2,
-        report_ban_threshold: 3,
-        report_auto_ban_max_per_day: 2,
-        ..cfg()
-    };
-    let mut e = env_with(&config);
-    let mut victims = Vec::new();
-    for i in 0..4 {
-        victims.push(e.user(i, &format!("Vic{i}")).await);
-    }
-    // Fifty fresh keys report everyone: nothing happens.
-    for i in 0..50 {
-        let (r, _) = e.user_at(1000 + i, &format!("Fresh{i}"), e.now()).await;
-        for (_, t) in &victims {
-            assert_eq!(e.report(&r, t, 1).await.status(), StatusCode::OK);
-        }
-    }
-    for (v, _) in &victims {
-        assert!(!e.banned(v) && !e.muted(v));
-    }
-    // Aged keys can: but only two bans a day in total; the other victims are muted.
-    for i in 0..3 {
-        let (r, _) = e.user(2000 + i, &format!("Aged{i}")).await;
-        for (_, t) in &victims {
-            assert_eq!(e.report(&r, t, 1).await.status(), StatusCode::OK);
-        }
-    }
-    let banned = victims.iter().filter(|(v, _)| e.banned(v)).count();
-    let muted = victims.iter().filter(|(v, _)| e.muted(v) && !e.banned(v)).count();
-    assert_eq!(banned, 2, "the ceiling");
-    assert_eq!(muted, 2, "the rest are muted instead");
-    // A day later the ceiling is fresh again.
-    e.clock.advance(DAY + 1);
-    let (_, t) = &victims[2];
-    let t = t.clone();
-    e.store.call_async({ let k = pk(&victims[2].0); move |db| db.conn().execute("DELETE FROM mutes WHERE key = ?1", [k.as_slice()]).unwrap() }).await.unwrap();
-    e.sweep().await;
-    for i in 0..3 {
-        let (r, _) = e.user(3000 + i, &format!("Late{i}")).await;
-        assert_eq!(e.report(&r, &t, 1).await.status(), StatusCode::OK);
-    }
-    assert!(e.banned(&victims[2].0), "banned once the day's ceiling has room");
-}
-
-#[tokio::test]
-async fn duplicate_report_within_24h_ignored_generically() {
+async fn duplicate_report_within_30_days_ignored_generically() {
     let mut e = env();
     let (a, _) = e.user(1, "Ash").await;
     let (_b, tb) = e.user(2, "Brock").await;
-    let first = shape(e.report(&a, &tb, 1).await).await;
-    let again = shape(e.report(&a, &tb, 2).await).await;
+    let first = full(e.report(&a, &tb, 1).await).await;
+    let again = full(e.report(&a, &tb, 2).await).await;
     assert_eq!(first, again, "the answer does not say it was a repeat");
     assert_eq!(e.count(SQL_REPORTS).await, 1);
-    e.clock.advance(23 * HOUR);
-    let _ = e.report(&a, &tb, 1).await;
-    assert_eq!(e.count(SQL_REPORTS).await, 1, "still inside 24 hours");
-    e.clock.advance(2 * HOUR);
+    e.clock.advance(25 * HOUR);
     assert_eq!(e.report(&a, &tb, 1).await.status(), StatusCode::OK);
-    assert_eq!(e.count(SQL_REPORTS).await, 2, "a new day, a new report");
+    assert_eq!(e.count(SQL_REPORTS).await, 1, "a reporter counts once per target per 30 days");
+    e.clock.advance(28 * DAY);
+    assert_eq!(e.report(&a, &tb, 1).await.status(), StatusCode::OK);
+    assert_eq!(e.count(SQL_REPORTS).await, 1, "still inside 30 days");
+    e.clock.advance(2 * DAY);
+    assert_eq!(e.report(&a, &tb, 1).await.status(), StatusCode::OK);
+    assert_eq!(e.count(SQL_REPORTS).await, 2, "after 30 days it is a new report");
 }
 
 #[tokio::test]
@@ -440,15 +381,15 @@ async fn unknown_and_self_target_answer_identically() {
     let (a, ta) = e.user(1, "Ash").await;
     let (_b, tb) = e.user(2, "Brock").await;
     let (c, tc) = e.user(3, "Cilan").await;
+    let (young, _) = e.user_at(4, "Young", e.now()).await;
     e.store.ban_async(pk(&c)).await.unwrap();
-    let real = shape(e.report(&a, &tb, 1).await).await;
-    let own = shape(e.report(&a, &ta, 1).await).await;
-    let unknown = shape(e.report(&a, "Nobody#4242", 1).await).await;
-    let banned = shape(e.report(&a, &tc, 1).await).await;
+    // Status, headers and body: a real report, your own tag, an unknown tag, a banned key, a
+    // repeat and a report by a key too young to count are indistinguishable.
+    let real = full(e.report(&a, &tb, 1).await).await;
     assert_eq!(real.0, StatusCode::OK);
-    assert_eq!(own, real);
-    assert_eq!(unknown, real);
-    assert_eq!(banned, real);
+    for (who, tag) in [(&a, ta.as_str()), (&a, "Nobody#4242"), (&a, tc.as_str()), (&a, tb.as_str()), (&young, tb.as_str())] {
+        assert_eq!(full(e.report(who, tag, 1).await).await, real, "{tag}");
+    }
     assert_eq!(e.count(SQL_REPORTS).await, 1, "only the real one is stored");
 }
 
@@ -531,7 +472,7 @@ async fn muted_key_is_hidden_from_public_listings_only() {
     assert_eq!(r.status(), StatusCode::CREATED);
     let ids = |l: Value| l.as_array().unwrap().len();
     assert_eq!(ids(body_json(e.req(&v, "GET", "/v1/listings", None).await).await), 1);
-    e.pile_on(10, 3, &ht).await;
+    e.pile_on(10, 4, &ht).await;
     assert!(e.muted(&h) && !e.banned(&h));
     assert_eq!(ids(body_json(e.req(&v, "GET", "/v1/listings", None).await).await), 0, "hidden from strangers");
     assert_eq!(ids(body_json(e.req(&f, "GET", "/v1/listings", None).await).await), 1, "friends still see it");
@@ -540,27 +481,6 @@ async fn muted_key_is_hidden_from_public_listings_only() {
     e.clock.advance(25 * HOUR);
     e.sweep().await;
     assert!(!e.muted(&h));
-}
-
-#[tokio::test]
-async fn temp_auto_ban_expires() {
-    let config = Config { report_mute_threshold: 1, report_ban_threshold: 2, ..cfg() };
-    let mut e = env_with(&config);
-    let (v, tv) = e.user(1, "Victim").await;
-    e.pile_on(10, 2, &tv).await;
-    assert!(e.banned(&v));
-    assert_eq!(e.req(&v, "GET", "/v1/friends", None).await.status(), StatusCode::UNAUTHORIZED);
-    e.clock.advance(23 * HOUR);
-    e.sweep().await;
-    assert!(e.banned(&v));
-    e.clock.advance(2 * HOUR);
-    e.sweep().await;
-    assert!(!e.banned(&v), "the ban ended");
-    assert_eq!(e.req(&v, "GET", "/v1/friends", None).await.status(), StatusCode::OK);
-    // The same reports do not ban it again; it takes new ones.
-    let (r, _) = e.user(50, "Late").await;
-    assert_eq!(e.report(&r, &tv, 1).await.status(), StatusCode::OK);
-    assert!(!e.banned(&v));
 }
 
 #[tokio::test]
@@ -587,7 +507,9 @@ async fn admin_cli_ban_unban_roundtrip() {
     let shown = run(&format!("show {}", hex(&key_id(&pk(&b))))).unwrap();
     assert!(shown.contains("ban until"), "{shown}");
     assert!(shown.contains("action ban") && shown.contains("by=ops"), "{shown}");
+    assert!(shown.contains("needs_review_count: 0"), "{shown}");
     let list = run("list-reports").unwrap();
+    assert!(list.starts_with("needs_review_count: 0\n"), "{list}");
     assert!(list.contains("reason=cheating") && list.contains(&hex(&key_id(&pk(&a)))), "{list}");
     assert!(run(&format!("list-reports --tag {ta}")).unwrap().contains("no reports"));
     assert!(run(&format!("list-reports --tag {tb}")).unwrap().contains("reported="));
@@ -613,6 +535,7 @@ async fn admin_cli_ban_unban_roundtrip() {
     e.clock.advance(31 * DAY);
     let purged = skypc_server::admin::run(&args("purge-expired"), &cli, "ops", e.now()).unwrap();
     assert!(purged.starts_with("purged: 1 reports, 1 bans, 0 mutes"), "{purged}");
+    assert!(run("dismiss Nobody#1234").is_err() && run("list-reports --pending extra").is_err());
     let rows = e.count("SELECT COUNT(*) FROM admin_actions WHERE operator = 'ops'").await;
     assert!(rows >= 5, "audit rows with the label only: {rows}");
     drop(cli);
@@ -622,14 +545,14 @@ async fn admin_cli_ban_unban_roundtrip() {
 
 #[tokio::test]
 async fn admin_actions_bounded() {
-    let config = Config { admin_actions_max: 5, admin_actions_retention_days: 180, ..cfg() };
+    let config = Config { admin_actions_max: 120, report_auto_mute_max_per_day: 20, admin_actions_retention_days: 180, ..cfg() };
     let e = env_with(&config);
     let (_a, ta) = e.user(1, "Ash").await;
-    for i in 0..20 {
+    for i in 0..300 {
         let line = if i % 2 == 0 { format!("ban {ta}") } else { format!("unban {ta}") };
         e.admin(&line).unwrap();
     }
-    assert_eq!(e.count("SELECT COUNT(*) FROM admin_actions").await, 5, "oldest rows go first");
+    assert_eq!(e.count("SELECT COUNT(*) FROM admin_actions").await, 120, "oldest rows go first");
     let newest: String = e
         .store
         .call_async(|db| db.conn().query_row("SELECT action FROM admin_actions ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).unwrap())
@@ -641,7 +564,7 @@ async fn admin_actions_bounded() {
     assert_eq!(ops, 1);
     e.clock.advance(179 * DAY);
     e.store.sweep_async().await.unwrap();
-    assert_eq!(e.count("SELECT COUNT(*) FROM admin_actions").await, 5);
+    assert_eq!(e.count("SELECT COUNT(*) FROM admin_actions").await, 120);
     e.clock.advance(2 * DAY);
     e.store.sweep_async().await.unwrap();
     assert_eq!(e.count("SELECT COUNT(*) FROM admin_actions").await, 0, "swept after 180 days");
@@ -662,7 +585,8 @@ async fn v3_file_upgrades_idempotently() {
         let c = rusqlite::Connection::open(&path).unwrap();
         c.execute_batch(
             "ALTER TABLE reports DROP COLUMN reason; ALTER TABLE bans DROP COLUMN until_ms; \
-             ALTER TABLE bans DROP COLUMN reason; DROP TABLE mutes; DROP TABLE admin_actions; PRAGMA user_version = 3;",
+             ALTER TABLE bans DROP COLUMN reason; ALTER TABLE reports DROP COLUMN weight; DROP TABLE mutes; \
+             DROP TABLE admin_actions; DROP TABLE mod_state; DROP TABLE report_daily; PRAGMA user_version = 3;",
         )
         .unwrap();
         c.execute("INSERT INTO bans (key, created_ms) VALUES (?1, 5)", [banned.as_slice()]).unwrap();
@@ -678,12 +602,387 @@ async fn v3_file_upgrades_idempotently() {
         drop(s);
         let c = rusqlite::Connection::open(&path).unwrap();
         let v: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
-        assert_eq!(v, 4);
+        assert_eq!(v, 5);
         let reason: i64 = c.query_row("SELECT reason FROM reports", [], |r| r.get(0)).unwrap();
         assert_eq!(reason, 0);
+        c.query_row("SELECT COUNT(*) FROM mod_state", [], |r| r.get::<_, i64>(0)).unwrap();
+        c.query_row("SELECT COUNT(*) FROM report_daily", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(c.query_row("SELECT weight FROM reports", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
         c.query_row("SELECT COUNT(*) FROM mutes", [], |r| r.get::<_, i64>(0)).unwrap();
         c.query_row("SELECT COUNT(*) FROM admin_actions", [], |r| r.get::<_, i64>(0)).unwrap();
         c.query_row("SELECT until_ms FROM bans", [], |r| r.get::<_, Option<i64>>(0)).unwrap();
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+#[tokio::test]
+async fn daily_cap_is_spent_by_every_well_formed_report() {
+    let config = Config { report_daily_cap: 3, ..cfg() };
+    let mut e = env_with(&config);
+    let (a, ta) = e.user(1, "Ash").await;
+    let (_b, tb) = e.user(2, "Brock").await;
+    // Unknown, own and real targets each cost one unit, and answer the same.
+    let unknown = full(e.report(&a, "Nobody#1234", 1).await).await;
+    let own = full(e.report(&a, &ta, 1).await).await;
+    let real = full(e.report(&a, &tb, 1).await).await;
+    assert_eq!(unknown.0, StatusCode::OK);
+    assert_eq!((&own, &real), (&unknown, &unknown));
+    // Now the cap answers 429 whatever the target is: it reveals nothing.
+    let capped_real = full(e.report(&a, &tb, 1).await).await;
+    let capped_unknown = full(e.report(&a, "Nobody#4321", 1).await).await;
+    assert_eq!(capped_real.0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(capped_real, capped_unknown);
+    e.clock.advance(DAY + 1);
+    assert_eq!(e.report(&a, "Nobody#4321", 1).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn fresh_key_reports_are_not_stored_but_cost_the_cap() {
+    let config = Config { report_daily_cap: 2, ..cfg() };
+    let mut e = env_with(&config);
+    let (_v, tv) = e.user(1, "Victim").await;
+    let (f, _) = e.user_at(2, "Fresh", e.now()).await;
+    assert_eq!(e.report(&f, &tv, 1).await.status(), StatusCode::OK);
+    assert_eq!(e.report(&f, &tv, 1).await.status(), StatusCode::OK);
+    assert_eq!(e.report(&f, &tv, 1).await.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(e.count(SQL_REPORTS).await, 0, "nothing is stored for a key younger than the new-key wait");
+    // Once the key is old enough its reports are stored.
+    e.clock.advance(31 * 60_000 + DAY);
+    assert_eq!(e.report(&f, &tv, 1).await.status(), StatusCode::OK);
+    assert_eq!(e.count(SQL_REPORTS).await, 1);
+}
+
+#[tokio::test]
+async fn report_weights_follow_key_age() {
+    let mut e = env();
+    let (v, tv) = e.user(1, "Victim").await;
+    // Threshold 4: three reporters of weight 1 are not enough, a fourth is.
+    e.pile_on(10, 3, &tv).await;
+    assert!(!e.muted(&v));
+    let weights: Vec<i64> = e
+        .store
+        .call_async(|db| {
+            let mut st = db.conn().prepare("SELECT weight FROM reports").unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        })
+        .await
+        .unwrap();
+    assert_eq!(weights, [1, 1, 1]);
+    e.pile_on(20, 1, &tv).await;
+    assert!(e.muted(&v));
+    // Two keys older than three days weigh 2 each: enough alone for another victim.
+    let (w, tw) = e.user(2, "Second").await;
+    for i in 0..2 {
+        let (r, _) = e.user_old(30 + i, &format!("Old{i}")).await;
+        assert_eq!(e.report(&r, &tw, 1).await.status(), StatusCode::OK);
+    }
+    assert!(e.muted(&w));
+    assert!(!e.banned(&v) && !e.banned(&w), "reports never ban");
+}
+
+#[tokio::test]
+async fn reports_never_ban_they_mute_and_flag_review() {
+    let mut e = env();
+    let (v, tv) = e.user(1, "Victim").await;
+    for i in 0..8 {
+        let (r, _) = e.user_old(100 + i, &format!("Old{i}")).await;
+        assert_eq!(e.report(&r, &tv, 1).await.status(), StatusCode::OK);
+    }
+    assert!(!e.banned(&v), "no automatic ban, however many reports");
+    assert!(e.muted(&v));
+    assert_eq!(e.req(&v, "GET", "/v1/friends", None).await.status(), StatusCode::OK, "still authenticates");
+    assert_eq!(e.needs_review().await, "needs_review_count: 1");
+    let pending = e.admin("list-reports --pending").unwrap();
+    assert!(pending.contains(&format!("reported={}", hex(&key_id(&pk(&v))))), "{pending}");
+    let shown = e.admin(&format!("show {tv}")).unwrap();
+    assert!(shown.contains("needs review: since") && shown.contains("needs_review_count: 1"), "{shown}");
+    e.admin(&format!("dismiss {tv}")).unwrap();
+    assert_eq!(e.needs_review().await, "needs_review_count: 0");
+}
+
+#[tokio::test]
+async fn same_reporters_cannot_retrigger_after_window_or_unban() {
+    let mut e = env();
+    let (v, tv) = e.user(1, "Victim").await;
+    e.pile_on(10, 4, &tv).await;
+    assert!(e.muted(&v));
+    // The mute ends; the same four reports do not mute again, and a single new one is not enough.
+    e.clock.advance(25 * HOUR);
+    e.sweep().await;
+    assert!(!e.muted(&v));
+    e.pile_on(20, 1, &tv).await;
+    assert!(!e.muted(&v), "reports before the last action no longer count");
+    // The same reporters may not report the same key again for 30 days.
+    for i in 0..4 {
+        let k = sk(10 + i);
+        assert_eq!(e.report(&k, &tv, 1).await.status(), StatusCode::OK);
+    }
+    assert_eq!(e.count(SQL_REPORTS).await, 5, "repeats are not stored");
+    assert!(!e.muted(&v));
+    // After the window (72 h) old reports are out even without a moderator.
+    e.clock.advance(73 * HOUR);
+    e.pile_on(30, 3, &tv).await;
+    assert!(!e.muted(&v), "three new ones alone are below the threshold");
+    // An unban is a moderator action: everything before it stops counting.
+    e.pile_on(40, 1, &tv).await;
+    assert!(e.muted(&v), "four new ones inside the window do mute");
+    e.admin(&format!("unban {tv}")).unwrap();
+    assert!(!e.muted(&v));
+    e.pile_on(50, 1, &tv).await;
+    assert!(!e.muted(&v), "the old reports do not count after the unban");
+}
+
+#[tokio::test]
+async fn unban_and_manual_ban_reset_earlier_reports() {
+    let mut e = env();
+    let (v, tv) = e.user(1, "Victim").await;
+    e.pile_on(10, 3, &tv).await;
+    e.clock.advance(1000);
+    e.admin(&format!("unban {tv}")).unwrap();
+    e.clock.advance(1000);
+    e.pile_on(20, 1, &tv).await;
+    assert!(!e.muted(&v), "the three earlier reports do not count after an unban");
+    // A manual ban is a moderator action too (even when its ban row is removed behind its back).
+    e.pile_on(30, 2, &tv).await;
+    e.clock.advance(1000);
+    e.admin(&format!("ban {tv} --days 1")).unwrap();
+    e.store.call_async(|db| db.conn().execute("DELETE FROM bans", []).unwrap()).await.unwrap();
+    e.store.refresh_moderation_async().await.unwrap();
+    e.clock.advance(1000);
+    e.pile_on(40, 1, &tv).await;
+    assert!(!e.muted(&v), "reports before the manual ban do not count");
+}
+
+#[tokio::test]
+async fn banned_reporters_stop_counting() {
+    let mut e = env();
+    let (v, tv) = e.user(1, "Victim").await;
+    e.pile_on(10, 3, &tv).await;
+    e.store.ban_async(pk(&sk(10))).await.unwrap();
+    e.pile_on(20, 1, &tv).await;
+    assert!(!e.muted(&v), "three live reporters count 3, not 4");
+    e.pile_on(30, 1, &tv).await;
+    assert!(e.muted(&v));
+}
+
+#[tokio::test]
+async fn permanent_ban_not_shortened_and_reports_read_the_database() {
+    let dir = std::env::temp_dir().join(format!("skypc-mod-perm-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("store.sqlite");
+    let _ = std::fs::remove_file(&path);
+    let config = cfg();
+    let mut e = env_at(&config, &path);
+    let (v, tv) = e.user(1, "Victim").await;
+    let cli = Store::open_configured(&path, e.clock.clone() as Arc<dyn Clock>, &config).unwrap();
+    let clock = e.clock.clone();
+    let run = |line: &str| skypc_server::admin::run(&args(line), &cli, "ops", clock.now_ms());
+    assert!(run(&format!("ban {tv}")).unwrap().contains("permanent"));
+    // A later, shorter ban does not shorten it.
+    let out = run(&format!("ban {tv} --days 1")).unwrap();
+    assert!(out.contains("permanent"), "{out}");
+    let until: Option<i64> = cli
+        .call(|db| db.conn().query_row("SELECT until_ms FROM bans", [], |r| r.get(0)).unwrap())
+        .unwrap();
+    assert_eq!(until, None);
+    // The running server's cache has not seen the ban yet: reports must still not touch the key.
+    assert!(!e.banned(&v));
+    e.pile_on(10, 5, &tv).await;
+    assert!(!e.muted(&v), "a mute never overrides a ban");
+    assert_eq!(e.count(SQL_REPORTS).await, 0, "reports about a banned key are not stored");
+    // A temporary ban upgraded to permanent, and an ended one replaced by a fresh one.
+    let (_w, tw) = e.user(2, "Second").await;
+    run(&format!("ban {tw} --days 2")).unwrap();
+    let out = run(&format!("ban {tw} --days 1")).unwrap();
+    assert!(out.contains("until"), "{out}");
+    let later = e.now() + 2 * DAY;
+    assert!(out.contains(&format!("until {}", later / 1000)), "the longer end wins: {out}");
+    e.clock.advance(3 * DAY);
+    let out = run(&format!("ban {tw} --days 1")).unwrap();
+    assert!(out.contains(&format!("until {}", (e.now() + DAY) / 1000)), "an ended ban is replaced: {out}");
+    drop(cli);
+    drop(e);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn auto_mute_ceiling_never_blocks_storing_a_report() {
+    let config = Config { report_mute_threshold: 2, report_auto_mute_max_per_day: 2, ..cfg() };
+    let mut e = env_with(&config);
+    let mut victims = Vec::new();
+    for i in 0..4 {
+        victims.push(e.user(i, &format!("Vic{i}")).await);
+    }
+    // Fifty fresh keys report everyone: not stored, no effect.
+    for i in 0..50 {
+        let (r, _) = e.user_at(1000 + i, &format!("Fresh{i}"), e.now()).await;
+        for (_, t) in &victims {
+            assert_eq!(e.report(&r, t, 1).await.status(), StatusCode::OK);
+        }
+    }
+    assert_eq!(e.count(SQL_REPORTS).await, 0);
+    assert!(victims.iter().all(|(v, _)| !e.muted(v)));
+    // Two aged keys report all four victims: the ceiling allows two mutes, all eight reports are stored.
+    for i in 0..2 {
+        let (r, _) = e.user(2000 + i, &format!("Aged{i}")).await;
+        for (_, t) in &victims {
+            assert_eq!(e.report(&r, t, 1).await.status(), StatusCode::OK);
+        }
+    }
+    assert_eq!(e.count(SQL_REPORTS).await, 8, "the ceiling does not stop reports being stored");
+    assert_eq!(victims.iter().filter(|(v, _)| e.muted(v)).count(), 2);
+    assert!(victims.iter().all(|(v, _)| !e.banned(v)), "nobody is banned");
+    assert_eq!(e.needs_review().await, "needs_review_count: 4", "muted or over the ceiling, all are flagged");
+    // A day later the ceiling has room again: one more report on an unmuted victim mutes it.
+    e.clock.advance(DAY + 1);
+    e.sweep().await;
+    let (r, _) = e.user(3000, "Late").await;
+    // (Victims 2 and 3 were only flagged; the mutes of 0 and 1 have ended with their reports.)
+    let unmuted = &victims[2];
+    assert!(!e.muted(&unmuted.0));
+    assert_eq!(e.report(&r, &unmuted.1, 1).await.status(), StatusCode::OK);
+    assert!(e.muted(&unmuted.0));
+}
+
+#[tokio::test]
+async fn table_full_keeps_aged_reporters_able_to_report() {
+    let config = Config { reports_max_rows: 3, ..cfg() };
+    let mut e = env_with(&config);
+    let mut tags = Vec::new();
+    for i in 0..5 {
+        tags.push(e.user(i, &format!("Vic{i}")).await.1);
+    }
+    // Five reporters each file one report; the table holds three: the oldest go first.
+    for i in 0..5u16 {
+        let (r, _) = e.user(100 + i, &format!("Rep{i}")).await;
+        assert_eq!(e.report(&r, &tags[usize::from(i)], 1).await.status(), StatusCode::OK);
+        e.clock.advance(1000);
+    }
+    assert_eq!(e.count(SQL_REPORTS).await, 3);
+    let reporters: Vec<Vec<u8>> = e
+        .store
+        .call_async(|db| {
+            let mut st = db.conn().prepare("SELECT reporter FROM reports ORDER BY id").unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        })
+        .await
+        .unwrap();
+    let want: Vec<Vec<u8>> = (102..105).map(|i| pk(&sk(i)).to_vec()).collect();
+    assert_eq!(reporters, want, "the newest three are kept");
+}
+
+#[tokio::test]
+async fn report_by_listing_id_including_anonymous_hosts() {
+    let mut e = env();
+    let (h, th) = e.user(1, "Host").await;
+    let (a, _) = e.user(2, "Ash").await;
+    let mut body = listing(2, false);
+    body["show_tag"] = json!(false);
+    let r = e.req(&h, "POST", "/v1/listings", Some(body)).await;
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let id = body_json(r).await["id"].as_str().unwrap().to_string();
+    // The anonymous listing has no tag in the list, but can be reported by its id.
+    let listed = body_json(e.req(&a, "GET", "/v1/listings", None).await).await;
+    assert!(listed[0]["tag"].is_null());
+    let real = full(e.report_listing(&a, &id).await).await;
+    assert_eq!(real, (StatusCode::OK, real.1.clone(), json!({ "ok": true })));
+    let (title, reported): (String, Vec<u8>) = e
+        .store
+        .call_async(|db| db.conn().query_row("SELECT title, reported FROM reports", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap())
+        .await
+        .unwrap();
+    assert_eq!((title.as_str(), reported), ("1", pk(&h).to_vec()), "the preset id is stored, not text");
+    // Unknown listing, own listing and a repeat all look the same.
+    let unknown = full(e.report_listing(&a, &"00".repeat(16)).await).await;
+    let own = full(e.report_listing(&h, &id).await).await;
+    let again = full(e.report_listing(&a, &id).await).await;
+    assert_eq!((&unknown, &own, &again), (&real, &real, &real));
+    assert_eq!(e.count(SQL_REPORTS).await, 1);
+    // An expired listing is unknown.
+    e.clock.advance(61_000);
+    assert_eq!(full(e.report_listing(&a, &id).await).await, real);
+    // Exactly one of tag and listing_id; the id must be 32 hex digits.
+    for body in [
+        json!({ "tag": th, "listing_id": id, "reason": 1 }),
+        json!({ "reason": 1 }),
+        json!({ "listing_id": "zz", "reason": 1 }),
+        json!({ "listing_id": id.to_uppercase(), "reason": 1, "session_with": "00" }),
+    ] {
+        let r = e.req(&a, "POST", "/v1/reports", Some(body)).await;
+        assert_eq!(shape(r).await, (StatusCode::BAD_REQUEST, json!({ "error": "invalid" })));
+    }
+}
+
+#[tokio::test]
+async fn delete_me_clears_mutes_state_and_names_in_the_audit() {
+    let mut e = env();
+    let (v, tv) = e.user(1, "Victim").await;
+    e.pile_on(10, 4, &tv).await;
+    assert!(e.muted(&v));
+    e.admin(&format!("ban {tv} --days 5")).unwrap();
+    e.admin(&format!("unban {tv}")).unwrap();
+    e.clock.advance(1000);
+    let (kv, kid) = (pk(&v), key_id(&pk(&v)));
+    // The victim also files a report (a row in report_daily) and is muted again.
+    let (_o, to) = e.user(2, "Other").await;
+    assert_eq!(e.report(&v, &to, 1).await.status(), StatusCode::OK);
+    e.pile_on(20, 4, &tv).await;
+    assert!(e.muted(&v));
+    let store = e.store.clone();
+    let n = |sql: &'static str, k: [u8; 32]| {
+        let store = store.clone();
+        async move { store.call_async(move |db| db.conn().query_row(sql, [k.as_slice()], |r| r.get::<_, i64>(0)).unwrap()).await.unwrap() }
+    };
+    assert_eq!(n("SELECT COUNT(*) FROM mutes WHERE key = ?1", kv).await, 1);
+    assert_eq!(n("SELECT COUNT(*) FROM admin_actions WHERE target = ?1", kv).await, 4);
+    assert_eq!(e.req(&v, "DELETE", "/v1/me", None).await.status(), StatusCode::NO_CONTENT);
+    assert!(!e.muted(&v));
+    assert_eq!(n("SELECT COUNT(*) FROM mutes WHERE key = ?1", kv).await, 0);
+    assert_eq!(n("SELECT COUNT(*) FROM mod_state WHERE key = ?1", kv).await, 0);
+    assert_eq!(n("SELECT COUNT(*) FROM report_daily WHERE reporter = ?1", kv).await, 0);
+    assert_eq!(n("SELECT COUNT(*) FROM admin_actions WHERE target = ?1", kv).await, 0, "no full key left in the audit");
+    let by_id = e
+        .store
+        .call_async(move |db| {
+            db.conn()
+                .query_row("SELECT COUNT(*) FROM admin_actions WHERE target = ?1 AND length(target) = 8", [kid.as_slice()], |r| r.get::<_, i64>(0))
+                .unwrap()
+        })
+        .await
+        .unwrap();
+    assert_eq!(by_id, 4, "action and time stay, the key shrinks to its 8-byte id");
+    assert_eq!(n("SELECT COUNT(*) FROM reports WHERE reported = ?1", kv).await, 8, "reports about it stay");
+    assert_eq!(n("SELECT COUNT(*) FROM reports WHERE reporter = ?1", kv).await, 0, "reports it made go");
+    // A ban survives deletion by design.
+    let w = pk(&sk(77));
+    e.store.assign_tag_async(w, "Wanted", e.now()).await.unwrap();
+    e.store.ban_async(w).await.unwrap();
+    assert!(e.store.delete_key_async(w, e.now()).await.unwrap());
+    assert_eq!(n("SELECT COUNT(*) FROM bans WHERE key = ?1", w).await, 1);
+}
+
+#[tokio::test]
+async fn sweep_stops_when_a_newer_build_changed_the_schema() {
+    let dir = std::env::temp_dir().join(format!("skypc-mod-schema-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("store.sqlite");
+    let _ = std::fs::remove_file(&path);
+    let e = env_at(&cfg(), &path);
+    assert!(skypc_server::sweep::run_once_checked(&e.state).await.is_ok());
+    let c = rusqlite::Connection::open(&path).unwrap();
+    c.pragma_update(None, "user_version", 99).unwrap();
+    drop(c);
+    let r = skypc_server::sweep::run_once_checked(&e.state).await;
+    assert!(matches!(r, Err(skypc_server::store::StoreError::Schema(99))), "{r:?}");
+    drop(e);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn config_ties_the_audit_bound_to_the_ceiling() {
+    let c = Config { admin_actions_max: 50, report_auto_mute_max_per_day: 20, ..Config::default() };
+    assert!(c.validate().is_err());
+    assert!(Config { report_window_hours: 721, ..Config::default() }.validate().is_err());
+    assert!(Config::default().validate().is_ok());
+    // The old automatic-ban settings are gone.
+    assert!(Config::from_toml("report_ban_threshold = 8\n").is_err());
 }
