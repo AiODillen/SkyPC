@@ -1,0 +1,477 @@
+# SkyPC online: wire protocol (version 1)
+
+This is the **normative client-facing document** of the SkyPC online server (`server-rs/`): the HTTP API, the UDP relay,
+and the end-to-end encryption the clients run between them. The game client is written against this document; the Rust
+test client (`server-rs/tests/testclient/mod.rs`) implements all of it and is the executable reference. The test
+`wire_doc_vectors_match_implementation` (`server-rs/tests/client.rs`) checks every test vector in the last section
+against the server code, so the vectors here cannot drift. Where the module docs in `server-rs/src` and this document
+disagree, the code and its tests win and this document is a bug.
+
+Conventions: "hex" is lowercase hexadecimal. `u64be` is an unsigned 64-bit integer, big-endian. `||` is byte
+concatenation. All integers on the relay wire are big-endian. Times are milliseconds since the Unix epoch unless the
+name ends in `_s`. Every limit below is the default of the server's config (`server-rs/src/config.rs`); an operator can
+change it.
+
+Contents:
+
+1. [Identity and keys](#1-identity-and-keys)
+2. [HTTP API](#2-http-api)
+3. [UDP relay](#3-udp-relay)
+4. [Resume after a server restart](#4-resume-after-a-server-restart)
+5. [Server drain (restart)](#5-server-drain-restart)
+6. [End-to-end encryption between clients](#6-end-to-end-encryption-between-clients)
+7. [Client timing rules](#7-client-timing-rules)
+8. [Test vectors](#8-test-vectors)
+
+---
+
+## 1. Identity and keys
+
+- A player is an **Ed25519 key pair** (RFC 8032), made by the client and kept in its key file. The 32-byte public key is
+  the identity; the server never sees the secret key.
+- **Key id** = the first 8 bytes of SHA-256(public key). It names the key in signed requests.
+- **Key hash** = SHA-256(public key), 32 bytes. Tickets, room members and relay PEER messages carry it instead of the key.
+- **Tag** = `Name#1234`: the display name and a four-digit number the server assigns. Clients **pin the Ed25519 key per
+  tag** on first contact and warn when it changes (the server could otherwise swap keys).
+- The server verifies every signature with `verify_strict` (no small-order keys, canonical signatures only). Clients
+  should do the same.
+
+## 2. HTTP API
+
+### 2.1 Transport
+
+- HTTPS through the operator's reverse proxy; the server itself speaks plain HTTP/1.1 (no HTTP/2, no upgrade).
+- Request and response bodies are JSON (`Content-Type: application/json`), UTF-8. Unknown fields in a request body are
+  refused (`400 invalid`).
+- Body limit: 64 KiB (`413 too_large`).
+- The headers must arrive within 10 s; a request is answered within 15 s (`408 {"error":"timeout"}`), except
+  `GET /v1/events`, which gets `events_wait_max_s + 10` = 35 s.
+- At most 8192 connections; more are closed at accept. Clients reuse one keep-alive connection.
+
+### 2.2 Signed requests
+
+Every route except `GET /v1/register/challenge` is signed by the player's key (`POST /v1/register` by the key being
+registered: proof of possession). Four headers, each exactly once:
+
+| Header | Value |
+| --- | --- |
+| `X-Skypc-Key-Id` | key id, 16 hex chars |
+| `X-Skypc-Ts` | the client's time, ms, decimal digits only |
+| `X-Skypc-Nonce` | 16 random bytes, 32 hex chars; never reuse one |
+| `X-Skypc-Sig` | Ed25519 signature over the canonical bytes below, 128 hex chars |
+
+The signed bytes ("canonical string") are binary:
+
+```text
+"SKYPC-REQ\0"                      (10 bytes, the domain)
+|| 0x01                            (version)
+|| u64be(len) || audience          (the server's public host name, e.g. "online.skypc.example")
+|| u64be(len) || method            (upper case: "GET", "POST", "DELETE")
+|| u64be(len) || path_and_query    (exactly as sent on the request line, e.g. "/v1/events?wait=25")
+|| SHA-256(body)                   (32 bytes; the body as sent, SHA-256 of nothing for no body)
+|| u64be(ts_ms) || nonce (16) || key_id (8)
+```
+
+The audience is the host name the client connects to (the operator publishes it with the build). A byte-level example
+with real keys is in [section 8](#8-test-vectors) (`http.*`).
+
+Checks, in this order (a client sees only the first failure):
+
+1. Per-address buckets (IPv4 address or IPv6 /64, plus a per-/48 bucket for IPv6): `429 rate_limited`.
+2. Header syntax: `401 unauthorized`. Time: `ts` must be within 60 s (`clock_skew_s`) of the server's clock, else
+   `401 clock`.
+3. Global verify bucket: `429 rate_limited`. Body size: `413 too_large`.
+4. Key lookup and `verify_strict`: `401 unauthorized` (an unknown key, a bad signature, a ban and a replayed nonce all
+   answer the same).
+5. Per-key bucket (`auth_key_per_s` 10/s, burst 40): `429 rate_limited`. Live nonces per key are capped (`429`).
+
+**Clock correction.** Every error answer carries `X-Server-Time` (decimal ms) and `server_ms` in the body. On
+`401 clock` **without** `Retry-After` the client sets `offset = X-Server-Time - local time`, adds it to every later
+`ts`, and retries once with a new nonce.
+
+**Warm-up after a server start.** For one skew (about 60 s) after every start, every signed request answers
+`401 clock` **with** `Retry-After: <seconds>`. This is deliberate (the old process's nonce memory is gone). The client
+waits `Retry-After` and retries; it does not change its clock offset.
+
+### 2.3 Errors
+
+Every error is `{"error": <code>, "server_ms": <ms>}` with an `X-Server-Time` header. Answers are deliberately generic:
+an unknown tag, a block in either direction and a banned key all look the same. Do not try to tell them apart.
+
+| Status | `error` | Meaning |
+| --- | --- | --- |
+| 400 | `invalid` | malformed body, query, id or tag |
+| 400 | `invalid_name` | name refused (character set, deny list) |
+| 401 | `unauthorized` | signature, unknown key, ban, replay |
+| 401 | `clock` | timestamp outside the skew, or the start-up warm-up (`Retry-After`) |
+| 403 | `pow` | registration challenge forged, expired, from another process, or wrong proof: fetch a new challenge |
+| 404 | `not_found` | not there, not yours, blocked, banned, or not allowed: one answer for all |
+| 408 | `timeout` | the request took longer than its limit |
+| 409 | `conflict` | `register`: the key already has a tag |
+| 409 | `name_full` | every number of that name is taken |
+| 409 | `name_taken` | rename: name and number taken |
+| 409 | `already_joined` | finder: you already hold a ticket or a place in that room |
+| 409 | `full` | finder: no free slot |
+| 409 | `busy` | finder: the listing's pending joins are at their cap |
+| 409 | `limit` | your own cap (friends 200, requests sent 50, blocks 500, pending joins 4, rooms 2) |
+| 409 | `no_room` | answering a join before `POST /v1/rooms` |
+| 413 | `too_large` | body over 64 KiB |
+| 426 | `upgrade_required` | the build is older than `min_build`; also `message` (readable) and `min_build` |
+| 429 | `rate_limited` | a bucket is empty: back off (section 7) |
+| 429 | `too_soon` | the key is younger than 30 minutes (friend requests, public listings, joining strangers), or a rename within 30 days |
+| 503 | `unavailable` | a global cap or the store is busy: back off |
+
+### 2.4 Registration and the account
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `GET /v1/register/challenge` (not signed) | - | `200 {"server_ms", "difficulty", "mac"}` |
+| `POST /v1/register` | `{"public_key": hex32, "name", "region": "eu"\|"us"\|"jp", "challenge": {..as received..}, "pow": u64}` | `200 {"tag": "Name#1234", "name", "number"}` |
+| `POST /v1/me/rename` | `{"display_name", "region"}` | `200 {"tag"}`; once per 30 days |
+| `DELETE /v1/me` | - | `204`: removes the account, friends, requests, blocks, the reports it made |
+
+Proof of work: find `pow` (u64) such that `SHA-256(mac (32 bytes, from hex) || public key (32) || u64be(pow))` starts
+with `difficulty` zero bits (16 normally, up to 24 under load). A challenge lives 5 minutes and only in the process that
+made it (`403 pow` after a restart: fetch a new one). Per address: 1 registration per second, burst 5.
+
+Names: EU/US allow ASCII letters and digits, `.`, `-`, `'`, single spaces and the game's Western accented letters; JP
+names are ASCII only for now. Look-alike spellings share one number pool. A new key waits **30 minutes**
+(`new_key_wait_s`) before it may send friend requests, publish public listings or join strangers' public listings.
+
+### 2.5 Friends and blocks
+
+All signed; `tag` is `Name#1234`.
+
+| Route | Answer |
+| --- | --- |
+| `POST /v1/friends/request {tag}` | `200 {"status": "pending" \| "friends"}` (`friends` when the other side had asked you) |
+| `POST /v1/friends/accept {tag}` | `200 {"ok": true}` |
+| `POST /v1/friends/remove {tag}` | `200 {"ok": true}`, always; also cancels or declines a request |
+| `POST /v1/friends/block {tag}` | `200 {"ok": true}`; removes friendship and requests; kicks from shared rooms |
+| `POST /v1/friends/unblock {tag}` | `200 {"ok": true}`, always |
+| `POST /v1/friends/requests/clear` | `200 {"cleared": n}` |
+| `POST /v1/friends/hide {tag, hidden}` | `200 {"ok": true}`: appear offline to that friend only |
+| `GET /v1/friends` | `200 [{"tag", "status", "last_seen_s", "dungeon"?}]` |
+| `GET /v1/friends/requests` | `200 {"incoming": [tag], "outgoing": [tag]}` |
+
+`status` is `"offline"`, `"online"`, `"in_town"`, `"in_dungeon"` (with `"dungeon": n`) or `"joinable"`. `request` and
+`accept` answer `404 not_found` for every reason (unknown tag, your own, blocked either way, cooldown, full inbox).
+A decline, removal, block or clear starts a 30-day cooldown for that sender. Buckets per key: requests 10/min, other
+writes 30/min (burst 10), reads 60/min.
+
+### 2.6 Presence and events
+
+- `POST /v1/presence {"status": S, "hidden": bool}`, `S` = `"offline"`, `"online"`, `"town"`, `{"dungeon": 0..255}` or
+  `"joinable"`: `200 {"ok": true}`. An entry lives 45 s after the last heartbeat; `"offline"` removes it at once.
+  `hidden: true` is "appear offline" to everybody. Bucket: 12/min, burst 3.
+- `GET /v1/events?wait=W` (`W` seconds, clamped to 1..25): `200 [event]` at once if events are queued, else after up
+  to `W` seconds (`[]` on timeout). An event is delivered once. `400 invalid` for a non-numeric `wait`; `503
+  unavailable` when the server holds its maximum of waiting polls.
+
+Events (`type` field, snake case):
+
+| `type` | Fields | When |
+| --- | --- | --- |
+| `friend_request` | `tag` | someone asked to be your friend |
+| `friend_accepted` | `tag` | your request was accepted (or both asked) |
+| `friend_online` | `tag` | a friend came online (at most once per 30 s per friend) |
+| `join_request` | `id`, `tag` | someone wants to join your listing: answer with `POST /v1/joins/{id}/answer` |
+| `join_accepted` | `ticket` (32 hex) | the host accepted: redeem the ticket at the relay within 30 s |
+| `join_declined` | `id` | refused, lapsed, or the listing went away (one event for every reason) |
+| `invite` | `room`, `tag` | a friend invites you: `POST /v1/rooms/{room}/invite/accept` |
+
+Clients ignore unknown event types (new ones may be added). A queue holds 64 events (oldest dropped) for 5 minutes.
+
+### 2.7 Party finder
+
+With `min_build` above 0 every finder route needs `X-Skypc-Build: <number>` or `<number>-<hex>` (not signed; a
+compatibility gate). Below the minimum, or missing: `426 upgrade_required` with `message` and `min_build`.
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `POST /v1/listings` | `{preset, tags, place, slots, build, rom, show_tag, friends_only}` | `201 {"id", "expires_s": 60}`; replaces your listing |
+| `GET /v1/listings?build=&place=` | - | `200 [listing]`, at most 50, friends first |
+| `DELETE /v1/listings/{id}` | - | `204`, always |
+| `POST /v1/listings/{id}/heartbeat` | - | `200 {"ok": true, "free": n}`; `404` once it is gone |
+| `POST /v1/listings/{id}/join` | - | `202 {"pending_id"}`; the host gets `join_request` |
+| `POST /v1/joins/{pending_id}/answer` | `{accept}` | `200 {"ok": true}` (host only); the joiner gets `join_accepted` or `join_declined` |
+| `POST /v1/rooms` | `{"listing_id"}` or `{"invite_tag"}` | `201 {"room", "ticket", "slot": 0}`: the host's own ticket (again for its live room) |
+| `POST /v1/rooms/{id}/invite` | `{tag}` | `200 {"ok": true}` |
+| `POST /v1/rooms/{id}/invite/accept` | - | `200 {"room", "ticket", "slot"}` |
+
+- `preset` indexes the server's preset phrase table, `tags` up to 3 distinct indices into its tag table (no free text;
+  clients translate the tables, which only ever grow). `slots` is 1..3 guest slots. `rom` is
+  `<eu|us|jp>-<SHA-1 of the .nds>`; an unknown dump is `400 invalid`.
+- A listing in `GET`: `{"id", "preset", "tags", "place", "slots", "free", "build", "rom", "friends_only", "friend",
+  "age_s", "tag"?}` (`tag` only with `show_tag`). Ids and tickets are 128-bit random values in hex.
+- Consent: a join request reserves nothing; only the host's accept makes a **ticket**: single use, bound to the joiner's
+  key hash, valid 30 s, holding one slot. The host must have made the room (`POST /v1/rooms`) before accepting. An
+  "auto-accept" setting is the client's: it answers every request itself.
+- **Host = slot 0.** Guests get slots 1..3. **At most 4 players** per room (`relay_players_per_room`).
+- Rooms live 120 s after the last relay activity and outlive their listing; a host who publishes again gets its live
+  room back. Per key 2 rooms (1 while the key is younger than 30 minutes), per address 4.
+
+## 3. UDP relay
+
+The relay's address and port are published with the build (not behind the proxy). Every datagram is at most 1200 bytes
+and starts with `version u8 = 0x01` (offset 0) and `type u8` (offset 1). Lengths are exact (DATA and DELIVER are at least
+their overhead). A datagram with a wrong length, version, type, padding or a counter at or above 2^40 is dropped without
+an answer.
+
+### 3.1 Client to relay
+
+| Type | Name | Fields (offset: length) | Total |
+| --- | --- | --- | --- |
+| 0x01 | HELLO | 2: zero 62 | 64 |
+| 0x03 | JOIN | 2: cookie 16; 18: ticket 16; 34: Ed25519 key 32; 66: X25519 eph 32; 98: Ed25519 sig 64; 162: zero 86 | 248 |
+| 0x12 | RESUME | 2: cookie 16; 18: credential 48; 66: Ed25519 key 32; 98: X25519 eph 32; 130: Ed25519 sig 64; 194: roster 100 | 294 |
+| 0x06 | DATA | 2: conn 16; 18: counter u64; 26: to u8; 27: body n; 27+n: mac 16 | 43 + n (n <= 1157) |
+| 0x08 | KEEP | 2: conn 16; 18: counter u64; 26: mac 16 | 42 |
+| 0x0A | LEAVE | 2: conn 16; 18: counter u64; 26: mac 16 | 42 |
+| 0x0B | KICK | 2: conn 16; 18: counter u64; 26: slot u8; 27: mac 16 | 43 |
+| 0x10 | TRANSFER | 2: conn 16; 18: counter u64; 26: mac 16 | 42 |
+| 0x0F | REBIND | 2: conn 16; 18: counter u64; 26: cookie 16; 42: mac 16 | 58 |
+
+Member messages (DATA, KEEP, LEAVE, KICK, TRANSFER, REBIND): the last 16 bytes are
+`HMAC-SHA256(up key, every byte before them)` truncated to 16 bytes (the DATA body included).
+
+### 3.2 Relay to client
+
+| Type | Name | Fields | Total | Authenticated |
+| --- | --- | --- | --- | --- |
+| 0x02 | COOKIE | 2: cookie 16 | 18 | no |
+| 0x05 | REFUSED | - | 2 | no |
+| 0x04 | WELCOME | 2: conn 16; 18: slot u8; 19: relay X25519 eph 32; 51: mac 16 | 67 | down key over 0..51 (key confirmation) |
+| 0x07 | DELIVER | 2: relay counter u64; 10: from slot u8; 11: sender counter u64; 19: body n; 19+n: mac 16 | 35 + n | sealed |
+| 0x09 | KEEP_ACK | 2: relay counter u64; 10: mac 16 | 26 | sealed |
+| 0x0C | PEER | 2: relay counter u64; 10: slot u8; 11: event u8; 12: key hash 32; 44: mac 16 | 60 | sealed |
+| 0x0E | GONE | 2: relay counter u64; 10: reason u8; 11: mac 16 | 27 | sealed |
+| 0x11 | REBOUND | 2: relay counter u64; 10: conn 16; 26: mac 16 | 42 | sealed |
+| 0x13 | CREDENTIAL | 2: relay counter u64; 10: credential 48; 58: roster 100; 158: mac 16 | 174 | sealed |
+| 0x14 | DRAIN | 2: relay counter u64; 10: seconds u16; 12: mac 16 | 28 | sealed |
+
+PEER events: 1 joined, 2 left, 3 kicked (host, block or ban), 4 idle, 5 replaced (same key joined again).
+GONE reasons: 2 left, 3 kicked, 4 idle, 5 replaced, 6 closed (host left, room closed or lapsed), **7 restart** (the
+relay is stopping: resume, section 4).
+
+**Sealed** = the last 16 bytes are `HMAC-SHA256(down key, every byte before them)` truncated to 16. The client checks
+a sealed message in this order and **acts on nothing before all three pass**: exact length for the type, MAC (constant
+time), then the relay counter (replay window, 3.5). This applies to every sealed type, in particular GONE (never end a
+session on an unchecked GONE), REBOUND (never move on an unchecked one), PEER and CREDENTIAL. COOKIE and REFUSED are
+unauthenticated by design (there is no session yet): **REFUSED is a hint only**, never the end of a session.
+
+### 3.3 Keys
+
+- **JOIN signature**: Ed25519 by the key the ticket is bound to, over
+  `"SKYPC-RELAY\0" || 0x01 || 0x03 || cookie || ticket || client_eph` (the key itself is not in the signed bytes).
+- **RESUME signature**: over `"SKYPC-RELAY\0" || 0x01 || 0x12 || cookie || credential || client_eph || roster`.
+- **X25519** (RFC 7748, scalars clamped): `s = X25519(own eph secret, other eph public)`. A fresh ephemeral key per
+  handshake. An all-zero `s` is refused.
+- **KDF** (HKDF-SHA256 with one output block):
+  - `prk = HMAC-SHA256(key = "SKYPC-RELAY-KDF\0", s)`
+  - `key(label) = HMAC-SHA256(prk, 0x01 || cookie || ticket || client_eph || relay_eph || conn || slot || label)`
+    (the leading 0x01 is the version byte)
+  - **up key** = label 0x01 (the client's MACs); **down key** = label 0x02 (WELCOME and every sealed message).
+  - For a RESUME, `ticket` is the credential's MAC (its last 16 bytes).
+- **The relay has no long-term key.** A client cannot authenticate the relay: an on-path attacker can answer the
+  handshake itself. The MACs protect a session against third parties that did not see the handshake (forged GONE, KICK,
+  junk), not against a man in the middle. Game data stays safe either way through the end-to-end AEAD (section 6).
+
+### 3.4 Handshake (client behaviour)
+
+1. **HELLO.** Send HELLO; wait for COOKIE from the relay's address. No answer: send again after 250 ms, 500 ms, 1 s,
+   2 s, 4 s (5 tries), then report "relay unreachable". A cookie is bound to your address and port and lives 60 to
+   120 s; a relay restart voids all cookies (send HELLO again).
+2. **JOIN.** Send JOIN with the cookie and the ticket, signed with your identity key, a fresh ephemeral X25519 key.
+   Wait up to 2 s for WELCOME. Accept WELCOME only after X25519 with the relay's ephemeral key, deriving both keys and
+   checking its MAC under the down key (constant time). A WELCOME that fails the check is ignored (keep waiting): it is
+   forged or blind.
+3. **Tickets are single use.** A JOIN whose WELCOME was lost has already spent the ticket: **sending the same JOIN
+   again gets REFUSED.** On a lost or forged WELCOME (no valid WELCOME within 2 s) or on REFUSED the client starts over:
+   HELLO for a fresh cookie, then a **new ticket** from the finder (the host: `POST /v1/rooms` again gives a new host
+   ticket for its live room; a guest asks to join again), then JOIN.
+4. WELCOME gives the connection id and your slot. PEER(joined) messages for the other members follow (they can arrive
+   before or after WELCOME; keep early ones until WELCOME is accepted). The relay checks the ticket's key hash; the
+   client checks each PEER key hash against the key it pinned for that tag.
+
+Refusals: REFUSED (2 bytes) answers a JOIN/RESUME/REBIND that passed the cookie and the rate limits and then failed for
+any reason (signature, ticket, caps, room gone, credential, drain). Anything else wrong is dropped silently: malformed,
+a cookie not valid for the source, over the per-source or global limits.
+
+### 3.5 Counters and replay
+
+- Client counters start at 1 and count every member message of the connection (one space for all types).
+- The relay accepts each counter once: within 1024 below the highest seen and at most 2^20 above it (also for the
+  first packet). Clients send counters in order.
+- The relay's counter for sealed messages to a connection also starts at 1; the client applies the same window.
+- Counters must stay below 2^40; a session that gets near reconnects (new connection, counters from 1).
+- REBIND keeps the connection, its keys and both counters.
+
+### 3.6 Routing and operations
+
+- **DATA**: a guest may only send `to = 0` (the host); the host sends to one guest slot or `to = 0xFF` (all guests).
+  Host `to = 0`, guest to guest and empty slots are dropped. The relay delivers the body unchanged as DELIVER with the
+  sender's slot and DATA counter. Topology is a **star** through the host.
+- **KEEP**: when you have sent nothing else for about **10 s**, send KEEP (the relay drops a member after **30 s**
+  without an accepted message: GONE(idle)). KEEP_ACK proves the path is alive.
+- **LEAVE**: you get GONE(left), the others PEER(left). The host leaving closes the room: everyone gets GONE(closed).
+- **KICK** (host only; slot 0 and empty slots are ignored): the guest gets GONE(kicked) and may not come back to that
+  room.
+- **TRANSFER** (host only): announces a save transfer; unlocks a one-time 512 KiB reserve, at most once per 30 s.
+- **REBIND** (your address changed, e.g. NAT rebinding): HELLO from the new address for its cookie, then REBIND with that
+  cookie, MAC'd under the old up key, from the new address. A sealed REBOUND (same conn) confirms; REFUSED means keep the
+  old path or reconnect.
+- **Rejoin**: a new JOIN of the same key replaces its old connection; the others see PEER(replaced) then PEER(joined).
+- **Budgets**: 32 KiB/s per room (64 KiB bucket), a member's share 60 % while others are active, 200 packets/s per
+  connection. Over budget is dropped silently. Real game traffic is a few KiB/s.
+- No message carries an address. Control messages carry slots and key hashes only.
+
+### 3.7 No amplification
+
+An unproven address only ever gets COOKIE (18 <= HELLO 64) or REFUSED (2). The largest answer to a JOIN or RESUME
+(WELCOME 67 + three PEERs 180 = 247) fits in the JOIN (248) and the RESUME (294). Answers to member messages are
+smaller than the message, except CREDENTIAL (174), which only goes to a member that proved its session (MAC and source
+address) at most once per refresh.
+
+## 4. Resume after a server restart
+
+While connected, every member holds a **resume credential**: the relay sends a sealed CREDENTIAL after the first member
+message it takes from a new connection, again every 5 minutes, at the drain, and (for the host) after every change of
+the room's members. Keep only the newest one (highest expiry, bytes 8..16) and its roster.
+
+```text
+credential (48 bytes) = 0x01 (version) || slot u8 || guests u8 || zero 5 || expiry u64be (ms) || room id 16 || mac 16
+mac = HMAC-SHA256(server resume secret, "SKYPC-CRED\0" || credential[0..32] || key hash 32 || roster 100)[..16]
+roster (100 bytes)    = n u8 (0..3) || n x (slot u8 || key hash 32) || zero padding
+```
+
+The host's credential (slot 0) binds the roster of the guests connected when it was made; a guest's binds an empty
+roster (100 zero bytes). A credential is valid for 10 minutes after it was made (`resume_credential_ttl_s`); the relay
+refuses one whose expiry is past or more than 10 minutes ahead. The server keeps nothing but its 32-byte secret: no room
+state on disk.
+
+After a restart (GONE(restart), or the relay stopped answering KEEP), each member:
+
+1. HELLO for a fresh cookie (the old one is void), a fresh ephemeral key.
+2. RESUME with its newest credential and roster, signed with its identity key. WELCOME is checked as in 3.4 with
+   `ticket` = the credential's MAC (bytes 32..48).
+3. **The host resumes first.** Its RESUME re-makes the room (same room id, same guest slots) after re-checking
+   everything a new room needs: the key is registered and not banned, the per-key and per-address room caps and the
+   global room cap (counted for the RESUME's source address), and the host's blocks. Each roster guest gets its slot
+   kept for 60 s.
+4. **A guest** RESUMEs into its kept slot. Before the host has resumed it gets REFUSED: retry after 0.5 s, 1 s, 2 s,
+   4 s; after that give up and ask the host to invite again (or join afresh).
+
+What a credential cannot do: a guest's credential alone never makes a room; a guest the host kicked is not in the
+host's newer credentials; a blocked key stays out (the block in the store is checked again); a banned or deleted key is
+refused; a credential of another key is useless (the MAC binds the key hash and RESUME must be signed by that key).
+Operators revoke every credential by replacing the secret file.
+
+The end-to-end session (section 6) is the clients' and survives a restart unchanged: the relay never had it.
+
+## 5. Server drain (restart)
+
+On SIGTERM or SIGINT the server drains; a second signal exits at once.
+
+1. The API stops accepting connections; requests in flight finish (within `drain_s`, 20 s); waiting
+   `GET /v1/events` polls answer at once (usually `[]`). Clients reconnect with backoff (section 7) and get the
+   warm-up `401 clock` with `Retry-After` from the new process.
+2. The relay refuses new JOINs and RESUMEs (REFUSED) and sends every member a fresh **CREDENTIAL** and a sealed
+   **DRAIN** (`seconds` until it stops). Rooms keep relaying meanwhile. A client keeps playing and keeps the credential.
+3. When the API is done (at most `drain_s`), the relay sends every member a sealed **GONE(7, restart)** and stops. The
+   game treats this as "pause and reconnect": resume (section 4) once the relay answers HELLO again.
+
+## 6. End-to-end encryption between clients
+
+These are **client-side requirements**. The server neither sees nor enforces any of this; it forwards DATA bodies as
+opaque bytes. Every DATA body starts with a one-byte E2E type.
+
+- **KEYX** (guest to host, first DATA after WELCOME): `0x01 || Ed25519 key 32 || X25519 key 32 || sig 64`, sig by the
+  identity key over `"SKYPC-E2E-KEYX\0" || X25519 key`. The X25519 key pair is the guest's, made per session or kept
+  with the identity; the identity key **certifies** it. The host checks `SHA-256(Ed25519 key)` equals the key hash the
+  relay announced for that slot (PEER) and the key it pinned for the guest's tag, then the signature.
+- **SESS** (host to one guest): `0x02 || epoch u32 || host Ed25519 key 32 || sealed 80 || sig 64`, where
+  `sealed = crypto_box_seal(session key 32, guest X25519 key)` (libsodium sealed box: `epk || XSalsa20-Poly1305` with
+  the key `HSalsa20(X25519(esk, pk), 0)` and the nonce `BLAKE2b-192(epk || pk)`) and the sig is by the host's identity
+  key over `"SKYPC-E2E-SESS\0" || epoch || guest key hash || guest X25519 key || sealed`. The guest checks the host key
+  against slot 0's key hash from PEER and its pin, then the signature, then opens the box.
+- **APP** (game packets, both ways): `0x03 || epoch u32 || counter u64 || ciphertext`, with
+  `crypto_aead_xchacha20poly1305_ietf` under the session key:
+  - nonce (24 bytes) = `from slot u8 || epoch u32 || zero 11 || counter u64`
+  - additional data = `0x01 (version) || 0x03 || from slot u8 || epoch u32 || counter u64`
+  - `from slot` is the sender's own slot; the receiver uses the slot the relay reported in DELIVER, so a relay that
+    rewrites the sender breaks the tag.
+- **Counters**: each sender counts its APP packets from 1 per epoch, independent of the relay counter (that one starts
+  again at 1 on every new relay connection, so it cannot be a nonce). The counter continues across REBIND, a relay
+  restart and RESUME. Receivers keep a 1024-wide replay window per sender slot and epoch and drop repeats. Before
+  2^40 packets the host makes a new session key.
+- **New session key (new epoch)**: the host makes a new random session key and sends SESS to every guest whenever a
+  guest joins, leaves or is kicked (a reused slot must never reuse a nonce, and a kicked guest must not read on), and
+  before the counter limit. Packets of the old epoch are dropped after the switch.
+- The deviation from the design spec's "AD = version || from slot || sender counter": the AD also carries the APP type
+  and the epoch, and the counter is the APP counter, for the reasons above.
+
+## 7. Client timing rules
+
+- **Presence**: `POST /v1/presence` every 30 s while online (the entry lives 45 s), and at once on a status change;
+  `"offline"` when quitting. 12 per minute per key at most.
+- **Events**: keep one `GET /v1/events?wait=25` open while online (at most two may wait per key; a third answers the
+  oldest with `[]`, so a client that lost a connection can poll again at once). After an answer (events or `[]`) poll again at once. After an error or a dropped connection wait
+  1 s, then double up to 30 s (with jitter); on `429`/`503` use `Retry-After` if present. Put the HTTP read timeout
+  above 35 s.
+- **Listings**: heartbeat every 20 to 30 s (a listing lives 60 s); after a server restart re-publish within 15 s.
+- **Relay**: KEEP after 10 s of silence; reconnect (HELLO) when 3 KEEPs in a row went unanswered.
+- **Backoff everywhere**: on `429 rate_limited`/`503 unavailable`, wait at least 1 s, double up to 60 s, add random
+  jitter; never retry in a tight loop.
+
+## 8. Test vectors
+
+Generated from the server code; `wire_doc_vectors_match_implementation` recomputes every line of the form
+`name = hex` below and fails if one differs. Inputs:
+
+- Ed25519 seed `00 01 .. 1f` (32 bytes).
+- Signed request: audience `online.skypc.test`, `POST /v1/friends/request`, body `{"tag":"Misty#1234"}`,
+  `ts = 1800000000000`, nonce `00 01 .. 0f`.
+- JOIN: cookie `11` x16, ticket `22` x16, client X25519 secret `33` x32, relay X25519 secret `44` x32, conn `55` x16,
+  slot 1. `relay.keep` is KEEP counter 1, `relay.data` DATA counter 2 to slot 0 with body `ct` (`63 74`);
+  `relay.keep_ack` sealed counter 1; `relay.deliver` sealed counter 2 from slot 1, sender counter 2, body `ct`.
+- Credential: secret `66` x32, room `77` x16, slot 0, 3 guests, the key hash of the key above, roster
+  `[(1, 88 x32)]`, expiry 1800000600000. `relay.resume_signed` uses the JOIN cookie and client key.
+- APP: key `99` x32, from slot 1, epoch 1, counter 1, plaintext `hello`. `e2e.box_key` is `crypto_box_beforenm` of
+  RFC 7748's Alice secret and Bob public key (NaCl's `firstkey`); `e2e.sealed` seals the 32 bytes
+  `session key here 32 bytes long!!` to Bob's public key with the ephemeral secret `aa` x32.
+
+```text
+ed25519.seed = 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+ed25519.public = 03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8
+key_id = 56475aa75463474c
+key_hash = 56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c
+http.body_sha256 = 4554ac9c0ad7dcb783d976426b6685540cf392ab67f036893218617cd6b2d355
+http.canonical = 534b5950432d524551000100000000000000116f6e6c696e652e736b7970632e746573740000000000000004504f535400000000000000132f76312f667269656e64732f726571756573744554ac9c0ad7dcb783d976426b6685540cf392ab67f036893218617cd6b2d355000001a3185c5000000102030405060708090a0b0c0d0e0f56475aa75463474c
+http.sig = 96833d3ac1ce60291b74f4df9a8e46fceeecd18c450b9d5399e51fdbfc506d3ea02deef67329eb1ec9c702299e9c7966f62a1c6ab66eef3d3840d847b46fce0e
+relay.client_eph = 7b0d47d93427f8311160781c7c733fd89f88970aef490d8aa0ee19a4cb8a1b14
+relay.join_signed = 534b5950432d52454c415900010311111111111111111111111111111111222222222222222222222222222222227b0d47d93427f8311160781c7c733fd89f88970aef490d8aa0ee19a4cb8a1b14
+relay.join = 0103111111111111111111111111111111112222222222222222222222222222222203a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b87b0d47d93427f8311160781c7c733fd89f88970aef490d8aa0ee19a4cb8a1b143b2880754d895dfb97b502fa8bd8a6a9304192b891c17e42ddcbb9719d7c0f59211116a1899ca495ce29691ce89c4d28ec23f8b5fb52875861109110e8e07d030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+relay.relay_eph = ff2ee45601ec1b67310c7790404585ae697331eee1c1f8cf2419731c1fff3e6b
+relay.shared = 3c528e9fd39731b15d10de8feb5f71d3f65b73c993581dedb03315a9ed177730
+relay.up_key = 9926e1d44f3cf5edcf26403596f35705fd7e2fd2e3d9bf4dae6d202d4bac2e62
+relay.down_key = 9d6cfa631c4547813a815b40da8397ed4d5b629c3a0da995974316befc2cc69c
+relay.welcome = 01045555555555555555555555555555555501ff2ee45601ec1b67310c7790404585ae697331eee1c1f8cf2419731c1fff3e6be2a86cb04b750d5f34d359821e57627d
+relay.keep = 0108555555555555555555555555555555550000000000000001ad238534b20993bb4c328ea6b3c8d308
+relay.data = 01065555555555555555555555555555555500000000000000020063741d8a6251705632317f72dac2db44d138
+relay.keep_ack = 01090000000000000001ab246555fa2cdd8ba5a3ea877241eb68
+relay.deliver = 0107000000000000000201000000000000000263747032186a76fdcdf1ea0f91cd28fc4776
+cred.roster = 01018888888888888888888888888888888888888888888888888888888888888888000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+cred.credential = 0100030000000000000001a3186577c07777777777777777777777777777777703143b225f861981e583388240f5dde8
+relay.resume_signed = 534b5950432d52454c4159000112111111111111111111111111111111110100030000000000000001a3186577c07777777777777777777777777777777703143b225f861981e583388240f5dde87b0d47d93427f8311160781c7c733fd89f88970aef490d8aa0ee19a4cb8a1b1401018888888888888888888888888888888888888888888888888888888888888888000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+relay.resume_ticket = 03143b225f861981e583388240f5dde8
+e2e.app = 03000000010000000000000001958d6c9f4911027a1eb9684d3654178436d802e979
+e2e.box_key = 1b27556473e985d462cd51197a9a46c76009549eac6474f206c4ee0844f68389
+e2e.sealed = 14ca9e4d387bccf35746e0407daaacc6b28a4f8445ef5a5158894db983e24070dfdeccef2a7729f239606bdd0fc10c3e54451542fe9fe23f6344544a455e934d336d47de8af16ea809bdd4dba3ddaabd
+```
+
+Reading `http.canonical`: `534b5950432d52455100` is `"SKYPC-REQ\0"`, `01` the version, `0000000000000011` the
+audience length (17) and `6f6e...74` the audience, `0000000000000004 504f5354` = `POST`, `0000000000000013` and the
+path, then the body hash `4554...d355`, `000001a3185c5000` = 1800000000000, the nonce and the key id `56475aa75463474c`.
+`http.sig` is the Ed25519 signature of those bytes; send it as `X-Skypc-Sig` with `X-Skypc-Key-Id: 56475aa75463474c`,
+`X-Skypc-Ts: 1800000000000` and `X-Skypc-Nonce: 000102030405060708090a0b0c0d0e0f`.

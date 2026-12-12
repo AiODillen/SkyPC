@@ -7,8 +7,11 @@
 //!   long-poll holding up to `events_wait_max_s`) is exempt from the latter and gets
 //!   `events_wait_max_s + 10` s instead.
 //! - At most `http_max_connections` connections; more are closed at accept.
-//! - Shutdown: when the [`watch`] value changes, accepting stops and open connections finish
-//!   their current request (Task 9 adds the drain announcements).
+//! - Drain (SIGTERM): when the [`watch`] value changes, accepting stops, open connections finish
+//!   their current request and close (idle keep-alive connections at once), and [`serve_http`]
+//!   returns when all are done or after `drain_s` (20 s), whichever is first; what is still open
+//!   then is cut. The event hub answers waiting long-polls with `[]` at the same moment
+//!   ([`crate::events::Hub::close`]), so they do not hold the drain.
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -41,6 +44,8 @@ pub struct HttpOpts {
     pub events_timeout: Duration,
     /// Connections held at once.
     pub max_connections: usize,
+    /// Longest drain after shutdown.
+    pub drain: Duration,
 }
 
 impl HttpOpts {
@@ -52,6 +57,7 @@ impl HttpOpts {
             request_timeout: Duration::from_secs(c.http_request_timeout_s),
             events_timeout: Duration::from_secs(c.events_wait_max_s.saturating_add(10)),
             max_connections: c.http_max_connections.max(1),
+            drain: Duration::from_secs(c.drain_s),
         }
     }
 }
@@ -69,7 +75,8 @@ pub fn with_timeouts(app: Router, opts: HttpOpts) -> Router {
     app.layer(from_fn_with_state(opts, time_limit))
 }
 
-/// Serve `app` on `listener` until `shutdown` changes (or its sender is dropped).
+/// Serve `app` on `listener` until `shutdown` changes (or its sender is dropped), then drain:
+/// in-flight requests finish within `opts.drain`.
 ///
 /// # Errors
 /// None today: accept errors (for example out of file descriptors) are waited out.
@@ -81,7 +88,10 @@ pub async fn serve_http(
 ) -> std::io::Result<()> {
     let mut make = with_timeouts(app, opts).into_make_service_with_connect_info::<SocketAddr>();
     let permits = Arc::new(Semaphore::new(opts.max_connections));
+    let mut conns = tokio::task::JoinSet::new();
     loop {
+        // Reap finished connections so the set stays as small as the open ones.
+        while conns.try_join_next().is_some() {}
         let (stream, addr) = tokio::select! {
             r = listener.accept() => match r {
                 Ok(x) => x,
@@ -99,7 +109,7 @@ pub async fn serve_http(
         let Ok(svc) = make.call(addr).await;
         let svc = TowerToHyperService::new(svc);
         let mut stop = shutdown.clone();
-        tokio::spawn(async move {
+        conns.spawn(async move {
             let _permit = permit;
             // HTTP/1.1 only: no h2c upgrade or prior-knowledge HTTP/2.
             let mut b = Builder::new(TokioExecutor::new()).http1_only();
@@ -114,6 +124,11 @@ pub async fn serve_http(
                 }
             }
         });
+    }
+    // The drain: every connection got the signal; wait for them up to the deadline.
+    let all = async { while conns.join_next().await.is_some() {} };
+    if tokio::time::timeout(opts.drain, all).await.is_err() {
+        conns.abort_all();
     }
     Ok(())
 }

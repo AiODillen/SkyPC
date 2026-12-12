@@ -2,6 +2,19 @@
 //! (if enabled) relay. Every long-running part is a task in one [`JoinSet`]; [`supervise`]
 //! returns an error as soon as one ends or panics outside a shutdown, and the binary exits
 //! non-zero (the restart policy brings it back).
+//!
+//! # Drain (SIGTERM, SIGINT)
+//!
+//! [`Shutdown`] turns signals into actions: the first sets the shutdown [`watch`] (the drain),
+//! a second one exits at once. The drain, in order:
+//!
+//! 1. The API stops accepting connections; open ones finish their current request and close;
+//!    waiting long-polls answer at once ([`crate::events::Hub::close`]). The relay refuses new
+//!    JOIN and RESUME and sends every member a fresh CREDENTIAL and a sealed DRAIN; rooms keep
+//!    relaying.
+//! 2. When the API's requests are done, or after `drain_s` (20 s), the relay sends every member
+//!    a sealed GONE(restart) and stops ([`crate::relay::wire::gone::RESTART`]).
+//! 3. [`finish`] stops the sweep and flushes the store's writer; the binary exits 0.
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -14,7 +27,9 @@ use crate::clock::Clock;
 use crate::config::Config;
 use crate::http::{HttpOpts, serve_http};
 use crate::relay::Relay;
-use crate::relay::serve::{ServeOpts, Shed, serve};
+use crate::relay::credential::{StoreResume, load_or_create_secret};
+use crate::relay::serve::{Control, ServeOpts, Shed, serve_with};
+use crate::relay::session::random32;
 use crate::server::{AppState, router};
 use crate::store::Store;
 
@@ -60,28 +75,54 @@ pub async fn start(config: &Config, clock: Arc<dyn Clock>, shutdown: watch::Rece
     let store = Store::open_configured(&config.store_path, clock.clone(), config).map_err(|e| format!("store: {e}"))?;
     let state = AppState::new(config, clock.clone(), store).map_err(|e| e.to_string())?;
     let mut tasks = JoinSet::new();
-    let st = state.clone();
+    let (st, mut stop_sweep) = (state.clone(), shutdown.clone());
     tasks.spawn(async move {
-        crate::sweep::run(st).await;
-        ("sweep", Err("the sweep stopped".to_string()))
+        tokio::select! {
+            () = crate::sweep::run(st) => ("sweep", Err("the sweep stopped".to_string())),
+            // The drain: no more sweeping (a dropped sender is not a drain).
+            r = stop_sweep.changed() => match r {
+                Ok(()) => ("sweep", Ok(())),
+                Err(_) => std::future::pending().await,
+            },
+        }
     });
     let listener = TcpListener::bind(&config.http_bind).await.map_err(|e| format!("http bind: {e}"))?;
     let http_addr = listener.local_addr().map_err(|e| format!("http bind: {e}"))?;
     let app = router(state.clone());
     let opts = HttpOpts::from_config(config);
     let rx = shutdown.clone();
-    tasks.spawn(async move { ("http", serve_http(listener, app, opts, rx).await.map_err(|e| e.to_string())) });
+    // The relay stops once the API has drained (or the API task ended for another reason).
+    let (relay_stop_tx, relay_stop) = watch::channel(false);
+    let (hub, mut closing) = (state.hub(), shutdown.clone());
+    tasks.spawn(async move {
+        let close = tokio::spawn(async move {
+            if closing.changed().await.is_ok() {
+                hub.close();
+            }
+        });
+        let r = serve_http(listener, app, opts, rx).await.map_err(|e| e.to_string());
+        close.abort();
+        let _ = relay_stop_tx.send(true);
+        ("http", r)
+    });
     let relay_shed = Arc::new(Shed::default());
     let mut relay_addr = None;
     if config.relay_enabled {
         let bind: SocketAddr = config.relay_bind.parse().map_err(|_| "relay bind: not an address".to_string())?;
         let sock = relay_socket(bind, config.relay_socket_buffer_bytes).map_err(|e| format!("relay bind: {e}"))?;
         relay_addr = Some(sock.local_addr().map_err(|e| format!("relay bind: {e}"))?);
-        let relay = Relay::new(config, &state.finder(), clock.now_ms());
+        let secret = match &config.resume_secret_path {
+            Some(p) => load_or_create_secret(p).map_err(|e| format!("resume secret: {e}"))?,
+            None => random32(),
+        };
+        let mut relay = Relay::new(config, &state.finder(), clock.now_ms());
+        let check = StoreResume::new(state.store().clone(), config.new_key_wait_s.saturating_mul(1000));
+        relay.enable_resume(secret, config.resume_credential_ttl_s.saturating_mul(1000), Arc::new(check));
         let opts = ServeOpts::from_config(config);
         let shed = relay_shed.clone();
+        let ctl = Control { drain: shutdown, stop: relay_stop, drain_s: config.drain_s };
         tasks.spawn(async move {
-            ("relay", serve(sock, relay, clock, opts, shed, shutdown).await.map_err(|e| e.to_string()))
+            ("relay", serve_with(sock, relay, clock, opts, shed, ctl).await.map_err(|e| e.to_string()))
         });
     }
     Ok(Running { http_addr, relay_addr, relay_shed, state, tasks })
@@ -110,5 +151,70 @@ pub async fn supervise(tasks: &mut JoinSet<TaskEnd>, mut shutdown: watch::Receiv
                 }
             }
         }
+    }
+}
+
+/// After [`supervise`] returned for a shutdown: wait for every task (the sweep stops at once,
+/// the API and the relay drain; at most `drain_s` plus 5 s), then flush the store.
+///
+/// # Errors
+/// The store flush failed, or the drain ran over (no client data).
+pub async fn finish(r: &mut Running, drain_s: u64) -> Result<(), String> {
+    let limit = std::time::Duration::from_secs(drain_s.saturating_add(5));
+    let wait = async { while r.tasks.join_next().await.is_some() {} };
+    let drained = tokio::time::timeout(limit, wait).await.is_ok();
+    r.tasks.abort_all();
+    while r.tasks.join_next().await.is_some() {}
+    r.state.store().flush_async().await.map_err(|e| format!("store flush: {e}"))?;
+    if drained { Ok(()) } else { Err("the drain ran over its deadline".to_string()) }
+}
+
+/// What to do about a SIGTERM or SIGINT.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignalAction {
+    /// The first signal: drain (the shutdown value is now set).
+    Drain,
+    /// A later signal: exit now, without waiting for the drain.
+    ExitNow,
+}
+
+/// Turns termination signals into the drain, then an immediate exit.
+pub struct Shutdown {
+    tx: watch::Sender<bool>,
+    seen: u32,
+}
+
+impl Shutdown {
+    /// A controller and the shutdown value for [`start`] and [`supervise`].
+    #[must_use]
+    pub fn new() -> (Self, watch::Receiver<bool>) {
+        let (tx, rx) = watch::channel(false);
+        (Self { tx, seen: 0 }, rx)
+    }
+
+    /// A signal came in.
+    pub fn on_signal(&mut self) -> SignalAction {
+        self.seen = self.seen.saturating_add(1);
+        if self.seen == 1 {
+            let _ = self.tx.send(true);
+            SignalAction::Drain
+        } else {
+            SignalAction::ExitNow
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn second_signal_exits_immediately() {
+        let (mut s, rx) = Shutdown::new();
+        assert!(!*rx.borrow());
+        assert_eq!(s.on_signal(), SignalAction::Drain);
+        assert!(*rx.borrow(), "the first signal starts the drain");
+        assert_eq!(s.on_signal(), SignalAction::ExitNow);
+        assert_eq!(s.on_signal(), SignalAction::ExitNow);
     }
 }

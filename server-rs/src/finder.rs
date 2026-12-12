@@ -93,6 +93,12 @@
 //! who blocked leaves. Banned members are dropped the same way by the sweep. [`Rooms::leave`]
 //! removes a member only if slot and key hash match, so a stale kick never removes a newcomer.
 //!
+//! # Resume
+//!
+//! After a restart the relay re-makes a room from the host's resume credential
+//! ([`Rooms::resume_host`]: same id, the caps of a new room, the host's blocks) and lets the
+//! credential's roster guests back into their reserved slots ([`Rooms::resume_guest`], 60 s).
+//!
 //! # Locks
 //!
 //! Two mutexes: listings and pending joins (`lst`), rooms and tickets (`rms`). Order: `lst`
@@ -465,6 +471,8 @@ struct Room {
     invites: HashMap<Key, u64>,
     blocked: HashSet<[u8; 32]>,
     kicks: Vec<Kick>,
+    /// Guest slots kept for the roster of a resumed room: (slot, key hash, until).
+    reserved: Vec<(u8, [u8; 32], u64)>,
     created: u64,
     expires: Arc<AtomicU64>,
     /// Set when the room is removed, so [`Toucher`]s can tell.
@@ -490,6 +498,7 @@ impl Room {
             .collect();
         s.extend(self.tickets.values().filter(|t| !t.host && now < t.expires).map(|t| t.slot));
         s.extend(self.kicks.iter().filter(|k| now < k.at.saturating_add(KICK_HOLD_MS)).map(|k| k.slot));
+        s.extend(self.reserved.iter().filter(|r| now < r.2).map(|r| r.0));
         s
     }
 
@@ -659,6 +668,7 @@ impl Rms {
                     self.tickets.remove(t);
                 }
                 room.invites.retain(|k, until| now < *until && !banned.contains(k));
+                room.reserved.retain(|r| now < r.2);
                 let mut idle = Vec::new();
                 room.members.retain(|m| {
                     // The host's own idleness is the room's: it lapses with the room.
@@ -1400,10 +1410,18 @@ impl Finder {
 
     #[allow(clippy::too_many_arguments)]
     fn new_room(&self, r: &mut Rms, host: Key, listing: Option<ListingId>, guests: u8, aged: bool, addr: IpAddr, now: u64) -> Result<(RoomId, Ticket), FinderError> {
+        let rid = random16();
+        self.insert_room(r, rid, host, listing, guests, aged, addr, now)?;
+        let t = r.mint(&rid, host, 0, true, now.saturating_add(self.shared.ticket_ttl_ms)).ok_or(FinderError::Unavailable)?;
+        Ok((rid, t))
+    }
+
+    /// Make room `rid` after the room caps (per key, per address, `rooms_max`, new keys' share).
+    #[allow(clippy::too_many_arguments)]
+    fn insert_room(&self, r: &mut Rms, rid: RoomId, host: Key, listing: Option<ListingId>, guests: u8, aged: bool, addr: IpAddr, now: u64) -> Result<(), FinderError> {
         let sh = &self.shared;
         let (a64, a48) = (bucket_ip(addr), bucket_ip48(addr));
         self.room_caps(r, &host, aged, a64, a48, now)?;
-        let rid = random16();
         r.rooms.insert(
             rid,
             Room {
@@ -1419,6 +1437,7 @@ impl Finder {
                 invites: HashMap::new(),
                 blocked: HashSet::new(),
                 kicks: Vec::new(),
+                reserved: Vec::new(),
                 created: now,
                 expires: Arc::new(AtomicU64::new(now.saturating_add(sh.room_ttl_ms))),
                 closed: Arc::new(AtomicBool::new(false)),
@@ -1433,8 +1452,7 @@ impl Finder {
         if let Some(l) = listing {
             r.by_listing.insert(l, rid);
         }
-        let t = r.mint(&rid, host, 0, true, now.saturating_add(sh.ticket_ttl_ms)).ok_or(FinderError::Unavailable)?;
-        Ok((rid, t))
+        Ok(())
     }
 
     /// The room of the host's listing and a host ticket: a new room, or a fresh host ticket for
@@ -1663,6 +1681,113 @@ impl Rooms {
             g.remove_room(room);
         }
         true
+    }
+
+    /// Guest slots of `room`.
+    #[must_use]
+    pub fn guests(&self, room: &RoomId) -> Option<u8> {
+        self.shared.rms().rooms.get(room).map(|r| r.guests)
+    }
+
+    /// The host re-attaches to `room` with a verified resume credential (after a restart, or
+    /// after the relay dropped it). If the room is live and `host` hosts it, this is a reconnect.
+    /// If it does not exist it is made again with the same id and `guests` slots (at most
+    /// `relay_players_per_room - 1`), after the same caps as a new room (per key, per address
+    /// of `addr`, `rooms_max`; `aged` as for a new room) and a ban check. Each `roster` guest
+    /// not in `blocked` (key hashes; they are also recorded as blocked) gets its slot reserved
+    /// for `reserve_ms`, re-attachable only through [`Rooms::resume_guest`]. `None`: refuse.
+    #[allow(clippy::too_many_arguments)]
+    #[must_use]
+    pub fn resume_host(
+        &self,
+        room: &RoomId,
+        host: &[u8; 32],
+        guests: u8,
+        roster: &[(u8, [u8; 32])],
+        blocked: &HashSet<[u8; 32]>,
+        aged: bool,
+        addr: IpAddr,
+        now_ms: u64,
+        reserve_ms: u64,
+    ) -> Option<RoomSlot> {
+        let sh = &self.shared;
+        if sh.bans.banned(host) {
+            return None;
+        }
+        let finder = Finder { shared: sh.clone() };
+        let mut g = sh.rms();
+        let g = &mut *g;
+        match g.rooms.get(room) {
+            Some(r) if r.host == *host && r.alive(now_ms) => {}
+            Some(_) => return None,
+            None => {
+                let guests = guests.clamp(1, sh.max_guests);
+                finder.insert_room(g, *room, *host, None, guests, aged, addr, now_ms).ok()?;
+                let r = g.rooms.get_mut(room)?;
+                for (slot, kh) in roster {
+                    if blocked.contains(kh) {
+                        r.blocked.insert(*kh);
+                    } else if (1..=guests).contains(slot) {
+                        r.reserved.push((*slot, *kh, now_ms.saturating_add(reserve_ms)));
+                    }
+                }
+            }
+        }
+        let r = g.rooms.get_mut(room)?;
+        let seen = r
+            .members
+            .iter()
+            .find(|m| m.key == *host)
+            .map_or_else(|| Arc::new(AtomicU64::new(now_ms)), |m| m.seen.clone());
+        seen.fetch_max(now_ms, Ordering::Relaxed);
+        r.members.retain(|m| m.key != *host);
+        r.members.push(Member { slot: 0, key: *host, seen });
+        r.expires.fetch_max(now_ms.saturating_add(sh.room_ttl_ms), Ordering::Relaxed);
+        Some(RoomSlot { room: *room, slot: 0, key_hash: key_hash(host), host: true })
+    }
+
+    /// A guest re-attaches to the live `room` at `slot` with a verified resume credential: only
+    /// into the slot the room reserved for its key hash on [`Rooms::resume_host`], or as a
+    /// reconnect of the member already at that slot with that key. Not for a banned key, a key
+    /// blocked in the room, or a slot a live member of another key holds. `None`: refuse.
+    #[must_use]
+    pub fn resume_guest(&self, room: &RoomId, slot: u8, key: &[u8; 32], now_ms: u64) -> Option<RoomSlot> {
+        let sh = &self.shared;
+        if slot == 0 || sh.bans.banned(key) {
+            return None;
+        }
+        let kh = key_hash(key);
+        let mut g = sh.rms();
+        let r = g.rooms.get_mut(room).filter(|r| r.alive(now_ms) && !r.closed.load(Ordering::Relaxed))?;
+        if r.blocked.contains(&kh) || slot > r.guests {
+            return None;
+        }
+        let member = r.members.iter().find(|m| m.slot == slot && m.key == *key).map(|m| m.seen.clone());
+        let reserved = r.reserved.iter().position(|x| x.0 == slot && x.1 == kh && now_ms < x.2);
+        if member.is_none() && reserved.is_none() {
+            return None;
+        }
+        if r.members.iter().any(|m| m.slot == slot && m.key != *key && Room::fresh(m, now_ms, sh.idle_ms)) {
+            return None;
+        }
+        if let Some(i) = reserved {
+            r.reserved.remove(i);
+        }
+        let seen = member.unwrap_or_else(|| Arc::new(AtomicU64::new(now_ms)));
+        seen.fetch_max(now_ms, Ordering::Relaxed);
+        let mut stale = Vec::new();
+        r.members.retain(|m| {
+            if m.slot == slot && m.key != *key {
+                stale.push(key_hash(&m.key));
+            }
+            m.slot != slot && m.key != *key
+        });
+        for k in stale {
+            r.kick(slot, k, now_ms, false);
+        }
+        r.members.push(Member { slot, key: *key, seen });
+        r.expires.fetch_max(now_ms.saturating_add(sh.room_ttl_ms), Ordering::Relaxed);
+        Some(RoomSlot { room: *room, slot, key_hash: kh, host: false })
     }
 
     /// Close `room`: its tickets are void and its listing has no room any more.

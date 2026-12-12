@@ -13,6 +13,7 @@ fuzz_target!(|data: &[u8]| {
             client::hello()
         }
         Packet::Join { cookie, ticket, key, eph, sig } => client::join(&cookie, &ticket, &key, &eph, &sig),
+        Packet::Resume { cookie, cred, key, eph, sig, roster } => client::resume(&cookie, &cred, &key, &eph, &sig, &roster),
         Packet::Member(m) => {
             assert!(m.authed.len() >= wire::MEMBER_PREFIX && m.authed.len() + MAC_LEN <= data.len());
             assert_eq!(&data[..m.authed.len()], m.authed);

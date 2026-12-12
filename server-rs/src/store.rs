@@ -469,6 +469,21 @@ impl Store {
         rx.await.map_err(|_| StoreError::Failed)
     }
 
+    /// Wait until every job queued before this one is done, then checkpoint the WAL into the
+    /// main file: the drain's last step before exit. A full queue is waited out.
+    ///
+    /// # Errors
+    /// [`StoreError::Closed`] if the writer is gone, or a checkpoint error.
+    pub async fn flush_async(&self) -> Result<(), StoreError> {
+        loop {
+            match self.call_async(|db| db.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")).await {
+                Err(StoreError::Busy) => tokio::time::sleep(std::time::Duration::from_millis(10)).await,
+                Err(e) => return Err(e),
+                Ok(r) => return r.map_err(StoreError::from),
+            }
+        }
+    }
+
     /// Give `key` a tag for `name` (already normalised with [`crate::tags::normalise_name`]);
     /// records `now_ms` as the key's creation time. Blocking; see [`Store::assign_tag_async`].
     ///

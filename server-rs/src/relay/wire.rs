@@ -11,6 +11,7 @@
 //! | --- | --- | --- | --- |
 //! | 0x01 | HELLO | 2: zero padding 62 | [`HELLO_LEN`] 64 |
 //! | 0x03 | JOIN | 2: cookie 16, 18: ticket 16, 34: Ed25519 key 32, 66: X25519 ephemeral 32, 98: signature 64, 162: zero padding 86 | [`JOIN_LEN`] 248 |
+//! | 0x12 | RESUME | 2: cookie 16, 18: credential 48, 66: Ed25519 key 32, 98: X25519 ephemeral 32, 130: signature 64, 194: roster 100 | [`RESUME_LEN`] 294 |
 //!
 //! Member messages: `2: conn 16, 18: counter u64, 26: fields, [body], mac 16 (last 16 bytes)`.
 //! The MAC is HMAC-SHA256 under the connection's up key, truncated to 16 bytes, over **every
@@ -54,6 +55,8 @@
 //! | 0x0C | PEER | 10: slot u8, 11: event u8 ([`peer`]), 12: key hash 32 | 60 |
 //! | 0x0E | GONE | 10: reason u8 ([`gone`]) | 27 |
 //! | 0x11 | REBOUND | 10: conn 16 | 42 |
+//! | 0x13 | CREDENTIAL | 10: credential 48, 58: roster 100 ([`super::credential`]) | 174 |
+//! | 0x14 | DRAIN | 10: seconds until the relay stops u16 | 28 |
 //!
 //! # Keys
 //!
@@ -73,8 +76,14 @@
 //!   against a man in the middle. Game data stays safe either way: it is end-to-end AEAD between
 //!   the players (XChaCha20-Poly1305 under keys from the finder's signed exchange).
 //! - The DELIVER fields `from slot` and `sender counter` are the sender's slot and DATA counter
-//!   passed through unchanged; the clients use `version || from slot || sender counter` as the
-//!   AEAD's additional data, so a relay that rewrites them breaks the AEAD.
+//!   passed through unchanged. The clients' AEAD (normative: `docs/superpowers/specs/online-wire.md`,
+//!   section 6) puts the DELIVER `from slot` into its additional data, so a relay that rewrites it
+//!   breaks the tag; its counter is the clients' own (the relay counter restarts on every new
+//!   connection, so it cannot be a nonce).
+//! - RESUME re-attaches after a relay restart with a resume credential ([`super::credential`]);
+//!   its KDF `ticket` is the credential's MAC. CREDENTIAL goes only to a member that proved its
+//!   session (an answer to its MAC'd message, or the drain); DRAIN and GONE 7 (restart) announce a
+//!   stop.
 //! - REBIND is MAC'd under the old connection's up key **and** carries a cookie for the new
 //!   address: the MAC proves the session, the cookie proves the new address (no redirecting a
 //!   member's traffic to a victim).
@@ -87,6 +96,8 @@
 //! - No amplification: JOIN is padded so that WELCOME and a PEER for each of the other three
 //!   members fit inside it (a rejoin that replaces the same key's connection at the same address
 //!   sends no GONE to that address, so this is the largest burst); COOKIE is smaller than HELLO; REFUSED is 2 bytes.
+
+use super::credential::{CRED_LEN, ROSTER_LEN};
 
 /// Protocol version.
 pub const VERSION: u8 = 1;
@@ -142,6 +153,14 @@ pub const MAX_COUNTER: u64 = 1 << 40;
 pub const TO_ALL: u8 = 0xFF;
 /// Domain prefix of the JOIN signature.
 pub const SIGN_DOMAIN: &[u8] = b"SKYPC-RELAY\0";
+/// RESUME length: cookie, credential, key, ephemeral, signature, roster.
+pub const RESUME_LEN: usize = 2 + 16 + CRED_LEN + 32 + 32 + 64 + ROSTER_LEN;
+/// Where the RESUME roster starts.
+pub const RESUME_ROSTER_AT: usize = 2 + 16 + CRED_LEN + 32 + 32 + 64;
+/// CREDENTIAL length (sealed: credential and roster).
+pub const CREDENTIAL_LEN: usize = SEALED_PREFIX + CRED_LEN + ROSTER_LEN + MAC_LEN;
+/// DRAIN length (sealed: seconds until the relay stops).
+pub const DRAIN_LEN: usize = SEALED_PREFIX + 2 + MAC_LEN;
 
 // No amplification by construction: the most a JOIN can bring back to its sender (WELCOME and a
 // PEER for every other member) fits in the JOIN; COOKIE is smaller than HELLO; the sealed answers
@@ -151,6 +170,9 @@ const _: () = assert!(JOIN_PAD_AT <= JOIN_LEN);
 const _: () = assert!(WELCOME_LEN + (MAX_PLAYERS - 1) * PEER_LEN <= JOIN_LEN);
 const _: () = assert!(REBOUND_LEN <= REBIND_LEN && KEEP_ACK_LEN <= MEMBER_LEN && GONE_LEN <= MEMBER_LEN);
 const _: () = assert!(DELIVER_OVERHEAD < DATA_OVERHEAD);
+// RESUME brings back at most what JOIN does (CREDENTIAL comes later, to a proven member only).
+const _: () = assert!(WELCOME_LEN + (MAX_PLAYERS - 1) * PEER_LEN <= RESUME_LEN);
+const _: () = assert!(DRAIN_LEN <= MEMBER_LEN && RESUME_LEN <= MAX_DATAGRAM);
 
 /// Message types.
 pub mod ty {
@@ -186,6 +208,12 @@ pub mod ty {
     pub const TRANSFER: u8 = 0x10;
     /// Relay: the connection moved.
     pub const REBOUND: u8 = 0x11;
+    /// Client: re-attach to a room with a resume credential (after a relay restart).
+    pub const RESUME: u8 = 0x12;
+    /// Relay: a fresh resume credential (and the roster it binds).
+    pub const CREDENTIAL: u8 = 0x13;
+    /// Relay: the relay is draining (shutting down); keep the latest credential.
+    pub const DRAIN: u8 = 0x14;
 
     /// Is `t` a member message (the authenticated header)?
     #[must_use]
@@ -196,7 +224,7 @@ pub mod ty {
     /// Is `t` a sealed relay message?
     #[must_use]
     pub fn sealed(t: u8) -> bool {
-        matches!(t, DELIVER | KEEP_ACK | PEER | GONE | REBOUND)
+        matches!(t, DELIVER | KEEP_ACK | PEER | GONE | REBOUND | CREDENTIAL | DRAIN)
     }
 }
 
@@ -226,6 +254,8 @@ pub mod gone {
     pub const REPLACED: u8 = 5;
     /// The room closed (host left, room removed or lapsed).
     pub const CLOSED: u8 = 6;
+    /// The relay is stopping (restart): RESUME with the latest credential.
+    pub const RESTART: u8 = 7;
 }
 
 /// A connection id: random 128 bits handed out in WELCOME.
@@ -294,6 +324,21 @@ pub enum Packet<'a> {
         eph: [u8; 32],
         /// Signature (see the module docs).
         sig: [u8; 64],
+    },
+    /// Re-attach with a resume credential ([`super::credential`]).
+    Resume {
+        /// The relay's cookie for this source address.
+        cookie: [u8; 16],
+        /// The credential.
+        cred: [u8; CRED_LEN],
+        /// The member's Ed25519 identity key.
+        key: [u8; 32],
+        /// The member's ephemeral X25519 public key.
+        eph: [u8; 32],
+        /// Signature over [`resume_signed_bytes`].
+        sig: [u8; 64],
+        /// The roster the credential binds (all zero for a guest).
+        roster: [u8; ROSTER_LEN],
     },
     /// A member message.
     Member(Member<'a>),
@@ -395,6 +440,21 @@ pub fn parse(buf: &[u8]) -> Result<Packet<'_>, WireError> {
                 sig: arr::<64>(buf, 98).ok_or(short)?,
             })
         }
+        ty::RESUME => {
+            exact(buf, RESUME_LEN)?;
+            let roster = arr::<ROSTER_LEN>(buf, RESUME_ROSTER_AT).ok_or(short)?;
+            if super::credential::roster_entries(&roster).is_none() {
+                return Err(WireError::Padding);
+            }
+            Ok(Packet::Resume {
+                cookie: arr::<16>(buf, 2).ok_or(short)?,
+                cred: arr::<CRED_LEN>(buf, 18).ok_or(short)?,
+                key: arr::<32>(buf, 18 + CRED_LEN).ok_or(short)?,
+                eph: arr::<32>(buf, 50 + CRED_LEN).ok_or(short)?,
+                sig: arr::<64>(buf, 82 + CRED_LEN).ok_or(short)?,
+                roster,
+            })
+        }
         t if ty::member(t) => member(buf, t).map(Packet::Member),
         _ => Err(WireError::Type),
     }
@@ -410,6 +470,20 @@ pub fn join_signed_bytes(cookie: &[u8; 16], ticket: &[u8; 16], eph: &[u8; 32]) -
     m.extend_from_slice(cookie);
     m.extend_from_slice(ticket);
     m.extend_from_slice(eph);
+    m
+}
+
+/// The bytes a RESUME signs.
+#[must_use]
+pub fn resume_signed_bytes(cookie: &[u8; 16], cred: &[u8; CRED_LEN], eph: &[u8; 32], roster: &[u8; ROSTER_LEN]) -> Vec<u8> {
+    let mut m = Vec::with_capacity(SIGN_DOMAIN.len() + 2 + 16 + CRED_LEN + 32 + ROSTER_LEN);
+    m.extend_from_slice(SIGN_DOMAIN);
+    m.push(VERSION);
+    m.push(ty::RESUME);
+    m.extend_from_slice(cookie);
+    m.extend_from_slice(cred);
+    m.extend_from_slice(eph);
+    m.extend_from_slice(roster);
     m
 }
 
@@ -490,6 +564,18 @@ pub fn rebound(key: &[u8; 32], rctr: u64, conn: &ConnId) -> Vec<u8> {
     sealed(key, ty::REBOUND, rctr, &[conn])
 }
 
+/// CREDENTIAL.
+#[must_use]
+pub fn credential(key: &[u8; 32], rctr: u64, cred: &[u8; CRED_LEN], roster: &[u8; ROSTER_LEN]) -> Vec<u8> {
+    sealed(key, ty::CREDENTIAL, rctr, &[cred, roster])
+}
+
+/// DRAIN: the relay stops in about `secs` seconds.
+#[must_use]
+pub fn drain(key: &[u8; 32], rctr: u64, secs: u16) -> Vec<u8> {
+    sealed(key, ty::DRAIN, rctr, &[&secs.to_be_bytes()])
+}
+
 /// Client side (tests, load tests and the reference for the game client): encoders for the
 /// client's messages, MAC'd with the up key, and [`client::Inbound`], which checks the relay's
 /// sealed messages (down key MAC in constant time, then the replay window).
@@ -497,8 +583,9 @@ pub mod client {
     use super::super::replay::ReplayWindow;
     use super::super::session::{Transcript, down_key, mac, mac_key, mac_ok, x25519};
     use super::{
-        ConnId, DELIVER_OVERHEAD, GONE_LEN, HELLO_LEN, JOIN_LEN, KEEP_ACK_LEN, MAC_LEN, MAX_COUNTER, MAX_DATAGRAM,
-        PEER_LEN, REBOUND_LEN, SEALED_PREFIX, VERSION, WELCOME_LEN, WELCOME_MAC_AT, arr, ty,
+        CRED_LEN, CREDENTIAL_LEN, ConnId, DELIVER_OVERHEAD, DRAIN_LEN, GONE_LEN, HELLO_LEN, JOIN_LEN, KEEP_ACK_LEN,
+        MAC_LEN, MAX_COUNTER, MAX_DATAGRAM, PEER_LEN, REBOUND_LEN, RESUME_LEN, ROSTER_LEN, SEALED_PREFIX, VERSION,
+        WELCOME_LEN, WELCOME_MAC_AT, arr, ty,
     };
 
     /// A joined connection as the client sees it.
@@ -559,6 +646,33 @@ pub mod client {
         }
         v.resize(JOIN_LEN, 0);
         v
+    }
+
+    /// RESUME with a credential and the roster it binds (all zero for a guest). The KDF
+    /// transcript's `ticket` of a resumed connection is the credential's MAC (its last 16 bytes):
+    /// pass that to [`accept_welcome`].
+    #[must_use]
+    pub fn resume(
+        cookie: &[u8; 16],
+        cred: &[u8; CRED_LEN],
+        key: &[u8; 32],
+        eph: &[u8; 32],
+        sig: &[u8; 64],
+        roster: &[u8; ROSTER_LEN],
+    ) -> Vec<u8> {
+        let mut v = Vec::with_capacity(RESUME_LEN);
+        v.push(VERSION);
+        v.push(ty::RESUME);
+        for p in [&cookie[..], &cred[..], &key[..], &eph[..], &sig[..], &roster[..]] {
+            v.extend_from_slice(p);
+        }
+        v
+    }
+
+    /// The transcript `ticket` of a RESUME: the credential's MAC.
+    #[must_use]
+    pub fn resume_ticket(cred: &[u8; CRED_LEN]) -> [u8; 16] {
+        arr::<16>(cred, super::super::credential::CRED_MAC_AT).unwrap_or([0; 16])
     }
 
     /// A member message of type `t`: `fields` and `body` after the counter, then the MAC over
@@ -638,6 +752,15 @@ pub mod client {
         Gone(u8),
         /// The connection moved.
         Rebound(ConnId),
+        /// A fresh resume credential and its roster: keep the newest (highest expiry) only.
+        Credential {
+            /// The credential.
+            cred: [u8; CRED_LEN],
+            /// The roster it binds.
+            roster: [u8; ROSTER_LEN],
+        },
+        /// The relay stops in about this many seconds.
+        Drain(u16),
     }
 
     /// The client's check of sealed relay messages for one connection.
@@ -667,6 +790,8 @@ pub mod client {
                 ty::PEER => d.len() == PEER_LEN,
                 ty::GONE => d.len() == GONE_LEN,
                 ty::REBOUND => d.len() == REBOUND_LEN,
+                ty::CREDENTIAL => d.len() == CREDENTIAL_LEN,
+                ty::DRAIN => d.len() == DRAIN_LEN,
                 _ => false,
             };
             if !ok_len {
@@ -691,6 +816,8 @@ pub mod client {
                 ty::KEEP_ACK => Relayed::KeepAck,
                 ty::PEER => Relayed::Peer { slot: *d.get(f)?, event: *d.get(f + 1)?, key_hash: arr::<32>(d, f + 2)? },
                 ty::GONE => Relayed::Gone(*d.get(f)?),
+                ty::CREDENTIAL => Relayed::Credential { cred: arr::<CRED_LEN>(d, f)?, roster: arr::<ROSTER_LEN>(d, f + CRED_LEN)? },
+                ty::DRAIN => Relayed::Drain(u16::from_be_bytes(arr::<2>(d, f)?)),
                 _ => Relayed::Rebound(arr::<16>(d, f)?),
             })
         }

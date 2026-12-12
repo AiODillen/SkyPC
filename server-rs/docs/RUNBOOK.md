@@ -105,8 +105,8 @@ pseudonymous identifier; no IP address is ever written to disk.
 - Slow requests: headers within `http_header_timeout_s` (10), an answer within `http_request_timeout_s` (15, `408`);
   `GET /v1/events` gets `events_wait_max_s + 10` (35) instead. Keep the reverse proxy's read timeout above 35 s.
 - At most `http_max_connections` (8192) connections; more are closed at accept. Keep it below the file-descriptor limit.
-- Shutdown: a `watch` signal stops accepting (API and relay). SIGTERM is not wired yet (Task 9 adds it with the drain);
-  until then a stop kills the process and players reconnect.
+- **Stopping: send SIGTERM** (or SIGINT); the server drains and exits 0. A second signal exits at once (code 1).
+  See "Restart and drain" below.
 - Watch `Hub::dropped_notices()`: it counts `FriendOnline` fan-outs dropped because the store writer queue was full
   (a counter only; no identities are logged).
 - A request, accept or mutual request pushes an event only when it changes something (repeats push nothing); removing or
@@ -199,8 +199,9 @@ pseudonymous identifier; no IP address is ever written to disk.
 - A REBIND needs the connection's tag (proves the session) and a cookie of the new address (proves the address).
 - The relay has no long-term key: a client cannot authenticate the relay itself, so a man in the middle of the
   handshake could stand in for it. The MACs only keep third parties out of a session. Game data is still end-to-end
-  AEAD between the players (additional data = version || from slot || sender counter), so a fake relay can drop or delay
-  traffic but cannot read or alter it.
+  AEAD between the players (additional data = version || APP type || from slot || key epoch || APP counter; see
+  `docs/superpowers/specs/online-wire.md` section 6), so a fake relay can drop or delay traffic but cannot read or
+  alter it.
 - Per connection: `relay_conn_pkts_per_s` 200 (burst 400) and `relay_conn_bytes_per_s` 64 KiB/s (burst 1 MiB),
   charged for every authenticated packet, including dropped ones. Per member: `relay_member_share_pct` 60 % of the
   room budget unless the others are idle.
@@ -217,8 +218,9 @@ pseudonymous identifier; no IP address is ever written to disk.
 - Socket buffers: `relay_socket_buffer_bytes` (4 MiB) for receive and send. The kernel caps them at
   `net.core.rmem_max` / `net.core.wmem_max`; raise those on the host, e.g. `sysctl -w net.core.rmem_max=4194304
   net.core.wmem_max=4194304` (persist in `/etc/sysctl.d/`). In a container these are the host's settings.
-- The relay never decrypts game data: DATA bodies are the clients' ciphertext (XChaCha20-Poly1305 with the
-  additional data = version || from slot || sender counter, the DELIVER fields), forwarded as they are.
+- The relay never decrypts game data: DATA bodies are the clients' ciphertext (XChaCha20-Poly1305, the format in
+  `docs/superpowers/specs/online-wire.md` section 6), forwarded as they are. The wire document is the normative
+  client-facing description of the whole protocol (HTTP and UDP); its test vectors are checked by the tests.
 
 ### Logs and supervision
 
@@ -228,3 +230,26 @@ pseudonymous identifier; no IP address is ever written to disk.
 - `main` supervises the sweep, the HTTP server and the relay worker: if any of them ends or panics the process logs
   which and exits non-zero, so the restart policy brings it back. If the relay worker ends its socket reader is
   aborted; if the reader ends the worker fails.
+
+## Restart and drain
+
+- **SIGTERM / SIGINT** start the drain (`src/run.rs`): the API stops accepting, requests in flight finish, waiting
+  long-polls answer `[]` at once; the relay refuses new JOINs and RESUMEs and sends every member a fresh resume
+  credential and a sealed DRAIN. When the API is done, or after `drain_s` (20 s), the relay sends every member a sealed
+  GONE(restart) and stops; then the sweep stops and the store's writer is flushed (WAL checkpoint). Exit code 0. A
+  second signal exits at once (code 1) without the rest of the drain. Give the service manager a stop timeout above
+  `drain_s` + 5 s (e.g. `TimeoutStopSec=30`, `docker stop -t 30`).
+- **Rooms survive a restart without any room state on disk.** Each relay member holds a credential (an HMAC with the
+  resume secret over room id, slot, guest slots, expiry, its key hash and, for the host, the guests' key hashes). After
+  the restart the host's RESUME re-makes the room (same id) after the same checks as a new room: registered and not
+  banned, the per-key and per-address room caps and `rooms_max`, and the host's blocks from the store; only the
+  host's guests can then re-attach, each for 60 s. Kicked guests are not in the host's newer credentials, so they
+  cannot come back; banned, deleted and blocked keys are refused. Credentials live `resume_credential_ttl_s` (600)
+  after their last refresh (every half of it while connected).
+- **The resume secret**: `resume_secret_path = "/var/lib/skypc/resume.key"` (next to the store). Created on first
+  start with mode 0600 (32 random bytes); the server refuses to start if the file is readable by group or others, or is
+  not 32 bytes. It is never logged. **Back it up with the store** if rooms should survive a restore; without the
+  setting the secret is random per process and rooms do not survive restarts (players reconnect through the finder).
+- **Revoking every credential**: stop the server, delete (or replace) the secret file, start it. All rooms then end at
+  the restart.
+- Config: `drain_s` (20), `resume_credential_ttl_s` (600), `resume_secret_path` (unset).

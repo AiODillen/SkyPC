@@ -27,7 +27,7 @@
 //!
 //! Nothing here is written to disk.
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
@@ -238,6 +238,7 @@ pub struct Hub {
     next_id: AtomicU64,
     dropped_notices: AtomicU64,
     poll_limit: KeyedLimiter<[u8; 32]>,
+    closing: AtomicBool,
 }
 
 impl Hub {
@@ -261,11 +262,24 @@ impl Hub {
             per_addr: config.events_waiters_per_addr.max(1),
             next_id: AtomicU64::new(0),
             dropped_notices: AtomicU64::new(0),
+            closing: AtomicBool::new(false),
             poll_limit: KeyedLimiter::new(
                 f64::from(config.events_key_per_min) / 60.0,
                 f64::from(config.events_key_burst),
                 LIMITER_KEYS,
             ),
+        }
+    }
+
+    /// The server drains: every waiting poll answers now (with what is queued, usually `[]`)
+    /// and later polls do not wait.
+    pub fn close(&self) {
+        self.closing.store(true, Ordering::SeqCst);
+        let g = self.lock();
+        for slot in g.slots.values() {
+            for w in &slot.waiters {
+                w.kick.notify_one();
+            }
         }
     }
 
@@ -470,7 +484,7 @@ impl Hub {
     /// or the key table is full.
     pub async fn poll(&self, key: [u8; 32], addr: IpAddr, aged: bool, wait: Duration) -> Result<Vec<Event>, HubFull> {
         let first = self.drain(&key);
-        if !first.is_empty() {
+        if !first.is_empty() || self.closing.load(Ordering::SeqCst) {
             return Ok(first);
         }
         let addr = bucket_ip(addr);
@@ -509,6 +523,10 @@ impl Hub {
                 replaced.push(slot.waiters.remove(0));
             }
             slot.waiters.push(Waiter { id, kick: kick.clone(), addr });
+            // A close between the check above and here still reaches this poll.
+            if self.closing.load(Ordering::SeqCst) {
+                kick.notify_one();
+            }
             let notify = slot.notify.clone();
             for old in &replaced {
                 old.kick.notify_one();

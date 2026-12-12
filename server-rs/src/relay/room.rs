@@ -50,6 +50,8 @@ pub struct RelayRoom {
     announced: Option<u64>,
     /// When `take_kicks` was last polled, milliseconds.
     pub last_poll: u64,
+    /// The finder room's guest slots (for resume credentials).
+    pub guests: u8,
 }
 
 impl RelayRoom {
@@ -63,6 +65,7 @@ impl RelayRoom {
             budget,
             announced: None,
             last_poll: now,
+            guests: players.saturating_sub(1),
         }
     }
 

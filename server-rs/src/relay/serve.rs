@@ -199,18 +199,53 @@ impl Drop for AbortOnDrop {
 
 type Item = (SocketAddr, Vec<u8>);
 
-/// Serve `relay` on `sock` until `shutdown` changes (or its sender is dropped).
+/// Serve `relay` on `sock` until `shutdown` changes (or its sender is dropped). No drain: see
+/// [`serve_with`].
 ///
 /// # Errors
 /// An error if the reader task ended (the worker cannot go on without it).
 pub async fn serve(
     sock: UdpSocket,
+    relay: Relay,
+    clock: Arc<dyn Clock>,
+    opts: ServeOpts,
+    shed: Arc<Shed>,
+    shutdown: watch::Receiver<bool>,
+) -> std::io::Result<()> {
+    let (_keep, drain) = watch::channel(false);
+    let ctl = Control { drain, stop: shutdown, drain_s: 0 };
+    serve_with(sock, relay, clock, opts, shed, ctl).await
+}
+
+/// The runner's shutdown signals.
+pub struct Control {
+    /// Set: start the drain ([`Relay::begin_drain`]): refuse new members, announce.
+    pub drain: watch::Receiver<bool>,
+    /// Set (or its sender dropped): send every member GONE(restart) and return.
+    pub stop: watch::Receiver<bool>,
+    /// The drain deadline announced in DRAIN, seconds.
+    pub drain_s: u64,
+}
+
+type Done = (super::ResumeJob, Option<std::collections::HashSet<[u8; 32]>>);
+
+/// Serve `relay` on `sock` with a drain: when `ctl.drain` is set the relay refuses new members
+/// and tells the members (CREDENTIAL, DRAIN); when `ctl.stop` is set it sends GONE(restart)
+/// and returns. Host RESUMEs get their block lookup here (spawned, off the worker).
+///
+/// # Errors
+/// An error if the reader task ended (the worker cannot go on without it).
+pub async fn serve_with(
+    sock: UdpSocket,
     mut relay: Relay,
     clock: Arc<dyn Clock>,
     opts: ServeOpts,
     shed: Arc<Shed>,
-    mut shutdown: watch::Receiver<bool>,
+    ctl: Control,
 ) -> std::io::Result<()> {
+    let Control { drain: mut drain_rx, stop: mut shutdown, drain_s } = ctl;
+    let (done_tx, mut done_rx) = mpsc::channel::<Done>(super::RESUME_JOBS_MAX.max(1));
+    let check = relay.resume_check();
     let sock = Arc::new(sock);
     let q = opts.queue.max(1);
     let (ftx, mut frx) = mpsc::channel::<Item>(q);
@@ -253,9 +288,22 @@ pub async fn serve(
     let mut sched = Schedule::default();
     let mut out: Vec<Out> = Vec::new();
     let mut busy = 0u32;
+    let mut drain_open = true;
+    let mut stop_now = false;
     loop {
-        if shutdown.has_changed().unwrap_or(true) {
+        // The drain first: a stop that comes right after it still finds the members told.
+        if !relay.draining() && *drain_rx.borrow_and_update() {
+            relay.begin_drain(clock.now_ms(), u16::try_from(drain_s).unwrap_or(u16::MAX), &mut out);
+        }
+        if stop_now || shutdown.has_changed().unwrap_or(true) {
+            relay.stop(&mut out);
+            for o in out.drain(..) {
+                let _ = sock.try_send_to(&o.bytes, o.dst);
+            }
             break;
+        }
+        while let Ok((job, blocks)) = done_rx.try_recv() {
+            relay.finish_resume(clock.now_ms(), job, blocks, &mut out);
         }
         let now = tokio::time::Instant::now();
         if now >= next_tick {
@@ -298,10 +346,31 @@ pub async fn serve(
             None if gone == 3 => return Err(std::io::Error::other("relay reader ended")),
             None => {
                 tokio::select! {
-                    _ = shutdown.changed() => break,
+                    _ = shutdown.changed() => stop_now = true,
+                    r = drain_rx.changed(), if drain_open && !relay.draining() => {
+                        // A dropped drain sender only means no drain will come.
+                        drain_open = r.is_ok();
+                    }
+                    d = done_rx.recv() => {
+                        if let Some((job, blocks)) = d {
+                            relay.finish_resume(clock.now_ms(), job, blocks, &mut out);
+                        }
+                    }
                     () = tokio::time::sleep_until(next_tick.min(next_log)) => {}
                     () = wake.notified() => {}
                 }
+            }
+        }
+        for job in relay.take_resume_jobs() {
+            match &check {
+                Some(chk) => {
+                    let (fut, tx) = (chk.blocks(job.host), done_tx.clone());
+                    tokio::spawn(async move {
+                        let blocks = fut.await;
+                        let _ = tx.send((job, blocks)).await;
+                    });
+                }
+                None => relay.finish_resume(clock.now_ms(), job, None, &mut out),
             }
         }
         for o in out.drain(..) {

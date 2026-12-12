@@ -117,16 +117,15 @@ mod serving {
         let mut tasks = r.tasks;
         tx.send(true).unwrap();
         let mut ended = Vec::new();
-        while ended.len() < 2 {
+        while ended.len() < 3 {
             let (name, res) = tokio::time::timeout(Duration::from_secs(5), tasks.join_next()).await.unwrap().unwrap().unwrap();
             assert!(res.is_ok(), "{name}: {res:?}");
             ended.push(name);
         }
         ended.sort_unstable();
-        assert_eq!(ended, ["http", "relay"]);
-        // The sweep runs until the process ends; supervision is fine with that after shutdown.
+        // With nothing in flight the drain is immediate: the API, then the relay, and the sweep stop.
+        assert_eq!(ended, ["http", "relay", "sweep"]);
         assert_eq!(skypc_server::run::supervise(&mut tasks, rx).await, Ok(()));
-        tasks.abort_all();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

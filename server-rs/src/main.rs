@@ -4,6 +4,7 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use skypc_server::run::SignalAction;
 use skypc_server::{Config, SystemClock};
 
 fn load(args: &[String]) -> Result<Option<Config>, (String, u8)> {
@@ -40,8 +41,7 @@ fn main() -> ExitCode {
         }
     };
     rt.block_on(async move {
-        // Task 9 connects SIGTERM here: send `true`, announce the drain, wait, then exit.
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let (mut ctl, shutdown_rx) = skypc_server::run::Shutdown::new();
         let mut r = match skypc_server::run::start(&config, Arc::new(SystemClock), shutdown_rx.clone()).await {
             Ok(r) => r,
             Err(e) => {
@@ -54,12 +54,74 @@ fn main() -> ExitCode {
             Some(u) => tracing::info!("API on http://{}, relay on udp {u}", r.http_addr),
             None => tracing::info!("API on http://{} (relay off)", r.http_addr),
         }
-        match skypc_server::run::supervise(&mut r.tasks, shutdown_rx).await {
-            Ok(()) => ExitCode::SUCCESS,
+        // SIGTERM or SIGINT: drain; a second one exits at once.
+        let mut sigs = match Signals::new() {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::error!("signal handlers: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let signals = tokio::spawn(async move {
+            while sigs.next().await {
+                match ctl.on_signal() {
+                    SignalAction::Drain => tracing::info!("draining (a second signal exits at once)"),
+                    SignalAction::ExitNow => {
+                        tracing::warn!("second signal: exiting without the drain");
+                        std::process::exit(1);
+                    }
+                }
+            }
+        });
+        let code = match skypc_server::run::supervise(&mut r.tasks, shutdown_rx).await {
+            Ok(()) => match skypc_server::run::finish(&mut r, config.drain_s).await {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    tracing::error!("drain: {e}");
+                    ExitCode::FAILURE
+                }
+            },
             Err(e) => {
                 tracing::error!("stopping: {e}");
                 ExitCode::FAILURE
             }
-        }
+        };
+        signals.abort();
+        code
     })
+}
+
+/// SIGTERM and SIGINT (Ctrl-C elsewhere), installed once.
+struct Signals {
+    #[cfg(unix)]
+    term: tokio::signal::unix::Signal,
+    #[cfg(unix)]
+    int: tokio::signal::unix::Signal,
+}
+
+impl Signals {
+    #[cfg(unix)]
+    fn new() -> std::io::Result<Self> {
+        use tokio::signal::unix::{SignalKind, signal};
+        Ok(Self { term: signal(SignalKind::terminate())?, int: signal(SignalKind::interrupt())? })
+    }
+
+    #[cfg(not(unix))]
+    fn new() -> std::io::Result<Self> {
+        Ok(Self {})
+    }
+
+    /// The next signal; false when no more can come.
+    #[cfg(unix)]
+    async fn next(&mut self) -> bool {
+        tokio::select! {
+            r = self.term.recv() => r.is_some(),
+            r = self.int.recv() => r.is_some(),
+        }
+    }
+
+    #[cfg(not(unix))]
+    async fn next(&mut self) -> bool {
+        tokio::signal::ctrl_c().await.is_ok()
+    }
 }

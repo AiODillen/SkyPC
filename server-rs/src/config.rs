@@ -190,6 +190,14 @@ pub struct Config {
     pub relay_egress_bytes_per_s: u32,
     /// Datagrams queued between the relay's socket reader and its worker; more are shed.
     pub relay_queue_len: usize,
+    /// Relay resume credentials live this long after they were last refreshed, seconds (the relay
+    /// refreshes a connected member's credential every half of it).
+    pub resume_credential_ttl_s: u64,
+    /// File holding the 32-byte resume secret (created 0600 on first start). `None`: a random
+    /// secret per process, so credentials do not survive a restart.
+    pub resume_secret_path: Option<std::path::PathBuf>,
+    /// SIGTERM/SIGINT drain: in-flight HTTP requests and the relay get at most this long, seconds.
+    pub drain_s: u64,
     /// TCP address the HTTP API binds (plain HTTP behind the reverse proxy).
     pub http_bind: String,
     /// The SQLite store file.
@@ -357,6 +365,9 @@ impl Default for Config {
             relay_log_every_s: 60,
             relay_egress_bytes_per_s: 16 * 1024 * 1024,
             relay_queue_len: 4096,
+            resume_credential_ttl_s: 600,
+            resume_secret_path: None,
+            drain_s: 20,
             http_bind: "127.0.0.1:8080".to_string(),
             store_path: std::path::PathBuf::from("skypc.db"),
             http_header_timeout_s: 10,
@@ -535,6 +546,8 @@ impl Config {
             ("relay_conn_bytes_burst", self.relay_conn_bytes_burst.into()),
             ("relay_egress_bytes_per_s", self.relay_egress_bytes_per_s.into()),
             ("relay_queue_len", self.relay_queue_len as u64),
+            ("resume_credential_ttl_s", self.resume_credential_ttl_s),
+            ("drain_s", self.drain_s),
             ("http_header_timeout_s", self.http_header_timeout_s),
             ("http_request_timeout_s", self.http_request_timeout_s),
             ("http_max_connections", self.http_max_connections as u64),

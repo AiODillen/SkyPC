@@ -36,11 +36,23 @@
 //! PEER, GONE, REBOUND) is sealed with that connection's down key and relay counter. Control messages carry slots and key hashes, never
 //! addresses; the relay logs nothing but counters ([`Stats`]).
 //!
+//! # Resume and drain
+//!
+//! With [`Relay::enable_resume`] every member gets a sealed CREDENTIAL with its next answer after
+//! joining, every half of the credential lifetime and (the host) after each roster change
+//! ([`credential`]). After a restart a RESUME carries it: a guest's re-attaches only to the slot
+//! the host's RESUME reserved; the host's first goes to the runner for the host's blocks
+//! ([`Relay::take_resume_jobs`], [`ResumeCheck::blocks`]) and then [`Relay::finish_resume`]
+//! re-makes the finder room with the caps of a new room ([`Rooms::resume_host`]). The drain:
+//! [`Relay::begin_drain`] (refuse JOIN and RESUME, CREDENTIAL and DRAIN to everyone), then
+//! [`Relay::stop`] (GONE restart).
+//!
 //! # Bounds
 //!
 //! Connections at most `rooms_max * relay_players_per_room`, rooms at most `rooms_max` (swept
 //! when the finder's room is gone); the per-source limits are fixed arrays. Before a valid
 //! cookie nothing is stored at all.
+pub mod credential;
 pub mod replay;
 pub mod room;
 pub mod serve;
@@ -55,8 +67,10 @@ use std::sync::{Arc, PoisonError, RwLock};
 use ed25519_dalek::{Signature, VerifyingKey};
 
 use crate::config::Config;
-use crate::finder::{Finder, RoomId, Rooms, Tickets, Toucher, key_hash};
+use crate::finder::{Finder, RoomId, RoomSlot, Rooms, Tickets, Toucher, key_hash};
 use crate::limits::TokenBucket;
+
+use self::credential::{CRED_LEN, Credential, ResumeCheck, Roster};
 
 use self::replay::ReplayWindow;
 use self::room::{Budget, RelayRoom, overhead};
@@ -70,6 +84,10 @@ pub const TOUCH_EVERY_MS: u64 = 1000;
 pub const POLL_EVERY_MS: u64 = 1000;
 /// Other members count as idle (for the share rule) after this long without forwarded DATA.
 pub const OTHERS_IDLE_MS: u64 = 2000;
+/// Host RESUMEs waiting for their block lookup at once; more are refused.
+pub const RESUME_JOBS_MAX: usize = 256;
+/// A host RESUME whose block lookup takes longer than this is refused, milliseconds.
+pub const RESUME_JOB_TIMEOUT_MS: u64 = 10_000;
 
 /// The (connection, address) pairs that proved themselves: the socket reader's fast path.
 pub type Known = Arc<RwLock<HashSet<(ConnId, SocketAddr)>>>;
@@ -130,6 +148,10 @@ pub struct Stats {
     pub idle: u64,
     /// Rooms closed.
     pub closed_rooms: u64,
+    /// Successful RESUMEs.
+    pub resumed: u64,
+    /// Credentials sent.
+    pub credentials: u64,
 }
 
 impl std::fmt::Display for Stats {
@@ -139,7 +161,8 @@ impl std::fmt::Display for Stats {
             f,
             "hello={} hello_limited={} malformed={} bad_cookie={} join_limited={} refused={} joined={} rebound={} \
              unknown_conn={} wrong_addr={} bad_mac={} conn_limited={} replayed={} no_route={} over_budget={} \
-             egress_limited={} forwarded={} transfers={} transfer_limited={} kicked={} idle={} closed_rooms={}",
+             egress_limited={} forwarded={} transfers={} transfer_limited={} kicked={} idle={} closed_rooms={} \
+             resumed={} credentials={}",
             s.hello,
             s.hello_limited,
             s.malformed,
@@ -161,7 +184,9 @@ impl std::fmt::Display for Stats {
             s.transfer_limited,
             s.kicked,
             s.idle,
-            s.closed_rooms
+            s.closed_rooms,
+            s.resumed,
+            s.credentials
         )
     }
 }
@@ -182,6 +207,10 @@ struct Conn {
     pkts: TokenBucket,
     bytes: TokenBucket,
     share: TokenBucket,
+    /// A CREDENTIAL goes out with the next answer to this member.
+    cred_due: bool,
+    /// When the credential is refreshed next, ms.
+    cred_next: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -215,8 +244,43 @@ pub struct Relay {
     max_conns: usize,
     max_rooms: usize,
     stats: Stats,
+    resume: Option<ResumeCfg>,
+    jobs: Vec<ResumeJob>,
+    jobs_out: usize,
+    draining: bool,
     #[cfg(feature = "testing")]
     panic_next: bool,
+}
+
+struct ResumeCfg {
+    secret: [u8; 32],
+    ttl_ms: u64,
+    check: Arc<dyn ResumeCheck>,
+}
+
+/// A host RESUME waiting for the host's blocks ([`ResumeCheck::blocks`]); the runner looks them
+/// up and calls [`Relay::finish_resume`].
+pub struct ResumeJob {
+    /// The host's key.
+    pub host: [u8; 32],
+    at: u64,
+    src: SocketAddr,
+    cred: Credential,
+    cookie: [u8; 16],
+    eph: [u8; 32],
+    relay_secret: [u8; 32],
+    shared: [u8; 32],
+    roster: Vec<(u8, [u8; 32])>,
+    aged: bool,
+}
+
+/// What a JOIN or RESUME attaches with: the transcript inputs and the X25519 result.
+struct Attach {
+    cookie: [u8; 16],
+    ticket: [u8; 16],
+    eph: [u8; 32],
+    relay_secret: [u8; 32],
+    shared: [u8; 32],
 }
 
 impl Conn {
@@ -308,9 +372,68 @@ impl Relay {
             max_conns: max_rooms.saturating_mul(usize::from(players)),
             max_rooms,
             stats: Stats::default(),
+            resume: None,
+            jobs: Vec::new(),
+            jobs_out: 0,
+            draining: false,
             #[cfg(feature = "testing")]
             panic_next: false,
         }
+    }
+
+    /// Hand out resume credentials (HMAC with `secret`, valid `ttl_ms` after each refresh) and
+    /// accept RESUME, re-checking accounts and blocks through `check`. Without this the relay
+    /// sends no CREDENTIAL and refuses every RESUME.
+    pub fn enable_resume(&mut self, secret: [u8; 32], ttl_ms: u64, check: Arc<dyn ResumeCheck>) {
+        self.resume = Some(ResumeCfg { secret, ttl_ms: ttl_ms.max(2), check });
+    }
+
+    /// The resume check, for the runner's block lookups.
+    #[must_use]
+    pub fn resume_check(&self) -> Option<Arc<dyn ResumeCheck>> {
+        self.resume.as_ref().map(|r| r.check.clone())
+    }
+
+    /// Host RESUMEs waiting for their block lookup (taken once).
+    pub fn take_resume_jobs(&mut self) -> Vec<ResumeJob> {
+        std::mem::take(&mut self.jobs)
+    }
+
+    /// Is the relay draining?
+    #[must_use]
+    pub fn draining(&self) -> bool {
+        self.draining
+    }
+
+    /// Start the drain: no new JOIN or RESUME is taken (REFUSED); every member gets a fresh
+    /// CREDENTIAL and a sealed DRAIN with `secs`, the time until the relay stops. Existing
+    /// rooms keep relaying until [`Relay::stop`].
+    pub fn begin_drain(&mut self, now_ms: u64, secs: u16, out: &mut Vec<Out>) {
+        if self.draining {
+            return;
+        }
+        self.draining = true;
+        let ids: Vec<ConnId> = self.conns.keys().copied().collect();
+        for id in ids {
+            self.push_credential(&id, now_ms, out);
+            if let Some(c) = self.conns.get_mut(&id) {
+                let n = c.next();
+                out.push(Out { dst: c.addr, bytes: wire::drain(&c.down, n, secs) });
+            }
+        }
+    }
+
+    /// The relay stops: every member gets a sealed GONE(restart) and everything is forgotten
+    /// (the finder's rooms stay until they lapse).
+    pub fn stop(&mut self, out: &mut Vec<Out>) {
+        let ids: Vec<ConnId> = self.conns.keys().copied().collect();
+        for id in ids {
+            if let Some(mut c) = self.conns.remove(&id) {
+                self.known_set(id, c.addr, false);
+                out.push(c.gone(gone::RESTART));
+            }
+        }
+        self.rooms.clear();
     }
 
     /// Connections held.
@@ -379,6 +502,9 @@ impl Relay {
             Packet::Join { cookie, ticket, key, eph, sig } => {
                 self.join(now_ms, src, &cookie, &ticket, &key, &eph, &sig, out);
             }
+            Packet::Resume { cookie, cred, key, eph, sig, roster } => {
+                self.resume(now_ms, src, &cookie, &cred, &key, &eph, &sig, &roster, out);
+            }
             Packet::Member(m) => self.member(now_ms, src, datagram.len(), &m, out),
         }
     }
@@ -386,6 +512,17 @@ impl Relay {
     /// Housekeeping, about once a second: cookie rotation, idle members, kicks and closed rooms.
     pub fn tick(&mut self, now_ms: u64, out: &mut Vec<Out>) {
         self.cookies.rotate(now_ms);
+        if self.resume.is_some() {
+            for c in self.conns.values_mut() {
+                if now_ms >= c.cred_next {
+                    c.cred_due = true;
+                }
+            }
+        }
+        // Jobs nobody took (no runner): forget them so they do not hold the cap.
+        let before = self.jobs.len();
+        self.jobs.retain(|j| now_ms.saturating_sub(j.at) < RESUME_JOB_TIMEOUT_MS);
+        self.jobs_out = self.jobs_out.saturating_sub(before - self.jobs.len());
         let idle: Vec<ConnId> = self
             .conns
             .iter()
@@ -480,7 +617,10 @@ impl Relay {
         if !self.admit(now, src, cookie) {
             return;
         }
-        if self.conns.len() >= self.max_conns || !verify(key, &wire::join_signed_bytes(cookie, ticket, eph), sig) {
+        if self.draining
+            || self.conns.len() >= self.max_conns
+            || !verify(key, &wire::join_signed_bytes(cookie, ticket, eph), sig)
+        {
             return self.refuse(src, out);
         }
         let relay_secret = random32();
@@ -491,6 +631,111 @@ impl Relay {
         let Some(rs) = self.tickets.redeem(ticket, &kh, now) else {
             return self.refuse(src, out);
         };
+        let a = Attach { cookie: *cookie, ticket: *ticket, eph: *eph, relay_secret, shared };
+        self.attach(now, src, rs, &a, out);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn resume(
+        &mut self,
+        now: u64,
+        src: SocketAddr,
+        cookie: &[u8; 16],
+        cred: &[u8; CRED_LEN],
+        key: &[u8; 32],
+        eph: &[u8; 32],
+        sig: &[u8; 64],
+        roster: &Roster,
+        out: &mut Vec<Out>,
+    ) {
+        if !self.admit(now, src, cookie) {
+            return;
+        }
+        let Some(rc) = self.resume.as_ref() else {
+            return self.refuse(src, out);
+        };
+        if self.draining
+            || self.conns.len() >= self.max_conns
+            || !verify(key, &wire::resume_signed_bytes(cookie, cred, eph, roster), sig)
+        {
+            return self.refuse(src, out);
+        }
+        let kh = key_hash(key);
+        let Some(c) = Credential::verify(&rc.secret, cred, &kh, roster, now, rc.ttl_ms) else {
+            return self.refuse(src, out);
+        };
+        // Registered and not banned (a deleted or banned key never comes back).
+        let Some(aged) = rc.check.account(key, now) else {
+            return self.refuse(src, out);
+        };
+        let relay_secret = random32();
+        let Some(shared) = x25519(&relay_secret, eph) else {
+            return self.refuse(src, out);
+        };
+        if c.slot == 0 {
+            // The host: its blocks are looked up first (the runner, off this thread).
+            if self.jobs_out >= RESUME_JOBS_MAX {
+                return self.refuse(src, out);
+            }
+            let roster = credential::roster_entries(roster).unwrap_or_default();
+            self.jobs_out += 1;
+            self.jobs.push(ResumeJob {
+                host: *key,
+                at: now,
+                src,
+                cred: c,
+                cookie: *cookie,
+                eph: *eph,
+                relay_secret,
+                shared,
+                roster,
+                aged,
+            });
+            return;
+        }
+        let Some(rs) = self.dir.resume_guest(&c.room, c.slot, key, now) else {
+            return self.refuse(src, out);
+        };
+        self.stats.resumed += 1;
+        let a = Attach { cookie: *cookie, ticket: c.mac, eph: *eph, relay_secret, shared };
+        self.attach(now, src, rs, &a, out);
+    }
+
+    /// Finish a host RESUME with its block lookup (`None`: the store failed, refuse): the
+    /// finder room is re-attached or made again (caps, bans, blocks), then the host joins.
+    pub fn finish_resume(&mut self, now_ms: u64, job: ResumeJob, blocks: Option<HashSet<[u8; 32]>>, out: &mut Vec<Out>) {
+        self.jobs_out = self.jobs_out.saturating_sub(1);
+        let src = job.src;
+        let Some(blocks) = blocks else {
+            return self.refuse(src, out);
+        };
+        if self.draining || now_ms.saturating_sub(job.at) >= RESUME_JOB_TIMEOUT_MS || self.conns.len() >= self.max_conns {
+            return self.refuse(src, out);
+        }
+        let blocked: HashSet<[u8; 32]> = blocks.iter().map(key_hash).collect();
+        let reserve = credential::RESERVE_MS;
+        let rs = self.dir.resume_host(
+            &job.cred.room,
+            &job.host,
+            job.cred.guests,
+            &job.roster,
+            &blocked,
+            job.aged,
+            src.ip(),
+            now_ms,
+            reserve,
+        );
+        let Some(rs) = rs else {
+            return self.refuse(src, out);
+        };
+        self.stats.resumed += 1;
+        let a = Attach { cookie: job.cookie, ticket: job.cred.mac, eph: job.eph, relay_secret: job.relay_secret, shared: job.shared };
+        self.attach(now_ms, src, rs, &a, out);
+    }
+
+    /// The member of `rs` joins from `src`: keys, connection, WELCOME and PEERs.
+    fn attach(&mut self, now: u64, src: SocketAddr, rs: RoomSlot, a: &Attach, out: &mut Vec<Out>) {
+        let kh = rs.key_hash;
         // A relay-side refusal leaves the finder as it is (the member lapses there by itself;
         // a host's refused attempt must not close its room).
         let toucher = self.dir.toucher(&rs.room, &kh);
@@ -519,12 +764,24 @@ impl Relay {
         }
         out.extend(dropped.into_iter().filter(|o| o.dst != src));
         let id = random16();
-        let relay_eph = x25519_public(&relay_secret);
-        let t = Transcript { cookie, ticket, client_eph: eph, relay_eph: &relay_eph, conn: &id, slot: rs.slot };
-        let (key, down) = (mac_key(&shared, &t), down_key(&shared, &t));
+        let relay_eph = x25519_public(&a.relay_secret);
+        let t = Transcript {
+            cookie: &a.cookie,
+            ticket: &a.ticket,
+            client_eph: &a.eph,
+            relay_eph: &relay_eph,
+            conn: &id,
+            slot: rs.slot,
+        };
+        let (key, down) = (mac_key(&a.shared, &t), down_key(&a.shared, &t));
         let (budget, players) = (self.budget, self.players);
+        let guests = self.dir.guests(&rs.room);
         let room = self.rooms.entry(rs.room).or_insert_with(|| RelayRoom::new(players, budget, now));
+        if let Some(g) = guests {
+            room.guests = g;
+        }
         room.put(rs.slot, id);
+        let host_conn = room.at(0).filter(|h| *h != id);
         let existing: Vec<ConnId> = room.members().into_iter().map(|(_, c)| c).filter(|c| *c != id).collect();
         let l = self.conn_limits;
         self.conns.insert(
@@ -545,8 +802,17 @@ impl Relay {
                 pkts: TokenBucket::new(l.pkts_per_s, l.pkts_burst),
                 bytes: TokenBucket::new(l.bytes_per_s, l.bytes_burst),
                 share: TokenBucket::new(l.share_per_s, l.share_burst),
+                cred_due: self.resume.is_some(),
+                cred_next: now,
             },
         );
+        // The host's roster changed: its next answer carries a new credential.
+        if let Some(h) = host_conn
+            && self.resume.is_some()
+            && let Some(hc) = self.conns.get_mut(&h)
+        {
+            hc.cred_due = true;
+        }
         self.known_set(id, src, true);
         self.stats.joined += 1;
         out.push(Out { dst: src, bytes: wire::welcome(&id, rs.slot, &relay_eph, &down) });
@@ -560,6 +826,34 @@ impl Relay {
             if let Some(me) = self.conns.get_mut(&id) {
                 out.push(me.peer(slot, peer::JOINED, &okh));
             }
+        }
+    }
+
+    /// Send member `id` a fresh CREDENTIAL (the host's binds the guests now connected).
+    fn push_credential(&mut self, id: &ConnId, now: u64, out: &mut Vec<Out>) {
+        let Some(rc) = self.resume.as_ref() else { return };
+        let Some((rid, slot, kh)) = self.conns.get(id).map(|c| (c.room, c.slot, c.kh)) else { return };
+        let Some(room) = self.rooms.get(&rid) else { return };
+        let guests = room.guests;
+        let entries: Vec<(u8, [u8; 32])> = if slot == 0 {
+            room.members()
+                .into_iter()
+                .filter(|(s, _)| *s != 0)
+                .filter_map(|(s, c)| self.conns.get(&c).map(|x| (s, x.kh)))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let Some(roster) = credential::roster(&entries) else { return };
+        let expiry = now.saturating_add(rc.ttl_ms);
+        let cred = Credential::mint(&rc.secret, &rid, slot, guests, &kh, &roster, expiry);
+        let half = rc.ttl_ms / 2;
+        if let Some(c) = self.conns.get_mut(id) {
+            c.cred_due = false;
+            c.cred_next = now.saturating_add(half);
+            let n = c.next();
+            out.push(Out { dst: c.addr, bytes: wire::credential(&c.down, n, &cred, &roster) });
+            self.stats.credentials += 1;
         }
     }
 
@@ -606,6 +900,10 @@ impl Relay {
             return self.close_room(&rid, out);
         }
         let from = c.slot;
+        let due = c.cred_due;
+        if due && !matches!(m.op, Op::Leave) {
+            self.push_credential(&m.conn, now, out);
+        }
         match m.op {
             Op::Data { to, body } => self.forward(now, &m.conn, &rid, from, m.counter, to, body, out),
             Op::Keep => {
@@ -744,11 +1042,14 @@ impl Relay {
         let mut c = self.conns.remove(id)?;
         self.known_set(*id, c.addr, false);
         out.push(c.gone(reason));
+        let resume = self.resume.is_some();
         if let Some(room) = self.rooms.get_mut(&c.room) {
             room.clear(c.slot, id);
-            for (_, o) in room.members() {
+            for (s, o) in room.members() {
                 if let Some(oc) = self.conns.get_mut(&o) {
                     out.push(oc.peer(c.slot, event, &c.kh));
+                    // The host's roster changed: its next answer carries a new credential.
+                    oc.cred_due |= resume && s == 0;
                 }
             }
         }
