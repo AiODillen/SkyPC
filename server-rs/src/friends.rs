@@ -366,7 +366,7 @@ pub async fn block(
             purge_both(&st, &me, other);
             // Join requests between them end, and they no longer share a room.
             if let Some(o) = other {
-                st.finder().on_block(&me, &o);
+                st.finder().on_block(&me, &o, now);
             }
             ok()
         }

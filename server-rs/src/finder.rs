@@ -8,7 +8,7 @@
 //! | `POST /v1/listings/{id}/heartbeat` | `200 {"ok", "free"}`; `404` unless the caller's live listing |
 //! | `POST /v1/listings/{id}/join` | `202 {"pending_id"}`; the host gets [`Event::JoinRequest`] |
 //! | `POST /v1/joins/{pending_id}/answer {accept}` | `200 {"ok"}` (host only); the joiner gets [`Event::JoinAccepted`] or [`Event::JoinDeclined`] |
-//! | `POST /v1/rooms {listing_id}` or `{invite_tag}` | `201 {"room", "ticket", "slot": 0}`: the host's own ticket |
+//! | `POST /v1/rooms {listing_id}` or `{invite_tag}` | `201 {"room", "ticket", "slot": 0}`: the host's own ticket (again for its existing room) |
 //! | `POST /v1/rooms/{id}/invite {tag}` | `200 {"ok"}`: invites one more friend to the caller's room |
 //! | `POST /v1/rooms/{id}/invite/accept` | `200 {"room", "ticket", "slot"}` for the invited friend |
 //!
@@ -19,18 +19,19 @@
 //!
 //! # Build check
 //!
-//! Every finder route needs the header [`HDR_BUILD`] (`X-Skypc-Build`) with the client's build,
-//! `<number>` or `<number>-<hex>` (for example `120-1a2b3c`); `POST /v1/listings` also carries it as
-//! `build`. A build number below `min_build`, or a missing or malformed header (builds from before
-//! the finder), gets `426 {"error": "upgrade_required", "message", "min_build"}` with a readable
-//! message. The header is not signed: it is a compatibility gate, not a security check.
+//! With `min_build` above 0, every finder route needs the header [`HDR_BUILD`] (`X-Skypc-Build`)
+//! with the client's build, `<number>` or `<number>-<hex>` (for example `120-1a2b3c`); `POST
+//! /v1/listings` also carries it as `build`. A build number below `min_build`, or a missing or
+//! malformed header (builds from before the finder), gets `426 {"error": "upgrade_required",
+//! "message", "min_build"}` with a readable message. `min_build = 0` turns the check off. The
+//! header is not signed: it is a compatibility gate, not a security check.
 //!
-//! # Titles
+//! # Titles and ROMs
 //!
 //! There is no free text: a listing's title is `preset`, an index into [`PRESETS`], plus up to
 //! [`MAX_TAGS`] distinct indices into [`TAGS`]. Clients show their own translations of those
-//! tables (the English text here is the reference). `rom` is the ROM region and hash,
-//! `eu|us|jp-<8 to 64 hex>`.
+//! tables (the English text here is the reference). `rom` is `<eu|us|jp>-<SHA-1 of the .nds>` and
+//! must be in `known_roms` (config; the default lists the three retail dumps).
 //!
 //! # Consent
 //!
@@ -38,48 +39,67 @@
 //! joiner's tag) and lapses after `join_ttl_s` (30). Only when the host accepts is a ticket made:
 //! a random 128-bit single-use token in the room's table, bound to the joiner's key hash
 //! ([`key_hash`]), valid `ticket_ttl_s` (30) and holding one slot until it is redeemed at the relay
-//! ([`Tickets::redeem`]) or lapses. Accepting needs the room ([`POST /v1/rooms`]) to exist. An
+//! ([`Tickets::redeem`]) or lapses. Accepting needs the room (`POST /v1/rooms`) to exist. An
 //! "auto-accept" setting is the client's: it answers every request itself.
 //!
 //! A refused request, one that lapsed and one whose listing went away all end in the same
-//! [`Event::JoinDeclined`] (the lapsed one at the next sweep). A request dropped because of a block
-//! ends silently.
+//! [`Event::JoinDeclined`] (the lapsed one at the next sweep). A joiner the host refused (or
+//! blocked) is remembered for the listing's lifetime: asking again answers `202` as usual, but
+//! the host is not told and the request lapses into the same `JoinDeclined`. A request dropped
+//! because of a block ends silently.
+//!
+//! Strangers need a key older than `new_key_wait_s` to join a public listing (`429 too_soon`);
+//! friends of the host are exempt. A listing holds `finder_pending_per_listing` (16) pending
+//! joins from strangers, at most `finder_pending_per_addr48` (4) of them from one address (IPv6
+//! by /48), plus `finder_pending_friends_reserved` (4) more for friends of the host.
 //!
 //! # Generic answers
 //!
 //! | Status | `error` | When |
 //! | --- | --- | --- |
-//! | 400 | `invalid` | body, query or tag malformed |
+//! | 400 | `invalid` | body, query or tag malformed; unknown ROM |
 //! | 404 | `not_found` | unknown or expired listing, pending join, room or invitation; not the caller's; host or joiner blocked either way; friends-only listing of a non-friend; banned host; one's own listing |
-//! | 409 | `already_joined` | the joiner already holds a ticket or a place in that listing's room |
+//! | 409 | `already_joined` | the joiner already holds a ticket or a place in that room |
 //! | 409 | `full` | no free slot (join, accept, invitation accept) |
-//! | 409 | `busy` | the listing holds `finder_pending_per_listing` (16) pending joins |
-//! | 409 | `limit` | the caller holds `finder_joins_per_key` (4) pending joins, or its rooms are at the per-key (2) or per-address (4) cap |
+//! | 409 | `busy` | the listing's pending joins are at their cap (or this address's share of it) |
+//! | 409 | `limit` | the caller holds `finder_joins_per_key` (4) pending joins, or its rooms are at a cap |
 //! | 409 | `no_room` | accept before the host made the room |
-//! | 409 | `exists` | the listing already has a room |
 //! | 426 | `upgrade_required` | see above |
-//! | 429 | `too_soon` | a public listing from a key younger than `new_key_wait_s` (friends-only is allowed) |
+//! | 429 | `too_soon` | a public listing, or a stranger's join to one, from a key younger than `new_key_wait_s` |
 //! | 429 | `rate_limited` | the key's bucket (`finder_create_*`, `finder_write_*`, `finder_read_*`), then the loose address bucket |
-//! | 503 | `unavailable` | a global cap is reached or the store is busy |
+//! | 503 | `unavailable` | a global cap (or the new keys' share of it) is reached, or the store is busy |
 //!
 //! # Rooms
 //!
 //! A room is made by its host for one listing or for invited friends. Slot 0 is the host's; guest
 //! slots are `1..=slots` of the listing (`relay_players_per_room - 1` for invitation rooms). A key
-//! hosts at most `relay_rooms_per_key` (2) rooms and one address (IPv6 by /64) at most
-//! `relay_rooms_per_addr` (4); the address is kept in memory for that count only. A room lives
-//! `room_ttl_s` (120) after it was last touched ([`Rooms::touch`], also on redeem) and outlives
-//! its listing. [`Rooms::leave`] frees a slot (the host leaving closes the room).
+//! hosts at most `relay_rooms_per_key` (2) rooms (`rooms_per_new_key`, 1, while it is younger than
+//! `new_key_wait_s`, and then only for friends-only listings and invitations); one address at most
+//! `relay_rooms_per_addr` (4, IPv6 by /64) and one IPv6 /48 at most `relay_rooms_per_addr48` (8).
+//! The address buckets are kept in memory for those counts only. `finder_reserved_aged_pct` (20 %)
+//! of `listings_max` and `rooms_max` is kept for aged keys.
+//!
+//! A room lives `room_ttl_s` (120) after it was last touched and outlives its listing; a host who
+//! publishes again gets its live room back on the new listing. A member not touched for
+//! `relay_idle_s` (30) is released by the sweep (and queued as a kick), so a guest who vanished
+//! can join again. **The relay should touch through a [`Toucher`]** ([`Rooms::toucher`]): it
+//! updates two atomics and takes no lock. Touch at most about once per second per member anyway.
 //!
 //! A block between the host and a member (or ticket holder, or invitee) of the host's room drops
-//! that member: its slot is freed, its key hash is recorded so it cannot come back
-//! ([`Rooms::is_blocked`]) and the relay is told by [`Rooms::take_kicks`]. Between two guests, the
-//! one who blocked leaves (a guest cannot kick another).
+//! that member: its slot is held for the relay (until [`Rooms::take_kicks`] took it, or 10 s), its
+//! key hash is recorded so it cannot come back ([`Rooms::is_blocked`]). Between two guests, the one
+//! who blocked leaves. Banned members are dropped the same way by the sweep. [`Rooms::leave`]
+//! removes a member only if slot and key hash match, so a stale kick never removes a newcomer.
 //!
-//! All state sits behind one mutex that is never held across an await, while calling the
-//! store or while pushing events.
-use std::collections::{HashMap, HashSet};
+//! # Locks
+//!
+//! Two mutexes: listings and pending joins (`lst`), rooms and tickets (`rms`). Order: `lst`
+//! before `rms`, never the other way round. Neither is held across an await, while calling the
+//! store, while checking bans or while pushing events: `GET /v1/listings` copies its candidates
+//! under `lst`, reads free counts under `rms` alone, then filters and builds its answer unlocked.
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::Json;
@@ -92,7 +112,9 @@ use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::auth::{AuthError, AuthedKey, BanCheck, HDR_SERVER_TIME, bucket_ip, error_response, error_with, hex_array};
+use crate::auth::{
+    AuthError, AuthedKey, BanCheck, HDR_SERVER_TIME, bucket_ip, bucket_ip48, error_response, error_with, hex_array,
+};
 use crate::config::Config;
 use crate::events::{Event, Hub};
 use crate::limits::KeyedLimiter;
@@ -104,12 +126,22 @@ pub const HDR_BUILD: &str = "x-skypc-build";
 pub const PAGE: usize = 50;
 /// Tags per listing.
 pub const MAX_TAGS: usize = 3;
+/// A kicked member's slot stays held this long unless the relay took the kick, milliseconds.
+pub const KICK_HOLD_MS: u64 = 10_000;
 /// Longest build string, bytes.
 const MAX_BUILD_LEN: usize = 26;
 /// Least time between two sweeps triggered by a full table, milliseconds.
 const SWEEP_RETRY_MS: u64 = 1000;
 /// Tracked keys and addresses in the finder buckets.
 const LIMITER_KEYS: usize = 1 << 16;
+/// A block is remembered here this long (it closes the race with a request that read the store before it).
+const BLOCK_MEMORY_MS: u64 = 120_000;
+/// Block pairs remembered at most.
+const BLOCKS_MAX: usize = 100_000;
+/// Refused joiners remembered per listing.
+const DECLINED_MAX: usize = 256;
+/// Kicks kept per room until the relay takes them.
+const KICKS_MAX: usize = 32;
 
 /// Listing titles: `preset` indexes this table (reference English; clients translate).
 pub const PRESETS: &[&str] = &[
@@ -145,6 +177,7 @@ pub type RoomId = [u8; 16];
 pub type Ticket = [u8; 16];
 type ListingId = [u8; 16];
 type PendingId = [u8; 16];
+type Key = [u8; 32];
 
 /// What a redeemed ticket gives the relay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,6 +217,10 @@ fn hex(b: &[u8]) -> String {
     s
 }
 
+fn pair(a: &Key, b: &Key) -> (Key, Key) {
+    if a <= b { (*a, *b) } else { (*b, *a) }
+}
+
 /// The build number of `<number>` or `<number>-<1 to 16 lowercase hex>`; `None` if malformed.
 #[must_use]
 pub fn build_number(s: &str) -> Option<u32> {
@@ -205,18 +242,18 @@ pub fn build_number(s: &str) -> Option<u32> {
     num.parse().ok()
 }
 
-fn rom_ok(s: &str) -> bool {
+/// Is `s` a well-formed ROM id, `<eu|us|jp>-<40 lowercase hex>` (SHA-1 of the dump)?
+#[must_use]
+pub fn rom_ok(s: &str) -> bool {
     let Some((region, hash)) = s.split_once('-') else { return false };
-    matches!(region, "eu" | "us" | "jp")
-        && (8..=64).contains(&hash.len())
-        && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    matches!(region, "eu" | "us" | "jp") && hash.len() == 40 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 // ---------------------------------------------------------------------------------------------
-// The table.
+// Listings and pending joins (`lst`).
 
 struct Listing {
-    host: [u8; 32],
+    host: Key,
     preset: u8,
     tags: Vec<u8>,
     place: u8,
@@ -225,98 +262,62 @@ struct Listing {
     rom: String,
     host_tag: Option<String>,
     friends_only: bool,
+    aged: bool,
     created: u64,
     expires: u64,
-    room: Option<RoomId>,
     pending: Vec<PendingId>,
+    declined: VecDeque<Key>,
+}
+
+impl Listing {
+    fn decline(&mut self, key: Key) {
+        if self.declined.contains(&key) {
+            return;
+        }
+        if self.declined.len() >= DECLINED_MAX {
+            self.declined.pop_front();
+        }
+        self.declined.push_back(key);
+    }
 }
 
 struct Pending {
     listing: ListingId,
-    host: [u8; 32],
-    joiner: [u8; 32],
+    host: Key,
+    joiner: Key,
     expires: u64,
-}
-
-struct TicketEntry {
-    key: [u8; 32],
-    slot: u8,
-    host: bool,
-    expires: u64,
-}
-
-struct Room {
-    host: [u8; 32],
-    /// Bucketed client address of the host when it made the room, for the per-address cap.
-    addr: IpAddr,
-    listing: Option<ListingId>,
-    guests: u8,
-    /// `(slot, key)` of redeemed tickets.
-    members: Vec<(u8, [u8; 32])>,
-    tickets: HashMap<Ticket, TicketEntry>,
-    invites: HashMap<[u8; 32], u64>,
-    /// Key hashes that may not come back.
-    blocked: HashSet<[u8; 32]>,
-    /// `(slot, key hash)` the relay must drop.
-    kicks: Vec<(u8, [u8; 32])>,
-    expires: u64,
-}
-
-impl Room {
-    /// Guest slots held by members and live tickets.
-    fn occupied(&self, now: u64) -> HashSet<u8> {
-        let mut s: HashSet<u8> = self.members.iter().map(|(slot, _)| *slot).filter(|s| *s != 0).collect();
-        s.extend(self.tickets.values().filter(|t| !t.host && now < t.expires).map(|t| t.slot));
-        s
-    }
-
-    fn free(&self, now: u64) -> u8 {
-        let used = u8::try_from(self.occupied(now).len()).unwrap_or(u8::MAX);
-        self.guests.saturating_sub(used)
-    }
-
-    fn free_slot(&self, now: u64) -> Option<u8> {
-        let used = self.occupied(now);
-        (1..=self.guests).find(|s| !used.contains(s))
-    }
-
-    /// Does `key` hold a place (member or live ticket)?
-    fn holds(&self, key: &[u8; 32], now: u64) -> bool {
-        self.members.iter().any(|(_, k)| k == key) || self.tickets.values().any(|t| t.key == *key && now < t.expires)
-    }
+    /// A refused joiner asked again: the host is not told and cannot answer it.
+    ghost: bool,
+    friend: bool,
+    addr48: IpAddr,
 }
 
 /// A join request dropped: who to tell (if anybody) and which notice to retract from the host.
 struct Notice {
-    joiner: [u8; 32],
-    host: [u8; 32],
+    joiner: Key,
+    host: Key,
     id: PendingId,
     tell: bool,
 }
 
 #[derive(Default)]
-struct Table {
+struct Lst {
     listings: HashMap<ListingId, Listing>,
-    by_host: HashMap<[u8; 32], ListingId>,
+    by_host: HashMap<Key, ListingId>,
     pending: HashMap<PendingId, Pending>,
-    joins: HashMap<[u8; 32], Vec<PendingId>>,
-    rooms: HashMap<RoomId, Room>,
-    tickets: HashMap<Ticket, RoomId>,
-    rooms_by_key: HashMap<[u8; 32], usize>,
-    rooms_by_addr: HashMap<IpAddr, usize>,
+    joins: HashMap<Key, Vec<PendingId>>,
+    /// Recent blocks (sorted key pair -> when).
+    blocks: HashMap<(Key, Key), u64>,
+    /// Listings of keys younger than the new-key wait.
+    fresh: usize,
     last_sweep: Option<u64>,
 }
 
-fn dec<K: std::hash::Hash + Eq>(m: &mut HashMap<K, usize>, k: &K) {
-    if let Some(n) = m.get_mut(k) {
-        *n = n.saturating_sub(1);
-        if *n == 0 {
-            m.remove(k);
-        }
+impl Lst {
+    fn blocked(&self, a: &Key, b: &Key) -> bool {
+        self.blocks.contains_key(&pair(a, b))
     }
-}
 
-impl Table {
     fn remove_pending(&mut self, id: &PendingId) -> Option<Pending> {
         let p = self.pending.remove(id)?;
         if let Some(l) = self.listings.get_mut(&p.listing) {
@@ -333,13 +334,12 @@ impl Table {
 
     fn drop_pending(&mut self, id: &PendingId, tell: bool, out: &mut Vec<Notice>) {
         if let Some(p) = self.remove_pending(id) {
+            // A ghost never reached the host; it still ends in the generic notice.
             out.push(Notice { joiner: p.joiner, host: p.host, id: *id, tell });
         }
     }
 
-    /// Drop the lapsed pending joins of listing `lid`.
-    fn prune_listing(&mut self, lid: &ListingId, now: u64, out: &mut Vec<Notice>) {
-        let ids: Vec<PendingId> = self.listings.get(lid).map(|l| l.pending.clone()).unwrap_or_default();
+    fn prune(&mut self, ids: Vec<PendingId>, now: u64, out: &mut Vec<Notice>) {
         for id in ids {
             if self.pending.get(&id).is_some_and(|p| now >= p.expires) {
                 self.drop_pending(&id, true, out);
@@ -347,51 +347,192 @@ impl Table {
         }
     }
 
-    /// Drop the lapsed pending joins of `joiner`.
-    fn prune_joiner(&mut self, joiner: &[u8; 32], now: u64, out: &mut Vec<Notice>) {
-        let ids = self.joins.get(joiner).cloned().unwrap_or_default();
-        for id in ids {
-            if self.pending.get(&id).is_some_and(|p| now >= p.expires) {
-                self.drop_pending(&id, true, out);
-            }
-        }
-    }
-
-    fn remove_listing(&mut self, lid: &ListingId, out: &mut Vec<Notice>) {
+    fn remove_listing(&mut self, lid: &ListingId, out: &mut Vec<Notice>, gone: &mut Vec<ListingId>) {
         let Some(l) = self.listings.get(lid) else { return };
         for id in l.pending.clone() {
             self.drop_pending(&id, true, out);
         }
         let Some(l) = self.listings.remove(lid) else { return };
+        if !l.aged {
+            self.fresh = self.fresh.saturating_sub(1);
+        }
         if self.by_host.get(&l.host) == Some(lid) {
             self.by_host.remove(&l.host);
         }
-        if let Some(r) = l.room.and_then(|r| self.rooms.get_mut(&r)) {
-            r.listing = None;
-        }
+        gone.push(*lid);
     }
 
+    /// Expiry (and the banned keys in `banned`).
+    fn sweep(&mut self, now: u64, banned: &HashSet<Key>, out: &mut Vec<Notice>, gone: &mut Vec<ListingId>) {
+        self.last_sweep = Some(now);
+        let dead: Vec<ListingId> = self
+            .listings
+            .iter()
+            .filter(|(_, l)| now >= l.expires || banned.contains(&l.host))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in &dead {
+            self.remove_listing(id, out, gone);
+        }
+        let lapsed: Vec<PendingId> = self
+            .pending
+            .iter()
+            .filter(|(_, p)| now >= p.expires || banned.contains(&p.joiner))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in &lapsed {
+            self.drop_pending(id, true, out);
+        }
+        self.blocks.retain(|_, at| now.saturating_sub(*at) < BLOCK_MEMORY_MS);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rooms and tickets (`rms`).
+
+struct TicketEntry {
+    key: Key,
+    slot: u8,
+    host: bool,
+    expires: u64,
+}
+
+struct Member {
+    slot: u8,
+    key: Key,
+    seen: Arc<AtomicU64>,
+}
+
+struct Kick {
+    slot: u8,
+    kh: [u8; 32],
+    at: u64,
+}
+
+struct Room {
+    host: Key,
+    addr64: IpAddr,
+    addr48: IpAddr,
+    listing: Option<ListingId>,
+    for_listing: bool,
+    aged: bool,
+    guests: u8,
+    members: Vec<Member>,
+    tickets: HashMap<Ticket, TicketEntry>,
+    invites: HashMap<Key, u64>,
+    blocked: HashSet<[u8; 32]>,
+    kicks: Vec<Kick>,
+    created: u64,
+    expires: Arc<AtomicU64>,
+}
+
+impl Room {
+    fn alive(&self, now: u64) -> bool {
+        now < self.expires.load(Ordering::Relaxed)
+    }
+
+    fn fresh(m: &Member, now: u64, idle_ms: u64) -> bool {
+        now < m.seen.load(Ordering::Relaxed).saturating_add(idle_ms)
+    }
+
+    /// Guest slots held by live members, live tickets and open kicks.
+    fn occupied(&self, now: u64, idle_ms: u64) -> HashSet<u8> {
+        let mut s: HashSet<u8> = self
+            .members
+            .iter()
+            .filter(|m| m.slot != 0 && Self::fresh(m, now, idle_ms))
+            .map(|m| m.slot)
+            .collect();
+        s.extend(self.tickets.values().filter(|t| !t.host && now < t.expires).map(|t| t.slot));
+        s.extend(self.kicks.iter().filter(|k| now < k.at.saturating_add(KICK_HOLD_MS)).map(|k| k.slot));
+        s
+    }
+
+    fn free(&self, now: u64, idle_ms: u64) -> u8 {
+        let used = u8::try_from(self.occupied(now, idle_ms).len()).unwrap_or(u8::MAX);
+        self.guests.saturating_sub(used)
+    }
+
+    fn free_slot(&self, now: u64, idle_ms: u64) -> Option<u8> {
+        let used = self.occupied(now, idle_ms);
+        (1..=self.guests).find(|s| !used.contains(s))
+    }
+
+    /// Does `key` hold a place (live member or live ticket)?
+    fn holds(&self, key: &Key, now: u64, idle_ms: u64) -> bool {
+        self.members.iter().any(|m| m.key == *key && Self::fresh(m, now, idle_ms))
+            || self.tickets.values().any(|t| t.key == *key && now < t.expires)
+    }
+
+    fn kick(&mut self, slot: u8, kh: [u8; 32], now: u64) {
+        if self.kicks.len() >= KICKS_MAX {
+            self.kicks.remove(0);
+        }
+        self.kicks.push(Kick { slot, kh, at: now });
+    }
+}
+
+#[derive(Default)]
+struct Rms {
+    rooms: HashMap<RoomId, Room>,
+    tickets: HashMap<Ticket, RoomId>,
+    by_listing: HashMap<ListingId, RoomId>,
+    by_key: HashMap<Key, usize>,
+    by_addr64: HashMap<IpAddr, usize>,
+    by_addr48: HashMap<IpAddr, usize>,
+    /// Rooms of keys younger than the new-key wait.
+    fresh: usize,
+    last_sweep: Option<u64>,
+}
+
+fn dec<K: std::hash::Hash + Eq>(m: &mut HashMap<K, usize>, k: &K) {
+    if let Some(n) = m.get_mut(k) {
+        *n = n.saturating_sub(1);
+        if *n == 0 {
+            m.remove(k);
+        }
+    }
+}
+
+impl Rms {
     fn remove_room(&mut self, rid: &RoomId) {
         let Some(r) = self.rooms.remove(rid) else { return };
         for t in r.tickets.keys() {
             self.tickets.remove(t);
         }
-        dec(&mut self.rooms_by_key, &r.host);
-        dec(&mut self.rooms_by_addr, &r.addr);
-        if let Some(l) = r.listing.and_then(|l| self.listings.get_mut(&l)) {
-            l.room = None;
+        dec(&mut self.by_key, &r.host);
+        dec(&mut self.by_addr64, &r.addr64);
+        dec(&mut self.by_addr48, &r.addr48);
+        if !r.aged {
+            self.fresh = self.fresh.saturating_sub(1);
+        }
+        if let Some(l) = r.listing
+            && self.by_listing.get(&l) == Some(rid)
+        {
+            self.by_listing.remove(&l);
         }
     }
 
-    fn listing_free(&self, l: &Listing, now: u64) -> u8 {
-        match l.room.and_then(|r| self.rooms.get(&r)) {
-            Some(room) => room.free(now),
-            None => l.slots,
+    fn unlink(&mut self, gone: &[ListingId]) {
+        for lid in gone {
+            if let Some(rid) = self.by_listing.remove(lid)
+                && let Some(r) = self.rooms.get_mut(&rid)
+            {
+                r.listing = None;
+            }
         }
     }
 
-    /// Make a ticket for `key` in room `rid` at `slot`.
-    fn mint(&mut self, rid: &RoomId, key: [u8; 32], slot: u8, host: bool, expires: u64) -> Option<Ticket> {
+    fn room_of(&self, lid: &ListingId, now: u64) -> Option<(RoomId, &Room)> {
+        let rid = self.by_listing.get(lid)?;
+        self.rooms.get(rid).filter(|r| r.alive(now)).map(|r| (*rid, r))
+    }
+
+    fn listing_free(&self, lid: &ListingId, slots: u8, now: u64, idle_ms: u64) -> u8 {
+        self.room_of(lid, now).map_or(slots, |(_, r)| r.free(now, idle_ms))
+    }
+
+    fn mint(&mut self, rid: &RoomId, key: Key, slot: u8, host: bool, expires: u64) -> Option<Ticket> {
         let room = self.rooms.get_mut(rid)?;
         if host {
             // One host ticket at a time: a new one voids the old.
@@ -407,9 +548,9 @@ impl Table {
         Some(t)
     }
 
-    /// Take everything `key` holds in room `rid` (member, tickets, invitation); `kick` records it
-    /// for the relay and keeps it out.
-    fn evict(&mut self, rid: &RoomId, key: &[u8; 32], kick: bool) {
+    /// Take everything `key` holds in room `rid` (members, tickets, invitation); `block` keeps it
+    /// out for good. Removed members are queued as kicks.
+    fn evict(&mut self, rid: &RoomId, key: &Key, block: bool, now: u64) {
         let Some(room) = self.rooms.get_mut(rid) else { return };
         let gone: Vec<Ticket> = room.tickets.iter().filter(|(_, t)| t.key == *key).map(|(id, _)| *id).collect();
         for t in &gone {
@@ -419,25 +560,73 @@ impl Table {
         room.invites.remove(key);
         let kh = key_hash(key);
         let mut slots = Vec::new();
-        room.members.retain(|(s, k)| {
-            if k == key {
-                slots.push(*s);
+        room.members.retain(|m| {
+            if m.key == *key {
+                slots.push(m.slot);
                 false
             } else {
                 true
             }
         });
-        if kick {
+        if block {
             room.blocked.insert(kh);
-            for s in slots {
-                room.kicks.push((s, kh));
+        }
+        for s in slots {
+            room.kick(s, kh, now);
+        }
+    }
+
+    /// Expiry, idle members (and the banned keys in `banned`).
+    fn sweep(&mut self, now: u64, idle_ms: u64, banned: &HashSet<Key>) {
+        self.last_sweep = Some(now);
+        let dead: Vec<RoomId> = self
+            .rooms
+            .iter()
+            .filter(|(_, r)| !r.alive(now) || banned.contains(&r.host))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in &dead {
+            self.remove_room(id);
+        }
+        let ids: Vec<RoomId> = self.rooms.keys().copied().collect();
+        for rid in &ids {
+            let mut evict = Vec::new();
+            if let Some(room) = self.rooms.get_mut(rid) {
+                let lapsed: Vec<Ticket> = room.tickets.iter().filter(|(_, t)| now >= t.expires).map(|(id, _)| *id).collect();
+                for t in &lapsed {
+                    room.tickets.remove(t);
+                    self.tickets.remove(t);
+                }
+                room.invites.retain(|k, until| now < *until && !banned.contains(k));
+                let mut idle = Vec::new();
+                room.members.retain(|m| {
+                    // The host's own idleness is the room's: it lapses with the room.
+                    if m.slot != 0 && !Room::fresh(m, now, idle_ms) {
+                        idle.push((m.slot, key_hash(&m.key)));
+                        false
+                    } else {
+                        true
+                    }
+                });
+                for (s, kh) in idle {
+                    room.kick(s, kh, now);
+                }
+                evict.extend(room.members.iter().map(|m| m.key).filter(|k| banned.contains(k)));
+                evict.extend(room.tickets.values().map(|t| t.key).filter(|k| banned.contains(k)));
+            }
+            for k in evict {
+                self.evict(rid, &k, true, now);
             }
         }
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The finder.
+
 struct Shared {
-    state: Mutex<Table>,
+    lst: Mutex<Lst>,
+    rms: Mutex<Rms>,
     hub: Arc<Hub>,
     bans: Arc<dyn BanCheck>,
     listing_ttl_ms: u64,
@@ -445,22 +634,34 @@ struct Shared {
     ticket_ttl_ms: u64,
     invite_ttl_ms: u64,
     room_ttl_ms: u64,
+    idle_ms: u64,
     listings_max: usize,
+    listings_fresh_max: usize,
     pending_max: usize,
     pending_per_listing: usize,
+    friends_reserved: usize,
+    per_addr48: usize,
     joins_per_key: usize,
     rooms_max: usize,
+    rooms_fresh_max: usize,
     rooms_per_key: usize,
-    rooms_per_addr: usize,
+    rooms_per_new_key: usize,
+    rooms_per_addr64: usize,
+    rooms_per_addr48: usize,
     max_guests: u8,
+    known_roms: HashSet<String>,
 }
 
 impl Shared {
-    fn lock(&self) -> MutexGuard<'_, Table> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lst(&self) -> MutexGuard<'_, Lst> {
+        self.lst.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Tell joiners about dropped requests and retract the host's notices. Call without the lock.
+    fn rms(&self) -> MutexGuard<'_, Rms> {
+        self.rms.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Tell joiners about dropped requests and retract the host's notices. Call without locks.
     fn notify(&self, notices: Vec<Notice>) {
         for n in notices {
             let id = hex(&n.id);
@@ -472,52 +673,25 @@ impl Shared {
         }
     }
 
-    fn sweep_locked(&self, g: &mut Table, now: u64, out: &mut Vec<Notice>) {
-        g.last_sweep = Some(now);
-        let dead: Vec<ListingId> = g
-            .listings
-            .iter()
-            .filter(|(_, l)| now >= l.expires || self.bans.banned(&l.host))
-            .map(|(id, _)| *id)
-            .collect();
-        for id in &dead {
-            g.remove_listing(id, out);
-        }
-        let lapsed: Vec<PendingId> = g
-            .pending
-            .iter()
-            .filter(|(_, p)| now >= p.expires || self.bans.banned(&p.joiner))
-            .map(|(id, _)| *id)
-            .collect();
-        for id in &lapsed {
-            g.drop_pending(id, true, out);
-        }
-        let rooms: Vec<RoomId> = g
-            .rooms
-            .iter()
-            .filter(|(_, r)| now >= r.expires || self.bans.banned(&r.host))
-            .map(|(id, _)| *id)
-            .collect();
-        for id in &rooms {
-            g.remove_room(id);
-        }
-        let state = &mut *g;
-        for room in state.rooms.values_mut() {
-            let gone: Vec<Ticket> = room.tickets.iter().filter(|(_, t)| now >= t.expires).map(|(id, _)| *id).collect();
-            for t in &gone {
-                room.tickets.remove(t);
-                state.tickets.remove(t);
-            }
-            room.invites.retain(|_, until| now < *until);
-        }
-    }
-
-    /// A sweep from a full table, at most once per [`SWEEP_RETRY_MS`].
-    fn try_sweep(&self, g: &mut Table, now: u64, out: &mut Vec<Notice>) {
+    /// An expiry-only sweep of `lst` from a full table, at most once per [`SWEEP_RETRY_MS`].
+    fn try_sweep_lst(&self, g: &mut Lst, now: u64, out: &mut Vec<Notice>, gone: &mut Vec<ListingId>) {
         if g.last_sweep.is_some_and(|l| now.abs_diff(l) < SWEEP_RETRY_MS) {
             return;
         }
-        self.sweep_locked(g, now, out);
+        g.sweep(now, &HashSet::new(), out, gone);
+    }
+
+    /// An expiry-only sweep of `rms` from a full table, at most once per [`SWEEP_RETRY_MS`].
+    fn try_sweep_rms(&self, g: &mut Rms, now: u64) {
+        if g.last_sweep.is_some_and(|l| now.abs_diff(l) < SWEEP_RETRY_MS) {
+            return;
+        }
+        g.sweep(now, self.idle_ms, &HashSet::new());
+    }
+
+    /// The banned keys among `keys`; never under a lock of ours.
+    fn banned_of(&self, keys: HashSet<Key>) -> HashSet<Key> {
+        keys.into_iter().filter(|k| self.bans.banned(k)).collect()
     }
 }
 
@@ -527,16 +701,34 @@ pub struct Finder {
     shared: Arc<Shared>,
 }
 
-/// The relay's view of tickets (Task 8). Cheap to clone; shares the finder's table.
+/// The relay's view of tickets (Task 8). Cheap to clone; shares the finder's tables.
 #[derive(Clone)]
 pub struct Tickets {
     shared: Arc<Shared>,
 }
 
-/// The relay's view of rooms (Task 8). Cheap to clone; shares the finder's table.
+/// The relay's view of rooms (Task 8). Cheap to clone; shares the finder's tables.
 #[derive(Clone)]
 pub struct Rooms {
     shared: Arc<Shared>,
+}
+
+/// Keeps one room (and one member of it) alive without taking any lock ([`Rooms::toucher`]).
+#[derive(Clone)]
+pub struct Toucher {
+    room: Arc<AtomicU64>,
+    member: Option<Arc<AtomicU64>>,
+    room_ttl_ms: u64,
+}
+
+impl Toucher {
+    /// The room lives another `room_ttl_s` and the member counts as seen at `now_ms`.
+    pub fn touch(&self, now_ms: u64) {
+        self.room.fetch_max(now_ms.saturating_add(self.room_ttl_ms), Ordering::Relaxed);
+        if let Some(m) = &self.member {
+            m.fetch_max(now_ms, Ordering::Relaxed);
+        }
+    }
 }
 
 /// The filter of `GET /v1/listings`.
@@ -593,10 +785,14 @@ pub enum FinderError {
     Limit,
     /// `409 no_room`.
     NoRoom,
-    /// `409 exists`.
-    Exists,
     /// `503 unavailable`.
     Unavailable,
+}
+
+/// `max * (100 - pct) / 100`, at least 1.
+fn fresh_share(max: usize, pct: u32) -> usize {
+    let keep = usize::try_from(100u32.saturating_sub(pct.min(90))).unwrap_or(100);
+    (max.saturating_mul(keep) / 100).max(1)
 }
 
 impl Finder {
@@ -605,10 +801,14 @@ impl Finder {
     #[must_use]
     pub fn new(config: &Config, hub: Arc<Hub>, bans: Arc<dyn BanCheck>) -> Self {
         let ms = |s: u64| s.saturating_mul(1000);
+        let us = |n: u32| usize::try_from(n).unwrap_or(usize::MAX).max(1);
         let max_guests = u8::try_from(config.relay_players_per_room.saturating_sub(1)).unwrap_or(u8::MAX).max(1);
+        let listings_max = config.listings_max.max(1);
+        let rooms_max = config.rooms_max.max(1);
         Self {
             shared: Arc::new(Shared {
-                state: Mutex::new(Table::default()),
+                lst: Mutex::new(Lst::default()),
+                rms: Mutex::new(Rms::default()),
                 hub,
                 bans,
                 listing_ttl_ms: ms(config.listing_ttl_s),
@@ -616,14 +816,22 @@ impl Finder {
                 ticket_ttl_ms: ms(config.ticket_ttl_s),
                 invite_ttl_ms: ms(config.invite_ttl_s),
                 room_ttl_ms: ms(config.room_ttl_s),
-                listings_max: config.listings_max.max(1),
+                idle_ms: ms(config.relay_idle_s),
+                listings_max,
+                listings_fresh_max: fresh_share(listings_max, config.finder_reserved_aged_pct),
                 pending_max: config.finder_pending_max.max(1),
                 pending_per_listing: config.finder_pending_per_listing.max(1),
+                friends_reserved: config.finder_pending_friends_reserved,
+                per_addr48: config.finder_pending_per_addr48.max(1),
                 joins_per_key: config.finder_joins_per_key.max(1),
-                rooms_max: config.rooms_max.max(1),
-                rooms_per_key: usize::try_from(config.relay_rooms_per_key).unwrap_or(usize::MAX).max(1),
-                rooms_per_addr: usize::try_from(config.relay_rooms_per_addr).unwrap_or(usize::MAX).max(1),
+                rooms_max,
+                rooms_fresh_max: fresh_share(rooms_max, config.finder_reserved_aged_pct),
+                rooms_per_key: us(config.relay_rooms_per_key),
+                rooms_per_new_key: us(config.rooms_per_new_key),
+                rooms_per_addr64: us(config.relay_rooms_per_addr),
+                rooms_per_addr48: us(config.relay_rooms_per_addr48),
                 max_guests,
+                known_roms: config.known_roms.iter().cloned().collect(),
             }),
         }
     }
@@ -638,6 +846,12 @@ impl Finder {
     #[must_use]
     pub fn listing_ttl_s(&self) -> u64 {
         self.shared.listing_ttl_ms / 1000
+    }
+
+    /// Is `rom` one of `known_roms` (any well-formed id when that list is empty)?
+    #[must_use]
+    pub fn rom_known(&self, rom: &str) -> bool {
+        rom_ok(rom) && (self.shared.known_roms.is_empty() || self.shared.known_roms.contains(rom))
     }
 
     /// The ticket table for the relay.
@@ -655,57 +869,89 @@ impl Finder {
     /// Listings held (expired ones until swept).
     #[must_use]
     pub fn listing_count(&self) -> usize {
-        self.shared.lock().listings.len()
+        self.shared.lst().listings.len()
     }
 
     /// Pending joins held (lapsed ones until swept).
     #[must_use]
     pub fn pending_count(&self) -> usize {
-        self.shared.lock().pending.len()
+        self.shared.lst().pending.len()
     }
 
     /// Drop expired listings, join requests (their joiners get [`Event::JoinDeclined`]), tickets,
-    /// invitations and rooms, and everything of banned keys. Run periodically
-    /// ([`crate::sweep::spawn`]).
+    /// invitations, idle members and rooms, and everything of banned keys (banned members are
+    /// kicked). Run periodically ([`crate::sweep::spawn`]). Bans are checked with no lock held.
     pub fn sweep(&self, now: u64) {
-        let mut out = Vec::new();
-        {
-            let mut g = self.shared.lock();
-            self.shared.sweep_locked(&mut g, now, &mut out);
-        }
-        self.shared.notify(out);
+        let sh = &self.shared;
+        let keys: HashSet<Key> = {
+            let g = sh.lst();
+            g.listings.values().map(|l| l.host).chain(g.pending.values().map(|p| p.joiner)).collect()
+        };
+        let banned = sh.banned_of(keys);
+        let (mut out, mut gone) = (Vec::new(), Vec::new());
+        sh.lst().sweep(now, &banned, &mut out, &mut gone);
+        sh.rms().unlink(&gone);
+        let keys: HashSet<Key> = {
+            let g = sh.rms();
+            g.rooms
+                .values()
+                .flat_map(|r| {
+                    std::iter::once(r.host)
+                        .chain(r.members.iter().map(|m| m.key))
+                        .chain(r.tickets.values().map(|t| t.key))
+                        .chain(r.invites.keys().copied())
+                })
+                .collect()
+        };
+        let banned = sh.banned_of(keys);
+        sh.rms().sweep(now, sh.idle_ms, &banned);
+        sh.notify(out);
     }
 
     /// Forget everything of `key` (deleted account): its listing, join requests, hosted rooms
     /// and its places in other rooms (the relay is told to drop it).
-    pub fn drop_key(&self, key: &[u8; 32]) {
-        let mut out = Vec::new();
+    pub fn drop_key(&self, key: &Key, now: u64) {
+        let sh = &self.shared;
+        let (mut out, mut gone) = (Vec::new(), Vec::new());
         {
-            let mut g = self.shared.lock();
+            let mut g = sh.lst();
             if let Some(lid) = g.by_host.get(key).copied() {
-                g.remove_listing(&lid, &mut out);
+                g.remove_listing(&lid, &mut out, &mut gone);
             }
             for id in g.joins.get(key).cloned().unwrap_or_default() {
                 g.drop_pending(&id, false, &mut out);
             }
-            let hosted: Vec<RoomId> = g.rooms.iter().filter(|(_, r)| r.host == *key).map(|(id, _)| *id).collect();
+        }
+        {
+            let mut r = sh.rms();
+            r.unlink(&gone);
+            let hosted: Vec<RoomId> = r.rooms.iter().filter(|(_, x)| x.host == *key).map(|(id, _)| *id).collect();
             for id in &hosted {
-                g.remove_room(id);
+                r.remove_room(id);
             }
-            let rest: Vec<RoomId> = g.rooms.keys().copied().collect();
+            let rest: Vec<RoomId> = r.rooms.keys().copied().collect();
             for id in &rest {
-                g.evict(id, key, true);
+                r.evict(id, key, true, now);
             }
         }
-        self.shared.notify(out);
+        sh.notify(out);
     }
 
-    /// `a` blocked `b`: drop join requests between them, and the non-host side of any room they
-    /// share (between two guests, `a` leaves).
-    pub fn on_block(&self, a: &[u8; 32], b: &[u8; 32]) {
+    /// `a` blocked `b`: the pair is remembered (closing the race with requests that read the
+    /// store before the block), join requests between them end silently, each one's listing
+    /// refuses the other, and they no longer share a room (the non-host side leaves; between two
+    /// guests, `a`).
+    pub fn on_block(&self, a: &Key, b: &Key, now: u64) {
+        let sh = &self.shared;
         let mut out = Vec::new();
         {
-            let mut g = self.shared.lock();
+            let mut g = sh.lst();
+            if g.blocks.len() >= BLOCKS_MAX {
+                g.blocks.retain(|_, at| now.saturating_sub(*at) < BLOCK_MEMORY_MS);
+            }
+            if g.blocks.len() < BLOCKS_MAX {
+                g.blocks.insert(pair(a, b), now);
+            }
             let ids: Vec<PendingId> = g
                 .pending
                 .iter()
@@ -715,96 +961,121 @@ impl Finder {
             for id in &ids {
                 g.drop_pending(id, false, &mut out);
             }
-            let mut evictions = Vec::new();
-            for (rid, r) in &g.rooms {
-                let involved = |k: &[u8; 32]| {
-                    r.host == *k || r.members.iter().any(|(_, m)| m == k) || r.tickets.values().any(|t| t.key == *k) || r.invites.contains_key(k)
-                };
-                if !(involved(a) && involved(b)) {
-                    continue;
+            for (host, other) in [(a, b), (b, a)] {
+                if let Some(lid) = g.by_host.get(host).copied()
+                    && let Some(l) = g.listings.get_mut(&lid)
+                {
+                    l.decline(*other);
                 }
-                let leaver = if r.host == *a { *b } else { *a };
-                evictions.push((*rid, leaver));
-            }
-            for (rid, k) in evictions {
-                g.evict(&rid, &k, true);
             }
         }
-        self.shared.notify(out);
+        {
+            let mut r = sh.rms();
+            let mut evictions = Vec::new();
+            for (rid, room) in &r.rooms {
+                let involved = |k: &Key| {
+                    room.host == *k
+                        || room.members.iter().any(|m| m.key == *k)
+                        || room.tickets.values().any(|t| t.key == *k)
+                        || room.invites.contains_key(k)
+                };
+                if involved(a) && involved(b) {
+                    evictions.push((*rid, if room.host == *a { *b } else { *a }));
+                }
+            }
+            for (rid, k) in evictions {
+                r.evict(&rid, &k, true, now);
+            }
+        }
+        sh.notify(out);
     }
 
-    fn publish(&self, host: [u8; 32], spec: Spec, now: u64) -> Result<ListingId, FinderError> {
-        let mut out = Vec::new();
-        let r = {
-            let mut g = self.shared.lock();
-            let old = g.by_host.get(&host).copied();
-            let mut room = None;
-            if let Some(old) = old {
-                room = g.listings.get(&old).and_then(|l| l.room);
-                g.remove_listing(&old, &mut out);
-            }
-            if g.listings.len() >= self.shared.listings_max {
-                self.shared.try_sweep(&mut g, now, &mut out);
-            }
-            if g.listings.len() >= self.shared.listings_max {
-                Err(FinderError::Unavailable)
-            } else {
-                let id = random16();
-                // The host's game goes on: its room follows it to the new listing.
-                if let Some(r) = room.and_then(|r| g.rooms.get_mut(&r)) {
-                    r.listing = Some(id);
-                    r.guests = spec.slots;
+    fn publish(&self, host: Key, spec: Spec, aged: bool, now: u64) -> Result<ListingId, FinderError> {
+        let sh = &self.shared;
+        let (mut out, mut gone) = (Vec::new(), Vec::new());
+        let r = (|| {
+            let mut g = sh.lst();
+            let old = g.by_host.get(&host).copied().filter(|id| g.listings.contains_key(id));
+            let old_fresh = old.and_then(|id| g.listings.get(&id)).is_some_and(|l| !l.aged);
+            // Check every cap before the old listing goes: a refusal leaves it as it was.
+            if old.is_none() && g.listings.len() >= sh.listings_max {
+                sh.try_sweep_lst(&mut g, now, &mut out, &mut gone);
+                if g.listings.len() >= sh.listings_max {
+                    return Err(FinderError::Unavailable);
                 }
-                g.listings.insert(
-                    id,
-                    Listing {
-                        host,
-                        preset: spec.preset,
-                        tags: spec.tags,
-                        place: spec.place,
-                        slots: spec.slots,
-                        build: spec.build,
-                        rom: spec.rom,
-                        host_tag: spec.host_tag,
-                        friends_only: spec.friends_only,
-                        created: now,
-                        expires: now.saturating_add(self.shared.listing_ttl_ms),
-                        room,
-                        pending: Vec::new(),
-                    },
-                );
-                g.by_host.insert(host, id);
-                Ok(id)
             }
-        };
-        self.shared.notify(out);
+            if !aged && !old_fresh && g.fresh >= sh.listings_fresh_max {
+                return Err(FinderError::Unavailable);
+            }
+            if let Some(old) = old {
+                g.remove_listing(&old, &mut out, &mut gone);
+            }
+            let id = random16();
+            let slots = spec.slots;
+            g.listings.insert(
+                id,
+                Listing {
+                    host,
+                    preset: spec.preset,
+                    tags: spec.tags,
+                    place: spec.place,
+                    slots,
+                    build: spec.build,
+                    rom: spec.rom,
+                    host_tag: spec.host_tag,
+                    friends_only: spec.friends_only,
+                    aged,
+                    created: now,
+                    expires: now.saturating_add(sh.listing_ttl_ms),
+                    pending: Vec::new(),
+                    declined: VecDeque::new(),
+                },
+            );
+            g.by_host.insert(host, id);
+            if !aged {
+                g.fresh += 1;
+            }
+            // The host's game goes on: its newest live listing room follows it (lst -> rms order).
+            let mut r = sh.rms();
+            r.unlink(&gone);
+            gone.clear();
+            let live = |l: &Option<ListingId>| l.is_some_and(|l| g.listings.contains_key(&l));
+            let room = r
+                .rooms
+                .iter()
+                .filter(|(_, x)| x.host == host && x.for_listing && x.alive(now) && !live(&x.listing))
+                .max_by_key(|(_, x)| x.created)
+                .map(|(rid, _)| *rid);
+            if let Some(rid) = room {
+                if let Some(x) = r.rooms.get_mut(&rid) {
+                    x.listing = Some(id);
+                    x.guests = slots;
+                }
+                r.by_listing.retain(|_, v| *v != rid);
+                r.by_listing.insert(id, rid);
+            }
+            Ok(id)
+        })();
+        sh.rms().unlink(&gone);
+        sh.notify(out);
         r
     }
 
-    fn list(
-        &self,
-        viewer: &[u8; 32],
-        friends: &HashSet<[u8; 32]>,
-        blocked: &HashSet<[u8; 32]>,
-        filter: &ListingFilter,
-        now: u64,
-    ) -> Vec<ListingView> {
-        let (mut first, mut rest) = (Vec::new(), Vec::new());
+    fn list(&self, viewer: &Key, friends: &HashSet<Key>, blocked: &HashSet<Key>, filter: &ListingFilter, now: u64) -> Vec<ListingView> {
+        let sh = &self.shared;
+        // 1. Candidates, copied under `lst`.
+        let mut cands: Vec<(ListingId, Key, ListingView)> = Vec::new();
         {
-            let g = self.shared.lock();
+            let g = sh.lst();
             for (id, l) in &g.listings {
-                if now >= l.expires || blocked.contains(&l.host) || self.shared.bans.banned(&l.host) {
+                if now >= l.expires || blocked.contains(&l.host) {
                     continue;
                 }
                 let friend = friends.contains(&l.host);
-                if l.friends_only && !friend && l.host != *viewer {
-                    continue;
-                }
-                if filter.build.as_ref().is_some_and(|b| *b != l.build) || filter.place.is_some_and(|p| p != l.place) {
-                    continue;
-                }
-                let free = g.listing_free(l, now);
-                if free == 0 {
+                if (l.friends_only && !friend && l.host != *viewer)
+                    || filter.build.as_ref().is_some_and(|b| *b != l.build)
+                    || filter.place.is_some_and(|p| p != l.place)
+                {
                     continue;
                 }
                 let v = ListingView {
@@ -813,7 +1084,7 @@ impl Finder {
                     tags: l.tags.clone(),
                     place: l.place,
                     slots: l.slots,
-                    free,
+                    free: l.slots,
                     build: l.build.clone(),
                     rom: l.rom.clone(),
                     friends_only: l.friends_only,
@@ -821,8 +1092,23 @@ impl Finder {
                     age_s: now.saturating_sub(l.created) / 1000,
                     tag: l.host_tag.clone(),
                 };
-                if friend { first.push(v) } else { rest.push(v) }
+                cands.push((*id, l.host, v));
             }
+        }
+        // 2. Free slots, under `rms` alone.
+        {
+            let r = sh.rms();
+            for (id, _, v) in &mut cands {
+                v.free = r.listing_free(id, v.slots, now, sh.idle_ms);
+            }
+        }
+        // 3. Bans and the page, unlocked.
+        let (mut first, mut rest) = (Vec::new(), Vec::new());
+        for (_, host, v) in cands {
+            if v.free == 0 || sh.bans.banned(&host) {
+                continue;
+            }
+            if v.friend { first.push(v) } else { rest.push(v) }
         }
         let mut rng = rand::rng();
         first.shuffle(&mut rng);
@@ -832,285 +1118,374 @@ impl Finder {
         first
     }
 
-    fn heartbeat(&self, host: &[u8; 32], id: &ListingId, now: u64) -> Option<u8> {
-        let mut g = self.shared.lock();
-        let ttl = self.shared.listing_ttl_ms;
-        let l = g.listings.get_mut(id).filter(|l| l.host == *host && now < l.expires)?;
-        l.expires = now.saturating_add(ttl);
-        let l = g.listings.get(id)?;
-        Some(g.listing_free(l, now))
+    fn heartbeat(&self, host: &Key, id: &ListingId, now: u64) -> Option<u8> {
+        let sh = &self.shared;
+        let slots = {
+            let mut g = sh.lst();
+            let l = g.listings.get_mut(id).filter(|l| l.host == *host && now < l.expires)?;
+            l.expires = now.saturating_add(sh.listing_ttl_ms);
+            l.slots
+        };
+        Some(sh.rms().listing_free(id, slots, now, sh.idle_ms))
     }
 
-    fn delete(&self, host: &[u8; 32], id: &ListingId) {
-        let mut out = Vec::new();
+    fn delete(&self, host: &Key, id: &ListingId) {
+        let sh = &self.shared;
+        let (mut out, mut gone) = (Vec::new(), Vec::new());
         {
-            let mut g = self.shared.lock();
+            let mut g = sh.lst();
             if g.listings.get(id).is_some_and(|l| l.host == *host) {
-                g.remove_listing(id, &mut out);
+                g.remove_listing(id, &mut out, &mut gone);
             }
         }
-        self.shared.notify(out);
+        sh.rms().unlink(&gone);
+        sh.notify(out);
     }
 
     /// The host and the friends-only flag of a live listing.
-    fn host_of(&self, id: &ListingId, now: u64) -> Option<([u8; 32], bool)> {
-        let g = self.shared.lock();
-        g.listings.get(id).filter(|l| now < l.expires).map(|l| (l.host, l.friends_only))
+    fn host_of(&self, id: &ListingId, now: u64) -> Option<(Key, bool)> {
+        self.shared.lst().listings.get(id).filter(|l| now < l.expires).map(|l| (l.host, l.friends_only))
     }
 
-    /// Record a join request; `(id, new)`.
-    fn join(&self, joiner: [u8; 32], lid: &ListingId, host: &[u8; 32], now: u64) -> Result<(PendingId, bool), FinderError> {
+    /// Is this pending join still held (not dropped since it was made)?
+    fn pending_live(&self, id: &PendingId) -> bool {
+        self.shared.lst().pending.contains_key(id)
+    }
+
+    /// Record a join request; `(id, tell the host)`.
+    fn join(&self, joiner: Key, lid: &ListingId, host: &Key, friend: bool, addr48: IpAddr, now: u64) -> Result<(PendingId, bool), FinderError> {
+        let sh = &self.shared;
         let mut out = Vec::new();
-        let r = {
-            let mut g = self.shared.lock();
-            self.join_locked(&mut g, joiner, lid, host, now, &mut out)
-        };
-        self.shared.notify(out);
+        let r = (|| {
+            let mut g = sh.lst();
+            if !g.listings.get(lid).is_some_and(|l| l.host == *host && now < l.expires) || g.blocked(&joiner, host) {
+                return Err(FinderError::NotFound);
+            }
+            let ids = g.listings.get(lid).map(|l| l.pending.clone()).unwrap_or_default();
+            g.prune(ids, now, &mut out);
+            let ids = g.joins.get(&joiner).cloned().unwrap_or_default();
+            g.prune(ids, now, &mut out);
+            let Some(l) = g.listings.get(lid) else { return Err(FinderError::NotFound) };
+            if let Some(id) = l.pending.iter().find(|id| g.pending.get(*id).is_some_and(|p| p.joiner == joiner)) {
+                return Ok((*id, false));
+            }
+            let ghost = l.declined.contains(&joiner);
+            if !ghost {
+                // lst -> rms order.
+                let r = sh.rms();
+                if r.room_of(lid, now).is_some_and(|(_, room)| room.holds(&joiner, now, sh.idle_ms)) {
+                    return Err(FinderError::Already);
+                }
+                if r.listing_free(lid, l.slots, now, sh.idle_ms) == 0 {
+                    return Err(FinderError::Full);
+                }
+                drop(r);
+                let live: Vec<&Pending> = l.pending.iter().filter_map(|id| g.pending.get(id)).filter(|p| !p.ghost).collect();
+                let all = live.len();
+                let strangers = live.iter().filter(|p| !p.friend).count();
+                let same_site = live.iter().filter(|p| !p.friend && p.addr48 == addr48).count();
+                let cap_all = sh.pending_per_listing.saturating_add(sh.friends_reserved);
+                if all >= cap_all
+                    || (!friend && (strangers >= sh.pending_per_listing || same_site >= sh.per_addr48))
+                {
+                    return Err(FinderError::Busy);
+                }
+            }
+            if g.joins.get(&joiner).map_or(0, Vec::len) >= sh.joins_per_key {
+                return Err(FinderError::Limit);
+            }
+            if g.pending.len() >= sh.pending_max {
+                let mut gone = Vec::new();
+                sh.try_sweep_lst(&mut g, now, &mut out, &mut gone);
+                sh.rms().unlink(&gone);
+                if g.pending.len() >= sh.pending_max || !g.listings.contains_key(lid) {
+                    return Err(FinderError::Busy);
+                }
+            }
+            let id = random16();
+            let p = Pending { listing: *lid, host: *host, joiner, expires: now.saturating_add(sh.join_ttl_ms), ghost, friend, addr48 };
+            g.pending.insert(id, p);
+            if let Some(l) = g.listings.get_mut(lid) {
+                l.pending.push(id);
+            }
+            g.joins.entry(joiner).or_default().push(id);
+            Ok((id, !ghost))
+        })();
+        sh.notify(out);
         r
     }
 
-    fn join_locked(
-        &self,
-        g: &mut Table,
-        joiner: [u8; 32],
-        lid: &ListingId,
-        host: &[u8; 32],
-        now: u64,
-        out: &mut Vec<Notice>,
-    ) -> Result<(PendingId, bool), FinderError> {
-        if !g.listings.get(lid).is_some_and(|l| l.host == *host && now < l.expires) {
-            return Err(FinderError::NotFound);
-        }
-        g.prune_listing(lid, now, out);
-        g.prune_joiner(&joiner, now, out);
-        let Some(l) = g.listings.get(lid) else { return Err(FinderError::NotFound) };
-        if let Some(id) = l.pending.iter().find(|id| g.pending.get(*id).is_some_and(|p| p.joiner == joiner)) {
-            return Ok((*id, false));
-        }
-        if l.room.and_then(|r| g.rooms.get(&r)).is_some_and(|r| r.holds(&joiner, now)) {
-            return Err(FinderError::Already);
-        }
-        if g.listing_free(l, now) == 0 {
-            return Err(FinderError::Full);
-        }
-        if l.pending.len() >= self.shared.pending_per_listing {
-            return Err(FinderError::Busy);
-        }
-        if g.joins.get(&joiner).map_or(0, Vec::len) >= self.shared.joins_per_key {
-            return Err(FinderError::Limit);
-        }
-        if g.pending.len() >= self.shared.pending_max {
-            self.shared.try_sweep(g, now, out);
-            if g.pending.len() >= self.shared.pending_max {
-                return Err(FinderError::Busy);
-            }
-        }
-        let id = random16();
-        g.pending.insert(id, Pending { listing: *lid, host: *host, joiner, expires: now.saturating_add(self.shared.join_ttl_ms) });
-        if let Some(l) = g.listings.get_mut(lid) {
-            l.pending.push(id);
-        }
-        g.joins.entry(joiner).or_default().push(id);
-        Ok((id, true))
+    /// The joiner of a live pending join the host can answer.
+    fn joiner_of(&self, host: &Key, pid: &PendingId, now: u64) -> Option<Key> {
+        let g = self.shared.lst();
+        g.pending.get(pid).filter(|p| p.host == *host && !p.ghost && now < p.expires).map(|p| p.joiner)
+    }
+
+    /// Drop a pending join silently (a block found by the handler).
+    fn drop_silently(&self, pid: &PendingId) {
+        let mut out = Vec::new();
+        self.shared.lst().drop_pending(pid, false, &mut out);
+        self.shared.notify(out);
     }
 
     /// The host answers; on accept, the joiner and its ticket.
-    fn answer(&self, host: &[u8; 32], pid: &PendingId, accept: bool, now: u64) -> Result<Option<([u8; 32], Ticket)>, FinderError> {
+    fn answer(&self, host: &Key, pid: &PendingId, accept: bool, now: u64) -> Result<Option<(Key, Ticket)>, FinderError> {
+        let sh = &self.shared;
         let mut out = Vec::new();
-        let r = {
-            let mut g = self.shared.lock();
-            self.answer_locked(&mut g, host, pid, accept, now, &mut out)
-        };
-        self.shared.notify(out);
-        r
-    }
-
-    fn answer_locked(
-        &self,
-        g: &mut Table,
-        host: &[u8; 32],
-        pid: &PendingId,
-        accept: bool,
-        now: u64,
-        out: &mut Vec<Notice>,
-    ) -> Result<Option<([u8; 32], Ticket)>, FinderError> {
-        let Some(p) = g.pending.get(pid) else { return Err(FinderError::NotFound) };
-        if p.host != *host {
-            return Err(FinderError::NotFound);
-        }
-        let (joiner, lid) = (p.joiner, p.listing);
-        if now >= p.expires || self.shared.bans.banned(&joiner) {
-            g.drop_pending(pid, true, out);
-            return Err(FinderError::NotFound);
-        }
-        if !accept {
-            g.drop_pending(pid, true, out);
-            return Ok(None);
-        }
-        let Some(rid) = g.listings.get(&lid).and_then(|l| l.room).filter(|r| g.rooms.contains_key(r)) else {
-            return Err(FinderError::NoRoom);
-        };
-        let slot = g.rooms.get(&rid).and_then(|r| r.free_slot(now)).ok_or(FinderError::Full)?;
-        // Answered: the notice is retracted from the host, the joiner hears JoinAccepted instead.
-        g.drop_pending(pid, false, out);
-        let t = g
-            .mint(&rid, joiner, slot, false, now.saturating_add(self.shared.ticket_ttl_ms))
-            .ok_or(FinderError::NotFound)?;
-        Ok(Some((joiner, t)))
-    }
-
-    /// Make a room (for `listing`, or an invitation room) and the host's ticket.
-    fn create_room(&self, host: [u8; 32], listing: Option<&ListingId>, addr: IpAddr, now: u64) -> Result<(RoomId, Ticket), FinderError> {
-        let mut out = Vec::new();
-        let r = {
-            let mut g = self.shared.lock();
-            self.create_room_locked(&mut g, host, listing, addr, now, &mut out)
-        };
-        self.shared.notify(out);
-        r
-    }
-
-    fn create_room_locked(
-        &self,
-        g: &mut Table,
-        host: [u8; 32],
-        listing: Option<&ListingId>,
-        addr: IpAddr,
-        now: u64,
-        out: &mut Vec<Notice>,
-    ) -> Result<(RoomId, Ticket), FinderError> {
-        let addr = bucket_ip(addr);
-        let mut guests = self.shared.max_guests;
-        if let Some(lid) = listing {
-            let l = g.listings.get(lid).filter(|l| l.host == host && now < l.expires).ok_or(FinderError::NotFound)?;
-            if l.room.is_some_and(|r| g.rooms.contains_key(&r)) {
-                return Err(FinderError::Exists);
+        let r = (|| {
+            let mut g = sh.lst();
+            let Some(p) = g.pending.get(pid).filter(|p| p.host == *host && !p.ghost) else {
+                return Err(FinderError::NotFound);
+            };
+            let (joiner, lid, expired) = (p.joiner, p.listing, now >= p.expires);
+            if g.blocked(host, &joiner) {
+                g.drop_pending(pid, false, &mut out);
+                return Err(FinderError::NotFound);
             }
-            guests = l.slots;
-        }
-        if g.rooms_by_key.get(&host).copied().unwrap_or(0) >= self.shared.rooms_per_key
-            || g.rooms_by_addr.get(&addr).copied().unwrap_or(0) >= self.shared.rooms_per_addr
-        {
+            if expired {
+                g.drop_pending(pid, true, &mut out);
+                return Err(FinderError::NotFound);
+            }
+            if !accept {
+                g.drop_pending(pid, true, &mut out);
+                if let Some(l) = g.listings.get_mut(&lid) {
+                    l.decline(joiner);
+                }
+                return Ok(None);
+            }
+            // lst -> rms order.
+            let mut r = sh.rms();
+            let Some((rid, room)) = r.room_of(&lid, now) else { return Err(FinderError::NoRoom) };
+            let slot = room.free_slot(now, sh.idle_ms).ok_or(FinderError::Full)?;
+            // Answered: the notice is retracted from the host; the joiner hears JoinAccepted.
+            g.drop_pending(pid, false, &mut out);
+            let t = r.mint(&rid, joiner, slot, false, now.saturating_add(sh.ticket_ttl_ms)).ok_or(FinderError::NotFound)?;
+            Ok(Some((joiner, t)))
+        })();
+        sh.notify(out);
+        r
+    }
+
+    fn room_caps(&self, r: &mut Rms, host: &Key, aged: bool, a64: IpAddr, a48: IpAddr, now: u64) -> Result<(), FinderError> {
+        let sh = &self.shared;
+        let per_key = if aged { sh.rooms_per_key } else { sh.rooms_per_new_key };
+        let over = |r: &Rms| {
+            r.by_key.get(host).copied().unwrap_or(0) >= per_key
+                || r.by_addr64.get(&a64).copied().unwrap_or(0) >= sh.rooms_per_addr64
+                || r.by_addr48.get(&a48).copied().unwrap_or(0) >= sh.rooms_per_addr48
+        };
+        if over(r) {
             // Lapsed rooms may still be counted.
-            self.shared.try_sweep(g, now, out);
-            if g.rooms_by_key.get(&host).copied().unwrap_or(0) >= self.shared.rooms_per_key
-                || g.rooms_by_addr.get(&addr).copied().unwrap_or(0) >= self.shared.rooms_per_addr
-            {
+            sh.try_sweep_rms(r, now);
+            if over(r) {
                 return Err(FinderError::Limit);
             }
         }
-        if g.rooms.len() >= self.shared.rooms_max {
-            self.shared.try_sweep(g, now, out);
-            if g.rooms.len() >= self.shared.rooms_max {
-                return Err(FinderError::Unavailable);
-            }
+        if r.rooms.len() >= sh.rooms_max {
+            sh.try_sweep_rms(r, now);
         }
+        if r.rooms.len() >= sh.rooms_max || (!aged && r.fresh >= sh.rooms_fresh_max) {
+            return Err(FinderError::Unavailable);
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn new_room(&self, r: &mut Rms, host: Key, listing: Option<ListingId>, guests: u8, aged: bool, addr: IpAddr, now: u64) -> Result<(RoomId, Ticket), FinderError> {
+        let sh = &self.shared;
+        let (a64, a48) = (bucket_ip(addr), bucket_ip48(addr));
+        self.room_caps(r, &host, aged, a64, a48, now)?;
         let rid = random16();
-        g.rooms.insert(
+        r.rooms.insert(
             rid,
             Room {
                 host,
-                addr,
-                listing: listing.copied(),
+                addr64: a64,
+                addr48: a48,
+                listing,
+                for_listing: listing.is_some(),
+                aged,
                 guests,
                 members: Vec::new(),
                 tickets: HashMap::new(),
                 invites: HashMap::new(),
                 blocked: HashSet::new(),
                 kicks: Vec::new(),
-                expires: now.saturating_add(self.shared.room_ttl_ms),
+                created: now,
+                expires: Arc::new(AtomicU64::new(now.saturating_add(sh.room_ttl_ms))),
             },
         );
-        *g.rooms_by_key.entry(host).or_insert(0) += 1;
-        *g.rooms_by_addr.entry(addr).or_insert(0) += 1;
-        if let Some(l) = listing.and_then(|lid| g.listings.get_mut(lid)) {
-            l.room = Some(rid);
+        *r.by_key.entry(host).or_insert(0) += 1;
+        *r.by_addr64.entry(a64).or_insert(0) += 1;
+        *r.by_addr48.entry(a48).or_insert(0) += 1;
+        if !aged {
+            r.fresh += 1;
         }
-        let t = g
-            .mint(&rid, host, 0, true, now.saturating_add(self.shared.ticket_ttl_ms))
-            .ok_or(FinderError::Unavailable)?;
+        if let Some(l) = listing {
+            r.by_listing.insert(l, rid);
+        }
+        let t = r.mint(&rid, host, 0, true, now.saturating_add(sh.ticket_ttl_ms)).ok_or(FinderError::Unavailable)?;
         Ok((rid, t))
     }
 
+    /// The room of the host's listing and a host ticket: a new room, or a fresh host ticket for
+    /// the existing one.
+    fn listing_room(&self, host: Key, lid: &ListingId, aged: bool, addr: IpAddr, now: u64) -> Result<(RoomId, Ticket), FinderError> {
+        let sh = &self.shared;
+        let g = sh.lst();
+        let l = g.listings.get(lid).filter(|l| l.host == host && now < l.expires).ok_or(FinderError::NotFound)?;
+        // A new key only hosts friends-only games.
+        if !aged && !l.friends_only {
+            return Err(FinderError::Limit);
+        }
+        let slots = l.slots;
+        let mut r = sh.rms();
+        if let Some((rid, _)) = r.room_of(lid, now) {
+            let t = r.mint(&rid, host, 0, true, now.saturating_add(sh.ticket_ttl_ms)).ok_or(FinderError::NotFound)?;
+            return Ok((rid, t));
+        }
+        self.new_room(&mut r, host, Some(*lid), slots, aged, addr, now)
+    }
+
+    /// An invitation room for `friend`, with the invitation; all or nothing.
+    fn invite_room(&self, host: Key, friend: Key, aged: bool, addr: IpAddr, now: u64) -> Result<(RoomId, Ticket), FinderError> {
+        let sh = &self.shared;
+        if sh.lst().blocked(&host, &friend) {
+            return Err(FinderError::NotFound);
+        }
+        let mut r = sh.rms();
+        let made = self.new_room(&mut r, host, None, sh.max_guests, aged, addr, now)?;
+        match r.rooms.get_mut(&made.0) {
+            Some(room) => {
+                room.invites.insert(friend, now.saturating_add(sh.invite_ttl_ms));
+                Ok(made)
+            }
+            None => {
+                r.remove_room(&made.0);
+                Err(FinderError::Unavailable)
+            }
+        }
+    }
+
     /// The host of a live room.
-    fn room_host(&self, rid: &RoomId, now: u64) -> Option<[u8; 32]> {
-        self.shared.lock().rooms.get(rid).filter(|r| now < r.expires).map(|r| r.host)
+    fn room_host(&self, rid: &RoomId, now: u64) -> Option<Key> {
+        self.shared.rms().rooms.get(rid).filter(|r| r.alive(now)).map(|r| r.host)
     }
 
     /// Invite `friend` to the host's room.
-    fn invite(&self, host: &[u8; 32], rid: &RoomId, friend: [u8; 32], now: u64) -> Result<(), FinderError> {
-        let mut g = self.shared.lock();
-        let ttl = self.shared.invite_ttl_ms;
-        let room = g.rooms.get_mut(rid).filter(|r| r.host == *host && now < r.expires).ok_or(FinderError::NotFound)?;
+    fn invite(&self, host: &Key, rid: &RoomId, friend: Key, now: u64) -> Result<(), FinderError> {
+        let sh = &self.shared;
+        if sh.lst().blocked(host, &friend) {
+            return Err(FinderError::NotFound);
+        }
+        let mut r = sh.rms();
+        let room = r.rooms.get_mut(rid).filter(|x| x.host == *host && x.alive(now)).ok_or(FinderError::NotFound)?;
         if room.blocked.contains(&key_hash(&friend)) {
             return Err(FinderError::NotFound);
         }
-        if room.holds(&friend, now) {
+        if room.holds(&friend, now, sh.idle_ms) {
             return Err(FinderError::Already);
         }
         room.invites.retain(|_, until| now < *until);
-        let open = room.invites.len();
-        if !room.invites.contains_key(&friend) && open >= usize::from(room.free(now)) {
+        if !room.invites.contains_key(&friend) && room.invites.len() >= usize::from(room.free(now, sh.idle_ms)) {
             return Err(FinderError::Full);
         }
-        room.invites.insert(friend, now.saturating_add(ttl));
+        room.invites.insert(friend, now.saturating_add(sh.invite_ttl_ms));
         Ok(())
     }
 
-    /// The invited `friend` takes its place: a ticket.
-    fn accept_invite(&self, friend: &[u8; 32], rid: &RoomId, now: u64) -> Result<(Ticket, u8), FinderError> {
-        let mut g = self.shared.lock();
-        let ttl = self.shared.ticket_ttl_ms;
-        let room = g.rooms.get_mut(rid).filter(|r| now < r.expires).ok_or(FinderError::NotFound)?;
-        let until = room.invites.remove(friend).ok_or(FinderError::NotFound)?;
-        if now >= until || room.blocked.contains(&key_hash(friend)) {
+    /// The invited `friend` takes its place: a ticket. The invitation is used only on success.
+    fn accept_invite(&self, friend: &Key, rid: &RoomId, now: u64) -> Result<(Ticket, u8), FinderError> {
+        let sh = &self.shared;
+        let host = self.room_host(rid, now).ok_or(FinderError::NotFound)?;
+        if sh.lst().blocked(friend, &host) {
             return Err(FinderError::NotFound);
         }
-        let slot = room.free_slot(now).ok_or(FinderError::Full)?;
-        let t = g.mint(rid, *friend, slot, false, now.saturating_add(ttl)).ok_or(FinderError::NotFound)?;
+        let mut r = sh.rms();
+        let room = r.rooms.get_mut(rid).filter(|x| x.alive(now) && x.host == host).ok_or(FinderError::NotFound)?;
+        let until = room.invites.get(friend).copied().ok_or(FinderError::NotFound)?;
+        if now >= until || room.blocked.contains(&key_hash(friend)) {
+            room.invites.remove(friend);
+            return Err(FinderError::NotFound);
+        }
+        if room.holds(friend, now, sh.idle_ms) {
+            return Err(FinderError::Already);
+        }
+        let slot = room.free_slot(now, sh.idle_ms).ok_or(FinderError::Full)?;
+        room.invites.remove(friend);
+        let t = r.mint(rid, *friend, slot, false, now.saturating_add(sh.ticket_ttl_ms)).ok_or(FinderError::NotFound)?;
         Ok((t, slot))
     }
 }
 
 impl Tickets {
     /// Use `ticket` for the key whose [`key_hash`] is `joiner_key_hash`. Single use: the ticket
-    /// becomes the room member at its slot (replacing whoever held that slot) and the room is
-    /// touched. `None` for an unknown or expired ticket (an expired one is dropped), a ticket of
-    /// another key (not consumed), a banned key or a key blocked in that room.
+    /// becomes the room member at its slot and the room is touched. `None` for an unknown or
+    /// expired ticket (an expired one is dropped), a ticket of another key (not consumed), a
+    /// banned key, a key blocked in that room, or a slot that a live member of another key holds
+    /// (not consumed; an idle one there is dropped and kicked). The same key in the same slot (a
+    /// reconnect) replaces its old membership. Bans are checked with no lock held.
     #[must_use]
     pub fn redeem(&self, ticket: &[u8; 16], joiner_key_hash: &[u8; 32], now_ms: u64) -> Option<RoomSlot> {
-        let mut g = self.shared.lock();
+        let sh = &self.shared;
+        let key = {
+            let mut g = sh.rms();
+            let g = &mut *g;
+            let rid = *g.tickets.get(ticket)?;
+            let Some(room) = g.rooms.get_mut(&rid) else {
+                g.tickets.remove(ticket);
+                return None;
+            };
+            let entry = room.tickets.get(ticket)?;
+            if now_ms >= entry.expires || !room.alive(now_ms) {
+                room.tickets.remove(ticket);
+                g.tickets.remove(ticket);
+                return None;
+            }
+            let kh = key_hash(&entry.key);
+            if kh != *joiner_key_hash || room.blocked.contains(&kh) {
+                return None;
+            }
+            entry.key
+        };
+        if sh.bans.banned(&key) {
+            return None;
+        }
+        let mut g = sh.rms();
         let g = &mut *g;
         let rid = *g.tickets.get(ticket)?;
-        let room_ttl = self.shared.room_ttl_ms;
-        let Some(room) = g.rooms.get_mut(&rid) else {
-            g.tickets.remove(ticket);
-            return None;
-        };
-        let entry = room.tickets.get(ticket)?;
-        if now_ms >= entry.expires || now_ms >= room.expires {
-            room.tickets.remove(ticket);
-            g.tickets.remove(ticket);
+        let room = g.rooms.get_mut(&rid)?;
+        let entry = room.tickets.get(ticket).filter(|e| e.key == key && now_ms < e.expires)?;
+        let slot = entry.slot;
+        let host = entry.host;
+        if room.members.iter().any(|m| m.slot == slot && m.key != key && Room::fresh(m, now_ms, sh.idle_ms)) {
             return None;
         }
-        let kh = key_hash(&entry.key);
-        if kh != *joiner_key_hash || room.blocked.contains(&kh) || self.shared.bans.banned(&entry.key) {
-            return None;
+        let mut kicked = Vec::new();
+        room.members.retain(|m| {
+            if m.slot == slot && m.key != key {
+                kicked.push((m.slot, key_hash(&m.key)));
+                false
+            } else {
+                m.key != key
+            }
+        });
+        for (s, kh) in kicked {
+            room.kick(s, kh, now_ms);
         }
-        let entry = room.tickets.remove(ticket)?;
+        room.tickets.remove(ticket);
         g.tickets.remove(ticket);
-        room.members.retain(|(s, k)| *s != entry.slot && *k != entry.key);
-        room.members.push((entry.slot, entry.key));
-        room.expires = now_ms.saturating_add(room_ttl);
-        Some(RoomSlot { room: rid, slot: entry.slot, key_hash: kh, host: entry.host })
+        room.members.push(Member { slot, key, seen: Arc::new(AtomicU64::new(now_ms)) });
+        room.expires.fetch_max(now_ms.saturating_add(sh.room_ttl_ms), Ordering::Relaxed);
+        Some(RoomSlot { room: rid, slot, key_hash: *joiner_key_hash, host })
     }
 
     /// A new ticket for the host of `room` (slot 0), for example to reconnect. `None` unless
-    /// `host_key` hosts that live room.
+    /// `host_key` hosts that live room. One host ticket per room at a time.
     #[must_use]
     pub fn mint_host_ticket(&self, room: &RoomId, host_key: &[u8; 32], now_ms: u64) -> Option<Ticket> {
-        let mut g = self.shared.lock();
-        if !g.rooms.get(room).is_some_and(|r| r.host == *host_key && now_ms < r.expires) {
+        let mut g = self.shared.rms();
+        if !g.rooms.get(room).is_some_and(|r| r.host == *host_key && r.alive(now_ms)) {
             return None;
         }
         let ttl = self.shared.ticket_ttl_ms;
@@ -1120,7 +1495,7 @@ impl Tickets {
     /// Tickets held (lapsed ones until swept).
     #[must_use]
     pub fn len(&self) -> usize {
-        self.shared.lock().tickets.len()
+        self.shared.rms().tickets.len()
     }
 
     /// True when no ticket is held.
@@ -1131,61 +1506,75 @@ impl Tickets {
 }
 
 impl Rooms {
-    /// The member at `slot` left: its slot is free again. The host's slot (0) closes the room.
-    pub fn leave(&self, room: &RoomId, slot: u8) {
-        let mut g = self.shared.lock();
-        if slot == 0 {
+    /// The member with this slot and key hash left: its slot is free again. Nothing happens if
+    /// the slot holds someone else (a stale kick). The host (slot 0, its key hash) closes the room.
+    pub fn leave(&self, room: &RoomId, slot: u8, key_hash_of: &[u8; 32]) {
+        let mut g = self.shared.rms();
+        let Some(r) = g.rooms.get_mut(room) else { return };
+        if slot == 0 && key_hash(&r.host) == *key_hash_of {
             g.remove_room(room);
             return;
         }
-        if let Some(r) = g.rooms.get_mut(room) {
-            r.members.retain(|(s, _)| *s != slot);
-        }
+        r.members.retain(|m| !(m.slot == slot && key_hash(&m.key) == *key_hash_of));
     }
 
     /// Close `room`: its tickets are void and its listing has no room any more.
     pub fn close(&self, room: &RoomId) {
-        self.shared.lock().remove_room(room);
+        self.shared.rms().remove_room(room);
     }
 
-    /// Keep `room` alive for another `room_ttl_s` (the relay calls this on traffic). False for
-    /// an unknown or lapsed room.
+    /// Keep `room` alive for another `room_ttl_s`. Takes the lock: prefer [`Rooms::toucher`] on the
+    /// packet path. False for an unknown or lapsed room.
     pub fn touch(&self, room: &RoomId, now_ms: u64) -> bool {
-        let mut g = self.shared.lock();
-        let ttl = self.shared.room_ttl_ms;
-        match g.rooms.get_mut(room).filter(|r| now_ms < r.expires) {
+        let g = self.shared.rms();
+        match g.rooms.get(room).filter(|r| r.alive(now_ms)) {
             Some(r) => {
-                r.expires = now_ms.saturating_add(ttl);
+                r.expires.fetch_max(now_ms.saturating_add(self.shared.room_ttl_ms), Ordering::Relaxed);
                 true
             }
             None => false,
         }
     }
 
+    /// A lock-free handle that keeps `room` alive and, if a member with this key hash is in it,
+    /// marks that member as seen. Take it once (after [`Tickets::redeem`]) and call
+    /// [`Toucher::touch`] at most about once per second.
+    #[must_use]
+    pub fn toucher(&self, room: &RoomId, key_hash_of: &[u8; 32]) -> Option<Toucher> {
+        let g = self.shared.rms();
+        let r = g.rooms.get(room)?;
+        let member = r.members.iter().find(|m| key_hash(&m.key) == *key_hash_of).map(|m| m.seen.clone());
+        Some(Toucher { room: r.expires.clone(), member, room_ttl_ms: self.shared.room_ttl_ms })
+    }
+
     /// `(slot, key hash)` of the members (redeemed tickets), or `None` for an unknown room.
     #[must_use]
     pub fn members(&self, room: &RoomId) -> Option<Vec<(u8, [u8; 32])>> {
-        let g = self.shared.lock();
-        g.rooms.get(room).map(|r| r.members.iter().map(|(s, k)| (*s, key_hash(k))).collect())
+        let g = self.shared.rms();
+        g.rooms.get(room).map(|r| r.members.iter().map(|m| (m.slot, key_hash(&m.key))).collect())
     }
 
-    /// Was the key with this hash dropped from `room` by a block (it may not come back)?
+    /// Was the key with this hash dropped from `room` by a block or ban (it may not come back)?
     #[must_use]
-    pub fn is_blocked(&self, room: &RoomId, key_hash: &[u8; 32]) -> bool {
-        self.shared.lock().rooms.get(room).is_some_and(|r| r.blocked.contains(key_hash))
+    pub fn is_blocked(&self, room: &RoomId, key_hash_of: &[u8; 32]) -> bool {
+        self.shared.rms().rooms.get(room).is_some_and(|r| r.blocked.contains(key_hash_of))
     }
 
-    /// The `(slot, key hash)` members the relay must drop now (blocks), taken once.
+    /// The `(slot, key hash)` members the relay must drop now (blocks, bans, idle), taken once;
+    /// taking them frees the held slots. Pass each to [`Rooms::leave`] after dropping it.
     #[must_use]
     pub fn take_kicks(&self, room: &RoomId) -> Vec<(u8, [u8; 32])> {
-        let mut g = self.shared.lock();
-        g.rooms.get_mut(room).map(|r| std::mem::take(&mut r.kicks)).unwrap_or_default()
+        let mut g = self.shared.rms();
+        g.rooms
+            .get_mut(room)
+            .map(|r| std::mem::take(&mut r.kicks).into_iter().map(|k| (k.slot, k.kh)).collect())
+            .unwrap_or_default()
     }
 
     /// Rooms held (lapsed ones until swept).
     #[must_use]
     pub fn len(&self) -> usize {
-        self.shared.lock().rooms.len()
+        self.shared.rms().rooms.len()
     }
 
     /// True when no room is held.
@@ -1236,9 +1625,7 @@ impl FinderLimits {
 
 /// `426` with a message a player can read.
 fn upgrade_required(min: u32, now: u64) -> Response {
-    let message = format!(
-        "This version of SkyPC is too old for online play. Please update to build {min} or newer."
-    );
+    let message = format!("This version of SkyPC is too old for online play. Please update to build {min} or newer.");
     let mut r = (
         StatusCode::UPGRADE_REQUIRED,
         Json(serde_json::json!({ "error": "upgrade_required", "message": message, "min_build": min, "server_ms": now })),
@@ -1256,7 +1643,6 @@ fn failure(e: FinderError, now: u64) -> Response {
         FinderError::Busy => (StatusCode::CONFLICT, "busy"),
         FinderError::Limit => (StatusCode::CONFLICT, "limit"),
         FinderError::NoRoom => (StatusCode::CONFLICT, "no_room"),
-        FinderError::Exists => (StatusCode::CONFLICT, "exists"),
         FinderError::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
     };
     error_with(status, code, now)
@@ -1274,13 +1660,27 @@ fn invalid(now: u64) -> Response {
     error_with(StatusCode::BAD_REQUEST, "invalid", now)
 }
 
-/// The build check and the buckets of a finder route; `Ok` is the time, `Err` the answer.
-fn gate(st: &AppState, me: &[u8; 32], peer: SocketAddr, headers: &HeaderMap, kind: Gate) -> Result<(u64, IpAddr), Response> {
+fn too_soon(now: u64) -> Response {
+    error_with(StatusCode::TOO_MANY_REQUESTS, "too_soon", now)
+}
+
+/// Is `me` older than the new-key wait?
+fn aged(st: &AppState, me: &Key, now: u64) -> bool {
+    st.store()
+        .cache()
+        .created_ms(me)
+        .is_some_and(|c| now >= c.saturating_add(st.new_key_wait_ms()))
+}
+
+/// The build check and the buckets of a finder route; `Ok` is the time and client address.
+fn gate(st: &AppState, me: &Key, peer: SocketAddr, headers: &HeaderMap, kind: Gate) -> Result<(u64, IpAddr), Response> {
     let now = st.auth().now_ms();
     let l = st.finder_limits();
-    let build = headers.get(HDR_BUILD).and_then(|v| v.to_str().ok()).and_then(build_number);
-    if build.is_none_or(|b| b < l.min_build) {
-        return Err(upgrade_required(l.min_build, now));
+    if l.min_build > 0 {
+        let build = headers.get(HDR_BUILD).and_then(|v| v.to_str().ok()).and_then(build_number);
+        if build.is_none_or(|b| b < l.min_build) {
+            return Err(upgrade_required(l.min_build, now));
+        }
     }
     let limited = || error_response(AuthError::Limited, now);
     let addr = st.auth().client_addr(headers, Some(peer.ip())).ok_or_else(limited)?;
@@ -1325,10 +1725,15 @@ pub async fn publish(
         Err(r) => return r,
     };
     let Ok(b) = serde_json::from_slice::<ListingBody>(&body) else { return invalid(now) };
+    let finder = st.finder();
     let mut seen = HashSet::new();
     let tags_ok = b.tags.len() <= MAX_TAGS && b.tags.iter().all(|t| usize::from(*t) < TAGS.len() && seen.insert(*t));
-    let max_guests = st.finder().max_guests();
-    if usize::from(b.preset) >= PRESETS.len() || !tags_ok || !(1..=max_guests.min(3)).contains(&b.slots) || !rom_ok(&b.rom) {
+    let max_guests = finder.max_guests();
+    if usize::from(b.preset) >= PRESETS.len()
+        || !tags_ok
+        || !(1..=max_guests.min(3)).contains(&b.slots)
+        || !finder.rom_known(&b.rom)
+    {
         return invalid(now);
     }
     let min = st.finder_limits().min_build;
@@ -1337,15 +1742,9 @@ pub async fn publish(
         Some(n) if n < min => return upgrade_required(min, now),
         Some(_) => {}
     }
-    if !b.friends_only {
-        let aged = st
-            .store()
-            .cache()
-            .created_ms(&me)
-            .is_some_and(|c| now >= c.saturating_add(st.new_key_wait_ms()));
-        if !aged {
-            return error_with(StatusCode::TOO_MANY_REQUESTS, "too_soon", now);
-        }
+    let is_aged = aged(&st, &me, now);
+    if !b.friends_only && !is_aged {
+        return too_soon(now);
     }
     let host_tag = if b.show_tag {
         match st.store().call_async(move |db| db.tag_of(me)).await {
@@ -1366,10 +1765,10 @@ pub async fn publish(
         host_tag,
         friends_only: b.friends_only,
     };
-    match st.finder().publish(me, spec, now) {
+    match finder.publish(me, spec, is_aged, now) {
         Ok(id) => (
             StatusCode::CREATED,
-            Json(serde_json::json!({ "id": hex(&id), "expires_s": st.finder().listing_ttl_s() })),
+            Json(serde_json::json!({ "id": hex(&id), "expires_s": finder.listing_ttl_s() })),
         )
             .into_response(),
         Err(e) => failure(e, now),
@@ -1465,7 +1864,7 @@ pub async fn join(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    let (now, _) = match gate(&st, &me, peer, &headers, Gate::Write) {
+    let (now, addr) = match gate(&st, &me, peer, &headers, Gate::Write) {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -1487,11 +1886,20 @@ pub async fn join(
     if blocked || (friends_only && !friends) {
         return not_found(now);
     }
-    match finder.join(me, &lid, &host, now) {
-        Ok((pid, new)) => {
+    if !friends && !aged(&st, &me, now) {
+        return too_soon(now);
+    }
+    // `join` re-checks the listing and the blocks recorded since the store was read.
+    match finder.join(me, &lid, &host, friends, bucket_ip48(addr), now) {
+        Ok((pid, tell)) => {
             let id = hex(&pid);
-            if new {
+            if tell {
                 st.hub().push_from(host, Some(me), Event::JoinRequest { id: id.clone(), tag });
+                // Dropped meanwhile (a block, the listing gone): take the notice back.
+                if !finder.pending_live(&pid) {
+                    st.hub()
+                        .retract(&host, |e| matches!(e, Event::JoinRequest { id: x, .. } if *x == id));
+                }
             }
             (StatusCode::ACCEPTED, Json(serde_json::json!({ "pending_id": id }))).into_response()
         }
@@ -1520,7 +1928,20 @@ pub async fn answer(
     };
     let Ok(b) = serde_json::from_slice::<AnswerBody>(&body) else { return invalid(now) };
     let Some(pid) = parse_id(&id) else { return not_found(now) };
-    match st.finder().answer(&me, &pid, b.accept, now) {
+    let finder = st.finder();
+    if b.accept {
+        // The relation may have changed since the request: look again.
+        let Some(joiner) = finder.joiner_of(&me, &pid, now) else { return not_found(now) };
+        match st.store().call_async(move |db| db.relation(&me, &joiner)).await {
+            Ok(Ok((_, false))) if !st.store().cache().banned(&joiner) => {}
+            Ok(Ok(_)) => {
+                finder.drop_silently(&pid);
+                return not_found(now);
+            }
+            Ok(Err(_)) | Err(_) => return unavailable(now),
+        }
+    }
+    match finder.answer(&me, &pid, b.accept, now) {
         Ok(accepted) => {
             if let Some((joiner, ticket)) = accepted {
                 st.hub().push_from(joiner, Some(me), Event::JoinAccepted { ticket });
@@ -1546,7 +1967,7 @@ struct InviteBody {
 
 /// The key of friend `tag` of `me` (unblocked, not banned, not `me`) and `me`'s own tag;
 /// `Err` is the answer.
-async fn friend_of(st: &AppState, me: [u8; 32], tag: &str, now: u64) -> Result<([u8; 32], String), Response> {
+async fn friend_of(st: &AppState, me: Key, tag: &str, now: u64) -> Result<(Key, String), Response> {
     let (name, number) = crate::friends::parse_tag(tag).ok_or_else(|| invalid(now))?;
     let name = name.to_string();
     let got = st
@@ -1581,21 +2002,19 @@ pub async fn create_room(
     };
     let Ok(b) = serde_json::from_slice::<RoomBody>(&body) else { return invalid(now) };
     let finder = st.finder();
+    let is_aged = aged(&st, &me, now);
     let made = match (b.listing_id, b.invite_tag) {
         (Some(lid), None) => {
             let Some(lid) = parse_id(&lid) else { return not_found(now) };
-            finder.create_room(me, Some(&lid), addr, now)
+            finder.listing_room(me, &lid, is_aged, addr, now)
         }
         (None, Some(tag)) => {
             let (friend, mine) = match friend_of(&st, me, &tag, now).await {
                 Ok(x) => x,
                 Err(r) => return r,
             };
-            let made = finder.create_room(me, None, addr, now);
+            let made = finder.invite_room(me, friend, is_aged, addr, now);
             if let Ok((rid, _)) = &made {
-                if let Err(e) = finder.invite(&me, rid, friend, now) {
-                    return failure(e, now);
-                }
                 st.hub().push_from(friend, Some(me), Event::Invite { room: hex(rid), tag: mine });
             }
             made
@@ -1668,7 +2087,9 @@ pub async fn accept_invite(
         Ok(Err(_)) | Err(_) => return unavailable(now),
     }
     match finder.accept_invite(&me, &rid, now) {
-        Ok((ticket, slot)) => Json(serde_json::json!({ "room": hex(&rid), "ticket": hex(&ticket), "slot": slot })).into_response(),
+        Ok((ticket, slot)) => {
+            Json(serde_json::json!({ "room": hex(&rid), "ticket": hex(&ticket), "slot": slot })).into_response()
+        }
         Err(e) => failure(e, now),
     }
 }
@@ -1676,6 +2097,10 @@ pub async fn accept_invite(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::{MemoryKeys, NoBans};
+    use crate::clock::TestClock;
+    use std::sync::OnceLock;
+    use std::sync::atomic::AtomicBool;
 
     #[test]
     fn build_strings_are_strict() {
@@ -1688,10 +2113,21 @@ mod tests {
 
     #[test]
     fn rom_strings_are_strict() {
-        assert!(rom_ok("eu-c838a5ad"));
-        assert!(rom_ok(&format!("jp-{}", "a".repeat(64))));
-        for bad in ["eu", "eu-", "xx-c838a5ad", "eu-c838a5a", "eu-C838A5AD", "eu-c838a5ad ", &format!("us-{}", "a".repeat(65))] {
-            assert!(!rom_ok(bad), "{bad:?}");
+        let h = "c838a5adf1ed32d2da8454976e5b1a1aa189c139";
+        assert!(rom_ok(&format!("eu-{h}")));
+        for bad in [
+            "eu".to_string(),
+            "eu-".to_string(),
+            format!("xx-{h}"),
+            "eu-c838a5ad".to_string(),
+            format!("eu-{}", h.to_uppercase()),
+            format!("eu-{h} "),
+            format!("us-{h}0"),
+        ] {
+            assert!(!rom_ok(&bad), "{bad:?}");
+        }
+        for r in &Config::default().known_roms {
+            assert!(rom_ok(r), "{r}");
         }
     }
 
@@ -1710,5 +2146,89 @@ mod tests {
     #[test]
     fn tables_fit_a_byte() {
         assert!(PRESETS.len() <= 256 && TAGS.len() <= 256);
+    }
+
+    /// A ban check that, once armed, takes both finder locks itself: if the finder called it with
+    /// either lock held, the probe would deadlock.
+    struct Probe {
+        finder: OnceLock<Finder>,
+        armed: AtomicBool,
+        calls: AtomicU64,
+    }
+
+    impl BanCheck for Probe {
+        fn banned(&self, _key: &[u8; 32]) -> bool {
+            if self.armed.load(Ordering::SeqCst)
+                && let Some(f) = self.finder.get()
+            {
+                let _ = f.listing_count();
+                let _ = f.rooms().touch(&[0; 16], 0);
+                self.calls.fetch_add(1, Ordering::SeqCst);
+            }
+            false
+        }
+    }
+
+    fn spec(slots: u8) -> Spec {
+        Spec {
+            preset: 0,
+            tags: vec![],
+            place: 1,
+            slots,
+            build: "120".into(),
+            rom: Config::default().known_roms.first().cloned().unwrap(),
+            host_tag: None,
+            friends_only: false,
+        }
+    }
+
+    #[test]
+    fn list_and_sweep_check_bans_outside_the_locks() {
+        let config = Config::default();
+        let clock = Arc::new(TestClock::new(1_000_000));
+        let hub = Arc::new(Hub::new(&config, clock, Arc::new(MemoryKeys::default()), Arc::new(NoBans)));
+        let probe = Arc::new(Probe { finder: OnceLock::new(), armed: AtomicBool::new(false), calls: AtomicU64::new(0) });
+        let finder = Finder::new(&config, hub, probe.clone() as Arc<dyn BanCheck>);
+        assert!(probe.finder.set(finder.clone()).is_ok());
+        let now = 1_000_000;
+        for n in 0..2000u16 {
+            let mut k = [0u8; 32];
+            k[..2].copy_from_slice(&n.to_be_bytes());
+            let lid = finder.publish(k, spec(2), true, now).unwrap();
+            if n < 50 {
+                finder.listing_room(k, &lid, true, IpAddr::from([10, 0, (n >> 8) as u8, n as u8]), now).unwrap();
+            }
+        }
+        probe.armed.store(true, Ordering::SeqCst);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let f = finder.clone();
+        std::thread::spawn(move || {
+            let page = f.list(&[0xff; 32], &HashSet::new(), &HashSet::new(), &ListingFilter::default(), now);
+            f.sweep(now);
+            let _ = tx.send(page.len());
+        });
+        let got = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("a lock was held while checking bans");
+        assert_eq!(got, PAGE);
+        assert!(probe.calls.load(Ordering::SeqCst) >= 2000);
+    }
+
+    #[test]
+    fn toucher_needs_no_lock() {
+        let config = Config::default();
+        let clock = Arc::new(TestClock::new(0));
+        let hub = Arc::new(Hub::new(&config, clock, Arc::new(MemoryKeys::default()), Arc::new(NoBans)));
+        let finder = Finder::new(&config, hub, Arc::new(NoBans));
+        let host = [7u8; 32];
+        let lid = finder.publish(host, spec(1), true, 0).unwrap();
+        let (rid, t) = finder.listing_room(host, &lid, true, IpAddr::from([10, 0, 0, 1]), 0).unwrap();
+        let s = finder.tickets().redeem(&t, &key_hash(&host), 1).unwrap();
+        let toucher = finder.rooms().toucher(&rid, &s.key_hash).unwrap();
+        // Touch while the room lock is held elsewhere: no deadlock, and it counts.
+        {
+            let _held = finder.shared.rms();
+            toucher.touch(100_000);
+        }
+        finder.sweep(150_000);
+        assert!(finder.rooms().members(&rid).is_some(), "kept alive past the 120 s room TTL");
     }
 }

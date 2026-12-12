@@ -18,7 +18,7 @@
 //! - At most `events_waiters_max` polls wait in all; excess polls get `503`. A poll that replaces the
 //!   same key's older one needs no room. One address (IPv6 by /64) holds at most `events_waiters_per_addr`
 //!   polls, and `events_reserved_aged_pct` of the cap is kept for keys older than `new_key_wait_s`.
-//! - `FriendOnline` events coalesce per tag; at most `events_total_max` events are queued in all.
+//! - `FriendOnline` events coalesce per tag and `Invite` events per inviter; at most `events_total_max` events are queued in all.
 //! - Each event remembers the key that caused it; [`Hub::purge_from`] drops them when a
 //!   friendship, request or hide ends.
 //! - At most `events_max_keys` keys hold a queue or a waiting poll. Events for any other key are
@@ -306,6 +306,13 @@ impl Hub {
             let before = slot.queue.len();
             slot.queue
                 .retain(|q| !matches!(&q.event, Event::FriendOnline { tag: t } if t == tag));
+            g.total -= before - slot.queue.len();
+        }
+        // One open invitation per inviter: a newer one replaces the older.
+        if let (Event::Invite { .. }, Some(src), Some(slot)) = (&event, source, g.slots.get_mut(&key)) {
+            let before = slot.queue.len();
+            slot.queue
+                .retain(|q| !(matches!(q.event, Event::Invite { .. }) && q.from == Some(src)));
             g.total -= before - slot.queue.len();
         }
         if g.total >= self.max_total {

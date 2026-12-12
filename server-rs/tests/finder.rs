@@ -26,7 +26,7 @@ const SKEW: u64 = 60_000;
 const START: u64 = T0 - SKEW - 1000;
 const DAY: u64 = 86_400_000;
 const BUILD: &str = "120-1a2b3c";
-const ROM: &str = "eu-c838a5ad";
+const ROM: &str = "eu-c838a5adf1ed32d2da8454976e5b1a1aa189c139";
 
 struct Env {
     app: Router,
@@ -214,6 +214,10 @@ impl Env {
 
     async fn join(&mut self, key: &SigningKey, id: &str) -> Response {
         self.req(key, "POST", &format!("/v1/listings/{id}/join"), None).await
+    }
+
+    async fn join_from(&mut self, key: &SigningKey, id: &str, from: SocketAddr) -> Response {
+        self.req_from(key, "POST", &format!("/v1/listings/{id}/join"), None, from).await
     }
 
     /// Join; the pending id.
@@ -707,8 +711,12 @@ async fn host_refusal_is_generic_to_joiner() {
     assert_eq!(e.answer(&h, &p, false).await.status(), StatusCode::OK);
     let refused = e.events(&j).await;
     assert_eq!(refused, vec![json!({ "type": "join_declined", "id": p })]);
-    // A listing that went away reads the same.
+    // Asking again after a refusal looks the same to the joiner but never reaches the host.
     let p2 = e.join_ok(&j, &id).await;
+    assert_eq!(e.join_ok(&j, &id).await, p2, "coalesced");
+    assert_eq!(e.hub.queued(&pk(&h)), 0, "no new notice for the host");
+    assert_eq!(e.answer(&h, &p2, true).await.status(), StatusCode::NOT_FOUND, "nothing to answer");
+    // A listing that went away reads the same.
     let r = e.req(&h, "DELETE", &format!("/v1/listings/{id}"), None).await;
     assert_eq!(r.status(), StatusCode::NO_CONTENT);
     let gone = e.events(&j).await;
@@ -813,25 +821,23 @@ async fn wrong_joiner_does_not_consume_ticket() {
 #[tokio::test]
 async fn rooms_capped_per_key_and_per_address() {
     let mut e = env();
-    let (h, _) = e.user(1, "Host").await;
-    // Per key: 2 rooms. (A room outlives its listing: the game goes on when the host stops advertising.)
-    let mut made = Vec::new();
-    for _ in 0..2 {
-        let id = e.publish(&h, listing(2, false)).await;
-        let r = e.room_raw(&h, json!({ "listing_id": id }), addr(1)).await;
-        assert_eq!(r.status(), StatusCode::CREATED);
-        made.push(body_json(r).await["room"].as_str().unwrap().to_string());
-        let r = e.req(&h, "DELETE", &format!("/v1/listings/{id}"), None).await;
-        assert_eq!(r.status(), StatusCode::NO_CONTENT);
-    }
-    assert_eq!(e.finder.rooms().len(), 2);
+    let (h, h_tag) = e.user(1, "Host").await;
+    let (f, f_tag) = e.user(2, "Pal").await;
+    e.befriend(&h, &h_tag, &f, &f_tag).await;
+    // Per key: 2 rooms (a listing room and an invitation room).
     let id = e.publish(&h, listing(2, false)).await;
-    let r = e.room_raw(&h, json!({ "listing_id": id }), addr(2)).await;
+    let r = e.room_raw(&h, json!({ "listing_id": id }), addr(1)).await;
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let first = body_json(r).await["room"].as_str().unwrap().to_string();
+    let r = e.room_raw(&h, json!({ "invite_tag": f_tag }), addr(1)).await;
+    assert_eq!(r.status(), StatusCode::CREATED);
+    assert_eq!(e.finder.rooms().len(), 2);
+    let r = e.room_raw(&h, json!({ "invite_tag": f_tag }), addr(2)).await;
     assert_eq!(r.status(), StatusCode::CONFLICT);
     assert_eq!(body_json(r).await["error"], "limit");
     // A closed room frees its place.
-    e.finder.rooms().close(&unhex16(&made[0]));
-    let r = e.room_raw(&h, json!({ "listing_id": id }), addr(1)).await;
+    e.finder.rooms().close(&unhex16(&first));
+    let r = e.room_raw(&h, json!({ "invite_tag": f_tag }), addr(1)).await;
     assert_eq!(r.status(), StatusCode::CREATED);
     // Per address: 4 rooms, whoever asks (IPv6 by /64).
     let from = |n: u16| SocketAddr::new(IpAddr::V6(format!("2001:db8:1:2::{n:x}").parse().unwrap()), 4000);
@@ -852,9 +858,10 @@ async fn rooms_capped_per_key_and_per_address() {
     let oid = e.publish(&o, listing(1, false)).await;
     let r = e.room_raw(&h, json!({ "listing_id": oid }), addr(3)).await;
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
-    e.room_for(&o, &oid).await;
+    let (orid, _) = e.room_for(&o, &oid).await;
     let r = e.room_raw(&o, json!({ "listing_id": oid }), addr(3)).await;
-    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert_eq!(r.status(), StatusCode::CREATED, "the same room, a fresh host ticket");
+    assert_eq!(body_json(r).await["room"], orid);
     // Body: exactly one of listing_id and invite_tag.
     let r = e.room_raw(&o, json!({}), addr(3)).await;
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
@@ -876,7 +883,8 @@ async fn join_pending_flood_is_bounded() {
     let mut accepted = 0;
     for n in 0..100u16 {
         let (k, _) = e.user(1000 + n, &format!("Bot{n}")).await;
-        let r = e.join(&k, &id).await;
+        let from = addr(10 + (n % 200) as u8);
+        let r = e.join_from(&k, &id, from).await;
         match r.status() {
             StatusCode::ACCEPTED => accepted += 1,
             s => {
@@ -885,7 +893,7 @@ async fn join_pending_flood_is_bounded() {
             }
         }
         // Repeats from one joiner coalesce.
-        e.join(&k, &id).await;
+        e.join_from(&k, &id, from).await;
     }
     assert_eq!(accepted, cap);
     assert_eq!(e.finder.pending_count(), cap);
@@ -895,7 +903,7 @@ async fn join_pending_flood_is_bounded() {
     e.req(&h, "POST", &format!("/v1/listings/{id}/heartbeat"), None).await;
     for n in 0..100u16 {
         let (k, _) = e.user(3000 + n, &format!("Wave{n}")).await;
-        e.join(&k, &id).await;
+        e.join_from(&k, &id, addr(10 + (n % 200) as u8)).await;
     }
     assert_eq!(e.finder.pending_count(), cap);
     assert_eq!(e.hub.queued(&pk(&h)), cap + 1);
@@ -931,14 +939,14 @@ async fn listing_slots_decrease_when_accepted_and_free_when_room_member_leaves()
     assert_eq!(r.status(), StatusCode::CONFLICT);
     assert_eq!(body_json(r).await["error"], "full");
     // A member leaves: its slot is free again.
-    e.finder.rooms().leave(&room, sa.slot);
+    e.finder.rooms().leave(&room, sa.slot, &finder::key_hash(&pk(&a)));
     assert_eq!(e.free_of(&c, &id).await, Some(1));
     let pc = e.join_ok(&c, &id).await;
     assert_eq!(e.answer(&h, &pc, true).await.status(), StatusCode::OK);
     let tc = e.ticket_of(&c).await.unwrap();
     assert_eq!(e.redeem(&tc, &c).unwrap().slot, sa.slot, "the freed slot is reused");
     // The host leaving closes the room.
-    e.finder.rooms().leave(&room, 0);
+    e.finder.rooms().leave(&room, 0, &finder::key_hash(&pk(&h)));
     assert!(e.finder.rooms().members(&room).is_none());
     assert_eq!(e.finder.rooms().len(), 0);
 }
@@ -1031,4 +1039,364 @@ async fn invite_flow_gives_friend_a_ticket_only_after_accept() {
     e.clock.advance(30_000);
     let r = e.req(&g, "POST", &format!("/v1/rooms/{room}/invite/accept"), None).await;
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fix round 1.
+
+#[tokio::test]
+async fn new_key_cannot_join_public_listing() {
+    let mut e = env();
+    let (h, h_tag) = e.user(1, "Host").await;
+    let (n, n_tag) = e.user_at_now(2, "Newbie").await;
+    let id = e.publish(&h, listing(2, false)).await;
+    let r = e.join(&n, &id).await;
+    assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body_json(r).await["error"], "too_soon");
+    assert_eq!(e.hub.queued(&pk(&h)), 0);
+    // A friend of the host is exempt, and so is a friends-only listing.
+    e.befriend(&h, &h_tag, &n, &n_tag).await;
+    e.join_ok(&n, &id).await;
+    let (h2, h2_tag) = e.user(3, "Host2").await;
+    e.befriend(&h2, &h2_tag, &n, &n_tag).await;
+    let fid = e.publish(&h2, listing(2, true)).await;
+    e.join_ok(&n, &fid).await;
+}
+
+#[tokio::test]
+async fn friends_bypass_full_pending_table() {
+    let mut e = env();
+    let (h, h_tag) = e.user(1, "Host").await;
+    let id = e.publish(&h, listing(3, false)).await;
+    let cap = Config::default().finder_pending_per_listing;
+    let reserved = Config::default().finder_pending_friends_reserved;
+    for n in 0..cap as u16 {
+        let (k, _) = e.user(100 + n, &format!("Bot{n}")).await;
+        assert_eq!(e.join_from(&k, &id, addr(10 + n as u8)).await.status(), StatusCode::ACCEPTED);
+    }
+    let (s, _) = e.user(99, "Stranger").await;
+    assert_eq!(e.join_from(&s, &id, addr(200)).await.status(), StatusCode::CONFLICT);
+    let mut friends = Vec::new();
+    for n in 0..=reserved as u16 {
+        let (f, f_tag) = e.user(500 + n, &format!("Pal{n}")).await;
+        e.befriend(&h, &h_tag, &f, &f_tag).await;
+        friends.push(f);
+    }
+    for (i, f) in friends.iter().enumerate() {
+        let r = e.join(f, &id).await;
+        let want = if i < reserved { StatusCode::ACCEPTED } else { StatusCode::CONFLICT };
+        assert_eq!(r.status(), want, "friend {i}");
+    }
+    assert_eq!(e.finder.pending_count(), cap + reserved);
+    assert!(e.hub.queued(&pk(&h)) < Config::default().events_queue_cap);
+}
+
+#[tokio::test]
+async fn pending_joins_capped_per_48() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let id = e.publish(&h, listing(3, false)).await;
+    let per = Config::default().finder_pending_per_addr48;
+    let site = |n: u16| SocketAddr::new(IpAddr::V6(format!("2001:db8:7:{n:x}::1").parse().unwrap()), 1);
+    let mut ok = 0;
+    for n in 0..(per as u16 + 3) {
+        let (k, _) = e.user(100 + n, &format!("Bot{n}")).await;
+        match e.join_from(&k, &id, site(n)).await.status() {
+            StatusCode::ACCEPTED => ok += 1,
+            st => assert_eq!(st, StatusCode::CONFLICT),
+        }
+    }
+    assert_eq!(ok, per, "one /48 holds at most {per} of a listing's pending joins");
+    let (o, _) = e.user(50, "Other").await;
+    let other = SocketAddr::new(IpAddr::V6("2001:db8:8::1".parse().unwrap()), 1);
+    assert_eq!(e.join_from(&o, &id, other).await.status(), StatusCode::ACCEPTED);
+}
+
+/// Publish, room, accept `who` into the room and redeem; the slot.
+async fn seat(e: &mut Env, h: &SigningKey, id: &str, who: &SigningKey) -> RoomSlot {
+    let p = e.join_ok(who, id).await;
+    assert_eq!(e.answer(h, &p, true).await.status(), StatusCode::OK);
+    let t = e.ticket_of(who).await.unwrap();
+    e.redeem(&t, who).unwrap()
+}
+
+#[tokio::test]
+async fn stale_kick_does_not_remove_new_member() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let (g, g_tag) = e.user(2, "Guest").await;
+    let (n, _) = e.user(3, "Newcomer").await;
+    let id = e.publish(&h, listing(1, false)).await;
+    e.room_for(&h, &id).await;
+    let old = seat(&mut e, &h, &id, &g).await;
+    assert_eq!(old.slot, 1);
+    e.block(&h, &g_tag).await;
+    // The kicked slot stays reserved until the relay took the kick or 10 s passed.
+    assert_eq!(e.join(&n, &id).await.status(), StatusCode::CONFLICT, "full while the kick is open");
+    e.clock.advance(10_000);
+    e.req(&h, "POST", &format!("/v1/listings/{id}/heartbeat"), None).await;
+    let new = seat(&mut e, &h, &id, &n).await;
+    assert_eq!(new.slot, 1);
+    // Now the relay processes the old kick: only the matching member goes.
+    let rooms = e.finder.rooms();
+    let kicks = rooms.take_kicks(&old.room);
+    assert_eq!(kicks, vec![(1, old.key_hash)]);
+    for (slot, kh) in kicks {
+        rooms.leave(&old.room, slot, &kh);
+    }
+    assert_eq!(rooms.members(&old.room).unwrap(), vec![(1, new.key_hash)]);
+}
+
+#[tokio::test]
+async fn redeem_never_replaces_another_member() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let (g, _) = e.user(2, "Guest").await;
+    let (x, _) = e.user(3, "Other").await;
+    let id = e.publish(&h, listing(2, false)).await;
+    let (room, host_ticket) = e.room_for(&h, &id).await;
+    let room = unhex16(&room);
+    e.redeem(&host_ticket, &h).unwrap();
+    // Two tickets for one slot cannot exist, but a host ticket for another key cannot be made
+    // either; the closest case: a second host ticket redeemed while the host sits in slot 0 is a
+    // reconnect of the same key and keeps one member.
+    let t = e.finder.tickets().mint_host_ticket(&room, &pk(&h), e.now()).unwrap();
+    assert_eq!(e.redeem(&hex(&t), &h).unwrap().slot, 0);
+    let s = seat(&mut e, &h, &id, &g).await;
+    assert_eq!(e.finder.rooms().members(&room).unwrap().len(), 2);
+    // A leave with the wrong key hash removes nobody.
+    e.finder.rooms().leave(&room, s.slot, &finder::key_hash(&pk(&x)));
+    assert_eq!(e.finder.rooms().members(&room).unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn rooms_capped_per_48_and_new_keys_limited() {
+    let mut e = env();
+    let site = |n: u16| SocketAddr::new(IpAddr::V6(format!("2001:db8:9:{n:x}::1").parse().unwrap()), 1);
+    let mut ok = 0;
+    for n in 0..12u16 {
+        let (k, _) = e.user(10 + n, &format!("K{n}")).await;
+        let id = e.publish(&k, listing(1, false)).await;
+        if e.room_raw(&k, json!({ "listing_id": id }), site(n)).await.status() == StatusCode::CREATED {
+            ok += 1;
+        }
+    }
+    assert_eq!(ok, Config::default().relay_rooms_per_addr48 as usize, "one /48 holds 8 rooms");
+    // A new key: no room for a public listing (it cannot publish one anyway), one room for a
+    // friends-only listing or an invitation.
+    let (n, n_tag) = e.user_at_now(100, "Newbie").await;
+    let (f, f_tag) = e.user(101, "Pal").await;
+    e.befriend(&f, &f_tag, &n, &n_tag).await;
+    let id = e.publish(&n, listing(1, true)).await;
+    let r = e.room_raw(&n, json!({ "listing_id": id }), addr(50)).await;
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let r = e.room_raw(&n, json!({ "invite_tag": f_tag }), addr(50)).await;
+    assert_eq!(r.status(), StatusCode::CONFLICT, "one room for a new key");
+}
+
+#[tokio::test]
+async fn listings_reserve_share_for_aged_keys() {
+    let config = Config { listings_max: 10, rooms_max: 10, ..cfg() };
+    let mut e = env_with(&config);
+    // New keys fill at most 80 %.
+    let mut ok = 0;
+    for n in 0..10u16 {
+        let (k, _) = e.user_at_now(10 + n, &format!("New{n}")).await;
+        let r = e.req(&k, "POST", "/v1/listings", Some(listing(1, true))).await;
+        if r.status() == StatusCode::CREATED {
+            ok += 1;
+        } else {
+            assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
+        }
+    }
+    assert_eq!(ok, 8);
+    // Aged keys still get the rest.
+    for n in 0..2u16 {
+        let (k, _) = e.user(100 + n, &format!("Old{n}")).await;
+        e.publish(&k, listing(1, false)).await;
+    }
+    let (k, _) = e.user(200, "Late").await;
+    let r = e.req(&k, "POST", "/v1/listings", Some(listing(1, false))).await;
+    assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn publish_at_cap_keeps_old_listing() {
+    let config = Config { listings_max: 2, ..cfg() };
+    let mut e = env_with(&config);
+    let (a, _) = e.user(1, "Ann").await;
+    let (b, _) = e.user(2, "Ben").await;
+    let (c, _) = e.user(3, "Cid").await;
+    e.publish(&a, listing(1, false)).await;
+    e.publish(&b, listing(1, false)).await;
+    // Replacing one's own listing needs no extra room.
+    let a2 = e.publish(&a, listing(2, false)).await;
+    let r = e.req(&c, "POST", "/v1/listings", Some(listing(1, false))).await;
+    assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(e.free_of(&c, &a2).await, Some(2), "the full table took nothing away");
+}
+
+#[tokio::test]
+async fn host_gets_new_ticket_for_own_room() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let id = e.publish(&h, listing(2, false)).await;
+    let (room, t1) = e.room_for(&h, &id).await;
+    e.clock.advance(31_000);
+    e.req(&h, "POST", &format!("/v1/listings/{id}/heartbeat"), None).await;
+    assert!(e.redeem(&t1, &h).is_none(), "lapsed");
+    let (room2, t2) = e.room_for(&h, &id).await;
+    assert_eq!(room2, room);
+    let (_, t3) = e.room_for(&h, &id).await;
+    assert!(e.redeem(&t2, &h).is_none(), "replaced by the newer one");
+    assert_eq!(e.redeem(&t3, &h).unwrap().slot, 0);
+    assert_eq!(e.finder.rooms().len(), 1);
+}
+
+#[tokio::test]
+async fn idle_member_released_and_can_rejoin() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let (g, _) = e.user(2, "Guest").await;
+    let id = e.publish(&h, listing(1, false)).await;
+    let (room, ht) = e.room_for(&h, &id).await;
+    let room = unhex16(&room);
+    e.redeem(&ht, &h).unwrap();
+    let s = seat(&mut e, &h, &id, &g).await;
+    assert_eq!(e.join(&g, &id).await.status(), StatusCode::CONFLICT, "already in");
+    // The relay keeps the host fresh; the guest vanished without a leave.
+    let host_touch = e.finder.rooms().toucher(&room, &finder::key_hash(&pk(&h))).unwrap();
+    for _ in 0..4 {
+        e.clock.advance(10_000);
+        host_touch.touch(e.now());
+        e.req(&h, "POST", &format!("/v1/listings/{id}/heartbeat"), None).await;
+    }
+    e.finder.sweep(e.now());
+    assert_eq!(e.finder.rooms().members(&room).unwrap(), vec![(0, finder::key_hash(&pk(&h)))]);
+    assert_eq!(e.finder.rooms().take_kicks(&room), vec![(s.slot, s.key_hash)], "the relay drops it");
+    // The guest can come back.
+    e.clock.advance(10_000);
+    host_touch.touch(e.now());
+    e.req(&h, "POST", &format!("/v1/listings/{id}/heartbeat"), None).await;
+    let again = seat(&mut e, &h, &id, &g).await;
+    assert_eq!(again.slot, s.slot);
+}
+
+#[tokio::test]
+async fn block_race_is_closed() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let (j, _) = e.user(2, "Joiner").await;
+    let (k, _) = e.user(3, "Kid").await;
+    let id = e.publish(&h, listing(2, false)).await;
+    e.room_for(&h, &id).await;
+    let p = e.join_ok(&k, &id).await;
+    // A block the store has not committed yet (it raced the request) still counts: the finder
+    // remembers the pair even with no shared room.
+    e.finder.on_block(&pk(&h), &pk(&j), e.now());
+    assert_eq!(e.join(&j, &id).await.status(), StatusCode::NOT_FOUND);
+    e.finder.on_block(&pk(&k), &pk(&h), e.now());
+    assert_eq!(e.answer(&h, &p, true).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(e.ticket_of(&k).await, None);
+}
+
+#[tokio::test]
+async fn invite_accept_checks_holder_and_keeps_invite_when_full() {
+    let mut e = env();
+    let (h, h_tag) = e.user(1, "Host").await;
+    let (f, f_tag) = e.user(2, "Pal").await;
+    let (j, _) = e.user(3, "Joiner").await;
+    e.befriend(&h, &h_tag, &f, &f_tag).await;
+    let id = e.publish(&h, listing(1, false)).await;
+    let (room, _) = e.room_for(&h, &id).await;
+    let r = e.req(&h, "POST", &format!("/v1/rooms/{room}/invite"), Some(json!({ "tag": f_tag }))).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    // The only slot fills before the friend accepts: full, but the invitation survives.
+    seat(&mut e, &h, &id, &j).await;
+    let r = e.req(&f, "POST", &format!("/v1/rooms/{room}/invite/accept"), None).await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let rid = unhex16(&room);
+    e.finder.rooms().leave(&rid, 1, &finder::key_hash(&pk(&j)));
+    let r = e.req(&f, "POST", &format!("/v1/rooms/{room}/invite/accept"), None).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    // Holding a ticket, a second invitation cannot be taken twice.
+    let r = e.req(&h, "POST", &format!("/v1/rooms/{room}/invite"), Some(json!({ "tag": f_tag }))).await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn republish_after_lapse_reattaches_room() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let (j, _) = e.user(2, "Joiner").await;
+    let id = e.publish(&h, listing(2, false)).await;
+    let (room, ht) = e.room_for(&h, &id).await;
+    let rid = unhex16(&room);
+    e.redeem(&ht, &h).unwrap();
+    let host_touch = e.finder.rooms().toucher(&rid, &finder::key_hash(&pk(&h))).unwrap();
+    e.clock.advance(61_000);
+    host_touch.touch(e.now());
+    let id2 = e.publish(&h, listing(2, false)).await;
+    let s = seat(&mut e, &h, &id2, &j).await;
+    assert_eq!(hex(&s.room), room, "the live room serves the new listing");
+}
+
+#[tokio::test]
+async fn banned_guest_kicked_by_sweep() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let (g, _) = e.user(2, "Guest").await;
+    let id = e.publish(&h, listing(2, false)).await;
+    e.room_for(&h, &id).await;
+    let s = seat(&mut e, &h, &id, &g).await;
+    e.store.ban_async(pk(&g)).await.unwrap();
+    e.finder.sweep(e.now());
+    let rooms = e.finder.rooms();
+    assert!(rooms.members(&s.room).unwrap().is_empty());
+    assert_eq!(rooms.take_kicks(&s.room), vec![(s.slot, s.key_hash)]);
+    assert!(rooms.is_blocked(&s.room, &s.key_hash));
+}
+
+#[tokio::test]
+async fn invites_coalesce_per_inviter() {
+    let mut e = env();
+    let (h, h_tag) = e.user(1, "Host").await;
+    let (f, f_tag) = e.user(2, "Pal").await;
+    e.befriend(&h, &h_tag, &f, &f_tag).await;
+    let r = e.room_raw(&h, json!({ "invite_tag": f_tag }), addr(1)).await;
+    let room = body_json(r).await["room"].as_str().unwrap().to_string();
+    for _ in 0..5 {
+        let r = e.req(&h, "POST", &format!("/v1/rooms/{room}/invite"), Some(json!({ "tag": f_tag }))).await;
+        assert_eq!(r.status(), StatusCode::OK);
+    }
+    assert_eq!(e.hub.queued(&pk(&f)), 1);
+}
+
+#[tokio::test]
+async fn unknown_rom_refused() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let mut b = listing(2, false);
+    b["rom"] = json!(format!("eu-{}", "ab".repeat(20)));
+    let r = e.req(&h, "POST", "/v1/listings", Some(b)).await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(r).await["error"], "invalid");
+    // The table is config: a test fixture can list its own.
+    let config = Config { known_roms: vec![format!("us-{}", "cd".repeat(20))], ..cfg() };
+    let mut e = env_with(&config);
+    let (h, _) = e.user(1, "Host").await;
+    let mut b = listing(2, false);
+    b["rom"] = json!(format!("us-{}", "cd".repeat(20)));
+    assert_eq!(e.req(&h, "POST", "/v1/listings", Some(b)).await.status(), StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn min_build_zero_skips_check() {
+    let config = Config { min_build: 0, ..cfg() };
+    let mut e = env_with(&config);
+    let (h, _) = e.user(1, "Host").await;
+    e.build = None;
+    assert_eq!(e.req(&h, "GET", "/v1/listings", None).await.status(), StatusCode::OK);
+    e.build = Some("junk".into());
+    assert_eq!(e.req(&h, "GET", "/v1/listings", None).await.status(), StatusCode::OK);
 }

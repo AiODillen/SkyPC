@@ -101,6 +101,19 @@ pub struct Config {
     pub listings_max: usize,
     /// Pending join requests one listing holds at once (must stay below `events_queue_cap`).
     pub finder_pending_per_listing: usize,
+    /// Extra pending joins a listing takes from friends of the host once strangers filled
+    /// `finder_pending_per_listing` (`finder_pending_per_listing` + this must stay below `events_queue_cap`).
+    pub finder_pending_friends_reserved: usize,
+    /// Pending joins from one address (IPv6 by /48) a listing takes from strangers.
+    pub finder_pending_per_addr48: usize,
+    /// Rooms per client address bucket of IPv6 /48 (the /64 cap is `relay_rooms_per_addr`).
+    pub relay_rooms_per_addr48: u32,
+    /// Rooms a key younger than `new_key_wait_s` may hold (friends-only listings and invitations only).
+    pub rooms_per_new_key: u32,
+    /// Share of `listings_max` and `rooms_max`, percent, kept for keys older than `new_key_wait_s`.
+    pub finder_reserved_aged_pct: u32,
+    /// Known ROM dumps, `<region>-<SHA-1 of the .nds>`; a listing's `rom` must be one of them (empty: any well-formed).
+    pub known_roms: Vec<String>,
     /// Pending join requests one key holds at once, over all listings.
     pub finder_joins_per_key: usize,
     /// Pending join requests held in all.
@@ -241,6 +254,16 @@ impl Default for Config {
             listings_max: 20_000,
             finder_pending_per_listing: 16,
             finder_joins_per_key: 4,
+            finder_pending_friends_reserved: 4,
+            finder_pending_per_addr48: 4,
+            relay_rooms_per_addr48: 8,
+            rooms_per_new_key: 1,
+            finder_reserved_aged_pct: 20,
+            known_roms: vec![
+                "eu-c838a5adf1ed32d2da8454976e5b1a1aa189c139".to_string(),
+                "us-5fa96ca8d8dd6405d6cd2bad73ed68bc73a9d152".to_string(),
+                "jp-7785138dd343b6f2d0f2c9cadc26b4aa927161d7".to_string(),
+            ],
             finder_pending_max: 50_000,
             join_ttl_s: 30,
             ticket_ttl_s: 30,
@@ -392,6 +415,9 @@ impl Config {
             ("listings_max", self.listings_max as u64),
             ("finder_pending_per_listing", self.finder_pending_per_listing as u64),
             ("finder_joins_per_key", self.finder_joins_per_key as u64),
+            ("finder_pending_per_addr48", self.finder_pending_per_addr48 as u64),
+            ("relay_rooms_per_addr48", self.relay_rooms_per_addr48.into()),
+            ("rooms_per_new_key", self.rooms_per_new_key.into()),
             ("finder_pending_max", self.finder_pending_max as u64),
             ("join_ttl_s", self.join_ttl_s),
             ("ticket_ttl_s", self.ticket_ttl_s),
@@ -435,8 +461,16 @@ impl Config {
         if self.events_reserved_aged_pct > 90 {
             return bad("events_reserved_aged_pct must be 0 to 90");
         }
-        if self.finder_pending_per_listing >= self.events_queue_cap {
-            return bad("finder_pending_per_listing must be below events_queue_cap (a join flood must not flush the host's events)");
+        if self.finder_pending_per_listing.saturating_add(self.finder_pending_friends_reserved) >= self.events_queue_cap {
+            return bad(
+                "finder_pending_per_listing + finder_pending_friends_reserved must be below events_queue_cap (a join flood must not flush the host's events)",
+            );
+        }
+        if self.finder_reserved_aged_pct > 90 {
+            return bad("finder_reserved_aged_pct must be 0 to 90");
+        }
+        if !self.known_roms.iter().all(|r| crate::finder::rom_ok(r)) {
+            return bad("known_roms entries must be <eu|us|jp>-<40 lowercase hex> (SHA-1 of the ROM)");
         }
         if self.relay_players_per_room < 2 || self.relay_players_per_room > 255 {
             return bad("relay_players_per_room must be 2 to 255");
@@ -480,6 +514,8 @@ mod tests {
         assert_eq!((c.pow_base_difficulty, c.pow_max_difficulty), (16, 24));
         assert_eq!((c.pow_rate_threshold_per_min, c.pow_challenge_ttl_s), (60, 300));
         assert!(c.name_denylist.is_none());
+        assert_eq!((c.finder_pending_friends_reserved, c.finder_pending_per_addr48, c.relay_rooms_per_addr48), (4, 4, 8));
+        assert_eq!((c.rooms_per_new_key, c.finder_reserved_aged_pct, c.known_roms.len()), (1, 20, 3));
         assert_eq!((c.min_build, c.listings_max, c.finder_pending_per_listing, c.finder_joins_per_key), (0, 20_000, 16, 4));
         assert_eq!((c.join_ttl_s, c.ticket_ttl_s, c.invite_ttl_s, c.room_ttl_s, c.rooms_max), (30, 30, 30, 120, 5000));
         assert_eq!((c.finder_create_per_min, c.finder_create_burst, c.finder_write_per_min, c.finder_write_burst), (6, 3, 60, 20));
@@ -561,6 +597,10 @@ mod tests {
         bad(|c| c.tag_min = 999);
         bad(|c| c.tag_max = 10_000);
         bad(|c| c.finder_pending_per_listing = 64);
+        bad(|c| c.finder_pending_friends_reserved = 48);
+        bad(|c| c.finder_reserved_aged_pct = 91);
+        bad(|c| c.known_roms = vec!["eu-c838a5ad".into()]);
+        bad(|c| c.relay_rooms_per_addr48 = 0);
         bad(|c| c.finder_joins_per_key = 0);
         bad(|c| c.join_ttl_s = 0);
         bad(|c| c.rooms_max = 0);

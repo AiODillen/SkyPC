@@ -117,21 +117,42 @@ pseudonymous identifier; no IP address is ever written to disk.
 
 - Listings, join requests, rooms, invitations and relay tickets live in memory only (`src/finder.rs`; routes and every
   answer are in its module docs). A restart empties them; clients re-publish within 15 s. Nothing about them is logged
-  or stored. The room table keeps the host's client address (IPv6 by /64) in memory for the per-address room cap only.
-- **Minimum client version:** set `min_build` (default 0, off). Every finder route needs the `X-Skypc-Build` header;
-  a lower build number, or no header at all, gets `426 upgrade_required` with a readable `message`. Raise it when a
-  release changes the wire format.
+  or stored. The room table keeps the host's client address buckets (IPv6 by /64 and /48) in memory for the room caps
+  only.
+- **Minimum client version:** `min_build` (default 0 = no check at all). Above 0, every finder route needs the
+  `X-Skypc-Build` header; a lower build number, or no header at all, gets `426 upgrade_required` with a readable
+  `message`. Raise it when a release changes the wire format.
+- **ROM table:** `known_roms` lists the accepted dumps as `<eu|us|jp>-<SHA-1 of the .nds>`; the default holds the
+  three retail dumps (EU `c838a5ad...`, US `5fa96ca8...`, JP `7785138d...`, the SHA-1s the decomp checks its builds
+  against). A listing with any other `rom` gets the generic `400 invalid`. Add a revision's hash to the config if
+  players report it; an empty list accepts any well-formed id (for tests).
 - Titles are preset phrases and tags (`PRESETS`, `TAGS` in `src/finder.rs`), never free text. Append to those tables
   only (clients index them); never reorder or reuse an index.
-- Limits (config): `listing_ttl_s` 60 (heartbeat keeps it), one listing per key (a new publish replaces it),
-  `listings_max` 20000, `finder_pending_per_listing` 16 (must stay below `events_queue_cap`), `finder_joins_per_key` 4,
-  `finder_pending_max` 50000, `join_ttl_s` 30, `ticket_ttl_s` 30, `invite_ttl_s` 30, `rooms_max` 5000,
-  `room_ttl_s` 120 (the relay must call `Rooms::touch` on traffic), `relay_rooms_per_key` 2, `relay_rooms_per_addr` 4;
+- Limits (config): `listing_ttl_s` 60 (heartbeat keeps it), one listing per key (a new publish replaces it and takes
+  the host's live room along), `listings_max` 20000, `finder_pending_per_listing` 16 from strangers plus
+  `finder_pending_friends_reserved` 4 for the host's friends (together below `events_queue_cap`),
+  `finder_pending_per_addr48` 4 per listing per address (IPv6 /48), `finder_joins_per_key` 4, `finder_pending_max`
+  50000, `join_ttl_s` 30, `ticket_ttl_s` 30, `invite_ttl_s` 30, `rooms_max` 5000, `room_ttl_s` 120,
+  `relay_rooms_per_key` 2, `rooms_per_new_key` 1, `relay_rooms_per_addr` 4 (IPv6 /64), `relay_rooms_per_addr48` 8,
+  `finder_reserved_aged_pct` 20 (share of `listings_max` and `rooms_max` kept for keys older than `new_key_wait_s`);
   buckets `finder_create_*` 6/min burst 3, `finder_write_*` 60/min burst 20, `finder_read_*` 30/min burst 10, then the
   loose per-address `finder_addr_*` 600/min burst 200.
-- New keys (younger than `new_key_wait_s`, 30 min) can only publish friends-only listings (`429 too_soon`).
+- **The per-address caps need the real client address.** Behind the reverse proxy, set `trusted_client_header` and
+  `trusted_proxy_source`; without them every client shares the proxy's address and the room and pending-join caps per
+  address (and per /48) lock everybody out after a handful of rooms.
+- New keys (younger than `new_key_wait_s`, 30 min) can only publish friends-only listings, cannot join strangers'
+  public listings (`429 too_soon`; friends of the host are exempt) and host one room (friends-only listing or invitation).
 - A join request never reserves a slot; only the host's accept makes a ticket (single use, bound to the joiner's key
-  hash, 30 s). Unknown listings, blocked hosts, friends-only listings of non-friends and banned hosts all answer the same
+  hash, 30 s). A refused joiner is remembered for the listing's lifetime: it can ask again but the host is not told.
+  Unknown listings, blocked hosts, friends-only listings of non-friends and banned hosts all answer the same
   `404 not_found`: do not make that more helpful.
-- The periodic sweep (`sweep::spawn`) also sweeps the finder; joiners whose request lapsed hear `join_declined` then.
-  Banned hosts' listings are hidden at once and dropped by the next sweep; `DELETE /v1/me` drops everything at once.
+- **`JoinAccepted` and `Invite` are best effort:** they go through the event queue (5 minutes, 64 per key). A joiner
+  that misses `JoinAccepted` simply sees its ticket lapse after 30 s and the slot come free again; it can ask again.
+- **Relay (Task 8):** rooms lapse `room_ttl_s` after the last touch and members are released after `relay_idle_s` (30)
+  without one. Touch through `Rooms::toucher` (lock-free atomics), at most about once per second per member. Poll
+  `Rooms::take_kicks` and pass each kick to `Rooms::leave(room, slot, key_hash)`, which only removes a matching member.
+- Locks: listings/joins before rooms/tickets, never the other way; neither is held across an await, a store call, a
+  ban check or an event push.
+- The periodic sweep (`sweep::spawn`) also sweeps the finder; joiners whose request lapsed hear `join_declined` then,
+  idle and banned members are released and queued as kicks. Banned hosts' listings are hidden at once and dropped by
+  the next sweep; `DELETE /v1/me` drops everything at once.

@@ -1045,8 +1045,18 @@ fn canon_ip(ip: IpAddr) -> IpAddr {
 }
 
 /// The /48 of an IPv6 address (the usual end-site allocation).
+/// The /48 of an IPv6 address.
 fn slash48(v6: Ipv6Addr) -> Ipv6Addr {
     Ipv6Addr::from(u128::from(v6) & (!0u128 << 80))
+}
+
+/// Coarse bucket key: IPv4 as is, IPv6 by its /48 (one site may hold 65536 /64s).
+#[must_use]
+pub fn bucket_ip48(ip: IpAddr) -> IpAddr {
+    match canon_ip(ip) {
+        IpAddr::V6(v6) => IpAddr::V6(slash48(v6)),
+        v4 @ IpAddr::V4(_) => v4,
+    }
 }
 
 /// Bucket key: IPv4 as is, IPv6 by its /64 (one end site holds a whole /64).
