@@ -1,6 +1,7 @@
 //! SkyPC online server library.
 #![forbid(unsafe_code)]
 
+pub mod admin;
 pub mod auth;
 pub mod clock;
 pub mod config;
@@ -10,6 +11,7 @@ pub mod friends;
 pub mod http;
 pub mod limits;
 pub mod logging;
+pub mod moderation;
 pub mod presence;
 pub mod register;
 pub mod relay;

@@ -522,6 +522,12 @@ impl KeyLookup for MemoryKeys {
 pub trait BanCheck: Send + Sync {
     /// True if `key` is banned.
     fn banned(&self, key: &[u8; 32]) -> bool;
+
+    /// True if `key` is muted: its public listings are hidden (moderation, temporary). Friends
+    /// and invitations are not affected. Nobody is muted by default.
+    fn muted(&self, _key: &[u8; 32]) -> bool {
+        false
+    }
 }
 
 /// A [`BanCheck`] that bans nobody.

@@ -1218,6 +1218,10 @@ impl Finder {
             if v.free == 0 || sh.bans.banned(&host) {
                 continue;
             }
+            // A muted host stays visible to its friends (and to itself) only.
+            if !v.friend && host != *viewer && sh.bans.muted(&host) {
+                continue;
+            }
             if v.friend { first.push(v) } else { rest.push(v) }
         }
         let mut rng = rand::rng();

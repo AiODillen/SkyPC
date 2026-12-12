@@ -9,7 +9,7 @@
 //! memory. The writer updates it after each commit; [`KeyLookup`] and [`BanCheck`] read only the
 //! cache, so the signed-request check never waits for SQLite.
 //!
-//! # Schema (version 3, `PRAGMA user_version`)
+//! # Schema (version 4, `PRAGMA user_version`)
 //!
 //! | Table | Columns | Notes |
 //! | --- | --- | --- |
@@ -25,8 +25,19 @@
 //!
 //! Version 2 added `request_cooldowns` and `request_daily`, version 3 `presence_hidden`
 //! (`CREATE TABLE IF NOT EXISTS`, so an older file is upgraded on open).
-//! | `reports` | `id`, `reported`, `reporter`, `title`, `created_ms` | reports about a key are kept `report_retention_days`, also after `DELETE /v1/me`; reports made by a deleted key are removed |
-//! | `bans` | `key` (PK), `created_ms` | by key only; never addresses; kept after `DELETE /v1/me` |
+//! | `reports` | `id`, `reported`, `reporter`, `title`, `created_ms`, `reason` | reports about a key are kept `report_retention_days`, also after `DELETE /v1/me`; reports made by a deleted key are removed; `title` is a preset (empty for `POST /v1/reports`), `reason` a code of [`crate::moderation::reason_name`] |
+//! | `bans` | `key` (PK), `created_ms`, `until_ms` (NULL = permanent), `reason` | by key only; never addresses; kept after `DELETE /v1/me`; expired rows are swept |
+//! | `mutes` | `key` (PK), `until_ms` | hidden from public listings until then; swept |
+//! | `admin_actions` | `id`, `action`, `target` (key), `at_ms`, `operator` (a config label), `detail` (codes only) | audit of bans, unbans and automatic actions; at most `admin_actions_max` rows, swept after 180 days |
+//!
+//! Version 4 added `mutes`, `admin_actions` and the columns `reports.reason`, `bans.until_ms`
+//! and `bans.reason` (`ALTER TABLE ... ADD COLUMN`, only if missing, then `user_version = 4`:
+//! an interrupted upgrade is redone on the next open).
+//!
+//! Another process (the `skypc-server admin` CLI, see [`crate::admin`]) may open the same file
+//! while the server runs: SQLite's WAL mode lets it read at any time and write after waiting
+//! (`busy_timeout`, 5 s) for the writer lock. Its bans reach the running server's cache at
+//! the next [`Store::sweep_async`] (every 30 s), which reloads `bans` and `mutes`.
 //!
 //! No IP addresses are stored.
 use std::collections::{HashMap, HashSet};
@@ -47,9 +58,9 @@ use crate::tags::{RenameError, Tag, TagError, is_normal, skeleton};
 pub const QUEUE_LEN: usize = 1024;
 /// Random probes for a free number before the full scan.
 const PROBES: usize = 16;
-const MS_PER_DAY: u64 = 86_400_000;
+pub(crate) const MS_PER_DAY: u64 = 86_400_000;
 /// Schema version written by this build (`PRAGMA user_version`); newer files are refused.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS accounts (
@@ -117,15 +128,59 @@ CREATE TABLE IF NOT EXISTS reports (
     reported BLOB NOT NULL,
     reporter BLOB NOT NULL,
     title TEXT NOT NULL,
-    created_ms INTEGER NOT NULL
+    created_ms INTEGER NOT NULL,
+    reason INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS reports_created ON reports (created_ms);
+CREATE INDEX IF NOT EXISTS reports_reported ON reports (reported, created_ms);
+CREATE INDEX IF NOT EXISTS reports_reporter ON reports (reporter, created_ms);
 CREATE TABLE IF NOT EXISTS bans (
     key BLOB PRIMARY KEY NOT NULL,
-    created_ms INTEGER NOT NULL
+    created_ms INTEGER NOT NULL,
+    until_ms INTEGER,
+    reason INTEGER NOT NULL DEFAULT 0
 );
-PRAGMA user_version = 3;
+CREATE TABLE IF NOT EXISTS mutes (
+    key BLOB PRIMARY KEY NOT NULL,
+    until_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_actions (
+    id INTEGER PRIMARY KEY,
+    action TEXT NOT NULL,
+    target BLOB NOT NULL,
+    at_ms INTEGER NOT NULL,
+    operator TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS admin_actions_at ON admin_actions (at_ms);
 ";
+
+/// Columns added after version 3 to tables that exist in old files: `(table, column, definition)`.
+const ADDED_COLUMNS: [(&str, &str, &str); 3] = [
+    ("reports", "reason", "INTEGER NOT NULL DEFAULT 0"),
+    ("bans", "until_ms", "INTEGER"),
+    ("bans", "reason", "INTEGER NOT NULL DEFAULT 0"),
+];
+
+/// Bring an older file to [`SCHEMA_VERSION`]: add the missing columns (each only if absent, so
+/// the upgrade can be repeated), then write the version.
+fn upgrade(conn: &mut Connection, version: i64) -> Result<(), rusqlite::Error> {
+    let tx = conn.transaction()?;
+    for (table, column, def) in ADDED_COLUMNS {
+        let have: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
+            [table, column],
+            |r| r.get(0),
+        )?;
+        if have == 0 {
+            tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {def}"))?;
+        }
+    }
+    if version != SCHEMA_VERSION {
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    }
+    tx.commit()
+}
 
 /// Store failure. Never shown to clients (they get a generic `503`).
 #[derive(Debug)]
@@ -185,6 +240,7 @@ pub struct StoreLimits {
     request_ttl_ms: u64,
     cooldown_ms: u64,
     per_target_day: u32,
+    pub(crate) mod_limits: crate::moderation::ModLimits,
 }
 
 impl StoreLimits {
@@ -210,6 +266,7 @@ impl StoreLimits {
             request_ttl_ms: u64::from(c.friend_request_ttl_days).saturating_mul(MS_PER_DAY),
             cooldown_ms: u64::from(c.friend_cooldown_days).saturating_mul(MS_PER_DAY),
             per_target_day: c.friend_requests_per_target_per_day,
+            mod_limits: crate::moderation::ModLimits::from_config(c),
         })
     }
 }
@@ -220,6 +277,7 @@ pub struct StoreCache {
     keys: RwLock<HashMap<[u8; 8], [u8; 32]>>,
     created: RwLock<HashMap<[u8; 32], u64>>,
     banned: RwLock<HashSet<[u8; 32]>>,
+    muted: RwLock<HashSet<[u8; 32]>>,
 }
 
 impl StoreCache {
@@ -246,6 +304,21 @@ impl StoreCache {
     fn set_banned(&self, key: [u8; 32], banned: bool) {
         let mut s = self.banned.write().unwrap_or_else(PoisonError::into_inner);
         if banned {
+            s.insert(key);
+        } else {
+            s.remove(&key);
+        }
+    }
+
+    /// Replace the banned and muted sets (a reload from the tables).
+    pub(crate) fn replace_moderation(&self, banned: HashSet<[u8; 32]>, muted: HashSet<[u8; 32]>) {
+        *self.banned.write().unwrap_or_else(PoisonError::into_inner) = banned;
+        *self.muted.write().unwrap_or_else(PoisonError::into_inner) = muted;
+    }
+
+    pub(crate) fn set_muted(&self, key: [u8; 32], muted: bool) {
+        let mut s = self.muted.write().unwrap_or_else(PoisonError::into_inner);
+        if muted {
             s.insert(key);
         } else {
             s.remove(&key);
@@ -286,6 +359,13 @@ impl BanCheck for StoreCache {
             .unwrap_or_else(PoisonError::into_inner)
             .contains(key)
     }
+
+    fn muted(&self, key: &[u8; 32]) -> bool {
+        self.muted
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(key)
+    }
 }
 
 /// A registered key and its tag.
@@ -315,10 +395,10 @@ impl Account {
 
 /// The writer's side: the connection, the number RNG and the cache. Jobs get `&mut Db`.
 pub struct Db {
-    conn: Connection,
+    pub(crate) conn: Connection,
     rng: Box<dyn Rng + Send>,
-    cache: Arc<StoreCache>,
-    limits: StoreLimits,
+    pub(crate) cache: Arc<StoreCache>,
+    pub(crate) limits: StoreLimits,
 }
 
 type Job = Box<dyn FnOnce(&mut Db) + Send>;
@@ -332,15 +412,15 @@ pub struct Store {
     limits: StoreLimits,
 }
 
-fn ms_to_sql(ms: u64) -> i64 {
+pub(crate) fn ms_to_sql(ms: u64) -> i64 {
     i64::try_from(ms).unwrap_or(i64::MAX)
 }
 
-fn ms_from_sql(v: i64) -> u64 {
+pub(crate) fn ms_from_sql(v: i64) -> u64 {
     u64::try_from(v).unwrap_or(0)
 }
 
-fn blob32(v: &[u8]) -> Option<[u8; 32]> {
+pub(crate) fn blob32(v: &[u8]) -> Option<[u8; 32]> {
     <[u8; 32]>::try_from(v).ok()
 }
 
@@ -377,7 +457,9 @@ impl Store {
         rng: Box<dyn Rng + Send>,
     ) -> Result<Self, StoreError> {
         let limits = StoreLimits::from_config(config).map_err(StoreError::Config)?;
-        let conn = Connection::open(path)?;
+        let mut conn = Connection::open(path)?;
+        // Another process (the admin CLI) may hold the writer lock for a moment.
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version > SCHEMA_VERSION {
             return Err(StoreError::Schema(version));
@@ -386,6 +468,7 @@ impl Store {
             conn.pragma_update(None, "journal_mode", "WAL")?;
         }
         conn.execute_batch(SCHEMA)?;
+        upgrade(&mut conn, version)?;
         let cache = Arc::new(StoreCache::default());
         {
             let mut st = conn.prepare("SELECT key, created_ms FROM accounts")?;
@@ -396,15 +479,9 @@ impl Store {
                     cache.put_key(k, ms_from_sql(created));
                 }
             }
-            let mut st = conn.prepare("SELECT key FROM bans")?;
-            let rows = st.query_map([], |r| r.get::<_, Vec<u8>>(0))?;
-            for k in rows {
-                if let Some(k) = blob32(&k?) {
-                    cache.set_banned(k, true);
-                }
-            }
         }
         let mut db = Db { conn, rng, cache: cache.clone(), limits };
+        db.refresh_moderation(clock.now_ms())?;
         let (tx, rx) = sync_channel::<Job>(QUEUE_LEN);
         std::thread::Builder::new()
             .name("skypc-store".into())
@@ -580,6 +657,16 @@ impl Store {
         self.call_async(move |db| db.set_ban(key, true, now)).await?
     }
 
+    /// Ban `key` until `until` (ms; `None` is permanent) with a preset `reason` code
+    /// ([`crate::moderation::reason_name`]). Replaces an earlier ban of the key.
+    ///
+    /// # Errors
+    /// [`StoreError`].
+    pub async fn ban_until_async(&self, key: [u8; 32], until: Option<u64>, reason: u8) -> Result<(), StoreError> {
+        let now = self.clock.now_ms();
+        self.call_async(move |db| db.set_ban_until(key, true, now, until, reason)).await?
+    }
+
     /// Lift a ban. Blocking.
     ///
     /// # Errors
@@ -603,7 +690,17 @@ impl Store {
     /// [`StoreError`].
     pub async fn sweep_async(&self) -> Result<(), StoreError> {
         let now = self.clock.now_ms();
-        self.call_async(move |db| db.sweep(now)).await?
+        self.call_async(move |db| db.sweep(now).map(|_| ())).await?
+    }
+
+    /// Drop expired bans and mutes and reload both into the cache, so bans made by another
+    /// process (the admin CLI) take effect. [`Store::sweep_async`] does this too.
+    ///
+    /// # Errors
+    /// [`StoreError`].
+    pub async fn refresh_moderation_async(&self) -> Result<(), StoreError> {
+        let now = self.clock.now_ms();
+        self.call_async(move |db| db.refresh_moderation(now)).await?
     }
 }
 
@@ -614,7 +711,7 @@ impl Db {
         &self.conn
     }
 
-    fn account(&self, key: &[u8; 32]) -> Result<Option<Account>, StoreError> {
+    pub(crate) fn account(&self, key: &[u8; 32]) -> Result<Option<Account>, StoreError> {
         let row = self
             .conn
             .query_row(
@@ -641,11 +738,13 @@ impl Db {
         }))
     }
 
-    fn sweep(&self, now: u64) -> Result<(), StoreError> {
+    pub(crate) fn sweep(&mut self, now: u64) -> Result<crate::moderation::Swept, StoreError> {
+        let mut swept = crate::moderation::Swept::default();
         self.conn
             .execute("DELETE FROM quarantine WHERE until_ms <= ?1", [ms_to_sql(now)])?;
         let cutoff = now.saturating_sub(self.limits.report_retention_ms);
-        self.conn
+        swept.reports = self
+            .conn
             .execute("DELETE FROM reports WHERE created_ms < ?1", [ms_to_sql(cutoff)])?;
         self.conn.execute(
             "DELETE FROM requests WHERE created_ms <= ?1",
@@ -657,7 +756,8 @@ impl Db {
             "DELETE FROM request_daily WHERE day < ?1",
             [ms_to_sql(now / MS_PER_DAY)],
         )?;
-        Ok(())
+        self.sweep_moderation(now, &mut swept)?;
+        Ok(swept)
     }
 
     /// Is `(skel, n)` free for `me`: not held by another account and not quarantined (except
@@ -763,7 +863,11 @@ impl Db {
         }
         let banned: bool = self
             .conn
-            .query_row("SELECT EXISTS (SELECT 1 FROM bans WHERE key = ?1)", [key.as_slice()], |r| r.get(0))
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM bans WHERE key = ?1 AND (until_ms IS NULL OR until_ms > ?2))",
+                params![key.as_slice(), ms_to_sql(now)],
+                |r| r.get(0),
+            )
             .map_err(StoreError::from)?;
         if banned {
             return Err(Assign::Tag(TagError::Banned));
@@ -869,14 +973,29 @@ impl Db {
         Ok(acc.is_some())
     }
 
-    fn set_ban(&mut self, key: [u8; 32], banned: bool, now: u64) -> Result<(), StoreError> {
+    /// Ban (`until` = when it ends, `None` = permanent) or lift the ban of `key`; a lifted ban
+    /// also lifts a mute. The cache follows at once.
+    pub(crate) fn set_ban(&mut self, key: [u8; 32], banned: bool, now: u64) -> Result<(), StoreError> {
+        self.set_ban_until(key, banned, now, None, 0)
+    }
+
+    pub(crate) fn set_ban_until(
+        &mut self,
+        key: [u8; 32],
+        banned: bool,
+        now: u64,
+        until: Option<u64>,
+        reason: u8,
+    ) -> Result<(), StoreError> {
         if banned {
             self.conn.execute(
-                "INSERT OR IGNORE INTO bans (key, created_ms) VALUES (?1, ?2)",
-                params![key.as_slice(), ms_to_sql(now)],
+                "INSERT OR REPLACE INTO bans (key, created_ms, until_ms, reason) VALUES (?1, ?2, ?3, ?4)",
+                params![key.as_slice(), ms_to_sql(now), until.map(ms_to_sql), reason],
             )?;
         } else {
             self.conn.execute("DELETE FROM bans WHERE key = ?1", [key.as_slice()])?;
+            self.conn.execute("DELETE FROM mutes WHERE key = ?1", [key.as_slice()])?;
+            self.cache.set_muted(key, false);
         }
         self.cache.set_banned(key, banned);
         Ok(())
@@ -971,7 +1090,7 @@ impl Db {
         now.saturating_sub(self.limits.request_ttl_ms)
     }
 
-    fn count(&self, sql: &str, p: impl rusqlite::Params) -> Result<u32, rusqlite::Error> {
+    pub(crate) fn count(&self, sql: &str, p: impl rusqlite::Params) -> Result<u32, rusqlite::Error> {
         let n: i64 = self.conn.query_row(sql, p, |r| r.get(0))?;
         Ok(u32::try_from(n).unwrap_or(u32::MAX))
     }

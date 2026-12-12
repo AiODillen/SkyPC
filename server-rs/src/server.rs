@@ -6,6 +6,7 @@
 //! | `POST /v1/register` | [`Auth::gate_register`] + [`Auth::verify_register`] | [`crate::register::register`] |
 //! | `POST /v1/me/rename` | [`require_signed`] | [`crate::register::rename`] |
 //! | `DELETE /v1/me` | [`require_signed`] | [`crate::register::delete_me`] |
+//! | `POST /v1/reports` | [`require_signed`] | [`crate::moderation::report`] |
 //! | `GET /v1/friends`, `GET /v1/friends/requests`, `POST /v1/friends/{request,accept,remove,block,unblock}` | [`require_signed`] | [`crate::friends`] |
 //! | `POST /v1/friends/hide` | [`require_signed`] | [`crate::friends::hide`] |
 //! | `POST /v1/presence` | [`require_signed`] | [`crate::presence::update`] |
@@ -27,6 +28,7 @@ use crate::config::{Config, ConfigError};
 use crate::events::{self, Hub};
 use crate::finder::{self, Finder, FinderLimits};
 use crate::friends::{self, FriendLimits, PresenceView};
+use crate::limits::KeyedLimiter;
 use crate::presence::{self, Presence};
 use crate::register::{self, Registrar};
 use crate::store::{Store, StoreLimits};
@@ -47,6 +49,7 @@ pub struct AppState {
     friend_limits: Arc<FriendLimits>,
     finder: Finder,
     finder_limits: Arc<FinderLimits>,
+    report_limiter: Arc<KeyedLimiter<[u8; 32]>>,
 }
 
 impl AppState {
@@ -96,6 +99,11 @@ impl AppState {
             friend_limits: Arc::new(FriendLimits::new(config)),
             finder,
             finder_limits: Arc::new(FinderLimits::new(config)),
+            report_limiter: Arc::new(KeyedLimiter::new(
+                f64::from(config.report_per_min) / 60.0,
+                f64::from(config.report_burst),
+                1 << 16,
+            )),
         })
     }
 
@@ -154,6 +162,12 @@ impl AppState {
         &self.finder_limits
     }
 
+    /// The per-key bucket of `POST /v1/reports`.
+    #[must_use]
+    pub fn report_limiter(&self) -> &KeyedLimiter<[u8; 32]> {
+        &self.report_limiter
+    }
+
     /// The signed-request check.
     #[must_use]
     pub fn auth(&self) -> Arc<Auth> {
@@ -199,6 +213,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/friends/block", post(friends::block))
         .route("/v1/friends/unblock", post(friends::unblock))
         .route("/v1/friends/hide", post(friends::hide))
+        .route("/v1/reports", post(crate::moderation::report))
         .route("/v1/presence", post(presence::update))
         .route("/v1/events", get(events::poll))
         .route("/v1/listings", post(finder::publish).get(finder::list))

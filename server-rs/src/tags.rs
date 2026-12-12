@@ -564,14 +564,14 @@ mod tests {
         drop(s);
         let c = rusqlite::Connection::open(&p).unwrap();
         let v: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
-        assert_eq!(v, 3);
+        assert_eq!(v, 4);
         c.query_row("SELECT COUNT(*) FROM request_daily", [], |r| r.get::<_, i64>(0)).unwrap();
         c.query_row("SELECT COUNT(*) FROM presence_hidden", [], |r| r.get::<_, i64>(0)).unwrap();
-        c.pragma_update(None, "user_version", 4).unwrap();
+        c.pragma_update(None, "user_version", 5).unwrap();
         drop(c);
         assert!(matches!(
             Store::open(&p, clock as Arc<dyn Clock>),
-            Err(crate::store::StoreError::Schema(4))
+            Err(crate::store::StoreError::Schema(5))
         ));
         let _ = std::fs::remove_dir_all(&dir);
     }

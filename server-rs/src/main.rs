@@ -1,4 +1,5 @@
-//! `skypc-server` entry point: `skypc-server [--config <file.toml>]`, or `--version`.
+//! `skypc-server` entry point: `skypc-server [--config <file.toml>]`, `--version`, or the local
+//! moderation tool `skypc-server [--config <file.toml>] admin <command>` (see `skypc_server::admin`).
 #![forbid(unsafe_code)]
 
 use std::process::ExitCode;
@@ -6,6 +7,49 @@ use std::sync::Arc;
 
 use skypc_server::run::SignalAction;
 use skypc_server::{Config, SystemClock};
+
+/// `[--config <file>] admin <command...>`: the config (default if none) and the admin arguments.
+type Loaded = Result<Config, (String, u8)>;
+
+fn admin_args(args: &[String]) -> Option<(Loaded, &[String])> {
+    match args {
+        [a, rest @ ..] if a == "admin" => Some((Ok(Config::default()), rest)),
+        [c, path, a, rest @ ..] if c == "--config" && a == "admin" => {
+            let cfg = std::fs::read_to_string(path)
+                .map_err(|e| (format!("cannot read {path}: {e}"), 1))
+                .and_then(|t| Config::from_toml(&t).map_err(|e| (e.to_string(), 1)));
+            Some((cfg, rest))
+        }
+        _ => None,
+    }
+}
+
+/// Run an admin command against the store file of `config`; exit code.
+fn admin(config: &Config, args: &[String]) -> ExitCode {
+    if config.store_path.as_os_str() == ":memory:" {
+        eprintln!("skypc-server: the store is in memory (no store_path configured): nothing to administer");
+        return ExitCode::from(1);
+    }
+    let clock = Arc::new(SystemClock);
+    let store = match skypc_server::Store::open_configured(&config.store_path, clock.clone(), config) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("skypc-server: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    use skypc_server::Clock as _;
+    match skypc_server::admin::run(args, &store, &config.admin_label, clock.now_ms()) {
+        Ok(out) => {
+            print!("{out}");
+            ExitCode::SUCCESS
+        }
+        Err(msg) => {
+            eprintln!("skypc-server: {msg}");
+            ExitCode::from(2)
+        }
+    }
+}
 
 fn load(args: &[String]) -> Result<Option<Config>, (String, u8)> {
     match args {
@@ -21,6 +65,15 @@ fn load(args: &[String]) -> Result<Option<Config>, (String, u8)> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some((config, rest)) = admin_args(&args) {
+        return match config {
+            Ok(c) => admin(&c, rest),
+            Err((msg, code)) => {
+                eprintln!("skypc-server: {msg}");
+                ExitCode::from(code)
+            }
+        };
+    }
     let config = match load(&args) {
         Ok(Some(c)) => c,
         Ok(None) => {

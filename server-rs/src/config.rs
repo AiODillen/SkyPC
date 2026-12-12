@@ -230,6 +230,34 @@ pub struct Config {
     pub rename_interval_days: u32,
     /// Report retention, days.
     pub report_retention_days: u32,
+    /// `POST /v1/reports`: per-key bucket refill, reports per minute.
+    pub report_per_min: u32,
+    /// `POST /v1/reports`: per-key burst.
+    pub report_burst: u32,
+    /// Reports one key may file per 24 hours (new and aged keys alike).
+    pub report_daily_cap: u32,
+    /// Reports kept at most (a table bound; further ones are dropped, answered the same).
+    pub reports_max_rows: u32,
+    /// Auto-action window, hours: only reports this recent count.
+    pub report_window_hours: u32,
+    /// Distinct aged reporters inside the window that hide the key from public listings.
+    pub report_mute_threshold: u32,
+    /// Distinct aged reporters inside the window that ban the key temporarily.
+    pub report_ban_threshold: u32,
+    /// How long an automatic mute lasts, hours.
+    pub report_mute_hours: u32,
+    /// How long an automatic ban lasts, hours.
+    pub report_ban_hours: u32,
+    /// Automatic bans per 24 hours, all keys together (the ceiling against mass reporting).
+    pub report_auto_ban_max_per_day: u32,
+    /// Automatic mutes per 24 hours, all keys together.
+    pub report_auto_mute_max_per_day: u32,
+    /// Audit rows kept at most (`admin_actions`; the oldest go first).
+    pub admin_actions_max: u32,
+    /// Audit rows older than this many days are swept.
+    pub admin_actions_retention_days: u32,
+    /// The only operator identity written to the audit table (a label, not a person).
+    pub admin_label: String,
     /// Audience bound into every signed request: the public host name clients sign for.
     pub audience: String,
     /// Signed requests: per-address bucket refill, requests per second (loose: CGNAT is shared).
@@ -389,6 +417,20 @@ impl Default for Config {
             tag_quarantine_days: 60,
             rename_interval_days: 30,
             report_retention_days: 30,
+            report_per_min: 6,
+            report_burst: 3,
+            report_daily_cap: 20,
+            reports_max_rows: 50_000,
+            report_window_hours: 72,
+            report_mute_threshold: 3,
+            report_ban_threshold: 8,
+            report_mute_hours: 24,
+            report_ban_hours: 24,
+            report_auto_ban_max_per_day: 3,
+            report_auto_mute_max_per_day: 20,
+            admin_actions_max: 5000,
+            admin_actions_retention_days: 180,
+            admin_label: "admin".to_string(),
             audience: "localhost".to_string(),
             auth_addr_per_s: 50,
             auth_addr_burst: 200,
@@ -581,6 +623,17 @@ impl Config {
             ("tag_quarantine_days", self.tag_quarantine_days.into()),
             ("rename_interval_days", self.rename_interval_days.into()),
             ("report_retention_days", self.report_retention_days.into()),
+            ("report_per_min", self.report_per_min.into()),
+            ("report_burst", self.report_burst.into()),
+            ("report_daily_cap", self.report_daily_cap.into()),
+            ("reports_max_rows", self.reports_max_rows.into()),
+            ("report_window_hours", self.report_window_hours.into()),
+            ("report_mute_threshold", self.report_mute_threshold.into()),
+            ("report_ban_threshold", self.report_ban_threshold.into()),
+            ("report_mute_hours", self.report_mute_hours.into()),
+            ("report_ban_hours", self.report_ban_hours.into()),
+            ("admin_actions_max", self.admin_actions_max.into()),
+            ("admin_actions_retention_days", self.admin_actions_retention_days.into()),
             ("tag_max", self.tag_max.into()),
             ("auth_addr_per_s", self.auth_addr_per_s.into()),
             ("auth_addr_burst", self.auth_addr_burst.into()),
@@ -601,6 +654,12 @@ impl Config {
             if v == 0 {
                 return Err(ConfigError(format!("{name} must be non-zero")));
             }
+        }
+        if self.report_mute_threshold > self.report_ban_threshold {
+            return bad("report_mute_threshold must be <= report_ban_threshold");
+        }
+        if self.admin_label.is_empty() || self.admin_label.len() > 32 || !self.admin_label.bytes().all(|b| b.is_ascii_graphic()) {
+            return bad("admin_label must be 1 to 32 printable ASCII characters");
         }
         if self.events_reserved_aged_pct > 90 {
             return bad("events_reserved_aged_pct must be 0 to 90");

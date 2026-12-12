@@ -15,6 +15,30 @@ fn binary_prints_version() {
     );
 }
 
+#[test]
+fn admin_subcommand_works_on_the_store_file() {
+    let dir = std::env::temp_dir().join(format!("skypc-admin-bin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let conf = dir.join("c.toml");
+    std::fs::write(&conf, format!("store_path = \"{}\"\n", dir.join("s.db").display())).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_skypc-server"))
+            .arg("--config")
+            .arg(&conf)
+            .arg("admin")
+            .args(args)
+            .output()
+            .expect("run skypc-server admin")
+    };
+    let out = run(&["purge-expired"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("purged: 0 reports"));
+    let out = run(&["ban", "Nobody#1234"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no such tag"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 mod serving {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 

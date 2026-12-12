@@ -24,7 +24,10 @@ remembers nonces in memory only.
   change. Edits made to the file while the server runs (for example with the `sqlite3` tool) are not seen by that
   cache until a restart: ban and unban through the server's own functions.
 - No IP addresses are stored. Bans are by key only.
-- The schema version is in `PRAGMA user_version`; a build refuses a file with a newer version (no silent downgrade).
+- The schema version (now 4) is in `PRAGMA user_version`; a build refuses a file with a newer version (no silent
+  downgrade). A version 3 file is upgraded on open (columns added only if missing, then the version written), so an
+  interrupted upgrade is simply redone.
+- The `admin` CLI (below) may open the same file while the server runs (WAL; its writes wait up to 5 s for the writer lock).
 - The store must be opened with the same tag limits as the config; the server refuses to start otherwise.
 
 ## Privacy note: what `DELETE /v1/me` keeps
@@ -34,13 +37,45 @@ both directions), and every report the key **made**. Its rename quarantine entri
 taken over at once) but no longer name the key. Two things are kept, on purpose:
 
 - **Reports about the key**, until their 30-day retention ends: abuse handling must still work if someone deletes
-  their account right after being reported. They hold the reported key, the reporter's key, the listing title and a
+  their account right after being reported. They hold the reported key, the reporter's key, a preset reason code and a
   time; nothing else.
 - **A ban on the key**: deleting must not lift a ban. A banned key cannot call `DELETE /v1/me` anyway (signed requests
   of banned keys are refused), and a new key is a new identity.
 
 The freed tag number is quarantined for 60 days under the name only (no key). The public key is a stable
 pseudonymous identifier; no IP address is ever written to disk.
+
+## Moderation: reports, bans, the admin CLI
+
+- **Reports** (`POST /v1/reports {tag, reason}`, module docs of `src/moderation.rs`): preset reason codes only, no free
+  text or address. Kept `report_retention_days` (30) and swept; they survive `DELETE /v1/me` of the reported key (the
+  reports a key made go with it). One per reporter and target per 24 h, `report_per_min`/`report_burst` (6/3) per key,
+  `report_daily_cap` (20) per key, `reports_max_rows` (50 000) in total.
+- **Automatic actions** (all in the config): distinct reporters whose key was older than `new_key_wait_s` when it
+  reported, inside `report_window_hours` (72). `report_mute_threshold` (3) hides the key from public listings for
+  `report_mute_hours` (24; friends still see them); `report_ban_threshold` (8) bans it for `report_ban_hours` (24). Keys
+  younger than the wait count 0. The ceiling is global: `report_auto_ban_max_per_day` (3) automatic bans and
+  `report_auto_mute_max_per_day` (20) mutes per 24 h; past the ban ceiling a key is muted instead. Tune these before
+  launch; set the thresholds high if you fear brigading. Reports counted for one automatic action are not counted for the
+  next. No address is read, so there is no per-network weighting.
+- **Admin CLI**, local only (there is no admin endpoint on any socket): `skypc-server [--config <file>] admin <command>`
+  with the same config (it needs `store_path`) as the server:
+  `ban <tag|keyid|key> [--days N] [--reason code]`, `unban <tag|keyid|key>`, `list-reports [--tag <tag>]`, `show <tag|keyid|key>`,
+  `purge-expired`. Reason codes: 1 harassment, 2 cheating, 3 inappropriate_name, 4 spam, 5 other (number or name).
+  A key id (16 hex digits) also finds keys that deleted their account, through their reports and bans. Nothing it prints
+  is an address (none is stored). Run it as the same user as the server, or the WAL files are not shared correctly.
+- **When a ban takes effect.** The CLI writes the file; the running server reloads bans and mutes every sweep (30 s) and
+  at that sweep rejects the key at authentication, closes its rooms and kicks it from relay rooms (the finder's sweep
+  does that). So: at most about 30 s. The server's own automatic bans take effect at once for authentication and at the
+  next sweep for rooms. A temporary ban ends at its time, at the next sweep at the latest.
+- **Locking.** SQLite WAL: the CLI reads at any time and waits up to 5 s for the single writer lock; the server's
+  writer thread likewise. If a CLI command fails with a busy error, run it again. Do not run two long sqlite3 sessions
+  against the live file.
+- **Audit.** Every `ban`, `unban` and automatic action writes a row to `admin_actions` (action, target key, time, the
+  config's `admin_label` as the only operator identity, reason codes). At most `admin_actions_max` (5000) rows, the oldest
+  go first; rows older than `admin_actions_retention_days` (180) are swept.
+- A brief mentioned banning an address in memory (`ban-addr`); that is deliberately not built: it would need a socket
+  into the running process, and bans by key are enough for the expected attacker. Rate limits per address already exist.
 
 ## Registration
 

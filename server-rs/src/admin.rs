@@ -1,0 +1,246 @@
+//! The moderation command line: `skypc-server [--config <file>] admin <command>`.
+//!
+//! It is local only: it opens the SQLite file named by the config's `store_path` through the
+//! same [`Store`] code as the server, so there is no admin endpoint on any socket. It may run
+//! while the server runs (WAL mode; a write waits up to 5 s for the writer lock). Nothing it
+//! reads or prints is an address: none is ever stored. A ban or unban reaches the running
+//! server's cache at its next sweep (at most 30 s later); the server then refuses the key at
+//! authentication and the finder closes its rooms and kicks its members in the same sweep.
+//!
+//! | Command | Effect |
+//! | --- | --- |
+//! | `ban <tag\|keyid> [--days N] [--reason code]` | ban (permanent without `--days`); `code` is a number or name from [`crate::moderation::REASONS`] |
+//! | `unban <tag\|keyid>` | lift the ban and any mute |
+//! | `list-reports [--tag <tag>]` | the newest 200 reports (key ids, reason, time), of one tag if given |
+//! | `show <tag\|keyid>` | account, ban, mute, reports and audit entries of one key |
+//! | `purge-expired` | remove what has expired now (reports, ended bans and mutes, old audit rows) |
+//!
+//! A target is a tag (`Name#1234`), a 16-digit key id or a 64-digit public key (lowercase hex).
+//! A key id also finds keys that deleted their account, through their reports and bans. Every
+//! `ban` and `unban` writes a row to `admin_actions` with the config's `admin_label` as the only
+//! operator identity.
+use std::fmt::Write as _;
+
+use rusqlite::OptionalExtension;
+
+use crate::auth::{hex_array, key_id};
+use crate::friends::parse_tag;
+use crate::moderation::{reason_code, reason_name};
+use crate::store::{Db, MS_PER_DAY, Store, StoreError, blob32, ms_from_sql, ms_to_sql};
+
+/// Reports `list-reports` prints at most.
+const LIST_MAX: u32 = 200;
+/// Longest ban `--days` accepts.
+const DAYS_MAX: u32 = 3650;
+
+const USAGE: &str = "usage: skypc-server [--config <file>] admin <command>
+  ban <tag|keyid> [--days N] [--reason code]
+  unban <tag|keyid>
+  list-reports [--tag <tag>]
+  show <tag|keyid>
+  purge-expired";
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn secs(ms: u64) -> u64 {
+    ms / 1000
+}
+
+/// Run one admin command (`args` start after `admin`) and return what to print.
+///
+/// # Errors
+/// A message for the operator (bad usage, unknown target, store failure).
+pub fn run(args: &[String], store: &Store, label: &str, now: u64) -> Result<String, String> {
+    let args = args.to_vec();
+    let label = label.to_string();
+    store
+        .call(move |db| exec(db, &args, &label, now))
+        .map_err(|e| e.to_string())?
+}
+
+fn exec(db: &mut Db, args: &[String], label: &str, now: u64) -> Result<String, String> {
+    let usage = || USAGE.to_string();
+    let Some((cmd, rest)) = args.split_first() else { return Err(usage()) };
+    match cmd.as_str() {
+        "ban" => {
+            let (target, flags) = rest.split_first().ok_or_else(usage)?;
+            let (mut days, mut reason) = (None, 0u8);
+            let mut it = flags.iter();
+            while let Some(f) = it.next() {
+                let v = it.next().ok_or_else(|| format!("{f} needs a value"))?;
+                match f.as_str() {
+                    "--days" => {
+                        let n: u32 = v.parse().map_err(|_| "--days must be a number".to_string())?;
+                        if !(1..=DAYS_MAX).contains(&n) {
+                            return Err(format!("--days must be 1 to {DAYS_MAX}"));
+                        }
+                        days = Some(n);
+                    }
+                    "--reason" => reason = reason_code(v).ok_or_else(|| format!("unknown reason '{v}'"))?,
+                    _ => return Err(usage()),
+                }
+            }
+            let key = resolve(db, target)?;
+            let until = days.map(|d| now.saturating_add(u64::from(d) * MS_PER_DAY));
+            db.set_ban_until(key, true, now, until, reason).map_err(|e| e.to_string())?;
+            let detail = format!("reason={reason} until={}", until.map_or("permanent".to_string(), |u| secs(u).to_string()));
+            db.audit("ban", &key, now, label, &detail).map_err(|e| e.to_string())?;
+            Ok(format!("banned {} ({})\n", hex(&key_id(&key)), until.map_or("permanent".to_string(), |u| format!("until {}", secs(u)))))
+        }
+        "unban" => {
+            let [target] = rest else { return Err(usage()) };
+            let key = resolve(db, target)?;
+            let was = db.ban_state(&key, now).map_err(|e| e.to_string())?.is_some();
+            db.set_ban_until(key, false, now, None, 0).map_err(|e| e.to_string())?;
+            db.audit("unban", &key, now, label, "").map_err(|e| e.to_string())?;
+            Ok(format!("unbanned {}{}\n", hex(&key_id(&key)), if was { "" } else { " (was not banned)" }))
+        }
+        "list-reports" => {
+            let filter = match rest {
+                [] => None,
+                [f, t] if f == "--tag" => Some(resolve(db, t)?),
+                _ => return Err(usage()),
+            };
+            list_reports(db, filter).map_err(|e| e.to_string())
+        }
+        "show" => {
+            let [target] = rest else { return Err(usage()) };
+            let key = resolve(db, target)?;
+            show(db, &key, now).map_err(|e| e.to_string())
+        }
+        "purge-expired" => {
+            if !rest.is_empty() {
+                return Err(usage());
+            }
+            let s = db.sweep(now).map_err(|e| e.to_string())?;
+            Ok(format!(
+                "purged: {} reports, {} bans, {} mutes, {} audit rows\n",
+                s.reports, s.bans, s.mutes, s.audit
+            ))
+        }
+        _ => Err(usage()),
+    }
+}
+
+/// A tag, key id or public key to a key.
+fn resolve(db: &Db, target: &str) -> Result<[u8; 32], String> {
+    let unknown = || "no such tag or key".to_string();
+    let sql = |e: rusqlite::Error| format!("store: {e}");
+    if target.contains('#') {
+        let (name, number) = parse_tag(target).ok_or_else(|| "not a tag (Name#1234)".to_string())?;
+        return db.key_of_tag(name, number).map_err(sql)?.ok_or_else(unknown);
+    }
+    if let Some(k) = hex_array::<32>(target) {
+        return Ok(k);
+    }
+    let Some(id) = hex_array::<8>(target) else {
+        return Err("target must be a tag, a 16-digit key id or a 64-digit key".to_string());
+    };
+    let found: Option<Vec<u8>> = db
+        .conn()
+        .query_row("SELECT key FROM accounts WHERE key_id = ?1", [id.as_slice()], |r| r.get(0))
+        .optional()
+        .map_err(sql)?;
+    if let Some(k) = found.as_deref().and_then(blob32) {
+        return Ok(k);
+    }
+    // A key without an account (deleted): reports, bans and mutes still name it.
+    let mut st = db
+        .conn()
+        .prepare("SELECT reported FROM reports UNION SELECT key FROM bans UNION SELECT key FROM mutes")
+        .map_err(sql)?;
+    let rows = st.query_map([], |r| r.get::<_, Vec<u8>>(0)).map_err(sql)?;
+    for row in rows {
+        if let Some(k) = blob32(&row.map_err(sql)?)
+            && key_id(&k) == id
+        {
+            return Ok(k);
+        }
+    }
+    Err(unknown())
+}
+
+/// `id` text of a key: its tag if it has an account, else its key id.
+fn label_of(db: &Db, key: &[u8; 32]) -> String {
+    let tag = db.tag_of(*key).ok().flatten();
+    match tag {
+        Some(t) => format!("{} {t}", hex(&key_id(key))),
+        None => format!("{} (no account)", hex(&key_id(key))),
+    }
+}
+
+fn list_reports(db: &Db, filter: Option<[u8; 32]>) -> Result<String, StoreError> {
+    let mut st = db.conn().prepare(
+        "SELECT id, reported, reporter, reason, created_ms FROM reports \
+         WHERE (?1 IS NULL OR reported = ?1) ORDER BY id DESC LIMIT ?2",
+    )?;
+    let rows = st.query_map(rusqlite::params![filter.as_ref().map(<[u8; 32]>::as_slice), LIST_MAX], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, Vec<u8>>(1)?,
+            r.get::<_, Vec<u8>>(2)?,
+            r.get::<_, i64>(3)?,
+            r.get::<_, i64>(4)?,
+        ))
+    })?;
+    let mut out = String::new();
+    for row in rows {
+        let (id, reported, reporter, reason, at) = row?;
+        let (Some(reported), Some(reporter)) = (blob32(&reported), blob32(&reporter)) else { continue };
+        let reason = u8::try_from(reason).ok().and_then(reason_name).unwrap_or("none");
+        let _ = writeln!(
+            out,
+            "report {id} at={} reported={} reporter={} reason={reason}",
+            secs(ms_from_sql(at)),
+            label_of(db, &reported),
+            hex(&key_id(&reporter)),
+        );
+    }
+    if out.is_empty() {
+        out.push_str("no reports\n");
+    }
+    Ok(out)
+}
+
+fn show(db: &Db, key: &[u8; 32], now: u64) -> Result<String, StoreError> {
+    let lim = db.limits.mod_limits;
+    let mut out = String::new();
+    let _ = writeln!(out, "key {}", hex(&key_id(key)));
+    match db.tag_of(*key).ok().flatten() {
+        Some(t) => {
+            let created: i64 = db.conn().query_row("SELECT created_ms FROM accounts WHERE key = ?1", [key.as_slice()], |r| r.get(0))?;
+            let _ = writeln!(out, "tag {t}, registered {}", secs(ms_from_sql(created)));
+        }
+        None => out.push_str("no account\n"),
+    }
+    let ban = match db.ban_state(key, now)? {
+        None => "none".to_string(),
+        Some(None) => "permanent".to_string(),
+        Some(Some(u)) => format!("until {}", secs(u)),
+    };
+    let _ = writeln!(out, "ban {ban}");
+    let mute: Option<i64> = db
+        .conn()
+        .query_row("SELECT until_ms FROM mutes WHERE key = ?1 AND until_ms > ?2", rusqlite::params![key.as_slice(), ms_to_sql(now)], |r| r.get(0))
+        .optional()?;
+    let _ = writeln!(out, "mute {}", mute.map_or("none".to_string(), |u| format!("until {}", secs(ms_from_sql(u)))));
+    let total = db.count("SELECT COUNT(*) FROM reports WHERE reported = ?1", [key.as_slice()])?;
+    let aged = db
+        .aged_reporters(key, now.saturating_sub(lim.window_ms))
+        ?;
+    let filed = db.count("SELECT COUNT(*) FROM reports WHERE reporter = ?1", [key.as_slice()])?;
+    let _ = writeln!(out, "reports about: {total} stored, {aged} distinct aged reporters in the window; filed by it: {filed}");
+    let mut st = db.conn().prepare(
+        "SELECT action, at_ms, operator, detail FROM admin_actions WHERE target = ?1 ORDER BY id DESC LIMIT 20",
+    )?;
+    let rows = st.query_map([key.as_slice()], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
+    })?;
+    for row in rows {
+        let (action, at, operator, detail) = row?;
+        let _ = writeln!(out, "action {action} at={} by={operator} {detail}", secs(ms_from_sql(at)));
+    }
+    Ok(out)
+}
