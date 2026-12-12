@@ -134,8 +134,22 @@ pub struct Config {
     pub relay_replay_window: u32,
     /// Relay sustained rate per room, bytes per second.
     pub relay_room_bytes_per_s: u32,
-    /// Relay burst per room, bytes (sized for a save).
+    /// Relay one-time reserve per room after the host announces a transfer, bytes (a save).
     pub relay_room_burst_bytes: u32,
+    /// Relay per-room bucket size, bytes (ordinary jitter; the reserve is separate).
+    pub relay_room_bucket_bytes: u32,
+    /// Least time between two transfer announces of a room, seconds.
+    pub relay_transfer_interval_s: u64,
+    /// Relay packets per second per connection (checked first, junk counts too).
+    pub relay_conn_pkts_per_s: u32,
+    /// Relay packet bucket per connection.
+    pub relay_conn_pkts_burst: u32,
+    /// Relay ingress bytes per second per connection.
+    pub relay_conn_bytes_per_s: u32,
+    /// Relay ingress byte bucket per connection (holds a save).
+    pub relay_conn_bytes_burst: u32,
+    /// Share of the room's sustained budget one member may use while the others are active, percent.
+    pub relay_member_share_pct: u32,
     /// Players per room.
     pub relay_players_per_room: u32,
     /// Rooms per key.
@@ -148,21 +162,26 @@ pub struct Config {
     pub relay_enabled: bool,
     /// UDP address the relay binds (published directly, not through the reverse proxy).
     pub relay_bind: String,
-    /// Relay HELLO answers: global bucket refill, per second (stateless: no per-address memory
-    /// before the cookie handshake).
+    /// Relay HELLO answers: global bucket refill, per second, after the per-source limits.
     pub relay_hello_per_s: u32,
     /// Relay HELLO answers: global bucket size.
     pub relay_hello_burst: u32,
-    /// Relay JOIN/REBIND (ticket redeem, signature check): per-address (IPv6 /64) refill, per second.
-    pub relay_join_addr_per_s: u32,
-    /// Relay JOIN/REBIND: per-address bucket size.
-    pub relay_join_addr_burst: u32,
+    /// Relay HELLOs answered per second per source (IPv6 /64, IPv4 address); a fixed-size sketch.
+    pub relay_hello_per_src_per_s: u32,
+    /// Relay HELLOs answered per second per IPv6 /48 (IPv4 /24).
+    pub relay_hello_per_48_per_s: u32,
+    /// Relay JOIN/REBIND (signature or MAC check) per second per proven source (IPv6 /64, IPv4 address).
+    pub relay_join_per_src_per_s: u32,
+    /// Relay JOIN/REBIND per second per IPv6 /48 (IPv4 /24).
+    pub relay_join_per_48_per_s: u32,
     /// Relay JOIN/REBIND: global bucket refill, per second (guards the CPU).
     pub relay_join_global_per_s: u32,
     /// Relay JOIN/REBIND: global bucket size.
     pub relay_join_global_burst: u32,
-    /// Addresses the relay's JOIN bucket tracks at most (least recently used evicted).
-    pub relay_join_addrs_tracked: usize,
+    /// Socket receive and send buffer of the relay, bytes (capped by the kernel's rmem_max/wmem_max).
+    pub relay_socket_buffer_bytes: usize,
+    /// The relay logs its counters this often, seconds.
+    pub relay_log_every_s: u64,
     /// Relay egress, all rooms together, bytes per second (also the bucket size).
     pub relay_egress_bytes_per_s: u32,
     /// Datagrams queued between the relay's socket reader and its worker; more are shed.
@@ -307,19 +326,29 @@ impl Default for Config {
             relay_replay_window: 1024,
             relay_room_bytes_per_s: 32 * 1024,
             relay_room_burst_bytes: 512 * 1024,
+            relay_room_bucket_bytes: 64 * 1024,
+            relay_transfer_interval_s: 30,
+            relay_conn_pkts_per_s: 200,
+            relay_conn_pkts_burst: 400,
+            relay_conn_bytes_per_s: 64 * 1024,
+            relay_conn_bytes_burst: 1024 * 1024,
+            relay_member_share_pct: 60,
             relay_players_per_room: 4,
             relay_rooms_per_key: 2,
             relay_rooms_per_addr: 4,
             relay_idle_s: 30,
             relay_enabled: false,
             relay_bind: "0.0.0.0:7777".to_string(),
-            relay_hello_per_s: 20_000,
-            relay_hello_burst: 40_000,
-            relay_join_addr_per_s: 2,
-            relay_join_addr_burst: 10,
-            relay_join_global_per_s: 200,
-            relay_join_global_burst: 400,
-            relay_join_addrs_tracked: 65_536,
+            relay_hello_per_s: 100_000,
+            relay_hello_burst: 100_000,
+            relay_hello_per_src_per_s: 20,
+            relay_hello_per_48_per_s: 400,
+            relay_join_per_src_per_s: 5,
+            relay_join_per_48_per_s: 50,
+            relay_join_global_per_s: 1000,
+            relay_join_global_burst: 2000,
+            relay_socket_buffer_bytes: 4 * 1024 * 1024,
+            relay_log_every_s: 60,
             relay_egress_bytes_per_s: 16 * 1024 * 1024,
             relay_queue_len: 4096,
             http_bind: "127.0.0.1:8080".to_string(),
@@ -482,11 +511,20 @@ impl Config {
             ("relay_idle_s", self.relay_idle_s),
             ("relay_hello_per_s", self.relay_hello_per_s.into()),
             ("relay_hello_burst", self.relay_hello_burst.into()),
-            ("relay_join_addr_per_s", self.relay_join_addr_per_s.into()),
-            ("relay_join_addr_burst", self.relay_join_addr_burst.into()),
+            ("relay_hello_per_src_per_s", self.relay_hello_per_src_per_s.into()),
+            ("relay_hello_per_48_per_s", self.relay_hello_per_48_per_s.into()),
+            ("relay_join_per_src_per_s", self.relay_join_per_src_per_s.into()),
+            ("relay_join_per_48_per_s", self.relay_join_per_48_per_s.into()),
             ("relay_join_global_per_s", self.relay_join_global_per_s.into()),
             ("relay_join_global_burst", self.relay_join_global_burst.into()),
-            ("relay_join_addrs_tracked", self.relay_join_addrs_tracked as u64),
+            ("relay_socket_buffer_bytes", self.relay_socket_buffer_bytes as u64),
+            ("relay_log_every_s", self.relay_log_every_s),
+            ("relay_room_bucket_bytes", self.relay_room_bucket_bytes.into()),
+            ("relay_transfer_interval_s", self.relay_transfer_interval_s),
+            ("relay_conn_pkts_per_s", self.relay_conn_pkts_per_s.into()),
+            ("relay_conn_pkts_burst", self.relay_conn_pkts_burst.into()),
+            ("relay_conn_bytes_per_s", self.relay_conn_bytes_per_s.into()),
+            ("relay_conn_bytes_burst", self.relay_conn_bytes_burst.into()),
             ("relay_egress_bytes_per_s", self.relay_egress_bytes_per_s.into()),
             ("relay_queue_len", self.relay_queue_len as u64),
             ("http_header_timeout_s", self.http_header_timeout_s),
@@ -533,8 +571,15 @@ impl Config {
         if !self.known_roms.iter().all(|r| crate::finder::rom_ok(r)) {
             return bad("known_roms entries must be <eu|us|jp>-<40 lowercase hex> (SHA-1 of the ROM)");
         }
-        if self.relay_players_per_room < 2 || self.relay_players_per_room > 255 {
-            return bad("relay_players_per_room must be 2 to 255");
+        // The no-amplification bound of JOIN (WELCOME plus a PEER per other member) holds up to 4.
+        if self.relay_players_per_room < 2 || self.relay_players_per_room as usize > crate::relay::wire::MAX_PLAYERS {
+            return bad("relay_players_per_room must be 2 to 4");
+        }
+        if !(1..=100).contains(&self.relay_member_share_pct) {
+            return bad("relay_member_share_pct must be 1 to 100");
+        }
+        if self.relay_room_bucket_bytes < self.relay_room_bytes_per_s {
+            return bad("relay_room_bucket_bytes must be >= relay_room_bytes_per_s");
         }
         if self.relay_room_burst_bytes < self.relay_room_bytes_per_s {
             return bad("relay_room_burst_bytes must be >= relay_room_bytes_per_s");
@@ -573,7 +618,10 @@ mod tests {
         assert_eq!((c.relay_idle_s, c.clock_skew_s, c.body_limit_bytes), (30, 60, 65536));
         assert!(!c.relay_enabled);
         assert_eq!((c.relay_bind.as_str(), c.http_bind.as_str()), ("0.0.0.0:7777", "127.0.0.1:8080"));
-        assert_eq!((c.relay_hello_per_s, c.relay_join_addr_per_s, c.relay_join_global_per_s), (20_000, 2, 200));
+        assert_eq!((c.relay_hello_per_s, c.relay_hello_per_src_per_s, c.relay_hello_per_48_per_s), (100_000, 20, 400));
+        assert_eq!((c.relay_join_per_src_per_s, c.relay_join_per_48_per_s, c.relay_join_global_per_s), (5, 50, 1000));
+        assert_eq!((c.relay_room_bucket_bytes, c.relay_transfer_interval_s, c.relay_member_share_pct), (65_536, 30, 60));
+        assert_eq!((c.relay_conn_pkts_per_s, c.relay_conn_pkts_burst, c.relay_socket_buffer_bytes), (200, 400, 4 << 20));
         assert_eq!((c.http_header_timeout_s, c.http_request_timeout_s, c.http_max_connections), (10, 15, 8192));
         assert_eq!((c.tag_min, c.tag_max, c.max_owners_per_name), (1000, 9999, 9000));
         assert_eq!((c.tag_quarantine_days, c.rename_interval_days, c.report_retention_days), (60, 30, 30));
@@ -686,6 +734,10 @@ mod tests {
         bad(|c| c.relay_queue_len = 0);
         bad(|c| c.http_header_timeout_s = 0);
         bad(|c| c.relay_replay_window = 1 << 20);
+        bad(|c| c.relay_players_per_room = 5);
+        bad(|c| c.relay_member_share_pct = 0);
+        bad(|c| c.relay_conn_pkts_per_s = 0);
+        bad(|c| c.relay_room_bucket_bytes = 100);
         assert!(Config::from_toml("tag_min = 9000\ntag_max = 1000\n").is_err());
         assert!(Config::from_toml("relay_players_per_room = 0\n").is_err());
     }

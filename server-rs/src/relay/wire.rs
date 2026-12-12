@@ -1,52 +1,73 @@
 //! The relay's UDP wire format: exact-length parsing (no panics on any input) and encoders.
 //!
 //! Every datagram starts with `version` (1 byte, [`VERSION`]) and `type` (1 byte, [`ty`]).
-//! Integers are big-endian. A datagram longer than [`MAX_DATAGRAM`], shorter than its type's
-//! length, with an unknown version or type, non-zero HELLO padding or a counter at or above
-//! [`MAX_COUNTER`] is dropped without an answer.
+//! Integers are big-endian. A datagram longer than [`MAX_DATAGRAM`], shorter or longer than its
+//! type's length, with an unknown version or type, non-zero HELLO padding or a counter at or
+//! above [`MAX_COUNTER`] is dropped without an answer.
 //!
 //! Client to relay:
 //!
 //! | Type | Name | Layout after `version, type` | Length |
 //! | --- | --- | --- | --- |
 //! | 0x01 | HELLO | zero padding | exactly [`HELLO_LEN`] (64) |
-//! | 0x03 | JOIN | cookie 16, ticket 16, public key 32, signature 64 | exactly [`JOIN_LEN`] (130) |
-//! | 0x0F | REBIND | cookie 16, conn 16, public key 32, signature 64 | exactly [`JOIN_LEN`] (130) |
-//! | 0x06 | DATA | conn 16, counter u64, to u8, body | [`DATA_HDR`] (27) to [`MAX_DATAGRAM`] (1200) |
-//! | 0x08 | KEEP | conn 16 | exactly [`CONN_LEN`] (18) |
-//! | 0x0A | LEAVE | conn 16 | exactly [`CONN_LEN`] (18) |
-//! | 0x0B | KICK | conn 16, slot u8 | exactly [`KICK_LEN`] (19) |
+//! | 0x03 | JOIN | cookie 16, ticket 16, Ed25519 key 32, X25519 ephemeral 32, signature 64 | exactly [`JOIN_LEN`] (162) |
+//!
+//! Member messages share one authenticated header: `conn 16, counter u64, <fields>, mac 16`.
+//! The MAC covers every byte before it (version through the last field); a DATA body follows
+//! the MAC and is not covered (it is the clients' end-to-end AEAD ciphertext).
+//!
+//! | Type | Name | Fields between counter and mac | Length |
+//! | --- | --- | --- | --- |
+//! | 0x06 | DATA | to u8 | [`DATA_HDR`] (43) + body, at most [`MAX_DATAGRAM`] |
+//! | 0x08 | KEEP | - | [`MEMBER_LEN`] (42) |
+//! | 0x0A | LEAVE | - | [`MEMBER_LEN`] (42) |
+//! | 0x0B | KICK | slot u8 | [`KICK_LEN`] (43) |
+//! | 0x10 | TRANSFER | - | [`MEMBER_LEN`] (42) |
+//! | 0x0F | REBIND | cookie 16 (for the new address) | [`REBIND_LEN`] (58) |
 //!
 //! Relay to client (never carries an address):
 //!
 //! | Type | Name | Layout after `version, type` | Length |
 //! | --- | --- | --- | --- |
 //! | 0x02 | COOKIE | cookie 16 | 18 |
-//! | 0x04 | WELCOME | conn 16, slot u8 | 19 |
+//! | 0x04 | WELCOME | conn 16, slot u8, X25519 ephemeral 32 | 51 |
+//! | 0x11 | REBOUND | conn 16 | 18 |
 //! | 0x05 | REFUSED | - | 2 |
 //! | 0x07 | DELIVER | from slot u8, counter u64, body | [`DELIVER_HDR`] (11) + body |
 //! | 0x09 | KEEP_ACK | - | 2 |
 //! | 0x0C | PEER | slot u8, event u8 ([`peer`]), key hash 32 | 36 |
 //! | 0x0E | GONE | reason u8 ([`gone`]) | 3 |
 //!
-//! JOIN signs `SIGN_DOMAIN || version || 0x03 || cookie || ticket`, REBIND signs
-//! `SIGN_DOMAIN || version || 0x0F || cookie || conn`, both Ed25519 (`verify_strict`) with the
-//! key the ticket (or connection) is bound to.
+//! JOIN signs `SIGN_DOMAIN || version || 0x03 || cookie || ticket || ephemeral` with Ed25519
+//! (`verify_strict`) under the key the ticket is bound to. The MAC key comes from X25519 of the
+//! two ephemeral keys and the transcript ([`super::session::mac_key`]).
+//!
+//! Deviation from the design spec: PEER carries the member's key hash (SHA-256 of its Ed25519
+//! key, the finder's [`crate::finder::key_hash`]) instead of the key. Clients match it against
+//! the keys they already know from the finder; the relay hands out no keys.
 
 /// Protocol version.
 pub const VERSION: u8 = 1;
 /// Largest datagram either side sends or accepts, bytes (fits the IPv6 minimum MTU).
 pub const MAX_DATAGRAM: usize = 1200;
+/// Most players in a room the format allows (the no-amplification bound of JOIN assumes it).
+pub const MAX_PLAYERS: usize = 4;
 /// HELLO length: larger than every answer the relay gives an unproven address.
 pub const HELLO_LEN: usize = 64;
-/// JOIN and REBIND length.
-pub const JOIN_LEN: usize = 2 + 16 + 16 + 32 + 64;
-/// KEEP and LEAVE length.
-pub const CONN_LEN: usize = 2 + 16;
+/// JOIN length.
+pub const JOIN_LEN: usize = 2 + 16 + 16 + 32 + 32 + 64;
+/// MAC length (HMAC-SHA-256 truncated).
+pub const MAC_LEN: usize = 16;
+/// The common member prefix: version, type, conn, counter.
+pub const MEMBER_PREFIX: usize = 2 + 16 + 8;
+/// KEEP, LEAVE and TRANSFER length.
+pub const MEMBER_LEN: usize = MEMBER_PREFIX + MAC_LEN;
 /// KICK length.
-pub const KICK_LEN: usize = CONN_LEN + 1;
+pub const KICK_LEN: usize = MEMBER_PREFIX + 1 + MAC_LEN;
 /// DATA header length (the body follows).
-pub const DATA_HDR: usize = 2 + 16 + 8 + 1;
+pub const DATA_HDR: usize = MEMBER_PREFIX + 1 + MAC_LEN;
+/// REBIND length.
+pub const REBIND_LEN: usize = MEMBER_PREFIX + 16 + MAC_LEN;
 /// Largest DATA body.
 pub const MAX_BODY: usize = MAX_DATAGRAM - DATA_HDR;
 /// DELIVER header length.
@@ -54,18 +75,24 @@ pub const DELIVER_HDR: usize = 2 + 1 + 8;
 /// COOKIE length.
 pub const COOKIE_LEN: usize = 2 + 16;
 /// WELCOME length.
-pub const WELCOME_LEN: usize = 2 + 16 + 1;
+pub const WELCOME_LEN: usize = 2 + 16 + 1 + 32;
+/// REBOUND length.
+pub const REBOUND_LEN: usize = 2 + 16;
 /// PEER length.
 pub const PEER_LEN: usize = 2 + 1 + 1 + 32;
 /// Counters at or above this are refused: a session must switch keys before 2^40 packets.
 pub const MAX_COUNTER: u64 = 1 << 40;
 /// DATA `to` of the host: every other member.
 pub const TO_ALL: u8 = 0xFF;
-// No amplification by construction: every answer to an unproven sender is smaller than its request.
-const _: () = assert!(COOKIE_LEN <= HELLO_LEN && WELCOME_LEN + 3 * PEER_LEN <= JOIN_LEN && DELIVER_HDR < DATA_HDR);
-
-/// Domain prefix of the JOIN and REBIND signatures.
+/// Domain prefix of the JOIN signature.
 pub const SIGN_DOMAIN: &[u8] = b"SKYPC-RELAY\0";
+
+// No amplification by construction: the most a JOIN can bring back to its sender (WELCOME and a
+// PEER for every other member) is smaller than the JOIN; COOKIE is smaller than HELLO, REBOUND
+// smaller than REBIND.
+const _: () = assert!(COOKIE_LEN <= HELLO_LEN);
+const _: () = assert!(WELCOME_LEN + (MAX_PLAYERS - 1) * PEER_LEN <= JOIN_LEN);
+const _: () = assert!(REBOUND_LEN <= REBIND_LEN && DELIVER_HDR < DATA_HDR);
 
 /// Message types.
 pub mod ty {
@@ -75,7 +102,7 @@ pub mod ty {
     pub const COOKIE: u8 = 0x02;
     /// Client: redeem a ticket.
     pub const JOIN: u8 = 0x03;
-    /// Relay: joined (or rebound).
+    /// Relay: joined.
     pub const WELCOME: u8 = 0x04;
     /// Relay: JOIN or REBIND refused (one answer for every reason).
     pub const REFUSED: u8 = 0x05;
@@ -97,6 +124,16 @@ pub mod ty {
     pub const GONE: u8 = 0x0E;
     /// Client: move a connection to a new address.
     pub const REBIND: u8 = 0x0F;
+    /// Client (host): a save transfer starts (unlocks the room's one-time reserve).
+    pub const TRANSFER: u8 = 0x10;
+    /// Relay: the connection moved.
+    pub const REBOUND: u8 = 0x11;
+
+    /// Is `t` a member message (the authenticated header)?
+    #[must_use]
+    pub fn member(t: u8) -> bool {
+        matches!(t, DATA | KEEP | LEAVE | KICK | REBIND | TRANSFER)
+    }
 }
 
 /// PEER events.
@@ -130,7 +167,50 @@ pub mod gone {
 /// A connection id: random 128 bits handed out in WELCOME.
 pub type ConnId = [u8; 16];
 
-/// A parsed client datagram; borrows its body from the buffer.
+/// What a member message asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Op<'a> {
+    /// A game packet (opaque ciphertext) for slot `to` (the host may use [`TO_ALL`]).
+    Data {
+        /// Destination slot.
+        to: u8,
+        /// The ciphertext (not MAC'd by the relay layer).
+        body: &'a [u8],
+    },
+    /// Keep-alive.
+    Keep,
+    /// Leave the room.
+    Leave,
+    /// The host kicks `slot`.
+    Kick {
+        /// The slot to kick.
+        slot: u8,
+    },
+    /// The host announces a save transfer.
+    Transfer,
+    /// Move the connection to the source address; `cookie` proves that address.
+    Rebind {
+        /// The relay's cookie for the new address.
+        cookie: [u8; 16],
+    },
+}
+
+/// A member message: the authenticated header and its operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Member<'a> {
+    /// The sender's connection.
+    pub conn: ConnId,
+    /// The sender's counter (one space for every member message).
+    pub counter: u64,
+    /// The operation.
+    pub op: Op<'a>,
+    /// The MAC.
+    pub mac: [u8; 16],
+    /// The bytes the MAC covers.
+    pub authed: &'a [u8],
+}
+
+/// A parsed client datagram; borrows from the buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Packet<'a> {
     /// Ask for a cookie; `pad` zero bytes follow the header.
@@ -138,7 +218,7 @@ pub enum Packet<'a> {
         /// Padding length.
         pad: usize,
     },
-    /// Redeem `ticket` as `key`; `sig` signs the cookie and ticket.
+    /// Redeem `ticket` as `key`.
     Join {
         /// The relay's cookie for this source address.
         cookie: [u8; 16],
@@ -146,48 +226,13 @@ pub enum Packet<'a> {
         ticket: [u8; 16],
         /// The joiner's Ed25519 identity key.
         key: [u8; 32],
+        /// The joiner's ephemeral X25519 public key.
+        eph: [u8; 32],
         /// Signature (see the module docs).
         sig: [u8; 64],
     },
-    /// Move connection `conn` to this source address.
-    Rebind {
-        /// The relay's cookie for the new address.
-        cookie: [u8; 16],
-        /// The connection.
-        conn: ConnId,
-        /// The member's Ed25519 identity key.
-        key: [u8; 32],
-        /// Signature (see the module docs).
-        sig: [u8; 64],
-    },
-    /// A game packet (opaque ciphertext) for slot `to`.
-    Data {
-        /// The sender's connection.
-        conn: ConnId,
-        /// The sender's packet counter.
-        counter: u64,
-        /// Destination slot (the host may use [`TO_ALL`]).
-        to: u8,
-        /// The ciphertext.
-        body: &'a [u8],
-    },
-    /// Keep-alive.
-    Keep {
-        /// The sender's connection.
-        conn: ConnId,
-    },
-    /// Leave the room.
-    Leave {
-        /// The sender's connection.
-        conn: ConnId,
-    },
-    /// The host kicks `slot`.
-    Kick {
-        /// The host's connection.
-        conn: ConnId,
-        /// The slot to kick.
-        slot: u8,
-    },
+    /// A member message.
+    Member(Member<'a>),
 }
 
 /// Why a datagram was dropped by the parser.
@@ -219,6 +264,41 @@ fn exact(buf: &[u8], len: usize) -> Result<(), WireError> {
     }
 }
 
+fn member(buf: &[u8], t: u8) -> Result<Member<'_>, WireError> {
+    let short = WireError::TooShort;
+    let fields = match t {
+        ty::DATA => 1,
+        ty::KICK => 1,
+        ty::REBIND => 16,
+        _ => 0,
+    };
+    let mac_at = MEMBER_PREFIX + fields;
+    if t == ty::DATA {
+        if buf.len() < DATA_HDR {
+            return Err(short);
+        }
+    } else {
+        exact(buf, mac_at + MAC_LEN)?;
+    }
+    let conn = arr::<16>(buf, 2).ok_or(short)?;
+    let counter = u64::from_be_bytes(arr::<8>(buf, 18).ok_or(short)?);
+    if counter >= MAX_COUNTER {
+        return Err(WireError::Counter);
+    }
+    let mac = arr::<16>(buf, mac_at).ok_or(short)?;
+    let authed = buf.get(..mac_at).ok_or(short)?;
+    let op = match t {
+        ty::DATA => Op::Data { to: *buf.get(MEMBER_PREFIX).ok_or(short)?, body: buf.get(DATA_HDR..).ok_or(short)? },
+        ty::KEEP => Op::Keep,
+        ty::LEAVE => Op::Leave,
+        ty::KICK => Op::Kick { slot: *buf.get(MEMBER_PREFIX).ok_or(short)? },
+        ty::TRANSFER => Op::Transfer,
+        ty::REBIND => Op::Rebind { cookie: arr::<16>(buf, MEMBER_PREFIX).ok_or(short)? },
+        _ => return Err(WireError::Type),
+    };
+    Ok(Member { conn, counter, op, mac, authed })
+}
+
 /// Parse a client datagram with exact length checks. Never panics.
 ///
 /// # Errors
@@ -241,56 +321,31 @@ pub fn parse(buf: &[u8]) -> Result<Packet<'_>, WireError> {
             }
             Ok(Packet::Hello { pad: pad.len() })
         }
-        ty::JOIN | ty::REBIND => {
+        ty::JOIN => {
             exact(buf, JOIN_LEN)?;
-            let cookie = arr::<16>(buf, 2).ok_or(short)?;
-            let id = arr::<16>(buf, 18).ok_or(short)?;
-            let key = arr::<32>(buf, 34).ok_or(short)?;
-            let sig = arr::<64>(buf, 66).ok_or(short)?;
-            Ok(if t == ty::JOIN {
-                Packet::Join { cookie, ticket: id, key, sig }
-            } else {
-                Packet::Rebind { cookie, conn: id, key, sig }
+            Ok(Packet::Join {
+                cookie: arr::<16>(buf, 2).ok_or(short)?,
+                ticket: arr::<16>(buf, 18).ok_or(short)?,
+                key: arr::<32>(buf, 34).ok_or(short)?,
+                eph: arr::<32>(buf, 66).ok_or(short)?,
+                sig: arr::<64>(buf, 98).ok_or(short)?,
             })
         }
-        ty::DATA => {
-            if buf.len() < DATA_HDR {
-                return Err(short);
-            }
-            let conn = arr::<16>(buf, 2).ok_or(short)?;
-            let counter = u64::from_be_bytes(arr::<8>(buf, 18).ok_or(short)?);
-            if counter >= MAX_COUNTER {
-                return Err(WireError::Counter);
-            }
-            let to = *buf.get(26).ok_or(short)?;
-            let body = buf.get(DATA_HDR..).ok_or(short)?;
-            Ok(Packet::Data { conn, counter, to, body })
-        }
-        ty::KEEP | ty::LEAVE => {
-            exact(buf, CONN_LEN)?;
-            let conn = arr::<16>(buf, 2).ok_or(short)?;
-            Ok(if t == ty::KEEP { Packet::Keep { conn } } else { Packet::Leave { conn } })
-        }
-        ty::KICK => {
-            exact(buf, KICK_LEN)?;
-            let conn = arr::<16>(buf, 2).ok_or(short)?;
-            let slot = *buf.get(18).ok_or(short)?;
-            Ok(Packet::Kick { conn, slot })
-        }
+        t if ty::member(t) => member(buf, t).map(Packet::Member),
         _ => Err(WireError::Type),
     }
 }
 
-/// The bytes a JOIN (`kind` [`ty::JOIN`], `id` the ticket) or REBIND (`kind` [`ty::REBIND`],
-/// `id` the connection) signs.
+/// The bytes a JOIN signs.
 #[must_use]
-pub fn signed_bytes(kind: u8, cookie: &[u8; 16], id: &[u8; 16]) -> Vec<u8> {
-    let mut m = Vec::with_capacity(SIGN_DOMAIN.len() + 2 + 32);
+pub fn join_signed_bytes(cookie: &[u8; 16], ticket: &[u8; 16], eph: &[u8; 32]) -> Vec<u8> {
+    let mut m = Vec::with_capacity(SIGN_DOMAIN.len() + 2 + 64);
     m.extend_from_slice(SIGN_DOMAIN);
     m.push(VERSION);
-    m.push(kind);
+    m.push(ty::JOIN);
     m.extend_from_slice(cookie);
-    m.extend_from_slice(id);
+    m.extend_from_slice(ticket);
+    m.extend_from_slice(eph);
     m
 }
 
@@ -311,10 +366,19 @@ pub fn cookie(c: &[u8; 16]) -> Vec<u8> {
 
 /// WELCOME.
 #[must_use]
-pub fn welcome(conn: &ConnId, slot: u8) -> Vec<u8> {
+pub fn welcome(conn: &ConnId, slot: u8, eph: &[u8; 32]) -> Vec<u8> {
     let mut v = msg(ty::WELCOME, WELCOME_LEN);
     v.extend_from_slice(conn);
     v.push(slot);
+    v.extend_from_slice(eph);
+    v
+}
+
+/// REBOUND.
+#[must_use]
+pub fn rebound(conn: &ConnId) -> Vec<u8> {
+    let mut v = msg(ty::REBOUND, REBOUND_LEN);
+    v.extend_from_slice(conn);
     v
 }
 
@@ -358,79 +422,79 @@ pub fn gone(reason: u8) -> Vec<u8> {
     v
 }
 
-/// Client-side encoders (tests, load tests and the reference for the game client).
+/// Client-side encoders (tests, load tests and the reference for the game client). Member
+/// messages are MAC'd with the connection's key.
 pub mod client {
-    use super::{CONN_LEN, ConnId, DATA_HDR, HELLO_LEN, JOIN_LEN, KICK_LEN, VERSION, ty};
-
-    fn head(t: u8, cap: usize) -> Vec<u8> {
-        let mut v = Vec::with_capacity(cap);
-        v.push(VERSION);
-        v.push(t);
-        v
-    }
+    use super::super::session::mac;
+    use super::{ConnId, HELLO_LEN, JOIN_LEN, VERSION, ty};
 
     /// HELLO, padded to [`HELLO_LEN`].
     #[must_use]
     pub fn hello() -> Vec<u8> {
-        let mut v = head(ty::HELLO, HELLO_LEN);
+        let mut v = vec![VERSION, ty::HELLO];
         v.resize(HELLO_LEN, 0);
         v
     }
 
     /// JOIN.
     #[must_use]
-    pub fn join(cookie: &[u8; 16], ticket: &[u8; 16], key: &[u8; 32], sig: &[u8; 64]) -> Vec<u8> {
-        let mut v = head(ty::JOIN, JOIN_LEN);
-        for p in [&cookie[..], &ticket[..], &key[..], &sig[..]] {
+    pub fn join(cookie: &[u8; 16], ticket: &[u8; 16], key: &[u8; 32], eph: &[u8; 32], sig: &[u8; 64]) -> Vec<u8> {
+        let mut v = Vec::with_capacity(JOIN_LEN);
+        v.push(VERSION);
+        v.push(ty::JOIN);
+        for p in [&cookie[..], &ticket[..], &key[..], &eph[..], &sig[..]] {
             v.extend_from_slice(p);
         }
         v
     }
 
-    /// REBIND.
+    /// A member message of type `t` with `fields` between the counter and the MAC, then `body`.
     #[must_use]
-    pub fn rebind(cookie: &[u8; 16], conn: &ConnId, key: &[u8; 32], sig: &[u8; 64]) -> Vec<u8> {
-        let mut v = head(ty::REBIND, JOIN_LEN);
-        for p in [&cookie[..], &conn[..], &key[..], &sig[..]] {
-            v.extend_from_slice(p);
-        }
+    pub fn member(key: &[u8; 32], t: u8, conn: &ConnId, counter: u64, fields: &[u8], body: &[u8]) -> Vec<u8> {
+        let mut v = vec![VERSION, t];
+        v.extend_from_slice(conn);
+        v.extend_from_slice(&counter.to_be_bytes());
+        v.extend_from_slice(fields);
+        let tag = mac(key, &v);
+        v.extend_from_slice(&tag);
+        v.extend_from_slice(body);
         v
     }
 
     /// DATA.
     #[must_use]
-    pub fn data(conn: &ConnId, counter: u64, to: u8, body: &[u8]) -> Vec<u8> {
-        let mut v = head(ty::DATA, DATA_HDR + body.len());
-        v.extend_from_slice(conn);
-        v.extend_from_slice(&counter.to_be_bytes());
-        v.push(to);
-        v.extend_from_slice(body);
-        v
+    pub fn data(key: &[u8; 32], conn: &ConnId, counter: u64, to: u8, body: &[u8]) -> Vec<u8> {
+        member(key, ty::DATA, conn, counter, &[to], body)
     }
 
     /// KEEP.
     #[must_use]
-    pub fn keep(conn: &ConnId) -> Vec<u8> {
-        let mut v = head(ty::KEEP, CONN_LEN);
-        v.extend_from_slice(conn);
-        v
+    pub fn keep(key: &[u8; 32], conn: &ConnId, counter: u64) -> Vec<u8> {
+        member(key, ty::KEEP, conn, counter, &[], &[])
     }
 
     /// LEAVE.
     #[must_use]
-    pub fn leave(conn: &ConnId) -> Vec<u8> {
-        let mut v = head(ty::LEAVE, CONN_LEN);
-        v.extend_from_slice(conn);
-        v
+    pub fn leave(key: &[u8; 32], conn: &ConnId, counter: u64) -> Vec<u8> {
+        member(key, ty::LEAVE, conn, counter, &[], &[])
     }
 
     /// KICK.
     #[must_use]
-    pub fn kick(conn: &ConnId, slot: u8) -> Vec<u8> {
-        let mut v = head(ty::KICK, KICK_LEN);
-        v.extend_from_slice(conn);
-        v.push(slot);
-        v
+    pub fn kick(key: &[u8; 32], conn: &ConnId, counter: u64, slot: u8) -> Vec<u8> {
+        member(key, ty::KICK, conn, counter, &[slot], &[])
+    }
+
+    /// TRANSFER.
+    #[must_use]
+    pub fn transfer(key: &[u8; 32], conn: &ConnId, counter: u64) -> Vec<u8> {
+        member(key, ty::TRANSFER, conn, counter, &[], &[])
+    }
+
+    /// REBIND with the new address's cookie.
+    #[must_use]
+    pub fn rebind(key: &[u8; 32], conn: &ConnId, counter: u64, cookie: &[u8; 16]) -> Vec<u8> {
+        member(key, ty::REBIND, conn, counter, cookie, &[])
     }
 }
 
@@ -449,25 +513,38 @@ mod tests {
         let mut dirty = h.clone();
         dirty[10] = 1;
         assert_eq!(parse(&dirty), Err(WireError::Padding));
-        let j = client::join(&[1; 16], &[2; 16], &[3; 32], &[4; 64]);
+        let j = client::join(&[1; 16], &[2; 16], &[3; 32], &[5; 32], &[4; 64]);
         assert_eq!(j.len(), JOIN_LEN);
-        assert_eq!(parse(&j), Ok(Packet::Join { cookie: [1; 16], ticket: [2; 16], key: [3; 32], sig: [4; 64] }));
+        assert_eq!(
+            parse(&j),
+            Ok(Packet::Join { cookie: [1; 16], ticket: [2; 16], key: [3; 32], eph: [5; 32], sig: [4; 64] })
+        );
         assert_eq!(parse(&j[..JOIN_LEN - 1]), Err(WireError::TooShort));
-        let r = client::rebind(&[1; 16], &[5; 16], &[3; 32], &[4; 64]);
-        assert_eq!(parse(&r), Ok(Packet::Rebind { cookie: [1; 16], conn: [5; 16], key: [3; 32], sig: [4; 64] }));
-        let d = client::data(&[7; 16], 42, 0, b"xyz");
-        assert_eq!(parse(&d), Ok(Packet::Data { conn: [7; 16], counter: 42, to: 0, body: b"xyz" }));
+        let k = [9u8; 32];
+        let d = client::data(&k, &[7; 16], 42, 0, b"xyz");
+        let Ok(Packet::Member(m)) = parse(&d) else { panic!() };
+        assert_eq!((m.conn, m.counter, m.op), ([7; 16], 42, Op::Data { to: 0, body: b"xyz" }));
+        assert_eq!(m.authed, &d[..MEMBER_PREFIX + 1]);
+        assert_eq!(&m.mac[..], &d[MEMBER_PREFIX + 1..DATA_HDR]);
         assert_eq!(parse(&d[..DATA_HDR - 1]), Err(WireError::TooShort));
-        assert_eq!(parse(&client::data(&[7; 16], MAX_COUNTER, 0, b"")), Err(WireError::Counter));
-        assert!(parse(&client::data(&[7; 16], 1, 0, &[0; MAX_BODY])).is_ok());
-        assert_eq!(parse(&client::data(&[7; 16], 1, 0, &[0; MAX_BODY + 1])), Err(WireError::TooLong));
-        assert_eq!(parse(&client::keep(&[7; 16])), Ok(Packet::Keep { conn: [7; 16] }));
-        assert_eq!(parse(&client::leave(&[7; 16])), Ok(Packet::Leave { conn: [7; 16] }));
-        assert_eq!(parse(&client::kick(&[7; 16], 2)), Ok(Packet::Kick { conn: [7; 16], slot: 2 }));
+        assert_eq!(parse(&client::data(&k, &[7; 16], MAX_COUNTER, 0, b"")), Err(WireError::Counter));
+        assert!(parse(&client::data(&k, &[7; 16], 1, 0, &[0; MAX_BODY])).is_ok());
+        assert_eq!(parse(&client::data(&k, &[7; 16], 1, 0, &[0; MAX_BODY + 1])), Err(WireError::TooLong));
+        fn op(b: &[u8]) -> Option<(Op<'_>, usize)> {
+            match parse(b) {
+                Ok(Packet::Member(m)) => Some((m.op, b.len())),
+                _ => None,
+            }
+        }
+        assert_eq!(op(&client::keep(&k, &[7; 16], 1)), Some((Op::Keep, MEMBER_LEN)));
+        assert_eq!(op(&client::leave(&k, &[7; 16], 1)), Some((Op::Leave, MEMBER_LEN)));
+        assert_eq!(op(&client::transfer(&k, &[7; 16], 1)), Some((Op::Transfer, MEMBER_LEN)));
+        assert_eq!(op(&client::kick(&k, &[7; 16], 1, 2)), Some((Op::Kick { slot: 2 }, KICK_LEN)));
+        assert_eq!(op(&client::rebind(&k, &[7; 16], 1, &[6; 16])), Some((Op::Rebind { cookie: [6; 16] }, REBIND_LEN)));
         assert_eq!(parse(&[]), Err(WireError::TooShort));
         assert_eq!(parse(&[VERSION]), Err(WireError::TooShort));
         assert_eq!(parse(&[2, ty::HELLO]), Err(WireError::Version));
-        for t in [ty::COOKIE, ty::WELCOME, ty::REFUSED, ty::DELIVER, ty::KEEP_ACK, ty::PEER, ty::GONE, 0, 0xFF] {
+        for t in [ty::COOKIE, ty::WELCOME, ty::REFUSED, ty::DELIVER, ty::KEEP_ACK, ty::PEER, ty::GONE, ty::REBOUND, 0, 0xFF] {
             assert_eq!(parse(&[VERSION, t, 0, 0]), Err(WireError::Type), "type {t}");
         }
     }
@@ -475,7 +552,8 @@ mod tests {
     #[test]
     fn relay_answers_have_fixed_sizes() {
         assert_eq!(cookie(&[0; 16]).len(), COOKIE_LEN);
-        assert_eq!(welcome(&[0; 16], 1).len(), WELCOME_LEN);
+        assert_eq!(welcome(&[0; 16], 1, &[0; 32]).len(), WELCOME_LEN);
+        assert_eq!(rebound(&[0; 16]).len(), REBOUND_LEN);
         assert_eq!(refused().len(), 2);
         assert_eq!(keep_ack().len(), 2);
         assert_eq!(peer(1, peer::JOINED, &[0; 32]).len(), PEER_LEN);

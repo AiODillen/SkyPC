@@ -113,12 +113,52 @@ mod serving {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn shutdown_stops_accepting() {
         let (tx, rx) = tokio::sync::watch::channel(false);
-        let r = skypc_server::run::start(&config(), Arc::new(SystemClock), rx).await.unwrap();
-        tx.send(true).unwrap();
+        let r = skypc_server::run::start(&config(), Arc::new(SystemClock), rx.clone()).await.unwrap();
         let mut tasks = r.tasks;
-        tasks.remove(0).abort(); // the sweep runs until the process ends
-        for t in tasks {
-            tokio::time::timeout(Duration::from_secs(5), t).await.unwrap().unwrap();
+        tx.send(true).unwrap();
+        let mut ended = Vec::new();
+        while ended.len() < 2 {
+            let (name, res) = tokio::time::timeout(Duration::from_secs(5), tasks.join_next()).await.unwrap().unwrap().unwrap();
+            assert!(res.is_ok(), "{name}: {res:?}");
+            ended.push(name);
         }
+        ended.sort_unstable();
+        assert_eq!(ended, ["http", "relay"]);
+        // The sweep runs until the process ends; supervision is fine with that after shutdown.
+        assert_eq!(skypc_server::run::supervise(&mut tasks, rx).await, Ok(()));
+        tasks.abort_all();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn supervisor_reports_a_panicking_relay_worker() {
+        use skypc_server::relay::Relay;
+        use skypc_server::relay::serve::{ServeOpts, Shed, serve};
+
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        let r = skypc_server::run::start(&config(), Arc::new(SystemClock), rx.clone()).await.unwrap();
+        let mut tasks = r.tasks;
+        // A second relay worker with the test hook armed: its first datagram panics it.
+        let sock = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let addr = sock.local_addr().unwrap();
+        let mut relay = Relay::new(&config(), &r.state.finder(), 0);
+        relay.inject_panic();
+        let opts = ServeOpts { queue: 8, log_every: Duration::from_secs(60) };
+        let (clock, shed, srx) = (Arc::new(SystemClock), Arc::new(Shed::default()), rx.clone());
+        tasks.spawn(async move { ("relay-test", serve(sock, relay, clock, opts, shed, srx).await.map_err(|e| e.to_string())) });
+        let c = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        c.send_to(&client::hello(), addr).unwrap();
+        let got = tokio::time::timeout(Duration::from_secs(5), skypc_server::run::supervise(&mut tasks, rx)).await.unwrap();
+        assert!(got.is_err(), "{got:?}");
+        drop(tx);
+        tasks.abort_all();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn supervisor_reports_a_task_that_ends() {
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let mut tasks = tokio::task::JoinSet::new();
+        tasks.spawn(async { ("http", Ok(())) });
+        let got = skypc_server::run::supervise(&mut tasks, rx).await;
+        assert_eq!(got, Err("http stopped".to_string()));
     }
 }

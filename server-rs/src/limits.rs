@@ -47,6 +47,16 @@ impl TokenBucket {
     }
 }
 
+impl TokenBucket {
+    /// Give back `amount` tokens taken earlier (capped at the burst); for an all-or-nothing
+    /// charge across several buckets. A negative or non-finite amount does nothing.
+    pub fn refund(&mut self, amount: f64) {
+        if amount.is_finite() && amount > 0.0 {
+            self.tokens = (self.tokens + amount).min(self.burst);
+        }
+    }
+}
+
 struct Entry {
     bucket: TokenBucket,
     seen: u64,
@@ -179,6 +189,17 @@ mod tests {
         }
         assert!(l.len() <= 100_000);
         assert!(start.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    fn refund_gives_back_up_to_the_burst() {
+        let mut b = TokenBucket::new(0.0, 10.0);
+        assert!(b.take(0, 8.0));
+        b.refund(5.0);
+        assert!(b.take(0, 7.0));
+        b.refund(100.0);
+        b.refund(f64::NAN);
+        assert!(b.take(0, 10.0) && !b.take(0, 0.5));
     }
 
     #[test]

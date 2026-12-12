@@ -147,6 +147,8 @@ const KICKS_MAX: usize = 32;
 /// Block and ban kicks kept per room until the relay takes them (a memory bound only: each needs
 /// a member that was blocked or banned, so a relay that takes its kicks never comes near it).
 const STICKY_KICKS_MAX: usize = 1024;
+/// Blocked keys per room before the room is closed instead of growing further.
+pub const BLOCKED_MAX: usize = 4 * STICKY_KICKS_MAX;
 
 /// Listing titles: `preset` indexes this table (reference English; clients translate).
 pub const PRESETS: &[&str] = &[
@@ -922,7 +924,7 @@ impl Finder {
     ///
     /// # Errors
     /// The first [`FinderError`] of making the room, inviting or accepting.
-    #[doc(hidden)]
+    #[cfg(any(test, feature = "testing"))]
     #[allow(clippy::type_complexity)]
     pub fn room_with_tickets(
         &self,
@@ -1634,8 +1636,10 @@ impl Rooms {
 
     /// The host kicked the guest at `slot` with this key hash (relay `KICK`): it leaves, its
     /// tickets and invitation are void, and it may not come back to this room
-    /// ([`Rooms::is_blocked`]). False (nothing changes) for slot 0, an unknown room or a slot
-    /// that holds someone else.
+    /// ([`Rooms::is_blocked`]), always. False (nothing changes) for slot 0, an unknown room or a
+    /// slot that holds someone else. Every blocked key needed a ticket the host accepted, so the
+    /// set stays small; should it ever pass [`BLOCKED_MAX`] the room is closed (fail closed: a
+    /// kicked key is never forgotten while its room lives).
     pub fn kick(&self, room: &RoomId, slot: u8, key_hash_of: &[u8; 32]) -> bool {
         if slot == 0 {
             return false;
@@ -1649,13 +1653,15 @@ impl Rooms {
         };
         r.members.retain(|m| m.key != key);
         r.invites.remove(&key);
-        if r.blocked.len() < STICKY_KICKS_MAX {
-            r.blocked.insert(*key_hash_of);
-        }
+        r.blocked.insert(*key_hash_of);
+        let full = r.blocked.len() > BLOCKED_MAX;
         let gone: Vec<Ticket> = r.tickets.iter().filter(|(_, t)| t.key == key).map(|(id, _)| *id).collect();
         for t in &gone {
             r.tickets.remove(t);
             g.tickets.remove(t);
+        }
+        if full {
+            g.remove_room(room);
         }
         true
     }
@@ -2381,6 +2387,37 @@ mod tests {
         assert!(kicks.contains(&(1, [1; 32])), "the oldest block kick survives");
         assert!(kicks.contains(&(3, [2; 32])));
         assert!(kicks.contains(&(2, [199; 32])), "newest idle kick kept");
+    }
+
+    #[test]
+    fn kick_always_blocks_and_closes_the_room_past_the_cap() {
+        let config = Config::default();
+        let clock = Arc::new(TestClock::new(0));
+        let hub = Arc::new(Hub::new(&config, clock, Arc::new(MemoryKeys::default()), Arc::new(NoBans)));
+        let finder = Finder::new(&config, hub, Arc::new(NoBans));
+        let (host, g1, g2) = ([7u8; 32], [8u8; 32], [9u8; 32]);
+        let ip = IpAddr::from([10, 0, 0, 1]);
+        let (rid, _, ts) = finder.room_with_tickets(&host, &[g1, g2], ip, 0).unwrap();
+        for ((t, _), k) in ts.iter().zip([g1, g2]) {
+            assert!(finder.tickets().redeem(t, &key_hash(&k), 1).is_some());
+        }
+        let fill = |n: usize| {
+            let mut g = finder.shared.rms();
+            let room = g.rooms.get_mut(&rid).unwrap();
+            for i in room.blocked.len()..n {
+                let mut k = [0xAAu8; 32];
+                k[..8].copy_from_slice(&(i as u64).to_be_bytes());
+                room.blocked.insert(k);
+            }
+        };
+        // Past the old cap of STICKY_KICKS_MAX the kick still blocks.
+        fill(STICKY_KICKS_MAX + 5);
+        assert!(finder.rooms().kick(&rid, 1, &key_hash(&g1)));
+        assert!(finder.rooms().is_blocked(&rid, &key_hash(&g1)));
+        // Past BLOCKED_MAX the room closes instead of forgetting anyone.
+        fill(BLOCKED_MAX);
+        assert!(finder.rooms().kick(&rid, 2, &key_hash(&g2)));
+        assert!(finder.rooms().members(&rid).is_none(), "closed");
     }
 
     #[test]

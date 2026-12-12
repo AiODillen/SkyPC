@@ -101,7 +101,8 @@ pub async fn serve_http(
         let mut stop = shutdown.clone();
         tokio::spawn(async move {
             let _permit = permit;
-            let mut b = Builder::new(TokioExecutor::new());
+            // HTTP/1.1 only: no h2c upgrade or prior-knowledge HTTP/2.
+            let mut b = Builder::new(TokioExecutor::new()).http1_only();
             b.http1().timer(TokioTimer::new()).header_read_timeout(opts.header_timeout);
             let conn = b.serve_connection(TokioIo::new(stream), svc);
             let mut conn = std::pin::pin!(conn);

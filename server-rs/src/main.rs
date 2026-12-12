@@ -31,28 +31,33 @@ fn main() -> ExitCode {
             return ExitCode::from(code);
         }
     };
+    skypc_server::logging::init_stderr();
     let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {
-            eprintln!("skypc-server: runtime: {e}");
+            tracing::error!("runtime: {e}");
             return ExitCode::FAILURE;
         }
     };
     rt.block_on(async move {
         // Task 9 connects SIGTERM here: send `true`, announce the drain, wait, then exit.
         let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-        match skypc_server::run::start(&config, Arc::new(SystemClock), shutdown_rx).await {
-            Ok(r) => {
-                // Only the server's own addresses are printed, never a client's.
-                match r.relay_addr {
-                    Some(u) => eprintln!("skypc-server: API on http://{}, relay on udp {u}", r.http_addr),
-                    None => eprintln!("skypc-server: API on http://{} (relay off)", r.http_addr),
-                }
-                std::future::pending::<()>().await;
-                ExitCode::SUCCESS
-            }
+        let mut r = match skypc_server::run::start(&config, Arc::new(SystemClock), shutdown_rx.clone()).await {
+            Ok(r) => r,
             Err(e) => {
-                eprintln!("skypc-server: {e}");
+                tracing::error!("start: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        // Only the server's own addresses are logged, never a client's.
+        match r.relay_addr {
+            Some(u) => tracing::info!("API on http://{}, relay on udp {u}", r.http_addr),
+            None => tracing::info!("API on http://{} (relay off)", r.http_addr),
+        }
+        match skypc_server::run::supervise(&mut r.tasks, shutdown_rx).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                tracing::error!("stopping: {e}");
                 ExitCode::FAILURE
             }
         }

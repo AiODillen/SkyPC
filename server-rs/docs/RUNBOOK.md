@@ -178,16 +178,37 @@ pseudonymous identifier; no IP address is ever written to disk.
 
 - The wire format and the flow are in `src/relay/wire.rs` and `src/relay/mod.rs`. The relay's port is public and
   published directly; put `notrack` on it in the raw table (no conntrack entries for a flood).
-- Nothing is stored for an address before it returns a valid cookie: a HELLO costs one HMAC (global bucket
-  `relay_hello_per_s` 20000/s, burst 40000) and is answered with a smaller COOKIE. Cookie secrets are random per
-  60 s window, in memory only; a restart invalidates every cookie (clients send HELLO again, a round trip).
-- JOIN/REBIND (Ed25519 verify): per-address (IPv6 /64) bucket `relay_join_addr_per_s` 2/s burst 10, tracking at
-  most `relay_join_addrs_tracked` (65536) addresses, then the global `relay_join_global_per_s` 200/s burst 400. All
-  refusals look the same (`REFUSED`); do not make them more helpful.
-- Per room: 32 KiB/s (`relay_room_bytes_per_s`, one second of bucket) plus a one-time 512 KiB reserve
-  (`relay_room_burst_bytes`) for a save transfer; forwarded bytes count per recipient. Global egress
-  `relay_egress_bytes_per_s` (16 MiB/s). Members idle `relay_idle_s` (30) are dropped; a host's drop closes the room.
-- The socket reader queues at most `relay_queue_len` (4096) datagrams; more are shed (`Shed` counter). One worker
-  owns the relay state; `Stats` holds counters only (no addresses, keys or ids).
+- Nothing is stored for an address before it returns a valid cookie: a HELLO costs one HMAC and is answered with a
+  smaller COOKIE. Limits, in order: a fixed-size per-source sketch (no allocation; IPv6 /64 or IPv4 /32
+  `relay_hello_per_src_per_s` 20/s, IPv6 /48 or IPv4 /24 `relay_hello_per_48_per_s` 400/s, reset every second),
+  then the global `relay_hello_per_s` 100000/s. Cookie secrets are random per 60 s window, in memory only; a
+  restart invalidates every cookie (clients send HELLO again, a round trip).
+- JOIN/REBIND (Ed25519 verify, X25519): the same sketch scheme (`relay_join_per_src_per_s` 5,
+  `relay_join_per_48_per_s` 50), then the global `relay_join_global_per_s` 1000/s burst 2000. All refusals look the
+  same (`REFUSED`); do not make them more helpful.
+- Every member message carries a 16-byte HMAC-SHA256 tag under a per-connection key (X25519 + HKDF at JOIN); a
+  wrong tag is dropped before anything changes. A REBIND needs the connection's tag and a cookie of the new address.
+- Per connection: `relay_conn_pkts_per_s` 200 (burst 400) and `relay_conn_bytes_per_s` 64 KiB/s (burst 1 MiB),
+  charged for every authenticated packet, including dropped ones. Per member: `relay_member_share_pct` 60 % of the
+  room budget unless the others are idle.
+- Per room: 32 KiB/s (`relay_room_bytes_per_s`) with a 64 KiB bucket (`relay_room_bucket_bytes`); the host's
+  TRANSFER announce sets a 512 KiB reserve (`relay_room_burst_bytes`) usable only by the host, at most once per
+  `relay_transfer_interval_s` (30 s). Forwarded bytes count per recipient with UDP/IP headers (28 IPv4, 48 IPv6).
+  Global egress `relay_egress_bytes_per_s` (16 MiB/s) is checked first and refunded if the room refuses.
+  Members idle `relay_idle_s` (30) are dropped; a host's drop closes the room.
+- The socket reader sorts datagrams into two queues of `relay_queue_len` (4096): known (connection, address) member
+  traffic and everything else; the worker serves the first first. Full queues shed (`shed_fast`, `shed_slow`).
+- Socket buffers: `relay_socket_buffer_bytes` (4 MiB) for receive and send. The kernel caps them at
+  `net.core.rmem_max` / `net.core.wmem_max`; raise those on the host, e.g. `sysctl -w net.core.rmem_max=4194304
+  net.core.wmem_max=4194304` (persist in `/etc/sysctl.d/`). In a container these are the host's settings.
 - The relay never decrypts game data: DATA bodies are the clients' ciphertext (XChaCha20-Poly1305 with the
   header as additional data, see the design spec), forwarded as they are.
+
+### Logs and supervision
+
+- Logs go to stderr as one line per event (`LEVEL target: message`), INFO and above. Every `relay_log_every_s`
+  (60) the relay logs its counters (`target skypc::relay`: hello, refused, bad_mac, conn_limited, over_budget,
+  forwarded, ..., conns, rooms, shed_fast, shed_slow). Counters only: never an address, port, key or id.
+- `main` supervises the sweep, the HTTP server and the relay worker: if any of them ends or panics the process logs
+  which and exits non-zero, so the restart policy brings it back. If the relay worker ends its socket reader is
+  aborted; if the reader ends the worker fails.

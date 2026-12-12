@@ -7,6 +7,7 @@
 //! secret: old cookies fail and clients send HELLO again. Comparison is constant time.
 use std::net::{IpAddr, SocketAddr};
 
+use curve25519_dalek::montgomery::MontgomeryPoint;
 use hmac::{Hmac, KeyInit, Mac};
 use rand::Rng;
 use sha2::Sha256;
@@ -54,7 +55,83 @@ impl Cookie {
     }
 }
 
-fn random32() -> [u8; 32] {
+/// The X25519 public key of `secret`.
+#[must_use]
+pub fn x25519_public(secret: &[u8; 32]) -> [u8; 32] {
+    MontgomeryPoint::mul_base_clamped(*secret).to_bytes()
+}
+
+/// X25519 of `secret` and `public`; `None` for the all-zero result (a low-order public key).
+#[must_use]
+pub fn x25519(secret: &[u8; 32], public: &[u8; 32]) -> Option<[u8; 32]> {
+    let s = MontgomeryPoint(*public).mul_clamped(*secret).to_bytes();
+    (s != [0u8; 32]).then_some(s)
+}
+
+/// What the connection key is bound to.
+pub struct Transcript<'a> {
+    /// The JOIN's cookie.
+    pub cookie: &'a [u8; 16],
+    /// The ticket.
+    pub ticket: &'a [u8; 16],
+    /// The client's ephemeral public key.
+    pub client_eph: &'a [u8; 32],
+    /// The relay's ephemeral public key.
+    pub relay_eph: &'a [u8; 32],
+    /// The connection id.
+    pub conn: &'a [u8; 16],
+    /// The slot.
+    pub slot: u8,
+}
+
+const KDF_SALT: &[u8] = b"SKYPC-RELAY-KDF\0";
+
+fn hmac32(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    if let Ok(mut m) = <HmacSha256 as KeyInit>::new_from_slice(key) {
+        for p in parts {
+            m.update(p);
+        }
+        for (o, t) in out.iter_mut().zip(m.finalize().into_bytes().iter()) {
+            *o = *t;
+        }
+    }
+    out
+}
+
+/// The connection's MAC key from the X25519 `shared` secret and the transcript.
+#[must_use]
+pub fn mac_key(shared: &[u8; 32], t: &Transcript<'_>) -> [u8; 32] {
+    let prk = hmac32(KDF_SALT, &[shared]);
+    hmac32(
+        &prk,
+        &[&[super::wire::VERSION], t.cookie, t.ticket, t.client_eph, t.relay_eph, t.conn, &[t.slot], &[1]],
+    )
+}
+
+/// The 16-byte MAC of `bytes` under `key`.
+#[must_use]
+pub fn mac(key: &[u8; 32], bytes: &[u8]) -> [u8; 16] {
+    let full = hmac32(key, &[bytes]);
+    let mut out = [0u8; 16];
+    for (o, t) in out.iter_mut().zip(full.iter()) {
+        *o = *t;
+    }
+    out
+}
+
+/// Is `tag` the MAC of `bytes` under `key`? Constant time.
+#[must_use]
+pub fn mac_ok(key: &[u8; 32], bytes: &[u8], tag: &[u8; 16]) -> bool {
+    <HmacSha256 as KeyInit>::new_from_slice(key).is_ok_and(|mut m| {
+        m.update(bytes);
+        m.verify_truncated_left(tag).is_ok()
+    })
+}
+
+/// 32 random bytes from the OS-seeded generator.
+#[must_use]
+pub fn random32() -> [u8; 32] {
     let mut b = [0u8; 32];
     rand::rng().fill_bytes(&mut b);
     b
@@ -118,6 +195,24 @@ mod tests {
         assert!(!Cookie::check(&s, &a("198.51.100.1:4000"), 6, &c));
         assert!(!Cookie::check(&[8u8; 32], &a("198.51.100.1:4000"), 5, &c));
         assert_ne!(c, [0u8; 16]);
+    }
+
+    #[test]
+    fn both_sides_derive_the_same_key_and_macs_check() {
+        let (cs, rs) = ([1u8; 32], [2u8; 32]);
+        let (cp, rp) = (x25519_public(&cs), x25519_public(&rs));
+        let a = x25519(&cs, &rp).unwrap();
+        let b = x25519(&rs, &cp).unwrap();
+        assert_eq!(a, b);
+        assert!(x25519(&cs, &[0u8; 32]).is_none(), "low-order point");
+        let t = Transcript { cookie: &[3; 16], ticket: &[4; 16], client_eph: &cp, relay_eph: &rp, conn: &[5; 16], slot: 1 };
+        let k = mac_key(&a, &t);
+        let t2 = Transcript { slot: 2, ..t };
+        assert_ne!(k, mac_key(&a, &t2), "bound to the transcript");
+        let tag = mac(&k, b"header");
+        assert!(mac_ok(&k, b"header", &tag));
+        assert!(!mac_ok(&k, b"headex", &tag));
+        assert!(!mac_ok(&mac_key(&a, &t2), b"header", &tag));
     }
 
     #[test]

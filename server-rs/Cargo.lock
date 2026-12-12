@@ -642,6 +642,7 @@ name = "skypc-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "curve25519-dalek",
  "ed25519-dalek",
  "futures-util",
  "hmac",
@@ -651,10 +652,13 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "skypc-server",
+ "socket2",
  "tokio",
  "toml",
  "tower",
  "tower-service",
+ "tracing",
  "unicode-normalization",
 ]
 
@@ -842,6 +846,22 @@ name = "tower-service"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
+
+[[package]]
+name = "tracing"
+version = "0.1.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+dependencies = [
+ "pin-project-lite",
+ "tracing-core",
+]
+
+[[package]]
+name = "tracing-core"
+version = "0.1.37"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "typenum"

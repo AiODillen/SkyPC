@@ -9,6 +9,7 @@ pub mod finder;
 pub mod friends;
 pub mod http;
 pub mod limits;
+pub mod logging;
 pub mod presence;
 pub mod register;
 pub mod relay;

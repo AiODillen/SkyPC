@@ -1,33 +1,42 @@
-//! The UDP relay as a state machine (TestClock time, no sockets), plus one loopback test with
-//! real UDP sockets.
+//! The UDP relay as a state machine (TestClock time, no sockets), plus loopback tests with real
+//! UDP sockets.
 // Test helpers outside #[test] fns are not covered by clippy.toml's allow-*-in-tests.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::expect_used, clippy::panic)]
 
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ed25519_dalek::{Signer, SigningKey};
 use skypc_server::auth::{MemoryKeys, NoBans};
 use skypc_server::events::Hub;
 use skypc_server::finder::{Finder, FinderError, RoomId, Ticket, key_hash};
-use skypc_server::relay::room::UDP_OVERHEAD;
+use skypc_server::relay::replay::MAX_JUMP;
+use skypc_server::relay::room::UDP_OVERHEAD_V4;
+use skypc_server::relay::session::{Transcript, mac_key, x25519, x25519_public};
 use skypc_server::relay::wire::{self, ConnId, client, gone, peer, ty};
 use skypc_server::relay::{Out, Relay};
 use skypc_server::{Clock, Config, TestClock};
 
 const T0: u64 = 1_800_000_000_000;
 
+/// Loose limits everywhere except where a test sets its own.
 fn cfg() -> Config {
     Config {
-        relay_join_addr_per_s: 1000,
-        relay_join_addr_burst: 1000,
-        relay_join_global_per_s: 10_000,
-        relay_join_global_burst: 10_000,
+        relay_join_per_src_per_s: 60_000,
+        relay_join_per_48_per_s: 60_000,
+        relay_join_global_per_s: 100_000,
+        relay_join_global_burst: 100_000,
+        relay_hello_per_src_per_s: 60_000,
+        relay_hello_per_48_per_s: 60_000,
         relay_hello_per_s: 1_000_000,
         relay_hello_burst: 1_000_000,
         relay_egress_bytes_per_s: 1 << 30,
+        relay_conn_pkts_per_s: 1_000_000,
+        relay_conn_pkts_burst: 1_000_000,
+        relay_conn_bytes_per_s: 1 << 30,
+        relay_conn_bytes_burst: 1 << 30,
         ..Config::default()
     }
 }
@@ -43,6 +52,12 @@ fn pk(k: &SigningKey) -> [u8; 32] {
     k.verifying_key().to_bytes()
 }
 
+fn eph_of(k: &SigningKey) -> [u8; 32] {
+    let mut s = k.to_bytes();
+    s[0] ^= 0xA5;
+    s
+}
+
 fn v4(a: u8, b: u8, port: u16) -> SocketAddr {
     SocketAddr::new(IpAddr::V4(Ipv4Addr::new(203, 0, a, b)), port)
 }
@@ -52,6 +67,7 @@ struct Member {
     addr: SocketAddr,
     conn: ConnId,
     slot: u8,
+    mac: [u8; 32],
     ctr: u64,
 }
 
@@ -62,15 +78,14 @@ struct Env {
     now: u64,
 }
 
-fn env_with(config: Config) -> Env {
+fn finder_for(config: &Config) -> Finder {
     let clock = Arc::new(TestClock::new(T0));
-    let hub = Arc::new(Hub::new(
-        &config,
-        clock.clone() as Arc<dyn Clock>,
-        Arc::new(MemoryKeys::default()),
-        Arc::new(NoBans),
-    ));
-    let finder = Finder::new(&config, hub, Arc::new(NoBans));
+    let hub = Arc::new(Hub::new(config, clock as Arc<dyn Clock>, Arc::new(MemoryKeys::default()), Arc::new(NoBans)));
+    Finder::new(config, hub, Arc::new(NoBans))
+}
+
+fn env_with(config: Config) -> Env {
+    let finder = finder_for(&config);
     let relay = Relay::new(&config, &finder, T0);
     Env { relay, finder, config, now: T0 }
 }
@@ -86,12 +101,17 @@ fn cookie_of(out: &[Out]) -> [u8; 16] {
     out[0].bytes[2..18].try_into().unwrap()
 }
 
-fn sign_join(key: &SigningKey, cookie: &[u8; 16], ticket: &[u8; 16]) -> [u8; 64] {
-    key.sign(&wire::signed_bytes(ty::JOIN, cookie, ticket)).to_bytes()
+fn sign_join(key: &SigningKey, cookie: &[u8; 16], ticket: &[u8; 16], eph: &[u8; 32]) -> [u8; 64] {
+    key.sign(&wire::join_signed_bytes(cookie, ticket, eph)).to_bytes()
 }
 
 fn kinds(out: &[Out]) -> Vec<(SocketAddr, u8)> {
     out.iter().map(|o| (o.dst, o.bytes[1])).collect()
+}
+
+fn lo_room(e: &Env, host: &SigningKey, guests: &[&SigningKey]) -> (RoomId, Ticket, Vec<(Ticket, u8)>) {
+    let g: Vec<[u8; 32]> = guests.iter().map(|k| pk(k)).collect();
+    e.finder.room_with_tickets(&pk(host), &g, IpAddr::V4(Ipv4Addr::LOCALHOST), e.now).unwrap()
 }
 
 impl Env {
@@ -109,15 +129,23 @@ impl Env {
     /// HELLO and JOIN `ticket` as `key` from `addr`: the relay's answer.
     fn join_raw(&mut self, key: &SigningKey, addr: SocketAddr, ticket: &Ticket) -> Vec<Out> {
         let c = self.cookie(addr);
-        let sig = sign_join(key, &c, ticket);
-        self.send(addr, &client::join(&c, ticket, &pk(key), &sig))
+        let ep = x25519_public(&eph_of(key));
+        self.send(addr, &client::join(&c, ticket, &pk(key), &ep, &sign_join(key, &c, ticket, &ep)))
     }
 
     fn join(&mut self, key: SigningKey, addr: SocketAddr, ticket: &Ticket) -> Member {
-        let out = self.join_raw(&key, addr, ticket);
+        let c = self.cookie(addr);
+        let es = eph_of(&key);
+        let ep = x25519_public(&es);
+        let out = self.send(addr, &client::join(&c, ticket, &pk(&key), &ep, &sign_join(&key, &c, ticket, &ep)));
         let w = out.iter().find(|o| o.dst == addr && o.bytes[1] == ty::WELCOME).unwrap_or_else(|| panic!("{out:?}"));
         assert_eq!(w.bytes.len(), wire::WELCOME_LEN);
-        Member { key, addr, conn: w.bytes[2..18].try_into().unwrap(), slot: w.bytes[18], ctr: 0 }
+        let conn: ConnId = w.bytes[2..18].try_into().unwrap();
+        let slot = w.bytes[18];
+        let re: [u8; 32] = w.bytes[19..51].try_into().unwrap();
+        let shared = x25519(&es, &re).unwrap();
+        let t = Transcript { cookie: &c, ticket, client_eph: &ep, relay_eph: &re, conn: &conn, slot };
+        Member { key, addr, conn, slot, mac: mac_key(&shared, &t), ctr: 0 }
     }
 
     /// A room (host seed `seed`, `guests` guests, addresses 203.0.`net`.x), everyone joined.
@@ -138,14 +166,30 @@ impl Env {
         (rid, h, gs)
     }
 
-    fn data(&mut self, m: &mut Member, to: u8, body: &[u8]) -> Vec<Out> {
+    fn msg(&mut self, m: &mut Member, t: u8, fields: &[u8], body: &[u8]) -> Vec<Out> {
         m.ctr += 1;
-        let d = client::data(&m.conn, m.ctr, to, body);
+        let d = client::member(&m.mac, t, &m.conn, m.ctr, fields, body);
         self.send(m.addr, &d)
     }
 
-    fn keep(&mut self, m: &Member) -> Vec<Out> {
-        self.send(m.addr, &client::keep(&m.conn))
+    fn data(&mut self, m: &mut Member, to: u8, body: &[u8]) -> Vec<Out> {
+        self.msg(m, ty::DATA, &[to], body)
+    }
+
+    fn keep(&mut self, m: &mut Member) -> Vec<Out> {
+        self.msg(m, ty::KEEP, &[], &[])
+    }
+
+    fn leave(&mut self, m: &mut Member) -> Vec<Out> {
+        self.msg(m, ty::LEAVE, &[], &[])
+    }
+
+    fn kick(&mut self, m: &mut Member, slot: u8) -> Vec<Out> {
+        self.msg(m, ty::KICK, &[slot], &[])
+    }
+
+    fn transfer(&mut self, m: &mut Member) -> Vec<Out> {
+        self.msg(m, ty::TRANSFER, &[], &[])
     }
 
     /// Advance the clock in whole seconds, ticking each second.
@@ -180,7 +224,6 @@ fn hello_reply_never_larger_than_hello() {
 #[test]
 fn hello_reply_never_larger_than_request() {
     let mut e = env();
-    // HELLOs of every length (and dirty padding): only the exact, clean one is answered, smaller.
     for len in 0..=1300usize {
         let mut d = vec![0u8; len];
         if len > 0 {
@@ -202,35 +245,47 @@ fn hello_reply_never_larger_than_request() {
 #[test]
 fn forged_source_cannot_get_cookie_reply_amplification() {
     let mut e = env();
-    let (_rid, h, gs) = e.room(10, 1, 5);
-    let victim = v4(99, 99, 9999);
+    let (_rid, h, gs) = e.room(10, 3, 5);
     let k = sk(500);
     let rnd = [0x5Au8; 16];
-    let mut msgs: Vec<Vec<u8>> = vec![
-        client::hello(),
-        client::join(&rnd, &rnd, &pk(&k), &[1; 64]),
-        client::rebind(&rnd, &h.conn, &pk(&h.key), &[1; 64]),
-        client::data(&h.conn, 77, 0xFF, &[0xAB; 100]),
-        client::data(&gs[0].conn, 77, 0, &[0xAB; 100]),
-        client::keep(&h.conn),
-        client::leave(&gs[0].conn),
-        client::kick(&h.conn, 1),
-        vec![wire::VERSION, ty::COOKIE],
-        vec![wire::VERSION, ty::WELCOME, 0, 0],
-    ];
-    // An on-path attacker who saw a cookie for the victim: the answers to the victim stay
-    // smaller than the requests too.
-    let c = e.cookie(victim);
-    msgs.push(client::join(&c, &rnd, &pk(&k), &sign_join(&k, &c, &rnd)));
-    msgs.push(client::rebind(&c, &h.conn, &pk(&k), &[1; 64]));
-    for (i, m) in msgs.iter().enumerate() {
-        let out = e.send(victim, m);
-        let to_victim: usize = out.iter().filter(|o| o.dst == victim).map(|o| o.bytes.len()).sum();
-        assert!(to_victim <= m.len(), "message {i} (type {}): {to_victim} > {}", m[1], m.len());
-        assert!(out.iter().all(|o| o.dst == victim), "message {i}: nothing goes to anyone else: {out:?}");
+    let ep = x25519_public(&eph_of(&k));
+    let all_types = |conn: &ConnId, cookie: &[u8; 16]| -> Vec<Vec<u8>> {
+        let wrong = [0x11u8; 32];
+        vec![
+            client::hello(),
+            client::join(cookie, &rnd, &pk(&k), &ep, &sign_join(&k, cookie, &rnd, &ep)),
+            client::rebind(&wrong, conn, 9, cookie),
+            client::data(&wrong, conn, 77, 0xFF, &[0xAB; 100]),
+            client::keep(&wrong, conn, 78),
+            client::leave(&wrong, conn, 79),
+            client::kick(&wrong, conn, 80, 1),
+            client::transfer(&wrong, conn, 81),
+            vec![wire::VERSION, ty::COOKIE],
+            vec![wire::VERSION, ty::WELCOME, 0, 0],
+        ]
+    };
+    // A victim that never joined, without and with a cookie (an on-path attacker saw one), and
+    // the members' own addresses spoofed with their sniffed connection ids.
+    let victim = v4(99, 99, 9999);
+    let vc = e.cookie(victim);
+    let mut cases: Vec<(SocketAddr, Vec<u8>)> = Vec::new();
+    for m in all_types(&h.conn, &rnd).into_iter().chain(all_types(&h.conn, &vc)) {
+        cases.push((victim, m));
     }
-    // The members' connections were not touched by any of it.
-    assert_eq!(e.relay.conn_count(), 2);
+    for mem in std::iter::once(&h).chain(gs.iter()) {
+        let c = e.cookie(mem.addr);
+        for m in all_types(&mem.conn, &c) {
+            cases.push((mem.addr, m));
+        }
+    }
+    for (i, (src, m)) in cases.iter().enumerate() {
+        let out = e.send(*src, m);
+        let back: usize = out.iter().filter(|o| o.dst == *src).map(|o| o.bytes.len()).sum();
+        assert!(back <= m.len(), "case {i} (type {}): {back} > {}", m[1], m.len());
+        assert!(out.iter().all(|o| o.dst == *src), "case {i}: nothing goes to anyone else: {out:?}");
+        assert!(out.iter().all(|o| matches!(o.bytes[1], ty::COOKIE | ty::REFUSED)), "case {i}: {out:?}");
+    }
+    assert_eq!(e.relay.conn_count(), 4, "nobody was moved, kicked or removed");
 }
 
 #[test]
@@ -240,119 +295,159 @@ fn forged_address_flood_creates_no_state() {
     for i in 0..100_000u32 {
         let [a, b, c, d] = i.to_be_bytes();
         let src = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, b, c, d)), 1024 + u16::from(a));
-        let out = e.send(src, &hello);
-        assert_eq!(out.len(), 1);
+        assert_eq!(e.send(src, &hello).len(), 1);
     }
-    // JOINs with made-up cookies from forged addresses: dropped before any bucket or map.
     for i in 0..10_000u32 {
         let [_, b, c, d] = i.to_be_bytes();
-        let src = SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, u16::from(b), u16::from(c), 0, 0, 0, u16::from(d))), 5);
+        let ip = Ipv6Addr::new(0x2001, 0xdb8, u16::from(b), u16::from(c), 0, 0, 0, u16::from(d));
         let k = [d; 16];
-        assert!(e.send(src, &client::join(&k, &k, &[d; 32], &[d; 64])).is_empty());
+        assert!(e.send(SocketAddr::new(IpAddr::V6(ip), 5), &client::join(&k, &k, &[d; 32], &[d; 32], &[d; 64])).is_empty());
     }
-    assert_eq!((e.relay.conn_count(), e.relay.room_count(), e.relay.join_tracked()), (0, 0, 0));
-    assert_eq!(e.relay.stats().hello, 100_000);
-    assert_eq!(e.relay.stats().bad_cookie, 10_000);
+    assert_eq!((e.relay.conn_count(), e.relay.room_count()), (0, 0));
+    assert_eq!((e.relay.stats().hello, e.relay.stats().bad_cookie), (100_000, 10_000));
+}
+
+#[test]
+fn hello_spam_from_one_address_cannot_starve_another() {
+    let config = Config { relay_hello_per_s: 1000, relay_hello_burst: 1000, ..Config::default() };
+    let mut e = env_with(config);
+    let attacker = v4(66, 6, 6);
+    // 20k HELLOs within one second from one address: its share only.
+    let answered: usize = (0..20_000).map(|_| e.send(attacker, &client::hello()).len()).sum();
+    assert_eq!(answered, 20, "relay_hello_per_src_per_s");
+    assert_eq!(cookie_of(&e.send(v4(77, 7, 7), &client::hello())).len(), 16, "another address still gets a cookie");
+    e.now += 1000;
+    assert_eq!(e.send(attacker, &client::hello()).len(), 1, "a new second");
+}
+
+#[test]
+fn hello_spread_over_one_48_is_bounded() {
+    let mut e = env_with(Config::default());
+    let mut answered = 0;
+    for i in 0..10_000u16 {
+        // A different /64 each time, all in 2001:db8:1::/48.
+        let ip = Ipv6Addr::new(0x2001, 0xdb8, 1, i, 0, 0, 0, 1);
+        answered += e.send(SocketAddr::new(IpAddr::V6(ip), 4000), &client::hello()).len();
+    }
+    assert!(answered <= 400, "relay_hello_per_48_per_s: {answered}");
+    assert!(answered >= 390, "{answered}");
+    let other = SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 2, 0, 0, 0, 0, 1)), 4000);
+    assert_eq!(e.send(other, &client::hello()).len(), 1, "another /48 is not affected");
+}
+
+#[test]
+fn join_spam_from_one_source_is_bounded() {
+    let config = Config { relay_join_global_per_s: 1000, relay_join_global_burst: 1000, ..cfg() };
+    let config = Config { relay_join_per_src_per_s: 5, relay_join_per_48_per_s: 50, ..config };
+    let mut e = env_with(config);
+    let k = sk(1);
+    let a = v4(3, 3, 3);
+    let c = e.cookie(a);
+    let mut refused = 0;
+    for i in 0..1000u32 {
+        let t = [u8::try_from(i % 251).unwrap(); 16];
+        refused += e.send(a, &client::join(&c, &t, &pk(&k), &[9; 32], &[7; 64])).len();
+    }
+    assert_eq!(refused, 5, "five checks per second for this source");
+    let host = sk(2);
+    let (_, ht, _) = lo_room(&e, &host, &[&sk(3)]);
+    assert_eq!(e.join(host, v4(4, 4, 4), &ht).slot, 0, "another source joins");
 }
 
 #[test]
 fn unknown_cookie_is_dropped_silently() {
     let mut e = env();
     let host = sk(1);
-    let (_, ht, _) = e.finder.room_with_tickets(&pk(&host), &[pk(&sk(2))], IpAddr::V4(Ipv4Addr::LOCALHOST), e.now).unwrap();
+    let (_, ht, _) = lo_room(&e, &host, &[&sk(2)]);
     let a = v4(2, 1, 1000);
     let bogus = [0x11u8; 16];
-    let out = e.send(a, &client::join(&bogus, &ht, &pk(&host), &sign_join(&host, &bogus, &ht)));
+    let ep = x25519_public(&eph_of(&host));
+    let out = e.send(a, &client::join(&bogus, &ht, &pk(&host), &ep, &sign_join(&host, &bogus, &ht, &ep)));
     assert!(out.is_empty(), "no answer at all");
     assert_eq!(e.relay.stats().bad_cookie, 1);
-    assert_eq!((e.relay.conn_count(), e.relay.join_tracked()), (0, 0));
-    // The ticket was not spent: with a real cookie it works.
-    let m = e.join(host, a, &ht);
-    assert_eq!(m.slot, 0);
+    assert_eq!(e.relay.conn_count(), 0);
+    assert_eq!(e.join(host, a, &ht).slot, 0, "the ticket was not spent");
 }
 
 #[test]
 fn cookie_bound_to_source_address_and_time() {
     let mut e = env();
     let host = sk(1);
-    let (_, ht, _) = e.finder.room_with_tickets(&pk(&host), &[pk(&sk(2))], IpAddr::V4(Ipv4Addr::LOCALHOST), e.now).unwrap();
+    let (_, ht, _) = lo_room(&e, &host, &[&sk(2)]);
     let a = v4(2, 1, 1000);
     let c = e.cookie(a);
-    let join = client::join(&c, &ht, &pk(&host), &sign_join(&host, &c, &ht));
+    let ep = x25519_public(&eph_of(&host));
+    let join = client::join(&c, &ht, &pk(&host), &ep, &sign_join(&host, &c, &ht, &ep));
     assert!(e.send(v4(2, 1, 1001), &join).is_empty(), "another port");
     assert!(e.send(v4(2, 2, 1000), &join).is_empty(), "another host");
-    // Two windows later the cookie is dead.
     e.now += 120_000;
     assert!(e.send(a, &join).is_empty(), "expired");
-    // Within one window and the next it lives: a fresh one, used 61 s later.
     let c = e.cookie(a);
     e.now += 61_000;
     let host = sk(3);
-    let (_, ht, _) = e.finder.room_with_tickets(&pk(&host), &[pk(&sk(4))], IpAddr::V4(Ipv4Addr::LOCALHOST), e.now).unwrap();
-    let join = client::join(&c, &ht, &pk(&host), &sign_join(&host, &c, &ht));
-    let out = e.send(a, &join);
-    assert_eq!(kinds(&out), vec![(a, ty::WELCOME)]);
+    let (_, ht, _) = lo_room(&e, &host, &[&sk(4)]);
+    let ep = x25519_public(&eph_of(&host));
+    let out = e.send(a, &client::join(&c, &ht, &pk(&host), &ep, &sign_join(&host, &c, &ht, &ep)));
+    assert_eq!(kinds(&out), vec![(a, ty::WELCOME)], "a cookie lives into the next window");
 }
 
 #[test]
 fn restart_invalidates_cookies_and_clients_rehandshake() {
     let mut e = env();
     let host = sk(1);
-    let (_, ht, _) = e.finder.room_with_tickets(&pk(&host), &[pk(&sk(2))], IpAddr::V4(Ipv4Addr::LOCALHOST), e.now).unwrap();
+    let (_, ht, _) = lo_room(&e, &host, &[&sk(2)]);
     let a = v4(2, 1, 1000);
     let c = e.cookie(a);
-    // The process restarts: new random cookie secrets.
     e.relay = Relay::new(&e.config, &e.finder, e.now);
-    let join = client::join(&c, &ht, &pk(&host), &sign_join(&host, &c, &ht));
-    assert!(e.send(a, &join).is_empty(), "the old cookie is refused silently");
-    // The client says HELLO again and gets in.
-    let m = e.join(host, a, &ht);
-    assert_eq!(m.slot, 0);
+    let ep = x25519_public(&eph_of(&host));
+    assert!(e.send(a, &client::join(&c, &ht, &pk(&host), &ep, &sign_join(&host, &c, &ht, &ep))).is_empty());
+    assert_eq!(e.join(host, a, &ht).slot, 0, "HELLO again and in");
 }
 
 // ---------------------------------------------------------------------------------------------
-// Tickets and signatures.
+// Tickets, signatures, MACs.
 
 #[test]
 fn ticket_wrong_joiner_and_unknown_ticket_answer_identically() {
     let mut e = env();
     let (host, g, x) = (sk(1), sk(2), sk(3));
-    let (_, _, gts) = e.finder.room_with_tickets(&pk(&host), &[pk(&g)], IpAddr::V4(Ipv4Addr::LOCALHOST), e.now).unwrap();
+    let (_, _, gts) = lo_room(&e, &host, &[&g]);
     let t = gts[0].0;
-    let wrong_joiner = e.join_raw(&x, v4(3, 1, 1), &t);
-    let unknown = e.join_raw(&x, v4(3, 1, 1), &[0x42; 16]);
+    let a = v4(3, 1, 1);
+    let wrong_joiner = e.join_raw(&x, a, &t);
+    let unknown = e.join_raw(&x, a, &[0x42; 16]);
     let bad_sig = {
-        let c = e.cookie(v4(3, 1, 1));
-        e.send(v4(3, 1, 1), &client::join(&c, &t, &pk(&g), &sign_join(&x, &c, &t)))
+        let c = e.cookie(a);
+        let ep = x25519_public(&eph_of(&g));
+        e.send(a, &client::join(&c, &t, &pk(&g), &ep, &sign_join(&x, &c, &t, &ep)))
     };
-    assert_eq!(wrong_joiner.len(), 1);
-    assert_eq!(wrong_joiner[0].bytes, wire::refused());
+    let low_order = {
+        let c = e.cookie(a);
+        let zero = [0u8; 32];
+        e.send(a, &client::join(&c, &t, &pk(&g), &zero, &sign_join(&g, &c, &t, &zero)))
+    };
+    assert_eq!(wrong_joiner, vec![Out { dst: a, bytes: wire::refused() }]);
     assert_eq!(wrong_joiner, unknown, "the same bytes to the same place");
     assert_eq!(wrong_joiner, bad_sig);
-    // Neither spent the ticket.
-    let m = e.join(g, v4(3, 2, 2), &t);
-    assert_eq!(m.slot, 1);
+    assert_eq!(wrong_joiner, low_order);
+    assert_eq!(e.join(g, v4(3, 2, 2), &t).slot, 1, "none of them spent the ticket");
 }
 
 #[test]
 fn join_with_wrong_key_signature_rejected() {
     let mut e = env();
     let (host, g, x) = (sk(1), sk(2), sk(3));
-    let (_, _, gts) = e.finder.room_with_tickets(&pk(&host), &[pk(&g)], IpAddr::V4(Ipv4Addr::LOCALHOST), e.now).unwrap();
+    let (_, _, gts) = lo_room(&e, &host, &[&g]);
     let t = gts[0].0;
     let a = v4(3, 1, 1);
     let c = e.cookie(a);
-    // Signed by another key, claiming the ticket's key.
-    let out = e.send(a, &client::join(&c, &t, &pk(&g), &sign_join(&x, &c, &t)));
-    assert_eq!(kinds(&out), vec![(a, ty::REFUSED)]);
-    // Signed by the right key over another cookie.
-    let other = [9u8; 16];
-    let out = e.send(a, &client::join(&c, &t, &pk(&g), &sign_join(&g, &other, &t)));
-    assert_eq!(kinds(&out), vec![(a, ty::REFUSED)]);
-    // Signed as a REBIND instead of a JOIN.
-    let rb = g.sign(&wire::signed_bytes(ty::REBIND, &c, &t)).to_bytes();
-    let out = e.send(a, &client::join(&c, &t, &pk(&g), &rb));
-    assert_eq!(kinds(&out), vec![(a, ty::REFUSED)]);
+    let ep = x25519_public(&eph_of(&g));
+    let out = e.send(a, &client::join(&c, &t, &pk(&g), &ep, &sign_join(&x, &c, &t, &ep)));
+    assert_eq!(kinds(&out), vec![(a, ty::REFUSED)], "signed by another key");
+    let out = e.send(a, &client::join(&c, &t, &pk(&g), &ep, &sign_join(&g, &[9; 16], &t, &ep)));
+    assert_eq!(kinds(&out), vec![(a, ty::REFUSED)], "over another cookie");
+    let out = e.send(a, &client::join(&c, &t, &pk(&g), &[3; 32], &sign_join(&g, &c, &t, &ep)));
+    assert_eq!(kinds(&out), vec![(a, ty::REFUSED)], "the ephemeral key was swapped");
     assert_eq!(e.relay.conn_count(), 0);
     assert_eq!(e.join(g, a, &t).slot, 1, "the ticket is still good");
 }
@@ -361,11 +456,10 @@ fn join_with_wrong_key_signature_rejected() {
 fn ticket_single_use() {
     let mut e = env();
     let (host, g) = (sk(1), sk(2));
-    let (_, _, gts) = e.finder.room_with_tickets(&pk(&host), &[pk(&g)], IpAddr::V4(Ipv4Addr::LOCALHOST), e.now).unwrap();
+    let (_, _, gts) = lo_room(&e, &host, &[&g]);
     let t = gts[0].0;
     let _m = e.join(g.clone(), v4(3, 1, 1), &t);
-    let again = e.join_raw(&g, v4(3, 1, 2), &t);
-    assert_eq!(kinds(&again), vec![(v4(3, 1, 2), ty::REFUSED)]);
+    assert_eq!(kinds(&e.join_raw(&g, v4(3, 1, 2), &t)), vec![(v4(3, 1, 2), ty::REFUSED)]);
     assert_eq!(e.relay.conn_count(), 1);
 }
 
@@ -374,15 +468,90 @@ fn fifth_player_refused() {
     let mut e = env();
     let (rid, _h, gs) = e.room(10, 3, 5);
     assert_eq!(gs.iter().map(|g| g.slot).collect::<Vec<_>>(), vec![1, 2, 3]);
-    assert_eq!(e.relay.conn_count(), 4);
-    assert_eq!(e.finder.rooms().members(&rid).unwrap().len(), 4);
-    // The finder makes no fifth ticket for a four-player room.
-    let more = e.finder.room_with_tickets(&pk(&sk(10)), &[pk(&sk(20)), pk(&sk(21)), pk(&sk(22)), pk(&sk(23))], IpAddr::V4(Ipv4Addr::LOCALHOST), e.now);
+    assert_eq!((e.relay.conn_count(), e.finder.rooms().members(&rid).unwrap().len()), (4, 4));
+    let more = e.finder.room_with_tickets(
+        &pk(&sk(10)),
+        &[pk(&sk(20)), pk(&sk(21)), pk(&sk(22)), pk(&sk(23))],
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        e.now,
+    );
     assert_eq!(more.err(), Some(FinderError::Full));
-    // A fifth client with any ticket it can make up is refused and holds nothing.
-    let out = e.join_raw(&sk(30), v4(5, 50, 1), &[0x99; 16]);
-    assert_eq!(kinds(&out), vec![(v4(5, 50, 1), ty::REFUSED)]);
+    assert_eq!(kinds(&e.join_raw(&sk(30), v4(5, 50, 1), &[0x99; 16])), vec![(v4(5, 50, 1), ty::REFUSED)]);
     assert_eq!(e.relay.conn_count(), 4);
+    let c = Config { relay_players_per_room: 5, ..Config::default() };
+    assert!(c.validate().is_err(), "more than four players breaks the JOIN amplification bound");
+}
+
+#[test]
+fn forged_member_messages_with_sniffed_id_change_nothing() {
+    let mut e = env();
+    let (rid, mut h, mut gs) = e.room(10, 2, 1);
+    // An on-path attacker knows every id and address but no MAC key; it spoofs the members.
+    let k = [0xEEu8; 32];
+    let forged = [
+        (gs[0].addr, client::data(&k, &gs[0].conn, 1_000_000, 0, b"evil")),
+        (gs[0].addr, client::leave(&k, &gs[0].conn, 1)),
+        (gs[0].addr, client::keep(&k, &gs[0].conn, 1)),
+        (h.addr, client::kick(&k, &h.conn, 1, 1)),
+        (h.addr, client::transfer(&k, &h.conn, 1)),
+        (h.addr, client::data(&k, &h.conn, 2, wire::TO_ALL, b"evil")),
+    ];
+    for (src, d) in &forged {
+        assert!(e.send(*src, d).is_empty(), "type {}", d[1]);
+    }
+    assert_eq!(e.relay.stats().bad_mac, 6);
+    assert_eq!((e.relay.conn_count(), e.finder.rooms().members(&rid).unwrap().len()), (3, 3));
+    assert_eq!(e.relay.reserve_left(&rid), Some(0), "no transfer was announced");
+    // The window was not poisoned: low counters still pass.
+    assert_eq!(delivered_to(&e.data(&mut gs[0], 0, b"ok"), h.addr), 1);
+    assert_eq!(delivered_to(&e.data(&mut h, 1, b"ok"), gs[0].addr), 1);
+    assert_eq!(kinds(&e.keep(&mut gs[1])), vec![(gs[1].addr, ty::KEEP_ACK)]);
+}
+
+#[test]
+fn wrong_mac_dropped_silently() {
+    let mut e = env();
+    let (_rid, h, g) = e.room(10, 1, 1);
+    let mut d = client::data(&g[0].mac, &g[0].conn, 1, 0, b"x");
+    d[wire::DATA_HDR - 1] ^= 1;
+    assert!(e.send(g[0].addr, &d).is_empty());
+    // A message MAC'd with another member's key is just as wrong.
+    let other = client::keep(&h.mac, &g[0].conn, 2);
+    assert!(e.send(g[0].addr, &other).is_empty());
+    assert_eq!(e.relay.stats().bad_mac, 2);
+    let ok = client::data(&g[0].mac, &g[0].conn, 1, 0, b"x");
+    assert_eq!(delivered_to(&e.send(g[0].addr, &ok), h.addr), 1, "counter 1 was not used up");
+}
+
+#[test]
+fn mac_bound_to_counter() {
+    let mut e = env();
+    let (_rid, h, g) = e.room(10, 1, 1);
+    let d = client::data(&g[0].mac, &g[0].conn, 5, 0, b"x");
+    assert_eq!(delivered_to(&e.send(g[0].addr, &d), h.addr), 1);
+    // Replayed with a new counter (the MAC no longer fits) and with the same one (replay).
+    let mut moved = d.clone();
+    moved[18..26].copy_from_slice(&6u64.to_be_bytes());
+    assert!(e.send(g[0].addr, &moved).is_empty());
+    assert!(e.send(g[0].addr, &d).is_empty());
+    let s = e.relay.stats();
+    assert_eq!((s.bad_mac, s.replayed), (1, 1));
+    // The destination slot is covered too.
+    let mut to = client::data(&g[0].mac, &g[0].conn, 7, 0, b"x");
+    to[wire::MEMBER_PREFIX] = 2;
+    assert!(e.send(g[0].addr, &to).is_empty());
+}
+
+#[test]
+fn rebind_with_valid_cookie_but_wrong_mac_refused() {
+    let mut e = env();
+    let (_rid, h, g) = e.room(10, 1, 1);
+    let new = v4(1, 77, 50_000);
+    let c = e.cookie(new);
+    let out = e.send(new, &client::rebind(&h.mac, &g[0].conn, 1, &c));
+    assert_eq!(out, vec![Out { dst: new, bytes: wire::refused() }]);
+    assert!(e.send(new, &client::data(&g[0].mac, &g[0].conn, 2, 0, b"x")).is_empty(), "not moved");
+    assert_eq!(delivered_to(&e.send(g[0].addr, &client::data(&g[0].mac, &g[0].conn, 3, 0, b"x")), h.addr), 1);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -400,19 +569,15 @@ fn packets_only_forwarded_within_room() {
     assert_eq!(&d[..3], &[wire::VERSION, ty::DELIVER, 0]);
     assert_eq!(u64::from_be_bytes(d[3..11].try_into().unwrap()), 1);
     assert_eq!(&d[11..], b"ciphertext-1", "forwarded untouched");
-    // A guest reaches its own host only.
     let out = e.data(&mut g1[0], 0, b"to-host");
     assert_eq!(kinds(&out), vec![(h1.addr, ty::DELIVER)]);
     assert_eq!(out[0].bytes[2], 1, "from slot 1");
-    // Guests cannot talk to each other or broadcast.
     assert!(e.data(&mut g1[0], 2, b"x").is_empty());
     assert!(e.data(&mut g1[0], wire::TO_ALL, b"x").is_empty());
-    // Room 2's members never see room 1's traffic, and room 1's ids are useless from room 2.
     let out = e.data(&mut h2, wire::TO_ALL, b"ciphertext-2");
     assert!(out.iter().all(|o| g2.iter().any(|g| g.addr == o.dst)));
-    let stolen = client::data(&h1.conn, 999, wire::TO_ALL, b"x");
+    let stolen = client::data(&h1.mac, &h1.conn, 999, wire::TO_ALL, b"x");
     assert!(e.send(g2[0].addr, &stolen).is_empty());
-    // To an empty or unknown slot: nothing.
     assert!(e.data(&mut h1, 3, b"x").is_empty());
 }
 
@@ -420,81 +585,74 @@ fn packets_only_forwarded_within_room() {
 fn data_from_other_address_dropped() {
     let mut e = env();
     let (_rid, h, g) = e.room(10, 1, 1);
-    let d = client::data(&g[0].conn, 1, 0, b"x");
+    let d = client::data(&g[0].mac, &g[0].conn, 1, 0, b"x");
     assert!(e.send(v4(1, 200, 41_000), &d).is_empty(), "another host");
     assert!(e.send(v4(1, 10, 41_001), &d).is_empty(), "another port");
     assert_eq!(e.relay.stats().wrong_addr, 2);
-    let out = e.send(g[0].addr, &d);
-    assert_eq!(kinds(&out), vec![(h.addr, ty::DELIVER)], "the counter was not spent by the forgeries");
+    assert_eq!(kinds(&e.send(g[0].addr, &d)), vec![(h.addr, ty::DELIVER)]);
 }
 
 #[test]
 fn replayed_packet_dropped() {
     let mut e = env();
     let (_rid, mut h, g) = e.room(10, 1, 1);
-    let p = client::data(&h.conn, 5, 1, b"once");
+    let p = client::data(&h.mac, &h.conn, 5, 1, b"once");
     assert_eq!(delivered_to(&e.send(h.addr, &p), g[0].addr), 1);
     assert!(e.send(h.addr, &p).is_empty(), "replay");
-    assert_eq!(e.relay.stats().replayed, 1);
-    // Older but within the window, once.
-    let p3 = client::data(&h.conn, 3, 1, b"late");
+    let p3 = client::data(&h.mac, &h.conn, 3, 1, b"late");
     assert_eq!(delivered_to(&e.send(h.addr, &p3), g[0].addr), 1);
     assert!(e.send(h.addr, &p3).is_empty());
-    // Far below the window.
     h.ctr = 5000;
     assert_eq!(delivered_to(&e.data(&mut h, 1, b"x"), g[0].addr), 1);
-    assert!(e.send(h.addr, &client::data(&h.conn, 5001 - 1025, 1, b"old")).is_empty());
+    assert!(e.send(h.addr, &client::data(&h.mac, &h.conn, 5001 - 1025, 1, b"old")).is_empty());
+    assert_eq!(e.relay.stats().replayed, 3);
 }
 
 #[test]
 fn address_change_requires_new_cookie() {
     let mut e = env();
-    let (_rid, h, mut g) = e.room(10, 1, 1);
+    let (_rid, mut h, mut g) = e.room(10, 1, 1);
     let new = v4(1, 77, 50_000);
     let old = g[0].addr;
-    // NAT rebinding: the old connection id from the new address is not accepted.
-    assert!(e.send(new, &client::data(&g[0].conn, 1, 0, b"x")).is_empty());
-    // REBIND with the old address's cookie: silent drop.
+    assert!(e.send(new, &client::data(&g[0].mac, &g[0].conn, 1, 0, b"x")).is_empty());
+    // The old address's cookie: silent drop.
     let old_cookie = e.cookie(old);
-    let sig = g[0].key.sign(&wire::signed_bytes(ty::REBIND, &old_cookie, &g[0].conn)).to_bytes();
-    assert!(e.send(new, &client::rebind(&old_cookie, &g[0].conn, &pk(&g[0].key), &sig)).is_empty());
-    // A fresh cookie but another key's signature: refused.
+    assert!(e.send(new, &client::rebind(&g[0].mac, &g[0].conn, 2, &old_cookie)).is_empty());
+    // A fresh cookie and the connection's MAC: moved.
     let c = e.cookie(new);
-    let x = sk(999);
-    let bad = x.sign(&wire::signed_bytes(ty::REBIND, &c, &g[0].conn)).to_bytes();
-    let out = e.send(new, &client::rebind(&c, &g[0].conn, &pk(&x), &bad));
-    assert_eq!(kinds(&out), vec![(new, ty::REFUSED)]);
-    // Fresh cookie and the member's signature: moved.
-    let sig = g[0].key.sign(&wire::signed_bytes(ty::REBIND, &c, &g[0].conn)).to_bytes();
-    let out = e.send(new, &client::rebind(&c, &g[0].conn, &pk(&g[0].key), &sig));
-    assert_eq!(kinds(&out), vec![(new, ty::WELCOME)]);
-    assert_eq!(&out[0].bytes[2..18], &g[0].conn);
+    let out = e.send(new, &client::rebind(&g[0].mac, &g[0].conn, 3, &c));
+    assert_eq!(out, vec![Out { dst: new, bytes: wire::rebound(&g[0].conn) }]);
+    assert!(e.send(new, &client::rebind(&g[0].mac, &g[0].conn, 3, &c)).is_empty(), "a replayed REBIND");
     g[0].addr = new;
+    g[0].ctr = 3;
     assert_eq!(kinds(&e.data(&mut g[0], 0, b"y")), vec![(h.addr, ty::DELIVER)]);
-    assert!(e.send(old, &client::data(&g[0].conn, 100, 0, b"z")).is_empty(), "the old address is out");
-    let mut h = h;
+    assert!(e.send(old, &client::data(&g[0].mac, &g[0].conn, 100, 0, b"z")).is_empty(), "the old address is out");
     assert_eq!(delivered_to(&e.data(&mut h, 1, b"w"), new), 1);
+    let known = e.relay.known();
+    let k = known.read().unwrap();
+    assert!(k.contains(&(g[0].conn, new)) && !k.contains(&(g[0].conn, old)));
 }
 
 // ---------------------------------------------------------------------------------------------
 // Budgets.
 
-/// Host to one guest, 1000-byte bodies, as fast as possible at one instant: how many pass.
-fn burst_count(e: &mut Env, h: &mut Member, to: u8, n: usize) -> usize {
-    (0..n).filter(|_| !e.data(h, to, &[0u8; 1000]).is_empty()).count()
+/// `n` 1000-byte DATA from `m` to `to` at one instant: how many pass.
+fn burst_count(e: &mut Env, m: &mut Member, to: u8, n: usize) -> usize {
+    (0..n).filter(|_| !e.data(m, to, &[0u8; 1000]).is_empty()).count()
 }
 
-const PKT_COST: usize = wire::DELIVER_HDR + 1000 + UDP_OVERHEAD;
+const PKT_COST: usize = wire::DELIVER_HDR + 1000 + UDP_OVERHEAD_V4;
+const BUCKET: usize = 64 * 1024;
+const RESERVE: usize = 512 * 1024;
 
 #[test]
 fn room_rate_limit_32kib_sustained_512kib_burst() {
     let mut e = env();
     let (_rid, mut h, _g) = e.room(10, 1, 1);
-    // At once: one second of the bucket plus the 512 KiB reserve.
+    assert!(e.transfer(&mut h).is_empty());
     let first = burst_count(&mut e, &mut h, 1, 2000);
-    let expect = (32 * 1024) / PKT_COST + (512 * 1024) / PKT_COST;
+    let expect = BUCKET / PKT_COST + RESERVE / PKT_COST;
     assert!(first.abs_diff(expect) <= 1, "{first} vs {expect}");
-    // Then 32 KiB/s: 10 s of trying 100 packets per 100 ms.
     let mut sustained = 0;
     for _ in 0..100 {
         e.now += 100;
@@ -507,33 +665,169 @@ fn room_rate_limit_32kib_sustained_512kib_burst() {
 #[test]
 fn room_rate_limit_32kib_s_with_save_burst() {
     let mut e = env();
-    let (_rid, mut h, _g) = e.room(10, 1, 1);
-    // A 400 KiB save goes through in one go.
-    let save = 400 * 1024 / 1000;
+    let (rid, mut h, _g) = e.room(10, 1, 1);
+    let save = 500 * 1024 / 1000;
+    assert_eq!(e.relay.reserve_left(&rid), Some(0));
+    e.transfer(&mut h);
+    assert_eq!(burst_count(&mut e, &mut h, 1, save), save, "a 500 KiB save in one go");
+    // A second announce within 30 s is refused; the reserve does not come back.
+    e.transfer(&mut h);
+    assert_eq!(e.relay.stats().transfer_limited, 1);
+    e.now += 2000;
+    assert!(burst_count(&mut e, &mut h, 1, save) < save / 4);
+    e.now += 30_000;
+    e.transfer(&mut h);
+    assert_eq!(e.relay.reserve_left(&rid), Some(RESERVE as u64), "set to 512 KiB, not added");
     assert_eq!(burst_count(&mut e, &mut h, 1, save), save);
-    // The reserve is one-time: an hour of quiet refills the bucket (1 s worth) but not the reserve.
-    for _ in 0..3600 / 25 {
-        let _ = e.keep(&h);
-        e.now += 25_000;
+}
+
+#[test]
+fn ordinary_overrun_does_not_consume_the_reserve() {
+    let mut e = env();
+    let (rid, mut h, _g) = e.room(10, 1, 1);
+    let n = burst_count(&mut e, &mut h, 1, 500);
+    assert_eq!(n, BUCKET / PKT_COST, "the 64 KiB bucket only");
+    assert_eq!(e.relay.reserve_left(&rid), Some(0));
+    e.transfer(&mut h);
+    assert_eq!(e.relay.reserve_left(&rid), Some(RESERVE as u64), "untouched by the overrun");
+}
+
+#[test]
+fn guest_flood_cannot_burn_the_reserve() {
+    let mut e = env();
+    let (rid, mut h, mut g) = e.room(10, 1, 1);
+    e.transfer(&mut h);
+    let n = burst_count(&mut e, &mut g[0], 0, 2000);
+    assert!(n <= BUCKET / PKT_COST, "{n}");
+    assert_eq!(e.relay.reserve_left(&rid), Some(RESERVE as u64));
+}
+
+#[test]
+fn non_host_transfer_dropped() {
+    let mut e = env();
+    let (rid, _h, mut g) = e.room(10, 1, 1);
+    assert!(e.transfer(&mut g[0]).is_empty());
+    assert_eq!(e.relay.reserve_left(&rid), Some(0));
+    assert_eq!(e.relay.stats().transfers, 0);
+}
+
+#[test]
+fn transfer_announce_rate_limited() {
+    let mut e = env();
+    let (_rid, mut h, _g) = e.room(10, 1, 1);
+    e.transfer(&mut h);
+    for _ in 0..29 {
+        e.now += 1000;
+        let _ = e.keep(&mut h);
+        e.transfer(&mut h);
     }
-    let again = burst_count(&mut e, &mut h, 1, save);
-    let from_bucket = 32 * 1024 / PKT_COST;
-    let reserve_left = 512 * 1024 - (save - from_bucket) * PKT_COST;
-    let left = from_bucket + reserve_left / PKT_COST;
-    assert!(again < save / 2, "the reserve did not come back: {again}");
-    assert!(again.abs_diff(left) <= 1, "{again} vs {left}");
+    let s = e.relay.stats();
+    assert_eq!((s.transfers, s.transfer_limited), (1, 29));
+    e.now += 1000;
+    e.transfer(&mut h);
+    assert_eq!(e.relay.stats().transfers, 2);
 }
 
 #[test]
 fn fan_out_counts_against_budget() {
     let mut e = env();
-    let (_rid, mut h, gs) = e.room(10, 3, 1);
+    let (_rid, mut h, _gs) = e.room(10, 3, 1);
     let all = burst_count(&mut e, &mut h, wire::TO_ALL, 2000);
-    let budget = 32 * 1024 + 512 * 1024;
-    let expect = budget / (3 * PKT_COST);
-    assert!(all.abs_diff(expect) <= 1, "{all} vs {expect}: three recipients cost three times");
+    let expect = BUCKET / (3 * PKT_COST);
+    assert_eq!(all, expect, "three recipients cost three times");
     assert_eq!(e.relay.stats().over_budget, u64::try_from(2000 - all).unwrap());
-    let _ = gs;
+}
+
+#[test]
+fn ipv6_recipients_cost_their_larger_headers() {
+    let mut e = env();
+    let host = sk(1);
+    let g = sk(2);
+    let (_, ht, gts) = lo_room(&e, &host, &[&g]);
+    let mut h = e.join(host, v4(1, 1, 1), &ht);
+    let six = SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 2)), 5);
+    let _gm = e.join(g, six, &gts[0].0);
+    let n = burst_count(&mut e, &mut h, 1, 500);
+    assert_eq!(n, BUCKET / (wire::DELIVER_HDR + 1000 + 48));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ingress fairness.
+
+#[test]
+fn member_flood_leaves_other_members_throughput_intact() {
+    let config = Config { relay_egress_bytes_per_s: 1 << 30, ..Config::default() };
+    let config = Config { relay_join_per_src_per_s: 1000, relay_join_per_48_per_s: 1000, ..config };
+    let mut e = env_with(config);
+    let (_rid, _h, mut gs) = e.room(10, 2, 1);
+    let mut g2 = gs.pop().unwrap();
+    let mut g1 = gs.pop().unwrap();
+    let (mut flood_ok, mut quiet_ok) = (0usize, 0usize);
+    for _ in 0..100 {
+        e.now += 100;
+        flood_ok += burst_count(&mut e, &mut g1, 0, 50);
+        quiet_ok += burst_count(&mut e, &mut g2, 0, 1);
+        if e.now % 10_000 < 100 {
+            let _ = e.advance(0);
+        }
+    }
+    assert!(quiet_ok >= 98, "the quiet member got {quiet_ok}/100 through");
+    // The flooder stays near its 60 % share of 32 KiB/s, plus the bucket it took at the start
+    // while the others were still idle.
+    let flood_rate = flood_ok * PKT_COST / 10;
+    assert!(flood_rate <= 32 * 1024 * 6 / 10 + BUCKET / 10 + PKT_COST, "{flood_rate} B/s");
+    assert!(e.relay.stats().over_budget > 0);
+    assert!(e.relay.stats().conn_limited > 0, "200 packets/s per connection");
+}
+
+#[test]
+fn junk_only_member_is_rate_limited() {
+    let config = Config { relay_join_per_src_per_s: 1000, relay_join_per_48_per_s: 1000, ..Config::default() };
+    let mut e = env_with(config);
+    let (_rid, _h, mut g) = e.room(10, 2, 1);
+    // No route (a guest to another guest) and replays: all charged to the connection.
+    let mut passed = 0;
+    for i in 0..1000 {
+        let d = if i % 2 == 0 {
+            g[0].ctr += 1;
+            client::data(&g[0].mac, &g[0].conn, g[0].ctr, 2, b"x")
+        } else {
+            client::data(&g[0].mac, &g[0].conn, 1, 0, b"x")
+        };
+        let before = e.relay.stats().conn_limited;
+        let _ = e.send(g[0].addr, &d);
+        if e.relay.stats().conn_limited == before {
+            passed += 1;
+        }
+    }
+    assert_eq!(passed, 400, "the packet bucket's burst");
+    e.now += 1000;
+    let before = e.relay.stats().conn_limited;
+    let _ = e.data(&mut g[1], 0, b"y");
+    assert_eq!(e.relay.stats().conn_limited, before, "another member is not affected");
+}
+
+#[test]
+fn counter_jump_packet_is_cheap_and_ignored() {
+    let mut e = env();
+    let (_rid, h, g) = e.room(10, 1, 1);
+    let start = Instant::now();
+    for i in 0..10_000u64 {
+        let d = client::data(&g[0].mac, &g[0].conn, MAX_JUMP + 2 + i, 0, b"x");
+        assert!(e.send(g[0].addr, &d).is_empty());
+    }
+    assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+    assert_eq!(e.relay.stats().replayed, 10_000);
+    let ok = client::data(&g[0].mac, &g[0].conn, 1, 0, b"x");
+    assert_eq!(delivered_to(&e.send(g[0].addr, &ok), h.addr), 1, "the window did not move");
+    // Unknown connection ids cost one map lookup.
+    let start = Instant::now();
+    for i in 0..100_000u32 {
+        let mut c = [0u8; 16];
+        c[..4].copy_from_slice(&i.to_be_bytes());
+        let _ = e.send(g[0].addr, &client::data(&[0; 32], &c, 1, 0, b"x"));
+    }
+    assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -543,20 +837,17 @@ fn fan_out_counts_against_budget() {
 fn kick_removes_member_and_blocks_rejoin() {
     let mut e = env();
     let (rid, mut h, mut gs) = e.room(10, 2, 1);
-    // A guest cannot kick.
-    let g2 = gs.pop().unwrap();
-    assert!(e.send(g2.addr, &client::kick(&g2.conn, 1)).is_empty());
+    let mut g2 = gs.pop().unwrap();
+    assert!(e.kick(&mut g2, 1).is_empty(), "a guest cannot kick");
     let mut g1 = gs.pop().unwrap();
-    let out = e.send(h.addr, &client::kick(&h.conn, 1));
+    let out = e.kick(&mut h, 1);
     assert!(out.contains(&Out { dst: g1.addr, bytes: wire::gone(gone::KICKED) }), "{out:?}");
     assert!(out.contains(&Out { dst: g2.addr, bytes: wire::peer(1, peer::KICKED, &key_hash(&pk(&g1.key))) }));
     assert!(e.data(&mut g1, 0, b"x").is_empty(), "cannot send");
     assert_eq!(delivered_to(&e.data(&mut h, wire::TO_ALL, b"y"), g1.addr), 0, "cannot receive");
     assert!(e.finder.rooms().is_blocked(&rid, &key_hash(&pk(&g1.key))));
-    assert!(!e.finder.rooms().members(&rid).unwrap().iter().any(|(s, _)| *s == 1));
-    // Kicking the host's own slot or an empty one does nothing.
-    assert!(e.send(h.addr, &client::kick(&h.conn, 0)).is_empty());
-    assert!(e.send(h.addr, &client::kick(&h.conn, 3)).is_empty());
+    assert!(e.kick(&mut h, 0).is_empty());
+    assert!(e.kick(&mut h, 3).is_empty());
     assert_eq!(e.relay.conn_count(), 2);
 }
 
@@ -564,14 +855,12 @@ fn kick_removes_member_and_blocks_rejoin() {
 fn kicked_member_stops_receiving_and_cannot_send() {
     let mut e = env();
     let (_rid, mut h, mut gs) = e.room(10, 2, 1);
-    // The host blocks guest 1 (HTTP side); the relay hears it within a second.
     e.finder.on_block(&pk(&h.key), &pk(&gs[0].key), e.now);
     let out = e.advance(1000);
     assert!(out.contains(&Out { dst: gs[0].addr, bytes: wire::gone(gone::KICKED) }), "{out:?}");
     assert!(out.contains(&Out { dst: gs[1].addr, bytes: wire::peer(1, peer::KICKED, &key_hash(&pk(&gs[0].key))) }));
     let out = e.data(&mut h, wire::TO_ALL, b"z");
-    assert_eq!(delivered_to(&out, gs[0].addr), 0);
-    assert_eq!(delivered_to(&out, gs[1].addr), 1);
+    assert_eq!((delivered_to(&out, gs[0].addr), delivered_to(&out, gs[1].addr)), (0, 1));
     assert!(e.data(&mut gs[0], 0, b"x").is_empty());
     assert_eq!(e.relay.stats().kicked, 1);
 }
@@ -582,36 +871,51 @@ fn closed_room_stops_relaying_immediately() {
     let (rid, mut h, gs) = e.room(10, 2, 1);
     assert_eq!(delivered_to(&e.data(&mut h, wire::TO_ALL, b"a"), gs[0].addr), 1);
     e.finder.rooms().close(&rid);
-    // The very next packet, in the same millisecond: no forwarding, everyone is told.
     let out = e.data(&mut h, wire::TO_ALL, b"b");
     assert!(out.iter().all(|o| o.bytes == wire::gone(gone::CLOSED)), "{out:?}");
     assert_eq!(out.len(), 3);
     assert_eq!((e.relay.conn_count(), e.relay.room_count()), (0, 0));
+    assert!(e.relay.known().read().unwrap().is_empty());
 }
 
 #[test]
 fn host_leave_closes_room_and_guest_leave_frees_slot() {
     let mut e = env();
-    let (rid, h, mut gs) = e.room(10, 2, 1);
-    let g2 = gs.pop().unwrap();
-    let out = e.send(g2.addr, &client::leave(&g2.conn));
+    let (rid, mut h, mut gs) = e.room(10, 2, 1);
+    let mut g2 = gs.pop().unwrap();
+    let out = e.leave(&mut g2);
     assert!(out.contains(&Out { dst: g2.addr, bytes: wire::gone(gone::LEFT) }));
     assert_eq!(e.finder.rooms().members(&rid).unwrap().len(), 2);
-    let out = e.send(h.addr, &client::leave(&h.conn));
+    let out = e.leave(&mut h);
     assert!(out.contains(&Out { dst: gs[0].addr, bytes: wire::gone(gone::CLOSED) }), "{out:?}");
-    assert!(e.finder.rooms().members(&rid).is_none(), "the finder's room is gone");
+    assert!(e.finder.rooms().members(&rid).is_none());
     assert_eq!(e.relay.conn_count(), 0);
+}
+
+#[test]
+fn host_refused_at_relay_room_cap_keeps_finder_room() {
+    let config = Config { rooms_max: 1, ..cfg() };
+    let mut e = env_with(config);
+    let (r1, _h1, _g1) = e.room(10, 1, 1);
+    // The finder closes room 1, the relay has not polled yet: its room table is full.
+    e.finder.rooms().close(&r1);
+    let host = sk(20);
+    let (r2, ht, _) = lo_room(&e, &host, &[&sk(21)]);
+    assert_eq!(kinds(&e.join_raw(&host, v4(2, 1, 1), &ht)), vec![(v4(2, 1, 1), ty::REFUSED)]);
+    assert!(e.finder.rooms().members(&r2).is_some(), "the finder's room is still there");
+    let _ = e.advance(1000);
+    let t = e.finder.tickets().mint_host_ticket(&r2, &pk(&host), e.now).unwrap();
+    assert_eq!(e.join(host, v4(2, 1, 1), &t).slot, 0, "the host gets in once the relay caught up");
 }
 
 #[test]
 fn idle_member_removed_after_30s() {
     let mut e = env();
-    let (rid, h, gs) = e.room(10, 1, 1);
-    // The host keeps alive; the guest goes quiet.
+    let (rid, mut h, gs) = e.room(10, 1, 1);
     let mut out = Vec::new();
     for _ in 0..29 {
         out.extend(e.advance(1000));
-        assert_eq!(kinds(&e.keep(&h)), vec![(h.addr, ty::KEEP_ACK)]);
+        assert_eq!(kinds(&e.keep(&mut h)), vec![(h.addr, ty::KEEP_ACK)]);
     }
     assert!(out.is_empty(), "{out:?}");
     assert_eq!(e.relay.conn_count(), 2);
@@ -626,11 +930,12 @@ fn idle_member_removed_after_30s() {
 fn idle_member_dropped_after_30s() {
     let mut e = env();
     let (rid, _h, gs) = e.room(10, 1, 1);
-    // Everybody goes quiet: at 30 s the host is idle too, which closes the room.
-    let out = e.advance(29_000);
-    assert!(out.is_empty());
+    assert!(e.advance(29_000).is_empty());
     let out = e.advance(1000);
-    assert!(out.contains(&Out { dst: gs[0].addr, bytes: wire::gone(gone::IDLE) }) || out.contains(&Out { dst: gs[0].addr, bytes: wire::gone(gone::CLOSED) }));
+    assert!(
+        out.contains(&Out { dst: gs[0].addr, bytes: wire::gone(gone::IDLE) })
+            || out.contains(&Out { dst: gs[0].addr, bytes: wire::gone(gone::CLOSED) })
+    );
     assert_eq!((e.relay.conn_count(), e.relay.room_count()), (0, 0));
     assert!(e.finder.rooms().members(&rid).is_none(), "the host's idle leave closed the finder's room");
 }
@@ -640,20 +945,18 @@ fn idle_member_dropped_after_30s() {
 
 #[test]
 fn relay_state_bounded_under_address_flood() {
-    let config = Config { relay_join_addrs_tracked: 1000, relay_join_global_per_s: 1, relay_join_global_burst: 20, ..cfg() };
+    let config = Config { relay_join_global_per_s: 1, relay_join_global_burst: 20, ..cfg() };
     let mut e = env_with(config);
     let k = sk(1);
     for i in 0..20_000u32 {
         let [_, b, c, d] = i.to_be_bytes();
         let src = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(100, b, c, d)), 7000);
         let cookie = e.cookie(src);
-        let t = [d; 16];
-        let out = e.send(src, &client::join(&cookie, &t, &pk(&k), &[7; 64]));
+        let out = e.send(src, &client::join(&cookie, &[d; 16], &pk(&k), &[9; 32], &[7; 64]));
         assert!(out.iter().all(|o| o.dst == src && o.bytes == wire::refused()));
-        assert!(e.relay.join_tracked() <= 1000);
     }
     assert_eq!((e.relay.conn_count(), e.relay.room_count()), (0, 0));
-    assert!(e.relay.join_tracked() <= 1000);
+    assert!(e.relay.known().read().unwrap().is_empty());
     assert!(e.relay.stats().refused <= 20, "the global bucket caps signature checks");
 }
 
@@ -668,35 +971,34 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
 }
 
-/// A full session (join, data, keep, kick, rebind, idle, leave) with recognisable addresses;
-/// every non-DELIVER message and the stats checked for address bytes and text.
+/// A full session with recognisable addresses; every non-DELIVER message and the stats checked
+/// for address bytes and text.
 fn address_scan(e: &mut Env) {
     let mut all = Vec::new();
-    let (rid, mut h, mut gs) = e.room(10, 3, 171);
-    let _ = rid;
+    let (_rid, mut h, mut gs) = e.room(10, 3, 171);
     let mut addrs: Vec<SocketAddr> = gs.iter().map(|g| g.addr).collect();
     addrs.push(h.addr);
     all.extend(e.data(&mut h, wire::TO_ALL, b"x"));
     all.extend(e.data(&mut gs[0], 0, b"y"));
-    all.extend(e.keep(&h));
-    all.extend(e.send(h.addr, &client::kick(&h.conn, 3)));
+    all.extend(e.keep(&mut h));
+    all.extend(e.kick(&mut h, 3));
     let new = SocketAddr::new(IpAddr::V6("2001:db8:abcd:1234::99".parse().unwrap()), 55_555);
     addrs.push(new);
     let c = e.cookie(new);
-    let sig = gs[1].key.sign(&wire::signed_bytes(ty::REBIND, &c, &gs[1].conn)).to_bytes();
-    all.extend(e.send(new, &client::rebind(&c, &gs[1].conn, &pk(&gs[1].key), &sig)));
+    gs[1].ctr += 1;
+    all.extend(e.send(new, &client::rebind(&gs[1].mac, &gs[1].conn, gs[1].ctr, &c)));
     gs[1].addr = new;
-    all.extend(e.send(gs[0].addr, &client::leave(&gs[0].conn)));
+    all.extend(e.leave(&mut gs[0]));
     all.extend(e.advance(31_000));
     assert!(all.iter().any(|o| o.bytes[1] == ty::PEER) && all.iter().any(|o| o.bytes[1] == ty::GONE));
     for o in all.iter().filter(|o| o.bytes[1] != ty::DELIVER) {
         for a in &addrs {
             assert!(!contains(&o.bytes, &ip_bytes(a)), "{:?} carries an address", o.bytes);
         }
-        // Every control message has its fixed size: no room for anything else.
         let want = match o.bytes[1] {
             ty::COOKIE => wire::COOKIE_LEN,
             ty::WELCOME => wire::WELCOME_LEN,
+            ty::REBOUND => wire::REBOUND_LEN,
             ty::PEER => wire::PEER_LEN,
             ty::GONE => 3,
             ty::REFUSED | ty::KEEP_ACK => 2,
@@ -706,10 +1008,8 @@ fn address_scan(e: &mut Env) {
     }
     let logs = format!("{}\n{:?}", e.relay.stats(), e.relay.stats());
     for a in &addrs {
-        assert!(!logs.contains(&a.ip().to_string()), "{logs}");
-        assert!(!logs.contains(&a.to_string()));
+        assert!(!logs.contains(&a.ip().to_string()) && !logs.contains(&a.to_string()), "{logs}");
     }
-    assert!(logs.contains("forwarded="));
 }
 
 #[test]
@@ -722,9 +1022,16 @@ fn control_messages_contain_no_addresses() {
 fn no_address_in_control_messages_or_logs() {
     let mut e = env();
     address_scan(&mut e);
-    // The shed counter of the socket runner is a number only.
-    let shed = skypc_server::relay::serve::Shed::default();
-    assert_eq!(format!("{shed:?}"), "Shed(0)");
+    // The real log output of the socket runner, captured while two clients talk through it.
+    let (logger, buf) = skypc_server::logging::LineLogger::capture();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let ports = tracing::subscriber::with_default(logger, || rt.block_on(loopback_session(Duration::from_millis(50))));
+    let text = buf.lock().unwrap().clone();
+    assert!(text.contains("skypc::relay") && text.contains("forwarded=2"), "{text}");
+    assert!(!text.contains("127.0.0.1") && !text.contains("::1"), "{text}");
+    for p in ports {
+        assert!(!text.contains(&p.to_string()), "port {p} in {text}");
+    }
 }
 
 #[test]
@@ -734,18 +1041,18 @@ fn oversized_and_truncated_datagrams_dropped() {
     let c = e.cookie(v4(9, 9, 9));
     let msgs = [
         client::hello(),
-        client::join(&c, &[1; 16], &[2; 32], &[3; 64]),
-        client::rebind(&c, &g[0].conn, &[2; 32], &[3; 64]),
-        client::data(&h.conn, 1, 1, b"abc"),
-        client::keep(&h.conn),
-        client::leave(&g[0].conn),
-        client::kick(&h.conn, 1),
+        client::join(&c, &[1; 16], &[2; 32], &[5; 32], &[3; 64]),
+        client::rebind(&g[0].mac, &g[0].conn, 1, &c),
+        client::data(&h.mac, &h.conn, 1, 1, b"abc"),
+        client::keep(&h.mac, &h.conn, 2),
+        client::leave(&g[0].mac, &g[0].conn, 3),
+        client::kick(&h.mac, &h.conn, 4, 1),
+        client::transfer(&h.mac, &h.conn, 5),
     ];
     let before = e.relay.stats().malformed;
     let mut dropped = 0u64;
     for m in &msgs {
         for cut in 0..m.len() {
-            // DATA is variable length: only cuts inside its header are malformed.
             if m[1] == ty::DATA && cut >= wire::DATA_HDR {
                 continue;
             }
@@ -759,7 +1066,7 @@ fn oversized_and_truncated_datagrams_dropped() {
             dropped += 1;
         }
     }
-    let huge = client::data(&h.conn, 2, 1, &[0u8; wire::MAX_BODY + 1]);
+    let huge = client::data(&h.mac, &h.conn, 2, 1, &[0u8; wire::MAX_BODY + 1]);
     assert_eq!(huge.len(), wire::MAX_DATAGRAM + 1);
     assert!(e.send(h.addr, &huge).is_empty());
     assert!(e.send(h.addr, &vec![0u8; 65_507]).is_empty());
@@ -784,19 +1091,27 @@ impl Rng {
 fn arbitrary_bytes_never_panic_the_parser_or_relay() {
     let mut e = env();
     let (_rid, h, g) = e.room(10, 2, 1);
-    let conns = [h.conn, g[0].conn, g[1].conn];
+    let members = [(h.conn, h.mac), (g[0].conn, g[0].mac), (g[1].conn, g[1].mac)];
     let addrs = [h.addr, g[0].addr, g[1].addr, v4(8, 8, 8)];
     let mut r = Rng(0x9E37_79B9_7F4A_7C15);
     for i in 0..200_000u32 {
         let len = usize::try_from(r.next() % 1300).unwrap();
         let mut d: Vec<u8> = (0..len).map(|_| u8::try_from(r.next() & 0xFF).unwrap()).collect();
-        // Most datagrams look plausible: right version, a real type, sometimes a real conn id.
         if len >= 2 && i % 4 != 0 {
             d[0] = wire::VERSION;
-            d[1] = [1u8, 3, 6, 8, 10, 11, 15][usize::try_from(r.next() % 7).unwrap()];
+            d[1] = [1u8, 3, 6, 8, 10, 11, 15, 16][usize::try_from(r.next() % 8).unwrap()];
         }
         if len >= 18 && i % 3 == 0 {
-            d[2..18].copy_from_slice(&conns[usize::try_from(r.next() % 3).unwrap()]);
+            let (conn, mac) = members[usize::try_from(r.next() % 3).unwrap()];
+            d[2..18].copy_from_slice(&conn);
+            // Half of those get a valid MAC, so the deep paths run too.
+            if i % 2 == 0
+                && let Ok(wire::Packet::Member(m)) = wire::parse(&d)
+            {
+                let at = m.authed.len();
+                let tag = skypc_server::relay::session::mac(&mac, &d[..at]);
+                d[at..at + 16].copy_from_slice(&tag);
+            }
         }
         let _ = wire::parse(&d);
         let src = addrs[usize::try_from(r.next() % 4).unwrap()];
@@ -805,9 +1120,8 @@ fn arbitrary_bytes_never_panic_the_parser_or_relay() {
             let _ = e.advance(1000);
         }
     }
-    // Fixed corpus: edge lengths of every type.
     for t in 0..=255u8 {
-        for len in [0usize, 1, 2, 3, 17, 18, 19, 26, 27, 28, 63, 64, 65, 129, 130, 131, 1199, 1200, 1201] {
+        for len in [0usize, 1, 2, 3, 17, 18, 19, 26, 27, 41, 42, 43, 44, 57, 58, 59, 63, 64, 65, 161, 162, 163, 1199, 1200, 1201] {
             let mut d = vec![0xFFu8; len];
             if len > 1 {
                 d[0] = wire::VERSION;
@@ -822,27 +1136,12 @@ fn arbitrary_bytes_never_panic_the_parser_or_relay() {
 // ---------------------------------------------------------------------------------------------
 // Real sockets.
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn relay_loopback_two_clients_exchange_packets() {
-    use skypc_server::relay::serve::{Shed, serve};
+/// Two clients join a relay on loopback and exchange one packet each way; returns the ports
+/// used (the relay's and the clients').
+async fn loopback_session(log_every: Duration) -> Vec<u16> {
+    use skypc_server::relay::serve::{ServeOpts, Shed, serve};
     use tokio::net::UdpSocket;
 
-    let config = cfg();
-    let clock = Arc::new(TestClock::new(T0));
-    let hub = Arc::new(Hub::new(&config, clock.clone() as Arc<dyn Clock>, Arc::new(MemoryKeys::default()), Arc::new(NoBans)));
-    let finder = Finder::new(&config, hub, Arc::new(NoBans));
-    let (host, guest) = (sk(1), sk(2));
-    let (_rid, ht, gts) = finder.room_with_tickets(&pk(&host), &[pk(&guest)], IpAddr::V4(Ipv4Addr::LOCALHOST), T0).unwrap();
-    let relay = Relay::new(&config, &finder, T0);
-    let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let server = sock.local_addr().unwrap();
-    let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
-    let task = tokio::spawn(serve(sock, relay, clock.clone() as Arc<dyn Clock>, 64, Arc::new(Shed::default()), stop_rx));
-
-    async fn ask(s: &UdpSocket, server: SocketAddr, d: &[u8], want: u8) -> Vec<u8> {
-        s.send_to(d, server).await.unwrap();
-        recv(s, want).await
-    }
     async fn recv(s: &UdpSocket, want: u8) -> Vec<u8> {
         let mut buf = [0u8; 2048];
         loop {
@@ -852,25 +1151,51 @@ async fn relay_loopback_two_clients_exchange_packets() {
             }
         }
     }
-    async fn join(s: &UdpSocket, server: SocketAddr, key: &SigningKey, t: &Ticket) -> ConnId {
-        let c = ask(s, server, &client::hello(), ty::COOKIE).await;
-        let c: [u8; 16] = c[2..18].try_into().unwrap();
-        let w = ask(s, server, &client::join(&c, t, &pk(key), &sign_join(key, &c, t)), ty::WELCOME).await;
-        w[2..18].try_into().unwrap()
+    async fn join(s: &UdpSocket, server: SocketAddr, key: &SigningKey, t: &Ticket) -> (ConnId, [u8; 32]) {
+        s.send_to(&client::hello(), server).await.unwrap();
+        let c: [u8; 16] = recv(s, ty::COOKIE).await[2..18].try_into().unwrap();
+        let es = eph_of(key);
+        let ep = x25519_public(&es);
+        s.send_to(&client::join(&c, t, &pk(key), &ep, &sign_join(key, &c, t, &ep)), server).await.unwrap();
+        let w = recv(s, ty::WELCOME).await;
+        let conn: ConnId = w[2..18].try_into().unwrap();
+        let re: [u8; 32] = w[19..51].try_into().unwrap();
+        let tr = Transcript { cookie: &c, ticket: t, client_eph: &ep, relay_eph: &re, conn: &conn, slot: w[18] };
+        (conn, mac_key(&x25519(&es, &re).unwrap(), &tr))
     }
 
+    let config = cfg();
+    let finder = finder_for(&config);
+    let (host, guest) = (sk(1), sk(2));
+    let (_rid, ht, gts) = finder.room_with_tickets(&pk(&host), &[pk(&guest)], IpAddr::V4(Ipv4Addr::LOCALHOST), T0).unwrap();
+    let relay = Relay::new(&config, &finder, T0);
+    let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let server = sock.local_addr().unwrap();
+    let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+    let clock = Arc::new(TestClock::new(T0)) as Arc<dyn Clock>;
+    let opts = ServeOpts { queue: 64, log_every };
+    let task = tokio::spawn(serve(sock, relay, clock, opts, Arc::new(Shed::default()), stop_rx));
     let hs = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let gs = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let hc = join(&hs, server, &host, &ht).await;
-    let gc = join(&gs, server, &guest, &gts[0].0).await;
+    let (hc, hk) = join(&hs, server, &host, &ht).await;
+    let (gc, gk) = join(&gs, server, &guest, &gts[0].0).await;
     let p = recv(&hs, ty::PEER).await;
     assert_eq!((p[2], p[3]), (1, peer::JOINED));
-    hs.send_to(&client::data(&hc, 1, 1, b"hello guest"), server).await.unwrap();
+    hs.send_to(&client::data(&hk, &hc, 1, 1, b"hello guest"), server).await.unwrap();
     let d = recv(&gs, ty::DELIVER).await;
     assert_eq!((d[2], &d[11..]), (0, &b"hello guest"[..]));
-    gs.send_to(&client::data(&gc, 1, 0, b"hello host"), server).await.unwrap();
+    gs.send_to(&client::data(&gk, &gc, 1, 0, b"hello host"), server).await.unwrap();
     let d = recv(&hs, ty::DELIVER).await;
     assert_eq!((d[2], &d[11..]), (1, &b"hello host"[..]));
+    // Long enough for a few counter lines when the interval is short.
+    tokio::time::sleep(log_every.min(Duration::from_millis(100)) * 3).await;
     stop_tx.send(true).unwrap();
     tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap().unwrap();
+    vec![server.port(), hs.local_addr().unwrap().port(), gs.local_addr().unwrap().port()]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_loopback_two_clients_exchange_packets() {
+    let ports = loopback_session(Duration::from_secs(60)).await;
+    assert_eq!(ports.len(), 3);
 }
