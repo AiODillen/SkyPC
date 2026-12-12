@@ -1,0 +1,32 @@
+[package]
+name = "skypc-server-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+ed25519-dalek = "3"
+skypc-server = { path = ".." }
+
+# Its own workspace: the fuzz crate stays out of the server's lock file and `cargo deny`.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "relay_wire"
+path = "fuzz_targets/relay_wire.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "relay_packet"
+path = "fuzz_targets/relay_packet.rs"
+test = false
+doc = false
+bench = false

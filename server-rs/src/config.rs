@@ -144,6 +144,39 @@ pub struct Config {
     pub relay_rooms_per_addr: u32,
     /// Idle room member dropped after, seconds.
     pub relay_idle_s: u64,
+    /// Start the UDP relay (off by default; the API runs without it).
+    pub relay_enabled: bool,
+    /// UDP address the relay binds (published directly, not through the reverse proxy).
+    pub relay_bind: String,
+    /// Relay HELLO answers: global bucket refill, per second (stateless: no per-address memory
+    /// before the cookie handshake).
+    pub relay_hello_per_s: u32,
+    /// Relay HELLO answers: global bucket size.
+    pub relay_hello_burst: u32,
+    /// Relay JOIN/REBIND (ticket redeem, signature check): per-address (IPv6 /64) refill, per second.
+    pub relay_join_addr_per_s: u32,
+    /// Relay JOIN/REBIND: per-address bucket size.
+    pub relay_join_addr_burst: u32,
+    /// Relay JOIN/REBIND: global bucket refill, per second (guards the CPU).
+    pub relay_join_global_per_s: u32,
+    /// Relay JOIN/REBIND: global bucket size.
+    pub relay_join_global_burst: u32,
+    /// Addresses the relay's JOIN bucket tracks at most (least recently used evicted).
+    pub relay_join_addrs_tracked: usize,
+    /// Relay egress, all rooms together, bytes per second (also the bucket size).
+    pub relay_egress_bytes_per_s: u32,
+    /// Datagrams queued between the relay's socket reader and its worker; more are shed.
+    pub relay_queue_len: usize,
+    /// TCP address the HTTP API binds (plain HTTP behind the reverse proxy).
+    pub http_bind: String,
+    /// The SQLite store file.
+    pub store_path: std::path::PathBuf,
+    /// Time a client has to send a request's headers, seconds (slow-request protection).
+    pub http_header_timeout_s: u64,
+    /// Time to answer one request, seconds; `GET /v1/events` instead gets `events_wait_max_s` + 10.
+    pub http_request_timeout_s: u64,
+    /// HTTP connections held at once; more are closed at accept.
+    pub http_max_connections: usize,
     /// Allowed clock skew on signed requests, seconds.
     pub clock_skew_s: u64,
     /// Request body limit, bytes.
@@ -278,6 +311,22 @@ impl Default for Config {
             relay_rooms_per_key: 2,
             relay_rooms_per_addr: 4,
             relay_idle_s: 30,
+            relay_enabled: false,
+            relay_bind: "0.0.0.0:7777".to_string(),
+            relay_hello_per_s: 20_000,
+            relay_hello_burst: 40_000,
+            relay_join_addr_per_s: 2,
+            relay_join_addr_burst: 10,
+            relay_join_global_per_s: 200,
+            relay_join_global_burst: 400,
+            relay_join_addrs_tracked: 65_536,
+            relay_egress_bytes_per_s: 16 * 1024 * 1024,
+            relay_queue_len: 4096,
+            http_bind: "127.0.0.1:8080".to_string(),
+            store_path: std::path::PathBuf::from("skypc.db"),
+            http_header_timeout_s: 10,
+            http_request_timeout_s: 15,
+            http_max_connections: 8192,
             clock_skew_s: 60,
             body_limit_bytes: 64 * 1024,
             tag_min: 1000,
@@ -431,6 +480,18 @@ impl Config {
             ("relay_rooms_per_key", self.relay_rooms_per_key.into()),
             ("relay_rooms_per_addr", self.relay_rooms_per_addr.into()),
             ("relay_idle_s", self.relay_idle_s),
+            ("relay_hello_per_s", self.relay_hello_per_s.into()),
+            ("relay_hello_burst", self.relay_hello_burst.into()),
+            ("relay_join_addr_per_s", self.relay_join_addr_per_s.into()),
+            ("relay_join_addr_burst", self.relay_join_addr_burst.into()),
+            ("relay_join_global_per_s", self.relay_join_global_per_s.into()),
+            ("relay_join_global_burst", self.relay_join_global_burst.into()),
+            ("relay_join_addrs_tracked", self.relay_join_addrs_tracked as u64),
+            ("relay_egress_bytes_per_s", self.relay_egress_bytes_per_s.into()),
+            ("relay_queue_len", self.relay_queue_len as u64),
+            ("http_header_timeout_s", self.http_header_timeout_s),
+            ("http_request_timeout_s", self.http_request_timeout_s),
+            ("http_max_connections", self.http_max_connections as u64),
             ("clock_skew_s", self.clock_skew_s),
             ("body_limit_bytes", self.body_limit_bytes as u64),
             ("max_owners_per_name", self.max_owners_per_name.into()),
@@ -478,6 +539,15 @@ impl Config {
         if self.relay_room_burst_bytes < self.relay_room_bytes_per_s {
             return bad("relay_room_burst_bytes must be >= relay_room_bytes_per_s");
         }
+        if self.relay_bind.parse::<std::net::SocketAddr>().is_err() {
+            return bad("relay_bind must be an IP address and port");
+        }
+        if self.http_bind.parse::<std::net::SocketAddr>().is_err() {
+            return bad("http_bind must be an IP address and port");
+        }
+        if self.relay_replay_window > 1 << 16 {
+            return bad("relay_replay_window must be at most 65536");
+        }
         Ok(())
     }
 }
@@ -501,6 +571,10 @@ mod tests {
         assert_eq!((c.relay_room_bytes_per_s, c.relay_room_burst_bytes), (32768, 524_288));
         assert_eq!((c.relay_players_per_room, c.relay_rooms_per_key, c.relay_rooms_per_addr), (4, 2, 4));
         assert_eq!((c.relay_idle_s, c.clock_skew_s, c.body_limit_bytes), (30, 60, 65536));
+        assert!(!c.relay_enabled);
+        assert_eq!((c.relay_bind.as_str(), c.http_bind.as_str()), ("0.0.0.0:7777", "127.0.0.1:8080"));
+        assert_eq!((c.relay_hello_per_s, c.relay_join_addr_per_s, c.relay_join_global_per_s), (20_000, 2, 200));
+        assert_eq!((c.http_header_timeout_s, c.http_request_timeout_s, c.http_max_connections), (10, 15, 8192));
         assert_eq!((c.tag_min, c.tag_max, c.max_owners_per_name), (1000, 9999, 9000));
         assert_eq!((c.tag_quarantine_days, c.rename_interval_days, c.report_retention_days), (60, 30, 30));
         assert!(c.trusted_client_header.is_none() && c.trusted_proxy_source.is_none());
@@ -605,6 +679,13 @@ mod tests {
         bad(|c| c.join_ttl_s = 0);
         bad(|c| c.rooms_max = 0);
         bad(|c| c.relay_players_per_room = 1);
+        bad(|c| c.relay_bind = "nowhere".into());
+        bad(|c| c.http_bind = "localhost".into());
+        bad(|c| c.relay_hello_burst = 0);
+        bad(|c| c.relay_join_global_per_s = 0);
+        bad(|c| c.relay_queue_len = 0);
+        bad(|c| c.http_header_timeout_s = 0);
+        bad(|c| c.relay_replay_window = 1 << 20);
         assert!(Config::from_toml("tag_min = 9000\ntag_max = 1000\n").is_err());
         assert!(Config::from_toml("relay_players_per_room = 0\n").is_err());
     }

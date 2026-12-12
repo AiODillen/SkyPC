@@ -96,12 +96,17 @@ pseudonymous identifier; no IP address is ever written to disk.
   serves; it sweeps presence, event queues and `Store::sweep_async`. Tests do not start it.
 - Put the reverse proxy's read timeout above 30 s for `/v1/events` (a poll holds 25 s).
 
-### Checklist for the server `main` (nothing serves yet)
+### Serving (`main`, `src/run.rs`, `src/http.rs`)
 
-- Serve with `into_make_service_with_connect_info::<SocketAddr>()` (every route fails closed without the peer address).
-- Call `skypc_server::sweep::spawn(state)` once serving (presence, event queues, store sweep every 30 s).
-- If the server has a request-timeout layer, exempt `/v1/events` (a poll holds up to `events_wait_max_s`, 25 s), and keep
-  any reverse-proxy read timeout above 30 s.
+- `skypc-server --config <file.toml>` (no argument: all defaults). It opens the store at `store_path`, starts the periodic
+  sweep, serves the API on `http_bind` (plain HTTP/1.1; TLS ends at the reverse proxy) and, with `relay_enabled = true`,
+  the relay on `relay_bind` (UDP). It prints only its own bound addresses.
+- Every connection carries its peer address (`into_make_service_with_connect_info::<SocketAddr>()`).
+- Slow requests: headers within `http_header_timeout_s` (10), an answer within `http_request_timeout_s` (15, `408`);
+  `GET /v1/events` gets `events_wait_max_s + 10` (35) instead. Keep the reverse proxy's read timeout above 35 s.
+- At most `http_max_connections` (8192) connections; more are closed at accept. Keep it below the file-descriptor limit.
+- Shutdown: a `watch` signal stops accepting (API and relay). SIGTERM is not wired yet (Task 9 adds it with the drain);
+  until then a stop kills the process and players reconnect.
 - Watch `Hub::dropped_notices()`: it counts `FriendOnline` fan-outs dropped because the store writer queue was full
   (a counter only; no identities are logged).
 - A request, accept or mutual request pushes an event only when it changes something (repeats push nothing); removing or
@@ -168,3 +173,21 @@ pseudonymous identifier; no IP address is ever written to disk.
 - The periodic sweep (`sweep::spawn`) also sweeps the finder; joiners whose request lapsed hear `join_declined` then,
   idle and banned members are released and queued as kicks. Banned hosts' listings are hidden at once and dropped by
   the next sweep; `DELETE /v1/me` drops everything at once.
+
+## Relay (UDP)
+
+- The wire format and the flow are in `src/relay/wire.rs` and `src/relay/mod.rs`. The relay's port is public and
+  published directly; put `notrack` on it in the raw table (no conntrack entries for a flood).
+- Nothing is stored for an address before it returns a valid cookie: a HELLO costs one HMAC (global bucket
+  `relay_hello_per_s` 20000/s, burst 40000) and is answered with a smaller COOKIE. Cookie secrets are random per
+  60 s window, in memory only; a restart invalidates every cookie (clients send HELLO again, a round trip).
+- JOIN/REBIND (Ed25519 verify): per-address (IPv6 /64) bucket `relay_join_addr_per_s` 2/s burst 10, tracking at
+  most `relay_join_addrs_tracked` (65536) addresses, then the global `relay_join_global_per_s` 200/s burst 400. All
+  refusals look the same (`REFUSED`); do not make them more helpful.
+- Per room: 32 KiB/s (`relay_room_bytes_per_s`, one second of bucket) plus a one-time 512 KiB reserve
+  (`relay_room_burst_bytes`) for a save transfer; forwarded bytes count per recipient. Global egress
+  `relay_egress_bytes_per_s` (16 MiB/s). Members idle `relay_idle_s` (30) are dropped; a host's drop closes the room.
+- The socket reader queues at most `relay_queue_len` (4096) datagrams; more are shed (`Shed` counter). One worker
+  owns the relay state; `Stats` holds counters only (no addresses, keys or ids).
+- The relay never decrypts game data: DATA bodies are the clients' ciphertext (XChaCha20-Poly1305 with the
+  header as additional data, see the design spec), forwarded as they are.

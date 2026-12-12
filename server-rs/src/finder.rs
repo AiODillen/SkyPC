@@ -796,6 +796,13 @@ impl Toucher {
         }
         true
     }
+
+    /// Is the room still open at `now_ms`? Read-only (two atomic loads): the relay checks it on
+    /// every packet so a closed room stops relaying at once, and touches only once a second.
+    #[must_use]
+    pub fn live(&self, now_ms: u64) -> bool {
+        !self.closed.load(Ordering::Relaxed) && now_ms < self.room.load(Ordering::Relaxed)
+    }
 }
 
 /// The filter of `GET /v1/listings`.
@@ -907,6 +914,33 @@ impl Finder {
     #[must_use]
     pub fn max_guests(&self) -> u8 {
         self.shared.max_guests
+    }
+
+    /// An invitation room of `host` (an aged key at `addr`) with a ticket for each of `guests`,
+    /// made directly (no HTTP, no store, no friendship check). For the relay's tests, its fuzz
+    /// target and load tests only; the API never calls it.
+    ///
+    /// # Errors
+    /// The first [`FinderError`] of making the room, inviting or accepting.
+    #[doc(hidden)]
+    #[allow(clippy::type_complexity)]
+    pub fn room_with_tickets(
+        &self,
+        host: &[u8; 32],
+        guests: &[[u8; 32]],
+        addr: IpAddr,
+        now: u64,
+    ) -> Result<(RoomId, Ticket, Vec<(Ticket, u8)>), FinderError> {
+        let first = guests.first().copied().unwrap_or([0xEE; 32]);
+        let (rid, host_ticket) = self.invite_room(*host, first, true, addr, now)?;
+        let mut out = Vec::new();
+        for (i, g) in guests.iter().enumerate() {
+            if i > 0 {
+                self.invite(host, &rid, *g, now)?;
+            }
+            out.push(self.accept_invite(g, &rid, now)?);
+        }
+        Ok((rid, host_ticket, out))
     }
 
     /// Listing lifetime, seconds.
@@ -1596,6 +1630,34 @@ impl Rooms {
             return;
         }
         r.members.retain(|m| !(m.slot == slot && key_hash(&m.key) == *key_hash_of));
+    }
+
+    /// The host kicked the guest at `slot` with this key hash (relay `KICK`): it leaves, its
+    /// tickets and invitation are void, and it may not come back to this room
+    /// ([`Rooms::is_blocked`]). False (nothing changes) for slot 0, an unknown room or a slot
+    /// that holds someone else.
+    pub fn kick(&self, room: &RoomId, slot: u8, key_hash_of: &[u8; 32]) -> bool {
+        if slot == 0 {
+            return false;
+        }
+        let mut g = self.shared.rms();
+        let g = &mut *g;
+        let Some(r) = g.rooms.get_mut(room) else { return false };
+        let Some(key) = r.members.iter().find(|m| m.slot == slot && key_hash(&m.key) == *key_hash_of).map(|m| m.key)
+        else {
+            return false;
+        };
+        r.members.retain(|m| m.key != key);
+        r.invites.remove(&key);
+        if r.blocked.len() < STICKY_KICKS_MAX {
+            r.blocked.insert(*key_hash_of);
+        }
+        let gone: Vec<Ticket> = r.tickets.iter().filter(|(_, t)| t.key == key).map(|(id, _)| *id).collect();
+        for t in &gone {
+            r.tickets.remove(t);
+            g.tickets.remove(t);
+        }
+        true
     }
 
     /// Close `room`: its tickets are void and its listing has no room any more.

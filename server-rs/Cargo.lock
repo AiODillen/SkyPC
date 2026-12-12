@@ -645,6 +645,7 @@ dependencies = [
  "ed25519-dalek",
  "futures-util",
  "hmac",
+ "hyper-util",
  "rand",
  "rusqlite",
  "serde",
@@ -653,6 +654,7 @@ dependencies = [
  "tokio",
  "toml",
  "tower",
+ "tower-service",
  "unicode-normalization",
 ]
 
