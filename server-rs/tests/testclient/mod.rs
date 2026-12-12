@@ -408,13 +408,14 @@ impl RelayClient {
     /// Resume with retries (wire document section 4): host and guest alike wait 0.5, 1, 2, 4,
     /// 8, 15, 15, 15 s, each +-25 % random, about 60 s in all (a guest's slot is kept 60 s; a
     /// host's REFUSED may be temporary, e.g. the relay's lookup cap), and stop early once the
-    /// credential expires.
+    /// credential expires on `clock` (the one the relay uses; tests pass their fake clock).
     pub async fn resume_retry(
         sock: Arc<UdpSocket>,
         relay: SocketAddr,
         key: &SigningKey,
         cred: &([u8; CRED_LEN], [u8; ROSTER_LEN]),
         kicked: &[[u8; 32]],
+        clock: &dyn Clock,
     ) -> Result<Self, RelayError> {
         let waits: &[u64] = if cred.0[1] == 0 { &HOST_RETRY_MS } else { &GUEST_RETRY_MS };
         let mut last = RelayError::Refused;
@@ -423,8 +424,8 @@ impl RelayClient {
                 tokio::time::sleep(Duration::from_millis(jitter(*w))).await;
             }
             let expiry = u64::from_be_bytes(cred.0[8..16].try_into().unwrap());
-            let now = u64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()).unwrap();
-            if now >= expiry {
+            // The expiry is judged by the same clock the relay uses (never the wall clock).
+            if clock.now_ms() >= expiry {
                 break;
             }
             match Self::resume(sock.clone(), relay, key, cred, kicked).await {
@@ -728,23 +729,41 @@ pub struct Visit {
     pub xsk: [u8; 32],
     pub xpk: [u8; 32],
     pub e2e: Option<E2e>,
+    /// The sender counter on disk: sends up to it are covered.
+    pub mark: u64,
 }
+
+/// Counters persisted ahead of use at a time.
+pub const CTR_AHEAD: u64 = 1024;
 
 impl Visit {
     /// A new visit: a fresh X25519 key pair, no session yet (send KEYX).
     pub fn new() -> Self {
         let xsk = random32();
-        Self { xsk, xpk: x25519_public(&xsk), e2e: None }
+        Self { xsk, xpk: x25519_public(&xsk), e2e: None, mark: 0 }
     }
 
-    /// `xsk || slot || key || epoch u32 || counter u64`, then SHA-256 of all that.
+    /// Seal `pt` for sending. When the next counter is not covered by the persisted mark, the
+    /// state is written to `disk` first with the mark [`CTR_AHEAD`] further: a crash after
+    /// sending can then never bring back a counter that was used (restore starts at the mark).
+    pub fn seal(&mut self, disk: &mut Vec<u8>, pt: &[u8]) -> Vec<u8> {
+        let next = self.e2e.as_ref().unwrap().ctr + 1;
+        if next > self.mark {
+            self.mark = next - 1 + CTR_AHEAD;
+            *disk = self.persist();
+        }
+        self.e2e.as_mut().unwrap().seal(pt)
+    }
+
+    /// `xsk || slot || key || epoch u32 || counter mark u64`, then SHA-256 of all that. The
+    /// counter written is the mark (at least the counter used so far), never less.
     pub fn persist(&self) -> Vec<u8> {
         let mut v = self.xsk.to_vec();
         if let Some(e) = &self.e2e {
             v.push(e.slot);
             v.extend_from_slice(&e.key);
             v.extend_from_slice(&e.epoch.to_be_bytes());
-            v.extend_from_slice(&e.ctr.to_be_bytes());
+            v.extend_from_slice(&self.mark.max(e.ctr).to_be_bytes());
         }
         let sum = sha256(&v);
         v.extend_from_slice(&sum);
@@ -774,7 +793,8 @@ impl Visit {
             }
             _ => return None,
         };
-        Some(Self { xsk, xpk: x25519_public(&xsk), e2e })
+        let mark = e2e.as_ref().map_or(0, |e| e.ctr);
+        Some(Self { xsk, xpk: x25519_public(&xsk), e2e, mark })
     }
 }
 

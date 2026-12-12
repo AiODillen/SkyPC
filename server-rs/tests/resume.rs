@@ -728,6 +728,7 @@ async fn host_retries_through_a_temporary_refusal() {
     let (stop_tx, stop) = watch::channel(false);
     let (_drain_tx, drain) = watch::channel(false);
     let ctl = Control { drain, stop, drain_s: 0 };
+    let clock_r = clock.clone();
     let task = tokio::spawn(serve_with(sock, relay, clock, ServeOpts::from_config(&config), Arc::new(Shed::default()), ctl));
     let cred = |k: &SigningKey, room: u8| {
         let ros = roster(&[]).unwrap();
@@ -745,11 +746,44 @@ async fn host_retries_through_a_temporary_refusal() {
     let once = testclient::RelayClient::resume(sb.clone(), addr, &b, &cb, &[]).await;
     assert_eq!(once.err(), Some(testclient::RelayError::Refused), "the job cap: refused for now");
     let t = std::time::Instant::now();
-    let c = testclient::RelayClient::resume_retry(sb, addr, &b, &cb, &[]).await.expect("the host retries until it gets in");
+    let c = testclient::RelayClient::resume_retry(sb, addr, &b, &cb, &[], clock_r.as_ref()).await.expect("the host retries until it gets in");
     assert_eq!(c.slot(), 0);
     assert!(t.elapsed() >= std::time::Duration::from_millis(300), "{:?}", t.elapsed());
     // (Host A's own 2 s handshake wait ran out during its 5 s lookup; that is its business.)
     first.abort();
+    stop_tx.send(true).unwrap();
+    task.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resume_retry_follows_the_injected_clock() {
+    use skypc_server::relay::serve::{Control, ServeOpts, Shed, serve_with};
+    use tokio::net::UdpSocket;
+    use tokio::sync::watch;
+
+    // A fake time long past in real time: the credential is valid on the injected clock, and
+    // the client must judge its expiry by that clock, never by the wall clock.
+    const PAST: u64 = 1_000_000_000_000;
+    let config = cfg();
+    let check = Arc::new(Check::default());
+    let host = sk(500);
+    check.register(&host);
+    let clock = Arc::new(TestClock::new(PAST));
+    let hub = Arc::new(Hub::new(&config, clock.clone() as Arc<dyn Clock>, Arc::new(MemoryKeys::default()), check.clone()));
+    let finder = Finder::new(&config, hub, check.clone());
+    let mut relay = Relay::new(&config, &finder, PAST);
+    relay.enable_resume(SECRET, TTL, check.clone());
+    let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let addr = sock.local_addr().unwrap();
+    let (stop_tx, stop) = watch::channel(false);
+    let (_drain_tx, drain) = watch::channel(false);
+    let ctl = Control { drain, stop, drain_s: 0 };
+    let task = tokio::spawn(serve_with(sock, relay, clock.clone(), ServeOpts::from_config(&config), Arc::new(Shed::default()), ctl));
+    let ros = roster(&[]).unwrap();
+    let cred = (Credential::mint(&SECRET, &[9; 16], 0, 1, false, &key_hash(&pk(&host)), &ros, PAST + TTL), ros);
+    let s = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let c = testclient::RelayClient::resume_retry(s, addr, &host, &cred, &[], clock.as_ref()).await.expect("valid on the injected clock");
+    assert_eq!(c.slot(), 0);
     stop_tx.send(true).unwrap();
     task.await.unwrap().unwrap();
 }

@@ -277,7 +277,7 @@ async fn e2e_block_kicks_guest() {
     let server = boot(&cfg, g.clock.clone()).await;
     g.htap.retarget(server.relay);
     g.gtap.retarget(server.relay);
-    let hc = RelayClient::resume_retry(g.hc.sock.clone(), g.htap.front, &g.host.key, &stale, &[]).await.unwrap();
+    let hc = RelayClient::resume_retry(g.hc.sock.clone(), g.htap.front, &g.host.key, &stale, &[], g.clock.as_ref()).await.unwrap();
     assert_eq!(hc.slot(), 0);
     let back = RelayClient::resume(g.gc.sock.clone(), g.gtap.front, &g.guest.key, &gcred, &[]).await;
     assert_eq!(back.err(), Some(testclient::RelayError::Refused), "the blocked guest stays out");
@@ -306,8 +306,8 @@ async fn e2e_restart_resume() {
     // The guest first: refused until the host has re-made the room.
     let early = RelayClient::resume(g.gc.sock.clone(), g.gtap.front, &g.guest.key, &gcred, &[]).await;
     assert_eq!(early.err(), Some(testclient::RelayError::Refused));
-    g.hc = RelayClient::resume_retry(g.hc.sock.clone(), g.htap.front, &g.host.key, &hcred, &g.hc.kicked.clone()).await.unwrap();
-    g.gc = RelayClient::resume_retry(g.gc.sock.clone(), g.gtap.front, &g.guest.key, &gcred, &[]).await.unwrap();
+    g.hc = RelayClient::resume_retry(g.hc.sock.clone(), g.htap.front, &g.host.key, &hcred, &g.hc.kicked.clone(), g.clock.as_ref()).await.unwrap();
+    g.gc = RelayClient::resume_retry(g.gc.sock.clone(), g.gtap.front, &g.guest.key, &gcred, &[], g.clock.as_ref()).await.unwrap();
     assert_eq!((g.hc.slot(), g.gc.slot()), (0, 1));
     g.hc.wait_for(|r| matches!(r, Relayed::Peer { slot: 1, event: peer::JOINED, .. }), WAIT).await.unwrap();
     g.gc.wait_for(|r| matches!(r, Relayed::Peer { slot: 0, event: peer::JOINED, .. }), WAIT).await.unwrap();
@@ -548,7 +548,7 @@ async fn resumed_room_relinks_to_its_listing() {
     g.htap.retarget(server.relay);
     g.host.api = server.api;
     let hcred = g.hc.cred.unwrap();
-    let _hc = RelayClient::resume_retry(g.hc.sock.clone(), g.htap.front, &g.host.key, &hcred, &[]).await.unwrap();
+    let _hc = RelayClient::resume_retry(g.hc.sock.clone(), g.htap.front, &g.host.key, &hcred, &[], g.clock.as_ref()).await.unwrap();
     // The host publishes again (listings do not survive a restart): the resumed room follows it.
     let lid = g
         .host
@@ -633,4 +633,23 @@ fn e2e_state_is_restored_whole_or_the_visit_starts_over() {
     // At the last epoch the host cannot rekey: it makes a new room (no panic).
     let mut last = E2e::new(0, key, u32::MAX);
     assert_eq!(last.rekey([1; 32]), None);
+}
+
+#[test]
+fn e2e_counter_is_persisted_ahead_of_use() {
+    use testclient::Visit;
+    let mut v = Visit::new();
+    v.e2e = Some(E2e::new(1, [0x42; 32], 7));
+    let mut disk = v.persist();
+    let ctr_of = |b: &[u8]| u64::from_be_bytes(b[5..13].try_into().unwrap());
+    // Packets go out, then the client crashes without writing anything more.
+    let mut sent: Vec<u64> = (0..3).map(|i| ctr_of(&v.seal(&mut disk, &[i]))).collect();
+    let mut back = Visit::restore(&disk).expect("whole state");
+    let next = ctr_of(&back.seal(&mut disk, b"after the crash"));
+    assert!(next > *sent.iter().max().unwrap(), "counter {next} reused after {sent:?}");
+    // Past the first reserve, crash again: still ahead of everything sent.
+    sent.extend((0..1100u32).map(|i| ctr_of(&back.seal(&mut disk, &i.to_be_bytes()))));
+    let mut again = Visit::restore(&disk).expect("whole state");
+    let next = ctr_of(&again.seal(&mut disk, b"after the second crash"));
+    assert!(next > *sent.iter().max().unwrap(), "counter {next} reused");
 }

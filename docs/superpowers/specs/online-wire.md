@@ -443,6 +443,11 @@ opaque bytes. Every DATA body starts with a one-byte E2E type.
   starts a new visit: a fresh JOIN (or a RESUME, which re-attaches the relay slot) with a **new X25519 key pair and a
   new KEYX**; the host answers with SESS for a newer epoch. It never sends APP under a remembered (key, epoch) whose
   counter it does not also remember.
+- **The counter is persisted ahead of use.** Before sending counter `c`, a sender makes sure the stored counter is at
+  least `c`: when it is not, it first writes the state with the counter mark `c - 1 + 1024` (one write per 1024
+  packets), then sends. On restore it continues from the stored mark, so the next packet's counter is above every
+  counter sent before the crash, even if the crash came right after a send (skipped counters are harmless). The same
+  holds for the host.
 - **SESS** (host to one guest): `0x02 || epoch u32 || host Ed25519 key 32 || sealed 80 || sig 64`, where
   `sealed = crypto_box_seal(session key 32, guest X25519 key)` (libsodium sealed box: `epk || XSalsa20-Poly1305` with
   the key `HSalsa20(X25519(esk, pk), 0)` and the nonce `BLAKE2b-192(epk || pk)`) and the sig is by the host's identity
@@ -466,7 +471,13 @@ opaque bytes. Every DATA body starts with a one-byte E2E type.
   epochs) makes a new random session key and picks an epoch above every epoch the guests may hold: it reads the
   cleartext epoch of the APP packets it receives (`body[1..5]` of each DELIVER body with type 0x03), takes the
   highest seen over all guests, adds 1 (and at least 1 above its own last persisted epoch, if any), and sends SESS
-  with that before it sends any APP. A host whose next epoch would pass `2^32 - 1` cannot rekey: it closes the room and
+  with that before it sends any APP. That epoch is cleartext and unauthenticated: a malicious guest can name any
+  value, up to forcing the host to the last epoch (so it closes the room and makes a new one, below), which only hurts
+  its own room. The host therefore takes a guest's epoch only if it is at most `2^16` above the highest epoch it has
+  accepted from any other source (its own persisted one, or 0) and ignores larger ones. A guest that still holds a
+  higher epoch than the restarted host's SESS drops that SESS (strictly newer only); it then hears nothing it can
+  decrypt and, after about 10 s without a SESS it takes, leaves and joins again as a new visit (availability only,
+  never a reused nonce). A host whose next epoch would pass `2^32 - 1` cannot rekey: it closes the room and
   makes a new one (new room, fresh visits, epochs from 1); clients must handle this without failing.
 - **New session key (new epoch)**: the host makes a new random session key, increments the epoch and sends SESS to
   every guest whenever the membership changes: a guest joins, leaves or is kicked (a kicked guest must not read on),
