@@ -45,7 +45,7 @@ fn config(dir: &std::path::Path) -> Config {
         resume_secret_path: Some(dir.join("resume.key")),
         pow_base_difficulty: 4,
         pow_max_difficulty: 4,
-        drain_s: 5,
+        drain_s: 1,
         ..Config::default()
     }
 }
@@ -66,6 +66,11 @@ async fn boot(config: &Config, clock: Arc<dyn Clock>) -> Server {
 }
 
 impl Server {
+    /// Start the drain in the background (as a SIGTERM would); the task ends when it is done.
+    fn drain_bg(self, drain_s: u64) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(self.drain(drain_s))
+    }
+
     /// SIGTERM's drain, without a signal: shutdown, supervision, then [`run::finish`].
     async fn drain(mut self, drain_s: u64) {
         self.tx.send(true).unwrap();
@@ -76,7 +81,7 @@ impl Server {
 
 /// Two players, friends, in one relayed room with an end-to-end session key.
 struct Game {
-    server: Server,
+    server: Option<Server>,
     clock: Arc<JumpClock>,
     host: Player,
     guest: Player,
@@ -87,6 +92,11 @@ struct Game {
     htap: Tap,
     gtap: Tap,
     dir: PathBuf,
+    lid: String,
+    /// The guest's X25519 key pair for this room (fresh per room).
+    gx: ([u8; 32], [u8; 32]),
+    /// The first SESS (epoch 1), for replays.
+    sess1: Vec<u8>,
 }
 
 async fn game(name: &str) -> Game {
@@ -157,7 +167,29 @@ async fn game(name: &str) -> Game {
     let (epoch, key) = testclient::open_sess(&body, &gc.peers[&0], &guest.key_hash(), &xsk, &xpk).expect("SESS for me");
     assert_eq!((epoch, key), (1, session_key));
     let (he, ge) = (E2e::new(0, session_key, 1), E2e::new(1, key, 1));
-    Game { server, clock, host, guest, hc, gc, he, ge, htap, gtap, dir }
+    Game { server: Some(server), clock, host, guest, hc, gc, he, ge, htap, gtap, dir, lid, gx: (xsk, xpk), sess1: body }
+}
+
+/// The host makes a new session key (next epoch) and sends the guest its SESS; the guest
+/// takes it. The SESS body.
+async fn rekey(g: &mut Game) -> Vec<u8> {
+    let key = skypc_server::relay::session::random32();
+    let epoch = g.he.rekey(key);
+    let body = testclient::sess(&g.host.key, epoch, &g.guest.key_hash(), &g.gx.1, &key, &skypc_server::relay::session::random32());
+    g.hc.data(1, &body).await;
+    let got = deliver_sess(g).await;
+    assert_eq!(got, Some(true), "the guest takes the new epoch");
+    assert_eq!((g.ge.epoch, g.ge.key), (epoch, key));
+    body
+}
+
+/// The guest receives the next SESS: Some(taken).
+async fn deliver_sess(g: &mut Game) -> Option<bool> {
+    let Some(Relayed::Deliver { from: 0, body, .. }) = g.gc.wait_for(|r| matches!(r, Relayed::Deliver { .. }), WAIT).await else {
+        return None;
+    };
+    let (epoch, key) = testclient::open_sess(&body, &g.gc.peers[&0], &g.guest.key_hash(), &g.gx.0, &g.gx.1)?;
+    Some(g.ge.accept_sess(epoch, key))
 }
 
 /// `pt` from `a` to `b` through the relay, end-to-end encrypted.
@@ -192,6 +224,21 @@ async fn two_players_exchange_encrypted_packets_through_relay_and_server_cannot_
     let mut g = game("blind").await;
     let pt = b"the server must never read this".to_vec();
     exchange(&mut g.hc, &mut g.he, &mut g.gc, &mut g.ge, 1, &pt).await;
+    // The relay forwards the body as it is: the DATA body the host sent is byte for byte the
+    // DELIVER body the guest got (DATA: 27 header bytes, DELIVER: 19, both end in a 16-byte MAC).
+    let sent: Vec<Vec<u8>> = g.htap.seen.lock().unwrap().iter().filter(|d| d[1] == wire::ty::DATA).map(|d| d[27..d.len() - 16].to_vec()).collect();
+    let got: Vec<Vec<u8>> = g.gtap.seen.lock().unwrap().iter().filter(|d| d[1] == wire::ty::DELIVER).map(|d| d[19..d.len() - 16].to_vec()).collect();
+    let app = sent.last().unwrap().clone();
+    assert_eq!(app[0], testclient::APP);
+    assert_eq!(got.last(), Some(&app), "bytes in == bytes out");
+    // A relay that flips any bit of it is caught by the receiver's AEAD.
+    let mut fresh = E2e::new(1, g.ge.key, g.ge.epoch);
+    for bit in [0usize, 8, 40, 100, 8 * app.len() - 1] {
+        let mut f = app.clone();
+        f[bit / 8] ^= 1 << (bit % 8);
+        assert!(fresh.open(0, &f).is_none(), "bit {bit}");
+    }
+    assert!(fresh.open(0, &app).is_some(), "the unaltered body opens");
     // A relay that alters a byte or the sender slot breaks the AEAD.
     let mut sealed = g.he.seal(&pt);
     assert!(g.ge.open(1, &sealed).is_none(), "another from slot");
@@ -204,6 +251,14 @@ async fn two_players_exchange_encrypted_packets_through_relay_and_server_cannot_
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn e2e_block_kicks_guest() {
     let mut g = game("block").await;
+    // The host's credential from before the block still lists the guest.
+    for c in [&mut g.hc, &mut g.gc] {
+        c.keep().await;
+        c.wait_for(|r| matches!(r, Relayed::KeepAck), WAIT).await.unwrap();
+    }
+    let stale = g.hc.cred.unwrap();
+    assert_eq!(skypc_server::relay::credential::roster_entries(&stale.1).unwrap(), vec![(1, g.guest.key_hash())]);
+    let gcred = g.gc.cred.unwrap();
     let tag = g.guest.tag.clone();
     assert_eq!(g.host.friend("block", &tag).await.status, 200);
     // The relay takes the finder's kick within about a second.
@@ -214,6 +269,18 @@ async fn e2e_block_kicks_guest() {
     // The guest's packets go nowhere now.
     g.gc.data(0, &g.ge.seal(b"still there?")).await;
     assert!(g.hc.wait_for(|r| matches!(r, Relayed::Deliver { .. }), Duration::from_millis(500)).await.is_none());
+    // Across a restart: even the stale host credential (and no kicked list) cannot bring the
+    // guest back, the block in the store is checked again.
+    let cfg = config(&g.dir);
+    g.server.take().unwrap().drain(cfg.drain_s).await;
+    let server = boot(&cfg, g.clock.clone()).await;
+    g.htap.retarget(server.relay);
+    g.gtap.retarget(server.relay);
+    let hc = RelayClient::resume_retry(g.hc.sock.clone(), g.htap.front, &g.host.key, &stale, &[]).await.unwrap();
+    assert_eq!(hc.slot(), 0);
+    let back = RelayClient::resume(g.gc.sock.clone(), g.gtap.front, &g.guest.key, &gcred, &[]).await;
+    assert_eq!(back.err(), Some(testclient::RelayError::Refused), "the blocked guest stays out");
+    server.drain(cfg.drain_s).await;
     let _ = std::fs::remove_dir_all(&g.dir);
 }
 
@@ -221,8 +288,9 @@ async fn e2e_block_kicks_guest() {
 async fn e2e_restart_resume() {
     let mut g = game("restart").await;
     exchange(&mut g.hc, &mut g.he, &mut g.gc, &mut g.ge, 1, b"before the restart").await;
+    exchange(&mut g.gc, &mut g.ge, &mut g.hc, &mut g.he, 0, b"guest before the restart").await;
     let cfg = config(&g.dir);
-    g.server.drain(cfg.drain_s).await;
+    g.server.take().unwrap().drain(cfg.drain_s).await;
     // The drain: a DRAIN notice and a fresh credential, then GONE(restart).
     for c in [&mut g.hc, &mut g.gc] {
         assert!(c.wait_for(|r| matches!(r, Relayed::Drain(_)), WAIT).await.is_some());
@@ -235,16 +303,31 @@ async fn e2e_restart_resume() {
     g.gtap.retarget(server.relay);
     let (hcred, gcred) = (g.hc.cred.unwrap(), g.gc.cred.unwrap());
     // The guest first: refused until the host has re-made the room.
-    assert!(RelayClient::resume(g.gc.sock.clone(), g.gtap.front, &g.guest.key, &gcred).await.is_err());
-    let mut hc = RelayClient::resume_retry(g.hc.sock.clone(), g.htap.front, &g.host.key, &hcred).await.unwrap();
-    let mut gc = RelayClient::resume_retry(g.gc.sock.clone(), g.gtap.front, &g.guest.key, &gcred).await.unwrap();
-    assert_eq!((hc.slot(), gc.slot()), (0, 1));
-    hc.wait_for(|r| matches!(r, Relayed::Peer { slot: 1, event: peer::JOINED, .. }), WAIT).await.unwrap();
-    assert_eq!(hc.peers[&1], g.guest.key_hash());
-    // The end-to-end session survived: the relay is blind and was never part of it.
-    exchange(&mut hc, &mut g.he, &mut gc, &mut g.ge, 1, b"after the restart").await;
-    exchange(&mut gc, &mut g.ge, &mut hc, &mut g.he, 0, b"guest after the restart").await;
+    let early = RelayClient::resume(g.gc.sock.clone(), g.gtap.front, &g.guest.key, &gcred, &[]).await;
+    assert_eq!(early.err(), Some(testclient::RelayError::Refused));
+    g.hc = RelayClient::resume_retry(g.hc.sock.clone(), g.htap.front, &g.host.key, &hcred, &g.hc.kicked.clone()).await.unwrap();
+    g.gc = RelayClient::resume_retry(g.gc.sock.clone(), g.gtap.front, &g.guest.key, &gcred, &[]).await.unwrap();
+    assert_eq!((g.hc.slot(), g.gc.slot()), (0, 1));
+    g.hc.wait_for(|r| matches!(r, Relayed::Peer { slot: 1, event: peer::JOINED, .. }), WAIT).await.unwrap();
+    g.gc.wait_for(|r| matches!(r, Relayed::Peer { slot: 0, event: peer::JOINED, .. }), WAIT).await.unwrap();
+    assert_eq!(g.hc.peers[&1], g.guest.key_hash());
+    // A replayed old SESS right after the resume changes nothing.
+    let old = g.sess1.clone();
+    g.hc.data(1, &old).await;
+    assert_eq!(deliver_sess(&mut g).await, Some(false));
+    // The membership changed (a re-attach): the host rekeys, every sender counts from 1 under
+    // the new epoch only. The relay is blind and was never part of it.
+    rekey(&mut g).await;
+    exchange(&mut g.hc, &mut g.he, &mut g.gc, &mut g.ge, 1, b"after the restart").await;
+    exchange(&mut g.gc, &mut g.ge, &mut g.hc, &mut g.he, 0, b"guest after the restart").await;
     assert!(!g.htap.saw(b"after the restart") && !g.gtap.saw(b"after the restart"));
+    // No (key, epoch, counter) twice, across the restart.
+    for t in [&g.htap, &g.gtap] {
+        let sent = testclient::app_sent(t);
+        let unique: std::collections::HashSet<_> = sent.iter().collect();
+        assert_eq!(unique.len(), sent.len(), "a nonce repeated: {sent:?}");
+        assert!(sent.iter().any(|(e, _)| *e == 1) && sent.iter().any(|(e, _)| *e == 2), "{sent:?}");
+    }
     server.drain(cfg.drain_s).await;
     let _ = std::fs::remove_dir_all(&g.dir);
 }
@@ -253,7 +336,7 @@ async fn e2e_restart_resume() {
 async fn drain_finishes_inflight_requests_and_notifies_relay_members() {
     let dir = scratch("drain");
     let clock = Arc::new(JumpClock::new(T0));
-    let cfg = Config { drain_s: 20, ..config(&dir) };
+    let cfg = Config { drain_s: 3, ..config(&dir) };
     let server = boot(&cfg, clock.clone()).await;
     clock.advance(61_000);
     let mut p = Player::new(3, server.api, AUD, clock.clone());
@@ -282,14 +365,15 @@ async fn drain_finishes_inflight_requests_and_notifies_relay_members() {
     let api = server.api;
     let started = std::time::Instant::now();
     server.drain(cfg.drain_s).await;
-    assert!(started.elapsed() < Duration::from_secs(10), "nothing held the drain: {:?}", started.elapsed());
-    // The in-flight request finished normally, early.
+    // The relay keeps the announced 3 s, nothing holds the drain beyond them.
+    assert!(started.elapsed() < Duration::from_secs(6), "the drain ran over: {:?}", started.elapsed());
+    // The in-flight request finished normally, early (not after its 25 s).
     let (r, took) = poll.await.unwrap();
     assert_eq!((r.status, r.json()), (200, json!([])));
-    assert!(took < Duration::from_secs(10), "{took:?}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
     // The relay member heard DRAIN (with a fresh credential), then GONE(restart).
     let d = hc.wait_for(|r| matches!(r, Relayed::Drain(_)), WAIT).await;
-    assert_eq!(d, Some(Relayed::Drain(20)));
+    assert_eq!(d, Some(Relayed::Drain(3)));
     assert!(hc.cred.is_some(), "a credential to resume with");
     assert_eq!(hc.wait_for(|r| matches!(r, Relayed::Gone(_)), WAIT).await, Some(Relayed::Gone(gone::RESTART)));
     // Nothing accepts any more.
@@ -346,10 +430,14 @@ fn vectors() -> Vec<(&'static str, String)> {
     v.push(("relay.deliver", hex(&wire::deliver(&down, 2, 1, 2, b"ct"))));
     // A credential.
     let ros = roster(&[(1, [0x88; 32])]).unwrap();
-    let cred = Credential::mint(&[0x66; 32], &[0x77; 16], 0, 3, &key_hash(&pk), &ros, 1_800_000_600_000);
+    let cred = Credential::mint(&[0x66; 32], &[0x77; 16], 0, 3, false, &key_hash(&pk), &ros, 1_800_000_600_000);
+    let listed = Credential::mint(&[0x66; 32], &[0x77; 16], 0, 3, true, &key_hash(&pk), &ros, 1_800_000_600_000);
+    let kicked = skypc_server::relay::credential::kicked(&[[0xBB; 32]]);
     v.push(("cred.roster", hex(&ros)));
     v.push(("cred.credential", hex(&cred)));
-    let rsigned = wire::resume_signed_bytes(&cookie, &cred, &cep, &ros);
+    v.push(("cred.credential_listing", hex(&listed)));
+    v.push(("cred.kicked", hex(&kicked)));
+    let rsigned = wire::resume_signed_bytes(&cookie, &cred, &cep, &ros, &kicked);
     v.push(("relay.resume_signed", hex(&rsigned)));
     v.push(("relay.resume_ticket", hex(&client::resume_ticket(&cred))));
     // End to end.
@@ -399,5 +487,113 @@ fn sealed_box_matches_nacl() {
     assert_eq!(c.len(), 32 + 16 + 3);
     assert_eq!(testclient::seal_open(&bsk, &bpk, &c).as_deref(), Some(&b"key"[..]));
     assert!(testclient::seal_open(&[0x43; 32], &bpk, &c).is_none());
+    // A box sealed by libsodium itself (crypto_box_seal of PyNaCl 1.6.2, random ephemeral key)
+    // to the X25519 secret 0x42 x 32: the test client opens it.
+    assert_eq!(hex(&bpk), "132c442be010fbd57e72603328aa76e71fccc1503aae219327d14d9c9993f472");
+    let sodium = unhex(
+        "b2d1cff46653b52affdb4b6d06b4262b1d7f9b51831335e14780bd68f48f2a3bede24745fbfdd5529dba814edc488ee935c1abf5962ec1c3006c22d9ecc149a0f6c58a3377738a5f9aa003",
+    );
+    assert_eq!(testclient::seal_open(&bsk, &bpk, &sodium).as_deref(), Some(&b"libsodium sealed box vector"[..]));
     let _: Value = json!(null);
 }
+
+// ------------------------------------------------------------------------------------------
+// Fix round 1.
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drain_announces_truthfully_and_keeps_relaying() {
+    let dir = scratch("truthful");
+    let clock = Arc::new(JumpClock::new(T0));
+    let cfg = Config { drain_s: 2, ..config(&dir) };
+    let server = boot(&cfg, clock.clone()).await;
+    let (host, guest, late) = (SigningKey::from_bytes(&[7; 32]), SigningKey::from_bytes(&[8; 32]), SigningKey::from_bytes(&[9; 32]));
+    let finder = server.r.state.finder();
+    let lo = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let pk = |k: &SigningKey| k.verifying_key().to_bytes();
+    let (_rid, ht, gt) = finder.room_with_tickets(&pk(&host), &[pk(&guest)], lo, clock.now_ms()).unwrap();
+    let (_rid2, lt, _) = finder.room_with_tickets(&pk(&late), &[pk(&guest)], lo, clock.now_ms()).unwrap();
+    let relay = server.relay;
+    let sock = || async { Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap()) };
+    let mut hc = RelayClient::join(sock().await, relay, &host, &ht).await.unwrap();
+    let mut gc = RelayClient::join(sock().await, relay, &guest, &gt[0].0).await.unwrap();
+    hc.wait_for(|r| matches!(r, Relayed::Peer { slot: 1, .. }), WAIT).await.unwrap();
+    let job = server.drain_bg(cfg.drain_s);
+    // DRAIN first, telling the truth about the time left.
+    let started = std::time::Instant::now();
+    assert_eq!(hc.wait_for(|r| matches!(r, Relayed::Drain(_) | Relayed::Gone(_)), WAIT).await, Some(Relayed::Drain(2)));
+    assert_eq!(gc.wait_for(|r| matches!(r, Relayed::Drain(_) | Relayed::Gone(_)), WAIT).await, Some(Relayed::Drain(2)));
+    // During the announced window the room keeps relaying, and nobody new gets in.
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    hc.data(1, b"still relaying").await;
+    let d = gc.wait_for(|r| matches!(r, Relayed::Deliver { .. } | Relayed::Gone(_)), WAIT).await;
+    assert!(matches!(&d, Some(Relayed::Deliver { body, .. }) if body == b"still relaying"), "{d:?}");
+    assert!(matches!(RelayClient::join(sock().await, relay, &late, &lt).await, Err(testclient::RelayError::Refused)));
+    // GONE(restart) only once the announced time is up.
+    assert_eq!(hc.wait_for(|r| matches!(r, Relayed::Gone(_)), WAIT).await, Some(Relayed::Gone(gone::RESTART)));
+    assert!(started.elapsed() >= Duration::from_millis(1_500), "GONE came early: {:?}", started.elapsed());
+    job.await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resumed_room_relinks_to_its_listing() {
+    let mut g = game("relink").await;
+    let (room, _) = g.host.create_room(&g.lid.clone()).await;
+    let cfg = config(&g.dir);
+    g.server.take().unwrap().drain(cfg.drain_s).await;
+    g.hc.wait_for(|r| matches!(r, Relayed::Gone(_)), WAIT).await.unwrap();
+    let server = boot(&cfg, g.clock.clone()).await;
+    g.clock.advance(61_000);
+    g.htap.retarget(server.relay);
+    g.host.api = server.api;
+    let hcred = g.hc.cred.unwrap();
+    let _hc = RelayClient::resume_retry(g.hc.sock.clone(), g.htap.front, &g.host.key, &hcred, &[]).await.unwrap();
+    // The host publishes again (listings do not survive a restart): the resumed room follows it.
+    let lid = g
+        .host
+        .publish(json!({"preset": 0, "tags": [0], "place": 3, "slots": 1, "build": "120-1a2b3c", "rom": ROM,
+                        "show_tag": true, "friends_only": false}))
+        .await;
+    let (again, _) = g.host.create_room(&lid).await;
+    assert_eq!(again, room, "the listing is linked to the resumed room, not a second one");
+    assert_eq!(server.r.state.finder().rooms().len(), 1);
+    server.drain(cfg.drain_s).await;
+    let _ = std::fs::remove_dir_all(&g.dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resume_secret_defaults_next_to_the_store() {
+    let dir = scratch("secretdefault");
+    let cfg = Config { resume_secret_path: None, ..config(&dir) };
+    let server = boot(&cfg, Arc::new(JumpClock::new(T0))).await;
+    let f = dir.join("resume.key");
+    let meta = std::fs::metadata(&f).expect("resume.key next to the store");
+    assert_eq!(meta.len(), 32);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+    }
+    server.drain(cfg.drain_s).await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn e2e_replayed_sess_is_ignored() {
+    let mut g = game("sessreplay").await;
+    exchange(&mut g.gc, &mut g.ge, &mut g.hc, &mut g.he, 0, b"epoch 1").await;
+    rekey(&mut g).await;
+    exchange(&mut g.gc, &mut g.ge, &mut g.hc, &mut g.he, 0, b"epoch 2").await;
+    let (epoch, ctr, key) = (g.ge.epoch, g.ge.ctr, g.ge.key);
+    // A relay (or anyone with the down key) replays the old SESS: the guest must not go back.
+    let old = g.sess1.clone();
+    g.hc.data(1, &old).await;
+    assert_eq!(deliver_sess(&mut g).await, Some(false), "an old epoch is refused");
+    assert_eq!((g.ge.epoch, g.ge.ctr, g.ge.key), (epoch, ctr, key), "nothing reset");
+    exchange(&mut g.gc, &mut g.ge, &mut g.hc, &mut g.he, 0, b"still epoch 2").await;
+    let sent = testclient::app_sent(&g.gtap);
+    let unique: std::collections::HashSet<_> = sent.iter().collect();
+    assert_eq!(unique.len(), sent.len(), "a nonce repeated: {sent:?}");
+    let _ = std::fs::remove_dir_all(&g.dir);
+}
+

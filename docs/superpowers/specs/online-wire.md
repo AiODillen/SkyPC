@@ -95,8 +95,11 @@ waits `Retry-After` and retries; it does not change its clock offset.
 
 ### 2.3 Errors
 
-Every error is `{"error": <code>, "server_ms": <ms>}` with an `X-Server-Time` header. Answers are deliberately generic:
-an unknown tag, a block in either direction and a banned key all look the same. Do not try to tell them apart.
+Every error the API makes is `{"error": <code>, "server_ms": <ms>}` with an `X-Server-Time` header, with two
+exceptions: `408` is `{"error": "timeout"}` without `server_ms` or the header (the request was cut off), and a path the
+API does not have answers `404`, a method a path does not take `405`, both with an **empty body** (the router's
+defaults). Clients treat any error without a JSON `error` as generic. Answers are deliberately generic: an unknown tag,
+a block in either direction and a banned key all look the same. Do not try to tell them apart.
 
 | Status | `error` | Meaning |
 | --- | --- | --- |
@@ -106,8 +109,8 @@ an unknown tag, a block in either direction and a banned key all look the same. 
 | 401 | `clock` | timestamp outside the skew, or the start-up warm-up (`Retry-After`) |
 | 403 | `pow` | registration challenge forged, expired, from another process, or wrong proof: fetch a new challenge |
 | 404 | `not_found` | not there, not yours, blocked, banned, or not allowed: one answer for all |
-| 408 | `timeout` | the request took longer than its limit |
-| 409 | `conflict` | `register`: the key already has a tag |
+| 408 | `timeout` | the request took longer than its limit (body `{"error": "timeout"}` only) |
+| 409 | `conflict` | `register`: the key already has a tag, or another key has the same key id (first 8 bytes of its hash): make a new key |
 | 409 | `name_full` | every number of that name is taken |
 | 409 | `name_taken` | rename: name and number taken |
 | 409 | `already_joined` | finder: you already hold a ticket or a place in that room |
@@ -209,7 +212,8 @@ compatibility gate). Below the minimum, or missing: `426 upgrade_required` with 
   "auto-accept" setting is the client's: it answers every request itself.
 - **Host = slot 0.** Guests get slots 1..3. **At most 4 players** per room (`relay_players_per_room`).
 - Rooms live 120 s after the last relay activity and outlive their listing; a host who publishes again gets its live
-  room back. Per key 2 rooms (1 while the key is younger than 30 minutes), per address 4.
+  room back (also a room resumed after a restart, section 4). Per key 2 rooms (1 while the key is younger than 30
+  minutes), per address 4.
 
 ## 3. UDP relay
 
@@ -224,7 +228,7 @@ an answer.
 | --- | --- | --- | --- |
 | 0x01 | HELLO | 2: zero 62 | 64 |
 | 0x03 | JOIN | 2: cookie 16; 18: ticket 16; 34: Ed25519 key 32; 66: X25519 eph 32; 98: Ed25519 sig 64; 162: zero 86 | 248 |
-| 0x12 | RESUME | 2: cookie 16; 18: credential 48; 66: Ed25519 key 32; 98: X25519 eph 32; 130: Ed25519 sig 64; 194: roster 100 | 294 |
+| 0x12 | RESUME | 2: cookie 16; 18: credential 48; 66: Ed25519 key 32; 98: X25519 eph 32; 130: Ed25519 sig 64; 194: roster 100; 294: kicked 257 | 551 |
 | 0x06 | DATA | 2: conn 16; 18: counter u64; 26: to u8; 27: body n; 27+n: mac 16 | 43 + n (n <= 1157) |
 | 0x08 | KEEP | 2: conn 16; 18: counter u64; 26: mac 16 | 42 |
 | 0x0A | LEAVE | 2: conn 16; 18: counter u64; 26: mac 16 | 42 |
@@ -264,7 +268,7 @@ unauthenticated by design (there is no session yet): **REFUSED is a hint only**,
 
 - **JOIN signature**: Ed25519 by the key the ticket is bound to, over
   `"SKYPC-RELAY\0" || 0x01 || 0x03 || cookie || ticket || client_eph` (the key itself is not in the signed bytes).
-- **RESUME signature**: over `"SKYPC-RELAY\0" || 0x01 || 0x12 || cookie || credential || client_eph || roster`.
+- **RESUME signature**: over `"SKYPC-RELAY\0" || 0x01 || 0x12 || cookie || credential || client_eph || roster || kicked`.
 - **X25519** (RFC 7748, scalars clamped): `s = X25519(own eph secret, other eph public)`. A fresh ephemeral key per
   handshake. An all-zero `s` is refused.
 - **KDF** (HKDF-SHA256 with one output block):
@@ -329,20 +333,24 @@ a cookie not valid for the source, over the per-source or global limits.
 ### 3.7 No amplification
 
 An unproven address only ever gets COOKIE (18 <= HELLO 64) or REFUSED (2). The largest answer to a JOIN or RESUME
-(WELCOME 67 + three PEERs 180 = 247) fits in the JOIN (248) and the RESUME (294). Answers to member messages are
+(WELCOME 67 + three PEERs 180 = 247) fits in the JOIN (248) and the RESUME (551). Answers to member messages are
 smaller than the message, except CREDENTIAL (174), which only goes to a member that proved its session (MAC and source
 address) at most once per refresh.
 
 ## 4. Resume after a server restart
 
-While connected, every member holds a **resume credential**: the relay sends a sealed CREDENTIAL after the first member
-message it takes from a new connection, again every 5 minutes, at the drain, and (for the host) after every change of
-the room's members. Keep only the newest one (highest expiry, bytes 8..16) and its roster.
+While connected, every member holds a **resume credential**: the relay sends a sealed CREDENTIAL with its answer to the
+first member message it takes from a new connection, again every 5 minutes, at the drain, and (for the host) after
+every change of the room's members, in the same answer as the change (a KICK's own answer already carries the new
+roster). Keep only the newest one (highest expiry, bytes 8..16) and its roster, together with your session state.
 
 ```text
-credential (48 bytes) = 0x01 (version) || slot u8 || guests u8 || zero 5 || expiry u64be (ms) || room id 16 || mac 16
+credential (48 bytes) = 0x01 (version) || slot u8 || guests u8 || flags u8 || zero 4 || expiry u64be (ms)
+                        || room id 16 || mac 16
+flags                 = bit 0: the room is a listing's room; other bits zero
 mac = HMAC-SHA256(server resume secret, "SKYPC-CRED\0" || credential[0..32] || key hash 32 || roster 100)[..16]
 roster (100 bytes)    = n u8 (0..3) || n x (slot u8 || key hash 32) || zero padding
+kicked (257 bytes)    = n u8 (0..8) || n x key hash 32 || zero padding
 ```
 
 The host's credential (slot 0) binds the roster of the guests connected when it was made; a guest's binds an empty
@@ -350,24 +358,51 @@ roster (100 zero bytes). A credential is valid for 10 minutes after it was made 
 refuses one whose expiry is past or more than 10 minutes ahead. The server keeps nothing but its 32-byte secret: no room
 state on disk.
 
+**The kicked list.** The host keeps the key hashes of the guests it kicked from the room (its own KICKs and every
+PEER(kicked) it saw), newest last, and sends the newest 8 in its RESUME (a guest sends 257 zero bytes). It is signed
+with the RESUME but not under the MAC: it can only take guests out. Every listed key is kept out of the resumed room
+(no kept slot, no new ticket), even if an older credential still lists it. A host that crashes right after a KICK
+still has the key in its list; the relay also sends the host a credential without the kicked guest in the KICK's own
+answer.
+
 After a restart (GONE(restart), or the relay stopped answering KEEP), each member:
 
 1. HELLO for a fresh cookie (the old one is void), a fresh ephemeral key.
-2. RESUME with its newest credential and roster, signed with its identity key. WELCOME is checked as in 3.4 with
-   `ticket` = the credential's MAC (bytes 32..48).
+2. RESUME with its newest credential, its roster and (host) its kicked list, signed with its identity key. WELCOME is
+   checked as in 3.4 with `ticket` = the credential's MAC (bytes 32..48).
 3. **The host resumes first.** Its RESUME re-makes the room (same room id, same guest slots) after re-checking
    everything a new room needs: the key is registered and not banned, the per-key and per-address room caps and the
-   global room cap (counted for the RESUME's source address), and the host's blocks. Each roster guest gets its slot
-   kept for 60 s.
-4. **A guest** RESUMEs into its kept slot. Before the host has resumed it gets REFUSED: retry after 0.5 s, 1 s, 2 s,
-   4 s; after that give up and ask the host to invite again (or join afresh).
+   global room cap (counted for the RESUME's source address), and the host's blocks in the store. Each roster guest
+   that is neither blocked nor on the kicked list gets its slot kept for 60 s. A listing's room (flag bit 0) is a
+   listing's room again: linked to the host's live listing if it has no room yet, else to the next one the host
+   publishes (`POST /v1/rooms` with that listing then gives this room, not a second one).
+4. **A guest** RESUMEs into its kept slot. Before the host has resumed it gets REFUSED.
 
-What a credential cannot do: a guest's credential alone never makes a room; a guest the host kicked is not in the
-host's newer credentials; a blocked key stays out (the block in the store is checked again); a banned or deleted key is
-refused; a credential of another key is useless (the MAC binds the key hash and RESUME must be signed by that key).
-Operators revoke every credential by replacing the secret file.
+**Retries.** A REFUSED or a lost WELCOME is retried with a new HELLO and RESUME (the credential stays valid):
 
-The end-to-end session (section 6) is the clients' and survives a restart unchanged: the relay never had it.
+- the **host** after 0.5 s, 1 s, 2 s (only lost packets are worth a retry: a refused host credential stays refused);
+  then it makes a new room through the finder;
+- a **guest** after 0.5 s, 1 s, 2 s, 4 s, 8 s, 15 s, 15 s, 15 s (about 60 s, the time its slot is kept);
+- each wait +-25 % random (jitter, so a restarted relay is not hit by every client at once). After the last try the
+  guest gives up and asks the host to invite it again (or joins afresh).
+
+What a credential cannot do: a guest's credential alone never makes a room; a guest's credential only re-attaches to a
+slot the host's RESUME kept for its key, or reconnects its own live slot, so a kicked or departed guest replaying its
+credential into the live room (no restart) is refused; a guest on the host's kicked list or blocked in the store
+stays out (the block is checked again); a banned or deleted key is refused; a credential of another key is useless (the
+MAC binds the key hash and RESUME must be signed by that key). Operators revoke every credential by replacing the
+secret file.
+
+What it does allow: the host's own credential re-makes its room for as long as it lives (10 minutes), also a room the
+host closed itself (LEAVE): the host could make a new room as well. A host that uses an older credential (or leaves a
+key off its kicked list) can let a kicked guest back: the host decides who plays, as it could invite them again.
+
+**Replays.** A RESUME datagram can be replayed from its own source address while its cookie lives (60 to 120 s). The
+effect is that of the member resuming again: the relay replaces the member's connection with a new one whose keys the
+replayer does not have (the X25519 ephemeral secret is the member's), so the member is cut off and resumes once more.
+An on-path attacker could do as much by dropping packets.
+
+The end-to-end session (section 6) is the clients': the relay never had it. After a resume the host rekeys (section 6).
 
 ## 5. Server drain (restart)
 
@@ -377,9 +412,14 @@ On SIGTERM or SIGINT the server drains; a second signal exits at once.
    `GET /v1/events` polls answer at once (usually `[]`). Clients reconnect with backoff (section 7) and get the
    warm-up `401 clock` with `Retry-After` from the new process.
 2. The relay refuses new JOINs and RESUMEs (REFUSED) and sends every member a fresh **CREDENTIAL** and a sealed
-   **DRAIN** (`seconds` until it stops). Rooms keep relaying meanwhile. A client keeps playing and keeps the credential.
-3. When the API is done (at most `drain_s`), the relay sends every member a sealed **GONE(7, restart)** and stops. The
-   game treats this as "pause and reconnect": resume (section 4) once the relay answers HELLO again.
+   **DRAIN** (`seconds` = `drain_s`). The number is true: rooms keep relaying for exactly that long. A client keeps
+   playing and keeps the credential (and may warn the players).
+3. When the announced time is up, the relay sends every member a sealed **GONE(7, restart)** and stops. The game
+   treats this as "pause and reconnect": resume (section 4) once the relay answers HELLO again.
+
+DRAIN always comes before GONE(restart). The relay sends these bursts (one or two datagrams per member) paced, waiting
+for its socket, so a full send buffer does not drop them; a member that still misses DRAIN sees GONE(restart), or its
+KEEPs going unanswered, and resumes the same way.
 
 ## 6. End-to-end encryption between clients
 
@@ -390,11 +430,16 @@ opaque bytes. Every DATA body starts with a one-byte E2E type.
   identity key over `"SKYPC-E2E-KEYX\0" || X25519 key`. The X25519 key pair is the guest's, made per session or kept
   with the identity; the identity key **certifies** it. The host checks `SHA-256(Ed25519 key)` equals the key hash the
   relay announced for that slot (PEER) and the key it pinned for the guest's tag, then the signature.
+- The guest makes a **fresh X25519 key pair for every room it joins** (kept across REBIND and RESUME of that room,
+  never reused for another room). The SESS signature covers it, so a SESS of another room or an earlier visit can
+  never be opened or accepted.
 - **SESS** (host to one guest): `0x02 || epoch u32 || host Ed25519 key 32 || sealed 80 || sig 64`, where
   `sealed = crypto_box_seal(session key 32, guest X25519 key)` (libsodium sealed box: `epk || XSalsa20-Poly1305` with
   the key `HSalsa20(X25519(esk, pk), 0)` and the nonce `BLAKE2b-192(epk || pk)`) and the sig is by the host's identity
   key over `"SKYPC-E2E-SESS\0" || epoch || guest key hash || guest X25519 key || sealed`. The guest checks the host key
-  against slot 0's key hash from PEER and its pin, then the signature, then opens the box.
+  against slot 0's key hash from PEER and its pin, then the signature, then opens the box, then **takes it only if
+  `epoch` is strictly greater than its current epoch** (the first SESS: any epoch >= 1). An equal or older epoch is a
+  replay (anyone holding the relay's down key can inject DELIVERs) and is dropped without any change.
 - **APP** (game packets, both ways): `0x03 || epoch u32 || counter u64 || ciphertext`, with
   `crypto_aead_xchacha20poly1305_ietf` under the session key:
   - nonce (24 bytes) = `from slot u8 || epoch u32 || zero 11 || counter u64`
@@ -402,12 +447,17 @@ opaque bytes. Every DATA body starts with a one-byte E2E type.
   - `from slot` is the sender's own slot; the receiver uses the slot the relay reported in DELIVER, so a relay that
     rewrites the sender breaks the tag.
 - **Counters**: each sender counts its APP packets from 1 per epoch, independent of the relay counter (that one starts
-  again at 1 on every new relay connection, so it cannot be a nonce). The counter continues across REBIND, a relay
-  restart and RESUME. Receivers keep a 1024-wide replay window per sender slot and epoch and drop repeats. Before
-  2^40 packets the host makes a new session key.
-- **New session key (new epoch)**: the host makes a new random session key and sends SESS to every guest whenever a
-  guest joins, leaves or is kicked (a reused slot must never reuse a nonce, and a kicked guest must not read on), and
-  before the counter limit. Packets of the old epoch are dropped after the switch.
+  again at 1 on every new relay connection, so it cannot be a nonce). Receivers keep a 1024-wide replay window per
+  sender slot within the current epoch and drop repeats and packets of any other epoch. Before 2^40 packets the host
+  makes a new session key.
+- **No nonce is ever used twice.** A (session key, epoch) pair is never entered again: a member takes a SESS only for
+  a strictly newer epoch, and a sender's counter goes back to 1 **only** together with a new epoch. A sender that lost
+  its counter (its process restarted) sends no APP until a SESS with a newer epoch arrives.
+- **New session key (new epoch)**: the host makes a new random session key, increments the epoch and sends SESS to
+  every guest whenever the membership changes: a guest joins, leaves or is kicked (a kicked guest must not read on),
+  **and after any RESUME or reconnect** (its own, or a guest's re-attach, seen as PEER(joined)), and before the counter
+  limit. So a resume never continues an old epoch with counters someone may have lost. Packets of an old epoch are
+  dropped after the switch.
 - The deviation from the design spec's "AD = version || from slot || sender counter": the AD also carries the APP type
   and the epoch, and the counter is the APP counter, for the reasons above.
 
@@ -430,16 +480,19 @@ Generated from the server code; `wire_doc_vectors_match_implementation` recomput
 `name = hex` below and fails if one differs. Inputs:
 
 - Ed25519 seed `00 01 .. 1f` (32 bytes).
+- `cred.credential_listing` is `cred.credential` with the listing flag; `cred.kicked` lists `bb` x32.
 - Signed request: audience `online.skypc.test`, `POST /v1/friends/request`, body `{"tag":"Misty#1234"}`,
   `ts = 1800000000000`, nonce `00 01 .. 0f`.
 - JOIN: cookie `11` x16, ticket `22` x16, client X25519 secret `33` x32, relay X25519 secret `44` x32, conn `55` x16,
   slot 1. `relay.keep` is KEEP counter 1, `relay.data` DATA counter 2 to slot 0 with body `ct` (`63 74`);
   `relay.keep_ack` sealed counter 1; `relay.deliver` sealed counter 2 from slot 1, sender counter 2, body `ct`.
 - Credential: secret `66` x32, room `77` x16, slot 0, 3 guests, the key hash of the key above, roster
-  `[(1, 88 x32)]`, expiry 1800000600000. `relay.resume_signed` uses the JOIN cookie and client key.
+  `[(1, 88 x32)]`, expiry 1800000600000. `relay.resume_signed` uses the JOIN cookie and client key and `cred.kicked`.
 - APP: key `99` x32, from slot 1, epoch 1, counter 1, plaintext `hello`. `e2e.box_key` is `crypto_box_beforenm` of
   RFC 7748's Alice secret and Bob public key (NaCl's `firstkey`); `e2e.sealed` seals the 32 bytes
-  `session key here 32 bytes long!!` to Bob's public key with the ephemeral secret `aa` x32.
+  `session key here 32 bytes long!!` to Bob's public key with the ephemeral secret `aa` x32. The sealed box code is in
+  the test client only (the server never seals or opens anything end to end); `sealed_box_matches_nacl` also opens a
+  box sealed by libsodium itself.
 
 ```text
 ed25519.seed = 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
@@ -463,7 +516,9 @@ relay.keep_ack = 01090000000000000001ab246555fa2cdd8ba5a3ea877241eb68
 relay.deliver = 0107000000000000000201000000000000000263747032186a76fdcdf1ea0f91cd28fc4776
 cred.roster = 01018888888888888888888888888888888888888888888888888888888888888888000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 cred.credential = 0100030000000000000001a3186577c07777777777777777777777777777777703143b225f861981e583388240f5dde8
-relay.resume_signed = 534b5950432d52454c4159000112111111111111111111111111111111110100030000000000000001a3186577c07777777777777777777777777777777703143b225f861981e583388240f5dde87b0d47d93427f8311160781c7c733fd89f88970aef490d8aa0ee19a4cb8a1b1401018888888888888888888888888888888888888888888888888888888888888888000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+cred.credential_listing = 0100030100000000000001a3186577c077777777777777777777777777777777a9079075f730e323a035a5d8cf0f2f48
+cred.kicked = 01bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+relay.resume_signed = 534b5950432d52454c4159000112111111111111111111111111111111110100030000000000000001a3186577c07777777777777777777777777777777703143b225f861981e583388240f5dde87b0d47d93427f8311160781c7c733fd89f88970aef490d8aa0ee19a4cb8a1b140101888888888888888888888888888888888888888888888888888888888888888800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 relay.resume_ticket = 03143b225f861981e583388240f5dde8
 e2e.app = 03000000010000000000000001958d6c9f4911027a1eb9684d3654178436d802e979
 e2e.box_key = 1b27556473e985d462cd51197a9a46c76009549eac6474f206c4ee0844f68389

@@ -8,12 +8,13 @@
 //! [`Shutdown`] turns signals into actions: the first sets the shutdown [`watch`] (the drain),
 //! a second one exits at once. The drain, in order:
 //!
-//! 1. The API stops accepting connections; open ones finish their current request and close;
-//!    waiting long-polls answer at once ([`crate::events::Hub::close`]). The relay refuses new
-//!    JOIN and RESUME and sends every member a fresh CREDENTIAL and a sealed DRAIN; rooms keep
-//!    relaying.
-//! 2. When the API's requests are done, or after `drain_s` (20 s), the relay sends every member
-//!    a sealed GONE(restart) and stops ([`crate::relay::wire::gone::RESTART`]).
+//! 1. The API stops accepting connections; open ones finish their current request and close
+//!    (at most `drain_s`, 20 s); waiting long-polls answer at once
+//!    ([`crate::events::Hub::close`]). The relay refuses new JOIN and RESUME and sends every
+//!    member a fresh CREDENTIAL and a sealed DRAIN announcing `drain_s`; rooms keep relaying for
+//!    exactly that long.
+//! 2. Then the relay sends every member a sealed GONE(restart) and stops
+//!    ([`crate::relay::wire::gone::RESTART`]).
 //! 3. [`finish`] stops the sweep and flushes the store's writer; the binary exits 0.
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -91,8 +92,6 @@ pub async fn start(config: &Config, clock: Arc<dyn Clock>, shutdown: watch::Rece
     let app = router(state.clone());
     let opts = HttpOpts::from_config(config);
     let rx = shutdown.clone();
-    // The relay stops once the API has drained (or the API task ended for another reason).
-    let (relay_stop_tx, relay_stop) = watch::channel(false);
     let (hub, mut closing) = (state.hub(), shutdown.clone());
     tasks.spawn(async move {
         let close = tokio::spawn(async move {
@@ -102,7 +101,6 @@ pub async fn start(config: &Config, clock: Arc<dyn Clock>, shutdown: watch::Rece
         });
         let r = serve_http(listener, app, opts, rx).await.map_err(|e| e.to_string());
         close.abort();
-        let _ = relay_stop_tx.send(true);
         ("http", r)
     });
     let relay_shed = Arc::new(Shed::default());
@@ -111,18 +109,30 @@ pub async fn start(config: &Config, clock: Arc<dyn Clock>, shutdown: watch::Rece
         let bind: SocketAddr = config.relay_bind.parse().map_err(|_| "relay bind: not an address".to_string())?;
         let sock = relay_socket(bind, config.relay_socket_buffer_bytes).map_err(|e| format!("relay bind: {e}"))?;
         relay_addr = Some(sock.local_addr().map_err(|e| format!("relay bind: {e}"))?);
-        let secret = match &config.resume_secret_path {
-            Some(p) => load_or_create_secret(p).map_err(|e| format!("resume secret: {e}"))?,
-            None => random32(),
+        let secret = match config.resume_secret_file().map(|p| load_or_create_secret(&p)) {
+            Some(Ok(s)) => s,
+            // Never fatal, never the secret itself: rooms just do not survive a restart.
+            Some(Err(e)) => {
+                tracing::warn!("resume secret file unusable ({e}): rooms will not survive a restart");
+                random32()
+            }
+            None => {
+                tracing::warn!("no resume secret file: rooms will not survive a restart");
+                random32()
+            }
         };
         let mut relay = Relay::new(config, &state.finder(), clock.now_ms());
         let check = StoreResume::new(state.store().clone(), config.new_key_wait_s.saturating_mul(1000));
         relay.enable_resume(secret, config.resume_credential_ttl_s.saturating_mul(1000), Arc::new(check));
         let opts = ServeOpts::from_config(config);
         let shed = relay_shed.clone();
-        let ctl = Control { drain: shutdown, stop: relay_stop, drain_s: config.drain_s };
+        // The relay stops by itself once the announced drain time is over (no early stop).
+        let (keep_open, never) = watch::channel(false);
+        let ctl = Control { drain: shutdown, stop: never, drain_s: config.drain_s };
         tasks.spawn(async move {
-            ("relay", serve_with(sock, relay, clock, opts, shed, ctl).await.map_err(|e| e.to_string()))
+            let r = serve_with(sock, relay, clock, opts, shed, ctl).await.map_err(|e| e.to_string());
+            drop(keep_open);
+            ("relay", r)
         });
     }
     Ok(Running { http_addr, relay_addr, relay_shed, state, tasks })

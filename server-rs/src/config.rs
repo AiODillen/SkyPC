@@ -193,9 +193,15 @@ pub struct Config {
     /// Relay resume credentials live this long after they were last refreshed, seconds (the relay
     /// refreshes a connected member's credential every half of it).
     pub resume_credential_ttl_s: u64,
-    /// File holding the 32-byte resume secret (created 0600 on first start). `None`: a random
-    /// secret per process, so credentials do not survive a restart.
+    /// File holding the 32-byte resume secret (created 0600 on first start). `None`:
+    /// `resume.key` next to `store_path` ([`Config::resume_secret_file`]). If it cannot be used the
+    /// server logs a warning and takes a random secret per process (rooms then do not survive a
+    /// restart).
     pub resume_secret_path: Option<std::path::PathBuf>,
+    /// Host RESUMEs waiting for their block lookup at once; more are refused.
+    pub resume_jobs_max: usize,
+    /// A host RESUME's block lookup gets this long, milliseconds; then it is refused.
+    pub resume_lookup_timeout_ms: u64,
     /// SIGTERM/SIGINT drain: in-flight HTTP requests and the relay get at most this long, seconds.
     pub drain_s: u64,
     /// TCP address the HTTP API binds (plain HTTP behind the reverse proxy).
@@ -367,6 +373,8 @@ impl Default for Config {
             relay_queue_len: 4096,
             resume_credential_ttl_s: 600,
             resume_secret_path: None,
+            resume_jobs_max: 256,
+            resume_lookup_timeout_ms: 5_000,
             drain_s: 20,
             http_bind: "127.0.0.1:8080".to_string(),
             store_path: std::path::PathBuf::from("skypc.db"),
@@ -427,6 +435,20 @@ impl Config {
         let c: Self = toml::from_str(text).map_err(|e| ConfigError(e.to_string()))?;
         c.validate()?;
         Ok(c)
+    }
+
+    /// The resume secret file: `resume_secret_path`, else `resume.key` next to `store_path`
+    /// (`None` for an in-memory store).
+    #[must_use]
+    pub fn resume_secret_file(&self) -> Option<std::path::PathBuf> {
+        if let Some(p) = &self.resume_secret_path {
+            return Some(p.clone());
+        }
+        if self.store_path.as_os_str() == ":memory:" {
+            return None;
+        }
+        let dir = self.store_path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+        Some(dir.join("resume.key"))
     }
 
     /// Check the limits are consistent (tag range, non-zero limits, burst covers a second).
@@ -547,6 +569,8 @@ impl Config {
             ("relay_egress_bytes_per_s", self.relay_egress_bytes_per_s.into()),
             ("relay_queue_len", self.relay_queue_len as u64),
             ("resume_credential_ttl_s", self.resume_credential_ttl_s),
+            ("resume_jobs_max", self.resume_jobs_max as u64),
+            ("resume_lookup_timeout_ms", self.resume_lookup_timeout_ms),
             ("drain_s", self.drain_s),
             ("http_header_timeout_s", self.http_header_timeout_s),
             ("http_request_timeout_s", self.http_request_timeout_s),

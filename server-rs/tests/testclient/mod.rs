@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use skypc_server::auth::{canonical, key_id};
 use skypc_server::finder::key_hash;
 use skypc_server::register::{Challenge, solve_pow};
-use skypc_server::relay::credential::{CRED_LEN, ROSTER_LEN};
+use skypc_server::relay::credential::{self, CRED_LEN, ROSTER_LEN};
 use skypc_server::relay::replay::ReplayWindow;
 use skypc_server::relay::session::{random32, x25519, x25519_public};
 use skypc_server::relay::wire::client::{self, Relayed, Session};
@@ -278,6 +278,17 @@ pub enum RelayError {
     Lost,
 }
 
+/// A host's RESUME retries, milliseconds (lost packets only).
+pub const HOST_RETRY_MS: [u64; 3] = [500, 1_000, 2_000];
+/// A guest's RESUME retries, milliseconds: about 60 s in all, the time its slot is kept.
+pub const GUEST_RETRY_MS: [u64; 8] = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000];
+
+/// `ms` +-25 %, random.
+pub fn jitter(ms: u64) -> u64 {
+    let r = u64::from(random32()[0]); // 0..=255
+    ms * (192 + r / 2) / 256 // 75 % .. 125 %
+}
+
 /// HELLO until a COOKIE comes: 5 tries, waiting 250 ms, 500 ms, 1 s, 2 s, 4 s.
 pub async fn hello(sock: &UdpSocket, relay: SocketAddr) -> Result<[u8; 16], RelayError> {
     let mut buf = [0u8; 1500];
@@ -305,6 +316,8 @@ pub struct RelayClient {
     pub cred: Option<([u8; CRED_LEN], [u8; ROSTER_LEN])>,
     /// Key hash of each member's slot, from PEER.
     pub peers: HashMap<u8, [u8; 32]>,
+    /// (Host) key hashes kicked from this room, newest last: the next RESUME lists them.
+    pub kicked: Vec<[u8; 32]>,
     /// Opened messages not taken yet.
     pub inbox: VecDeque<Relayed>,
 }
@@ -346,6 +359,7 @@ async fn handshake(
             ctr: 0,
             cred: None,
             peers: HashMap::new(),
+            kicked: Vec::new(),
             inbox: VecDeque::new(),
         };
         c.peers.insert(c.sess.slot, key_hash(&key.verifying_key().to_bytes()));
@@ -369,38 +383,49 @@ impl RelayClient {
         .await
     }
 
-    /// HELLO, COOKIE, RESUME with a credential, WELCOME (after a relay restart).
+    /// HELLO, COOKIE, RESUME with a credential, WELCOME (after a relay restart). A host lists
+    /// the key hashes it kicked (`kicked`, newest last; a guest passes none).
     pub async fn resume(
         sock: Arc<UdpSocket>,
         relay: SocketAddr,
         key: &SigningKey,
         cred: &([u8; CRED_LEN], [u8; ROSTER_LEN]),
+        kicked: &[[u8; 32]],
     ) -> Result<Self, RelayError> {
         let pk = key.verifying_key().to_bytes();
         let (c, r) = cred;
+        let k = credential::kicked(kicked);
         let mut me = handshake(sock, relay, key, |cookie, ep| {
-            let sig = key.sign(&wire::resume_signed_bytes(cookie, c, ep, r)).to_bytes();
-            (client::resume(cookie, c, &pk, ep, &sig, r), client::resume_ticket(c))
+            let sig = key.sign(&wire::resume_signed_bytes(cookie, c, ep, r, &k)).to_bytes();
+            (client::resume(cookie, c, &pk, ep, &sig, r, &k), client::resume_ticket(c))
         })
         .await?;
         me.cred = Some(*cred);
+        me.kicked = kicked.to_vec();
         Ok(me)
     }
 
-    /// Resume, retrying a REFUSED (a guest whose host has not resumed yet) after 0.5, 1, 2 s.
+    /// Resume with retries (wire document section 4): a guest (its host may not have resumed
+    /// yet) waits 0.5, 1, 2, 4, 8, 15, 15, 15 s, each +-25 % random, about 60 s in all (the slot
+    /// is kept 60 s); a host only covers lost packets: 0.5, 1, 2 s.
     pub async fn resume_retry(
         sock: Arc<UdpSocket>,
         relay: SocketAddr,
         key: &SigningKey,
         cred: &([u8; CRED_LEN], [u8; ROSTER_LEN]),
+        kicked: &[[u8; 32]],
     ) -> Result<Self, RelayError> {
+        let host = cred.0[1] == 0;
+        let waits: &[u64] = if host { &HOST_RETRY_MS } else { &GUEST_RETRY_MS };
         let mut last = RelayError::Refused;
-        for i in 0..4 {
-            match Self::resume(sock.clone(), relay, key, cred).await {
+        for (i, w) in std::iter::once(&0).chain(waits.iter()).enumerate() {
+            if i > 0 {
+                tokio::time::sleep(Duration::from_millis(jitter(*w))).await;
+            }
+            match Self::resume(sock.clone(), relay, key, cred, kicked).await {
                 Ok(c) => return Ok(c),
                 Err(e) => last = e,
             }
-            tokio::time::sleep(Duration::from_millis(500 << i)).await;
         }
         Err(last)
     }
@@ -423,7 +448,12 @@ impl RelayClient {
         self.member(ty::KEEP, &[], &[]).await;
     }
 
+    /// KICK the guest at `slot`; its key hash goes on the kicked list at once (a crash right
+    /// after must not bring it back).
     pub async fn kick(&mut self, slot: u8) {
+        if let Some(kh) = self.peers.get(&slot) {
+            self.kicked.push(*kh);
+        }
         self.member(ty::KICK, &[slot], &[]).await;
     }
 
@@ -458,7 +488,10 @@ impl RelayClient {
             Relayed::Peer { slot, event: wire::peer::JOINED, key_hash } => {
                 self.peers.insert(*slot, *key_hash);
             }
-            Relayed::Peer { slot, .. } => {
+            Relayed::Peer { slot, event, key_hash } => {
+                if *event == wire::peer::KICKED && self.sess.slot == 0 && !self.kicked.contains(key_hash) {
+                    self.kicked.push(*key_hash);
+                }
                 self.peers.remove(slot);
             }
             _ => {}
@@ -635,6 +668,28 @@ impl E2e {
         Self { slot, key, epoch, ctr: 0, windows: HashMap::new() }
     }
 
+    /// A SESS for `epoch` with `key` came (signature and box already checked). Only a strictly
+    /// newer epoch is taken: an old or repeated SESS (a replay) would bring back a (key, epoch)
+    /// whose counters were already used, so the XChaCha20 nonces would repeat. The counter goes
+    /// back to 0 only together with a new epoch.
+    pub fn accept_sess(&mut self, epoch: u32, key: [u8; 32]) -> bool {
+        if epoch <= self.epoch {
+            return false;
+        }
+        self.key = key;
+        self.epoch = epoch;
+        self.ctr = 0;
+        self.windows.clear();
+        true
+    }
+
+    /// The host's new session key: the next epoch, counters from 1 again.
+    pub fn rekey(&mut self, key: [u8; 32]) -> u32 {
+        let next = self.epoch + 1;
+        assert!(self.accept_sess(next, key));
+        next
+    }
+
     pub fn seal(&mut self, pt: &[u8]) -> Vec<u8> {
         self.ctr += 1;
         app_seal(&self.key, self.slot, self.epoch, self.ctr, pt)
@@ -665,6 +720,17 @@ impl E2e {
 /// SHA-256, for the tests.
 pub fn sha256(b: &[u8]) -> [u8; 32] {
     Sha256::digest(b).into()
+}
+
+/// (epoch, counter) of every APP packet a client sent through `tap` (client-to-relay DATA).
+pub fn app_sent(tap: &Tap) -> Vec<(u32, u64)> {
+    tap.seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|d| d.len() > 27 + 16 + 13 && d[1] == ty::DATA && d[27] == APP)
+        .map(|d| (u32::from_be_bytes(d[28..32].try_into().unwrap()), u64::from_be_bytes(d[32..40].try_into().unwrap())))
+        .collect()
 }
 
 // ------------------------------------------------------------------------------------------

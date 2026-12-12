@@ -52,6 +52,8 @@ pub struct RelayRoom {
     pub last_poll: u64,
     /// The finder room's guest slots (for resume credentials).
     pub guests: u8,
+    /// The finder room was made for a listing (the credential's flag).
+    pub listing: bool,
 }
 
 impl RelayRoom {
@@ -66,6 +68,7 @@ impl RelayRoom {
             announced: None,
             last_poll: now,
             guests: players.saturating_sub(1),
+            listing: false,
         }
     }
 

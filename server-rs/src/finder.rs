@@ -1683,10 +1683,10 @@ impl Rooms {
         true
     }
 
-    /// Guest slots of `room`.
+    /// Guest slots of `room`, and whether it is a listing's room (for resume credentials).
     #[must_use]
-    pub fn guests(&self, room: &RoomId) -> Option<u8> {
-        self.shared.rms().rooms.get(room).map(|r| r.guests)
+    pub fn kind(&self, room: &RoomId) -> Option<(u8, bool)> {
+        self.shared.rms().rooms.get(room).map(|r| (r.guests, r.for_listing))
     }
 
     /// The host re-attaches to `room` with a verified resume credential (after a restart, or
@@ -1695,7 +1695,9 @@ impl Rooms {
     /// `relay_players_per_room - 1`), after the same caps as a new room (per key, per address
     /// of `addr`, `rooms_max`; `aged` as for a new room) and a ban check. Each `roster` guest
     /// not in `blocked` (key hashes; they are also recorded as blocked) gets its slot reserved
-    /// for `reserve_ms`, re-attachable only through [`Rooms::resume_guest`]. `None`: refuse.
+    /// for `reserve_ms`, re-attachable only through [`Rooms::resume_guest`]. A `listing` room is
+    /// a listing's room again: linked to the host's live listing if that has no live room yet,
+    /// else to the next listing the host publishes. `None`: refuse.
     #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub fn resume_host(
@@ -1703,6 +1705,7 @@ impl Rooms {
         room: &RoomId,
         host: &[u8; 32],
         guests: u8,
+        listing: bool,
         roster: &[(u8, [u8; 32])],
         blocked: &HashSet<[u8; 32]>,
         aged: bool,
@@ -1715,6 +1718,8 @@ impl Rooms {
             return None;
         }
         let finder = Finder { shared: sh.clone() };
+        // Lock order lst -> rms (the listing link).
+        let lst = listing.then(|| sh.lst());
         let mut g = sh.rms();
         let g = &mut *g;
         match g.rooms.get(room) {
@@ -1722,8 +1727,13 @@ impl Rooms {
             Some(_) => return None,
             None => {
                 let guests = guests.clamp(1, sh.max_guests);
-                finder.insert_room(g, *room, *host, None, guests, aged, addr, now_ms).ok()?;
+                let lid = lst
+                    .as_ref()
+                    .and_then(|l| l.by_host.get(host).copied().filter(|id| l.listings.get(id).is_some_and(|x| now_ms < x.expires)))
+                    .filter(|id| g.room_of(id, now_ms).is_none());
+                finder.insert_room(g, *room, *host, lid, guests, aged, addr, now_ms).ok()?;
                 let r = g.rooms.get_mut(room)?;
+                r.for_listing = listing;
                 for (slot, kh) in roster {
                     if blocked.contains(kh) {
                         r.blocked.insert(*kh);

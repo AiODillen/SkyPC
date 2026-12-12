@@ -15,8 +15,10 @@
 //! members out of the fast lane.
 //!
 //! The worker ticks once a second, logs its counters every `log_every` (counters only) and sends
-//! without waiting (a full socket buffer drops the datagram). If the worker ends or panics the
-//! reader is aborted; if the reader ends the worker returns an error. Time comes from the injected
+//! without waiting (a full socket buffer drops the datagram), except a burst to many members (the
+//! drain's CREDENTIAL and DRAIN, the stop's GONE): those wait for the socket, [`BURST`] at a time
+//! with a yield in between, so a full send buffer cannot swallow them. If the worker ends or panics
+//! the reader is aborted; if the reader ends the worker returns an error. Time comes from the injected
 //! [`Clock`] for everything the relay decides; tokio's timer only paces the tick and the log.
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
@@ -37,6 +39,25 @@ use crate::limits::TokenBucket;
 
 /// Fast items per slow (and per demoted) item in the worker's cycle.
 pub const SLOW_EVERY: u32 = 8;
+/// Datagrams one worker turn sends without waiting; a larger batch is a burst (paced).
+pub const BURST: usize = 64;
+
+/// Send `out`: a small batch without waiting (UDP: a full buffer drops), a burst waiting for the
+/// socket, [`BURST`] datagrams per yield.
+async fn flush(sock: &UdpSocket, out: &mut Vec<Out>) {
+    if out.len() <= BURST {
+        for o in out.drain(..) {
+            let _ = sock.try_send_to(&o.bytes, o.dst);
+        }
+        return;
+    }
+    for (i, o) in out.drain(..).enumerate() {
+        let _ = sock.send_to(&o.bytes, o.dst).await;
+        if (i + 1) % BURST == 0 {
+            tokio::task::yield_now().await;
+        }
+    }
+}
 
 /// A queue lane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,19 +240,21 @@ pub async fn serve(
 
 /// The runner's shutdown signals.
 pub struct Control {
-    /// Set: start the drain ([`Relay::begin_drain`]): refuse new members, announce.
+    /// Set: start the drain ([`Relay::begin_drain`]): refuse new members, announce DRAIN with
+    /// `drain_s`, keep relaying for exactly that long, then stop (GONE restart).
     pub drain: watch::Receiver<bool>,
-    /// Set (or its sender dropped): send every member GONE(restart) and return.
+    /// Set (or its sender dropped): send every member GONE(restart) and return at once.
     pub stop: watch::Receiver<bool>,
-    /// The drain deadline announced in DRAIN, seconds.
+    /// The drain time announced in DRAIN and kept, seconds.
     pub drain_s: u64,
 }
 
 type Done = (super::ResumeJob, Option<std::collections::HashSet<[u8; 32]>>);
 
-/// Serve `relay` on `sock` with a drain: when `ctl.drain` is set the relay refuses new members
-/// and tells the members (CREDENTIAL, DRAIN); when `ctl.stop` is set it sends GONE(restart)
-/// and returns. Host RESUMEs get their block lookup here (spawned, off the worker).
+/// Serve `relay` on `sock` with a drain: when `ctl.drain` is set the relay refuses new members,
+/// tells the members (CREDENTIAL, DRAIN `drain_s`) and keeps relaying for `drain_s`; then (or as
+/// soon as `ctl.stop` is set) it sends GONE(restart) and returns. Host RESUMEs get their block
+/// lookup here (spawned, off the worker, cut off after the relay's lookup timeout).
 ///
 /// # Errors
 /// An error if the reader task ended (the worker cannot go on without it).
@@ -244,8 +267,10 @@ pub async fn serve_with(
     ctl: Control,
 ) -> std::io::Result<()> {
     let Control { drain: mut drain_rx, stop: mut shutdown, drain_s } = ctl;
-    let (done_tx, mut done_rx) = mpsc::channel::<Done>(super::RESUME_JOBS_MAX.max(1));
+    let (done_tx, mut done_rx) = mpsc::channel::<Done>(relay.resume_jobs_max().max(1));
     let check = relay.resume_check();
+    let lookup_timeout = relay.resume_lookup_timeout();
+    let mut stop_at: Option<tokio::time::Instant> = None;
     let sock = Arc::new(sock);
     let q = opts.queue.max(1);
     let (ftx, mut frx) = mpsc::channel::<Item>(q);
@@ -293,13 +318,16 @@ pub async fn serve_with(
     loop {
         // The drain first: a stop that comes right after it still finds the members told.
         if !relay.draining() && *drain_rx.borrow_and_update() {
-            relay.begin_drain(clock.now_ms(), u16::try_from(drain_s).unwrap_or(u16::MAX), &mut out);
+            // DRAIN tells the truth: the relay keeps serving for exactly the announced time.
+            let secs = u16::try_from(drain_s).unwrap_or(u16::MAX);
+            stop_at = Some(tokio::time::Instant::now() + Duration::from_secs(u64::from(secs)));
+            relay.begin_drain(clock.now_ms(), secs, &mut out);
+            flush(&sock, &mut out).await;
         }
-        if stop_now || shutdown.has_changed().unwrap_or(true) {
+        let deadline = stop_at.is_some_and(|t| tokio::time::Instant::now() >= t);
+        if stop_now || deadline || shutdown.has_changed().unwrap_or(true) {
             relay.stop(&mut out);
-            for o in out.drain(..) {
-                let _ = sock.try_send_to(&o.bytes, o.dst);
-            }
+            flush(&sock, &mut out).await;
             break;
         }
         while let Ok((job, blocks)) = done_rx.try_recv() {
@@ -356,7 +384,7 @@ pub async fn serve_with(
                             relay.finish_resume(clock.now_ms(), job, blocks, &mut out);
                         }
                     }
-                    () = tokio::time::sleep_until(next_tick.min(next_log)) => {}
+                    () = tokio::time::sleep_until(next_tick.min(next_log).min(stop_at.unwrap_or(next_tick))) => {}
                     () = wake.notified() => {}
                 }
             }
@@ -366,17 +394,15 @@ pub async fn serve_with(
                 Some(chk) => {
                     let (fut, tx) = (chk.blocks(job.host), done_tx.clone());
                     tokio::spawn(async move {
-                        let blocks = fut.await;
+                        // A hung store must not hold a job place: refused after the timeout.
+                        let blocks = tokio::time::timeout(lookup_timeout, fut).await.ok().flatten();
                         let _ = tx.send((job, blocks)).await;
                     });
                 }
                 None => relay.finish_resume(clock.now_ms(), job, None, &mut out),
             }
         }
-        for o in out.drain(..) {
-            // Never wait on a full send buffer: the datagram is dropped (UDP semantics).
-            let _ = sock.try_send_to(&o.bytes, o.dst);
-        }
+        flush(&sock, &mut out).await;
     }
     Ok(())
 }

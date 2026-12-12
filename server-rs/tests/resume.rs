@@ -11,7 +11,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use skypc_server::auth::{BanCheck, MemoryKeys};
 use skypc_server::events::Hub;
 use skypc_server::finder::{Finder, RoomId, Ticket, key_hash};
-use skypc_server::relay::credential::{BlocksFuture, CRED_LEN, Credential, ROSTER_LEN, ResumeCheck, roster, roster_entries};
+use skypc_server::relay::credential::{self, BlocksFuture, CRED_LEN, Credential, ROSTER_LEN, ResumeCheck, roster, roster_entries};
 use skypc_server::relay::session::x25519_public;
 use skypc_server::relay::wire::client::{Inbound, Relayed};
 use skypc_server::relay::wire::{self, ConnId, client, gone, peer, ty};
@@ -104,6 +104,8 @@ struct Member {
     rx: Inbound,
     /// The newest credential and roster.
     cred: Option<([u8; CRED_LEN], [u8; ROSTER_LEN])>,
+    /// (Host) key hashes it kicked, for its RESUME.
+    kicked: Vec<[u8; 32]>,
 }
 
 impl Member {
@@ -175,7 +177,7 @@ impl Env {
         let out = self.send(addr, &client::join(&c, ticket, &pk(&key), &ep, &sig));
         let w = out.iter().find(|o| o.dst == addr && o.bytes[1] == ty::WELCOME).unwrap_or_else(|| panic!("{out:?}"));
         let s = client::accept_welcome(&w.bytes, &c, ticket, &es, &ep).unwrap();
-        Member { key, addr, conn: s.conn, slot: s.slot, up: s.up, ctr: 0, rx: s.inbound, cred: None }
+        Member { key, addr, conn: s.conn, slot: s.slot, up: s.up, ctr: 0, rx: s.inbound, cred: None, kicked: Vec::new() }
     }
 
     /// Host `seed` and `guests` guests, joined from 203.0.`net`.x; every member then sends one
@@ -233,11 +235,24 @@ impl Env {
         cred: &[u8; CRED_LEN],
         ros: &[u8; ROSTER_LEN],
     ) -> (Vec<Out>, Option<client::Session>) {
+        self.resume_kicked(key, addr, cred, ros, &[])
+    }
+
+    /// [`Env::resume_raw`] with the host's kicked list.
+    fn resume_kicked(
+        &mut self,
+        key: &SigningKey,
+        addr: SocketAddr,
+        cred: &[u8; CRED_LEN],
+        ros: &[u8; ROSTER_LEN],
+        kicked: &[[u8; 32]],
+    ) -> (Vec<Out>, Option<client::Session>) {
         let c = self.cookie(addr);
         let es = [key.to_bytes()[1] ^ 0x3C; 32];
         let ep = x25519_public(&es);
-        let sig = key.sign(&wire::resume_signed_bytes(&c, cred, &ep, ros)).to_bytes();
-        let mut out = self.send(addr, &client::resume(&c, cred, &pk(key), &ep, &sig, ros));
+        let k = credential::kicked(kicked);
+        let sig = key.sign(&wire::resume_signed_bytes(&c, cred, &ep, ros, &k)).to_bytes();
+        let mut out = self.send(addr, &client::resume(&c, cred, &pk(key), &ep, &sig, ros, &k));
         for job in self.relay.take_resume_jobs() {
             let b = self.check.blocks_of(&job.host);
             self.relay.finish_resume(self.now, job, Some(b), &mut out);
@@ -251,7 +266,8 @@ impl Env {
     fn resume(&mut self, m: &mut Member) -> Vec<Out> {
         let (cred, ros) = m.cred.unwrap();
         let key = m.key.clone();
-        let (out, s) = self.resume_raw(&key, m.addr, &cred, &ros);
+        let kicked = m.kicked.clone();
+        let (out, s) = self.resume_kicked(&key, m.addr, &cred, &ros, &kicked);
         let s = s.unwrap_or_else(|| panic!("resume refused: {:?}", kinds(&out)));
         assert_eq!(s.slot, m.slot, "same slot");
         (m.conn, m.up, m.rx, m.ctr) = (s.conn, s.up, s.inbound, 0);
@@ -319,7 +335,7 @@ fn resume_credential_forged_is_refused() {
     e.check.register(&thief);
     assert!(e.resume_refused(&thief, v4(9, 9, 1), &hc, &hr));
     // A credential minted with another secret.
-    let other = Credential::mint(&[1; 32], &rid, 0, 3, &key_hash(&pk(&h.key)), &hr, e.now + 60_000);
+    let other = Credential::mint(&[1; 32], &rid, 0, 3, false, &key_hash(&pk(&h.key)), &hr, e.now + 60_000);
     assert!(e.resume_refused(&h.key, h.addr, &other, &hr));
     assert_eq!(e.finder.rooms().len(), 0, "no refusal made a room");
     // A new secret (revocation) voids every old credential.
@@ -339,7 +355,7 @@ fn resume_credential_expires() {
     e.restart();
     assert!(e.resume_refused(&h.key, h.addr, &hc, &hr), "expired at the TTL");
     // One from the far future (minted with a longer TTL than the relay allows) is refused too.
-    let far = Credential::mint(&SECRET, &[7; 16], 0, 3, &key_hash(&pk(&h.key)), &hr, e.now + TTL + 1);
+    let far = Credential::mint(&SECRET, &[7; 16], 0, 3, false, &key_hash(&pk(&h.key)), &hr, e.now + TTL + 1);
     assert!(e.resume_refused(&h.key, h.addr, &far, &hr));
 }
 
@@ -484,4 +500,169 @@ fn credentials_bind_the_roster_and_follow_its_changes() {
     // No credential with every answer: only when due.
     let out = e.keep(&mut h);
     assert_eq!(kinds(&out), vec![ty::KEEP_ACK]);
+}
+
+// ------------------------------------------------------------------------------------------
+// Fix round 1.
+
+#[test]
+fn kick_then_crash_keeps_the_guest_out() {
+    // The host kicks and the process dies before the host sends anything else: the only
+    // credential the host got after the kick must already leave the guest out.
+    let mut e = env();
+    let (_rid, mut h, mut gs) = e.room(200, 2, 20);
+    let out = e.msg(&mut h, ty::KICK, &[1], &[]);
+    assert!(gs[0].take(&out).contains(&Relayed::Gone(gone::KICKED)));
+    let (_, r) = h.cred.unwrap();
+    assert_eq!(roster_entries(&r).unwrap(), vec![(2, key_hash(&pk(&gs[1].key)))], "the KICK's own answer");
+    e.restart();
+    e.resume(&mut h);
+    let (kc, kr) = gs[0].cred.unwrap();
+    let k = gs[0].key.clone();
+    assert!(e.resume_refused(&k, gs[0].addr, &kc, &kr), "kicked guest stays out");
+    e.resume(&mut gs[1]);
+}
+
+#[test]
+fn kicked_or_left_guest_cannot_replay_into_live_room() {
+    let mut e = env();
+    let (_rid, mut h, mut gs) = e.room(210, 2, 21);
+    let out = e.msg(&mut h, ty::KICK, &[1], &[]);
+    gs[0].take(&out);
+    let out = e.msg(&mut gs[1], ty::LEAVE, &[], &[]);
+    gs[1].take(&out);
+    for g in &gs {
+        let (c, r) = g.cred.unwrap();
+        assert!(e.resume_refused(&g.key, SocketAddr::new(g.addr.ip(), 50_000), &c, &r), "no restart, slot {}", g.slot);
+    }
+    // The host's own reconnect into its live room still works.
+    e.resume(&mut h);
+}
+
+/// Blocks that never come (a hung store).
+struct Hang(Check);
+
+impl BanCheck for Hang {
+    fn banned(&self, key: &[u8; 32]) -> bool {
+        self.0.banned(key)
+    }
+}
+
+impl ResumeCheck for Hang {
+    fn account(&self, key: &[u8; 32], now: u64) -> Option<bool> {
+        self.0.account(key, now)
+    }
+
+    fn blocks(&self, _key: [u8; 32]) -> BlocksFuture {
+        Box::pin(std::future::pending())
+    }
+}
+
+/// The first answer within `wait`: Some(true) REFUSED, Some(false) anything else.
+async fn answer(s: &tokio::net::UdpSocket, wait: std::time::Duration) -> Option<bool> {
+    let mut buf = [0u8; 1500];
+    match tokio::time::timeout(wait, s.recv_from(&mut buf)).await {
+        Ok(Ok((n, _))) => Some(buf[..n] == wire::refused()),
+        _ => None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resume_lookup_times_out_and_the_job_cap_holds() {
+    use skypc_server::relay::serve::{Control, ServeOpts, Shed, serve_with};
+    use tokio::net::UdpSocket;
+    use tokio::sync::watch;
+    use tokio::time::{Duration, Instant, timeout};
+
+    let config = Config { resume_jobs_max: 2, resume_lookup_timeout_ms: 400, ..cfg() };
+    let check = Arc::new(Hang(Check::default()));
+    let clock = Arc::new(TestClock::new(T0));
+    let hub = Arc::new(Hub::new(&config, clock.clone() as Arc<dyn Clock>, Arc::new(MemoryKeys::default()), check.clone()));
+    let finder = Finder::new(&config, hub, check.clone());
+    let mut relay = Relay::new(&config, &finder, T0);
+    relay.enable_resume(SECRET, TTL, check.clone());
+    let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let addr = sock.local_addr().unwrap();
+    let (stop_tx, stop) = watch::channel(false);
+    let (_drain_tx, drain) = watch::channel(false);
+    let ctl = Control { drain, stop, drain_s: 0 };
+    let task = tokio::spawn(serve_with(sock, relay, clock, ServeOpts::from_config(&config), Arc::new(Shed::default()), ctl));
+    // Hosts with valid credentials for rooms that are gone.
+    let send_resume = |seed: u16| {
+        let key = sk(seed);
+        check.0.register(&key);
+        async move {
+            let s = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            s.send_to(&client::hello(), addr).await.unwrap();
+            let mut buf = [0u8; 1500];
+            let (n, _) = timeout(Duration::from_secs(2), s.recv_from(&mut buf)).await.unwrap().unwrap();
+            assert_eq!(n, wire::COOKIE_LEN);
+            let cookie: [u8; 16] = buf[2..18].try_into().unwrap();
+            let ros = roster(&[]).unwrap();
+            let mut room = [0u8; 16];
+            room[..2].copy_from_slice(&seed.to_be_bytes());
+            let cred = Credential::mint(&SECRET, &room, 0, 1, false, &key_hash(&pk(&key)), &ros, T0 + 60_000);
+            let k = credential::kicked(&[]);
+            let ep = x25519_public(&[3; 32]);
+            let sig = key.sign(&wire::resume_signed_bytes(&cookie, &cred, &ep, &ros, &k)).to_bytes();
+            s.send_to(&client::resume(&cookie, &cred, &pk(&key), &ep, &sig, &ros, &k), addr).await.unwrap();
+            s
+        }
+    };
+    let t0 = Instant::now();
+    let a = send_resume(300).await;
+    let b = send_resume(301).await;
+    let c = send_resume(302).await;
+    // Two lookups in flight: the third is refused at once.
+    assert_eq!(answer(&c, Duration::from_millis(300)).await, Some(true), "over the job cap");
+    // The hung lookups time out: REFUSED, and their places are free again.
+    assert_eq!(answer(&a, Duration::from_secs(3)).await, Some(true));
+    assert_eq!(answer(&b, Duration::from_secs(3)).await, Some(true));
+    assert!(t0.elapsed() >= Duration::from_millis(350), "{:?}", t0.elapsed());
+    let d = send_resume(303).await;
+    assert_eq!(answer(&d, Duration::from_millis(200)).await, None, "a free place: the lookup runs");
+    assert_eq!(answer(&d, Duration::from_secs(3)).await, Some(true));
+    stop_tx.send(true).unwrap();
+    task.await.unwrap().unwrap();
+}
+
+#[test]
+fn stale_host_credential_cannot_resurrect_a_kicked_guest() {
+    // The host's newest credential (the one after the kick) never arrived: it resumes with an
+    // older one that still lists the guest. Its RESUME lists the kick, so the guest stays out.
+    let mut e = env();
+    let (_rid, mut h, mut gs) = e.room(220, 2, 22);
+    let stale = h.cred.unwrap();
+    let kicked = key_hash(&pk(&gs[0].key));
+    let out = e.msg(&mut h, ty::KICK, &[1], &[]);
+    gs[0].take(&out);
+    h.cred = Some(stale);
+    h.kicked.push(kicked);
+    e.restart();
+    e.resume(&mut h);
+    let (kc, kr) = gs[0].cred.unwrap();
+    let k = gs[0].key.clone();
+    assert!(e.resume_refused(&k, gs[0].addr, &kc, &kr), "kicked guest stays out");
+    e.resume(&mut gs[1]);
+    // Nor can it join afresh: the kick is recorded in the resumed room.
+    assert!(e.finder.rooms().is_blocked(&_rid, &kicked));
+}
+
+#[test]
+fn resumed_room_keeps_its_listing_flag() {
+    let mut e = env();
+    let (rid, mut h, _gs) = e.room(230, 1, 23);
+    let (c, _) = h.cred.unwrap();
+    assert_eq!(c[3], 0, "an invitation room");
+    // A listing's room carries the flag under the MAC; a resumed one is a listing's room again.
+    let flagged = Credential::mint(&SECRET, &rid, 0, 1, true, &key_hash(&pk(&h.key)), &roster(&[]).unwrap(), e.now + 60_000);
+    e.restart();
+    h.cred = Some((flagged, roster(&[]).unwrap()));
+    e.resume(&mut h);
+    e.keep(&mut h);
+    e.now += TTL / 2;
+    let mut out = Vec::new();
+    e.relay.tick(e.now, &mut out);
+    e.keep(&mut h);
+    assert_eq!(h.cred.unwrap().0[3], 1, "the refreshed credential keeps the flag");
 }

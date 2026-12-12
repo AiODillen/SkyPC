@@ -233,23 +233,37 @@ pseudonymous identifier; no IP address is ever written to disk.
 
 ## Restart and drain
 
-- **SIGTERM / SIGINT** start the drain (`src/run.rs`): the API stops accepting, requests in flight finish, waiting
-  long-polls answer `[]` at once; the relay refuses new JOINs and RESUMEs and sends every member a fresh resume
-  credential and a sealed DRAIN. When the API is done, or after `drain_s` (20 s), the relay sends every member a sealed
-  GONE(restart) and stops; then the sweep stops and the store's writer is flushed (WAL checkpoint). Exit code 0. A
-  second signal exits at once (code 1) without the rest of the drain. Give the service manager a stop timeout above
-  `drain_s` + 5 s (e.g. `TimeoutStopSec=30`, `docker stop -t 30`).
+- **SIGTERM / SIGINT** start the drain (`src/run.rs`; the handlers are installed before the start, so a signal while
+  starting drains too): the API stops accepting, requests in flight finish (at most `drain_s`), waiting long-polls
+  answer `[]` at once; the relay refuses new JOINs and RESUMEs and sends every member a fresh resume credential and a
+  sealed DRAIN announcing `drain_s`. The relay keeps relaying for exactly that long (the number is true), then sends
+  every member a sealed GONE(restart) and stops; then the sweep stops and the store's writer is flushed (WAL
+  checkpoint). Exit code 0. So a stop takes `drain_s` (20 s) when the relay is on. A second signal exits at once (code
+  1) without the rest of the drain. Give the service manager a stop timeout above `drain_s` + 5 s (e.g.
+  `TimeoutStopSec=30`, `docker stop -t 30`). The drain's bursts to all members are paced (they wait for the socket).
 - **Rooms survive a restart without any room state on disk.** Each relay member holds a credential (an HMAC with the
-  resume secret over room id, slot, guest slots, expiry, its key hash and, for the host, the guests' key hashes). After
-  the restart the host's RESUME re-makes the room (same id) after the same checks as a new room: registered and not
-  banned, the per-key and per-address room caps and `rooms_max`, and the host's blocks from the store; only the
-  host's guests can then re-attach, each for 60 s. Kicked guests are not in the host's newer credentials, so they
-  cannot come back; banned, deleted and blocked keys are refused. Credentials live `resume_credential_ttl_s` (600)
-  after their last refresh (every half of it while connected).
-- **The resume secret**: `resume_secret_path = "/var/lib/skypc/resume.key"` (next to the store). Created on first
-  start with mode 0600 (32 random bytes); the server refuses to start if the file is readable by group or others, or is
-  not 32 bytes. It is never logged. **Back it up with the store** if rooms should survive a restore; without the
-  setting the secret is random per process and rooms do not survive restarts (players reconnect through the finder).
+  resume secret over room id, slot, guest slots, the listing flag, expiry, its key hash and, for the host, the key
+  hashes of the guests connected when it was made). After the restart the host's RESUME re-makes the room (same id)
+  after the same checks as a new room: registered and not banned, the per-key and per-address room caps and
+  `rooms_max`, and the host's blocks from the store. Then only the roster's guests can re-attach, each within 60 s,
+  except keys blocked in the store and keys on the kicked list the host's RESUME carries (signed by the host; it only
+  takes guests out). What holds exactly: a guest kicked by an honest host stays out (the host's kicked list, and the
+  credential the host gets in the KICK's own answer no longer lists it); a blocked, banned or deleted key is refused; a
+  kicked or departed guest cannot replay its credential into the live room. A host that resumes with an older
+  credential and leaves a kick off its list can re-admit that guest (its own decision, as an invitation would be), and a
+  host can re-make a room it closed itself while its credential lives (10 minutes). A listing's room is re-linked to the
+  host's listing (the next one it publishes), not doubled. Credentials live `resume_credential_ttl_s` (600) after
+  their last refresh (every half of it while connected).
+- Host RESUMEs wait for their block lookup in the store: at most `resume_jobs_max` (256) at once, each at most
+  `resume_lookup_timeout_ms` (5000 ms); over either, REFUSED (the client retries, see the wire document).
+- **The resume secret**: by default `resume.key` next to the store (`store_path`'s directory); set
+  `resume_secret_path` to put it elsewhere. Created on first start: 32 random bytes written to a temporary file (0600),
+  synced, renamed into place, directory synced. An empty file (a crash while creating it) is replaced with a new secret
+  (logged). The file must be a regular file (no symbolic link) readable only by its owner and exactly 32 bytes. If it
+  cannot be used (or the store is `:memory:`) the server **logs a warning and starts with a random secret**: rooms then
+  do not survive a restart (players reconnect through the finder). It is never logged. **Back it up with the store** if
+  rooms should survive a restore.
 - **Revoking every credential**: stop the server, delete (or replace) the secret file, start it. All rooms then end at
   the restart.
-- Config: `drain_s` (20), `resume_credential_ttl_s` (600), `resume_secret_path` (unset).
+- Config: `drain_s` (20), `resume_credential_ttl_s` (600), `resume_secret_path` (unset: next to the store),
+  `resume_jobs_max` (256), `resume_lookup_timeout_ms` (5000).

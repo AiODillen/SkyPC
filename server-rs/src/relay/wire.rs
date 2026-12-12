@@ -11,7 +11,7 @@
 //! | --- | --- | --- | --- |
 //! | 0x01 | HELLO | 2: zero padding 62 | [`HELLO_LEN`] 64 |
 //! | 0x03 | JOIN | 2: cookie 16, 18: ticket 16, 34: Ed25519 key 32, 66: X25519 ephemeral 32, 98: signature 64, 162: zero padding 86 | [`JOIN_LEN`] 248 |
-//! | 0x12 | RESUME | 2: cookie 16, 18: credential 48, 66: Ed25519 key 32, 98: X25519 ephemeral 32, 130: signature 64, 194: roster 100 | [`RESUME_LEN`] 294 |
+//! | 0x12 | RESUME | 2: cookie 16, 18: credential 48, 66: Ed25519 key 32, 98: X25519 ephemeral 32, 130: signature 64, 194: roster 100, 294: kicked 257 | [`RESUME_LEN`] 551 |
 //!
 //! Member messages: `2: conn 16, 18: counter u64, 26: fields, [body], mac 16 (last 16 bytes)`.
 //! The MAC is HMAC-SHA256 under the connection's up key, truncated to 16 bytes, over **every
@@ -52,8 +52,8 @@
 //! | --- | --- | --- | --- |
 //! | 0x07 | DELIVER | 10: from slot u8, 11: sender counter u64, 19: body | 35 + body |
 //! | 0x09 | KEEP_ACK | - | 26 |
-//! | 0x0C | PEER | 10: slot u8, 11: event u8 ([`peer`]), 12: key hash 32 | 60 |
-//! | 0x0E | GONE | 10: reason u8 ([`gone`]) | 27 |
+//! | 0x0C | PEER | 10: slot u8, 11: event u8 ([`mod@peer`]), 12: key hash 32 | 60 |
+//! | 0x0E | GONE | 10: reason u8 ([`mod@gone`]) | 27 |
 //! | 0x11 | REBOUND | 10: conn 16 | 42 |
 //! | 0x13 | CREDENTIAL | 10: credential 48, 58: roster 100 ([`super::credential`]) | 174 |
 //! | 0x14 | DRAIN | 10: seconds until the relay stops u16 | 28 |
@@ -97,7 +97,7 @@
 //!   members fit inside it (a rejoin that replaces the same key's connection at the same address
 //!   sends no GONE to that address, so this is the largest burst); COOKIE is smaller than HELLO; REFUSED is 2 bytes.
 
-use super::credential::{CRED_LEN, ROSTER_LEN};
+use super::credential::{CRED_LEN, KICKED_LEN, ROSTER_LEN};
 
 /// Protocol version.
 pub const VERSION: u8 = 1;
@@ -153,10 +153,12 @@ pub const MAX_COUNTER: u64 = 1 << 40;
 pub const TO_ALL: u8 = 0xFF;
 /// Domain prefix of the JOIN signature.
 pub const SIGN_DOMAIN: &[u8] = b"SKYPC-RELAY\0";
-/// RESUME length: cookie, credential, key, ephemeral, signature, roster.
-pub const RESUME_LEN: usize = 2 + 16 + CRED_LEN + 32 + 32 + 64 + ROSTER_LEN;
+/// RESUME length: cookie, credential, key, ephemeral, signature, roster, kicked.
+pub const RESUME_LEN: usize = 2 + 16 + CRED_LEN + 32 + 32 + 64 + ROSTER_LEN + KICKED_LEN;
 /// Where the RESUME roster starts.
 pub const RESUME_ROSTER_AT: usize = 2 + 16 + CRED_LEN + 32 + 32 + 64;
+/// Where the RESUME kicked list starts.
+pub const RESUME_KICKED_AT: usize = RESUME_ROSTER_AT + ROSTER_LEN;
 /// CREDENTIAL length (sealed: credential and roster).
 pub const CREDENTIAL_LEN: usize = SEALED_PREFIX + CRED_LEN + ROSTER_LEN + MAC_LEN;
 /// DRAIN length (sealed: seconds until the relay stops).
@@ -242,7 +244,7 @@ pub mod peer {
     pub const REPLACED: u8 = 5;
 }
 
-/// GONE reasons (same numbers as [`peer`] where they overlap).
+/// GONE reasons (same numbers as [`mod@peer`] where they overlap).
 pub mod gone {
     /// The LEAVE was taken.
     pub const LEFT: u8 = 2;
@@ -304,8 +306,27 @@ pub struct Member<'a> {
     pub authed: &'a [u8],
 }
 
+/// The fields of a RESUME (boxed: the largest packet).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resume {
+    /// The relay's cookie for this source address.
+    pub cookie: [u8; 16],
+    /// The credential.
+    pub cred: [u8; CRED_LEN],
+    /// The member's Ed25519 identity key.
+    pub key: [u8; 32],
+    /// The member's ephemeral X25519 public key.
+    pub eph: [u8; 32],
+    /// Signature over [`resume_signed_bytes`].
+    pub sig: [u8; 64],
+    /// The roster the credential binds (all zero for a guest).
+    pub roster: [u8; ROSTER_LEN],
+    /// The key hashes the host kicked ([`super::credential::kicked`]; all zero for a guest).
+    pub kicked: [u8; KICKED_LEN],
+}
+
 /// A parsed client datagram; borrows from the buffer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Packet<'a> {
     /// Ask for a cookie; `pad` zero bytes follow the header.
     Hello {
@@ -326,20 +347,7 @@ pub enum Packet<'a> {
         sig: [u8; 64],
     },
     /// Re-attach with a resume credential ([`super::credential`]).
-    Resume {
-        /// The relay's cookie for this source address.
-        cookie: [u8; 16],
-        /// The credential.
-        cred: [u8; CRED_LEN],
-        /// The member's Ed25519 identity key.
-        key: [u8; 32],
-        /// The member's ephemeral X25519 public key.
-        eph: [u8; 32],
-        /// Signature over [`resume_signed_bytes`].
-        sig: [u8; 64],
-        /// The roster the credential binds (all zero for a guest).
-        roster: [u8; ROSTER_LEN],
-    },
+    Resume(Box<Resume>),
     /// A member message.
     Member(Member<'a>),
 }
@@ -443,17 +451,19 @@ pub fn parse(buf: &[u8]) -> Result<Packet<'_>, WireError> {
         ty::RESUME => {
             exact(buf, RESUME_LEN)?;
             let roster = arr::<ROSTER_LEN>(buf, RESUME_ROSTER_AT).ok_or(short)?;
-            if super::credential::roster_entries(&roster).is_none() {
+            let kicked = arr::<KICKED_LEN>(buf, RESUME_KICKED_AT).ok_or(short)?;
+            if super::credential::roster_entries(&roster).is_none() || super::credential::kicked_entries(&kicked).is_none() {
                 return Err(WireError::Padding);
             }
-            Ok(Packet::Resume {
+            Ok(Packet::Resume(Box::new(Resume {
                 cookie: arr::<16>(buf, 2).ok_or(short)?,
                 cred: arr::<CRED_LEN>(buf, 18).ok_or(short)?,
                 key: arr::<32>(buf, 18 + CRED_LEN).ok_or(short)?,
                 eph: arr::<32>(buf, 50 + CRED_LEN).ok_or(short)?,
                 sig: arr::<64>(buf, 82 + CRED_LEN).ok_or(short)?,
                 roster,
-            })
+                kicked,
+            })))
         }
         t if ty::member(t) => member(buf, t).map(Packet::Member),
         _ => Err(WireError::Type),
@@ -475,8 +485,14 @@ pub fn join_signed_bytes(cookie: &[u8; 16], ticket: &[u8; 16], eph: &[u8; 32]) -
 
 /// The bytes a RESUME signs.
 #[must_use]
-pub fn resume_signed_bytes(cookie: &[u8; 16], cred: &[u8; CRED_LEN], eph: &[u8; 32], roster: &[u8; ROSTER_LEN]) -> Vec<u8> {
-    let mut m = Vec::with_capacity(SIGN_DOMAIN.len() + 2 + 16 + CRED_LEN + 32 + ROSTER_LEN);
+pub fn resume_signed_bytes(
+    cookie: &[u8; 16],
+    cred: &[u8; CRED_LEN],
+    eph: &[u8; 32],
+    roster: &[u8; ROSTER_LEN],
+    kicked: &[u8; KICKED_LEN],
+) -> Vec<u8> {
+    let mut m = Vec::with_capacity(SIGN_DOMAIN.len() + 2 + 16 + CRED_LEN + 32 + ROSTER_LEN + KICKED_LEN);
     m.extend_from_slice(SIGN_DOMAIN);
     m.push(VERSION);
     m.push(ty::RESUME);
@@ -484,6 +500,7 @@ pub fn resume_signed_bytes(cookie: &[u8; 16], cred: &[u8; CRED_LEN], eph: &[u8; 
     m.extend_from_slice(cred);
     m.extend_from_slice(eph);
     m.extend_from_slice(roster);
+    m.extend_from_slice(kicked);
     m
 }
 
@@ -583,7 +600,7 @@ pub mod client {
     use super::super::replay::ReplayWindow;
     use super::super::session::{Transcript, down_key, mac, mac_key, mac_ok, x25519};
     use super::{
-        CRED_LEN, CREDENTIAL_LEN, ConnId, DELIVER_OVERHEAD, DRAIN_LEN, GONE_LEN, HELLO_LEN, JOIN_LEN, KEEP_ACK_LEN,
+        CRED_LEN, CREDENTIAL_LEN, KICKED_LEN, ConnId, DELIVER_OVERHEAD, DRAIN_LEN, GONE_LEN, HELLO_LEN, JOIN_LEN, KEEP_ACK_LEN,
         MAC_LEN, MAX_COUNTER, MAX_DATAGRAM, PEER_LEN, REBOUND_LEN, RESUME_LEN, ROSTER_LEN, SEALED_PREFIX, VERSION,
         WELCOME_LEN, WELCOME_MAC_AT, arr, ty,
     };
@@ -648,9 +665,10 @@ pub mod client {
         v
     }
 
-    /// RESUME with a credential and the roster it binds (all zero for a guest). The KDF
-    /// transcript's `ticket` of a resumed connection is the credential's MAC (its last 16 bytes):
-    /// pass that to [`accept_welcome`].
+    /// RESUME with a credential, the roster it binds and the host's kicked list (both all zero
+    /// for a guest). The KDF transcript's `ticket` of a resumed connection is the credential's
+    /// MAC (its last 16 bytes): pass that to [`accept_welcome`].
+    #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub fn resume(
         cookie: &[u8; 16],
@@ -659,11 +677,12 @@ pub mod client {
         eph: &[u8; 32],
         sig: &[u8; 64],
         roster: &[u8; ROSTER_LEN],
+        kicked: &[u8; KICKED_LEN],
     ) -> Vec<u8> {
         let mut v = Vec::with_capacity(RESUME_LEN);
         v.push(VERSION);
         v.push(ty::RESUME);
-        for p in [&cookie[..], &cred[..], &key[..], &eph[..], &sig[..], &roster[..]] {
+        for p in [&cookie[..], &cred[..], &key[..], &eph[..], &sig[..], &roster[..], &kicked[..]] {
             v.extend_from_slice(p);
         }
         v
@@ -743,12 +762,12 @@ pub mod client {
         Peer {
             /// The member's slot.
             slot: u8,
-            /// [`super::peer`] event.
+            /// [`mod@super::peer`] event.
             event: u8,
             /// The member's key hash.
             key_hash: [u8; 32],
         },
-        /// Out of the room ([`super::gone`] reason).
+        /// Out of the room ([`mod@super::gone`] reason).
         Gone(u8),
         /// The connection moved.
         Rebound(ConnId),

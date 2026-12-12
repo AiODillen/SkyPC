@@ -6,8 +6,9 @@
 //! on disk ([`load_or_create_secret`], a 0600 file, never logged):
 //!
 //! ```text
-//! credential (48 bytes) = version 0x01 || slot u8 || guests u8 || zero 5 || expiry u64be (ms)
-//!                         || room 16 || mac 16
+//! credential (48 bytes) = version 0x01 || slot u8 || guests u8 || flags u8 || zero 4
+//!                         || expiry u64be (ms) || room 16 || mac 16
+//! flags                 = bit 0: the room is a listing's room (re-linked to the host's listing)
 //! mac = HMAC-SHA256(secret, "SKYPC-CRED\0" || credential[0..32] || key hash 32 || roster 100)[..16]
 //! roster (100 bytes)    = n u8 (0..=3) || n x (slot u8 || key hash 32) || zero padding
 //! ```
@@ -21,9 +22,12 @@
 //! banned, the per-key and per-address room caps and `rooms_max` (the RESUME's source address),
 //! and the host's blocks in the store (blocked roster members are dropped and stay out). Only the
 //! roster's guests may then re-attach, each with its own credential, at its slot, for
-//! [`RESERVE_MS`]; a guest's credential alone never creates a room. Kicked and blocked members are
-//! not in the host's newer credentials, so they cannot come back through a restart. A credential
-//! carries no authority beyond what its room had; revoke all of them by replacing the secret
+//! [`RESERVE_MS`]; a guest's credential alone never creates a room. The host's RESUME also lists
+//! the key hashes it kicked (signed, not MAC'd: it can only take guests out), and the relay sends
+//! the host a fresh credential right after every KICK, so a kicked guest comes back neither with
+//! an older host credential nor after a crash right after the kick. A credential carries no
+//! authority beyond what its room had; a host can re-make a room it closed while its credential
+//! lives (10 minutes), as it could make a new one. Revoke all of them by replacing the secret
 //! file (and restarting).
 use std::collections::HashSet;
 use std::future::Future;
@@ -54,9 +58,43 @@ pub const CRED_MAC_AT: usize = 32;
 /// A recreated room keeps each roster guest's slot this long, milliseconds.
 pub const RESERVE_MS: u64 = 60_000;
 const DOMAIN: &[u8] = b"SKYPC-CRED\0";
+/// Flags bit 0: a listing's room.
+pub const FLAG_LISTING: u8 = 0x01;
 
 /// A roster: the guests (slot, key hash) a host credential binds.
 pub type Roster = [u8; ROSTER_LEN];
+/// Key hashes a host's RESUME lists as kicked, at most.
+pub const KICKED_MAX: usize = 8;
+/// Kicked list length: count, [`KICKED_MAX`] key hashes.
+pub const KICKED_LEN: usize = 1 + KICKED_MAX * 32;
+/// A host's kicked list: `n u8 || n x key hash 32 || zero padding`.
+pub type Kicked = [u8; KICKED_LEN];
+
+/// Encode the newest [`KICKED_MAX`] of `hashes` (the last ones).
+#[must_use]
+pub fn kicked(hashes: &[[u8; 32]]) -> Kicked {
+    let newest = hashes.get(hashes.len().saturating_sub(KICKED_MAX)..).unwrap_or_default();
+    let mut out = [0u8; KICKED_LEN];
+    for (k, kh) in newest.iter().enumerate() {
+        for (o, b) in out.iter_mut().skip(1 + k * 32).zip(kh.iter()) {
+            *o = *b;
+        }
+    }
+    if let Some(n) = out.first_mut() {
+        *n = u8::try_from(newest.len()).unwrap_or(0);
+    }
+    out
+}
+
+/// The key hashes of `k`; `None` if malformed (count above [`KICKED_MAX`], non-zero padding).
+#[must_use]
+pub fn kicked_entries(k: &Kicked) -> Option<Vec<[u8; 32]>> {
+    let n = usize::from(*k.first()?);
+    if n > KICKED_MAX || k.get(1 + n * 32..)?.iter().any(|&b| b != 0) {
+        return None;
+    }
+    (0..n).map(|i| k.get(1 + i * 32..1 + (i + 1) * 32)?.try_into().ok()).collect()
+}
 
 /// Encode `entries` (at most [`ROSTER_MAX`], sorted by slot); `None` if there are too many.
 #[must_use]
@@ -113,6 +151,8 @@ pub struct Credential {
     pub slot: u8,
     /// The room's guest slots.
     pub guests: u8,
+    /// The room was made for a listing (re-linked to the host's listing after a restart).
+    pub listing: bool,
     /// Expiry, ms since the epoch.
     pub expiry: u64,
     /// The MAC (also the transcript's "ticket" of a RESUME).
@@ -130,19 +170,23 @@ fn tag(secret: &[u8; 32], head: &[u8], key_hash: &[u8; 32], roster: &Roster) -> 
 
 impl Credential {
     /// A credential for the member `key_hash` at `slot` of `room` (with `guests` guest slots),
-    /// binding `roster` (all zero for a guest), valid until `expiry` (ms).
+    /// binding `roster` (all zero for a guest), valid until `expiry` (ms); `listing`: the room is
+    /// a listing's room.
+    #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub fn mint(
         secret: &[u8; 32],
         room: &RoomId,
         slot: u8,
         guests: u8,
+        listing: bool,
         key_hash: &[u8; 32],
         roster: &Roster,
         expiry: u64,
     ) -> [u8; CRED_LEN] {
         let mut out = [0u8; CRED_LEN];
-        let head: Vec<u8> = [CRED_VERSION, slot, guests, 0, 0, 0, 0, 0]
+        let flags = if listing { FLAG_LISTING } else { 0 };
+        let head: Vec<u8> = [CRED_VERSION, slot, guests, flags, 0, 0, 0, 0]
             .into_iter()
             .chain(expiry.to_be_bytes())
             .chain(room.iter().copied())
@@ -171,7 +215,8 @@ impl Credential {
         max_ttl_ms: u64,
     ) -> Option<Self> {
         let head = bytes.get(..CRED_MAC_AT)?;
-        if head.first() != Some(&CRED_VERSION) || head.get(3..8)?.iter().any(|&b| b != 0) {
+        let flags = *head.get(3)?;
+        if head.first() != Some(&CRED_VERSION) || flags & !FLAG_LISTING != 0 || head.get(4..8)?.iter().any(|&b| b != 0) {
             return None;
         }
         let mac: [u8; 16] = bytes.get(CRED_MAC_AT..)?.try_into().ok()?;
@@ -187,44 +232,82 @@ impl Credential {
         if now_ms >= expiry || expiry > now_ms.saturating_add(max_ttl_ms) {
             return None;
         }
-        Some(Self { room, slot, guests, expiry, mac })
+        Some(Self { room, slot, guests, listing: flags & FLAG_LISTING != 0, expiry, mac })
     }
 }
 
 /// Read the 32-byte resume secret from `path`, or create it (0600, random) if it does not
-/// exist. Never logged.
+/// exist or is empty (a crash between create and write; logged). Never logged itself.
+///
+/// The file must be a regular file (a symbolic link is refused, also one swapped in between the
+/// check and the open) that only its owner can read. A new secret is written to a temporary
+/// file in the same directory, synced, renamed into place, and the directory is synced.
 ///
 /// # Errors
-/// The file cannot be read or created, is not exactly 32 bytes, or (Unix) can be read by
-/// anyone but its owner.
+/// The file cannot be read or created, is a link or not a regular file, is not exactly 32
+/// bytes, or (Unix) can be read by anyone but its owner.
 pub fn load_or_create_secret(path: &Path) -> std::io::Result<[u8; 32]> {
     let bad = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string());
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return create_secret(path),
+        Err(e) => return Err(e),
+    };
+    if !meta.file_type().is_file() {
+        return Err(bad("the resume secret must be a regular file, not a link"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o077 != 0 {
+            return Err(bad("the resume secret file must be private (chmod 600)"));
+        }
+    }
+    if meta.len() == 0 {
+        tracing::warn!("the resume secret file was empty; writing a new secret");
+        return create_secret(path);
+    }
+    let mut f = std::fs::File::open(path)?;
+    #[cfg(unix)]
+    {
+        // The file opened is the one checked (no link swapped in between).
+        use std::os::unix::fs::MetadataExt;
+        let opened = f.metadata()?;
+        if (opened.dev(), opened.ino()) != (meta.dev(), meta.ino()) {
+            return Err(bad("the resume secret file changed while it was opened"));
+        }
+    }
+    let mut buf = Vec::new();
+    Read::take(&mut f, 64).read_to_end(&mut buf)?;
+    <[u8; 32]>::try_from(buf.as_slice()).map_err(|_| bad("the resume secret file must hold 32 bytes"))
+}
+
+/// A new random secret at `path`: a temporary file (0600, `create_new`) in the same directory,
+/// synced, renamed into place, then the directory synced.
+fn create_secret(path: &Path) -> std::io::Result<[u8; 32]> {
+    let dir = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
+        _ => std::path::PathBuf::from("."),
+    };
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let n = super::session::random32();
+    let tmp = dir.join(format!(".{name}.{:02x}{:02x}{:02x}{:02x}.tmp", n[0], n[1], n[2], n[3]));
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-    match opts.open(path) {
-        Ok(mut f) => {
-            let s = super::session::random32();
-            f.write_all(&s)?;
-            f.sync_all()?;
-            Ok(s)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            let mut f = std::fs::File::open(path)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                if f.metadata()?.permissions().mode() & 0o077 != 0 {
-                    return Err(bad("the resume secret file must be private (chmod 600)"));
-                }
-            }
-            let mut buf = Vec::new();
-            f.read_to_end(&mut buf)?;
-            <[u8; 32]>::try_from(buf.as_slice()).map_err(|_| bad("the resume secret file must hold 32 bytes"))
-        }
-        Err(e) => Err(e),
+    let s = super::session::random32();
+    let written = (|| {
+        let mut f = opts.open(&tmp)?;
+        f.write_all(&s)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)?;
+        std::fs::File::open(&dir)?.sync_all()
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
+    written.map(|()| s)
 }
 
 /// A boxed future of the block lookup.
@@ -279,19 +362,55 @@ mod tests {
         let kh = [1u8; 32];
         let r = roster(&[(2, [9; 32]), (1, [8; 32])]).unwrap();
         assert_eq!(roster_entries(&r).unwrap(), vec![(1, [8; 32]), (2, [9; 32])]);
-        let c = Credential::mint(&s, &[3; 16], 0, 3, &kh, &r, 10_000);
+        let c = Credential::mint(&s, &[3; 16], 0, 3, true, &kh, &r, 10_000);
         let v = Credential::verify(&s, &c, &kh, &r, 5_000, 600_000).unwrap();
-        assert_eq!((v.room, v.slot, v.guests, v.expiry), ([3; 16], 0, 3, 10_000));
+        assert_eq!((v.room, v.slot, v.guests, v.listing, v.expiry), ([3; 16], 0, 3, true, 10_000));
+        let mut f = c;
+        f[3] = 0;
+        assert!(Credential::verify(&s, &f, &kh, &r, 5_000, 600_000).is_none(), "the flags are under the MAC");
+        f[3] = 3;
+        assert!(Credential::verify(&s, &f, &kh, &r, 5_000, 600_000).is_none(), "unknown flags");
         assert!(Credential::verify(&s, &c, &[2; 32], &r, 5_000, 600_000).is_none(), "other key");
         assert!(Credential::verify(&s, &c, &kh, &roster(&[]).unwrap(), 5_000, 600_000).is_none(), "other roster");
         assert!(Credential::verify(&[8; 32], &c, &kh, &r, 5_000, 600_000).is_none(), "other secret");
         assert!(Credential::verify(&s, &c, &kh, &r, 10_000, 600_000).is_none(), "expired");
         assert!(Credential::verify(&s, &c, &kh, &r, 5_000, 1_000).is_none(), "too far ahead");
-        let g = Credential::mint(&s, &[3; 16], 2, 3, &kh, &r, 10_000);
+        let g = Credential::mint(&s, &[3; 16], 2, 3, false, &kh, &r, 10_000);
         assert!(Credential::verify(&s, &g, &kh, &r, 5_000, 600_000).is_none(), "a guest has no roster");
         let mut bad = r;
         bad[99] = 1;
         assert!(roster_entries(&bad).is_none());
         assert!(roster(&[(1, [0; 32]); 4]).is_none());
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn secret_file_is_private_regular_and_recovers_from_empty() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("skypc-secret-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("resume.key");
+        let a = load_or_create_secret(&p).unwrap();
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(load_or_create_secret(&p).unwrap(), a, "kept");
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "no temporary file left");
+        // A crash between create and write leaves an empty file: a new secret.
+        std::fs::write(&p, b"").unwrap();
+        let b = load_or_create_secret(&p).unwrap();
+        assert_ne!(a, b);
+        assert_eq!(std::fs::read(&p).unwrap(), b.to_vec());
+        // A link is refused, even to a good file.
+        let l = d.join("link.key");
+        std::os::unix::fs::symlink(&p, &l).unwrap();
+        assert!(load_or_create_secret(&l).is_err());
+        // Readable by others, or the wrong size: refused.
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(load_or_create_secret(&p).is_err());
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::write(&p, [1u8; 31]).unwrap();
+        assert!(load_or_create_secret(&p).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
 }

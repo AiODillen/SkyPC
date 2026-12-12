@@ -70,7 +70,7 @@ use crate::config::Config;
 use crate::finder::{Finder, RoomId, RoomSlot, Rooms, Tickets, Toucher, key_hash};
 use crate::limits::TokenBucket;
 
-use self::credential::{CRED_LEN, Credential, ResumeCheck, Roster};
+use self::credential::{Credential, ResumeCheck};
 
 use self::replay::ReplayWindow;
 use self::room::{Budget, RelayRoom, overhead};
@@ -84,10 +84,6 @@ pub const TOUCH_EVERY_MS: u64 = 1000;
 pub const POLL_EVERY_MS: u64 = 1000;
 /// Other members count as idle (for the share rule) after this long without forwarded DATA.
 pub const OTHERS_IDLE_MS: u64 = 2000;
-/// Host RESUMEs waiting for their block lookup at once; more are refused.
-pub const RESUME_JOBS_MAX: usize = 256;
-/// A host RESUME whose block lookup takes longer than this is refused, milliseconds.
-pub const RESUME_JOB_TIMEOUT_MS: u64 = 10_000;
 
 /// The (connection, address) pairs that proved themselves: the socket reader's fast path.
 pub type Known = Arc<RwLock<HashSet<(ConnId, SocketAddr)>>>;
@@ -247,6 +243,8 @@ pub struct Relay {
     resume: Option<ResumeCfg>,
     jobs: Vec<ResumeJob>,
     jobs_out: usize,
+    jobs_max: usize,
+    job_timeout_ms: u64,
     draining: bool,
     #[cfg(feature = "testing")]
     panic_next: bool,
@@ -271,6 +269,7 @@ pub struct ResumeJob {
     relay_secret: [u8; 32],
     shared: [u8; 32],
     roster: Vec<(u8, [u8; 32])>,
+    kicked: Vec<[u8; 32]>,
     aged: bool,
 }
 
@@ -375,6 +374,8 @@ impl Relay {
             resume: None,
             jobs: Vec::new(),
             jobs_out: 0,
+            jobs_max: config.resume_jobs_max.max(1),
+            job_timeout_ms: config.resume_lookup_timeout_ms.max(1),
             draining: false,
             #[cfg(feature = "testing")]
             panic_next: false,
@@ -397,6 +398,18 @@ impl Relay {
     /// Host RESUMEs waiting for their block lookup (taken once).
     pub fn take_resume_jobs(&mut self) -> Vec<ResumeJob> {
         std::mem::take(&mut self.jobs)
+    }
+
+    /// Block lookups in flight at most (`resume_jobs_max`).
+    #[must_use]
+    pub fn resume_jobs_max(&self) -> usize {
+        self.jobs_max
+    }
+
+    /// How long a block lookup may take (`resume_lookup_timeout_ms`); the runner gives up then.
+    #[must_use]
+    pub fn resume_lookup_timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.job_timeout_ms)
     }
 
     /// Is the relay draining?
@@ -502,9 +515,7 @@ impl Relay {
             Packet::Join { cookie, ticket, key, eph, sig } => {
                 self.join(now_ms, src, &cookie, &ticket, &key, &eph, &sig, out);
             }
-            Packet::Resume { cookie, cred, key, eph, sig, roster } => {
-                self.resume(now_ms, src, &cookie, &cred, &key, &eph, &sig, &roster, out);
-            }
+            Packet::Resume(p) => self.resume(now_ms, src, &p, out),
             Packet::Member(m) => self.member(now_ms, src, datagram.len(), &m, out),
         }
     }
@@ -521,7 +532,8 @@ impl Relay {
         }
         // Jobs nobody took (no runner): forget them so they do not hold the cap.
         let before = self.jobs.len();
-        self.jobs.retain(|j| now_ms.saturating_sub(j.at) < RESUME_JOB_TIMEOUT_MS);
+        let limit = self.job_timeout_ms;
+        self.jobs.retain(|j| now_ms.saturating_sub(j.at) < limit);
         self.jobs_out = self.jobs_out.saturating_sub(before - self.jobs.len());
         let idle: Vec<ConnId> = self
             .conns
@@ -635,69 +647,60 @@ impl Relay {
         self.attach(now, src, rs, &a, out);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn resume(
-        &mut self,
-        now: u64,
-        src: SocketAddr,
-        cookie: &[u8; 16],
-        cred: &[u8; CRED_LEN],
-        key: &[u8; 32],
-        eph: &[u8; 32],
-        sig: &[u8; 64],
-        roster: &Roster,
-        out: &mut Vec<Out>,
-    ) {
-        if !self.admit(now, src, cookie) {
+    fn resume(&mut self, now: u64, src: SocketAddr, p: &wire::Resume, out: &mut Vec<Out>) {
+        if !self.admit(now, src, &p.cookie) {
             return;
         }
         let Some(rc) = self.resume.as_ref() else {
             return self.refuse(src, out);
         };
-        if self.draining
-            || self.conns.len() >= self.max_conns
-            || !verify(key, &wire::resume_signed_bytes(cookie, cred, eph, roster), sig)
-        {
+        if self.draining || self.conns.len() >= self.max_conns {
             return self.refuse(src, out);
         }
-        let kh = key_hash(key);
-        let Some(c) = Credential::verify(&rc.secret, cred, &kh, roster, now, rc.ttl_ms) else {
+        // The HMAC first (cheap), then the signature.
+        let kh = key_hash(&p.key);
+        let Some(c) = Credential::verify(&rc.secret, &p.cred, &kh, &p.roster, now, rc.ttl_ms) else {
             return self.refuse(src, out);
         };
+        if !verify(&p.key, &wire::resume_signed_bytes(&p.cookie, &p.cred, &p.eph, &p.roster, &p.kicked), &p.sig) {
+            return self.refuse(src, out);
+        }
         // Registered and not banned (a deleted or banned key never comes back).
-        let Some(aged) = rc.check.account(key, now) else {
+        let Some(aged) = rc.check.account(&p.key, now) else {
             return self.refuse(src, out);
         };
         let relay_secret = random32();
-        let Some(shared) = x25519(&relay_secret, eph) else {
+        let Some(shared) = x25519(&relay_secret, &p.eph) else {
             return self.refuse(src, out);
         };
         if c.slot == 0 {
             // The host: its blocks are looked up first (the runner, off this thread).
-            if self.jobs_out >= RESUME_JOBS_MAX {
+            if self.jobs_out >= self.jobs_max {
                 return self.refuse(src, out);
             }
-            let roster = credential::roster_entries(roster).unwrap_or_default();
+            let roster = credential::roster_entries(&p.roster).unwrap_or_default();
+            let kicked = credential::kicked_entries(&p.kicked).unwrap_or_default();
             self.jobs_out += 1;
             self.jobs.push(ResumeJob {
-                host: *key,
+                host: p.key,
                 at: now,
                 src,
                 cred: c,
-                cookie: *cookie,
-                eph: *eph,
+                cookie: p.cookie,
+                eph: p.eph,
                 relay_secret,
                 shared,
                 roster,
+                kicked,
                 aged,
             });
             return;
         }
-        let Some(rs) = self.dir.resume_guest(&c.room, c.slot, key, now) else {
+        let Some(rs) = self.dir.resume_guest(&c.room, c.slot, &p.key, now) else {
             return self.refuse(src, out);
         };
         self.stats.resumed += 1;
-        let a = Attach { cookie: *cookie, ticket: c.mac, eph: *eph, relay_secret, shared };
+        let a = Attach { cookie: p.cookie, ticket: c.mac, eph: p.eph, relay_secret, shared };
         self.attach(now, src, rs, &a, out);
     }
 
@@ -709,15 +712,17 @@ impl Relay {
         let Some(blocks) = blocks else {
             return self.refuse(src, out);
         };
-        if self.draining || now_ms.saturating_sub(job.at) >= RESUME_JOB_TIMEOUT_MS || self.conns.len() >= self.max_conns {
+        if self.draining || now_ms.saturating_sub(job.at) >= self.job_timeout_ms || self.conns.len() >= self.max_conns {
             return self.refuse(src, out);
         }
-        let blocked: HashSet<[u8; 32]> = blocks.iter().map(key_hash).collect();
+        // The store's blocks, and the guests the host kicked: neither comes back.
+        let blocked: HashSet<[u8; 32]> = blocks.iter().map(key_hash).chain(job.kicked.iter().copied()).collect();
         let reserve = credential::RESERVE_MS;
         let rs = self.dir.resume_host(
             &job.cred.room,
             &job.host,
             job.cred.guests,
+            job.cred.listing,
             &job.roster,
             &blocked,
             job.aged,
@@ -775,10 +780,11 @@ impl Relay {
         };
         let (key, down) = (mac_key(&a.shared, &t), down_key(&a.shared, &t));
         let (budget, players) = (self.budget, self.players);
-        let guests = self.dir.guests(&rs.room);
+        let kind = self.dir.kind(&rs.room);
         let room = self.rooms.entry(rs.room).or_insert_with(|| RelayRoom::new(players, budget, now));
-        if let Some(g) = guests {
+        if let Some((g, listing)) = kind {
             room.guests = g;
+            room.listing = listing;
         }
         room.put(rs.slot, id);
         let host_conn = room.at(0).filter(|h| *h != id);
@@ -834,7 +840,7 @@ impl Relay {
         let Some(rc) = self.resume.as_ref() else { return };
         let Some((rid, slot, kh)) = self.conns.get(id).map(|c| (c.room, c.slot, c.kh)) else { return };
         let Some(room) = self.rooms.get(&rid) else { return };
-        let guests = room.guests;
+        let (guests, listing) = (room.guests, room.listing);
         let entries: Vec<(u8, [u8; 32])> = if slot == 0 {
             room.members()
                 .into_iter()
@@ -846,7 +852,7 @@ impl Relay {
         };
         let Some(roster) = credential::roster(&entries) else { return };
         let expiry = now.saturating_add(rc.ttl_ms);
-        let cred = Credential::mint(&rc.secret, &rid, slot, guests, &kh, &roster, expiry);
+        let cred = Credential::mint(&rc.secret, &rid, slot, guests, listing, &kh, &roster, expiry);
         let half = rc.ttl_ms / 2;
         if let Some(c) = self.conns.get_mut(id) {
             c.cred_due = false;
@@ -900,10 +906,6 @@ impl Relay {
             return self.close_room(&rid, out);
         }
         let from = c.slot;
-        let due = c.cred_due;
-        if due && !matches!(m.op, Op::Leave) {
-            self.push_credential(&m.conn, now, out);
-        }
         match m.op {
             Op::Data { to, body } => self.forward(now, &m.conn, &rid, from, m.counter, to, body, out),
             Op::Keep => {
@@ -916,6 +918,11 @@ impl Relay {
             Op::Kick { slot } => self.kick(&rid, from, slot, out),
             Op::Transfer => self.transfer(now, &rid, from),
             Op::Rebind { .. } => {}
+        }
+        // After the op: a KICK's own answer already carries the roster without the kicked guest
+        // (a crash right after the kick cannot bring them back). A LEAVE took the connection.
+        if self.conns.get(&m.conn).is_some_and(|c| c.cred_due) {
+            self.push_credential(&m.conn, now, out);
         }
     }
 

@@ -42,6 +42,15 @@ fn main() -> ExitCode {
     };
     rt.block_on(async move {
         let (mut ctl, shutdown_rx) = skypc_server::run::Shutdown::new();
+        // SIGTERM or SIGINT: drain; a second one exits at once. Installed before the start, so a
+        // signal during the start is not the default (an abrupt exit).
+        let mut sigs = match Signals::new() {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::error!("signal handlers: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
         let mut r = match skypc_server::run::start(&config, Arc::new(SystemClock), shutdown_rx.clone()).await {
             Ok(r) => r,
             Err(e) => {
@@ -54,14 +63,6 @@ fn main() -> ExitCode {
             Some(u) => tracing::info!("API on http://{}, relay on udp {u}", r.http_addr),
             None => tracing::info!("API on http://{} (relay off)", r.http_addr),
         }
-        // SIGTERM or SIGINT: drain; a second one exits at once.
-        let mut sigs = match Signals::new() {
-            Ok(s) => s,
-            Err(e) => {
-                tracing::error!("signal handlers: {e}");
-                return ExitCode::FAILURE;
-            }
-        };
         let signals = tokio::spawn(async move {
             while sigs.next().await {
                 match ctl.on_signal() {
