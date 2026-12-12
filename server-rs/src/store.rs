@@ -1313,6 +1313,40 @@ impl Db {
         Ok(Some((t, acc.tag())))
     }
 
+    /// How `me` and `other` stand: `(friends, blocked either way)`. For the party finder.
+    ///
+    /// # Errors
+    /// [`FriendError::Unavailable`].
+    pub fn relation(&self, me: &[u8; 32], other: &[u8; 32]) -> Result<(bool, bool), FriendError> {
+        Ok((self.are_friends(me, other)?, self.blocked_either(me, other)?))
+    }
+
+    /// The keys `me` blocked or that blocked `me`.
+    ///
+    /// # Errors
+    /// [`FriendError::Unavailable`].
+    pub fn blocked_keys(&self, me: [u8; 32]) -> Result<HashSet<[u8; 32]>, FriendError> {
+        let mut st = self.conn.prepare(
+            "SELECT blocked FROM blocks WHERE blocker = ?1 UNION SELECT blocker FROM blocks WHERE blocked = ?1",
+        )?;
+        let rows = st.query_map([me.as_slice()], |r| r.get::<_, Vec<u8>>(0))?;
+        let mut out = HashSet::new();
+        for row in rows {
+            if let Some(k) = blob32(&row?) {
+                out.insert(k);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The tag of `me`, if it is registered.
+    ///
+    /// # Errors
+    /// [`FriendError::Unavailable`].
+    pub fn tag_of(&self, me: [u8; 32]) -> Result<Option<Tag>, FriendError> {
+        Ok(self.account(&me)?.map(|a| a.tag()))
+    }
+
     /// The friends of `me` (key and tag), without anyone who blocked or is blocked by `me`.
     ///
     /// # Errors

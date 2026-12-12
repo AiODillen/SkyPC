@@ -179,7 +179,7 @@ struct FriendEntry {
 }
 
 /// Split `Name#1234` into the name and the number.
-fn parse_tag(s: &str) -> Option<(&str, u16)> {
+pub(crate) fn parse_tag(s: &str) -> Option<(&str, u16)> {
     if s.len() > MAX_TAG_LEN {
         return None;
     }
@@ -364,6 +364,10 @@ pub async fn block(
     match done {
         Ok((Ok(()), other)) => {
             purge_both(&st, &me, other);
+            // Join requests between them end, and they no longer share a room.
+            if let Some(o) = other {
+                st.finder().on_block(&me, &o);
+            }
             ok()
         }
         Ok((Err(e), _)) => failure(e, now),

@@ -5,6 +5,7 @@ pub mod auth;
 pub mod clock;
 pub mod config;
 pub mod events;
+pub mod finder;
 pub mod friends;
 pub mod limits;
 pub mod presence;

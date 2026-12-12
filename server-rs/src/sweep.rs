@@ -8,11 +8,12 @@ use crate::server::AppState;
 /// Seconds between sweeps.
 pub const INTERVAL_S: u64 = 30;
 
-/// Sweep the presence table, the event hub and the store once, now.
+/// Sweep the presence table, the event hub, the finder and the store once, now.
 pub async fn run_once(state: &AppState) {
     let now = state.auth().now_ms();
     state.presence_table().sweep(now);
     state.hub().sweep(now);
+    state.finder().sweep(now);
     // Notices the announce cooldown held back are due now (if the player is still online).
     for key in state.presence_table().take_due_announces(now) {
         crate::presence::announce(state, key, now, true).await;

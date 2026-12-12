@@ -71,22 +71,28 @@ pub enum Event {
         /// The friend.
         tag: String,
     },
-    /// Somebody wants to join your room (Task 7).
+    /// Somebody wants to join your listed game ([`crate::finder`]).
     JoinRequest {
-        /// Request id, to answer it.
-        id: u64,
-        /// The asker, when it is a friend.
-        tag: Option<String>,
+        /// The pending join id (32 hex digits), for `POST /v1/joins/{id}/answer`.
+        id: String,
+        /// The asker's tag.
+        tag: String,
     },
-    /// Your join request was accepted (Task 7).
+    /// Your join request was accepted ([`crate::finder`]).
     JoinAccepted {
         /// The relay ticket, 32 hex digits.
         #[serde(with = "hex16")]
         ticket: [u8; 16],
     },
-    /// A friend invites you to a room (Task 7).
+    /// Your join request will not be answered: refused, lapsed or the listing went away. The
+    /// same event for every reason ([`crate::finder`]).
+    JoinDeclined {
+        /// The pending join id.
+        id: String,
+    },
+    /// A friend invites you to a room ([`crate::finder`]).
     Invite {
-        /// The room.
+        /// The room id, 32 hex digits, for `POST /v1/rooms/{room}/invite/accept`.
         room: String,
         /// The inviting friend.
         tag: String,
@@ -328,6 +334,20 @@ impl Hub {
         let Some(slot) = g.slots.get_mut(target) else { return };
         let before = slot.queue.len();
         slot.queue.retain(|q| q.from.as_ref() != Some(source));
+        g.total -= before - slot.queue.len();
+        if slot.unused() {
+            g.slots.remove(target);
+        }
+    }
+
+    /// Drop the events queued for `target` that match `pred` (a join request that was answered
+    /// or lapsed, so stale notices never pile up in the host's queue).
+    pub fn retract(&self, target: &[u8; 32], pred: impl Fn(&Event) -> bool) {
+        let mut g = self.lock();
+        let g = &mut *g;
+        let Some(slot) = g.slots.get_mut(target) else { return };
+        let before = slot.queue.len();
+        slot.queue.retain(|q| !pred(&q.event));
         g.total -= before - slot.queue.len();
         if slot.unused() {
             g.slots.remove(target);
@@ -615,7 +635,12 @@ mod tests {
         let s = serde_json::to_string(&e).unwrap();
         assert_eq!(s, format!("{{\"type\":\"join_accepted\",\"ticket\":\"{}\"}}", "ab".repeat(16)));
         assert_eq!(serde_json::from_str::<Event>(&s).unwrap(), e);
-        let e = Event::JoinRequest { id: 3, tag: None };
-        assert_eq!(serde_json::to_string(&e).unwrap(), r#"{"type":"join_request","id":3,"tag":null}"#);
+        let e = Event::JoinRequest { id: "ab".repeat(16), tag: "Ash#1234".into() };
+        assert_eq!(
+            serde_json::to_string(&e).unwrap(),
+            format!(r#"{{"type":"join_request","id":"{}","tag":"Ash#1234"}}"#, "ab".repeat(16))
+        );
+        let e = Event::JoinDeclined { id: "cd".repeat(16) };
+        assert_eq!(serde_json::to_string(&e).unwrap(), format!(r#"{{"type":"join_declined","id":"{}"}}"#, "cd".repeat(16)));
     }
 }

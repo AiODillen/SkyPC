@@ -10,6 +10,7 @@
 //! | `POST /v1/friends/hide` | [`require_signed`] | [`crate::friends::hide`] |
 //! | `POST /v1/presence` | [`require_signed`] | [`crate::presence::update`] |
 //! | `GET /v1/events` | [`require_signed`] | [`crate::events::poll`] |
+//! | `POST/GET /v1/listings`, `DELETE /v1/listings/{id}`, `POST /v1/listings/{id}/{heartbeat,join}`, `POST /v1/joins/{id}/answer`, `POST /v1/rooms`, `POST /v1/rooms/{id}/invite[/accept]` | [`require_signed`] + `X-Skypc-Build` | [`crate::finder`] |
 //!
 //! Serve with `into_make_service_with_connect_info::<SocketAddr>()`: every route needs the peer
 //! address and fails closed (`429`) without it.
@@ -24,6 +25,7 @@ use crate::auth::{Auth, BanCheck, KeyLookup, require_signed};
 use crate::clock::Clock;
 use crate::config::{Config, ConfigError};
 use crate::events::{self, Hub};
+use crate::finder::{self, Finder, FinderLimits};
 use crate::friends::{self, FriendLimits, PresenceView};
 use crate::presence::{self, Presence};
 use crate::register::{self, Registrar};
@@ -43,6 +45,8 @@ pub struct AppState {
     events_wait_max_s: u64,
     new_key_wait_ms: u64,
     friend_limits: Arc<FriendLimits>,
+    finder: Finder,
+    finder_limits: Arc<FinderLimits>,
 }
 
 impl AppState {
@@ -76,8 +80,9 @@ impl AppState {
             config,
             clock,
             cache.clone() as Arc<dyn KeyLookup>,
-            cache as Arc<dyn BanCheck>,
+            cache.clone() as Arc<dyn BanCheck>,
         ));
+        let finder = Finder::new(config, hub.clone(), cache as Arc<dyn BanCheck>);
         Ok(Self {
             auth: Arc::new(auth),
             store,
@@ -89,6 +94,8 @@ impl AppState {
             events_wait_max_s: config.events_wait_max_s,
             new_key_wait_ms: config.new_key_wait_s.saturating_mul(1000),
             friend_limits: Arc::new(FriendLimits::new(config)),
+            finder,
+            finder_limits: Arc::new(FinderLimits::new(config)),
         })
     }
 
@@ -133,6 +140,18 @@ impl AppState {
     #[must_use]
     pub fn friend_limits(&self) -> &FriendLimits {
         &self.friend_limits
+    }
+
+    /// The party finder's tables (listings, joins, rooms, tickets).
+    #[must_use]
+    pub fn finder(&self) -> Finder {
+        self.finder.clone()
+    }
+
+    /// The finder buckets and build gate.
+    #[must_use]
+    pub fn finder_limits(&self) -> &FinderLimits {
+        &self.finder_limits
     }
 
     /// The signed-request check.
@@ -182,6 +201,14 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/friends/hide", post(friends::hide))
         .route("/v1/presence", post(presence::update))
         .route("/v1/events", get(events::poll))
+        .route("/v1/listings", post(finder::publish).get(finder::list))
+        .route("/v1/listings/{id}", delete(finder::delete))
+        .route("/v1/listings/{id}/heartbeat", post(finder::heartbeat))
+        .route("/v1/listings/{id}/join", post(finder::join))
+        .route("/v1/joins/{id}/answer", post(finder::answer))
+        .route("/v1/rooms", post(finder::create_room))
+        .route("/v1/rooms/{id}/invite", post(finder::invite))
+        .route("/v1/rooms/{id}/invite/accept", post(finder::accept_invite))
         .route_layer(from_fn_with_state(state.auth(), require_signed));
     Router::new()
         .route("/v1/register/challenge", get(register::challenge))

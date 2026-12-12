@@ -79,6 +79,42 @@ pub struct Config {
     pub events_key_burst: u32,
     /// Public listing lifetime, seconds.
     pub listing_ttl_s: u64,
+    /// Lowest client build number the finder serves; older builds get `426` (0: any build).
+    pub min_build: u32,
+    /// Listing publishes: per-key bucket refill, per minute.
+    pub finder_create_per_min: u32,
+    /// Listing publishes: per-key bucket size.
+    pub finder_create_burst: u32,
+    /// Other finder writes (heartbeat, delete, join, answer, rooms, invitations): per-key refill, per minute.
+    pub finder_write_per_min: u32,
+    /// Finder writes: per-key bucket size.
+    pub finder_write_burst: u32,
+    /// `GET /v1/listings`: per-key bucket refill, per minute.
+    pub finder_read_per_min: u32,
+    /// `GET /v1/listings`: per-key bucket size.
+    pub finder_read_burst: u32,
+    /// Every finder route: per-address bucket refill, per minute (loose: CGNAT is shared; checked after the key's).
+    pub finder_addr_per_min: u32,
+    /// Finder routes: per-address bucket size.
+    pub finder_addr_burst: u32,
+    /// Most listings held in all; a new one past it gets `503`.
+    pub listings_max: usize,
+    /// Pending join requests one listing holds at once (must stay below `events_queue_cap`).
+    pub finder_pending_per_listing: usize,
+    /// Pending join requests one key holds at once, over all listings.
+    pub finder_joins_per_key: usize,
+    /// Pending join requests held in all.
+    pub finder_pending_max: usize,
+    /// A join request the host has not answered lapses after this many seconds.
+    pub join_ttl_s: u64,
+    /// A relay ticket not redeemed lapses after this many seconds.
+    pub ticket_ttl_s: u64,
+    /// A room invitation not accepted lapses after this many seconds.
+    pub invite_ttl_s: u64,
+    /// Most rooms held in all; a new one past it gets `503`.
+    pub rooms_max: usize,
+    /// A room nobody touches (redeems a ticket or relays) for this long is dropped, seconds.
+    pub room_ttl_s: u64,
     /// Wait before a new key may send friend requests or list publicly, seconds.
     pub new_key_wait_s: u64,
     /// Relay replay window (packets).
@@ -193,6 +229,24 @@ impl Default for Config {
             events_key_per_min: 60,
             events_key_burst: 20,
             listing_ttl_s: 60,
+            min_build: 0,
+            finder_create_per_min: 6,
+            finder_create_burst: 3,
+            finder_write_per_min: 60,
+            finder_write_burst: 20,
+            finder_read_per_min: 30,
+            finder_read_burst: 10,
+            finder_addr_per_min: 600,
+            finder_addr_burst: 200,
+            listings_max: 20_000,
+            finder_pending_per_listing: 16,
+            finder_joins_per_key: 4,
+            finder_pending_max: 50_000,
+            join_ttl_s: 30,
+            ticket_ttl_s: 30,
+            invite_ttl_s: 30,
+            rooms_max: 5000,
+            room_ttl_s: 120,
             new_key_wait_s: 30 * 60,
             relay_replay_window: 1024,
             relay_room_bytes_per_s: 32 * 1024,
@@ -327,6 +381,23 @@ impl Config {
             ("events_key_per_min", self.events_key_per_min.into()),
             ("events_key_burst", self.events_key_burst.into()),
             ("listing_ttl_s", self.listing_ttl_s),
+            ("finder_create_per_min", self.finder_create_per_min.into()),
+            ("finder_create_burst", self.finder_create_burst.into()),
+            ("finder_write_per_min", self.finder_write_per_min.into()),
+            ("finder_write_burst", self.finder_write_burst.into()),
+            ("finder_read_per_min", self.finder_read_per_min.into()),
+            ("finder_read_burst", self.finder_read_burst.into()),
+            ("finder_addr_per_min", self.finder_addr_per_min.into()),
+            ("finder_addr_burst", self.finder_addr_burst.into()),
+            ("listings_max", self.listings_max as u64),
+            ("finder_pending_per_listing", self.finder_pending_per_listing as u64),
+            ("finder_joins_per_key", self.finder_joins_per_key as u64),
+            ("finder_pending_max", self.finder_pending_max as u64),
+            ("join_ttl_s", self.join_ttl_s),
+            ("ticket_ttl_s", self.ticket_ttl_s),
+            ("invite_ttl_s", self.invite_ttl_s),
+            ("rooms_max", self.rooms_max as u64),
+            ("room_ttl_s", self.room_ttl_s),
             ("relay_replay_window", self.relay_replay_window.into()),
             ("relay_room_bytes_per_s", self.relay_room_bytes_per_s.into()),
             ("relay_room_burst_bytes", self.relay_room_burst_bytes.into()),
@@ -363,6 +434,12 @@ impl Config {
         }
         if self.events_reserved_aged_pct > 90 {
             return bad("events_reserved_aged_pct must be 0 to 90");
+        }
+        if self.finder_pending_per_listing >= self.events_queue_cap {
+            return bad("finder_pending_per_listing must be below events_queue_cap (a join flood must not flush the host's events)");
+        }
+        if self.relay_players_per_room < 2 || self.relay_players_per_room > 255 {
+            return bad("relay_players_per_room must be 2 to 255");
         }
         if self.relay_room_burst_bytes < self.relay_room_bytes_per_s {
             return bad("relay_room_burst_bytes must be >= relay_room_bytes_per_s");
@@ -403,6 +480,10 @@ mod tests {
         assert_eq!((c.pow_base_difficulty, c.pow_max_difficulty), (16, 24));
         assert_eq!((c.pow_rate_threshold_per_min, c.pow_challenge_ttl_s), (60, 300));
         assert!(c.name_denylist.is_none());
+        assert_eq!((c.min_build, c.listings_max, c.finder_pending_per_listing, c.finder_joins_per_key), (0, 20_000, 16, 4));
+        assert_eq!((c.join_ttl_s, c.ticket_ttl_s, c.invite_ttl_s, c.room_ttl_s, c.rooms_max), (30, 30, 30, 120, 5000));
+        assert_eq!((c.finder_create_per_min, c.finder_create_burst, c.finder_write_per_min, c.finder_write_burst), (6, 3, 60, 20));
+        assert_eq!((c.finder_read_per_min, c.finder_read_burst, c.finder_addr_per_min, c.finder_addr_burst), (30, 10, 600, 200));
         let d = Config::from_toml("name_denylist = \"/etc/skypc/deny.txt\"\n").unwrap();
         assert_eq!(d.name_denylist.as_deref(), Some(std::path::Path::new("/etc/skypc/deny.txt")));
     }
@@ -479,6 +560,11 @@ mod tests {
         bad(|c| c.pow_challenge_ttl_s = 0);
         bad(|c| c.tag_min = 999);
         bad(|c| c.tag_max = 10_000);
+        bad(|c| c.finder_pending_per_listing = 64);
+        bad(|c| c.finder_joins_per_key = 0);
+        bad(|c| c.join_ttl_s = 0);
+        bad(|c| c.rooms_max = 0);
+        bad(|c| c.relay_players_per_room = 1);
         assert!(Config::from_toml("tag_min = 9000\ntag_max = 1000\n").is_err());
         assert!(Config::from_toml("relay_players_per_room = 0\n").is_err());
     }

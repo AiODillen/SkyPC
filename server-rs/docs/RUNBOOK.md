@@ -112,3 +112,26 @@ pseudonymous identifier; no IP address is ever written to disk.
   both. Players behind one shared IPv4 (CGNAT, campus, family router) also share these caps; raise
   `events_waiters_per_addr` if that shows up (each client holds at most 2 polls, normally 1).
 - A held-back `FriendOnline` (cooldown) is sent by the periodic sweep, so it can lag the cooldown end by up to one sweep interval.
+
+## Party finder
+
+- Listings, join requests, rooms, invitations and relay tickets live in memory only (`src/finder.rs`; routes and every
+  answer are in its module docs). A restart empties them; clients re-publish within 15 s. Nothing about them is logged
+  or stored. The room table keeps the host's client address (IPv6 by /64) in memory for the per-address room cap only.
+- **Minimum client version:** set `min_build` (default 0, off). Every finder route needs the `X-Skypc-Build` header;
+  a lower build number, or no header at all, gets `426 upgrade_required` with a readable `message`. Raise it when a
+  release changes the wire format.
+- Titles are preset phrases and tags (`PRESETS`, `TAGS` in `src/finder.rs`), never free text. Append to those tables
+  only (clients index them); never reorder or reuse an index.
+- Limits (config): `listing_ttl_s` 60 (heartbeat keeps it), one listing per key (a new publish replaces it),
+  `listings_max` 20000, `finder_pending_per_listing` 16 (must stay below `events_queue_cap`), `finder_joins_per_key` 4,
+  `finder_pending_max` 50000, `join_ttl_s` 30, `ticket_ttl_s` 30, `invite_ttl_s` 30, `rooms_max` 5000,
+  `room_ttl_s` 120 (the relay must call `Rooms::touch` on traffic), `relay_rooms_per_key` 2, `relay_rooms_per_addr` 4;
+  buckets `finder_create_*` 6/min burst 3, `finder_write_*` 60/min burst 20, `finder_read_*` 30/min burst 10, then the
+  loose per-address `finder_addr_*` 600/min burst 200.
+- New keys (younger than `new_key_wait_s`, 30 min) can only publish friends-only listings (`429 too_soon`).
+- A join request never reserves a slot; only the host's accept makes a ticket (single use, bound to the joiner's key
+  hash, 30 s). Unknown listings, blocked hosts, friends-only listings of non-friends and banned hosts all answer the same
+  `404 not_found`: do not make that more helpful.
+- The periodic sweep (`sweep::spawn`) also sweeps the finder; joiners whose request lapsed hear `join_declined` then.
+  Banned hosts' listings are hidden at once and dropped by the next sweep; `DELETE /v1/me` drops everything at once.

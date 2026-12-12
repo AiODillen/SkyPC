@@ -398,6 +398,7 @@ pub async fn delete_me(State(st): State<AppState>, AuthedKey(key): AuthedKey) ->
             // Nothing in memory may outlive the account.
             st.hub().drop_key(&key);
             st.presence_table().remove(&key);
+            st.finder().drop_key(&key);
             StatusCode::NO_CONTENT.into_response()
         }
         Err(_) => error_with(StatusCode::SERVICE_UNAVAILABLE, "unavailable", now),
