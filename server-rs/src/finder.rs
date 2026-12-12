@@ -84,6 +84,8 @@
 //! `relay_idle_s` (30) is released by the sweep (and queued as a kick), so a guest who vanished
 //! can join again. **The relay should touch through a [`Toucher`]** ([`Rooms::toucher`]): it
 //! updates two atomics and takes no lock. Touch at most about once per second per member anyway.
+//! `touch` answers `false`, and [`Rooms::take_kicks`] answers `None`, once the room is gone: the
+//! relay then drops everyone in it. A reconnect of the same key keeps its Toucher valid.
 //!
 //! A block between the host and a member (or ticket holder, or invitee) of the host's room drops
 //! that member: its slot is held for the relay (until [`Rooms::take_kicks`] took it, or 10 s), its
@@ -99,7 +101,7 @@
 //! under `lst`, reads free counts under `rms` alone, then filters and builds its answer unlocked.
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::Json;
@@ -140,8 +142,11 @@ const BLOCK_MEMORY_MS: u64 = 120_000;
 const BLOCKS_MAX: usize = 100_000;
 /// Refused joiners remembered per listing.
 const DECLINED_MAX: usize = 256;
-/// Kicks kept per room until the relay takes them.
+/// Idle kicks kept per room until the relay takes them.
 const KICKS_MAX: usize = 32;
+/// Block and ban kicks kept per room until the relay takes them (a memory bound only: each needs
+/// a member that was blocked or banned, so a relay that takes its kicks never comes near it).
+const STICKY_KICKS_MAX: usize = 1024;
 
 /// Listing titles: `preset` indexes this table (reference English; clients translate).
 pub const PRESETS: &[&str] = &[
@@ -306,14 +311,48 @@ struct Lst {
     by_host: HashMap<Key, ListingId>,
     pending: HashMap<PendingId, Pending>,
     joins: HashMap<Key, Vec<PendingId>>,
-    /// Recent blocks (sorted key pair -> when).
+    /// Recent blocks (sorted key pair -> when), and the same in time order for O(1) eviction
+    /// (entries whose time no longer matches the map are stale and skipped).
     blocks: HashMap<(Key, Key), u64>,
+    block_order: VecDeque<((Key, Key), u64)>,
     /// Listings of keys younger than the new-key wait.
     fresh: usize,
     last_sweep: Option<u64>,
 }
 
 impl Lst {
+    /// Remember a block; the oldest entries make room when `max` are held (never a skipped insert).
+    fn remember_block(&mut self, p: (Key, Key), now: u64, max: usize) {
+        self.forget_blocks_before(now.saturating_sub(BLOCK_MEMORY_MS));
+        while !self.blocks.contains_key(&p) && self.blocks.len() >= max.max(1) {
+            if !self.pop_block() {
+                break;
+            }
+        }
+        self.blocks.insert(p, now);
+        self.block_order.push_back((p, now));
+        // Refreshed pairs leave stale entries behind: compact now and then (amortised O(1)).
+        if self.block_order.len() > max.max(1).saturating_mul(2) {
+            let live = &self.blocks;
+            self.block_order.retain(|(k, t)| live.get(k) == Some(t));
+        }
+    }
+
+    /// Drop the oldest entry of the time order; false when it is empty.
+    fn pop_block(&mut self) -> bool {
+        let Some((k, t)) = self.block_order.pop_front() else { return false };
+        if self.blocks.get(&k) == Some(&t) {
+            self.blocks.remove(&k);
+        }
+        true
+    }
+
+    fn forget_blocks_before(&mut self, cutoff: u64) {
+        while self.block_order.front().is_some_and(|(_, t)| *t < cutoff) {
+            self.pop_block();
+        }
+    }
+
     fn blocked(&self, a: &Key, b: &Key) -> bool {
         self.blocks.contains_key(&pair(a, b))
     }
@@ -383,7 +422,7 @@ impl Lst {
         for id in &lapsed {
             self.drop_pending(id, true, out);
         }
-        self.blocks.retain(|_, at| now.saturating_sub(*at) < BLOCK_MEMORY_MS);
+        self.forget_blocks_before(now.saturating_sub(BLOCK_MEMORY_MS));
     }
 }
 
@@ -407,6 +446,8 @@ struct Kick {
     slot: u8,
     kh: [u8; 32],
     at: u64,
+    /// A block or ban: never dropped to make room for idle kicks.
+    sticky: bool,
 }
 
 struct Room {
@@ -424,6 +465,8 @@ struct Room {
     kicks: Vec<Kick>,
     created: u64,
     expires: Arc<AtomicU64>,
+    /// Set when the room is removed, so [`Toucher`]s can tell.
+    closed: Arc<AtomicBool>,
 }
 
 impl Room {
@@ -464,11 +507,26 @@ impl Room {
             || self.tickets.values().any(|t| t.key == *key && now < t.expires)
     }
 
-    fn kick(&mut self, slot: u8, kh: [u8; 32], now: u64) {
-        if self.kicks.len() >= KICKS_MAX {
-            self.kicks.remove(0);
+    /// Queue a kick. Idle kicks are capped at [`KICKS_MAX`] (one whose slot hold ran out goes
+    /// first, else the oldest); block and ban kicks are kept, up to [`STICKY_KICKS_MAX`].
+    fn kick(&mut self, slot: u8, kh: [u8; 32], now: u64, sticky: bool) {
+        self.kicks.push(Kick { slot, kh, at: now, sticky });
+        let count = |k: &Vec<Kick>, s: bool| k.iter().filter(|x| x.sticky == s).count();
+        if count(&self.kicks, false) > KICKS_MAX {
+            let victim = self
+                .kicks
+                .iter()
+                .position(|k| !k.sticky && now >= k.at.saturating_add(KICK_HOLD_MS))
+                .or_else(|| self.kicks.iter().position(|k| !k.sticky));
+            if let Some(i) = victim {
+                self.kicks.remove(i);
+            }
         }
-        self.kicks.push(Kick { slot, kh, at: now });
+        if count(&self.kicks, true) > STICKY_KICKS_MAX
+            && let Some(i) = self.kicks.iter().position(|k| k.sticky)
+        {
+            self.kicks.remove(i);
+        }
     }
 }
 
@@ -497,6 +555,7 @@ fn dec<K: std::hash::Hash + Eq>(m: &mut HashMap<K, usize>, k: &K) {
 impl Rms {
     fn remove_room(&mut self, rid: &RoomId) {
         let Some(r) = self.rooms.remove(rid) else { return };
+        r.closed.store(true, Ordering::Relaxed);
         for t in r.tickets.keys() {
             self.tickets.remove(t);
         }
@@ -572,7 +631,7 @@ impl Rms {
             room.blocked.insert(kh);
         }
         for s in slots {
-            room.kick(s, kh, now);
+            room.kick(s, kh, now, block);
         }
     }
 
@@ -609,7 +668,7 @@ impl Rms {
                     }
                 });
                 for (s, kh) in idle {
-                    room.kick(s, kh, now);
+                    room.kick(s, kh, now, false);
                 }
                 evict.extend(room.members.iter().map(|m| m.key).filter(|k| banned.contains(k)));
                 evict.extend(room.tickets.values().map(|t| t.key).filter(|k| banned.contains(k)));
@@ -717,17 +776,25 @@ pub struct Rooms {
 #[derive(Clone)]
 pub struct Toucher {
     room: Arc<AtomicU64>,
+    closed: Arc<AtomicBool>,
     member: Option<Arc<AtomicU64>>,
     room_ttl_ms: u64,
 }
 
 impl Toucher {
-    /// The room lives another `room_ttl_s` and the member counts as seen at `now_ms`.
-    pub fn touch(&self, now_ms: u64) {
+    /// The room lives another `room_ttl_s` and the member counts as seen at `now_ms`. False once
+    /// the room was closed, removed or has lapsed (a late touch never revives it): the relay
+    /// then drops everyone in it.
+    #[must_use]
+    pub fn touch(&self, now_ms: u64) -> bool {
+        if self.closed.load(Ordering::Relaxed) || now_ms >= self.room.load(Ordering::Relaxed) {
+            return false;
+        }
         self.room.fetch_max(now_ms.saturating_add(self.room_ttl_ms), Ordering::Relaxed);
         if let Some(m) = &self.member {
             m.fetch_max(now_ms, Ordering::Relaxed);
         }
+        true
     }
 }
 
@@ -946,12 +1013,7 @@ impl Finder {
         let mut out = Vec::new();
         {
             let mut g = sh.lst();
-            if g.blocks.len() >= BLOCKS_MAX {
-                g.blocks.retain(|_, at| now.saturating_sub(*at) < BLOCK_MEMORY_MS);
-            }
-            if g.blocks.len() < BLOCKS_MAX {
-                g.blocks.insert(pair(a, b), now);
-            }
+            g.remember_block(pair(a, b), now, BLOCKS_MAX);
             let ids: Vec<PendingId> = g
                 .pending
                 .iter()
@@ -1007,6 +1069,8 @@ impl Finder {
             if !aged && !old_fresh && g.fresh >= sh.listings_fresh_max {
                 return Err(FinderError::Unavailable);
             }
+            // Refusals outlive a republish (the same host, the same game).
+            let declined = old.and_then(|id| g.listings.get(&id)).map(|l| l.declined.clone()).unwrap_or_default();
             if let Some(old) = old {
                 g.remove_listing(&old, &mut out, &mut gone);
             }
@@ -1028,7 +1092,7 @@ impl Finder {
                     created: now,
                     expires: now.saturating_add(sh.listing_ttl_ms),
                     pending: Vec::new(),
-                    declined: VecDeque::new(),
+                    declined,
                 },
             );
             g.by_host.insert(host, id);
@@ -1169,8 +1233,10 @@ impl Finder {
             if let Some(id) = l.pending.iter().find(|id| g.pending.get(*id).is_some_and(|p| p.joiner == joiner)) {
                 return Ok((*id, false));
             }
+            // A refused joiner (a ghost) goes through the same checks, so its answers look like
+            // anyone's; it just never reaches the host.
             let ghost = l.declined.contains(&joiner);
-            if !ghost {
+            {
                 // lst -> rms order.
                 let r = sh.rms();
                 if r.room_of(lid, now).is_some_and(|(_, room)| room.holds(&joiner, now, sh.idle_ms)) {
@@ -1179,17 +1245,14 @@ impl Finder {
                 if r.listing_free(lid, l.slots, now, sh.idle_ms) == 0 {
                     return Err(FinderError::Full);
                 }
-                drop(r);
-                let live: Vec<&Pending> = l.pending.iter().filter_map(|id| g.pending.get(id)).filter(|p| !p.ghost).collect();
-                let all = live.len();
-                let strangers = live.iter().filter(|p| !p.friend).count();
-                let same_site = live.iter().filter(|p| !p.friend && p.addr48 == addr48).count();
-                let cap_all = sh.pending_per_listing.saturating_add(sh.friends_reserved);
-                if all >= cap_all
-                    || (!friend && (strangers >= sh.pending_per_listing || same_site >= sh.per_addr48))
-                {
-                    return Err(FinderError::Busy);
-                }
+            }
+            let live: Vec<&Pending> = l.pending.iter().filter_map(|id| g.pending.get(id)).filter(|p| !p.ghost).collect();
+            let all = live.len();
+            let strangers = live.iter().filter(|p| !p.friend).count();
+            let same_site = live.iter().filter(|p| !p.friend && p.addr48 == addr48).count();
+            let cap_all = sh.pending_per_listing.saturating_add(sh.friends_reserved);
+            if all >= cap_all || (!friend && (strangers >= sh.pending_per_listing || same_site >= sh.per_addr48)) {
+                return Err(FinderError::Busy);
             }
             if g.joins.get(&joiner).map_or(0, Vec::len) >= sh.joins_per_key {
                 return Err(FinderError::Limit);
@@ -1256,6 +1319,15 @@ impl Finder {
             // lst -> rms order.
             let mut r = sh.rms();
             let Some((rid, room)) = r.room_of(&lid, now) else { return Err(FinderError::NoRoom) };
+            // No ticket that redeem would refuse, and none for someone already holding a place.
+            if room.blocked.contains(&key_hash(&joiner)) {
+                g.drop_pending(pid, false, &mut out);
+                return Err(FinderError::NotFound);
+            }
+            if room.holds(&joiner, now, sh.idle_ms) || room.invites.contains_key(&joiner) {
+                g.drop_pending(pid, false, &mut out);
+                return Err(FinderError::Already);
+            }
             let slot = room.free_slot(now, sh.idle_ms).ok_or(FinderError::Full)?;
             // Answered: the notice is retracted from the host; the joiner hears JoinAccepted.
             g.drop_pending(pid, false, &mut out);
@@ -1313,6 +1385,7 @@ impl Finder {
                 kicks: Vec::new(),
                 created: now,
                 expires: Arc::new(AtomicU64::new(now.saturating_add(sh.room_ttl_ms))),
+                closed: Arc::new(AtomicBool::new(false)),
             },
         );
         *r.by_key.entry(host).or_insert(0) += 1;
@@ -1461,6 +1534,13 @@ impl Tickets {
         if room.members.iter().any(|m| m.slot == slot && m.key != key && Room::fresh(m, now_ms, sh.idle_ms)) {
             return None;
         }
+        // A reconnect keeps the member's `seen`, so the relay's old Toucher stays valid.
+        let seen = room
+            .members
+            .iter()
+            .find(|m| m.key == key)
+            .map_or_else(|| Arc::new(AtomicU64::new(now_ms)), |m| m.seen.clone());
+        seen.fetch_max(now_ms, Ordering::Relaxed);
         let mut kicked = Vec::new();
         room.members.retain(|m| {
             if m.slot == slot && m.key != key {
@@ -1471,11 +1551,11 @@ impl Tickets {
             }
         });
         for (s, kh) in kicked {
-            room.kick(s, kh, now_ms);
+            room.kick(s, kh, now_ms, false);
         }
         room.tickets.remove(ticket);
         g.tickets.remove(ticket);
-        room.members.push(Member { slot, key, seen: Arc::new(AtomicU64::new(now_ms)) });
+        room.members.push(Member { slot, key, seen });
         room.expires.fetch_max(now_ms.saturating_add(sh.room_ttl_ms), Ordering::Relaxed);
         Some(RoomSlot { room: rid, slot, key_hash: *joiner_key_hash, host })
     }
@@ -1544,7 +1624,7 @@ impl Rooms {
         let g = self.shared.rms();
         let r = g.rooms.get(room)?;
         let member = r.members.iter().find(|m| key_hash(&m.key) == *key_hash_of).map(|m| m.seen.clone());
-        Some(Toucher { room: r.expires.clone(), member, room_ttl_ms: self.shared.room_ttl_ms })
+        Some(Toucher { room: r.expires.clone(), closed: r.closed.clone(), member, room_ttl_ms: self.shared.room_ttl_ms })
     }
 
     /// `(slot, key hash)` of the members (redeemed tickets), or `None` for an unknown room.
@@ -1562,13 +1642,18 @@ impl Rooms {
 
     /// The `(slot, key hash)` members the relay must drop now (blocks, bans, idle), taken once;
     /// taking them frees the held slots. Pass each to [`Rooms::leave`] after dropping it.
+    ///
+    /// `None` when the room is gone (closed, left by its host, lapsed and swept, its host deleted
+    /// or banned): the relay drops every member of it. A lapsed room that the sweep has not
+    /// reached yet already answers `false` to [`Toucher::touch`].
     #[must_use]
-    pub fn take_kicks(&self, room: &RoomId) -> Vec<(u8, [u8; 32])> {
+    pub fn take_kicks(&self, room: &RoomId) -> Option<Vec<(u8, [u8; 32])>> {
         let mut g = self.shared.rms();
-        g.rooms
-            .get_mut(room)
-            .map(|r| std::mem::take(&mut r.kicks).into_iter().map(|k| (k.slot, k.kh)).collect())
-            .unwrap_or_default()
+        let r = g.rooms.get_mut(room)?;
+        if r.closed.load(Ordering::Relaxed) {
+            return None;
+        }
+        Some(std::mem::take(&mut r.kicks).into_iter().map(|k| (k.slot, k.kh)).collect())
     }
 
     /// Rooms held (lapsed ones until swept).
@@ -2100,7 +2185,6 @@ mod tests {
     use crate::auth::{MemoryKeys, NoBans};
     use crate::clock::TestClock;
     use std::sync::OnceLock;
-    use std::sync::atomic::AtomicBool;
 
     #[test]
     fn build_strings_are_strict() {
@@ -2213,6 +2297,50 @@ mod tests {
     }
 
     #[test]
+    fn block_and_ban_kicks_are_never_dropped_by_overflow() {
+        let config = Config::default();
+        let clock = Arc::new(TestClock::new(0));
+        let hub = Arc::new(Hub::new(&config, clock, Arc::new(MemoryKeys::default()), Arc::new(NoBans)));
+        let finder = Finder::new(&config, hub, Arc::new(NoBans));
+        let host = [7u8; 32];
+        let lid = finder.publish(host, spec(3), true, 0).unwrap();
+        let (rid, _) = finder.listing_room(host, &lid, true, IpAddr::from([10, 0, 0, 1]), 0).unwrap();
+        {
+            let mut g = finder.shared.rms();
+            let room = g.rooms.get_mut(&rid).unwrap();
+            room.kick(1, [1; 32], 0, true);
+            for n in 0..200u8 {
+                room.kick(2, [n; 32], 20_000 + u64::from(n), false);
+            }
+            room.kick(3, [2; 32], 30_000, true);
+        }
+        let kicks = finder.rooms().take_kicks(&rid).unwrap();
+        assert!(kicks.len() <= KICKS_MAX + 2);
+        assert!(kicks.contains(&(1, [1; 32])), "the oldest block kick survives");
+        assert!(kicks.contains(&(3, [2; 32])));
+        assert!(kicks.contains(&(2, [199; 32])), "newest idle kick kept");
+    }
+
+    #[test]
+    fn block_memory_evicts_oldest_when_full() {
+        let mut l = Lst::default();
+        let k = |n: u8| ([n; 32], [n.wrapping_add(100); 32]);
+        for n in 0..4u8 {
+            l.remember_block(k(n), u64::from(n), 3);
+        }
+        assert!(!l.blocks.contains_key(&k(0)), "oldest evicted");
+        for n in 1..4u8 {
+            assert!(l.blocks.contains_key(&k(n)), "{n} kept");
+        }
+        // Refreshing a pair moves it to the back.
+        l.remember_block(k(1), 10, 3);
+        l.remember_block(k(5), 11, 3);
+        assert!(l.blocks.contains_key(&k(1)) && l.blocks.contains_key(&k(5)));
+        assert!(!l.blocks.contains_key(&k(2)));
+        assert!(l.blocks.len() <= 3);
+    }
+
+    #[test]
     fn toucher_needs_no_lock() {
         let config = Config::default();
         let clock = Arc::new(TestClock::new(0));
@@ -2226,7 +2354,7 @@ mod tests {
         // Touch while the room lock is held elsewhere: no deadlock, and it counts.
         {
             let _held = finder.shared.rms();
-            toucher.touch(100_000);
+            assert!(toucher.touch(100_000));
         }
         finder.sweep(150_000);
         assert!(finder.rooms().members(&rid).is_some(), "kept alive past the 120 s room TTL");

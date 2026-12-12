@@ -137,6 +137,10 @@ pseudonymous identifier; no IP address is ever written to disk.
   `finder_reserved_aged_pct` 20 (share of `listings_max` and `rooms_max` kept for keys older than `new_key_wait_s`);
   buckets `finder_create_*` 6/min burst 3, `finder_write_*` 60/min burst 20, `finder_read_*` 30/min burst 10, then the
   loose per-address `finder_addr_*` 600/min burst 200.
+- **Shared addresses (CGNAT, DS-Lite, campus, mobile carriers):** many players can share one IPv4 address, or one IPv6
+  /48 under some carriers. If players report `409 limit` on rooms or `409 busy` on joins while the listing is not
+  busy, raise `relay_rooms_per_addr` (rooms per address, default 4), `relay_rooms_per_addr48` (8) and
+  `finder_pending_per_addr48` (pending joins per listing per address, 4). The per-key caps stay the real limits.
 - **The per-address caps need the real client address.** Behind the reverse proxy, set `trusted_client_header` and
   `trusted_proxy_source`; without them every client shares the proxy's address and the room and pending-join caps per
   address (and per /48) lock everybody out after a handful of rooms.
@@ -148,9 +152,17 @@ pseudonymous identifier; no IP address is ever written to disk.
   `404 not_found`: do not make that more helpful.
 - **`JoinAccepted` and `Invite` are best effort:** they go through the event queue (5 minutes, 64 per key). A joiner
   that misses `JoinAccepted` simply sees its ticket lapse after 30 s and the slot come free again; it can ask again.
-- **Relay (Task 8):** rooms lapse `room_ttl_s` after the last touch and members are released after `relay_idle_s` (30)
-  without one. Touch through `Rooms::toucher` (lock-free atomics), at most about once per second per member. Poll
-  `Rooms::take_kicks` and pass each kick to `Rooms::leave(room, slot, key_hash)`, which only removes a matching member.
+- **Relay protocol (Task 8):**
+  - Rooms lapse `room_ttl_s` after the last touch; members are released after `relay_idle_s` (30) without one.
+  - After each `Tickets::redeem`, take a `Rooms::toucher(room, key_hash)` (lock-free atomics) and call `touch` at most
+    about once per second per member. A reconnect of the same key keeps the member's state, so an older Toucher stays
+    valid.
+  - `Toucher::touch` returns `false` once the room is closed, removed or lapsed (never revived): drop everyone in it.
+  - Poll `Rooms::take_kicks(room)`: `None` means the room is gone (host left, closed, swept, host deleted or banned),
+    so drop everyone. `Some(kicks)` lists `(slot, key hash)` to drop; pass each to `Rooms::leave(room, slot, key_hash)`,
+    which only removes a matching member, so a stale kick never hits a newcomer.
+  - A kicked slot stays held until the kick is taken or for 10 s. Idle kicks are capped at 32 per room (expired holds
+    go first); block and ban kicks are never dropped for them (a memory cap of 1024 per room only).
 - Locks: listings/joins before rooms/tickets, never the other way; neither is held across an await, a store call, a
   ban check or an event push.
 - The periodic sweep (`sweep::spawn`) also sweeps the finder; joiners whose request lapsed hear `join_declined` then,

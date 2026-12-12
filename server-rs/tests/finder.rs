@@ -486,8 +486,8 @@ async fn blocked_cannot_join() {
     assert_eq!(rooms.members(&slot.room).unwrap().len(), 1);
     e.block(&h, &m_tag).await;
     assert!(rooms.is_blocked(&slot.room, &finder::key_hash(&pk(&m))));
-    assert_eq!(rooms.take_kicks(&slot.room), vec![(slot.slot, finder::key_hash(&pk(&m)))]);
-    assert!(rooms.take_kicks(&slot.room).is_empty(), "taken once");
+    assert_eq!(rooms.take_kicks(&slot.room), Some(vec![(slot.slot, finder::key_hash(&pk(&m)))]));
+    assert_eq!(rooms.take_kicks(&slot.room), Some(vec![]), "taken once");
     assert!(rooms.members(&slot.room).unwrap().is_empty());
     let _ = h_tag;
 }
@@ -1139,7 +1139,7 @@ async fn stale_kick_does_not_remove_new_member() {
     assert_eq!(new.slot, 1);
     // Now the relay processes the old kick: only the matching member goes.
     let rooms = e.finder.rooms();
-    let kicks = rooms.take_kicks(&old.room);
+    let kicks = rooms.take_kicks(&old.room).unwrap();
     assert_eq!(kicks, vec![(1, old.key_hash)]);
     for (slot, kh) in kicks {
         rooms.leave(&old.room, slot, &kh);
@@ -1268,15 +1268,15 @@ async fn idle_member_released_and_can_rejoin() {
     let host_touch = e.finder.rooms().toucher(&room, &finder::key_hash(&pk(&h))).unwrap();
     for _ in 0..4 {
         e.clock.advance(10_000);
-        host_touch.touch(e.now());
+        assert!(host_touch.touch(e.now()));
         e.req(&h, "POST", &format!("/v1/listings/{id}/heartbeat"), None).await;
     }
     e.finder.sweep(e.now());
     assert_eq!(e.finder.rooms().members(&room).unwrap(), vec![(0, finder::key_hash(&pk(&h)))]);
-    assert_eq!(e.finder.rooms().take_kicks(&room), vec![(s.slot, s.key_hash)], "the relay drops it");
+    assert_eq!(e.finder.rooms().take_kicks(&room), Some(vec![(s.slot, s.key_hash)]), "the relay drops it");
     // The guest can come back.
     e.clock.advance(10_000);
-    host_touch.touch(e.now());
+    assert!(host_touch.touch(e.now()));
     e.req(&h, "POST", &format!("/v1/listings/{id}/heartbeat"), None).await;
     let again = seat(&mut e, &h, &id, &g).await;
     assert_eq!(again.slot, s.slot);
@@ -1335,7 +1335,7 @@ async fn republish_after_lapse_reattaches_room() {
     e.redeem(&ht, &h).unwrap();
     let host_touch = e.finder.rooms().toucher(&rid, &finder::key_hash(&pk(&h))).unwrap();
     e.clock.advance(61_000);
-    host_touch.touch(e.now());
+    assert!(host_touch.touch(e.now()));
     let id2 = e.publish(&h, listing(2, false)).await;
     let s = seat(&mut e, &h, &id2, &j).await;
     assert_eq!(hex(&s.room), room, "the live room serves the new listing");
@@ -1353,7 +1353,7 @@ async fn banned_guest_kicked_by_sweep() {
     e.finder.sweep(e.now());
     let rooms = e.finder.rooms();
     assert!(rooms.members(&s.room).unwrap().is_empty());
-    assert_eq!(rooms.take_kicks(&s.room), vec![(s.slot, s.key_hash)]);
+    assert_eq!(rooms.take_kicks(&s.room), Some(vec![(s.slot, s.key_hash)]));
     assert!(rooms.is_blocked(&s.room, &s.key_hash));
 }
 
@@ -1399,4 +1399,180 @@ async fn min_build_zero_skips_check() {
     assert_eq!(e.req(&h, "GET", "/v1/listings", None).await.status(), StatusCode::OK);
     e.build = Some("junk".into());
     assert_eq!(e.req(&h, "GET", "/v1/listings", None).await.status(), StatusCode::OK);
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Fix round 2.
+
+#[tokio::test]
+async fn room_removal_is_observable_by_the_relay() {
+    let mut e = env();
+    // A banned host: the sweep removes the room; the relay sees it through both handles.
+    let (h, _) = e.user(1, "Host").await;
+    let id = e.publish(&h, listing(2, false)).await;
+    let (room, ht) = e.room_for(&h, &id).await;
+    let rid = unhex16(&room);
+    let hs = e.redeem(&ht, &h).unwrap();
+    let rooms = e.finder.rooms();
+    let t = rooms.toucher(&rid, &hs.key_hash).unwrap();
+    assert!(t.touch(e.now()));
+    assert_eq!(rooms.take_kicks(&rid), Some(vec![]));
+    e.store.ban_async(pk(&h)).await.unwrap();
+    e.finder.sweep(e.now());
+    assert_eq!(rooms.take_kicks(&rid), None, "room gone: drop everyone");
+    assert!(!t.touch(e.now()), "a toucher of a removed room says so");
+    // A deleted host likewise.
+    let (d, _) = e.user(2, "Gone").await;
+    let id = e.publish(&d, listing(2, false)).await;
+    let (room, dt) = e.room_for(&d, &id).await;
+    let rid = unhex16(&room);
+    let ds = e.redeem(&dt, &d).unwrap();
+    let t = rooms.toucher(&rid, &ds.key_hash).unwrap();
+    let r = e.req(&d, "DELETE", "/v1/me", None).await;
+    assert_eq!(r.status(), StatusCode::NO_CONTENT);
+    assert_eq!(rooms.take_kicks(&rid), None);
+    assert!(!t.touch(e.now()));
+    // A lapsed room is not revived by a late touch.
+    let (l, _) = e.user(3, "Lapse").await;
+    let id = e.publish(&l, listing(2, false)).await;
+    let (room, lt) = e.room_for(&l, &id).await;
+    let rid = unhex16(&room);
+    let ls = e.redeem(&lt, &l).unwrap();
+    let t = rooms.toucher(&rid, &ls.key_hash).unwrap();
+    e.clock.advance(121_000);
+    assert!(!t.touch(e.now()));
+    e.finder.sweep(e.now());
+    assert_eq!(rooms.take_kicks(&rid), None);
+}
+
+#[tokio::test]
+async fn reconnect_keeps_old_toucher_counting() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let (g, _) = e.user(2, "Guest").await;
+    let id = e.publish(&h, listing(1, false)).await;
+    let (room, ht) = e.room_for(&h, &id).await;
+    let rid = unhex16(&room);
+    let hs = e.redeem(&ht, &h).unwrap();
+    let host_t = e.finder.rooms().toucher(&rid, &hs.key_hash).unwrap();
+    let s = seat(&mut e, &h, &id, &g).await;
+    let old_t = e.finder.rooms().toucher(&rid, &s.key_hash).unwrap();
+    // The guest's connection stalls past the idle time (not yet swept) and it reconnects with
+    // a fresh ticket into the same slot.
+    e.clock.advance(31_000);
+    assert!(host_t.touch(e.now()));
+    e.req(&h, "POST", &format!("/v1/listings/{id}/heartbeat"), None).await;
+    let again = seat(&mut e, &h, &id, &g).await;
+    assert_eq!(again.slot, s.slot);
+    // The relay keeps using the handle it already had.
+    for _ in 0..3 {
+        e.clock.advance(20_000);
+        assert!(host_t.touch(e.now()));
+        assert!(old_t.touch(e.now()));
+    }
+    e.finder.sweep(e.now());
+    assert_eq!(e.finder.rooms().members(&rid).unwrap().len(), 2, "the old toucher still counts");
+}
+
+#[tokio::test]
+async fn redeem_refused_while_old_member_is_live_and_slot_not_leaked() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let (g, _) = e.user(2, "Guest").await;
+    let (n, _) = e.user(3, "Newcomer").await;
+    let id = e.publish(&h, listing(1, false)).await;
+    let (room, _) = e.room_for(&h, &id).await;
+    let rid = unhex16(&room);
+    let s = seat(&mut e, &h, &id, &g).await;
+    let g_t = e.finder.rooms().toucher(&rid, &s.key_hash).unwrap();
+    // g idles past 30 s (not swept yet): its slot counts as free and n is accepted into it.
+    e.clock.advance(31_000);
+    e.req(&h, "POST", &format!("/v1/listings/{id}/heartbeat"), None).await;
+    let p = e.join_ok(&n, &id).await;
+    assert_eq!(e.answer(&h, &p, true).await.status(), StatusCode::OK);
+    let t = e.ticket_of(&n).await.unwrap();
+    // g comes back to life before n arrives: n's redeem is refused, nobody is replaced.
+    assert!(g_t.touch(e.now()));
+    assert!(e.redeem(&t, &n).is_none());
+    assert_eq!(e.finder.rooms().members(&rid).unwrap(), vec![(s.slot, s.key_hash)]);
+    // The refused ticket lapses and leaks nothing.
+    e.clock.advance(30_000);
+    assert!(g_t.touch(e.now()));
+    e.req(&h, "POST", &format!("/v1/listings/{id}/heartbeat"), None).await;
+    e.finder.sweep(e.now());
+    assert!(e.finder.tickets().is_empty());
+    e.finder.rooms().leave(&rid, s.slot, &s.key_hash);
+    assert_eq!(e.free_of(&h, &id).await, Some(1));
+}
+
+#[tokio::test]
+async fn idle_holder_is_replaced_and_kicked() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let (g, _) = e.user(2, "Guest").await;
+    let (n, _) = e.user(3, "Newcomer").await;
+    let id = e.publish(&h, listing(1, false)).await;
+    let (room, _) = e.room_for(&h, &id).await;
+    let rid = unhex16(&room);
+    let s = seat(&mut e, &h, &id, &g).await;
+    e.clock.advance(31_000);
+    e.req(&h, "POST", &format!("/v1/listings/{id}/heartbeat"), None).await;
+    let ns = seat(&mut e, &h, &id, &n).await;
+    assert_eq!(ns.slot, s.slot);
+    assert_eq!(e.finder.rooms().members(&rid).unwrap(), vec![(ns.slot, ns.key_hash)]);
+    assert_eq!(e.finder.rooms().take_kicks(&rid), Some(vec![(s.slot, s.key_hash)]));
+}
+
+#[tokio::test]
+async fn declined_ghost_gets_the_same_full_answer() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let (j, _) = e.user(2, "Joiner").await;
+    let (m, _) = e.user(3, "Member").await;
+    let (o, _) = e.user(4, "Other").await;
+    let id = e.publish(&h, listing(1, false)).await;
+    e.room_for(&h, &id).await;
+    let p = e.join_ok(&j, &id).await;
+    e.answer(&h, &p, false).await;
+    seat(&mut e, &h, &id, &m).await;
+    let a = e.join(&j, &id).await;
+    let b = e.join(&o, &id).await;
+    assert_eq!((a.status(), b.status()), (StatusCode::CONFLICT, StatusCode::CONFLICT));
+    assert_eq!(body_json(a).await["error"], body_json(b).await["error"]);
+}
+
+#[tokio::test]
+async fn declined_survives_republish() {
+    let mut e = env();
+    let (h, _) = e.user(1, "Host").await;
+    let (j, _) = e.user(2, "Joiner").await;
+    let id = e.publish(&h, listing(2, false)).await;
+    let p = e.join_ok(&j, &id).await;
+    e.answer(&h, &p, false).await;
+    e.events(&h).await;
+    let id2 = e.publish(&h, listing(3, false)).await;
+    e.join_ok(&j, &id2).await;
+    assert_eq!(e.hub.queued(&pk(&h)), 0, "still refused after the republish");
+}
+
+#[tokio::test]
+async fn answer_gives_no_second_ticket_to_a_holder() {
+    let mut e = env();
+    let (h, h_tag) = e.user(1, "Host").await;
+    let (j, j_tag) = e.user(2, "Joiner").await;
+    e.befriend(&h, &h_tag, &j, &j_tag).await;
+    let id = e.publish(&h, listing(2, false)).await;
+    let (room, _) = e.room_for(&h, &id).await;
+    let p = e.join_ok(&j, &id).await;
+    // Meanwhile j took an invitation to the same room.
+    let r = e.req(&h, "POST", &format!("/v1/rooms/{room}/invite"), Some(json!({ "tag": j_tag }))).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let r = e.req(&j, "POST", &format!("/v1/rooms/{room}/invite/accept"), None).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let tickets = e.finder.tickets().len();
+    let r = e.answer(&h, &p, true).await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert_eq!(body_json(r).await["error"], "already_joined");
+    assert_eq!(e.finder.tickets().len(), tickets, "no second ticket");
 }
