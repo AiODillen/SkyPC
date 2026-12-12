@@ -15,11 +15,11 @@
 //!    the same 2-byte **REFUSED**. Success: **WELCOME** (connection id, slot, the relay's
 //!    ephemeral key) and **PEER** notices both ways. Both sides derive the connection's MAC key.
 //! 3. Member messages (DATA, KEEP, LEAVE, KICK, TRANSFER, REBIND) carry the connection id, a
-//!    counter and a 16-byte MAC over the header. Check order: connection known, source address
+//!    counter and a 16-byte MAC over the whole datagram (body included). Check order: connection known, source address
 //!    (REBIND: cookie of the new address instead), **MAC (constant time) before any state
 //!    changes**, the connection's packet and byte buckets (junk counts), room live, the replay
 //!    window (1024, jumps of at most 2^20), then the operation.
-//! 4. DATA is forwarded as **DELIVER** (sender slot, counter, ciphertext) in a star: a guest to the
+//! 4. DATA is forwarded as a sealed **DELIVER** (sender slot, counter, ciphertext) in a star: a guest to the
 //!    host, the host to one guest or all ([`wire::TO_ALL`]). Costs: global egress first, then the
 //!    member's share (60 % of the room's rate unless the others are idle), then the room bucket
 //!    (32 KiB/s, 64 KiB) or, for the host after a TRANSFER announce, the one-time 512 KiB
@@ -28,7 +28,8 @@
 //! The relay touches the finder's room through a [`Toucher`] at most once a second per member,
 //! checks [`Toucher::live`] on every packet (a closed room stops at once), polls
 //! [`Rooms::take_kicks`] once a second per room, drops members idle for `relay_idle_s` and calls
-//! [`Rooms::leave`] for every member it drops. Control messages carry slots and key hashes, never
+//! [`Rooms::leave`] for every member it drops. Everything it sends a member (DELIVER, KEEP_ACK,
+//! PEER, GONE, REBOUND) is sealed with that connection's down key and relay counter. Control messages carry slots and key hashes, never
 //! addresses; the relay logs nothing but counters ([`Stats`]).
 //!
 //! # Bounds
@@ -55,7 +56,7 @@ use crate::limits::TokenBucket;
 
 use self::replay::ReplayWindow;
 use self::room::{Budget, RelayRoom, overhead};
-use self::session::{CookieKeys, Transcript, mac_key, mac_ok, random32, x25519, x25519_public};
+use self::session::{CookieKeys, Transcript, down_key, mac_key, mac_ok, random32, x25519, x25519_public};
 use self::sketch::SourceLimit;
 use self::wire::{ConnId, Member, Op, Packet, gone, peer};
 
@@ -167,6 +168,8 @@ struct Conn {
     kh: [u8; 32],
     addr: SocketAddr,
     key: [u8; 32],
+    down: [u8; 32],
+    rctr: u64,
     replay: ReplayWindow,
     toucher: Toucher,
     seen: u64,
@@ -212,6 +215,24 @@ pub struct Relay {
     panic_next: bool,
 }
 
+impl Conn {
+    /// The next relay counter for a sealed message to this connection.
+    fn next(&mut self) -> u64 {
+        self.rctr = self.rctr.saturating_add(1);
+        self.rctr
+    }
+
+    fn gone(&mut self, reason: u8) -> Out {
+        let n = self.next();
+        Out { dst: self.addr, bytes: wire::gone(&self.down, n, reason) }
+    }
+
+    fn peer(&mut self, slot: u8, event: u8, kh: &[u8; 32]) -> Out {
+        let n = self.next();
+        Out { dst: self.addr, bytes: wire::peer(&self.down, n, slot, event, kh) }
+    }
+}
+
 fn random16() -> [u8; 16] {
     let mut b = [0u8; 16];
     for (o, i) in b.iter_mut().zip(random32().iter()) {
@@ -244,9 +265,17 @@ impl Relay {
             conns: HashMap::new(),
             rooms: HashMap::new(),
             known: Arc::new(RwLock::new(HashSet::new())),
-            hello_src: SourceLimit::new(config.relay_hello_per_src_per_s, config.relay_hello_per_48_per_s),
+            hello_src: SourceLimit::new(
+                config.relay_hello_per_src_per_s,
+                config.relay_hello_per_48_per_s,
+                config.relay_hello_per_32_per_s,
+            ),
             hello_global: TokenBucket::new(f64::from(config.relay_hello_per_s), f64::from(config.relay_hello_burst)),
-            join_src: SourceLimit::new(config.relay_join_per_src_per_s, config.relay_join_per_48_per_s),
+            join_src: SourceLimit::new(
+                config.relay_join_per_src_per_s,
+                config.relay_join_per_48_per_s,
+                config.relay_join_per_32_per_s,
+            ),
             join_global: TokenBucket::new(
                 f64::from(config.relay_join_global_per_s),
                 f64::from(config.relay_join_global_burst),
@@ -484,7 +513,7 @@ impl Relay {
         let id = random16();
         let relay_eph = x25519_public(&relay_secret);
         let t = Transcript { cookie, ticket, client_eph: eph, relay_eph: &relay_eph, conn: &id, slot: rs.slot };
-        let key = mac_key(&shared, &t);
+        let (key, down) = (mac_key(&shared, &t), down_key(&shared, &t));
         let (budget, players) = (self.budget, self.players);
         let room = self.rooms.entry(rs.room).or_insert_with(|| RelayRoom::new(players, budget, now));
         room.put(rs.slot, id);
@@ -498,6 +527,8 @@ impl Relay {
                 kh,
                 addr: src,
                 key,
+                down,
+                rctr: 0,
                 replay: ReplayWindow::new(self.replay_window),
                 toucher,
                 seen: now,
@@ -512,9 +543,14 @@ impl Relay {
         self.stats.joined += 1;
         out.push(Out { dst: src, bytes: wire::welcome(&id, rs.slot, &relay_eph) });
         for c in existing {
-            if let Some(oc) = self.conns.get(&c) {
-                out.push(Out { dst: oc.addr, bytes: wire::peer(rs.slot, peer::JOINED, &kh) });
-                out.push(Out { dst: src, bytes: wire::peer(oc.slot, peer::JOINED, &oc.kh) });
+            let Some((slot, okh)) = self.conns.get_mut(&c).map(|oc| {
+                out.push(oc.peer(rs.slot, peer::JOINED, &kh));
+                (oc.slot, oc.kh)
+            }) else {
+                continue;
+            };
+            if let Some(me) = self.conns.get_mut(&id) {
+                out.push(me.peer(slot, peer::JOINED, &okh));
             }
         }
     }
@@ -564,7 +600,12 @@ impl Relay {
         let from = c.slot;
         match m.op {
             Op::Data { to, body } => self.forward(now, &m.conn, &rid, from, m.counter, to, body, out),
-            Op::Keep => out.push(Out { dst: src, bytes: wire::keep_ack() }),
+            Op::Keep => {
+                if let Some(c) = self.conns.get_mut(&m.conn) {
+                    let n = c.next();
+                    out.push(Out { dst: src, bytes: wire::keep_ack(&c.down, n) });
+                }
+            }
             Op::Leave => self.leave(&m.conn, out),
             Op::Kick { slot } => self.kick(&rid, from, slot, out),
             Op::Transfer => self.transfer(now, &rid, from),
@@ -591,10 +632,12 @@ impl Relay {
         let old = c.addr;
         c.addr = src;
         c.seen = now;
+        let n = c.next();
+        let bytes = wire::rebound(&c.down, n, &m.conn);
         self.known_set(m.conn, old, false);
         self.known_set(m.conn, src, true);
         self.stats.rebound += 1;
-        out.push(Out { dst: src, bytes: wire::rebound(&m.conn) });
+        out.push(Out { dst: src, bytes });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -616,8 +659,8 @@ impl Relay {
             self.stats.no_route += 1;
             return;
         }
-        let pkt = wire::deliver(from, counter, body);
-        let cost: usize = addrs.iter().map(|a| pkt.len().saturating_add(overhead(a))).sum();
+        let len = wire::DELIVER_OVERHEAD + body.len();
+        let cost: usize = addrs.iter().map(|a| len.saturating_add(overhead(a))).sum();
         // Global egress first; refunded if the room says no.
         if !self.egress.take(now, f(cost)) {
             self.stats.egress_limited += 1;
@@ -644,8 +687,11 @@ impl Relay {
             c.last_data = now;
         }
         self.stats.forwarded += 1;
-        for a in addrs {
-            out.push(Out { dst: a, bytes: pkt.clone() });
+        for t in targets {
+            if let Some(c) = self.conns.get_mut(&t) {
+                let n = c.next();
+                out.push(Out { dst: c.addr, bytes: wire::deliver(&c.down, n, from, counter, body) });
+            }
         }
     }
 
@@ -687,14 +733,14 @@ impl Relay {
     /// Remove member `id`: GONE to it, PEER to the others. The room stays (its budget too)
     /// until the finder's room is gone.
     fn drop_member(&mut self, id: &ConnId, reason: u8, event: u8, out: &mut Vec<Out>) -> Option<Conn> {
-        let c = self.conns.remove(id)?;
+        let mut c = self.conns.remove(id)?;
         self.known_set(*id, c.addr, false);
-        out.push(Out { dst: c.addr, bytes: wire::gone(reason) });
+        out.push(c.gone(reason));
         if let Some(room) = self.rooms.get_mut(&c.room) {
             room.clear(c.slot, id);
             for (_, o) in room.members() {
-                if let Some(oc) = self.conns.get(&o) {
-                    out.push(Out { dst: oc.addr, bytes: wire::peer(c.slot, event, &c.kh) });
+                if let Some(oc) = self.conns.get_mut(&o) {
+                    out.push(oc.peer(c.slot, event, &c.kh));
                 }
             }
         }
@@ -706,9 +752,9 @@ impl Relay {
         let Some(room) = self.rooms.remove(rid) else { return };
         self.stats.closed_rooms += 1;
         for (_, id) in room.members() {
-            if let Some(c) = self.conns.remove(&id) {
+            if let Some(mut c) = self.conns.remove(&id) {
                 self.known_set(id, c.addr, false);
-                out.push(Out { dst: c.addr, bytes: wire::gone(gone::CLOSED) });
+                out.push(c.gone(gone::CLOSED));
             }
         }
     }

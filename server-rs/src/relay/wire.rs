@@ -1,50 +1,84 @@
 //! The relay's UDP wire format: exact-length parsing (no panics on any input) and encoders.
 //!
-//! Every datagram starts with `version` (1 byte, [`VERSION`]) and `type` (1 byte, [`ty`]).
-//! Integers are big-endian. A datagram longer than [`MAX_DATAGRAM`], shorter or longer than its
-//! type's length, with an unknown version or type, non-zero HELLO padding or a counter at or
-//! above [`MAX_COUNTER`] is dropped without an answer.
+//! Every datagram starts with `version` (offset 0, 1 byte, [`VERSION`]) and `type` (offset 1,
+//! 1 byte, [`ty`]). Integers are big-endian. A datagram longer than [`MAX_DATAGRAM`], shorter or
+//! longer than its type's length, with an unknown version or type, non-zero padding or a counter
+//! at or above [`MAX_COUNTER`] is dropped without an answer.
 //!
-//! Client to relay:
+//! # Client to relay
 //!
-//! | Type | Name | Layout after `version, type` | Length |
+//! | Type | Name | Fields (offset: length) | Length |
 //! | --- | --- | --- | --- |
-//! | 0x01 | HELLO | zero padding | exactly [`HELLO_LEN`] (64) |
-//! | 0x03 | JOIN | cookie 16, ticket 16, Ed25519 key 32, X25519 ephemeral 32, signature 64 | exactly [`JOIN_LEN`] (162) |
+//! | 0x01 | HELLO | 2: zero padding 62 | [`HELLO_LEN`] 64 |
+//! | 0x03 | JOIN | 2: cookie 16, 18: ticket 16, 34: Ed25519 key 32, 66: X25519 ephemeral 32, 98: signature 64, 162: zero padding 70 | [`JOIN_LEN`] 232 |
 //!
-//! Member messages share one authenticated header: `conn 16, counter u64, <fields>, mac 16`.
-//! The MAC covers every byte before it (version through the last field); a DATA body follows
-//! the MAC and is not covered (it is the clients' end-to-end AEAD ciphertext).
+//! Member messages: `2: conn 16, 18: counter u64, 26: fields, [body], mac 16 (last 16 bytes)`.
+//! The MAC is HMAC-SHA256 under the connection's up key, truncated to 16 bytes, over **every
+//! byte before it** (the DATA body included), so a spoofed or altered body fails the MAC.
 //!
-//! | Type | Name | Fields between counter and mac | Length |
+//! | Type | Name | Fields at 26 | Length |
 //! | --- | --- | --- | --- |
-//! | 0x06 | DATA | to u8 | [`DATA_HDR`] (43) + body, at most [`MAX_DATAGRAM`] |
-//! | 0x08 | KEEP | - | [`MEMBER_LEN`] (42) |
-//! | 0x0A | LEAVE | - | [`MEMBER_LEN`] (42) |
-//! | 0x0B | KICK | slot u8 | [`KICK_LEN`] (43) |
-//! | 0x10 | TRANSFER | - | [`MEMBER_LEN`] (42) |
-//! | 0x0F | REBIND | cookie 16 (for the new address) | [`REBIND_LEN`] (58) |
+//! | 0x06 | DATA | 26: to u8, 27: body | 27 + body + 16, at most [`MAX_DATAGRAM`] |
+//! | 0x08 | KEEP | - | [`MEMBER_LEN`] 42 |
+//! | 0x0A | LEAVE | - | 42 |
+//! | 0x0B | KICK | 26: slot u8 | [`KICK_LEN`] 43 |
+//! | 0x10 | TRANSFER | - | 42 (host only) |
+//! | 0x0F | REBIND | 26: cookie 16 (for the new address) | [`REBIND_LEN`] 58 |
 //!
-//! Relay to client (never carries an address):
+//! # Relay to client
 //!
-//! | Type | Name | Layout after `version, type` | Length |
+//! Unauthenticated (no session yet, or no proof of one; never more than the request):
+//!
+//! | Type | Name | Fields | Length |
 //! | --- | --- | --- | --- |
-//! | 0x02 | COOKIE | cookie 16 | 18 |
-//! | 0x04 | WELCOME | conn 16, slot u8, X25519 ephemeral 32 | 51 |
-//! | 0x11 | REBOUND | conn 16 | 18 |
+//! | 0x02 | COOKIE | 2: cookie 16 | 18 |
+//! | 0x04 | WELCOME | 2: conn 16, 18: slot u8, 19: relay X25519 ephemeral 32 | 51 |
 //! | 0x05 | REFUSED | - | 2 |
-//! | 0x07 | DELIVER | from slot u8, counter u64, body | [`DELIVER_HDR`] (11) + body |
-//! | 0x09 | KEEP_ACK | - | 2 |
-//! | 0x0C | PEER | slot u8, event u8 ([`peer`]), key hash 32 | 36 |
-//! | 0x0E | GONE | reason u8 ([`gone`]) | 3 |
+//!
+//! Sealed (to a member): `2: relay counter u64, 10: fields, mac 16 (last 16 bytes)`, the MAC
+//! under the connection's down key over every byte before it. The relay counter starts at 1 and
+//! counts every sealed message to that connection; the client accepts each once with the same
+//! window rule as the relay (1024 back, at most 2^20 ahead; [`client::Inbound`]).
+//!
+//! | Type | Name | Fields at 10 | Length |
+//! | --- | --- | --- | --- |
+//! | 0x07 | DELIVER | 10: from slot u8, 11: sender counter u64, 19: body | 35 + body |
+//! | 0x09 | KEEP_ACK | - | 26 |
+//! | 0x0C | PEER | 10: slot u8, 11: event u8 ([`peer`]), 12: key hash 32 | 60 |
+//! | 0x0E | GONE | 10: reason u8 ([`gone`]) | 27 |
+//! | 0x11 | REBOUND | 10: conn 16 | 42 |
+//!
+//! # Keys
 //!
 //! JOIN signs `SIGN_DOMAIN || version || 0x03 || cookie || ticket || ephemeral` with Ed25519
-//! (`verify_strict`) under the key the ticket is bound to. The MAC key comes from X25519 of the
-//! two ephemeral keys and the transcript ([`super::session::mac_key`]).
+//! (`verify_strict`) under the key the ticket is bound to. Both sides compute the X25519 shared
+//! secret `s` of the two ephemeral keys (all zero: refused) and
+//! `prk = HMAC-SHA256("SKYPC-RELAY-KDF\0", s)`, then
+//! `key(label) = HMAC-SHA256(prk, version || cookie || ticket || client_eph || relay_eph || conn
+//! || slot || label)`: label 0x01 is the up key (client to relay), 0x02 the down key (relay to
+//! client) ([`super::session`]).
 //!
-//! Deviation from the design spec: PEER carries the member's key hash (SHA-256 of its Ed25519
-//! key, the finder's [`crate::finder::key_hash`]) instead of the key. Clients match it against
-//! the keys they already know from the finder; the relay hands out no keys.
+//! # Design notes (for the client and the protocol document)
+//!
+//! - The relay has **no long-term key**: a client cannot tell the real relay from an on-path
+//!   attacker that answers the handshake itself. The MACs protect a session against third parties
+//!   that did not see the handshake (forged LEAVE/KICK/GONE/PEER, junk that burns budgets), not
+//!   against a man in the middle. Game data stays safe either way: it is end-to-end AEAD between
+//!   the players (XChaCha20-Poly1305 under keys from the finder's signed exchange).
+//! - The DELIVER fields `from slot` and `sender counter` are the sender's slot and DATA counter
+//!   passed through unchanged; the clients use `version || from slot || sender counter` as the
+//!   AEAD's additional data, so a relay that rewrites them breaks the AEAD.
+//! - REBIND is MAC'd under the old connection's up key **and** carries a cookie for the new
+//!   address: the MAC proves the session, the cookie proves the new address (no redirecting a
+//!   member's traffic to a victim).
+//! - REFUSED is unauthenticated (it answers before any proof): a client takes it as a hint only
+//!   (send HELLO again, or keep its old path after a REBIND), never as the end of a session. Only
+//!   a sealed GONE ends a session.
+//! - Deviation from the design spec: PEER carries the member's key hash (SHA-256 of its Ed25519
+//!   key, the finder's [`crate::finder::key_hash`]) instead of the key. Clients match it against
+//!   the keys they already know from the finder; the relay hands out no keys.
+//! - No amplification: JOIN is padded so that WELCOME and a PEER for each of the other three
+//!   members fit inside it; COOKIE is smaller than HELLO; REFUSED is 2 bytes.
 
 /// Protocol version.
 pub const VERSION: u8 = 1;
@@ -54,8 +88,10 @@ pub const MAX_DATAGRAM: usize = 1200;
 pub const MAX_PLAYERS: usize = 4;
 /// HELLO length: larger than every answer the relay gives an unproven address.
 pub const HELLO_LEN: usize = 64;
-/// JOIN length.
-pub const JOIN_LEN: usize = 2 + 16 + 16 + 32 + 32 + 64;
+/// JOIN length (with zero padding up to WELCOME and three sealed PEERs).
+pub const JOIN_LEN: usize = 232;
+/// Where the JOIN padding starts.
+pub const JOIN_PAD_AT: usize = 2 + 16 + 16 + 32 + 32 + 64;
 /// MAC length (HMAC-SHA-256 truncated).
 pub const MAC_LEN: usize = 16;
 /// The common member prefix: version, type, conn, counter.
@@ -64,22 +100,32 @@ pub const MEMBER_PREFIX: usize = 2 + 16 + 8;
 pub const MEMBER_LEN: usize = MEMBER_PREFIX + MAC_LEN;
 /// KICK length.
 pub const KICK_LEN: usize = MEMBER_PREFIX + 1 + MAC_LEN;
-/// DATA header length (the body follows).
-pub const DATA_HDR: usize = MEMBER_PREFIX + 1 + MAC_LEN;
+/// Where a DATA body starts.
+pub const DATA_BODY_AT: usize = MEMBER_PREFIX + 1;
+/// DATA bytes besides the body.
+pub const DATA_OVERHEAD: usize = DATA_BODY_AT + MAC_LEN;
 /// REBIND length.
 pub const REBIND_LEN: usize = MEMBER_PREFIX + 16 + MAC_LEN;
 /// Largest DATA body.
-pub const MAX_BODY: usize = MAX_DATAGRAM - DATA_HDR;
-/// DELIVER header length.
-pub const DELIVER_HDR: usize = 2 + 1 + 8;
+pub const MAX_BODY: usize = MAX_DATAGRAM - DATA_OVERHEAD;
+/// The sealed prefix: version, type, relay counter.
+pub const SEALED_PREFIX: usize = 2 + 8;
+/// Where a DELIVER body starts.
+pub const DELIVER_BODY_AT: usize = SEALED_PREFIX + 1 + 8;
+/// DELIVER bytes besides the body.
+pub const DELIVER_OVERHEAD: usize = DELIVER_BODY_AT + MAC_LEN;
 /// COOKIE length.
 pub const COOKIE_LEN: usize = 2 + 16;
 /// WELCOME length.
 pub const WELCOME_LEN: usize = 2 + 16 + 1 + 32;
-/// REBOUND length.
-pub const REBOUND_LEN: usize = 2 + 16;
+/// KEEP_ACK length.
+pub const KEEP_ACK_LEN: usize = SEALED_PREFIX + MAC_LEN;
 /// PEER length.
-pub const PEER_LEN: usize = 2 + 1 + 1 + 32;
+pub const PEER_LEN: usize = SEALED_PREFIX + 1 + 1 + 32 + MAC_LEN;
+/// GONE length.
+pub const GONE_LEN: usize = SEALED_PREFIX + 1 + MAC_LEN;
+/// REBOUND length.
+pub const REBOUND_LEN: usize = SEALED_PREFIX + 16 + MAC_LEN;
 /// Counters at or above this are refused: a session must switch keys before 2^40 packets.
 pub const MAX_COUNTER: u64 = 1 << 40;
 /// DATA `to` of the host: every other member.
@@ -88,11 +134,13 @@ pub const TO_ALL: u8 = 0xFF;
 pub const SIGN_DOMAIN: &[u8] = b"SKYPC-RELAY\0";
 
 // No amplification by construction: the most a JOIN can bring back to its sender (WELCOME and a
-// PEER for every other member) is smaller than the JOIN; COOKIE is smaller than HELLO, REBOUND
-// smaller than REBIND.
+// PEER for every other member) fits in the JOIN; COOKIE is smaller than HELLO; the sealed answers
+// to a member's own message are smaller than it; DELIVER is smaller than DATA.
 const _: () = assert!(COOKIE_LEN <= HELLO_LEN);
+const _: () = assert!(JOIN_PAD_AT <= JOIN_LEN);
 const _: () = assert!(WELCOME_LEN + (MAX_PLAYERS - 1) * PEER_LEN <= JOIN_LEN);
-const _: () = assert!(REBOUND_LEN <= REBIND_LEN && DELIVER_HDR < DATA_HDR);
+const _: () = assert!(REBOUND_LEN <= REBIND_LEN && KEEP_ACK_LEN <= MEMBER_LEN && GONE_LEN <= MEMBER_LEN);
+const _: () = assert!(DELIVER_OVERHEAD < DATA_OVERHEAD);
 
 /// Message types.
 pub mod ty {
@@ -134,6 +182,12 @@ pub mod ty {
     pub fn member(t: u8) -> bool {
         matches!(t, DATA | KEEP | LEAVE | KICK | REBIND | TRANSFER)
     }
+
+    /// Is `t` a sealed relay message?
+    #[must_use]
+    pub fn sealed(t: u8) -> bool {
+        matches!(t, DELIVER | KEEP_ACK | PEER | GONE | REBOUND)
+    }
 }
 
 /// PEER events.
@@ -174,7 +228,7 @@ pub enum Op<'a> {
     Data {
         /// Destination slot.
         to: u8,
-        /// The ciphertext (not MAC'd by the relay layer).
+        /// The ciphertext.
         body: &'a [u8],
     },
     /// Keep-alive.
@@ -204,9 +258,9 @@ pub struct Member<'a> {
     pub counter: u64,
     /// The operation.
     pub op: Op<'a>,
-    /// The MAC.
+    /// The MAC (the last 16 bytes).
     pub mac: [u8; 16],
-    /// The bytes the MAC covers.
+    /// The bytes the MAC covers (everything before it).
     pub authed: &'a [u8],
 }
 
@@ -246,7 +300,7 @@ pub enum WireError {
     Version,
     /// Unknown type (or a relay-to-client type).
     Type,
-    /// HELLO padding is not zero.
+    /// Padding is not zero.
     Padding,
     /// Counter at or above [`MAX_COUNTER`].
     Counter,
@@ -266,29 +320,26 @@ fn exact(buf: &[u8], len: usize) -> Result<(), WireError> {
 
 fn member(buf: &[u8], t: u8) -> Result<Member<'_>, WireError> {
     let short = WireError::TooShort;
-    let fields = match t {
-        ty::DATA => 1,
-        ty::KICK => 1,
-        ty::REBIND => 16,
-        _ => 0,
-    };
-    let mac_at = MEMBER_PREFIX + fields;
-    if t == ty::DATA {
-        if buf.len() < DATA_HDR {
-            return Err(short);
-        }
-    } else {
-        exact(buf, mac_at + MAC_LEN)?;
+    match t {
+        ty::DATA if buf.len() < DATA_OVERHEAD => return Err(short),
+        ty::DATA => {}
+        ty::KICK => exact(buf, KICK_LEN)?,
+        ty::REBIND => exact(buf, REBIND_LEN)?,
+        _ => exact(buf, MEMBER_LEN)?,
     }
     let conn = arr::<16>(buf, 2).ok_or(short)?;
     let counter = u64::from_be_bytes(arr::<8>(buf, 18).ok_or(short)?);
     if counter >= MAX_COUNTER {
         return Err(WireError::Counter);
     }
+    let mac_at = buf.len().checked_sub(MAC_LEN).ok_or(short)?;
     let mac = arr::<16>(buf, mac_at).ok_or(short)?;
     let authed = buf.get(..mac_at).ok_or(short)?;
     let op = match t {
-        ty::DATA => Op::Data { to: *buf.get(MEMBER_PREFIX).ok_or(short)?, body: buf.get(DATA_HDR..).ok_or(short)? },
+        ty::DATA => Op::Data {
+            to: *buf.get(MEMBER_PREFIX).ok_or(short)?,
+            body: buf.get(DATA_BODY_AT..mac_at).ok_or(short)?,
+        },
         ty::KEEP => Op::Keep,
         ty::LEAVE => Op::Leave,
         ty::KICK => Op::Kick { slot: *buf.get(MEMBER_PREFIX).ok_or(short)? },
@@ -323,6 +374,9 @@ pub fn parse(buf: &[u8]) -> Result<Packet<'_>, WireError> {
         }
         ty::JOIN => {
             exact(buf, JOIN_LEN)?;
+            if buf.get(JOIN_PAD_AT..).ok_or(short)?.iter().any(|&b| b != 0) {
+                return Err(WireError::Padding);
+            }
             Ok(Packet::Join {
                 cookie: arr::<16>(buf, 2).ok_or(short)?,
                 ticket: arr::<16>(buf, 18).ok_or(short)?,
@@ -374,59 +428,66 @@ pub fn welcome(conn: &ConnId, slot: u8, eph: &[u8; 32]) -> Vec<u8> {
     v
 }
 
-/// REBOUND.
-#[must_use]
-pub fn rebound(conn: &ConnId) -> Vec<u8> {
-    let mut v = msg(ty::REBOUND, REBOUND_LEN);
-    v.extend_from_slice(conn);
-    v
-}
-
 /// REFUSED.
 #[must_use]
 pub fn refused() -> Vec<u8> {
     msg(ty::REFUSED, 2)
 }
 
+/// A sealed message: `version, t, rctr, parts..., mac` under the down `key`.
+#[must_use]
+pub fn sealed(key: &[u8; 32], t: u8, rctr: u64, parts: &[&[u8]]) -> Vec<u8> {
+    let n: usize = parts.iter().map(|p| p.len()).sum();
+    let mut v = msg(t, SEALED_PREFIX + n + MAC_LEN);
+    v.extend_from_slice(&rctr.to_be_bytes());
+    for p in parts {
+        v.extend_from_slice(p);
+    }
+    let tag = super::session::mac(key, &v);
+    v.extend_from_slice(&tag);
+    v
+}
+
 /// KEEP_ACK.
 #[must_use]
-pub fn keep_ack() -> Vec<u8> {
-    msg(ty::KEEP_ACK, 2)
+pub fn keep_ack(key: &[u8; 32], rctr: u64) -> Vec<u8> {
+    sealed(key, ty::KEEP_ACK, rctr, &[])
 }
 
 /// DELIVER.
 #[must_use]
-pub fn deliver(from: u8, counter: u64, body: &[u8]) -> Vec<u8> {
-    let mut v = msg(ty::DELIVER, DELIVER_HDR + body.len());
-    v.push(from);
-    v.extend_from_slice(&counter.to_be_bytes());
-    v.extend_from_slice(body);
-    v
+pub fn deliver(key: &[u8; 32], rctr: u64, from: u8, counter: u64, body: &[u8]) -> Vec<u8> {
+    sealed(key, ty::DELIVER, rctr, &[&[from], &counter.to_be_bytes(), body])
 }
 
 /// PEER.
 #[must_use]
-pub fn peer(slot: u8, event: u8, key_hash: &[u8; 32]) -> Vec<u8> {
-    let mut v = msg(ty::PEER, PEER_LEN);
-    v.push(slot);
-    v.push(event);
-    v.extend_from_slice(key_hash);
-    v
+pub fn peer(key: &[u8; 32], rctr: u64, slot: u8, event: u8, key_hash: &[u8; 32]) -> Vec<u8> {
+    sealed(key, ty::PEER, rctr, &[&[slot, event], key_hash])
 }
 
 /// GONE.
 #[must_use]
-pub fn gone(reason: u8) -> Vec<u8> {
-    let mut v = msg(ty::GONE, 3);
-    v.push(reason);
-    v
+pub fn gone(key: &[u8; 32], rctr: u64, reason: u8) -> Vec<u8> {
+    sealed(key, ty::GONE, rctr, &[&[reason]])
 }
 
-/// Client-side encoders (tests, load tests and the reference for the game client). Member
-/// messages are MAC'd with the connection's key.
+/// REBOUND.
+#[must_use]
+pub fn rebound(key: &[u8; 32], rctr: u64, conn: &ConnId) -> Vec<u8> {
+    sealed(key, ty::REBOUND, rctr, &[conn])
+}
+
+/// Client side (tests, load tests and the reference for the game client): encoders for the
+/// client's messages, MAC'd with the up key, and [`client::Inbound`], which checks the relay's
+/// sealed messages (down key MAC in constant time, then the replay window).
 pub mod client {
-    use super::super::session::mac;
-    use super::{ConnId, HELLO_LEN, JOIN_LEN, VERSION, ty};
+    use super::super::replay::ReplayWindow;
+    use super::super::session::{mac, mac_ok};
+    use super::{
+        ConnId, DELIVER_OVERHEAD, GONE_LEN, HELLO_LEN, JOIN_LEN, KEEP_ACK_LEN, MAC_LEN, MAX_COUNTER, MAX_DATAGRAM,
+        PEER_LEN, REBOUND_LEN, SEALED_PREFIX, VERSION, arr, ty,
+    };
 
     /// HELLO, padded to [`HELLO_LEN`].
     #[must_use]
@@ -436,7 +497,7 @@ pub mod client {
         v
     }
 
-    /// JOIN.
+    /// JOIN, padded to [`JOIN_LEN`].
     #[must_use]
     pub fn join(cookie: &[u8; 16], ticket: &[u8; 16], key: &[u8; 32], eph: &[u8; 32], sig: &[u8; 64]) -> Vec<u8> {
         let mut v = Vec::with_capacity(JOIN_LEN);
@@ -445,19 +506,21 @@ pub mod client {
         for p in [&cookie[..], &ticket[..], &key[..], &eph[..], &sig[..]] {
             v.extend_from_slice(p);
         }
+        v.resize(JOIN_LEN, 0);
         v
     }
 
-    /// A member message of type `t` with `fields` between the counter and the MAC, then `body`.
+    /// A member message of type `t`: `fields` and `body` after the counter, then the MAC over
+    /// everything.
     #[must_use]
     pub fn member(key: &[u8; 32], t: u8, conn: &ConnId, counter: u64, fields: &[u8], body: &[u8]) -> Vec<u8> {
         let mut v = vec![VERSION, t];
         v.extend_from_slice(conn);
         v.extend_from_slice(&counter.to_be_bytes());
         v.extend_from_slice(fields);
+        v.extend_from_slice(body);
         let tag = mac(key, &v);
         v.extend_from_slice(&tag);
-        v.extend_from_slice(body);
         v
     }
 
@@ -496,10 +559,96 @@ pub mod client {
     pub fn rebind(key: &[u8; 32], conn: &ConnId, counter: u64, cookie: &[u8; 16]) -> Vec<u8> {
         member(key, ty::REBIND, conn, counter, cookie, &[])
     }
+
+    /// A relay message the client accepted.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum Relayed {
+        /// A forwarded game packet.
+        Deliver {
+            /// Sender's slot.
+            from: u8,
+            /// Sender's counter.
+            counter: u64,
+            /// Ciphertext.
+            body: Vec<u8>,
+        },
+        /// Keep-alive answer.
+        KeepAck,
+        /// A member event.
+        Peer {
+            /// The member's slot.
+            slot: u8,
+            /// [`super::peer`] event.
+            event: u8,
+            /// The member's key hash.
+            key_hash: [u8; 32],
+        },
+        /// Out of the room ([`super::gone`] reason).
+        Gone(u8),
+        /// The connection moved.
+        Rebound(ConnId),
+    }
+
+    /// The client's check of sealed relay messages for one connection.
+    #[derive(Debug, Clone)]
+    pub struct Inbound {
+        key: [u8; 32],
+        window: ReplayWindow,
+    }
+
+    impl Inbound {
+        /// With the connection's down key.
+        #[must_use]
+        pub fn new(down_key: [u8; 32]) -> Self {
+            Self { key: down_key, window: ReplayWindow::new(1024) }
+        }
+
+        /// Check and parse a sealed message: exact length, MAC (constant time), then the relay
+        /// counter (once each, 1024 back, at most 2^20 ahead). `None`: drop it.
+        pub fn open(&mut self, d: &[u8]) -> Option<Relayed> {
+            if d.len() > MAX_DATAGRAM || d.first() != Some(&VERSION) {
+                return None;
+            }
+            let t = *d.get(1)?;
+            let ok_len = match t {
+                ty::DELIVER => d.len() >= DELIVER_OVERHEAD,
+                ty::KEEP_ACK => d.len() == KEEP_ACK_LEN,
+                ty::PEER => d.len() == PEER_LEN,
+                ty::GONE => d.len() == GONE_LEN,
+                ty::REBOUND => d.len() == REBOUND_LEN,
+                _ => false,
+            };
+            if !ok_len {
+                return None;
+            }
+            let mac_at = d.len().checked_sub(MAC_LEN)?;
+            let tag = arr::<16>(d, mac_at)?;
+            if !mac_ok(&self.key, d.get(..mac_at)?, &tag) {
+                return None;
+            }
+            let rctr = u64::from_be_bytes(arr::<8>(d, 2)?);
+            if rctr >= MAX_COUNTER || !self.window.accept(rctr) {
+                return None;
+            }
+            let f = SEALED_PREFIX;
+            Some(match t {
+                ty::DELIVER => Relayed::Deliver {
+                    from: *d.get(f)?,
+                    counter: u64::from_be_bytes(arr::<8>(d, f + 1)?),
+                    body: d.get(f + 9..mac_at)?.to_vec(),
+                },
+                ty::KEEP_ACK => Relayed::KeepAck,
+                ty::PEER => Relayed::Peer { slot: *d.get(f)?, event: *d.get(f + 1)?, key_hash: arr::<32>(d, f + 2)? },
+                ty::GONE => Relayed::Gone(*d.get(f)?),
+                _ => Relayed::Rebound(arr::<16>(d, f)?),
+            })
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::client::{Inbound, Relayed};
     use super::*;
 
     #[test]
@@ -520,13 +669,17 @@ mod tests {
             Ok(Packet::Join { cookie: [1; 16], ticket: [2; 16], key: [3; 32], eph: [5; 32], sig: [4; 64] })
         );
         assert_eq!(parse(&j[..JOIN_LEN - 1]), Err(WireError::TooShort));
+        let mut jd = j.clone();
+        jd[JOIN_LEN - 1] = 1;
+        assert_eq!(parse(&jd), Err(WireError::Padding));
         let k = [9u8; 32];
         let d = client::data(&k, &[7; 16], 42, 0, b"xyz");
         let Ok(Packet::Member(m)) = parse(&d) else { panic!() };
         assert_eq!((m.conn, m.counter, m.op), ([7; 16], 42, Op::Data { to: 0, body: b"xyz" }));
-        assert_eq!(m.authed, &d[..MEMBER_PREFIX + 1]);
-        assert_eq!(&m.mac[..], &d[MEMBER_PREFIX + 1..DATA_HDR]);
-        assert_eq!(parse(&d[..DATA_HDR - 1]), Err(WireError::TooShort));
+        assert_eq!(m.authed, &d[..d.len() - MAC_LEN], "the MAC covers the body too");
+        assert_eq!(&m.mac[..], &d[d.len() - MAC_LEN..]);
+        assert_eq!(parse(&d[..DATA_OVERHEAD - 1]), Err(WireError::TooShort));
+        assert!(matches!(parse(&d[..DATA_OVERHEAD]), Ok(Packet::Member(_))), "an empty body parses");
         assert_eq!(parse(&client::data(&k, &[7; 16], MAX_COUNTER, 0, b"")), Err(WireError::Counter));
         assert!(parse(&client::data(&k, &[7; 16], 1, 0, &[0; MAX_BODY])).is_ok());
         assert_eq!(parse(&client::data(&k, &[7; 16], 1, 0, &[0; MAX_BODY + 1])), Err(WireError::TooLong));
@@ -551,13 +704,37 @@ mod tests {
 
     #[test]
     fn relay_answers_have_fixed_sizes() {
+        let k = [1u8; 32];
         assert_eq!(cookie(&[0; 16]).len(), COOKIE_LEN);
         assert_eq!(welcome(&[0; 16], 1, &[0; 32]).len(), WELCOME_LEN);
-        assert_eq!(rebound(&[0; 16]).len(), REBOUND_LEN);
         assert_eq!(refused().len(), 2);
-        assert_eq!(keep_ack().len(), 2);
-        assert_eq!(peer(1, peer::JOINED, &[0; 32]).len(), PEER_LEN);
-        assert_eq!(gone(gone::CLOSED).len(), 3);
-        assert_eq!(deliver(1, 2, b"ab").len(), DELIVER_HDR + 2);
+        assert_eq!(rebound(&k, 1, &[0; 16]).len(), REBOUND_LEN);
+        assert_eq!(keep_ack(&k, 1).len(), KEEP_ACK_LEN);
+        assert_eq!(peer(&k, 1, 1, peer::JOINED, &[0; 32]).len(), PEER_LEN);
+        assert_eq!(gone(&k, 1, gone::CLOSED).len(), GONE_LEN);
+        assert_eq!(deliver(&k, 1, 1, 2, b"ab").len(), DELIVER_OVERHEAD + 2);
+        assert_eq!((JOIN_LEN, WELCOME_LEN + 3 * PEER_LEN), (232, 231));
+    }
+
+    #[test]
+    fn inbound_checks_mac_and_counter() {
+        let (k, other) = ([1u8; 32], [2u8; 32]);
+        let mut rx = Inbound::new(k);
+        assert_eq!(rx.open(&gone(&other, 1, gone::KICKED)), None, "another key");
+        let mut flipped = peer(&k, 1, 2, peer::LEFT, &[3; 32]);
+        flipped[11] = peer::KICKED;
+        assert_eq!(rx.open(&flipped), None, "altered event");
+        let p = peer(&k, 1, 2, peer::LEFT, &[3; 32]);
+        assert_eq!(rx.open(&p), Some(Relayed::Peer { slot: 2, event: peer::LEFT, key_hash: [3; 32] }));
+        assert_eq!(rx.open(&p), None, "replayed");
+        assert_eq!(
+            rx.open(&deliver(&k, 3, 1, 9, b"ct")),
+            Some(Relayed::Deliver { from: 1, counter: 9, body: b"ct".to_vec() })
+        );
+        assert_eq!(rx.open(&keep_ack(&k, 2)), Some(Relayed::KeepAck), "reordered within the window");
+        assert_eq!(rx.open(&rebound(&k, 4, &[5; 16])), Some(Relayed::Rebound([5; 16])));
+        assert_eq!(rx.open(&gone(&k, 5, gone::CLOSED)), Some(Relayed::Gone(gone::CLOSED)));
+        assert_eq!(rx.open(&gone(&k, 5 + (1 << 21), gone::CLOSED)), None, "too far ahead");
+        assert_eq!(rx.open(&refused()), None, "REFUSED is not sealed");
     }
 }

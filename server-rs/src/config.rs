@@ -170,10 +170,14 @@ pub struct Config {
     pub relay_hello_per_src_per_s: u32,
     /// Relay HELLOs answered per second per IPv6 /48 (IPv4 /24).
     pub relay_hello_per_48_per_s: u32,
+    /// Relay HELLOs answered per second per IPv6 /32 (IPv4 /16).
+    pub relay_hello_per_32_per_s: u32,
     /// Relay JOIN/REBIND (signature or MAC check) per second per proven source (IPv6 /64, IPv4 address).
     pub relay_join_per_src_per_s: u32,
     /// Relay JOIN/REBIND per second per IPv6 /48 (IPv4 /24).
     pub relay_join_per_48_per_s: u32,
+    /// Relay JOIN/REBIND per second per IPv6 /32 (IPv4 /16): about 20 % of the global cap.
+    pub relay_join_per_32_per_s: u32,
     /// Relay JOIN/REBIND: global bucket refill, per second (guards the CPU).
     pub relay_join_global_per_s: u32,
     /// Relay JOIN/REBIND: global bucket size.
@@ -343,8 +347,10 @@ impl Default for Config {
             relay_hello_burst: 100_000,
             relay_hello_per_src_per_s: 20,
             relay_hello_per_48_per_s: 400,
+            relay_hello_per_32_per_s: 4000,
             relay_join_per_src_per_s: 5,
             relay_join_per_48_per_s: 50,
+            relay_join_per_32_per_s: 200,
             relay_join_global_per_s: 1000,
             relay_join_global_burst: 2000,
             relay_socket_buffer_bytes: 4 * 1024 * 1024,
@@ -513,8 +519,10 @@ impl Config {
             ("relay_hello_burst", self.relay_hello_burst.into()),
             ("relay_hello_per_src_per_s", self.relay_hello_per_src_per_s.into()),
             ("relay_hello_per_48_per_s", self.relay_hello_per_48_per_s.into()),
+            ("relay_hello_per_32_per_s", self.relay_hello_per_32_per_s.into()),
             ("relay_join_per_src_per_s", self.relay_join_per_src_per_s.into()),
             ("relay_join_per_48_per_s", self.relay_join_per_48_per_s.into()),
+            ("relay_join_per_32_per_s", self.relay_join_per_32_per_s.into()),
             ("relay_join_global_per_s", self.relay_join_global_per_s.into()),
             ("relay_join_global_burst", self.relay_join_global_burst.into()),
             ("relay_socket_buffer_bytes", self.relay_socket_buffer_bytes as u64),
@@ -620,6 +628,7 @@ mod tests {
         assert_eq!((c.relay_bind.as_str(), c.http_bind.as_str()), ("0.0.0.0:7777", "127.0.0.1:8080"));
         assert_eq!((c.relay_hello_per_s, c.relay_hello_per_src_per_s, c.relay_hello_per_48_per_s), (100_000, 20, 400));
         assert_eq!((c.relay_join_per_src_per_s, c.relay_join_per_48_per_s, c.relay_join_global_per_s), (5, 50, 1000));
+        assert_eq!((c.relay_hello_per_32_per_s, c.relay_join_per_32_per_s), (4000, 200));
         assert_eq!((c.relay_room_bucket_bytes, c.relay_transfer_interval_s, c.relay_member_share_pct), (65_536, 30, 60));
         assert_eq!((c.relay_conn_pkts_per_s, c.relay_conn_pkts_burst, c.relay_socket_buffer_bytes), (200, 400, 4 << 20));
         assert_eq!((c.http_header_timeout_s, c.http_request_timeout_s, c.http_max_connections), (10, 15, 8192));

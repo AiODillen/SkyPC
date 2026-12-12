@@ -180,14 +180,23 @@ pseudonymous identifier; no IP address is ever written to disk.
   published directly; put `notrack` on it in the raw table (no conntrack entries for a flood).
 - Nothing is stored for an address before it returns a valid cookie: a HELLO costs one HMAC and is answered with a
   smaller COOKIE. Limits, in order: a fixed-size per-source sketch (no allocation; IPv6 /64 or IPv4 /32
-  `relay_hello_per_src_per_s` 20/s, IPv6 /48 or IPv4 /24 `relay_hello_per_48_per_s` 400/s, reset every second),
+  `relay_hello_per_src_per_s` 20/s, IPv6 /48 or IPv4 /24 `relay_hello_per_48_per_s` 400/s, IPv6 /32 or IPv4 /16
+  `relay_hello_per_32_per_s` 4000/s, reset every second),
   then the global `relay_hello_per_s` 100000/s. Cookie secrets are random per 60 s window, in memory only; a
   restart invalidates every cookie (clients send HELLO again, a round trip).
 - JOIN/REBIND (Ed25519 verify, X25519): the same sketch scheme (`relay_join_per_src_per_s` 5,
-  `relay_join_per_48_per_s` 50), then the global `relay_join_global_per_s` 1000/s burst 2000. All refusals look the
+  `relay_join_per_48_per_s` 50, `relay_join_per_32_per_s` 200), then the global `relay_join_global_per_s` 1000/s burst 2000. All refusals look the
   same (`REFUSED`); do not make them more helpful.
-- Every member message carries a 16-byte HMAC-SHA256 tag under a per-connection key (X25519 + HKDF at JOIN); a
-  wrong tag is dropped before anything changes. A REBIND needs the connection's tag and a cookie of the new address.
+- Every member message ends in a 16-byte HMAC-SHA256 tag over the whole datagram (DATA body included) under the
+  connection's up key (X25519 + HKDF at JOIN, label 0x01); a wrong tag is dropped before anything changes. Every
+  message the relay sends a member (DELIVER, KEEP_ACK, PEER, GONE, REBOUND) is sealed with the down key (label 0x02)
+  and a relay counter, so nobody else can fake a kick or a closed room. COOKIE, WELCOME and REFUSED stay
+  unauthenticated by design (no session yet); clients take REFUSED as a hint only.
+- A REBIND needs the connection's tag (proves the session) and a cookie of the new address (proves the address).
+- The relay has no long-term key: a client cannot authenticate the relay itself, so a man in the middle of the
+  handshake could stand in for it. The MACs only keep third parties out of a session. Game data is still end-to-end
+  AEAD between the players (the DELIVER slot and counter are its additional data), so a fake relay can drop or delay
+  traffic but cannot read or alter it.
 - Per connection: `relay_conn_pkts_per_s` 200 (burst 400) and `relay_conn_bytes_per_s` 64 KiB/s (burst 1 MiB),
   charged for every authenticated packet, including dropped ones. Per member: `relay_member_share_pct` 60 % of the
   room budget unless the others are idle.
@@ -196,8 +205,11 @@ pseudonymous identifier; no IP address is ever written to disk.
   `relay_transfer_interval_s` (30 s). Forwarded bytes count per recipient with UDP/IP headers (28 IPv4, 48 IPv6).
   Global egress `relay_egress_bytes_per_s` (16 MiB/s) is checked first and refunded if the room refuses.
   Members idle `relay_idle_s` (30) are dropped; a host's drop closes the room.
-- The socket reader sorts datagrams into two queues of `relay_queue_len` (4096): known (connection, address) member
-  traffic and everything else; the worker serves the first first. Full queues shed (`shed_fast`, `shed_slow`).
+- The socket reader sorts datagrams into three lanes of `relay_queue_len` (4096) each: fast (known connection and
+  address, within `relay_conn_pkts_per_s` per connection, counted without crypto, bad MACs included), slow (HELLO,
+  JOIN, REBIND, anything unproven) and demoted (a known connection over its rate). The worker takes 8 fast, then 1
+  slow, then 1 demoted item per cycle (an empty lane passes its turn), so a flooding member sheds in its own lane and
+  handshakes keep moving. Full lanes shed (`shed_fast`, `shed_slow`, `shed_demoted`).
 - Socket buffers: `relay_socket_buffer_bytes` (4 MiB) for receive and send. The kernel caps them at
   `net.core.rmem_max` / `net.core.wmem_max`; raise those on the host, e.g. `sysctl -w net.core.rmem_max=4194304
   net.core.wmem_max=4194304` (persist in `/etc/sysctl.d/`). In a container these are the host's settings.

@@ -3,7 +3,7 @@
 // Test helpers outside #[test] fns are not covered by clippy.toml's allow-*-in-tests.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::expect_used, clippy::panic)]
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,7 +14,9 @@ use skypc_server::events::Hub;
 use skypc_server::finder::{Finder, FinderError, RoomId, Ticket, key_hash};
 use skypc_server::relay::replay::MAX_JUMP;
 use skypc_server::relay::room::UDP_OVERHEAD_V4;
-use skypc_server::relay::session::{Transcript, mac_key, x25519, x25519_public};
+use skypc_server::relay::serve::{Classifier, Lane, Schedule};
+use skypc_server::relay::session::{Transcript, down_key, mac_key, x25519, x25519_public};
+use skypc_server::relay::wire::client::{Inbound, Relayed};
 use skypc_server::relay::wire::{self, ConnId, client, gone, peer, ty};
 use skypc_server::relay::{Out, Relay};
 use skypc_server::{Clock, Config, TestClock};
@@ -30,6 +32,8 @@ fn cfg() -> Config {
         relay_join_global_burst: 100_000,
         relay_hello_per_src_per_s: 60_000,
         relay_hello_per_48_per_s: 60_000,
+        relay_hello_per_32_per_s: 60_000,
+        relay_join_per_32_per_s: 60_000,
         relay_hello_per_s: 1_000_000,
         relay_hello_burst: 1_000_000,
         relay_egress_bytes_per_s: 1 << 30,
@@ -69,6 +73,12 @@ struct Member {
     slot: u8,
     mac: [u8; 32],
     ctr: u64,
+    rx: Inbound,
+}
+
+/// The sealed messages in `out` for `m` that its client accepts (MAC and counter checked).
+fn opened(out: &[Out], m: &mut Member) -> Vec<Relayed> {
+    out.iter().filter(|o| o.dst == m.addr).filter_map(|o| m.rx.open(&o.bytes)).collect()
 }
 
 struct Env {
@@ -145,7 +155,7 @@ impl Env {
         let re: [u8; 32] = w.bytes[19..51].try_into().unwrap();
         let shared = x25519(&es, &re).unwrap();
         let t = Transcript { cookie: &c, ticket, client_eph: &ep, relay_eph: &re, conn: &conn, slot };
-        Member { key, addr, conn, slot, mac: mac_key(&shared, &t), ctr: 0 }
+        Member { key, addr, conn, slot, mac: mac_key(&shared, &t), ctr: 0, rx: Inbound::new(down_key(&shared, &t)) }
     }
 
     /// A room (host seed `seed`, `guests` guests, addresses 203.0.`net`.x), everyone joined.
@@ -294,7 +304,8 @@ fn forged_address_flood_creates_no_state() {
     let hello = client::hello();
     for i in 0..100_000u32 {
         let [a, b, c, d] = i.to_be_bytes();
-        let src = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, b, c, d)), 1024 + u16::from(a));
+        // Spread over many /16s (each tier of the per-source sketch sees a fair spread).
+        let src = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(1 + d % 200, c, b, d)), 1024 + u16::from(a));
         assert_eq!(e.send(src, &hello).len(), 1);
     }
     for i in 0..10_000u32 {
@@ -513,7 +524,8 @@ fn wrong_mac_dropped_silently() {
     let mut e = env();
     let (_rid, h, g) = e.room(10, 1, 1);
     let mut d = client::data(&g[0].mac, &g[0].conn, 1, 0, b"x");
-    d[wire::DATA_HDR - 1] ^= 1;
+    let n = d.len();
+    d[n - 1] ^= 1;
     assert!(e.send(g[0].addr, &d).is_empty());
     // A message MAC'd with another member's key is just as wrong.
     let other = client::keep(&h.mac, &g[0].conn, 2);
@@ -565,13 +577,11 @@ fn packets_only_forwarded_within_room() {
     let room1: HashSet<SocketAddr> = g1.iter().map(|g| g.addr).collect();
     let out = e.data(&mut h1, wire::TO_ALL, b"ciphertext-1");
     assert_eq!(out.iter().map(|o| o.dst).collect::<HashSet<_>>(), room1);
-    let d = &out[0].bytes;
-    assert_eq!(&d[..3], &[wire::VERSION, ty::DELIVER, 0]);
-    assert_eq!(u64::from_be_bytes(d[3..11].try_into().unwrap()), 1);
-    assert_eq!(&d[11..], b"ciphertext-1", "forwarded untouched");
+    let got = opened(&out, &mut g1[0]);
+    assert_eq!(got, vec![Relayed::Deliver { from: 0, counter: 1, body: b"ciphertext-1".to_vec() }], "forwarded untouched");
     let out = e.data(&mut g1[0], 0, b"to-host");
     assert_eq!(kinds(&out), vec![(h1.addr, ty::DELIVER)]);
-    assert_eq!(out[0].bytes[2], 1, "from slot 1");
+    assert!(matches!(opened(&out, &mut h1)[..], [Relayed::Deliver { from: 1, .. }]), "from slot 1");
     assert!(e.data(&mut g1[0], 2, b"x").is_empty());
     assert!(e.data(&mut g1[0], wire::TO_ALL, b"x").is_empty());
     let out = e.data(&mut h2, wire::TO_ALL, b"ciphertext-2");
@@ -621,7 +631,8 @@ fn address_change_requires_new_cookie() {
     // A fresh cookie and the connection's MAC: moved.
     let c = e.cookie(new);
     let out = e.send(new, &client::rebind(&g[0].mac, &g[0].conn, 3, &c));
-    assert_eq!(out, vec![Out { dst: new, bytes: wire::rebound(&g[0].conn) }]);
+    assert_eq!(kinds(&out), vec![(new, ty::REBOUND)]);
+    assert_eq!(g[0].rx.open(&out[0].bytes), Some(Relayed::Rebound(g[0].conn)));
     assert!(e.send(new, &client::rebind(&g[0].mac, &g[0].conn, 3, &c)).is_empty(), "a replayed REBIND");
     g[0].addr = new;
     g[0].ctr = 3;
@@ -641,7 +652,7 @@ fn burst_count(e: &mut Env, m: &mut Member, to: u8, n: usize) -> usize {
     (0..n).filter(|_| !e.data(m, to, &[0u8; 1000]).is_empty()).count()
 }
 
-const PKT_COST: usize = wire::DELIVER_HDR + 1000 + UDP_OVERHEAD_V4;
+const PKT_COST: usize = wire::DELIVER_OVERHEAD + 1000 + UDP_OVERHEAD_V4;
 const BUCKET: usize = 64 * 1024;
 const RESERVE: usize = 512 * 1024;
 
@@ -748,7 +759,7 @@ fn ipv6_recipients_cost_their_larger_headers() {
     let six = SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 2)), 5);
     let _gm = e.join(g, six, &gts[0].0);
     let n = burst_count(&mut e, &mut h, 1, 500);
-    assert_eq!(n, BUCKET / (wire::DELIVER_HDR + 1000 + 48));
+    assert_eq!(n, BUCKET / (wire::DELIVER_OVERHEAD + 1000 + 48));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -841,8 +852,9 @@ fn kick_removes_member_and_blocks_rejoin() {
     assert!(e.kick(&mut g2, 1).is_empty(), "a guest cannot kick");
     let mut g1 = gs.pop().unwrap();
     let out = e.kick(&mut h, 1);
-    assert!(out.contains(&Out { dst: g1.addr, bytes: wire::gone(gone::KICKED) }), "{out:?}");
-    assert!(out.contains(&Out { dst: g2.addr, bytes: wire::peer(1, peer::KICKED, &key_hash(&pk(&g1.key))) }));
+    assert!(opened(&out, &mut g1).contains(&Relayed::Gone(gone::KICKED)), "{out:?}");
+    let kh = key_hash(&pk(&g1.key));
+    assert!(opened(&out, &mut g2).contains(&Relayed::Peer { slot: 1, event: peer::KICKED, key_hash: kh }));
     assert!(e.data(&mut g1, 0, b"x").is_empty(), "cannot send");
     assert_eq!(delivered_to(&e.data(&mut h, wire::TO_ALL, b"y"), g1.addr), 0, "cannot receive");
     assert!(e.finder.rooms().is_blocked(&rid, &key_hash(&pk(&g1.key))));
@@ -857,8 +869,9 @@ fn kicked_member_stops_receiving_and_cannot_send() {
     let (_rid, mut h, mut gs) = e.room(10, 2, 1);
     e.finder.on_block(&pk(&h.key), &pk(&gs[0].key), e.now);
     let out = e.advance(1000);
-    assert!(out.contains(&Out { dst: gs[0].addr, bytes: wire::gone(gone::KICKED) }), "{out:?}");
-    assert!(out.contains(&Out { dst: gs[1].addr, bytes: wire::peer(1, peer::KICKED, &key_hash(&pk(&gs[0].key))) }));
+    assert!(opened(&out, &mut gs[0]).contains(&Relayed::Gone(gone::KICKED)), "{out:?}");
+    let kh = key_hash(&pk(&gs[0].key));
+    assert!(opened(&out, &mut gs[1]).contains(&Relayed::Peer { slot: 1, event: peer::KICKED, key_hash: kh }));
     let out = e.data(&mut h, wire::TO_ALL, b"z");
     assert_eq!((delivered_to(&out, gs[0].addr), delivered_to(&out, gs[1].addr)), (0, 1));
     assert!(e.data(&mut gs[0], 0, b"x").is_empty());
@@ -868,12 +881,14 @@ fn kicked_member_stops_receiving_and_cannot_send() {
 #[test]
 fn closed_room_stops_relaying_immediately() {
     let mut e = env();
-    let (rid, mut h, gs) = e.room(10, 2, 1);
+    let (rid, mut h, mut gs) = e.room(10, 2, 1);
     assert_eq!(delivered_to(&e.data(&mut h, wire::TO_ALL, b"a"), gs[0].addr), 1);
     e.finder.rooms().close(&rid);
     let out = e.data(&mut h, wire::TO_ALL, b"b");
-    assert!(out.iter().all(|o| o.bytes == wire::gone(gone::CLOSED)), "{out:?}");
     assert_eq!(out.len(), 3);
+    for m in std::iter::once(&mut h).chain(gs.iter_mut()) {
+        assert_eq!(opened(&out, m), vec![Relayed::Gone(gone::CLOSED)]);
+    }
     assert_eq!((e.relay.conn_count(), e.relay.room_count()), (0, 0));
     assert!(e.relay.known().read().unwrap().is_empty());
 }
@@ -884,10 +899,10 @@ fn host_leave_closes_room_and_guest_leave_frees_slot() {
     let (rid, mut h, mut gs) = e.room(10, 2, 1);
     let mut g2 = gs.pop().unwrap();
     let out = e.leave(&mut g2);
-    assert!(out.contains(&Out { dst: g2.addr, bytes: wire::gone(gone::LEFT) }));
+    assert!(opened(&out, &mut g2).contains(&Relayed::Gone(gone::LEFT)));
     assert_eq!(e.finder.rooms().members(&rid).unwrap().len(), 2);
     let out = e.leave(&mut h);
-    assert!(out.contains(&Out { dst: gs[0].addr, bytes: wire::gone(gone::CLOSED) }), "{out:?}");
+    assert!(opened(&out, &mut gs[0]).contains(&Relayed::Gone(gone::CLOSED)), "{out:?}");
     assert!(e.finder.rooms().members(&rid).is_none());
     assert_eq!(e.relay.conn_count(), 0);
 }
@@ -911,7 +926,7 @@ fn host_refused_at_relay_room_cap_keeps_finder_room() {
 #[test]
 fn idle_member_removed_after_30s() {
     let mut e = env();
-    let (rid, mut h, gs) = e.room(10, 1, 1);
+    let (rid, mut h, mut gs) = e.room(10, 1, 1);
     let mut out = Vec::new();
     for _ in 0..29 {
         out.extend(e.advance(1000));
@@ -920,8 +935,10 @@ fn idle_member_removed_after_30s() {
     assert!(out.is_empty(), "{out:?}");
     assert_eq!(e.relay.conn_count(), 2);
     let out = e.advance(1000);
-    assert!(out.contains(&Out { dst: gs[0].addr, bytes: wire::gone(gone::IDLE) }), "{out:?}");
-    assert!(out.contains(&Out { dst: h.addr, bytes: wire::peer(1, peer::IDLE, &key_hash(&pk(&gs[0].key))) }));
+    assert!(opened(&out, &mut gs[0]).contains(&Relayed::Gone(gone::IDLE)), "{out:?}");
+    let kh = key_hash(&pk(&gs[0].key));
+    let got = opened(&out, &mut h);
+    assert!(got.contains(&Relayed::Peer { slot: 1, event: peer::IDLE, key_hash: kh }), "{got:?}");
     assert_eq!(e.relay.conn_count(), 1);
     assert_eq!(e.finder.rooms().members(&rid).unwrap().len(), 1, "the finder released the slot");
 }
@@ -929,13 +946,11 @@ fn idle_member_removed_after_30s() {
 #[test]
 fn idle_member_dropped_after_30s() {
     let mut e = env();
-    let (rid, _h, gs) = e.room(10, 1, 1);
+    let (rid, _h, mut gs) = e.room(10, 1, 1);
     assert!(e.advance(29_000).is_empty());
     let out = e.advance(1000);
-    assert!(
-        out.contains(&Out { dst: gs[0].addr, bytes: wire::gone(gone::IDLE) })
-            || out.contains(&Out { dst: gs[0].addr, bytes: wire::gone(gone::CLOSED) })
-    );
+    let got = opened(&out, &mut gs[0]);
+    assert!(got.contains(&Relayed::Gone(gone::IDLE)) || got.contains(&Relayed::Gone(gone::CLOSED)), "{got:?}");
     assert_eq!((e.relay.conn_count(), e.relay.room_count()), (0, 0));
     assert!(e.finder.rooms().members(&rid).is_none(), "the host's idle leave closed the finder's room");
 }
@@ -1000,8 +1015,9 @@ fn address_scan(e: &mut Env) {
             ty::WELCOME => wire::WELCOME_LEN,
             ty::REBOUND => wire::REBOUND_LEN,
             ty::PEER => wire::PEER_LEN,
-            ty::GONE => 3,
-            ty::REFUSED | ty::KEEP_ACK => 2,
+            ty::GONE => wire::GONE_LEN,
+            ty::KEEP_ACK => wire::KEEP_ACK_LEN,
+            ty::REFUSED => 2,
             t => panic!("unexpected type {t}"),
         };
         assert_eq!(o.bytes.len(), want);
@@ -1053,7 +1069,7 @@ fn oversized_and_truncated_datagrams_dropped() {
     let mut dropped = 0u64;
     for m in &msgs {
         for cut in 0..m.len() {
-            if m[1] == ty::DATA && cut >= wire::DATA_HDR {
+            if m[1] == ty::DATA && cut >= wire::DATA_OVERHEAD {
                 continue;
             }
             assert!(e.send(h.addr, &m[..cut]).is_empty(), "type {} cut at {cut}", m[1]);
@@ -1121,7 +1137,7 @@ fn arbitrary_bytes_never_panic_the_parser_or_relay() {
         }
     }
     for t in 0..=255u8 {
-        for len in [0usize, 1, 2, 3, 17, 18, 19, 26, 27, 41, 42, 43, 44, 57, 58, 59, 63, 64, 65, 161, 162, 163, 1199, 1200, 1201] {
+        for len in [0usize, 1, 2, 3, 17, 18, 19, 26, 27, 41, 42, 43, 44, 57, 58, 59, 63, 64, 65, 161, 162, 163, 231, 232, 233, 1199, 1200, 1201] {
             let mut d = vec![0xFFu8; len];
             if len > 1 {
                 d[0] = wire::VERSION;
@@ -1131,6 +1147,173 @@ fn arbitrary_bytes_never_panic_the_parser_or_relay() {
             let _ = e.send(h.addr, &d);
         }
     }
+}
+
+#[test]
+fn captured_header_with_junk_body_is_dropped_and_charges_nothing() {
+    let config = Config { relay_conn_pkts_per_s: 1, relay_conn_pkts_burst: 3, ..cfg() };
+    let mut e = env_with(config);
+    let (_rid, h, mut g) = e.room(10, 1, 1);
+    let real = client::data(&g[0].mac, &g[0].conn, 1, 0, b"real body");
+    // An on-path attacker keeps the header and the MAC, swaps the body, and sends from the
+    // member's own address.
+    for i in 0..50u8 {
+        let mut fake = real[..wire::DATA_BODY_AT].to_vec();
+        fake.extend_from_slice(&[i; 9]);
+        fake.extend_from_slice(&real[real.len() - wire::MAC_LEN..]);
+        assert!(e.send(g[0].addr, &fake).is_empty());
+    }
+    let s = e.relay.stats();
+    assert_eq!((s.bad_mac, s.conn_limited, s.replayed), (50, 0, 0));
+    // The member's bucket (burst 3) is untouched and counter 1 is still fresh.
+    let got: usize = (0..3).map(|_| delivered_to(&e.data(&mut g[0], 0, b"x"), h.addr)).sum();
+    assert_eq!(got, 3);
+}
+
+#[test]
+fn forged_relay_messages_are_rejected_by_the_client() {
+    let mut e = env();
+    let (_rid, mut h, mut g) = e.room(10, 1, 1);
+    // A third party that saw the traffic but not the handshake has no down key.
+    let wrong = [0x33u8; 32];
+    for d in [
+        wire::gone(&wrong, 100, gone::KICKED),
+        wire::gone(&wrong, 101, gone::CLOSED),
+        wire::peer(&wrong, 102, 0, peer::LEFT, &[0; 32]),
+        wire::deliver(&wrong, 103, 0, 5, b"x"),
+        wire::keep_ack(&wrong, 104),
+        wire::rebound(&wrong, 105, &g[0].conn),
+    ] {
+        assert_eq!(g[0].rx.open(&d), None, "type {}", d[1]);
+    }
+    // Another member's real sealed message does not open with this member's key.
+    let hosts = e.keep(&mut h);
+    assert_eq!(g[0].rx.open(&hosts[0].bytes), None);
+    assert_eq!(h.rx.open(&hosts[0].bytes), Some(Relayed::KeepAck));
+    // A real one opens once; a replay of it does not.
+    let out = e.data(&mut h, 1, b"ok");
+    assert_eq!(opened(&out, &mut g[0]).len(), 1);
+    assert_eq!(g[0].rx.open(&out[0].bytes), None, "replayed");
+    // Every relay message to a member is sealed: a whole session opens cleanly.
+    let mut all = e.keep(&mut g[0]);
+    all.extend(e.leave(&mut g[0]));
+    let got = opened(&all, &mut g[0]);
+    assert_eq!(got, vec![Relayed::KeepAck, Relayed::Gone(gone::LEFT)]);
+}
+
+#[test]
+fn join_spread_over_many_48s_of_one_32_is_bounded() {
+    let config = Config { relay_join_global_per_s: 1000, relay_join_global_burst: 2000, ..cfg() };
+    let config = Config { relay_join_per_src_per_s: 5, relay_join_per_48_per_s: 50, relay_join_per_32_per_s: 200, ..config };
+    let mut e = env_with(config);
+    let k = sk(1);
+    let mut refused = 0;
+    for i in 0..1000u16 {
+        // A different /48 each time, all in 2001:db8::/32.
+        let src = SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, i, 0, 0, 0, 0, 1)), 5000);
+        let c = e.cookie(src);
+        refused += e.send(src, &client::join(&c, &[7; 16], &pk(&k), &[9; 32], &[7; 64])).len();
+    }
+    assert_eq!(refused, 200, "relay_join_per_32_per_s");
+    let host = sk(2);
+    let (_, ht, _) = lo_room(&e, &host, &[&sk(3)]);
+    let other = SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb9, 0, 0, 0, 0, 0, 1)), 5000);
+    assert_eq!(e.join(host, other, &ht).slot, 0, "another /32 gets in");
+}
+
+fn lane_index(l: Lane) -> usize {
+    match l {
+        Lane::Fast => 0,
+        Lane::Slow => 1,
+        Lane::Demoted => 2,
+    }
+}
+
+/// One member floods (bad-MAC and valid DATA, 30000/s from its own address), another sends 100
+/// DATA/s and a newcomer does HELLO and JOIN, through bounded lanes (256 each) and a worker that
+/// handles 10000 datagrams/s, for one second of fake time. `fair`: the serve runner's
+/// [`Classifier`] and [`Schedule`]; otherwise round 1's fast-first lanes by membership alone.
+/// Returns (the newcomer got WELCOME, the quiet member's packets the host received).
+fn queue_flood(fair: bool) -> (bool, usize) {
+    let config = Config { relay_join_per_src_per_s: 1000, relay_join_per_48_per_s: 1000, ..Config::default() };
+    let mut e = env_with(config.clone());
+    let (_rid, mut h, mut gs) = e.room(10, 2, 1);
+    let mut quiet = gs.pop().unwrap();
+    let mut flood = gs.pop().unwrap();
+    let newcomer = sk(40);
+    let (_, nt, _) = lo_room(&e, &newcomer, &[&sk(41)]);
+    let new_addr = v4(9, 9, 9);
+    let mut cls = Classifier::new(e.relay.known(), config.relay_conn_pkts_per_s, config.relay_conn_pkts_burst);
+    let mut sched = Schedule::default();
+    let mut lanes: [VecDeque<(SocketAddr, Vec<u8>)>; 3] = Default::default();
+    let (mut cookie, mut welcomed, mut quiet_got) = (None::<[u8; 16]>, false, 0usize);
+    for step in 0..100u32 {
+        e.now += 10;
+        let mut arrivals: Vec<(SocketAddr, Vec<u8>)> = Vec::new();
+        for i in 0..300u64 {
+            let d = if i % 2 == 0 {
+                client::data(&[0xEE; 32], &flood.conn, 1_000_000 + u64::from(step) * 300 + i, 0, b"junk")
+            } else {
+                flood.ctr += 1;
+                client::data(&flood.mac, &flood.conn, flood.ctr, 0, b"f")
+            };
+            arrivals.push((flood.addr, d));
+        }
+        quiet.ctr += 1;
+        arrivals.push((quiet.addr, client::data(&quiet.mac, &quiet.conn, quiet.ctr, 0, b"q")));
+        if !welcomed && step % 5 == 0 {
+            let d = match cookie {
+                None => client::hello(),
+                Some(c) => {
+                    let ep = x25519_public(&eph_of(&newcomer));
+                    client::join(&c, &nt, &pk(&newcomer), &ep, &sign_join(&newcomer, &c, &nt, &ep))
+                }
+            };
+            arrivals.push((new_addr, d));
+        }
+        for (src, d) in arrivals {
+            let lane = if fair {
+                cls.classify(e.now, src, &d)
+            } else {
+                let conn: ConnId = d[2..18].try_into().unwrap_or([0; 16]);
+                if ty::member(d[1]) && e.relay.known().read().unwrap().contains(&(conn, src)) { Lane::Fast } else { Lane::Slow }
+            };
+            let q = &mut lanes[lane_index(lane)];
+            if q.len() < 256 {
+                q.push_back((src, d));
+            }
+        }
+        for _ in 0..100 {
+            let item = if fair {
+                sched.pick(|l| lanes[lane_index(l)].pop_front())
+            } else {
+                lanes[0].pop_front().or_else(|| lanes[1].pop_front()).or_else(|| lanes[2].pop_front())
+            };
+            let Some((src, d)) = item else { break };
+            let out = e.send(src, &d);
+            for o in &out {
+                if o.dst == new_addr && o.bytes[1] == ty::COOKIE {
+                    cookie = Some(o.bytes[2..18].try_into().unwrap());
+                }
+                welcomed |= o.dst == new_addr && o.bytes[1] == ty::WELCOME;
+            }
+            quiet_got += opened(&out, &mut h)
+                .iter()
+                .filter(|r| matches!(r, Relayed::Deliver { from, .. } if *from == quiet.slot))
+                .count();
+        }
+    }
+    (welcomed, quiet_got)
+}
+
+#[test]
+fn member_flood_cannot_starve_handshakes_or_other_members() {
+    let (welcomed, quiet) = queue_flood(true);
+    assert!(welcomed, "the newcomer completed HELLO and JOIN");
+    assert!(quiet >= 90, "{quiet}/100 of the quiet member's packets got through");
+    // The same traffic through fast-first lanes by membership alone starves both.
+    let (welcomed, quiet) = queue_flood(false);
+    assert!(!welcomed && quiet < 50, "unfair lanes: welcomed {welcomed}, quiet {quiet}");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1151,7 +1334,7 @@ async fn loopback_session(log_every: Duration) -> Vec<u16> {
             }
         }
     }
-    async fn join(s: &UdpSocket, server: SocketAddr, key: &SigningKey, t: &Ticket) -> (ConnId, [u8; 32]) {
+    async fn join(s: &UdpSocket, server: SocketAddr, key: &SigningKey, t: &Ticket) -> (ConnId, [u8; 32], Inbound) {
         s.send_to(&client::hello(), server).await.unwrap();
         let c: [u8; 16] = recv(s, ty::COOKIE).await[2..18].try_into().unwrap();
         let es = eph_of(key);
@@ -1161,7 +1344,8 @@ async fn loopback_session(log_every: Duration) -> Vec<u16> {
         let conn: ConnId = w[2..18].try_into().unwrap();
         let re: [u8; 32] = w[19..51].try_into().unwrap();
         let tr = Transcript { cookie: &c, ticket: t, client_eph: &ep, relay_eph: &re, conn: &conn, slot: w[18] };
-        (conn, mac_key(&x25519(&es, &re).unwrap(), &tr))
+        let shared = x25519(&es, &re).unwrap();
+        (conn, mac_key(&shared, &tr), Inbound::new(down_key(&shared, &tr)))
     }
 
     let config = cfg();
@@ -1173,20 +1357,20 @@ async fn loopback_session(log_every: Duration) -> Vec<u16> {
     let server = sock.local_addr().unwrap();
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
     let clock = Arc::new(TestClock::new(T0)) as Arc<dyn Clock>;
-    let opts = ServeOpts { queue: 64, log_every };
+    let opts = ServeOpts { queue: 64, log_every, ..ServeOpts::from_config(&config) };
     let task = tokio::spawn(serve(sock, relay, clock, opts, Arc::new(Shed::default()), stop_rx));
     let hs = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let gs = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let (hc, hk) = join(&hs, server, &host, &ht).await;
-    let (gc, gk) = join(&gs, server, &guest, &gts[0].0).await;
-    let p = recv(&hs, ty::PEER).await;
-    assert_eq!((p[2], p[3]), (1, peer::JOINED));
+    let (hc, hk, mut hrx) = join(&hs, server, &host, &ht).await;
+    let (gc, gk, mut grx) = join(&gs, server, &guest, &gts[0].0).await;
+    let p = hrx.open(&recv(&hs, ty::PEER).await);
+    assert!(matches!(p, Some(Relayed::Peer { slot: 1, event: peer::JOINED, .. })), "{p:?}");
     hs.send_to(&client::data(&hk, &hc, 1, 1, b"hello guest"), server).await.unwrap();
-    let d = recv(&gs, ty::DELIVER).await;
-    assert_eq!((d[2], &d[11..]), (0, &b"hello guest"[..]));
+    let d = grx.open(&recv(&gs, ty::DELIVER).await);
+    assert_eq!(d, Some(Relayed::Deliver { from: 0, counter: 1, body: b"hello guest".to_vec() }));
     gs.send_to(&client::data(&gk, &gc, 1, 0, b"hello host"), server).await.unwrap();
-    let d = recv(&hs, ty::DELIVER).await;
-    assert_eq!((d[2], &d[11..]), (1, &b"hello host"[..]));
+    let d = hrx.open(&recv(&hs, ty::DELIVER).await);
+    assert_eq!(d, Some(Relayed::Deliver { from: 1, counter: 1, body: b"hello host".to_vec() }));
     // Long enough for a few counter lines when the interval is short.
     tokio::time::sleep(log_every.min(Duration::from_millis(100)) * 3).await;
     stop_tx.send(true).unwrap();

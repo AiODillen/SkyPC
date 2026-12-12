@@ -1634,12 +1634,14 @@ impl Rooms {
         r.members.retain(|m| !(m.slot == slot && key_hash(&m.key) == *key_hash_of));
     }
 
-    /// The host kicked the guest at `slot` with this key hash (relay `KICK`): it leaves, its
-    /// tickets and invitation are void, and it may not come back to this room
-    /// ([`Rooms::is_blocked`]), always. False (nothing changes) for slot 0, an unknown room or a
-    /// slot that holds someone else. Every blocked key needed a ticket the host accepted, so the
-    /// set stays small; should it ever pass [`BLOCKED_MAX`] the room is closed (fail closed: a
-    /// kicked key is never forgotten while its room lives).
+    /// The host kicked the guest at `slot` with this key hash (relay `KICK`): the key hash is
+    /// blocked from this room ([`Rooms::is_blocked`]), always, and every ticket and invitation of
+    /// that key for this room is void, also when the finder holds no matching member (it may have
+    /// lapsed or left first). The member at `slot` is removed only if it has that key. True if
+    /// the room exists and `slot` is a guest slot; false (nothing changes) otherwise. Every
+    /// blocked key needed a ticket the host accepted, so the set stays small; should it ever pass
+    /// [`BLOCKED_MAX`] the room is closed (fail closed: a kicked key is never forgotten while its
+    /// room lives).
     pub fn kick(&self, room: &RoomId, slot: u8, key_hash_of: &[u8; 32]) -> bool {
         if slot == 0 {
             return false;
@@ -1647,15 +1649,12 @@ impl Rooms {
         let mut g = self.shared.rms();
         let g = &mut *g;
         let Some(r) = g.rooms.get_mut(room) else { return false };
-        let Some(key) = r.members.iter().find(|m| m.slot == slot && key_hash(&m.key) == *key_hash_of).map(|m| m.key)
-        else {
-            return false;
-        };
-        r.members.retain(|m| m.key != key);
-        r.invites.remove(&key);
+        r.members.retain(|m| !(m.slot == slot && key_hash(&m.key) == *key_hash_of));
+        r.invites.retain(|k, _| key_hash(k) != *key_hash_of);
         r.blocked.insert(*key_hash_of);
         let full = r.blocked.len() > BLOCKED_MAX;
-        let gone: Vec<Ticket> = r.tickets.iter().filter(|(_, t)| t.key == key).map(|(id, _)| *id).collect();
+        let gone: Vec<Ticket> =
+            r.tickets.iter().filter(|(_, t)| key_hash(&t.key) == *key_hash_of).map(|(id, _)| *id).collect();
         for t in &gone {
             r.tickets.remove(t);
             g.tickets.remove(t);
@@ -2418,6 +2417,22 @@ mod tests {
         fill(BLOCKED_MAX);
         assert!(finder.rooms().kick(&rid, 2, &key_hash(&g2)));
         assert!(finder.rooms().members(&rid).is_none(), "closed");
+    }
+
+    #[test]
+    fn kick_blocks_and_voids_tickets_without_a_matching_member() {
+        let config = Config::default();
+        let clock = Arc::new(TestClock::new(0));
+        let hub = Arc::new(Hub::new(&config, clock, Arc::new(MemoryKeys::default()), Arc::new(NoBans)));
+        let finder = Finder::new(&config, hub, Arc::new(NoBans));
+        let (host, g1) = ([7u8; 32], [8u8; 32]);
+        let (rid, _, ts) = finder.room_with_tickets(&host, &[g1], IpAddr::from([10, 0, 0, 1]), 0).unwrap();
+        // The guest never redeemed its ticket: no member at slot 1, the ticket is still out.
+        assert!(finder.rooms().members(&rid).unwrap().iter().all(|(s, _)| *s != 1));
+        assert!(finder.rooms().kick(&rid, 1, &key_hash(&g1)));
+        assert!(finder.rooms().is_blocked(&rid, &key_hash(&g1)));
+        assert!(finder.tickets().redeem(&ts[0].0, &key_hash(&g1), 1).is_none(), "its ticket is void");
+        assert!(!finder.rooms().kick(&rid, 0, &key_hash(&host)), "never the host");
     }
 
     #[test]

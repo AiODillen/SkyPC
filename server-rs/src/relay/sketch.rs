@@ -1,7 +1,8 @@
 //! Per-source admission before a global cap, without per-address memory: a fixed array of
-//! counters indexed by a keyed hash of the source's prefix, reset every second. Two terms: the
-//! fine prefix (IPv6 /64, IPv4 /32) and a coarse one (IPv6 /48, IPv4 /24), so neither one
-//! address nor an attacker spread over the /64s of one /48 can take the global budget.
+//! counters indexed by a keyed hash of the source's prefix, reset every second. Three terms: the
+//! fine prefix (IPv6 /64, IPv4 /32), a coarse one (IPv6 /48, IPv4 /24) and a wide one (IPv6
+//! /32, IPv4 /16), so neither one address, nor an attacker spread over the /64s of one /48, nor
+//! one spread over the /48s of one /32 can take the global budget.
 //! Collisions only make an innocent source share a counter (it may be limited early); they
 //! never let a source past its own limit.
 use std::hash::BuildHasher;
@@ -40,8 +41,8 @@ impl Sketch {
     }
 }
 
-/// The fine and coarse prefixes of an address, as hashable keys.
-fn prefixes(ip: IpAddr) -> (u128, u128) {
+/// The fine, coarse and wide prefixes of an address, as hashable keys.
+fn prefixes(ip: IpAddr) -> [u128; 3] {
     let ip = match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
         v4 => v4,
@@ -49,29 +50,28 @@ fn prefixes(ip: IpAddr) -> (u128, u128) {
     match ip {
         IpAddr::V4(v4) => {
             let x = u128::from(u32::from(v4));
-            (x | (1 << 64), (x >> 8) | (2 << 64))
+            [x | (1 << 64), (x >> 8) | (2 << 64), (x >> 16) | (5 << 64)]
         }
         IpAddr::V6(v6) => {
             let x = u128::from(v6);
-            ((x >> 64) | (3 << 64), (x >> 80) | (4 << 64))
+            [(x >> 64) | (3 << 64), (x >> 80) | (4 << 64), (x >> 96) | (6 << 64)]
         }
     }
 }
 
-/// Per-source limits (fine and coarse prefix) per second.
+/// Per-source limits (fine, coarse and wide prefix) per second.
 pub struct SourceLimit {
-    fine: Sketch,
-    coarse: Sketch,
+    tiers: [Sketch; 3],
     hasher: std::collections::hash_map::RandomState,
 }
 
 impl SourceLimit {
-    /// `fine_per_s` per /64 (IPv4: /32), `coarse_per_s` per /48 (IPv4: /24).
+    /// `fine_per_s` per /64 (IPv4: /32), `coarse_per_s` per /48 (IPv4: /24), `wide_per_s` per
+    /// /32 (IPv4: /16).
     #[must_use]
-    pub fn new(fine_per_s: u32, coarse_per_s: u32) -> Self {
+    pub fn new(fine_per_s: u32, coarse_per_s: u32, wide_per_s: u32) -> Self {
         Self {
-            fine: Sketch::new(fine_per_s),
-            coarse: Sketch::new(coarse_per_s),
+            tiers: [Sketch::new(fine_per_s), Sketch::new(coarse_per_s), Sketch::new(wide_per_s)],
             hasher: std::collections::hash_map::RandomState::new(),
         }
     }
@@ -80,18 +80,19 @@ impl SourceLimit {
         usize::try_from(self.hasher.hash_one(k) % SLOTS as u64).unwrap_or(0)
     }
 
-    /// Count one request from `ip` at `now_ms`; false (nothing counted) if its fine or coarse
-    /// prefix is at its limit this second.
+    /// Count one request from `ip` at `now_ms`; false (nothing counted) if any of its prefixes
+    /// is at its limit this second.
     pub fn allow(&mut self, ip: IpAddr, now_ms: u64) -> bool {
-        self.fine.roll(now_ms);
-        self.coarse.roll(now_ms);
-        let (f, c) = prefixes(ip);
-        let (fi, ci) = (self.index(f), self.index(c));
-        if !self.fine.below(fi) || !self.coarse.below(ci) {
+        let idx = prefixes(ip).map(|k| self.index(k));
+        for t in &mut self.tiers {
+            t.roll(now_ms);
+        }
+        if !self.tiers.iter().zip(idx).all(|(t, i)| t.below(i)) {
             return false;
         }
-        self.fine.bump(fi);
-        self.coarse.bump(ci);
+        for (t, i) in self.tiers.iter_mut().zip(idx) {
+            t.bump(i);
+        }
         true
     }
 }
@@ -102,7 +103,7 @@ mod tests {
 
     #[test]
     fn fine_and_coarse_limits_per_second() {
-        let mut l = SourceLimit::new(3, 5);
+        let mut l = SourceLimit::new(3, 5, 1000);
         let a: IpAddr = "2001:db8:1:1::1".parse().unwrap();
         let a2: IpAddr = "2001:db8:1:1::2".parse().unwrap();
         let b: IpAddr = "2001:db8:1:2::1".parse().unwrap();
@@ -116,5 +117,15 @@ mod tests {
         let mapped: IpAddr = "::ffff:198.51.100.7".parse().unwrap();
         assert!(l.allow(v4, 1000) && l.allow(mapped, 1000) && l.allow(v4, 1000));
         assert!(!l.allow(mapped, 1000), "the mapped form is the same source");
+    }
+
+    #[test]
+    fn wide_prefix_bounds_many_48s() {
+        let mut l = SourceLimit::new(100, 100, 7);
+        let n = (0..50u16).filter(|i| l.allow(IpAddr::V6(std::net::Ipv6Addr::new(0x2001, 0xdb8, *i, 0, 0, 0, 0, 1)), 0)).count();
+        assert_eq!(n, 7, "50 /48s of one /32");
+        assert!(l.allow("2001:db9::1".parse().unwrap(), 0), "another /32");
+        let v4 = (0..50u8).filter(|i| l.allow(IpAddr::V4(std::net::Ipv4Addr::new(198, 51, *i, 1)), 0)).count();
+        assert_eq!(v4, 7, "50 /24s of one IPv4 /16");
     }
 }

@@ -99,14 +99,30 @@ fn hmac32(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     out
 }
 
-/// The connection's MAC key from the X25519 `shared` secret and the transcript.
-#[must_use]
-pub fn mac_key(shared: &[u8; 32], t: &Transcript<'_>) -> [u8; 32] {
+/// Key labels: client-to-relay MAC key and relay-to-client MAC key.
+pub const LABEL_UP: u8 = 0x01;
+/// See [`LABEL_UP`].
+pub const LABEL_DOWN: u8 = 0x02;
+
+fn derive(shared: &[u8; 32], t: &Transcript<'_>, label: u8) -> [u8; 32] {
+    // HKDF-SHA256 with one output block: extract with the salt, expand with the transcript.
     let prk = hmac32(KDF_SALT, &[shared]);
     hmac32(
         &prk,
-        &[&[super::wire::VERSION], t.cookie, t.ticket, t.client_eph, t.relay_eph, t.conn, &[t.slot], &[1]],
+        &[&[super::wire::VERSION], t.cookie, t.ticket, t.client_eph, t.relay_eph, t.conn, &[t.slot], &[label]],
     )
+}
+
+/// The connection's client-to-relay MAC key (label [`LABEL_UP`]).
+#[must_use]
+pub fn mac_key(shared: &[u8; 32], t: &Transcript<'_>) -> [u8; 32] {
+    derive(shared, t, LABEL_UP)
+}
+
+/// The connection's relay-to-client MAC key (label [`LABEL_DOWN`]).
+#[must_use]
+pub fn down_key(shared: &[u8; 32], t: &Transcript<'_>) -> [u8; 32] {
+    derive(shared, t, LABEL_DOWN)
 }
 
 /// The 16-byte MAC of `bytes` under `key`.

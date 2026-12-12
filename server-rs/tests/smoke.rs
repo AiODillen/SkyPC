@@ -142,7 +142,7 @@ mod serving {
         let addr = sock.local_addr().unwrap();
         let mut relay = Relay::new(&config(), &r.state.finder(), 0);
         relay.inject_panic();
-        let opts = ServeOpts { queue: 8, log_every: Duration::from_secs(60) };
+        let opts = ServeOpts { queue: 8, log_every: Duration::from_secs(60), conn_pkts_per_s: 200, conn_pkts_burst: 400 };
         let (clock, shed, srx) = (Arc::new(SystemClock), Arc::new(Shed::default()), rx.clone());
         tasks.spawn(async move { ("relay-test", serve(sock, relay, clock, opts, shed, srx).await.map_err(|e| e.to_string())) });
         let c = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();

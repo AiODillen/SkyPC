@@ -4,7 +4,6 @@
 //! non-zero (the restart policy brings it back).
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
 
 use socket2::{Domain, Protocol, Socket, Type};
 use tokio::net::{TcpListener, UdpSocket};
@@ -79,7 +78,7 @@ pub async fn start(config: &Config, clock: Arc<dyn Clock>, shutdown: watch::Rece
         let sock = relay_socket(bind, config.relay_socket_buffer_bytes).map_err(|e| format!("relay bind: {e}"))?;
         relay_addr = Some(sock.local_addr().map_err(|e| format!("relay bind: {e}"))?);
         let relay = Relay::new(config, &state.finder(), clock.now_ms());
-        let opts = ServeOpts { queue: config.relay_queue_len, log_every: Duration::from_secs(config.relay_log_every_s) };
+        let opts = ServeOpts::from_config(config);
         let shed = relay_shed.clone();
         tasks.spawn(async move {
             ("relay", serve(sock, relay, clock, opts, shed, shutdown).await.map_err(|e| e.to_string()))
