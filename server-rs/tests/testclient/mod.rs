@@ -278,8 +278,8 @@ pub enum RelayError {
     Lost,
 }
 
-/// A host's RESUME retries, milliseconds (lost packets only).
-pub const HOST_RETRY_MS: [u64; 3] = [500, 1_000, 2_000];
+/// A host's RESUME retries, milliseconds: the guest's schedule (a REFUSED may be temporary).
+pub const HOST_RETRY_MS: [u64; 8] = GUEST_RETRY_MS;
 /// A guest's RESUME retries, milliseconds: about 60 s in all, the time its slot is kept.
 pub const GUEST_RETRY_MS: [u64; 8] = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000];
 
@@ -405,9 +405,10 @@ impl RelayClient {
         Ok(me)
     }
 
-    /// Resume with retries (wire document section 4): a guest (its host may not have resumed
-    /// yet) waits 0.5, 1, 2, 4, 8, 15, 15, 15 s, each +-25 % random, about 60 s in all (the slot
-    /// is kept 60 s); a host only covers lost packets: 0.5, 1, 2 s.
+    /// Resume with retries (wire document section 4): host and guest alike wait 0.5, 1, 2, 4,
+    /// 8, 15, 15, 15 s, each +-25 % random, about 60 s in all (a guest's slot is kept 60 s; a
+    /// host's REFUSED may be temporary, e.g. the relay's lookup cap), and stop early once the
+    /// credential expires.
     pub async fn resume_retry(
         sock: Arc<UdpSocket>,
         relay: SocketAddr,
@@ -415,12 +416,16 @@ impl RelayClient {
         cred: &([u8; CRED_LEN], [u8; ROSTER_LEN]),
         kicked: &[[u8; 32]],
     ) -> Result<Self, RelayError> {
-        let host = cred.0[1] == 0;
-        let waits: &[u64] = if host { &HOST_RETRY_MS } else { &GUEST_RETRY_MS };
+        let waits: &[u64] = if cred.0[1] == 0 { &HOST_RETRY_MS } else { &GUEST_RETRY_MS };
         let mut last = RelayError::Refused;
         for (i, w) in std::iter::once(&0).chain(waits.iter()).enumerate() {
             if i > 0 {
                 tokio::time::sleep(Duration::from_millis(jitter(*w))).await;
+            }
+            let expiry = u64::from_be_bytes(cred.0[8..16].try_into().unwrap());
+            let now = u64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()).unwrap();
+            if now >= expiry {
+                break;
             }
             match Self::resume(sock.clone(), relay, key, cred, kicked).await {
                 Ok(c) => return Ok(c),
@@ -683,11 +688,11 @@ impl E2e {
         true
     }
 
-    /// The host's new session key: the next epoch, counters from 1 again.
-    pub fn rekey(&mut self, key: [u8; 32]) -> u32 {
-        let next = self.epoch + 1;
-        assert!(self.accept_sess(next, key));
-        next
+    /// The host's new session key: the next epoch, counters from 1 again. `None` at the last
+    /// epoch (`u32::MAX`): the host must make a new room (fresh keys everywhere).
+    pub fn rekey(&mut self, key: [u8; 32]) -> Option<u32> {
+        let next = self.epoch.checked_add(1)?;
+        self.accept_sess(next, key).then_some(next)
     }
 
     pub fn seal(&mut self, pt: &[u8]) -> Vec<u8> {
@@ -714,6 +719,62 @@ impl E2e {
             *w = (epoch, ReplayWindow::new(1024));
         }
         w.1.accept(ctr).then_some(pt)
+    }
+}
+
+/// A guest's end-to-end state for one visit (one JOIN or RESUME chain of one room): its fresh
+/// X25519 key pair and, once a SESS came, the session. Persisted all together or not at all.
+pub struct Visit {
+    pub xsk: [u8; 32],
+    pub xpk: [u8; 32],
+    pub e2e: Option<E2e>,
+}
+
+impl Visit {
+    /// A new visit: a fresh X25519 key pair, no session yet (send KEYX).
+    pub fn new() -> Self {
+        let xsk = random32();
+        Self { xsk, xpk: x25519_public(&xsk), e2e: None }
+    }
+
+    /// `xsk || slot || key || epoch u32 || counter u64`, then SHA-256 of all that.
+    pub fn persist(&self) -> Vec<u8> {
+        let mut v = self.xsk.to_vec();
+        if let Some(e) = &self.e2e {
+            v.push(e.slot);
+            v.extend_from_slice(&e.key);
+            v.extend_from_slice(&e.epoch.to_be_bytes());
+            v.extend_from_slice(&e.ctr.to_be_bytes());
+        }
+        let sum = sha256(&v);
+        v.extend_from_slice(&sum);
+        v
+    }
+
+    /// Back from [`Visit::persist`]: all of it (checksum right, exactly a key pair alone or a
+    /// key pair with the whole session) or nothing. `None`: the caller discards the key pair and
+    /// starts a new visit (fresh JOIN or RESUME, [`Visit::new`], KEYX), so no (key, epoch,
+    /// counter) can come back half-remembered.
+    pub fn restore(b: &[u8]) -> Option<Self> {
+        let (body, sum) = b.split_at_checked(b.len().checked_sub(32)?)?;
+        if sha256(body) != *sum {
+            return None;
+        }
+        let xsk: [u8; 32] = body.get(..32)?.try_into().ok()?;
+        let e2e = match body.len() {
+            32 => None,
+            77 => {
+                let slot = body[32];
+                let key: [u8; 32] = body[33..65].try_into().ok()?;
+                let epoch = u32::from_be_bytes(body[65..69].try_into().ok()?);
+                let ctr = u64::from_be_bytes(body[69..77].try_into().ok()?);
+                let mut e = E2e::new(slot, key, epoch);
+                e.ctr = ctr;
+                Some(e)
+            }
+            _ => return None,
+        };
+        Some(Self { xsk, xpk: x25519_public(&xsk), e2e })
     }
 }
 

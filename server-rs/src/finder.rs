@@ -1695,7 +1695,9 @@ impl Rooms {
     /// `relay_players_per_room - 1`), after the same caps as a new room (per key, per address
     /// of `addr`, `rooms_max`; `aged` as for a new room) and a ban check. Each `roster` guest
     /// not in `blocked` (key hashes; they are also recorded as blocked) gets its slot reserved
-    /// for `reserve_ms`, re-attachable only through [`Rooms::resume_guest`]. A `listing` room is
+    /// for `reserve_ms`, re-attachable only through [`Rooms::resume_guest`]. Every `kicked` key
+    /// hash (the host's RESUME list) is blocked in the room, in the roster or not, so no
+    /// invitation, join or auto-accept brings it back. A `listing` room is
     /// a listing's room again: linked to the host's live listing if that has no live room yet,
     /// else to the next listing the host publishes. `None`: refuse.
     #[allow(clippy::too_many_arguments)]
@@ -1708,6 +1710,7 @@ impl Rooms {
         listing: bool,
         roster: &[(u8, [u8; 32])],
         blocked: &HashSet<[u8; 32]>,
+        kicked: &[[u8; 32]],
         aged: bool,
         addr: IpAddr,
         now_ms: u64,
@@ -1744,6 +1747,7 @@ impl Rooms {
             }
         }
         let r = g.rooms.get_mut(room)?;
+        r.blocked.extend(kicked.iter().copied());
         let seen = r
             .members
             .iter()

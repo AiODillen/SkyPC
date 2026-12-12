@@ -238,7 +238,8 @@ pseudonymous identifier; no IP address is ever written to disk.
   answer `[]` at once; the relay refuses new JOINs and RESUMEs and sends every member a fresh resume credential and a
   sealed DRAIN announcing `drain_s`. The relay keeps relaying for exactly that long (the number is true), then sends
   every member a sealed GONE(restart) and stops; then the sweep stops and the store's writer is flushed (WAL
-  checkpoint). Exit code 0. So a stop takes `drain_s` (20 s) when the relay is on. A second signal exits at once (code
+  checkpoint). Exit code 0. So a stop takes `drain_s` (20 s) while relay members are connected; with none (or once
+  the last one is gone) the relay stops at once. A second signal exits at once (code
   1) without the rest of the drain. Give the service manager a stop timeout above `drain_s` + 5 s (e.g.
   `TimeoutStopSec=30`, `docker stop -t 30`). The drain's bursts to all members are paced (they wait for the socket).
 - **Rooms survive a restart without any room state on disk.** Each relay member holds a credential (an HMAC with the
@@ -247,7 +248,8 @@ pseudonymous identifier; no IP address is ever written to disk.
   after the same checks as a new room: registered and not banned, the per-key and per-address room caps and
   `rooms_max`, and the host's blocks from the store. Then only the roster's guests can re-attach, each within 60 s,
   except keys blocked in the store and keys on the kicked list the host's RESUME carries (signed by the host; it only
-  takes guests out). What holds exactly: a guest kicked by an honest host stays out (the host's kicked list, and the
+  takes guests out; every listed key is blocked in the resumed room, in the roster or not, so no invitation, join or
+  auto-accept brings it back). What holds exactly: a guest kicked by an honest host stays out (the host's kicked list, and the
   credential the host gets in the KICK's own answer no longer lists it); a blocked, banned or deleted key is refused; a
   kicked or departed guest cannot replay its credential into the live room. A host that resumes with an older
   credential and leaves a kick off its list can re-admit that guest (its own decision, as an invitation would be), and a

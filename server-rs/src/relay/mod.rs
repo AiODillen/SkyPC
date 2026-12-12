@@ -725,6 +725,7 @@ impl Relay {
             job.cred.listing,
             &job.roster,
             &blocked,
+            &job.kicked,
             job.aged,
             src.ip(),
             now_ms,

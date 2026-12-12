@@ -113,8 +113,9 @@ mod serving {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn shutdown_stops_accepting() {
         let (tx, rx) = tokio::sync::watch::channel(false);
-        // The relay keeps relaying for the announced drain time (1 s here), then stops.
-        let cfg = Config { drain_s: 1, ..config() };
+        // No relay member is connected: nothing to keep relaying for, the drain does not wait its
+        // (default 20 s) time.
+        let cfg = config();
         let r = skypc_server::run::start(&cfg, Arc::new(SystemClock), rx.clone()).await.unwrap();
         let mut tasks = r.tasks;
         tx.send(true).unwrap();
@@ -125,7 +126,7 @@ mod serving {
             ended.push(name);
         }
         ended.sort_unstable();
-        // With nothing in flight the API and the sweep stop at once, the relay after its 1 s.
+        // With nothing in flight and nobody on the relay everything stops at once.
         assert_eq!(ended, ["http", "relay", "sweep"]);
         assert_eq!(skypc_server::run::supervise(&mut tasks, rx).await, Ok(()));
     }

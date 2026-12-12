@@ -241,7 +241,8 @@ pub async fn serve(
 /// The runner's shutdown signals.
 pub struct Control {
     /// Set: start the drain ([`Relay::begin_drain`]): refuse new members, announce DRAIN with
-    /// `drain_s`, keep relaying for exactly that long, then stop (GONE restart).
+    /// `drain_s`, keep relaying for exactly that long (or until no member is left), then stop
+    /// (GONE restart).
     pub drain: watch::Receiver<bool>,
     /// Set (or its sender dropped): send every member GONE(restart) and return at once.
     pub stop: watch::Receiver<bool>,
@@ -324,7 +325,8 @@ pub async fn serve_with(
             relay.begin_drain(clock.now_ms(), secs, &mut out);
             flush(&sock, &mut out).await;
         }
-        let deadline = stop_at.is_some_and(|t| tokio::time::Instant::now() >= t);
+        // Nobody left on the relay: nothing to keep relaying for.
+        let deadline = stop_at.is_some_and(|t| tokio::time::Instant::now() >= t || relay.conn_count() == 0);
         if stop_now || deadline || shutdown.has_changed().unwrap_or(true) {
             relay.stop(&mut out);
             flush(&sock, &mut out).await;

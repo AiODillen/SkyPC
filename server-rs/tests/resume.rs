@@ -18,6 +18,8 @@ use skypc_server::relay::wire::{self, ConnId, client, gone, peer, ty};
 use skypc_server::relay::{Out, Relay};
 use skypc_server::{Clock, Config, TestClock};
 
+mod testclient;
+
 const T0: u64 = 1_800_000_000_000;
 const SECRET: [u8; 32] = [0x5e; 32];
 const TTL: u64 = 600_000;
@@ -113,8 +115,13 @@ impl Member {
     fn take(&mut self, out: &[Out]) -> Vec<Relayed> {
         let got: Vec<Relayed> = out.iter().filter(|o| o.dst == self.addr).filter_map(|o| self.rx.open(&o.bytes)).collect();
         for r in &got {
-            if let Relayed::Credential { cred, roster } = r {
-                self.cred = Some((*cred, *roster));
+            match r {
+                Relayed::Credential { cred, roster } => self.cred = Some((*cred, *roster)),
+                // A real host keeps the key hashes it kicked for its next RESUME.
+                Relayed::Peer { event: peer::KICKED, key_hash, .. } if self.slot == 0 && !self.kicked.contains(key_hash) => {
+                    self.kicked.push(*key_hash);
+                }
+                _ => {}
             }
         }
         got
@@ -510,9 +517,11 @@ fn kick_then_crash_keeps_the_guest_out() {
     // The host kicks and the process dies before the host sends anything else: the only
     // credential the host got after the kick must already leave the guest out.
     let mut e = env();
-    let (_rid, mut h, mut gs) = e.room(200, 2, 20);
+    let (rid, mut h, mut gs) = e.room(200, 2, 20);
     let out = e.msg(&mut h, ty::KICK, &[1], &[]);
     assert!(gs[0].take(&out).contains(&Relayed::Gone(gone::KICKED)));
+    let kicked = key_hash(&pk(&gs[0].key));
+    assert_eq!(h.kicked, vec![kicked], "the host keeps its kicks");
     let (_, r) = h.cred.unwrap();
     assert_eq!(roster_entries(&r).unwrap(), vec![(2, key_hash(&pk(&gs[1].key)))], "the KICK's own answer");
     e.restart();
@@ -521,20 +530,26 @@ fn kick_then_crash_keeps_the_guest_out() {
     let k = gs[0].key.clone();
     assert!(e.resume_refused(&k, gs[0].addr, &kc, &kr), "kicked guest stays out");
     e.resume(&mut gs[1]);
+    // Not in the roster any more, still blocked in the resumed room: no invitation, join or
+    // auto-accept brings it back (every finder path checks the room's blocked set).
+    assert!(e.finder.rooms().is_blocked(&rid, &kicked));
 }
 
 #[test]
 fn kicked_or_left_guest_cannot_replay_into_live_room() {
     let mut e = env();
-    let (_rid, mut h, mut gs) = e.room(210, 2, 21);
+    let (_rid, mut h, mut gs) = e.room(210, 3, 21);
     let out = e.msg(&mut h, ty::KICK, &[1], &[]);
     gs[0].take(&out);
     let out = e.msg(&mut gs[1], ty::LEAVE, &[], &[]);
     gs[1].take(&out);
-    for g in &gs {
+    for g in &gs[..2] {
         let (c, r) = g.cred.unwrap();
         assert!(e.resume_refused(&g.key, SocketAddr::new(g.addr.ip(), 50_000), &c, &r), "no restart, slot {}", g.slot);
     }
+    // Positive control: a guest still in the room reconnects with its credential from a new port.
+    gs[2].addr = SocketAddr::new(gs[2].addr.ip(), 50_001);
+    e.resume(&mut gs[2]);
     // The host's own reconnect into its live room still works.
     e.resume(&mut h);
 }
@@ -665,4 +680,76 @@ fn resumed_room_keeps_its_listing_flag() {
     e.relay.tick(e.now, &mut out);
     e.keep(&mut h);
     assert_eq!(h.cred.unwrap().0[3], 1, "the refreshed credential keeps the flag");
+}
+
+/// Blocks that come after `delay` for `slow` (a busy store), at once for everyone else.
+struct Slow(Check, [u8; 32], std::time::Duration);
+
+impl BanCheck for Slow {
+    fn banned(&self, key: &[u8; 32]) -> bool {
+        self.0.banned(key)
+    }
+}
+
+impl ResumeCheck for Slow {
+    fn account(&self, key: &[u8; 32], now: u64) -> Option<bool> {
+        self.0.account(key, now)
+    }
+
+    fn blocks(&self, key: [u8; 32]) -> BlocksFuture {
+        let delay = if key == self.1 { self.2 } else { std::time::Duration::ZERO };
+        Box::pin(async move {
+            tokio::time::sleep(delay).await;
+            Some(HashSet::new())
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn host_retries_through_a_temporary_refusal() {
+    use skypc_server::relay::serve::{Control, ServeOpts, Shed, serve_with};
+    use tokio::net::UdpSocket;
+    use tokio::sync::watch;
+
+    // One lookup at a time; host A's takes 5 s (longer than a few quick retries), so host B is refused
+    // for a while.
+    let config = Config { resume_jobs_max: 1, resume_lookup_timeout_ms: 10_000, ..cfg() };
+    let (a, b) = (sk(400), sk(401));
+    let check = Arc::new(Slow(Check::default(), pk(&a), std::time::Duration::from_millis(5_000)));
+    check.0.register(&a);
+    check.0.register(&b);
+    let clock = Arc::new(TestClock::new(T0));
+    let hub = Arc::new(Hub::new(&config, clock.clone() as Arc<dyn Clock>, Arc::new(MemoryKeys::default()), check.clone()));
+    let finder = Finder::new(&config, hub, check.clone());
+    let mut relay = Relay::new(&config, &finder, T0);
+    relay.enable_resume(SECRET, TTL, check.clone());
+    let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let addr = sock.local_addr().unwrap();
+    let (stop_tx, stop) = watch::channel(false);
+    let (_drain_tx, drain) = watch::channel(false);
+    let ctl = Control { drain, stop, drain_s: 0 };
+    let task = tokio::spawn(serve_with(sock, relay, clock, ServeOpts::from_config(&config), Arc::new(Shed::default()), ctl));
+    let cred = |k: &SigningKey, room: u8| {
+        let ros = roster(&[]).unwrap();
+        (Credential::mint(&SECRET, &[room; 16], 0, 1, false, &key_hash(&pk(k)), &ros, T0 + TTL), ros)
+    };
+    let sa = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let sb = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let ca = cred(&a, 1);
+    let first = tokio::spawn({
+        let a = a.clone();
+        async move { testclient::RelayClient::resume(sa, addr, &a, &ca, &[]).await.map(|c| c.slot()) }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let cb = cred(&b, 2);
+    let once = testclient::RelayClient::resume(sb.clone(), addr, &b, &cb, &[]).await;
+    assert_eq!(once.err(), Some(testclient::RelayError::Refused), "the job cap: refused for now");
+    let t = std::time::Instant::now();
+    let c = testclient::RelayClient::resume_retry(sb, addr, &b, &cb, &[]).await.expect("the host retries until it gets in");
+    assert_eq!(c.slot(), 0);
+    assert!(t.elapsed() >= std::time::Duration::from_millis(300), "{:?}", t.elapsed());
+    // (Host A's own 2 s handshake wait ran out during its 5 s lookup; that is its business.)
+    first.abort();
+    stop_tx.send(true).unwrap();
+    task.await.unwrap().unwrap();
 }

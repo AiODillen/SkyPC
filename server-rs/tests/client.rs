@@ -174,7 +174,7 @@ async fn game(name: &str) -> Game {
 /// takes it. The SESS body.
 async fn rekey(g: &mut Game) -> Vec<u8> {
     let key = skypc_server::relay::session::random32();
-    let epoch = g.he.rekey(key);
+    let epoch = g.he.rekey(key).expect("an epoch left");
     let body = testclient::sess(&g.host.key, epoch, &g.guest.key_hash(), &g.gx.1, &key, &skypc_server::relay::session::random32());
     g.hc.data(1, &body).await;
     let got = deliver_sess(g).await;
@@ -231,7 +231,8 @@ async fn two_players_exchange_encrypted_packets_through_relay_and_server_cannot_
     let app = sent.last().unwrap().clone();
     assert_eq!(app[0], testclient::APP);
     assert_eq!(got.last(), Some(&app), "bytes in == bytes out");
-    // A relay that flips any bit of it is caught by the receiver's AEAD.
+    // A relay that flips a bit of it (five positions tried: the type byte, the epoch, two in the
+    // counter, the last bit of the tag) is caught by the receiver: the AEAD tag, or the epoch check.
     let mut fresh = E2e::new(1, g.ge.key, g.ge.epoch);
     for bit in [0usize, 8, 40, 100, 8 * app.len() - 1] {
         let mut f = app.clone();
@@ -597,3 +598,39 @@ async fn e2e_replayed_sess_is_ignored() {
     let _ = std::fs::remove_dir_all(&g.dir);
 }
 
+
+#[test]
+fn e2e_state_is_restored_whole_or_the_visit_starts_over() {
+    use testclient::Visit;
+    let host = SigningKey::from_bytes(&[5; 32]);
+    let guest_kh = [6u8; 32];
+    let mut v = Visit::new();
+    let key = [0x77; 32];
+    let sess = testclient::sess(&host, 3, &guest_kh, &v.xpk, &key, &[0x11; 32]);
+    let host_kh = testclient::sha256(&host.verifying_key().to_bytes());
+    let (epoch, k) = testclient::open_sess(&sess, &host_kh, &guest_kh, &v.xsk, &v.xpk).unwrap();
+    let mut e = E2e::new(1, [0; 32], 0);
+    assert!(e.accept_sess(epoch, k));
+    e.seal(b"one");
+    e.seal(b"two");
+    v.e2e = Some(e);
+    let blob = v.persist();
+    // Whole: the same key pair, epoch, session key and counter; the next packet continues.
+    let mut back = Visit::restore(&blob).expect("whole state");
+    assert_eq!(back.xpk, v.xpk);
+    let be = back.e2e.as_mut().unwrap();
+    assert_eq!((be.epoch, be.key, be.ctr), (3, key, 2));
+    be.seal(b"three");
+    assert_eq!(be.ctr, 3);
+    // Without its epoch and counter (cut short), or altered: not restored at all. The client
+    // starts a new visit with a new key pair, which the old SESS cannot reach.
+    for bad in [blob[..32 + 32].to_vec(), blob[..32].to_vec(), { let mut b = blob.clone(); b[70] ^= 1; b }] {
+        assert!(Visit::restore(&bad).is_none(), "partial or altered state must not come back");
+    }
+    let fresh = Visit::new();
+    assert_ne!(fresh.xpk, v.xpk);
+    assert!(testclient::open_sess(&sess, &host_kh, &guest_kh, &fresh.xsk, &fresh.xpk).is_none(), "the old key is gone");
+    // At the last epoch the host cannot rekey: it makes a new room (no panic).
+    let mut last = E2e::new(0, key, u32::MAX);
+    assert_eq!(last.rekey([1; 32]), None);
+}

@@ -12,7 +12,7 @@
 //!    (at most `drain_s`, 20 s); waiting long-polls answer at once
 //!    ([`crate::events::Hub::close`]). The relay refuses new JOIN and RESUME and sends every
 //!    member a fresh CREDENTIAL and a sealed DRAIN announcing `drain_s`; rooms keep relaying for
-//!    exactly that long.
+//!    exactly that long (with no member left the relay stops at once).
 //! 2. Then the relay sends every member a sealed GONE(restart) and stops
 //!    ([`crate::relay::wire::gone::RESTART`]).
 //! 3. [`finish`] stops the sweep and flushes the store's writer; the binary exits 0.

@@ -380,9 +380,11 @@ After a restart (GONE(restart), or the relay stopped answering KEEP), each membe
 
 **Retries.** A REFUSED or a lost WELCOME is retried with a new HELLO and RESUME (the credential stays valid):
 
-- the **host** after 0.5 s, 1 s, 2 s (only lost packets are worth a retry: a refused host credential stays refused);
-  then it makes a new room through the finder;
-- a **guest** after 0.5 s, 1 s, 2 s, 4 s, 8 s, 15 s, 15 s, 15 s (about 60 s, the time its slot is kept);
+- host and guest alike after 0.5 s, 1 s, 2 s, 4 s, 8 s, 15 s, 15 s, 15 s (about 60 s, the time a guest's slot is
+  kept), and only while the credential has not expired (bytes 8..16). REFUSED is not authenticated and can be
+  temporary (the relay's lookup cap or timeout, a lost race): it is retryable until the credential expires. A refusal
+  for good (ban, block, a credential that no longer verifies) only counts as final when REFUSED persists across the
+  whole window; then the host makes a new room through the finder;
 - each wait +-25 % random (jitter, so a restarted relay is not hit by every client at once). After the last try the
   guest gives up and asks the host to invite it again (or joins afresh).
 
@@ -412,8 +414,9 @@ On SIGTERM or SIGINT the server drains; a second signal exits at once.
    `GET /v1/events` polls answer at once (usually `[]`). Clients reconnect with backoff (section 7) and get the
    warm-up `401 clock` with `Retry-After` from the new process.
 2. The relay refuses new JOINs and RESUMEs (REFUSED) and sends every member a fresh **CREDENTIAL** and a sealed
-   **DRAIN** (`seconds` = `drain_s`). The number is true: rooms keep relaying for exactly that long. A client keeps
-   playing and keeps the credential (and may warn the players).
+   **DRAIN** (`seconds` = `drain_s`). The number is true: rooms keep relaying for exactly that long (a relay with no
+   member left stops at once: nobody is waiting). A client keeps playing and keeps the credential (and may warn the
+   players).
 3. When the announced time is up, the relay sends every member a sealed **GONE(7, restart)** and stops. The game
    treats this as "pause and reconnect": resume (section 4) once the relay answers HELLO again.
 
@@ -427,12 +430,19 @@ These are **client-side requirements**. The server neither sees nor enforces any
 opaque bytes. Every DATA body starts with a one-byte E2E type.
 
 - **KEYX** (guest to host, first DATA after WELCOME): `0x01 || Ed25519 key 32 || X25519 key 32 || sig 64`, sig by the
-  identity key over `"SKYPC-E2E-KEYX\0" || X25519 key`. The X25519 key pair is the guest's, made per session or kept
-  with the identity; the identity key **certifies** it. The host checks `SHA-256(Ed25519 key)` equals the key hash the
+  identity key over `"SKYPC-E2E-KEYX\0" || X25519 key`. The X25519 key pair is the guest's, made fresh for the
+  visit (next item); the identity key **certifies** it. The host checks `SHA-256(Ed25519 key)` equals the key hash the
   relay announced for that slot (PEER) and the key it pinned for the guest's tag, then the signature.
-- The guest makes a **fresh X25519 key pair for every room it joins** (kept across REBIND and RESUME of that room,
-  never reused for another room). The SESS signature covers it, so a SESS of another room or an earlier visit can
-  never be opened or accepted.
+- A **visit** is one JOIN and the REBINDs and RESUMEs that continue it. The guest makes a **fresh X25519 key pair for
+  every JOIN** (every visit, also a second visit to the same room) and never uses it for another visit. Why: the SESS
+  signature carries no room id and no visit id; the guest's X25519 key is what ties a SESS to this visit. A SESS of
+  another room or an earlier visit is sealed to another key, so it can never be opened or accepted.
+- **Persisted state, all or nothing.** A client that wants its session to survive its own restart stores the visit's
+  X25519 key pair, the current epoch, the session key and its sender counter **together, atomically** (one write,
+  with a checksum). If it cannot, or if any of them is lost or does not check out, it discards the X25519 key and
+  starts a new visit: a fresh JOIN (or a RESUME, which re-attaches the relay slot) with a **new X25519 key pair and a
+  new KEYX**; the host answers with SESS for a newer epoch. It never sends APP under a remembered (key, epoch) whose
+  counter it does not also remember.
 - **SESS** (host to one guest): `0x02 || epoch u32 || host Ed25519 key 32 || sealed 80 || sig 64`, where
   `sealed = crypto_box_seal(session key 32, guest X25519 key)` (libsodium sealed box: `epk || XSalsa20-Poly1305` with
   the key `HSalsa20(X25519(esk, pk), 0)` and the nonce `BLAKE2b-192(epk || pk)`) and the sig is by the host's identity
@@ -451,8 +461,13 @@ opaque bytes. Every DATA body starts with a one-byte E2E type.
   sender slot within the current epoch and drop repeats and packets of any other epoch. Before 2^40 packets the host
   makes a new session key.
 - **No nonce is ever used twice.** A (session key, epoch) pair is never entered again: a member takes a SESS only for
-  a strictly newer epoch, and a sender's counter goes back to 1 **only** together with a new epoch. A sender that lost
-  its counter (its process restarted) sends no APP until a SESS with a newer epoch arrives.
+  a strictly newer epoch, and a sender's counter goes back to 1 **only** together with a new epoch. A guest that lost
+  any of its persisted state starts a new visit (above). A **host** that lost its state (it is the one that picks
+  epochs) makes a new random session key and picks an epoch above every epoch the guests may hold: it reads the
+  cleartext epoch of the APP packets it receives (`body[1..5]` of each DELIVER body with type 0x03), takes the
+  highest seen over all guests, adds 1 (and at least 1 above its own last persisted epoch, if any), and sends SESS
+  with that before it sends any APP. A host whose next epoch would pass `2^32 - 1` cannot rekey: it closes the room and
+  makes a new one (new room, fresh visits, epochs from 1); clients must handle this without failing.
 - **New session key (new epoch)**: the host makes a new random session key, increments the epoch and sends SESS to
   every guest whenever the membership changes: a guest joins, leaves or is kicked (a kicked guest must not read on),
   **and after any RESUME or reconnect** (its own, or a guest's re-attach, seen as PEER(joined)), and before the counter
