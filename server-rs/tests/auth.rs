@@ -420,11 +420,9 @@ async fn global_bucket_stops_verify_flood_and_refills() {
         };
         assert_eq!(e.send(r).await.status(), want, "flood request {i}");
     }
-    assert_eq!(
-        e.lookups(),
-        5,
-        "no lookup or verify once the global bucket is empty"
-    );
+    // The key lookup (a cache read) comes before the global bucket since finding F1 (an
+    // unknown key id is refused without a verify); the 429s above did no verify.
+    assert_eq!(e.lookups(), 8, "one cache lookup per request, nothing more once the bucket is empty");
     let r = e.post(b"x", e.now());
     assert_eq!(e.send(r).await.status(), StatusCode::TOO_MANY_REQUESTS);
     e.clock.advance(1000);
@@ -677,11 +675,8 @@ async fn oversized_body_refused_before_signature_verification() {
     let resp = e.send(r).await;
     assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(server_time(&resp), e.now());
-    assert_eq!(
-        e.lookups(),
-        before,
-        "no key lookup or verification for an oversized body"
-    );
+    // One cache lookup (before the global bucket since finding F1), no verification.
+    assert_eq!(e.lookups(), before + 1, "no verification for an oversized body");
     // Without a Content-Length (streamed body) the limit still holds.
     let mut r = e.post(&big, e.now());
     r.headers_mut().remove(axum::http::header::CONTENT_LENGTH);
@@ -692,7 +687,7 @@ async fn oversized_body_refused_before_signature_verification() {
         Body::from_stream(futures_util::stream::iter([chunk])),
     );
     assert_eq!(e.send(r).await.status(), StatusCode::PAYLOAD_TOO_LARGE);
-    assert_eq!(e.lookups(), before);
+    assert_eq!(e.lookups(), before + 2, "a cache lookup each, no verification");
 }
 
 #[tokio::test]
@@ -1130,4 +1125,45 @@ fn nonce_window_caps_the_share_of_new_keys() {
         w.check_new_key(&[9; 32], T0 + SKEW + 1, &[9; 16], T0 + SKEW + 1),
         Ok(())
     );
+}
+
+/// Finding F1: failed verifications (an unknown key id or a bad signature) are charged to the
+/// source, before the global bucket, never to the key they name; a source past its allowance
+/// gets 429 for the rest of the second while the named key and other sources are served.
+#[tokio::test]
+async fn failed_verifications_are_charged_to_the_source_only() {
+    let config = Config { auth_fail_per_src_per_s: 3, auth_fail_per_48_per_s: 100, auth_fail_per_32_per_s: 100, ..cfg() };
+    let mut e = env_with(config, Arc::new(NoBans));
+    let kid = key_id(&e.sk.verifying_key().to_bytes());
+    let forged = |e: &mut Env, kid: &[u8], from: SocketAddr| {
+        let n = e.nonce();
+        let mut r = Request::builder()
+            .method("POST")
+            .uri("/v1/echo")
+            .header(auth::HDR_KEY_ID, hex(kid))
+            .header(auth::HDR_TS, e.now().to_string())
+            .header(auth::HDR_NONCE, hex(&n))
+            .header(auth::HDR_SIG, hex(&[0x55; 64]))
+            .body(Body::from("x"))
+            .unwrap();
+        r.extensions_mut().insert(ConnectInfo(from));
+        r
+    };
+    // Two bad signatures and one unknown key id use up the source's three failures.
+    for _ in 0..2 {
+        let r = forged(&mut e, &kid, addr(1));
+        assert_eq!(e.send(r).await.status(), StatusCode::UNAUTHORIZED);
+    }
+    let r = forged(&mut e, &[0xee; 8], addr(1));
+    assert_eq!(e.send(r).await.status(), StatusCode::UNAUTHORIZED, "unknown key id");
+    let r = forged(&mut e, &kid, addr(1));
+    assert_eq!(e.send(r).await.status(), StatusCode::TOO_MANY_REQUESTS, "the source is past its failures");
+    // The named key, from its own address, is not locked out.
+    let mut r = e.post(b"x", e.now());
+    r.extensions_mut().insert(ConnectInfo(addr(2)));
+    assert_eq!(e.send(r).await.status(), StatusCode::OK);
+    // The next second the source may try again.
+    e.clock.advance(1000);
+    let r = forged(&mut e, &kid, addr(1));
+    assert_eq!(e.send(r).await.status(), StatusCode::UNAUTHORIZED);
 }

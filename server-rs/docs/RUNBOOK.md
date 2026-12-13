@@ -122,6 +122,22 @@ pseudonymous identifier; no IP address is ever written to disk.
   read at start (a missing file stops the start); a name whose look-alike form contains a word is refused with the
   generic `invalid_name`. Matching is by substring, so keep words specific. Restart to reload.
 
+## Signed requests (all `/v1` routes but `register`)
+
+- Order: per-address buckets (`auth_addr_per_s` 50/s burst 200 per IPv4 address or IPv6 /64; `auth_addr48_*` per
+  /48), header and time, then the source's **failed-verification allowance**, the key lookup, the global verify
+  bucket (`auth_global_per_s` 3000/s, burst 6000), body size, `verify_strict`, ban, per-key bucket, nonce.
+- Failed verifications (an unknown key id or a bad signature) are charged to the source, never to the key a request
+  names: `auth_fail_per_src_per_s` 5 per /64 (IPv4 address), `auth_fail_per_48_per_s` 20 per /48 (IPv4 /24),
+  `auth_fail_per_32_per_s` 100 per /32 (IPv4 /16). Past it the source gets `429` for the rest of the second, before
+  the global bucket, so forging sources cannot drain the verify budget of everyone else (fixed-size keyed sketch,
+  65536 counters per tier, reset each second; a hash collision can only limit an innocent source early).
+- Residual: an attacker with many prefixes (more than about 600 IPv4 /16s or IPv6 /32s at 5 failures/s each, or
+  3000 single addresses in distinct /16s at 1/s) still reaches the global bucket and can push honest success down
+  (measured: 6000 such sources at 1/s, honest 4/10). That costs at most `auth_global_per_s` verifies a second (about
+  9 % of a core) and stores nothing; raise `auth_global_per_s` if the CPU allows, or filter upstream.
+- Clients must not retry `401 unauthorized` in a loop: their address runs out of failures and gets `429`.
+
 ## Friends and blocks
 
 - Routes and the exact answers are in the module docs of `src/friends.rs`. Limits (all in the config): `max_friends` 200,
@@ -148,8 +164,8 @@ pseudonymous identifier; no IP address is ever written to disk.
   per-friend "appear offline" list (`POST /v1/friends/hide`): table `presence_hidden`, schema version 3 (a version 1
   or 2 file is upgraded on open), removed with the friendship, a block or `DELETE /v1/me`.
 - Limits (config): `presence_ttl_s` 45, `presence_key_per_min` 12 / `presence_key_burst` 3, `presence_max_entries`
-  100000 (a new key past it gets `503` until the sweep frees room), `events_wait_max_s` 25, `events_waiters_max` 5000
-  (more long-polls get `503`), `events_queue_cap` 64 (oldest dropped), `events_ttl_s` 300, `events_max_keys` 20000
+  100000 (a new key past it gets `503` until the sweep frees room), `events_wait_max_s` 25, `events_waiters_max` 12000
+  (more long-polls get `503`; must be below `http_max_connections`), `events_queue_cap` 64 (oldest dropped), `events_ttl_s` 300, `events_max_keys` 20000
   (events for other keys are dropped), `events_total_max` 200000 queued events in all (the pushing target's oldest goes first),
   `events_waiters_per_addr` 8 (IPv6 by /64), `events_reserved_aged_pct` 20 (share of the waiter cap kept for keys older than
   `new_key_wait_s`), `presence_announce_cooldown_s` 30 (one "came online" fan-out per key per 30 s; `FriendOnline`
@@ -167,7 +183,13 @@ pseudonymous identifier; no IP address is ever written to disk.
 - Every connection carries its peer address (`into_make_service_with_connect_info::<SocketAddr>()`).
 - Slow requests: headers within `http_header_timeout_s` (10), an answer within `http_request_timeout_s` (15, `408`);
   `GET /v1/events` gets `events_wait_max_s + 10` (35) instead. Keep the reverse proxy's read timeout above 35 s.
-- At most `http_max_connections` (8192) connections; more are closed at accept. Keep it below the file-descriptor limit.
+- At most `http_max_connections` (16384) connections; more are closed at accept. Keep it below the file-descriptor
+  limit (`LimitNOFILE` of the unit) with room for the store and the relay socket.
+- Listen backlog `http_listen_backlog` (4096, 1 to 65535): connections the kernel completes and queues before the
+  server accepts them, so a burst of reconnects (after a restart, all clients at once) is not reset. Linux caps it at
+  `net.core.somaxconn` (4096 by default since kernel 5.4; older kernels 128): check `sysctl net.core.somaxconn` and
+  raise it to at least the configured backlog, or the smaller value silently applies. `ss -ltn` shows the backlog in
+  effect as Send-Q of the listening socket.
 - **Stopping: send SIGTERM** (or SIGINT); the server drains and exits 0. A second signal exits at once (code 1).
   See "Restart and drain" below.
 - Watch `Hub::dropped_notices()`: it counts `FriendOnline` fan-outs dropped because the store writer queue was full
@@ -271,7 +293,7 @@ pseudonymous identifier; no IP address is ever written to disk.
 - Per room: 32 KiB/s (`relay_room_bytes_per_s`) with a 64 KiB bucket (`relay_room_bucket_bytes`); the host's
   TRANSFER announce sets a 512 KiB reserve (`relay_room_burst_bytes`) usable only by the host, at most once per
   `relay_transfer_interval_s` (30 s). Forwarded bytes count per recipient with UDP/IP headers (28 IPv4, 48 IPv6).
-  Global egress `relay_egress_bytes_per_s` (16 MiB/s) is checked first and refunded if the room refuses.
+  Global egress `relay_egress_bytes_per_s` (64 MiB/s) is checked first and refunded if the room refuses.
   Members idle `relay_idle_s` (30) are dropped; a host's drop closes the room.
 - The socket reader sorts datagrams into three lanes of `relay_queue_len` (4096) each: fast (known connection and
   address, within `relay_conn_pkts_per_s` per connection, counted without crypto, bad MACs included), slow (HELLO,
@@ -304,17 +326,24 @@ abuse results: `docs/superpowers/specs/online-abuse-results.md`.
 | --- | --- | --- | --- |
 | 100 rooms x 4 members, 20 DATA/s of 200 B each (8k in, 12k out pkt/s) | 12 % | 100 % | 0.12 / 1.2 ms |
 | 250 rooms (20k in, 30k out pkt/s) | 24 % | 100 % | 0.19 / 1.3 ms |
-| 500 rooms (40k in, 60k out pkt/s) | 45 % | 100 % | 0.38 / 2.7 ms |
-| 1000 rooms, default `relay_egress_bytes_per_s` 16 MiB/s | 59 % | 53 % (egress cap) | 0.74 / 32 ms |
-| 1000 rooms, egress cap 64 MiB/s | 83 % | 100 % | 1.3 / 27 ms |
-| 5000 presence sessions (heartbeat 15 s + held long-poll) | 7.5 % | 100 % | 0.24 / 0.9 ms |
+| 500 rooms (40k in, 60k out pkt/s) | 45 % (re-run after the F1/F3/F5 fixes: 42.5 %) | 100 % (re-run 100 %) | 0.38 / 2.7 ms (re-run 0.34 / 2.2 ms) |
+| 1000 rooms, default `relay_egress_bytes_per_s` 64 MiB/s | 83 % | 100 % | 1.3 / 27 ms |
+| 1000 rooms, egress cap lowered to 16 MiB/s | 59 % | 53 % (egress cap) | 0.74 / 32 ms |
+| 5000 presence sessions (heartbeat 15 s + held long-poll) | 7.5 % (re-run 7.7 %) | 100 % | 0.24 / 0.9 ms |
 
 - The traffic profile (31.5 KiB/s per room) is about ten times what co-op needs; real rooms cost less.
 - About 4.5 us of the relay thread per packet (in or out); the thread tops out near 1200 rooms of this profile.
-- `relay_egress_bytes_per_s` (16 MiB/s) binds at about 530 rooms of this profile: size it to the uplink and the
-  expected traffic. Watch `egress_limited` in the counter line.
-- `events_waiters_max` (5000) is the number of long-polls held at once: 5000 online clients take them all. Raise it
-  (with `http_max_connections`, 8192) if more clients are online at the same time.
+- `relay_egress_bytes_per_s` defaults to **64 MiB/s = 512 Mibit/s, about 537 Mbit/s** of UDP payload plus headers.
+  **Operators with less upstream bandwidth must lower it** to what the uplink carries (for example 100 Mbit/s:
+  about 11 MiB/s, `relay_egress_bytes_per_s = 11534336`), or the provider drops the excess instead of the relay
+  shedding it fairly. It must be non-zero. At this profile 64 MiB/s binds at about 2000 rooms (beyond one core's
+  1200), 16 MiB/s at about 530. Watch `egress_limited` in the counter line.
+- `events_waiters_max` (12000) is the number of long-polls held at once (one per online client); it must stay below
+  `http_max_connections` (16384, validated), which also covers ordinary requests. The per-address (8) and aged-key
+  reserve (20 %) rules apply unchanged. **Memory: at most about 32 KiB per online client with its held long-poll**
+  (measured 2026-12-13: 5000 sessions raised the process RSS by 161 MiB = 32.2 KiB each, client and server side in one
+  process, so the server's own share is lower). 12000 waiters: at most about 380 MiB; size RAM and `LimitNOFILE`
+  (one descriptor per connection) for it.
 - Ed25519 `verify_strict`: about 35 000 per CPU-second; the global signed-request cap (`auth_global_per_s` 3000) is
   about 9 % of a core.
 - RSS: 21 MiB at 500 rooms (whole test process); a 5-minute soak at 500 rooms stayed at 21 MiB (no growth), 43 % CPU, 100 % delivered.

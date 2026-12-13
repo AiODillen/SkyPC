@@ -66,6 +66,20 @@ pub fn relay_socket(bind: SocketAddr, buffer: usize) -> std::io::Result<UdpSocke
     UdpSocket::from_std(s.into())
 }
 
+/// The API's listening socket with a listen backlog of `backlog` (the kernel caps it at
+/// `net.core.somaxconn`; Tokio's own bind uses 1024).
+///
+/// # Errors
+/// The socket, bind, listen or conversion error.
+pub fn http_listener(bind: SocketAddr, backlog: u32) -> std::io::Result<TcpListener> {
+    let s = Socket::new(Domain::for_address(bind), Type::STREAM, Some(Protocol::TCP))?;
+    s.set_reuse_address(true)?;
+    s.set_nonblocking(true)?;
+    s.bind(&bind.into())?;
+    s.listen(i32::try_from(backlog).unwrap_or(i32::MAX))?;
+    TcpListener::from_std(s.into())
+}
+
 /// Open the store, build the state and start the sweep, the API and the relay. The servers stop
 /// accepting when `shutdown` changes (Task 9 adds the drain). Must run inside a Tokio runtime.
 ///
@@ -87,7 +101,8 @@ pub async fn start(config: &Config, clock: Arc<dyn Clock>, shutdown: watch::Rece
             },
         }
     });
-    let listener = TcpListener::bind(&config.http_bind).await.map_err(|e| format!("http bind: {e}"))?;
+    let bind: SocketAddr = config.http_bind.parse().map_err(|_| "http bind: not an address".to_string())?;
+    let listener = http_listener(bind, config.http_listen_backlog).map_err(|e| format!("http bind: {e}"))?;
     let http_addr = listener.local_addr().map_err(|e| format!("http bind: {e}"))?;
     let app = router(state.clone());
     let opts = HttpOpts::from_config(config);

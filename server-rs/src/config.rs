@@ -57,7 +57,8 @@ pub struct Config {
     pub presence_max_entries: usize,
     /// Longest `wait` of `GET /v1/events`, seconds (the request is clamped to 1..=this).
     pub events_wait_max_s: u64,
-    /// Long-polls held at once, all keys together; more get `503`.
+    /// Long-polls held at once, all keys together; more get `503`. Each one holds an HTTP
+    /// connection, so it must stay below `http_max_connections`.
     pub events_waiters_max: usize,
     /// Queued events per key; the oldest is dropped past it.
     pub events_queue_cap: usize,
@@ -186,7 +187,8 @@ pub struct Config {
     pub relay_socket_buffer_bytes: usize,
     /// The relay logs its counters this often, seconds.
     pub relay_log_every_s: u64,
-    /// Relay egress, all rooms together, bytes per second (also the bucket size).
+    /// Relay egress, all rooms together, bytes per second (also the bucket size). The default,
+    /// 64 MiB/s, is about 537 Mbit/s (512 Mibit/s): lower it to the host's uplink.
     pub relay_egress_bytes_per_s: u32,
     /// Datagrams queued between the relay's socket reader and its worker; more are shed.
     pub relay_queue_len: usize,
@@ -214,6 +216,9 @@ pub struct Config {
     pub http_request_timeout_s: u64,
     /// HTTP connections held at once; more are closed at accept.
     pub http_max_connections: usize,
+    /// Listen backlog of the API socket (connections the kernel queues before accept); the
+    /// kernel caps it at `net.core.somaxconn`. 1 to 65535.
+    pub http_listen_backlog: u32,
     /// Allowed clock skew on signed requests, seconds.
     pub clock_skew_s: u64,
     /// Request body limit, bytes.
@@ -277,6 +282,14 @@ pub struct Config {
     pub auth_global_per_s: u32,
     /// Signed requests: global bucket size.
     pub auth_global_burst: u32,
+    /// Signed requests: failed verifications (unknown key id or bad signature) allowed per
+    /// second per source /64 (IPv4: /32). A source past it is refused before the global
+    /// bucket; failures are charged to the source, never to the key they name.
+    pub auth_fail_per_src_per_s: u32,
+    /// Signed requests: failed verifications per second per IPv6 /48 (IPv4: /24).
+    pub auth_fail_per_48_per_s: u32,
+    /// Signed requests: failed verifications per second per IPv6 /32 (IPv4: /16).
+    pub auth_fail_per_32_per_s: u32,
     /// Registration (`register`): global bucket refill, registrations per second.
     pub auth_register_per_s: u32,
     /// Registration: global bucket size.
@@ -329,7 +342,7 @@ impl Default for Config {
             presence_key_burst: 3,
             presence_max_entries: 100_000,
             events_wait_max_s: 25,
-            events_waiters_max: 5000,
+            events_waiters_max: 12_000,
             events_queue_cap: 64,
             events_ttl_s: 300,
             events_max_keys: 20_000,
@@ -397,7 +410,7 @@ impl Default for Config {
             relay_join_global_burst: 2000,
             relay_socket_buffer_bytes: 4 * 1024 * 1024,
             relay_log_every_s: 60,
-            relay_egress_bytes_per_s: 16 * 1024 * 1024,
+            relay_egress_bytes_per_s: 64 * 1024 * 1024,
             relay_queue_len: 4096,
             resume_credential_ttl_s: 600,
             resume_secret_path: None,
@@ -408,7 +421,8 @@ impl Default for Config {
             store_path: std::path::PathBuf::from("skypc.db"),
             http_header_timeout_s: 10,
             http_request_timeout_s: 15,
-            http_max_connections: 8192,
+            http_max_connections: 16_384,
+            http_listen_backlog: 4096,
             clock_skew_s: 60,
             body_limit_bytes: 64 * 1024,
             tag_min: 1000,
@@ -439,6 +453,9 @@ impl Default for Config {
             auth_addr48_burst: 800,
             auth_global_per_s: 3000,
             auth_global_burst: 6000,
+            auth_fail_per_src_per_s: 5,
+            auth_fail_per_48_per_s: 20,
+            auth_fail_per_32_per_s: 100,
             auth_register_per_s: 5,
             auth_register_burst: 20,
             auth_register_addr_per_s: 1,
@@ -642,6 +659,9 @@ impl Config {
             ("auth_addr48_burst", self.auth_addr48_burst.into()),
             ("auth_global_per_s", self.auth_global_per_s.into()),
             ("auth_global_burst", self.auth_global_burst.into()),
+            ("auth_fail_per_src_per_s", self.auth_fail_per_src_per_s.into()),
+            ("auth_fail_per_48_per_s", self.auth_fail_per_48_per_s.into()),
+            ("auth_fail_per_32_per_s", self.auth_fail_per_32_per_s.into()),
             ("auth_register_per_s", self.auth_register_per_s.into()),
             ("auth_register_burst", self.auth_register_burst.into()),
             ("auth_register_addr_per_s", self.auth_register_addr_per_s.into()),
@@ -696,6 +716,12 @@ impl Config {
         if self.http_bind.parse::<std::net::SocketAddr>().is_err() {
             return bad("http_bind must be an IP address and port");
         }
+        if !(1..=65_535).contains(&self.http_listen_backlog) {
+            return bad("http_listen_backlog must be 1 to 65535");
+        }
+        if self.events_waiters_max >= self.http_max_connections {
+            return bad("events_waiters_max must be below http_max_connections (each long-poll holds a connection)");
+        }
         if self.relay_replay_window > 1 << 16 {
             return bad("relay_replay_window must be at most 65536");
         }
@@ -729,7 +755,7 @@ mod tests {
         assert_eq!((c.relay_hello_per_32_per_s, c.relay_join_per_32_per_s), (4000, 200));
         assert_eq!((c.relay_room_bucket_bytes, c.relay_transfer_interval_s, c.relay_member_share_pct), (65_536, 30, 60));
         assert_eq!((c.relay_conn_pkts_per_s, c.relay_conn_pkts_burst, c.relay_socket_buffer_bytes), (200, 400, 4 << 20));
-        assert_eq!((c.http_header_timeout_s, c.http_request_timeout_s, c.http_max_connections), (10, 15, 8192));
+        assert_eq!((c.http_header_timeout_s, c.http_request_timeout_s, c.http_max_connections), (10, 15, 16_384));
         assert_eq!((c.tag_min, c.tag_max, c.max_owners_per_name), (1000, 9999, 9000));
         assert_eq!((c.tag_quarantine_days, c.rename_interval_days, c.report_retention_days), (60, 30, 30));
         assert!(c.trusted_client_header.is_none() && c.trusted_proxy_source.is_none());
@@ -836,6 +862,10 @@ mod tests {
         bad(|c| c.relay_players_per_room = 1);
         bad(|c| c.relay_bind = "nowhere".into());
         bad(|c| c.http_bind = "localhost".into());
+        bad(|c| c.http_listen_backlog = 0);
+        bad(|c| c.http_listen_backlog = 65_536);
+        bad(|c| c.events_waiters_max = c.http_max_connections);
+        bad(|c| c.relay_egress_bytes_per_s = 0);
         bad(|c| c.relay_hello_burst = 0);
         bad(|c| c.relay_join_global_per_s = 0);
         bad(|c| c.relay_queue_len = 0);

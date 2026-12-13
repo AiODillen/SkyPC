@@ -467,11 +467,11 @@ fn relay_load_1000_rooms() {
     relay_load(1000, None, MEASURE);
 }
 
-/// 1000 rooms with the global egress cap raised to 64 MiB/s: the CPU limit of the one thread.
+/// 1000 rooms under the old 16 MiB/s egress cap (an operator with a ~134 Mbit/s uplink).
 #[test]
 #[ignore = "load: ./dev server load"]
-fn relay_load_1000_rooms_egress_64mib() {
-    relay_load(1000, Some(64 << 20), MEASURE);
+fn relay_load_1000_rooms_egress_16mib() {
+    relay_load(1000, Some(16 << 20), MEASURE);
 }
 
 // ------------------------------------------------------------------------------------------
@@ -518,6 +518,7 @@ fn presence_5000_sessions() {
             store.assign_tag_async(k.verifying_key().to_bytes(), &name, clock.now_ms() - harness::DAY).await.unwrap();
         }
     });
+    let rss_base = rss_kib();
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let measuring = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let lat = Arc::new(Mutex::new(Vec::<u32>::new()));
@@ -588,7 +589,7 @@ fn presence_5000_sessions() {
     let (p50, p99, max) = (pct(&mut l, 0.5), pct(&mut l, 0.99), l.last().copied().unwrap_or(0));
     let server_cpu = (c1 - c0) as f64 / 1e9;
     println!(
-        "LOAD | presence {N} sessions (heartbeat 15 s + long-poll) | {:.0} heartbeats/s, ok {okn}, failed {badn} (before the window: {}) | latency p50 {p50} us, p99 {p99} us, max {max} us | online {online}, polls held {waiters} | server thread CPU {:.1} % of one core ({:.0} us per heartbeat), whole process {:.1} cores | RSS {} -> {} MiB |",
+        "LOAD | presence {N} sessions (heartbeat 15 s + long-poll) | {:.0} heartbeats/s, ok {okn}, failed {badn} (before the window: {}) | latency p50 {p50} us, p99 {p99} us, max {max} us | online {online}, polls held {waiters} | server thread CPU {:.1} % of one core ({:.0} us per heartbeat), whole process {:.1} cores | RSS {} -> {} MiB, {:.1} KiB per session with its held poll (client and server side together) |",
         (okn + badn) as f64 / wall,
         bad_setup.load(Ordering::Relaxed),
         100.0 * server_cpu / wall,
@@ -596,6 +597,7 @@ fn presence_5000_sessions() {
         (p1 - p0) as f64 / 1e9 / wall,
         rss0 / 1024,
         rss1 / 1024,
+        (rss0 - rss_base) as f64 / f64::from(N),
     );
     drop(rt);
     server.stop();

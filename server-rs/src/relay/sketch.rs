@@ -83,17 +83,29 @@ impl SourceLimit {
     /// Count one request from `ip` at `now_ms`; false (nothing counted) if any of its prefixes
     /// is at its limit this second.
     pub fn allow(&mut self, ip: IpAddr, now_ms: u64) -> bool {
+        if !self.has_room(ip, now_ms) {
+            return false;
+        }
+        self.charge(ip, now_ms);
+        true
+    }
+
+    /// True if every prefix of `ip` is below its limit this second (nothing counted).
+    pub fn has_room(&mut self, ip: IpAddr, now_ms: u64) -> bool {
         let idx = prefixes(ip).map(|k| self.index(k));
         for t in &mut self.tiers {
             t.roll(now_ms);
         }
-        if !self.tiers.iter().zip(idx).all(|(t, i)| t.below(i)) {
-            return false;
-        }
+        self.tiers.iter().zip(idx).all(|(t, i)| t.below(i))
+    }
+
+    /// Count one event of `ip` at `now_ms` (whether or not it had room).
+    pub fn charge(&mut self, ip: IpAddr, now_ms: u64) {
+        let idx = prefixes(ip).map(|k| self.index(k));
         for (t, i) in self.tiers.iter_mut().zip(idx) {
+            t.roll(now_ms);
             t.bump(i);
         }
-        true
     }
 }
 

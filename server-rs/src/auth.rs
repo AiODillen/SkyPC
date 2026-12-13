@@ -34,11 +34,16 @@
 //!    up to one skew ahead, so for about 60 s after each start every request gets `401 clock`.
 //!    These warm-up answers also carry `Retry-After` (seconds until the warm-up ends), which
 //!    tells them apart from a wrong client clock.
-//! 3. Global bucket (`auth_global_*`) in front of the expensive work: `429`.
-//! 4. Body size against `Config::body_limit_bytes` (`413`).
-//! 5. Key lookup by key id ([`KeyLookup`], cached by the store), then `verify_strict` (rejects
-//!    small-order keys and non-canonical signatures): `401`. An unknown key id costs one dummy
-//!    verify too, so timing does not tell whether a key is registered.
+//! 3. The source's failure allowance (`auth_fail_per_{src,48,32}_per_s`: failed
+//!    verifications per second per /64, /48 and /32, IPv4 /32, /24 and /16; a fixed-size,
+//!    allocation-free sketch): a source past it gets `429` before anything below. Then the key
+//!    lookup by key id ([`KeyLookup`], cached by the store): an unknown key id is a failure of
+//!    the source, `401`, without a verify. Failures are charged to the source only, never to
+//!    the key a request names, so forged requests cannot lock a key out.
+//! 4. Global bucket (`auth_global_*`) in front of the expensive work: `429`. Only sources within
+//!    their failure allowance reach it, so many forging sources cannot drain it (finding F1).
+//! 5. Body size against `Config::body_limit_bytes` (`413`), then `verify_strict` (rejects
+//!    small-order keys and non-canonical signatures): `401`, charged to the source.
 //! 6. Ban ([`BanCheck`], `401`) and per-key bucket (`429`), before anything is stored.
 //! 7. Nonce window (replay, `401`) with a per-key quota of live nonces
 //!    ([`Config::auth_nonce_quota_per_key`], `429`) so one key cannot fill the shared memory.
@@ -72,12 +77,13 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::clock::Clock;
 use crate::config::{Config, ConfigError};
 use crate::limits::{KeyedLimiter, TokenBucket};
+use crate::relay::sketch::SourceLimit;
 
 /// Header carrying the key id (16 lowercase hex chars).
 pub const HDR_KEY_ID: &str = "x-skypc-key-id";
@@ -579,7 +585,7 @@ pub struct Auth {
     register: Mutex<TokenBucket>,
     register_by_addr: KeyedLimiter<IpAddr>,
     by_key: KeyedLimiter<[u8; 32]>,
-    dummy_key: [u8; 32],
+    failures: Mutex<SourceLimit>,
     client_header: Option<HeaderName>,
     proxy_source: Option<IpAddr>,
 }
@@ -661,14 +667,16 @@ impl Auth {
                 f64::from(config.auth_register_addr_burst),
                 ADDR_LIMITER_KEYS,
             ),
-            dummy_key: SigningKey::from_bytes(&[0x5a; 32])
-                .verifying_key()
-                .to_bytes(),
             by_key: KeyedLimiter::new(
                 f64::from(config.auth_key_per_s),
                 f64::from(config.auth_key_burst),
                 KEY_LIMITER_KEYS,
             ),
+            failures: Mutex::new(SourceLimit::new(
+                config.auth_fail_per_src_per_s,
+                config.auth_fail_per_48_per_s,
+                config.auth_fail_per_32_per_s,
+            )),
             client_header,
             proxy_source,
         })
@@ -844,6 +852,14 @@ impl Auth {
         (now_ms <= end).then(|| (end - now_ms + 1).div_ceil(1000))
     }
 
+    fn fail_room(&self, addr: IpAddr, now: u64) -> bool {
+        self.failures.lock().unwrap_or_else(PoisonError::into_inner).has_room(addr, now)
+    }
+
+    fn fail(&self, addr: IpAddr, now: u64) {
+        self.failures.lock().unwrap_or_else(PoisonError::into_inner).charge(addr, now);
+    }
+
     fn address_buckets(&self, addr: IpAddr, now: u64) -> Result<(), AuthError> {
         let bucket = bucket_ip(addr);
         if !self.by_addr.allow(&bucket, now, 1.0) {
@@ -890,9 +906,21 @@ impl Auth {
         let (parts, body) = req.into_parts();
         let h = SignedHeaders::parse(&parts.headers).ok_or(AuthError::BadSignature)?;
         check_time(h.ts, now, self.skew_ms, self.started_ms)?;
-        // 3. Global bucket in front of the expensive part (body read, SHA-256, verify).
+        // 3. The source's failure allowance, then the key id, before the global bucket: a
+        //    source whose signatures keep failing (forged requests) is refused here and never
+        //    spends the global verify budget of everyone else. Failures are charged to the
+        //    source only, never to the key they name. An unknown key id is a failure without a
+        //    verify.
+        if !self.fail_room(addr, now) {
+            return Err(AuthError::Limited);
+        }
+        let Some(key) = self.keys.known(&h.key_id) else {
+            self.fail(addr, now);
+            return Err(AuthError::UnknownKey);
+        };
+        // 4. Global bucket in front of the expensive part (body read, SHA-256, verify).
         take(&self.global, now)?;
-        // 4. Size.
+        // 5. Size.
         let declared = parts
             .headers
             .get(header::CONTENT_LENGTH)
@@ -904,8 +932,7 @@ impl Auth {
         let bytes = to_bytes(body, self.body_limit)
             .await
             .map_err(|_| AuthError::TooLarge)?;
-        // 5. Key lookup and verify. An unknown key id still costs one verify (against a fixed
-        //    dummy key) so the answer time does not tell whether a key is registered.
+        // 6. Verify; a failure is charged to the source.
         let uri = parts
             .extensions
             .get::<OriginalUri>()
@@ -920,19 +947,18 @@ impl Auth {
             &h.nonce,
             &h.key_id,
         );
-        let Some(key) = self.keys.known(&h.key_id) else {
-            let _ = verify_strict(&msg, &self.dummy_key, &h.sig);
-            return Err(AuthError::UnknownKey);
-        };
-        verify_strict(&msg, &key, &h.sig)?;
-        // 6. Ban and per-key bucket, before anything is stored for this key.
+        if let Err(e) = verify_strict(&msg, &key, &h.sig) {
+            self.fail(addr, now);
+            return Err(e);
+        }
+        // 7. Ban and per-key bucket, before anything is stored for this key.
         if self.bans.banned(&key) {
             return Err(AuthError::Banned);
         }
         if !self.by_key.allow(&key, now, 1.0) {
             return Err(AuthError::Limited);
         }
-        // 7. Replay window (per-key quota inside).
+        // 8. Replay window (per-key quota inside).
         self.nonces
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

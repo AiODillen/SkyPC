@@ -207,24 +207,32 @@ async fn signed_request_replay_and_clock_skew_storm() {
         &format!("replay ok {replay_ok}; skewed ok {skew_ok}; nonces {}; passed {passed}", auth.remembered_nonces()));
 }
 
-/// Signature-shaped garbage (a registered key id, a random signature) from many addresses: each
-/// costs at most one verify and stores nothing; measured: how much of the global verify bucket
-/// it takes from an honest user.
-#[tokio::test]
-async fn forged_signature_flood_from_many_addresses() {
+/// One forged-signature flood: `sources` attacker addresses (each in its own IPv4 /16), each
+/// sending `per_src_per_s` signed-looking requests a second with a registered key id and a junk
+/// signature, for `secs` seconds. An honest client (another key and address) and the victim key
+/// itself (from its own address) send one request every 500 ms. Returns (sent, honest ok, honest
+/// tries, victim ok, victim tries, nonces stored by forged requests).
+async fn forged_flood(sources: u32, per_src_per_s: u32, secs: u64) -> (u64, u64, u64, u64, u64, usize) {
     let c = http_cfg();
     let mut api = Api::new(&c);
     let (victim, _) = api.user(1, "Ash", DAY).await;
     let (honest, _) = api.user(2, "Brock", DAY).await;
     let auth = api.state.auth();
     let before = auth.remembered_nonces();
-    let (mut honest_ok, mut honest_tries, mut sent) = (0u64, 0u64, 0u64);
-    // 10 s at 2x the global rate (6000/s) from 200 addresses, in 10 ms steps.
-    for step in 0..1000u64 {
-        for j in 0..60u64 {
-            let a = u8::try_from((step * 60 + j) % 200).unwrap();
-            let n = api.next_nonce();
-            let mut r = api.signed_at(&victim, "GET", "/v1/friends", b"", v4(50, a), api.now(), &n);
+    let (mut honest_ok, mut honest_tries, mut victim_ok, mut victim_tries, mut sent) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    // 10 ms steps; each step every source sends with probability per_src_per_s / 100.
+    let per_step = u64::from(sources) * u64::from(per_src_per_s);
+    let mut carry = 0u64;
+    for step in 0..secs * 100 {
+        carry += per_step;
+        let n = carry / 100;
+        carry %= 100;
+        for j in 0..n {
+            let src = u32::try_from((step * 7919 + j) % u64::from(sources)).unwrap();
+            let [_, _, hi, lo] = src.to_be_bytes();
+            let from = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(11 + hi, lo, 1, 1)), 4000);
+            let nn = api.next_nonce();
+            let mut r = api.signed_at(&victim, "GET", "/v1/friends", b"", from, api.now(), &nn);
             r.headers_mut().insert(skypc_server::auth::HDR_SIG, hex(&[7u8; 64]).parse().unwrap());
             let _ = api.send(r).await;
             sent += 1;
@@ -234,13 +242,44 @@ async fn forged_signature_flood_from_many_addresses() {
             if api.req(&honest, "GET", "/v1/friends", None, v4(60, 1)).await.status == 200 {
                 honest_ok += 1;
             }
+            victim_tries += 1;
+            if api.req(&victim, "GET", "/v1/friends", None, v4(61, 1)).await.status == 200 {
+                victim_ok += 1;
+            }
         }
         api.clock.advance(10);
     }
-    assert_eq!(auth.remembered_nonces(), before + honest_ok as usize, "forged requests store no nonce");
-    let rate = ratio(honest_ok, honest_tries);
-    row("forged-signature flood, 200 addresses", &format!("{sent} requests in 10 s (2x auth_global_per_s)"),
-        "nothing stored per forged request", &format!("honest {honest_ok}/{honest_tries} = {:.0} % (FINDING F1)", rate * 100.0));
+    let forged_nonces = auth.remembered_nonces() - before - usize::try_from(honest_ok + victim_ok).unwrap();
+    (sent, honest_ok, honest_tries, victim_ok, victim_tries, forged_nonces)
+}
+
+/// Finding F1: forged signatures must not drain the global verify bucket. Failed verifications
+/// are charged to their source (never to the key they name), before the global bucket.
+#[tokio::test]
+async fn forged_signature_flood_from_many_addresses() {
+    let c = http_cfg();
+    // 60 and 200 sources at 2x the global rate together (6000/s), for 10 s.
+    for sources in [60u32, 200] {
+        let per = 6000 / sources;
+        let (sent, h_ok, h_n, v_ok, v_n, stored) = forged_flood(sources, per, 10).await;
+        assert_eq!(stored, 0, "forged requests store no nonce");
+        assert!(h_ok * 10 >= h_n * 9, "{sources} sources: honest {h_ok}/{h_n}");
+        assert!(v_ok * 10 >= v_n * 9, "{sources} sources: the named victim key {v_ok}/{v_n}");
+        row("forged-signature flood", &format!("{sent} junk-signature requests in 10 s from {sources} sources ({per}/s each)"),
+            "honest >= 90 %; the named key >= 90 %; nothing stored",
+            &format!("honest {h_ok}/{h_n}; victim key {v_ok}/{v_n}"));
+    }
+    // Distributed: every source stays within its own failure allowance (1/s each).
+    for sources in [2000u32, 6000] {
+        let (sent, h_ok, h_n, v_ok, v_n, stored) = forged_flood(sources, 1, 5).await;
+        assert_eq!(stored, 0);
+        if u64::from(sources) < u64::from(c.auth_global_per_s) {
+            assert!(h_ok * 10 >= h_n * 9, "{sources} sources at 1/s: honest {h_ok}/{h_n}");
+        }
+        row("forged-signature flood, distributed", &format!("{sent} requests in 5 s from {sources} sources at 1/s"),
+            &format!("honest >= 90 % while sources x 1/s < auth_global_per_s ({}); above it: residual only", c.auth_global_per_s),
+            &format!("honest {h_ok}/{h_n}; victim key {v_ok}/{v_n}"));
+    }
 }
 
 // ==========================================================================================

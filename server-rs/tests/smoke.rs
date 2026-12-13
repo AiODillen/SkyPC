@@ -195,4 +195,32 @@ mod serving {
         let got = skypc_server::run::supervise(&mut tasks, rx).await;
         assert_eq!(got, Err("http stopped".to_string()));
     }
+
+    /// Completed connections the kernel queues for `listener` before accept (nobody accepts).
+    async fn queued(listener: &tokio::net::TcpListener, n: usize) -> usize {
+        let addr = listener.local_addr().unwrap();
+        let tries: Vec<_> = (0..n)
+            .map(|_| tokio::spawn(async move { tokio::time::timeout(Duration::from_millis(400), tokio::net::TcpStream::connect(addr)).await }))
+            .collect();
+        let mut held = Vec::new();
+        for t in tries {
+            if let Ok(Ok(s)) = t.await.unwrap() {
+                held.push(s);
+            }
+        }
+        held.len()
+    }
+
+    /// The API listener gets the configured backlog (Linux queues backlog + 1 completed
+    /// connections; a SYN beyond that waits for a retransmit), and the default is 4096.
+    #[tokio::test]
+    async fn http_listener_uses_the_configured_backlog() {
+        let bind = "127.0.0.1:0".parse().unwrap();
+        let small = skypc_server::run::http_listener(bind, 2).unwrap();
+        let n = queued(&small, 40).await;
+        assert!(n <= 6, "backlog 2 queued {n} connections");
+        let large = skypc_server::run::http_listener(bind, 64).unwrap();
+        assert_eq!(queued(&large, 40).await, 40, "backlog 64 queues all 40");
+        assert_eq!(Config::default().http_listen_backlog, 4096);
+    }
 }
