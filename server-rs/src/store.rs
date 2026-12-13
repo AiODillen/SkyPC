@@ -29,6 +29,7 @@
 //! | `bans` | `key` (PK), `created_ms`, `until_ms` (NULL = permanent), `reason` | by key only; never addresses; kept after `DELETE /v1/me`; expired rows are swept |
 //! | `mutes` | `key` (PK), `until_ms` | hidden from public listings until then; swept |
 //! | `mod_state` | `key` (PK), `last_action_ms`, `review_ms` | reports older than `last_action_ms` (a ban, unban or automatic mute) do not count; `review_ms` set = a moderator should look (`needs review`) |
+//! | `mute_feeds` | `reporter`, `target`, `at_ms` | which established reporters fed an automatic mute, so one key cannot feed more than `report_mutes_per_reporter_per_day` a day; swept after a day |
 //! | `report_daily` | `reporter`, `day` (PK together), `n` | reports (stored or not) a key filed on a UTC day, for its daily cap; swept |
 //! | `admin_actions` | `id`, `action`, `target` (key), `at_ms`, `operator` (a config label), `detail` (codes only) | audit of bans, unbans and automatic actions; at most `admin_actions_max` rows, swept after 180 days |
 //!
@@ -164,6 +165,12 @@ CREATE TABLE IF NOT EXISTS mod_state (
     last_action_ms INTEGER NOT NULL DEFAULT 0,
     review_ms INTEGER
 );
+CREATE TABLE IF NOT EXISTS mute_feeds (
+    reporter BLOB NOT NULL,
+    target BLOB NOT NULL,
+    at_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mute_feeds_reporter ON mute_feeds (reporter, at_ms);
 CREATE TABLE IF NOT EXISTS report_daily (
     reporter BLOB NOT NULL,
     day INTEGER NOT NULL,
@@ -180,10 +187,21 @@ const ADDED_COLUMNS: [(&str, &str, &str); 4] = [
     ("bans", "reason", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
-/// Bring an older file to [`SCHEMA_VERSION`]: add the missing columns (each only if absent, so
-/// the upgrade can be repeated), then write the version.
-fn upgrade(conn: &mut Connection, version: i64) -> Result<(), rusqlite::Error> {
+/// Create or bring an older file to [`SCHEMA_VERSION`] inside one `BEGIN IMMEDIATE` transaction
+/// (the version read, the tables, the added columns, the data fixes and the new version are
+/// atomic against another process doing the same): add the missing columns (each only if
+/// absent, so the upgrade can be repeated), then write the version.
+///
+/// From a version 4 file (development builds only) the automatic bans and all mutes are
+/// removed (reports no longer ban), and each report's weight is recomputed from its reporter's
+/// key age at the time of the report.
+fn prepare_schema(conn: &mut Connection) -> Result<(), StoreError> {
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version > SCHEMA_VERSION {
+        return Err(StoreError::Schema(version));
+    }
+    tx.execute_batch(SCHEMA)?;
     for (table, column, def) in ADDED_COLUMNS {
         let have: i64 = tx.query_row(
             "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
@@ -194,10 +212,25 @@ fn upgrade(conn: &mut Connection, version: i64) -> Result<(), rusqlite::Error> {
             tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {def}"))?;
         }
     }
+    if version != 0 && version < 5 {
+        tx.execute(
+            "UPDATE reports SET weight = COALESCE((SELECT CASE WHEN reports.created_ms - a.created_ms < ?1 THEN 1 ELSE 2 END \
+             FROM accounts a WHERE a.key = reports.reporter), 1)",
+            [ms_to_sql(3 * MS_PER_DAY)],
+        )?;
+        tx.execute(
+            "DELETE FROM bans WHERE until_ms IS NOT NULL AND key IN \
+             (SELECT target FROM admin_actions WHERE action = 'auto_ban') \
+             AND NOT EXISTS (SELECT 1 FROM admin_actions m WHERE m.action = 'ban' AND m.target = bans.key AND m.at_ms >= bans.created_ms)",
+            [],
+        )?;
+        tx.execute("DELETE FROM mutes", [])?;
+    }
     if version != SCHEMA_VERSION {
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
-    tx.commit()
+    tx.commit()?;
+    Ok(())
 }
 
 /// Store failure. Never shown to clients (they get a generic `503`).
@@ -295,7 +328,8 @@ pub struct StoreCache {
     keys: RwLock<HashMap<[u8; 8], [u8; 32]>>,
     created: RwLock<HashMap<[u8; 32], u64>>,
     banned: RwLock<HashSet<[u8; 32]>>,
-    muted: RwLock<HashSet<[u8; 32]>>,
+    /// Muted keys and when the mute ends (ms).
+    muted: RwLock<HashMap<[u8; 32], u64>>,
 }
 
 impl StoreCache {
@@ -329,18 +363,28 @@ impl StoreCache {
     }
 
     /// Replace the banned and muted sets (a reload from the tables).
-    pub(crate) fn replace_moderation(&self, banned: HashSet<[u8; 32]>, muted: HashSet<[u8; 32]>) {
+    pub(crate) fn replace_moderation(&self, banned: HashSet<[u8; 32]>, muted: HashMap<[u8; 32], u64>) {
         *self.banned.write().unwrap_or_else(PoisonError::into_inner) = banned;
         *self.muted.write().unwrap_or_else(PoisonError::into_inner) = muted;
     }
 
-    pub(crate) fn set_muted(&self, key: [u8; 32], muted: bool) {
+    /// Mute `key` until `until` (ms), or lift its mute.
+    pub(crate) fn set_muted(&self, key: [u8; 32], until: Option<u64>) {
         let mut s = self.muted.write().unwrap_or_else(PoisonError::into_inner);
-        if muted {
-            s.insert(key);
-        } else {
-            s.remove(&key);
+        match until {
+            Some(u) => {
+                s.insert(key, u);
+            }
+            None => {
+                s.remove(&key);
+            }
         }
+    }
+
+    /// When the mute of `key` ends (ms), if it is muted. No store access.
+    #[must_use]
+    pub fn muted_until(&self, key: &[u8; 32]) -> Option<u64> {
+        self.muted.read().unwrap_or_else(PoisonError::into_inner).get(key).copied()
     }
 
     /// When `key` registered (ms), if it is registered. No store access.
@@ -382,7 +426,7 @@ impl BanCheck for StoreCache {
         self.muted
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .contains(key)
+            .contains_key(key)
     }
 }
 
@@ -480,15 +524,10 @@ impl Store {
         let mut conn = Connection::open(path)?;
         // Another process (the admin CLI) may hold the writer lock for a moment.
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version > SCHEMA_VERSION {
-            return Err(StoreError::Schema(version));
-        }
+        prepare_schema(&mut conn)?;
         if path != Path::new(":memory:") {
             conn.pragma_update(None, "journal_mode", "WAL")?;
         }
-        conn.execute_batch(SCHEMA)?;
-        upgrade(&mut conn, version)?;
         let cache = Arc::new(StoreCache::default());
         {
             let mut st = conn.prepare("SELECT key, created_ms FROM accounts")?;
@@ -993,6 +1032,7 @@ impl Db {
         // their action and time but name the key by its 8-byte id only.
         tx.execute("DELETE FROM mutes WHERE key = ?1", [k])?;
         tx.execute("DELETE FROM mod_state WHERE key = ?1", [k])?;
+        tx.execute("DELETE FROM mute_feeds WHERE reporter = ?1 OR target = ?1", [k])?;
         tx.execute("DELETE FROM report_daily WHERE reporter = ?1", [k])?;
         tx.execute(
             "UPDATE admin_actions SET target = ?2 WHERE target = ?1",
@@ -1004,7 +1044,7 @@ impl Db {
         tx.execute("UPDATE quarantine SET holder = NULL WHERE holder = ?1", [k])?;
         tx.commit()?;
         self.cache.drop_key(&key);
-        self.cache.set_muted(key, false);
+        self.cache.set_muted(key, None);
         Ok(acc.is_some())
     }
 
@@ -1048,7 +1088,9 @@ impl Db {
         )?;
         tx.execute(
             "INSERT INTO bans (key, created_ms, until_ms, reason) VALUES (?1, ?2, ?3, ?4) \
-             ON CONFLICT (key) DO UPDATE SET reason = excluded.reason, until_ms = CASE \
+             ON CONFLICT (key) DO UPDATE SET reason = CASE \
+                 WHEN bans.until_ms IS NULL OR (excluded.until_ms IS NOT NULL AND excluded.until_ms <= bans.until_ms) \
+                 THEN bans.reason ELSE excluded.reason END, until_ms = CASE \
                  WHEN bans.until_ms IS NULL OR excluded.until_ms IS NULL THEN NULL \
                  WHEN excluded.until_ms > bans.until_ms THEN excluded.until_ms \
                  ELSE bans.until_ms END",
@@ -1080,7 +1122,7 @@ impl Db {
         }
         tx.commit()?;
         self.cache.set_banned(key, false);
-        self.cache.set_muted(key, false);
+        self.cache.set_muted(key, None);
         Ok(())
     }
 }

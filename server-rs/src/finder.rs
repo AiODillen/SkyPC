@@ -2,7 +2,7 @@
 //!
 //! | Route | Answer |
 //! | --- | --- |
-//! | `POST /v1/listings {preset, tags, place, slots, build, rom, show_tag, friends_only}` | `201 {"id", "expires_s"}`; replaces the caller's listing |
+//! | `POST /v1/listings {preset, tags, place, slots, build, rom, show_tag, friends_only}` | `201 {"id", "expires_s", "muted_until_ms"?}`; replaces the caller's listing; `muted_until_ms` only while the caller's own key is muted from public listings |
 //! | `GET /v1/listings?build=&place=` | `200 [listing]`: at most 50, friends' first, each group shuffled |
 //! | `DELETE /v1/listings/{id}` | `204`, always |
 //! | `POST /v1/listings/{id}/heartbeat` | `200 {"ok", "free"}`; `404` unless the caller's live listing |
@@ -2068,11 +2068,14 @@ pub async fn publish(
         friends_only: b.friends_only,
     };
     match finder.publish(me, spec, is_aged, now) {
-        Ok(id) => (
-            StatusCode::CREATED,
-            Json(serde_json::json!({ "id": hex(&id), "expires_s": finder.listing_ttl_s() })),
-        )
-            .into_response(),
+        Ok(id) => {
+            let mut body = serde_json::json!({ "id": hex(&id), "expires_s": finder.listing_ttl_s() });
+            // The caller's own mute (and nobody else's) so the client can tell the player.
+            if let (Some(until), Some(o)) = (st.store().cache().muted_until(&me).filter(|u| *u > now), body.as_object_mut()) {
+                o.insert("muted_until_ms".to_string(), until.into());
+            }
+            (StatusCode::CREATED, Json(body)).into_response()
+        }
         Err(e) => failure(e, now),
     }
 }

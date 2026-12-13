@@ -58,20 +58,33 @@ pseudonymous identifier; no IP address is ever written to disk.
   `new_key_wait_s` are not stored. `reports_max_rows` (50 000): when full the oldest rows are dropped, so aged reporters can
   always report.
 - **Automatic mute, never a ban.** Each stored report weighs 1 (reporter key older than the new-key wait) or 2 (older than 3
-  days). Inside `report_window_hours` (72) and after the key's last moderator action (ban, unban, or an earlier auto mute),
-  and ignoring reporters that are banned now, `report_mute_threshold` (4 weighted units) hides the key from public
-  listings for `report_mute_hours` (24); friends still see them. The key is marked "needs review". At most
-  `report_auto_mute_max_per_day` (20) mutes per 24 h server-wide; past that the key is only marked, one warning line with a
-  counter (no identity) is logged and `needs_review_count` (first line of `admin list-reports`, also in `admin show`) shows
-  the backlog. Bans are moderator work. `admin_actions_max` must exceed the mute ceiling by 100 (the ceiling is counted
-  from the audit table). Tune before launch; no address is read, so there is no per-network weighting.
+  days). A key younger than 3 days may make `report_daily_cap_young` (5) report calls a day, an older one `report_daily_cap`
+  (20). Inside `report_window_hours` (72) and after the key's last moderator action (ban, unban, `dismiss`, or an earlier
+  auto mute), ignoring reporters that are banned now: `report_mute_threshold` (6 weighted units) marks the key "needs
+  review" (visible in `admin list-reports --pending`, whatever the weights). The key is **muted** (hidden from public
+  listings for `report_mute_hours`, 24; friends still see it) only when established reporters alone (weight 2, key age 3
+  days or more: three of them) reach the threshold; weight-1 reporters are stored and visible but never mute. One reporter
+  key feeds at most `report_mutes_per_reporter_per_day` (3) mutes per 24 h (table `mute_feeds`), so a handful of keys cannot
+  mute many players. Server-wide at most `report_auto_mute_max_per_day` (20) mutes per 24 h; past that the key is only
+  marked, one warning line with a counter (no identity) is logged and `needs_review_count` (first line of `admin
+  list-reports`, also in `admin show`) shows the backlog. Bans are moderator work. `admin_actions_max` must exceed the mute
+  ceiling by 100. Tune before launch; no address is read, so there is no per-network weighting.
+- **The muted player's own view and appeals.** `POST /v1/listings` answers `muted_until_ms` (only while the caller's own key
+  is muted; nobody else can see it). A client should tell the player ("your public listings are hidden until ...; friends
+  can still see them") and the appeal path is to contact the operator, who can `unmute` or `dismiss` by tag.
+- **Dismiss, unmute.** `admin dismiss <tag>`: the reports were wrong; earlier reports stop counting, the mute and the review mark
+  go, one audit row (`dismiss`), one transaction. `admin unmute <tag>`: lifts the mute only, the reports keep counting and
+  the review mark stays (audit `unmute`).
+- **Upgrading a development (version 4) file.** The upgrade (one `BEGIN IMMEDIATE` transaction, which now also reads the
+  version and creates the tables) recomputes every report's weight from its reporter's key age at the time of the report and
+  deletes all mutes and the automatic bans of that build (an automatic ban that a moderator later renewed by hand stays).
 - **Admin CLI**, local only (there is no admin endpoint on any socket): `skypc-server [--config <file>] admin <command>`
   with the same config (it needs `store_path`; the file must exist and belong to the user running the tool, so no
   root-owned `-wal` file appears next to the service user's database):
   `ban <tag|keyid|key> [--days N] [--reason code]`, `unban <tag|keyid|key>`, `list-reports [--tag <tag> | --pending]`,
-  `dismiss <tag|keyid|key>` (clear "needs review"), `show <tag|keyid|key>`, `purge-expired`.
+  `dismiss <tag|keyid|key>`, `unmute <tag|keyid|key>`, `show <tag|keyid|key>`, `purge-expired`.
   Reason codes: 1 harassment, 2 cheating, 3 inappropriate_name, 4 spam, 5 other (number or name). A ban never shortens an
-  earlier one (permanent stays permanent, else the later end wins). A key id (16 hex digits) also finds keys that deleted their
+  earlier one (permanent stays permanent, else the later end wins; the reason of the longer ban is kept). A key id (16 hex digits) also finds keys that deleted their
   account, through their reports and bans. Nothing it prints is an address (none is stored).
 - **When a ban takes effect.** The CLI writes the file; the running server checks SQLite's `PRAGMA data_version` at every
   sweep (30 s) and reloads bans and mutes when another process committed, then rejects the key at authentication, closes its

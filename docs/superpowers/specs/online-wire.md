@@ -176,8 +176,8 @@ deletes their account; reports you made go with your own account). Every well-fo
 costs one of your 20 reports a day, whether it was stored or not: unknown tag, unknown or expired listing, your own, a
 banned player, a repeat about the same player within 30 days, a key younger than 30 minutes and a full table all look
 alike. `400 invalid` is a malformed body, tag, id or reason, or both or neither of `tag` and `listing_id`; `429
-rate_limited` is your own bucket (6/min, burst 3) or your daily cap. A few weighted reports from established players hide
-a listing for a day and flag it for a moderator; reports never ban. The menu should say so, and that deleting your account
+rate_limited` is your own bucket (6/min, burst 3) or your daily cap. Three reports from established players (keys at least 3 days old; younger keys may make 5 report calls a day, older ones 20) hide
+a listing for a day and flag it for a moderator; reports from younger keys are kept for the moderator but never hide anything; reports never ban. The menu should say so, and that deleting your account
 does not lift a ban.
 
 ### 2.6 Presence and events
@@ -210,7 +210,7 @@ compatibility gate). Below the minimum, or missing: `426 upgrade_required` with 
 
 | Route | Body | Answer |
 | --- | --- | --- |
-| `POST /v1/listings` | `{preset, tags, place, slots, build, rom, show_tag, friends_only}` | `201 {"id", "expires_s": 60}`; replaces your listing |
+| `POST /v1/listings` | `{preset, tags, place, slots, build, rom, show_tag, friends_only}` | `201 {"id", "expires_s": 60, "muted_until_ms"?}`; replaces your listing. `muted_until_ms` (ms, server clock) is present only while your own key is muted from public listings (reports from established players): strangers do not see your public listings, friends still do. Tell the player; the appeal is to contact the operator |
 | `GET /v1/listings?build=&place=` | - | `200 [listing]`, at most 50, friends first |
 | `DELETE /v1/listings/{id}` | - | `204`, always |
 | `POST /v1/listings/{id}/heartbeat` | - | `200 {"ok": true, "free": n}`; `404` once it is gone |

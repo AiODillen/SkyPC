@@ -234,14 +234,19 @@ pub struct Config {
     pub report_per_min: u32,
     /// `POST /v1/reports`: per-key burst.
     pub report_burst: u32,
-    /// Report calls one key may make per UTC day (stored or not).
+    /// Report calls a key aged 3 days or more may make per UTC day (stored or not).
     pub report_daily_cap: u32,
+    /// Report calls a key younger than 3 days may make per UTC day (stored or not).
+    pub report_daily_cap_young: u32,
+    /// Automatic mutes one established reporter key (age 3 days or more) may feed per 24 hours.
+    pub report_mutes_per_reporter_per_day: u32,
     /// Reports kept at most (a table bound; the oldest go first).
     pub reports_max_rows: u32,
     /// Auto-action window, hours: only reports this recent count.
     pub report_window_hours: u32,
-    /// Weighted reports (reporter key age: 0 below the new-key wait, 1 to 3 days, 2 beyond)
-    /// inside the window that hide the key from public listings.
+    /// Weighted reports inside the window (reporter key age: 0 below the new-key wait, 1 to 3
+    /// days, 2 from 3 days) that mark a key "needs review"; only weight-2 reports count toward
+    /// the automatic mute that hides the key from public listings (6 = three established keys).
     pub report_mute_threshold: u32,
     /// How long an automatic mute lasts, hours.
     pub report_mute_hours: u32,
@@ -415,9 +420,11 @@ impl Default for Config {
             report_per_min: 6,
             report_burst: 3,
             report_daily_cap: 20,
+            report_daily_cap_young: 5,
+            report_mutes_per_reporter_per_day: 3,
             reports_max_rows: 50_000,
             report_window_hours: 72,
-            report_mute_threshold: 4,
+            report_mute_threshold: 6,
             report_mute_hours: 24,
             report_auto_mute_max_per_day: 20,
             admin_actions_max: 5000,
@@ -618,6 +625,8 @@ impl Config {
             ("report_per_min", self.report_per_min.into()),
             ("report_burst", self.report_burst.into()),
             ("report_daily_cap", self.report_daily_cap.into()),
+            ("report_daily_cap_young", self.report_daily_cap_young.into()),
+            ("report_mutes_per_reporter_per_day", self.report_mutes_per_reporter_per_day.into()),
             ("reports_max_rows", self.reports_max_rows.into()),
             ("report_window_hours", self.report_window_hours.into()),
             ("report_mute_threshold", self.report_mute_threshold.into()),

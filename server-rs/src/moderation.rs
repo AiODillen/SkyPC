@@ -28,14 +28,20 @@
 //!
 //! Reports never ban. Each stored report has a weight from its reporter's key age when it
 //! reported: 0 below `new_key_wait_s` (30 minutes; such a report is **not stored**, it only
-//! costs the daily cap), 1 up to 3 days, 2 beyond. A reporter counts once per target per 30
-//! days. After each stored report the server sums the weights of that key's reports inside the
-//! last `report_window_hours` (72) and after its last moderator action (a ban, an unban or an
-//! earlier automatic mute; older reports no longer count), ignoring reporters that are banned
-//! now. At `report_mute_threshold` (4 weighted units) the key is **muted**: hidden from public
-//! listings for `report_mute_hours` (24); friends-only listings, rooms and everything else are
-//! unaffected, and a mute never overrides or shortens a ban. The key is also marked "needs
-//! review" for the moderators (`admin list-reports --pending`). At most
+//! costs the daily cap), 1 up to 3 days, 2 beyond. A key younger than 3 days may make
+//! `report_daily_cap_young` (5) report calls a day, an older one `report_daily_cap` (20). A
+//! reporter counts once per target per 30 days. After each stored report the server sums the
+//! weights of that key's reports inside the last `report_window_hours` (72) and after its last
+//! moderator action (a ban, an unban, a dismiss or an earlier automatic mute; older reports no
+//! longer count), ignoring reporters that are banned now. At `report_mute_threshold` (6 weighted
+//! units) the key is marked "needs review" for the moderators (`admin list-reports --pending`).
+//! It is also **muted**, hidden from public listings for `report_mute_hours` (24), when the
+//! threshold is reached by **established reporters only** (weight 2: key age 3 days or more, so
+//! three of them); weight-1 reports are stored and visible to moderators but never mute. One
+//! reporter key can feed at most `report_mutes_per_reporter_per_day` (3) mutes per 24 hours (it
+//! stops counting after that, and `mute_feeds` remembers whom it fed). Friends-only listings,
+//! rooms and everything else are unaffected by a mute, and a mute never overrides or shortens a
+//! ban. At most
 //! `report_auto_mute_max_per_day` mutes happen per 24 hours server-wide; past that the key is
 //! only marked, one warning line with a counter (no identity) is logged, and
 //! `needs_review_count` shows it in `admin show` and `admin list-reports`. Bans are moderator
@@ -84,6 +90,8 @@ const REPEAT_MS: u64 = 30 * MS_PER_DAY;
 pub struct ModLimits {
     pub(crate) new_key_wait_ms: u64,
     pub(crate) daily_cap: u32,
+    pub(crate) daily_cap_young: u32,
+    pub(crate) feeds_per_day: u32,
     pub(crate) rows_max: u32,
     pub(crate) window_ms: u64,
     pub(crate) mute_threshold: u32,
@@ -99,6 +107,8 @@ impl ModLimits {
         Self {
             new_key_wait_ms: c.new_key_wait_s.saturating_mul(1000),
             daily_cap: c.report_daily_cap,
+            daily_cap_young: c.report_daily_cap_young,
+            feeds_per_day: c.report_mutes_per_reporter_per_day,
             rows_max: c.reports_max_rows,
             window_ms: hours(c.report_window_hours),
             mute_threshold: c.report_mute_threshold,
@@ -191,7 +201,17 @@ impl Db {
             Ok(out)
         };
         let banned = load("SELECT key FROM bans")?;
-        let muted = load("SELECT key FROM mutes")?;
+        let mut muted = std::collections::HashMap::new();
+        {
+            let mut st = self.conn.prepare("SELECT key, until_ms FROM mutes")?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, i64>(1)?)))?;
+            for row in rows {
+                let (k, u) = row?;
+                if let Some(k) = blob32(&k) {
+                    muted.insert(k, ms_from_sql(u));
+                }
+            }
+        }
         self.cache.replace_moderation(banned, muted);
         self.data_version = dv;
         Ok(())
@@ -223,6 +243,8 @@ impl Db {
         swept.audit = self
             .conn
             .execute("DELETE FROM admin_actions WHERE at_ms < ?1", [ms_to_sql(cutoff)])?;
+        self.conn
+            .execute("DELETE FROM mute_feeds WHERE at_ms <= ?1", [ms_to_sql(now.saturating_sub(MS_PER_DAY))])?;
         let dv: i64 = self.conn.pragma_query_value(None, "data_version", |r| r.get(0))?;
         if dv != self.data_version || bans + mutes > 0 {
             self.reload_moderation()?;
@@ -268,13 +290,6 @@ impl Db {
         Ok(())
     }
 
-    /// Clear the review mark of `key` without anything else (`admin dismiss`).
-    pub(crate) fn clear_review(&self, key: &[u8; 32]) -> Result<(), StoreError> {
-        self.conn
-            .execute("UPDATE mod_state SET review_ms = NULL WHERE key = ?1", [key.as_slice()])?;
-        Ok(())
-    }
-
     fn last_action(&self, key: &[u8; 32]) -> Result<u64, StoreError> {
         let v: Option<i64> = self
             .conn
@@ -317,7 +332,8 @@ impl Db {
             "SELECT COALESCE(SUM(n), 0) FROM report_daily WHERE reporter = ?1 AND day = ?2",
             params![reporter.as_slice(), day],
         )?;
-        if used >= lim.daily_cap {
+        let cap = if now.saturating_sub(acc.created_ms) < STRONG_AGE_MS { lim.daily_cap_young } else { lim.daily_cap };
+        if used >= cap {
             return Ok(ReportOutcome::Capped);
         }
         self.conn.execute(
@@ -358,7 +374,8 @@ impl Db {
         Ok(ReportOutcome::Stored(self.auto_action(&t, reason, now)?))
     }
 
-    /// The weighted reports about `target` since `since` by reporters that are not banned now.
+    /// The weighted reports about `target` since `since` by reporters that are not banned now
+    /// (every weight: what makes a key "needs review").
     pub(crate) fn report_score(&self, target: &[u8; 32], since: u64, now: u64) -> Result<u32, StoreError> {
         Ok(self.count(
             "SELECT COALESCE(SUM(r.weight), 0) FROM reports r WHERE r.reported = ?1 AND r.created_ms > ?2 \
@@ -367,10 +384,37 @@ impl Db {
         )?)
     }
 
-    /// The score that counts now: since the window start or the last moderator action.
+    /// What reports a mute may count: established reporters (weight 2) that are not banned and
+    /// have not already fed `report_mutes_per_reporter_per_day` mutes in the last 24 hours.
+    const COUNTED: &'static str = "FROM reports r WHERE r.reported = ?1 AND r.created_ms > ?2 AND r.weight >= 2 \
+         AND NOT EXISTS (SELECT 1 FROM bans b WHERE b.key = r.reporter AND (b.until_ms IS NULL OR b.until_ms > ?3)) \
+         AND (SELECT COUNT(*) FROM mute_feeds f WHERE f.reporter = r.reporter AND f.at_ms > ?4) < ?5";
+
+    fn strong_params(&self, since: u64, now: u64) -> [i64; 4] {
+        [
+            ms_to_sql(since),
+            ms_to_sql(now),
+            ms_to_sql(now.saturating_sub(MS_PER_DAY)),
+            i64::from(self.limits.mod_limits.feeds_per_day),
+        ]
+    }
+
+    fn strong_score(&self, target: &[u8; 32], since: u64, now: u64) -> Result<u32, StoreError> {
+        let [a, b, c, d] = self.strong_params(since, now);
+        Ok(self.count(
+            &format!("SELECT COALESCE(SUM(r.weight), 0) {}", Self::COUNTED),
+            params![target.as_slice(), a, b, c, d],
+        )?)
+    }
+
+    fn since(&self, target: &[u8; 32], now: u64) -> Result<u64, StoreError> {
+        Ok(now.saturating_sub(self.limits.mod_limits.window_ms).max(self.last_action(target)?))
+    }
+
+    /// The score that counts now for "needs review": since the window start or the last
+    /// moderator action.
     pub(crate) fn live_score(&self, target: &[u8; 32], now: u64) -> Result<u32, StoreError> {
-        let since = now.saturating_sub(self.limits.mod_limits.window_ms).max(self.last_action(target)?);
-        self.report_score(target, since, now)
+        self.report_score(target, self.since(target, now)?, now)
     }
 
     fn mute_active(&self, key: &[u8; 32], now: u64) -> Result<bool, StoreError> {
@@ -386,8 +430,9 @@ impl Db {
         if self.ban_state(target, now)?.is_some() {
             return Ok(None);
         }
-        let score = self.live_score(target, now)?;
-        if score < lim.mute_threshold {
+        let since = self.since(target, now)?;
+        // Any weight: a moderator should look (visible in `list-reports --pending`).
+        if self.report_score(target, since, now)? < lim.mute_threshold {
             return Ok(None);
         }
         let newly = self.review_since(target)?.is_none();
@@ -396,7 +441,9 @@ impl Db {
              ON CONFLICT (key) DO UPDATE SET review_ms = COALESCE(review_ms, excluded.review_ms)",
             params![target.as_slice(), ms_to_sql(now)],
         )?;
-        if self.mute_active(target, now)? {
+        // Only established reporters can mute, and a key feeds a few mutes a day at most.
+        let score = self.strong_score(target, since, now)?;
+        if score < lim.mute_threshold || self.mute_active(target, now)? {
             return Ok(None);
         }
         if self.autos_since(now.saturating_sub(MS_PER_DAY))? >= lim.auto_mute_max {
@@ -408,11 +455,17 @@ impl Db {
             }
             return Ok(None);
         }
+        let until = now.saturating_add(lim.mute_ms);
+        let [a, b, c, d] = self.strong_params(since, now);
         let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            &format!("INSERT INTO mute_feeds (reporter, target, at_ms) SELECT r.reporter, r.reported, {ms} {}", Self::COUNTED, ms = ms_to_sql(now)),
+            params![target.as_slice(), a, b, c, d],
+        )?;
         tx.execute(
             "INSERT INTO mutes (key, until_ms) VALUES (?1, ?2) \
              ON CONFLICT (key) DO UPDATE SET until_ms = MAX(until_ms, excluded.until_ms)",
-            params![target.as_slice(), ms_to_sql(now.saturating_add(lim.mute_ms))],
+            params![target.as_slice(), ms_to_sql(until)],
         )?;
         tx.execute(
             "UPDATE mod_state SET last_action_ms = ?2 WHERE key = ?1",
@@ -420,8 +473,30 @@ impl Db {
         )?;
         self.audit("auto_mute", target, now, "auto", &format!("reason={reason} score={score}"))?;
         tx.commit()?;
-        self.cache.set_muted(*target, true);
+        self.cache.set_muted(*target, Some(until));
         Ok(Some(AutoAction::Muted))
+    }
+
+    /// A moderator dismisses the reports about `key`: they stop counting, any mute and the
+    /// review mark go, one audit row, one transaction.
+    pub(crate) fn dismiss_key(&mut self, key: [u8; 32], now: u64, operator: &str) -> Result<(), StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.touch_state(&key, now)?;
+        tx.execute("DELETE FROM mutes WHERE key = ?1", [key.as_slice()])?;
+        self.audit("dismiss", &key, now, operator, "")?;
+        tx.commit()?;
+        self.cache.set_muted(key, None);
+        Ok(())
+    }
+
+    /// A moderator lifts the mute of `key` and nothing else: the reports keep counting.
+    pub(crate) fn unmute_key(&mut self, key: [u8; 32], now: u64, operator: &str) -> Result<(), StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM mutes WHERE key = ?1", [key.as_slice()])?;
+        self.audit("unmute", &key, now, operator, "")?;
+        tx.commit()?;
+        self.cache.set_muted(key, None);
+        Ok(())
     }
 
     /// When the ban on `key` ends: `Some(None)` permanent, `Some(Some(ms))` temporary, `None`

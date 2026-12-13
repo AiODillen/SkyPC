@@ -12,7 +12,8 @@
 //! | `ban <tag\|keyid> [--days N] [--reason code]` | ban (permanent without `--days`; never shortens an existing longer or permanent ban); `code` is a number or name from [`crate::moderation::REASONS`] |
 //! | `unban <tag\|keyid>` | lift the ban and any mute; reports made before now no longer count |
 //! | `list-reports [--tag <tag> \| --pending]` | the newest 200 reports (key ids, reason, time), of one tag, or only of keys marked "needs review"; first line `needs_review_count: N` |
-//! | `dismiss <tag\|keyid>` | clear the "needs review" mark without banning |
+//! | `dismiss <tag\|keyid>` | the reports about the key were wrong: earlier reports stop counting, the mute and the review mark go, audited as `dismiss` |
+//! | `unmute <tag\|keyid>` | lift the mute only (the reports keep counting, the review mark stays), audited as `unmute` |
 //! | `show <tag\|keyid>` | account, ban, mute, reports and audit entries of one key |
 //! | `purge-expired` | remove what has expired now (reports, ended bans and mutes, old audit rows) |
 //!
@@ -39,6 +40,7 @@ const USAGE: &str = "usage: skypc-server [--config <file>] admin <command>
   unban <tag|keyid>
   list-reports [--tag <tag> | --pending]
   dismiss <tag|keyid>
+  unmute <tag|keyid>
   show <tag|keyid>
   purge-expired";
 
@@ -114,9 +116,14 @@ fn exec(db: &mut Db, args: &[String], label: &str, now: u64) -> Result<String, S
         "dismiss" => {
             let [target] = rest else { return Err(usage()) };
             let key = resolve(db, target)?;
-            db.clear_review(&key).map_err(|e| e.to_string())?;
-            db.audit("dismiss", &key, now, label, "").map_err(|e| e.to_string())?;
+            db.dismiss_key(key, now, label).map_err(|e| e.to_string())?;
             Ok(format!("dismissed {}\n", hex(&key_id(&key))))
+        }
+        "unmute" => {
+            let [target] = rest else { return Err(usage()) };
+            let key = resolve(db, target)?;
+            db.unmute_key(key, now, label).map_err(|e| e.to_string())?;
+            Ok(format!("unmuted {}\n", hex(&key_id(&key))))
         }
         "show" => {
             let [target] = rest else { return Err(usage()) };
