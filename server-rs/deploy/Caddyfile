@@ -2,7 +2,7 @@
 # skypc-server config: trusted_client_header = "X-Real-IP", trusted_proxy_source = "127.0.0.1".
 online.example.org {
 	request_body {
-		max_size 64KB
+		max_size 65536
 	}
 	@api path /v1/* /healthz
 	handle @api {

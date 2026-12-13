@@ -524,6 +524,9 @@ impl Store {
         let mut conn = Connection::open(path)?;
         // Another process (the admin CLI) may hold the writer lock for a moment.
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        // Temporary spills (sorts, VACUUM INTO) stay in memory: the image's root is read-only and has
+        // no /tmp. The store is small (tens of MiB), so the peak is of that order.
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
         prepare_schema(&mut conn)?;
         if path != Path::new(":memory:") {
             conn.pragma_update(None, "journal_mode", "WAL")?;

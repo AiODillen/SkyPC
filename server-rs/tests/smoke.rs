@@ -74,6 +74,12 @@ fn admin_backup_writes_a_consistent_private_copy() {
     assert_eq!(again.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&again.stderr).contains("must not exist"));
     assert_eq!(std::fs::read(&copy).unwrap(), before);
+    // A missing parent directory is created owner-only.
+    let nested = dir.join("backups/a/x.db");
+    let out = run(&nested);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::metadata(dir.join("backups")).unwrap().permissions().mode() & 0o777, 0o700);
+    assert!(nested.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

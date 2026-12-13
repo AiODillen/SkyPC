@@ -4,11 +4,23 @@
 #
 # Inside the container the API must listen on all interfaces; publish it on the host's loopback only
 # (`-p 127.0.0.1:8080:8080`) and let the reverse proxy reach it there.
+#
+# CLIENT ADDRESS: with a published port the server does NOT see the proxy at 127.0.0.1. Rootless podman
+# with pasta (the default of podman 5) shows the host's own address (or 169.254.1.2 for connections
+# made from the host itself), slirp4netns shows its gateway (10.0.2.x), rootful podman/docker show the
+# bridge gateway. So `trusted_proxy_source` cannot be 127.0.0.1 here. Either:
+#   (a) run with `--network host`, set `http_bind = "127.0.0.1:8080"` and
+#       trusted_client_header = "X-Real-IP", trusted_proxy_source = "127.0.0.1"; or
+#   (b) keep the published port and set trusted_proxy_source to the address your runtime shows (find it
+#       with the probe in docs/RUNBOOK.md section 5) and trusted_client_header = "X-Real-IP".
+# Without both, every client shares one address and the per-address limits apply to everyone together.
+# Not set here on purpose: the right value depends on your runtime.
 http_bind = "0.0.0.0:8080"
 # The one writable path of the image (volume /data, owned by uid 65532).
 store_path = "/data/skypc.db"
 # Public host name clients sign for (bound into every signed request). Example value.
 audience = "online.example.org"
-# The relay is published directly on UDP 7777 (`-p 7777:7777/udp`).
+# The relay is published directly on UDP 7777 (`-p 7777:7777/udp`). A rootless port forwarder may mask
+# the player's source address: prefer `--network host` or the systemd install for the relay (RUNBOOK 5).
 relay_enabled = true
 relay_bind = "0.0.0.0:7777"

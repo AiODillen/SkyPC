@@ -2,20 +2,39 @@
 #
 #   podman build -t skypc-server --build-context repo=. -f server-rs/Containerfile server-rs
 #   (run from the repository root; the named context `repo` supplies the GPL text)
-#   podman run -d --name skypc-server --read-only --cap-drop=all --security-opt no-new-privileges \
-#       --memory 512m --pids-limit 256 --ulimit nofile=65536:65536 -v skypc-data:/data \
-#       -v ./config.container.toml:/etc/skypc/config.toml:ro \
+#
+# WARNING: `repo=.` is a build context that exposes the whole directory to the build. The only file
+# read from it is `LICENSE`. Never COPY from `repo` wholesale (no `COPY --from=repo . .`): the
+# workspace root holds ROMs, saves and credentials, and a public image must never contain them. For a
+# release, point `repo=` at a clean checkout of the repository (a worktree or `git archive` output)
+# instead of a working directory. `server-rs/.containerignore` keeps the main context clean.
+#
+#   podman volume create skypc-data
+#   podman run -d --name skypc-server --restart=on-failure --stop-timeout 30 \
+#       --read-only --tmpfs /tmp --cap-drop=all --security-opt no-new-privileges \
+#       --memory 1g --pids-limit 256 --ulimit nofile=65536:65536 \
+#       -v skypc-data:/data \
+#       -v /etc/skypc/config.toml:/etc/skypc/config.toml:ro \
 #       -p 127.0.0.1:8080:8080 -p 7777:7777/udp skypc-server
+#
+# /data is owned by uid 65532. A named volume inherits that from the image. A bind mount must be made
+# writable for that uid first (`chown 65532:65532 dir`; rootless podman maps it, so use `:U`:
+# `-v /srv/skypc:/data:U`), otherwise the server cannot create its store.
+# Where the server sees clients from (trusted_proxy_source, relay fairness): docs/RUNBOOK.md section 5.
 #
 # Health: `GET /healthz` answers `200 ok` (no auth, no store access); probe it from the host on the
 # published loopback port. There is deliberately no HEALTHCHECK instruction (no shell or curl inside).
 # Moderation and backups run inside the same binary: `podman exec skypc-server /skypc-server
 # --config /etc/skypc/config.toml admin <command>`.
 
-# Keep in step with rust-toolchain.toml (checked below).
+# Keep in step with rust-toolchain.toml (checked below). The base image is pinned by digest
+# (the manifest list of this tag); when you bump RUST_VERSION, look up the new digest
+# (`podman pull docker.io/library/rust:<ver>-alpine && podman image inspect ... -f '{{.RepoDigests}}'`)
+# and change both values together.
 ARG RUST_VERSION=1.95.0
+ARG RUST_DIGEST=sha256:606fd313a0f49743ee2a7bd49a0914bab7deedb12791f3a846a34a4711db7ed2
 
-FROM docker.io/library/rust:${RUST_VERSION}-alpine AS build
+FROM docker.io/library/rust:${RUST_VERSION}-alpine@${RUST_DIGEST} AS build
 ARG RUST_VERSION
 RUN apk add --no-cache build-base
 WORKDIR /src

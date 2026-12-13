@@ -42,14 +42,14 @@ audience = "online.example.org"
 # body_limit_bytes = 65536
 
 # Header carrying the real client address behind a reverse proxy; off (None) by default.
-# (unset by default) Example: trusted_client_header = "X-Real-IP"
+# trusted_client_header = "X-Real-IP"
 
 # Only trust that header when the peer is this proxy; off (None) by default.
-# (unset by default) Example: trusted_proxy_source = "127.0.0.1"
+# trusted_proxy_source = "127.0.0.1"
 
 # Name deny list: a file with one lowercase word per line, loaded at startup; a name whose look-
 # alike skeleton contains a word is refused. Off (None) by default.
-# (unset by default) Example: name_denylist = "/etc/skypc/deny.txt"
+# name_denylist = "/etc/skypc/deny.txt"
 
 # The only operator identity written to the audit table (a label, not a person).
 # admin_label = "admin"
@@ -157,7 +157,7 @@ relay_enabled = true
 # File holding the 32-byte resume secret (created 0600 on first start). `None`: `resume.key` next
 # to `store_path` ([`Config::resume_secret_file`]). If it cannot be used the server logs a warning
 # and takes a random secret per process (rooms then do not survive a restart).
-# (unset by default) Example: resume_secret_path = "/var/lib/skypc-server/resume.key"
+# resume_secret_path = "/var/lib/skypc-server/resume.key"
 
 # Host RESUMEs waiting for their block lookup at once; more are refused.
 # resume_jobs_max = 256

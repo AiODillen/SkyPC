@@ -7,9 +7,10 @@ Description=SkyPC online server (HTTP API behind a reverse proxy, UDP relay)
 Documentation=file:///usr/share/doc/skypc-server/RUNBOOK.md
 After=network-online.target time-sync.target
 Wants=network-online.target time-sync.target
-# A crash loop must not hammer: at most 5 starts per 60 s.
-StartLimitIntervalSec=60
-StartLimitBurst=5
+# A crash loop backs off: RestartSec=5 and at most 10 starts per 300 s, then the unit is `failed` and stays
+# down (alert on it). After fixing the cause: `systemctl reset-failed skypc-server && systemctl start skypc-server`.
+StartLimitIntervalSec=300
+StartLimitBurst=10
 
 [Service]
 Type=exec
@@ -28,7 +29,7 @@ UMask=0077
 KillSignal=SIGTERM
 TimeoutStopSec=30
 Restart=on-failure
-RestartSec=2
+RestartSec=5
 
 # One descriptor per connection (http_max_connections 16384) plus the store and the sockets.
 LimitNOFILE=65536

@@ -15,7 +15,7 @@
 //! | `dismiss <tag\|keyid>` | the reports about the key were wrong: earlier reports stop counting, the mute and the review mark go, audited as `dismiss` |
 //! | `unmute <tag\|keyid>` | lift the mute only (the reports keep counting, the review mark stays), audited as `unmute` |
 //! | `show <tag\|keyid>` | account, ban, mute, reports and audit entries of one key |
-//! | `backup <path>` | write a consistent copy of the store to a new file `path` (mode 0600; refused if `path` exists) with SQLite's `VACUUM INTO`, safe while the server runs |
+//! | `backup <path>` | write a consistent copy of the store to a new file `path` (mode 0600; its parent directory is created, mode 0700, if missing; refused if `path` exists) with SQLite's `VACUUM INTO`, safe while the server runs |
 //! | `purge-expired` | remove what has expired now (reports, ended bans and mutes, old audit rows) |
 //!
 //! A target is a tag (`Name#1234`), a 16-digit key id or a 64-digit public key (lowercase hex).
@@ -154,8 +154,16 @@ fn exec(db: &mut Db, args: &[String], label: &str, now: u64) -> Result<String, S
 /// one snapshot, so the copy is consistent while the server writes; the file is created here
 /// first (exclusively, owner-only) because SQLite accepts an existing empty file.
 fn backup(db: &Db, path: &std::path::Path) -> Result<String, String> {
-    use std::os::unix::fs::OpenOptionsExt as _;
+    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
     let text = path.to_str().ok_or_else(|| "the path must be valid UTF-8".to_string())?;
+    // A missing parent directory is made (mode 0700): the container image has no shell to mkdir with.
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && !d.exists()) {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)

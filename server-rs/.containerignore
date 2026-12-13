@@ -1,0 +1,19 @@
+# Build context hygiene: the context of `podman build ... server-rs` is this directory only, but keep it
+# small and never let game data, saves or build output in. (The workspace holds the owner's ROM.)
+target/
+fuzz/target/
+.git
+**/.git
+.superpowers/
+wt/
+data/
+*.db
+*.db-wal
+*.db-shm
+resume.key
+*.nds
+*.srl
+*.dsi
+*.sav
+*.zip
+*.7z

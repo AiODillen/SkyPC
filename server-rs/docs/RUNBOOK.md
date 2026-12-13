@@ -54,20 +54,31 @@ Both paths use the files in `server-rs/deploy/`. The binary is static (musl), ab
 podman build -t skypc-server --build-context repo=. -f server-rs/Containerfile server-rs
 ```
 
+**Warning: the `repo=` named context exposes the whole directory to the build** (only `LICENSE` is read from it). The workspace
+root holds ROMs, saves and credentials: never `COPY` wholesale from `repo`, and for a release point `repo=` at a clean checkout
+(a worktree or `git archive` output). `server-rs/.containerignore` keeps the main context clean (target/, .git, `*.nds`, `*.sav`,
+`*.db`, `resume.key`, `.superpowers/`, `wt/`, data dirs). The base image is pinned by digest in the `Containerfile`; when you bump
+`RUST_VERSION` in it (and in `rust-toolchain.toml`), pull the new tag, read its digest with `podman image inspect ... -f
+'{{.RepoDigests}}'` and change `RUST_DIGEST` together with it.
+
 The image is `FROM scratch`: the binary, `/licenses`, an empty `/data` and nothing else (no shell, no libc, no package
 manager), user `65532:65532`, `VOLUME /data`, `EXPOSE 8080/tcp 7777/udp`, stop signal SIGTERM. Size 6.8 MB. Run it with a read-only root:
 
 ```sh
 podman volume create skypc-data
-podman run -d --name skypc-server --restart=on-failure \
-    --read-only --cap-drop=all --security-opt no-new-privileges \
+podman run -d --name skypc-server --restart=on-failure --stop-timeout 30 \
+    --read-only --tmpfs /tmp --cap-drop=all --security-opt no-new-privileges \
     --memory 1g --pids-limit 256 --ulimit nofile=65536:65536 \
-    --stop-timeout 30 \
     -v skypc-data:/data \
     -v /etc/skypc/config.toml:/etc/skypc/config.toml:ro \
     -p 127.0.0.1:8080:8080 -p 7777:7777/udp \
     skypc-server
 ```
+
+`/data` belongs to uid 65532. A named volume inherits that; a bind mount must be writable for it (`chown 65532:65532`, or with
+rootless podman `-v /srv/skypc:/data:U`), else the server cannot create its store. `--tmpfs /tmp` is only a precaution (the server
+keeps SQLite's temporary data in memory, `temp_store=MEMORY`). What address the server sees for clients depends on the network mode:
+section 5.
 
 Start from `deploy/config.container.toml` (it sets `http_bind = "0.0.0.0:8080"` inside the container, `store_path =
 "/data/skypc.db"`, your `audience`, and the relay). Publish the API on the host's loopback only. The only writable path is
@@ -91,7 +102,7 @@ The unit runs as the dedicated user `skypc` (a fixed user so the admin CLI can r
 `/var/lib/skypc-server` (mode 0700, the only writable path: `ProtectSystem=strict` plus `ReadWritePaths`), `LimitNOFILE=65536`
 (one descriptor per connection; `http_max_connections` is 16384), `TimeoutStopSec=30` (SIGTERM drains for `drain_s`,
 20 s), `MemoryMax=1G`, `TasksMax=256`, an empty capability set, `NoNewPrivileges`, `PrivateTmp`, `RestrictAddressFamilies=AF_INET
-AF_INET6`, `SystemCallFilter=@system-service`, `Restart=on-failure`, at most 5 starts per 60 s. It binds only
+AF_INET6`, `SystemCallFilter=@system-service`, `Restart=on-failure` with `RestartSec=5` and at most 10 starts per 300 s (then the unit stays `failed`: fix the cause, `systemctl reset-failed skypc-server`, start it). It binds only
 ports above 1024, so it needs no capabilities. Edit `ReadWritePaths` and `StateDirectory` together if you move the store.
 The server logs a warning at start if its open-file limit is below `http_max_connections` + 256.
 
@@ -326,14 +337,51 @@ Examples: `deploy/nginx.conf`, `deploy/Caddyfile`. The server speaks plain HTTP/
 - Expose only `/v1/` and (optionally, restricted) `/healthz`.
 - Clients must not retry `401 unauthorized` in a loop: their address runs out of attempts and gets `429`.
 
+### What address does the server see? (per runtime)
+
+The per-address limits, the room caps and `trusted_proxy_source` all depend on the peer address the process sees. It differs by
+how it is started (observed on this project's host, rootless podman 5.4 with pasta; the others from the runtimes' documentation, not
+re-measured here):
+
+| How it runs | Peer address of the proxy (same host) | Set |
+| --- | --- | --- |
+| systemd on the host (3b) | `127.0.0.1` | `trusted_client_header = "X-Real-IP"`, `trusted_proxy_source = "127.0.0.1"` |
+| container, `--network host` | `127.0.0.1` | same, and `http_bind = "127.0.0.1:8080"` |
+| rootless podman with pasta (default of podman 5), `-p 127.0.0.1:8080:8080` | the **host's own address** (measured: `10.10.10.34` for a connection to `127.0.0.1`); `169.254.1.2` for connections the host makes to its own public address | `trusted_proxy_source` = that address, which is not stable if the host's address changes: prefer `--network host` |
+| rootless podman with slirp4netns | the slirp gateway (typically `10.0.2.2`) or `127.0.0.1` with the rootlessport handler | check with the probe below |
+| rootful podman or docker, published port | the bridge gateway (for example `10.88.0.1` or `172.17.0.1`) | `trusted_proxy_source` = the gateway |
+
+Probe (what does this runtime show?): run a throwaway listener in the same network mode and print the peer, from the proxy's host:
+`podman run --rm -p 127.0.0.1:18081:8081 python:3.12-slim python3 -c "import socket;s=socket.socket();s.setsockopt(1,2,1);
+s.bind(('0.0.0.0',8081));s.listen();c,a=s.accept();print(a[0])"` and then `curl 127.0.0.1:18081`. `deploy/image-test.sh` prints the same
+observation at its end (informational, not an assertion). A client address that has been masked is harmless for safety (nothing
+is stored) but every client then shares one address: the per-address caps starve everyone, see the warning at start.
+
+**UDP relay.** The relay needs the players' real source addresses for its per-source sketches, the room caps per address and the
+cookie handshake. The cookie binds to whatever address the server sees, so the handshake stays correct even when the address is
+masked, but **fairness is lost**: if a port forwarder (slirp4netns, a userland proxy, rootless port publishing in some modes) shows
+every player as the same address, one noisy player can use up the shared per-source budget of all, and the per-address room caps
+bind everyone together. Remote clients through pasta keep their source address in its default mode, but that is **unverified here**
+(the test host cannot connect from another machine). Recommendation: run the relay with **`--network host`** or from the **systemd
+install**; the API may stay in a container behind the proxy.
+
 ## 6. Firewall and kernel settings
 
 `deploy/nftables.conf` (checked with `nft -c`), `deploy/sysctl-skypc.conf`.
 
-- **UDP relay port (7777)**: put `notrack` on it in the raw table (prerouting and output), so a flood does not create a conntrack
-  entry per packet. Drop IP fragments on that port (relay datagrams are small). A loose per-source meter (2000 packets/s) catches
-  one source wildly above any player. The server's own per-source sketches (section 18, Relay) are the exact limits.
-- **API port (8080)**: only on loopback; drop it on other interfaces as a second line.
+- **Read the top of the file first.** Its chains are `policy accept`: it adds protection for the relay port only and does not make
+  the host a closed firewall. To tighten the host (default drop), first accept established traffic, loopback, your SSH port, the
+  proxy's 443/80 and the relay port, and test with a timed rollback (`nft -f rules && sleep 60 && nft flush ruleset`) so a
+  mistake cannot lock you out. Loading the file twice replaces its two tables (no stacked rules).
+- **UDP relay port (7777)**: `notrack` in a chain at priority -450 (earlier than the conntrack defragmenter at -400), so a flood does not
+  create a conntrack entry per packet. **Fragments:** IPv4 fragments are reassembled before the normal input hook and a non-first
+  fragment has no UDP header, so a port match there is inert. The file therefore drops fragmented UDP by **destination address**
+  (`define relay_v4`/`relay_v6`, set them to the relay's address) in that early chain; the relay's datagrams are at most 1200 bytes, so a
+  legitimate fragment cannot exist. This drops all fragmented UDP to that address: do not share it with a service that needs them.
+  A loose per-source meter (2000 packets/s, IPv6 per /64) catches one source wildly above any player. The server's own per-source
+  sketches (section 18, Relay) are the exact limits.
+- **API port (8080)**: only on loopback; the input rule drops it on other interfaces as a second line (ports published by a container
+  runtime are DNATed and take the forward path, not this rule). A commented new-connection limit for the proxy's port is included.
 - **Spoofed-source floods** are not stopped by `notrack` or the cookies: they still reach the worker and compete with real
   handshakes in the slow lane. If HELLO/JOIN answers stall under such a flood, filter upstream (the provider's UDP rate limits).
 - **sysctl**: `net.core.rmem_max` and `net.core.wmem_max` at least 4194304 (the relay asks for `relay_socket_buffer_bytes`, 4 MiB;
@@ -396,7 +444,7 @@ sudo -u skypc skypc-server --config /etc/skypc/config.toml admin backup /var/bac
 `admin backup <path>` writes a consistent copy with SQLite's `VACUUM INTO`, while the server runs (one snapshot; writers are not
 blocked beyond SQLite's short locks). The target must not exist (it is created exclusively with mode 0600; an existing path is
 refused and left alone); the copy has no `-wal` file and opens as a normal store of the same schema version. In the container:
-`podman exec skypc-server /skypc-server --config /etc/skypc/config.toml admin backup /data/backups/x.db` (then `podman cp`).
+`podman exec skypc-server /skypc-server --config /etc/skypc/config.toml admin backup /data/backups/x.db` (then `podman cp`; the tool creates the missing `/data/backups` with mode 0700, since the image has no shell to `mkdir` with; `deploy/image-test.sh` runs exactly this). SQLite's temporary data stays in memory (`temp_store=MEMORY`), so the read-only root needs no scratch space; the peak is of the order of the store's size (tens of MiB).
 `sqlite3 <file> ".backup <copy>"` also works; **never plain `cp`** of a live store (it misses the WAL).
 
 - Run it from cron or a systemd timer (daily is enough: an account lost since the last backup just re-registers with a new tag).
@@ -508,8 +556,8 @@ address ban). To tighten: lower `auth_fail_per_src_per_s` (5), `auth_global_per_
 difficulty rises by itself above `pow_rate_threshold_per_min` (60) up to `pow_max_difficulty` (24). Raise `auth_global_per_s` only if
 the CPU allows. Never loosen the generic `404` and `401` answers.
 
-**Flood (UDP relay).** Symptoms: `shed_slow`/`shed_fast` rising, HELLO/JOIN answers slow, `egress_limited`. `notrack` and fragment drop
-should already be in place. Real clients are unaffected unless the slow lane is full (spoofed sources): filter upstream (provider
+**Flood (UDP relay).** Symptoms: `shed_slow`/`shed_fast` rising, HELLO/JOIN answers slow, `egress_limited`. `notrack` and the fragment drop
+(by relay address) should already be in place. Real clients are unaffected unless the slow lane is full (spoofed sources): filter upstream (provider
 rate limit on the UDP port), tighten the nftables meter, or lower `relay_hello_per_s`. If egress is the limit, check
 `relay_egress_bytes_per_s` against the uplink. As a last resort set `relay_enabled = false` and restart (the API and the finder keep
 working; rooms end).
@@ -538,7 +586,7 @@ the server). The per-second rate windows restart on a backward step of more than
 
 **The server will not start.** Read the first stderr line: `config: ...` (bad value or unknown key), `start: ...` (cannot bind: the
 port is taken or below 1024 without a capability; the store is newer than this build; the tag limits differ from the ones the store was
-made with; `name_denylist` is missing). The supervisor stops retrying after 5 starts in 60 s.
+made with; `name_denylist` is missing). The supervisor stops retrying after 10 starts in 300 s (`systemctl reset-failed skypc-server` after the fix).
 
 ## 17. Pre-launch checklist
 
@@ -547,7 +595,7 @@ made with; `name_denylist` is missing). The supervisor stops retrying after 5 st
 - [ ] TLS at the proxy (valid certificate), HTTP redirects to HTTPS, `proxy_read_timeout` above 35 s, no retry, no buffering,
   `trusted_client_header` + `trusted_proxy_source` set and the proxy overwrites the header (verify with two clients that they get
   different per-address buckets: `GET /healthz` is not enough).
-- [ ] `nftables.conf` loaded: `notrack` on the relay port, fragment drop; sysctl values applied (`sysctl net.core.rmem_max net.core.somaxconn`).
+- [ ] `nftables.conf` loaded with the relay addresses set (`nft list table inet skypc_raw`): `notrack` on the relay port, fragmented UDP dropped; the host's own default-drop policy tested with a rollback timer; sysctl values applied (`sysctl net.core.rmem_max net.core.somaxconn`).
 - [ ] `ulimit -n` / `LimitNOFILE` at least 65536; the start log has no `WARNING: open-file limit`.
 - [ ] NTP in slewing mode on the host; the server was started after the clock was right.
 - [ ] Threshold tuning reviewed: `new_key_wait_s` (1800), `report_mute_threshold` (6), `report_auto_mute_max_per_day` (20), `report_daily_cap`
@@ -557,6 +605,7 @@ made with; `name_denylist` is missing). The supervisor stops retrying after 5 st
 - [ ] `./dev server test`, `clippy`, `deny`, `audit` green on the release commit; `./dev server image-test` green if you ship the image.
 - [ ] A test from the game client against the public name: register (waiting the 60 s warm-up), add a friend, publish a listing, join,
   play through the relay, SIGTERM the server during a session and watch the clients resume.
+- [ ] Monitoring: an external probe of `https://<host>/healthz` through the proxy (alert after 2 misses); an alert on the failed unit (`systemctl is-failed skypc-server`, or OnFailure=, or a container restart-count alert); the 60 s relay counter line watched for `shed_*`, `egress_limited` and `refused` spikes (no metrics endpoint exists); disk space of the store directory and the backup target.
 - [ ] Logs checked: no addresses (also in the proxy log policy), the counter line appears every 60 s.
 - [ ] The privacy note (section 18) is what your player-facing text says.
 

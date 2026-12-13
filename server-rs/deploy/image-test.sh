@@ -12,7 +12,7 @@ cd "$here/.."
 podman build -t skypc-server --build-context repo="$here/../.." -f "$here/../Containerfile" "$here/.."
 podman rm -f "$name" >/dev/null 2>&1 || true
 podman volume rm -f "$vol" >/dev/null 2>&1 || true
-podman run -d --name "$name" --read-only --cap-drop=all --security-opt no-new-privileges \
+podman run -d --name "$name" --read-only --tmpfs /tmp --stop-timeout 30 --cap-drop=all --security-opt no-new-privileges \
     --memory 512m --pids-limit 256 -v "$vol:/data" \
     -v "$here/config.container.toml:/etc/skypc/config.toml:ro" \
     -p 127.0.0.1:18080:8080 -p 127.0.0.1:17777:7777/udp skypc-server
@@ -21,10 +21,31 @@ for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&
 curl -fsS http://127.0.0.1:18080/healthz
 "$dev" server test --test image -- --ignored --nocapture
 podman exec "$name" /skypc-server --config /etc/skypc/config.toml admin purge-expired
-podman exec "$name" /skypc-server --config /etc/skypc/config.toml admin backup /data/backup.db
+# the documented command (RUNBOOK section 10): the directory does not exist yet and is made by the tool
+podman exec "$name" /skypc-server --config /etc/skypc/config.toml admin backup /data/backups/skypc-test.db
+out=$(mktemp -u)
+podman cp "$name:/data/backups/skypc-test.db" "$out" && [ -s "$out" ] && echo 'backup copied out' && rm -f "$out"
 start=$(date +%s)
 podman stop -t 35 "$name" >/dev/null
 code=$(podman inspect -f '{{.State.ExitCode}}' "$name")
 took=$(( $(date +%s) - start ))
 echo "exit code $code after ${took}s"
-[ "$code" = 0 ] && [ "$took" -lt 35 ]
+if [ "$code" != 0 ] || [ "$took" -ge 35 ]; then echo "FAIL: SIGTERM exit"; exit 1; fi
+
+# Informational (not an assertion): which source address does a container see for a connection made
+# from this host, with this runtime? It decides what `trusted_proxy_source` must be (RUNBOOK section 5).
+# Needs the python:3.12-slim image to be present locally; skipped otherwise. Connections from another
+# machine cannot be made from here: whether a remote client's address survives is NOT verified by this test.
+if podman image exists docker.io/library/python:3.12-slim; then
+    podman rm -f skypc-peerprobe >/dev/null 2>&1 || true
+    podman run -d --rm --name skypc-peerprobe -p 127.0.0.1:18081:8081 docker.io/library/python:3.12-slim python3 -c "
+import socket
+t=socket.socket();t.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);t.bind(('0.0.0.0',8081));t.listen()
+while 1:
+    c,a=t.accept();print('peer',a[0],flush=True);c.close()" >/dev/null
+    sleep 2
+    python3 -c "import socket; socket.create_connection(('127.0.0.1',18081)).close()" || true
+    sleep 1
+    echo "source address seen inside the container for a loopback connection from the host: $(podman logs skypc-peerprobe 2>&1 | tail -1)"
+    podman kill skypc-peerprobe >/dev/null 2>&1 || true
+fi

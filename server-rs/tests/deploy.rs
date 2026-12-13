@@ -30,15 +30,34 @@ fn example_config_lists_every_key() {
         .collect();
     assert!(keys.len() > 100, "{}", keys.len());
     let text = read("deploy/config.toml");
+    // A key is documented by a line `key = value` or `# key = value` (anchored at the line start).
+    let documents = |k: &str| {
+        text.lines().any(|l| {
+            let l = l.trim_start();
+            let l = l.strip_prefix('#').unwrap_or(l).trim_start();
+            l.strip_prefix(k).is_some_and(|r| r.trim_start().starts_with('='))
+        })
+    };
     for k in keys {
-        assert!(text.contains(&format!("{k} = ")), "deploy/config.toml does not mention {k}");
+        assert!(documents(k), "deploy/config.toml does not document {k}");
+    }
+    // The four optional keys (unset by default) are shown as commented examples, never active.
+    let optional = ["resume_secret_path", "name_denylist", "trusted_client_header", "trusted_proxy_source"];
+    for k in optional {
+        assert!(text.lines().any(|l| l.trim_start().strip_prefix("# ").is_some_and(|r| r.starts_with(&format!("{k} = ")))), "{k} needs a `# {k} = ...` example");
+        assert!(!text.lines().any(|l| l.starts_with(&format!("{k} = "))), "{k} must stay commented");
     }
     // The commented defaults are the real defaults: uncommenting all of them loads and changes nothing.
     let uncommented: String = text
         .lines()
-        .filter(|l| !l.contains("(unset by default)"))
         .map(|l| match l.strip_prefix("# ") {
-            Some(r) if r.split(" = ").next().is_some_and(|k| k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')) && r.contains(" = ") => r.to_string(),
+            Some(r)
+                if r.contains(" = ")
+                    && !optional.iter().any(|k| r.starts_with(&format!("{k} = ")))
+                    && r.split(" = ").next().is_some_and(|k| k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')) =>
+            {
+                r.to_string()
+            }
             _ => l.to_string(),
         })
         .collect::<Vec<_>>()
