@@ -134,6 +134,9 @@ pub struct Player {
     /// Server time minus local time, from `X-Server-Time` (clients correct their clock with it).
     pub offset_ms: i64,
     pub build: Option<String>,
+    /// Sent as `X-Test-Client` (a server configured to trust that header takes it as the
+    /// client's address; the abuse suite uses it to give each client its own address).
+    pub client_ip: Option<String>,
     nonces: u64,
 }
 
@@ -149,6 +152,7 @@ impl Player {
             tag: String::new(),
             offset_ms: 0,
             build: None,
+            client_ip: None,
             nonces: 0,
         }
     }
@@ -178,6 +182,9 @@ impl Player {
             if let Some(b) = &self.build {
                 h.push(("X-Skypc-Build", b.clone()));
             }
+            if let Some(ip) = &self.client_ip {
+                h.push(("X-Test-Client", ip.clone()));
+            }
             let r = http(self.api, method, path, &h, &body).await;
             let clock_err = r.status == 401 && r.json()["error"] == "clock" && r.header("retry-after").is_none();
             if attempt == 0 && clock_err && let Some(t) = r.header("x-server-time").and_then(|t| t.parse::<i64>().ok()) {
@@ -191,7 +198,8 @@ impl Player {
 
     /// `GET /v1/register/challenge`, the proof of work, `POST /v1/register`.
     pub async fn register(&mut self, name: &str) -> Resp {
-        let ch = http(self.api, "GET", "/v1/register/challenge", &[], b"").await;
+        let via: Vec<(&str, String)> = self.client_ip.iter().map(|ip| ("X-Test-Client", ip.clone())).collect();
+        let ch = http(self.api, "GET", "/v1/register/challenge", &via, b"").await;
         assert_eq!(ch.status, 200, "{:?}", ch.json());
         let ch: Challenge = serde_json::from_slice(&ch.body).unwrap();
         let pow = solve_pow(&ch, &self.public());

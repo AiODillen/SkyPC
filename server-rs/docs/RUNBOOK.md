@@ -110,7 +110,8 @@ pseudonymous identifier; no IP address is ever written to disk.
   before a restart are refused (clients fetch a new one, a few seconds of work at most).
 - Difficulty: `pow_base_difficulty` bits (default 16) while successful registrations stay at or below
   `pow_rate_threshold_per_min` (60), one more bit per doubling above it, at most `pow_max_difficulty` (24).
-- Per-address registration bucket (`auth_register_addr_per_s` 1/s, burst 5) is checked first; the global registration
+- Per-address registration bucket (`auth_register_addr_per_s` 1/s, burst 5; an IPv6 /48 counts as one address, so a
+  site cannot rotate its /64s to take the global allowance) is checked first; the global registration
   bucket (`auth_register_per_s` 5/s, burst 20) and the global verify bucket are taken only after the challenge and
   proof of work check out, so neither one address nor junk without a valid proof can use up the global allowance.
 - A challenge more than 2 bits easier than the current difficulty is refused (clients fetch a new one).
@@ -292,6 +293,31 @@ pseudonymous identifier; no IP address is ever written to disk.
 - `main` supervises the sweep, the HTTP server and the relay worker: if any of them ends or panics the process logs
   which and exits non-zero, so the restart policy brings it back. If the relay worker ends its socket reader is
   aborted; if the reader ends the worker fails.
+
+## Capacity (load runs, `./dev server load`)
+
+Measured 2026-12-13 on one **shared vCPU** (AMD Ryzen 9 7900, 6 vCPUs shared with game servers): the whole server on
+one thread (relay reader and worker, API, sweep) pinned to one core, the load generator on the others. Details and the
+abuse results: `docs/superpowers/specs/online-abuse-results.md`.
+
+| Load | Server thread CPU | Delivered | Latency p50 / p99 |
+| --- | --- | --- | --- |
+| 100 rooms x 4 members, 20 DATA/s of 200 B each (8k in, 12k out pkt/s) | 12 % | 100 % | 0.12 / 1.2 ms |
+| 250 rooms (20k in, 30k out pkt/s) | 24 % | 100 % | 0.19 / 1.3 ms |
+| 500 rooms (40k in, 60k out pkt/s) | 45 % | 100 % | 0.38 / 2.7 ms |
+| 1000 rooms, default `relay_egress_bytes_per_s` 16 MiB/s | 59 % | 53 % (egress cap) | 0.74 / 32 ms |
+| 1000 rooms, egress cap 64 MiB/s | 83 % | 100 % | 1.3 / 27 ms |
+| 5000 presence sessions (heartbeat 15 s + held long-poll) | 7.5 % | 100 % | 0.24 / 0.9 ms |
+
+- The traffic profile (31.5 KiB/s per room) is about ten times what co-op needs; real rooms cost less.
+- About 4.5 us of the relay thread per packet (in or out); the thread tops out near 1200 rooms of this profile.
+- `relay_egress_bytes_per_s` (16 MiB/s) binds at about 530 rooms of this profile: size it to the uplink and the
+  expected traffic. Watch `egress_limited` in the counter line.
+- `events_waiters_max` (5000) is the number of long-polls held at once: 5000 online clients take them all. Raise it
+  (with `http_max_connections`, 8192) if more clients are online at the same time.
+- Ed25519 `verify_strict`: about 35 000 per CPU-second; the global signed-request cap (`auth_global_per_s` 3000) is
+  about 9 % of a core.
+- RSS: 21 MiB at 500 rooms (whole test process); a 5-minute soak at 500 rooms stayed at 21 MiB (no growth), 43 % CPU, 100 % delivered.
 
 ## Restart and drain
 

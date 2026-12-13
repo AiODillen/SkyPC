@@ -711,9 +711,12 @@ dependencies = [
 name = "skypc-server-fuzz"
 version = "0.0.0"
 dependencies = [
+ "axum",
  "ed25519-dalek",
  "libfuzzer-sys",
  "skypc-server",
+ "tokio",
+ "tower",
 ]
 
 [[package]]

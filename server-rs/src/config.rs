@@ -281,8 +281,8 @@ pub struct Config {
     pub auth_register_per_s: u32,
     /// Registration: global bucket size.
     pub auth_register_burst: u32,
-    /// Registration: per-address (IPv6: per /64) bucket refill, applied before the global
-    /// registration bucket so one address cannot drain it.
+    /// Registration: per-address (IPv6: per /48, one site) bucket refill, applied before the
+    /// global registration bucket so one address cannot drain it.
     pub auth_register_addr_per_s: u32,
     /// Registration: per-address bucket size.
     pub auth_register_addr_burst: u32,

@@ -715,8 +715,9 @@ impl Auth {
     }
 
     /// First stage of [`Auth::gate_register`]: the per-address buckets only (address, IPv6
-    /// /48, per-address registration). The `register` handler does the cheap checks (body,
-    /// name, challenge MAC and proof of work) after this stage and takes the global tokens
+    /// /48, per-address registration, which counts an IPv6 /48 as one address). The `register`
+    /// handler does the cheap checks (body, name, challenge MAC and proof of work) after this
+    /// stage and takes the global tokens
     /// ([`Auth::gate_register_global`]) only when they pass, so junk without a valid proof
     /// cannot drain the global registration bucket.
     ///
@@ -725,7 +726,9 @@ impl Auth {
     pub fn gate_register_addr(&self, addr: IpAddr) -> Result<AddrGate, AuthError> {
         let now = self.now_ms();
         self.address_buckets(addr, now)?;
-        if !self.register_by_addr.allow(&bucket_ip(addr), now, 1.0) {
+        // Keyed by the IPv6 /48 (one site), not the /64: a site rotating through its 65536
+        // /64s must not take the global registration allowance from everyone else.
+        if !self.register_by_addr.allow(&bucket_ip48(addr), now, 1.0) {
             return Err(AuthError::Limited);
         }
         Ok(AddrGate { _private: () })

@@ -12,6 +12,9 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 ed25519-dalek = "3"
 skypc-server = { path = "..", features = ["testing"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "original-uri"] }
+tokio = { version = "1", features = ["rt"] }
+tower = { version = "0.5", features = ["util"] }
 
 # Its own workspace: the fuzz crate stays out of the server's lock file and `cargo deny`.
 [workspace]
@@ -34,6 +37,13 @@ bench = false
 [[bin]]
 name = "relay_inbound"
 path = "fuzz_targets/relay_inbound.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http_signed_request"
+path = "fuzz_targets/http_signed_request.rs"
 test = false
 doc = false
 bench = false
