@@ -2,8 +2,10 @@
 //! release mode, one at a time.
 //!
 //! The server runs in this process on **one thread** (a current-thread Tokio runtime: the relay's
-//! reader and worker, the API and the sweep share it), pinned to CPU 0 with `taskset`; the load
-//! generator runs on the other CPUs. Measured: relay throughput, per-packet latency percentiles
+//! reader and worker, the API and the sweep share it), pinned with `taskset` to the first CPU of
+//! the process's allowed set (`Cpus_allowed_list`); the load generator runs on the others. The
+//! server-thread CPU figure is that thread's `schedstat`: the store's writer thread (a separate
+//! OS thread, SQLite) is not in it, but in the whole-process figure. Measured: relay throughput, per-packet latency percentiles
 //! (send to open at the receiver), server-thread CPU time per packet (`/proc/.../schedstat`),
 //! process RSS growth, shed and drop counters (the relay's own counter line, every second).
 //!
@@ -36,8 +38,37 @@ use tokio::sync::{oneshot, watch};
 
 const MEASURE: Duration = Duration::from_secs(30);
 const WARMUP: Duration = Duration::from_secs(5);
-const SERVER_CPU: &str = "0";
-const LOAD_CPUS: &str = "1-5";
+
+/// The CPUs this process may run on (`Cpus_allowed_list` of `/proc/self/status`, e.g. "0-5" or
+/// "2,4-7"), expanded.
+fn allowed_cpus() -> Vec<u32> {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let list = status.lines().find_map(|l| l.strip_prefix("Cpus_allowed_list:")).unwrap().trim().to_string();
+    let mut cpus = Vec::new();
+    for part in list.split(',') {
+        match part.split_once('-') {
+            Some((a, b)) => cpus.extend(a.parse::<u32>().unwrap()..=b.parse::<u32>().unwrap()),
+            None => cpus.push(part.parse().unwrap()),
+        }
+    }
+    cpus
+}
+
+/// (server CPU, load-generator CPUs) for `taskset -c`: the first allowed CPU for the server,
+/// the rest for the generator. Read at run time, not hard-coded, so a container or cgroup with
+/// another CPU set works. Needs at least two CPUs.
+/// Read once, before any pinning narrows the set.
+fn cpu_split() -> (String, String) {
+    static SPLIT: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
+    SPLIT
+        .get_or_init(|| {
+            let cpus = allowed_cpus();
+            assert!(cpus.len() >= 2, "load runs need at least 2 CPUs, have {cpus:?}");
+            let rest: Vec<String> = cpus[1..].iter().map(u32::to_string).collect();
+            (cpus[0].to_string(), rest.join(","))
+        })
+        .clone()
+}
 
 fn taskset(args: &[&str]) {
     let ok = std::process::Command::new("taskset").args(args).output().map(|o| o.status.success()).unwrap_or(false);
@@ -114,7 +145,7 @@ struct Ready {
 impl Server {
     fn start(config: Config) -> Self {
         let pid = std::process::id().to_string();
-        taskset(&["-a", "-p", "-c", LOAD_CPUS, &pid]);
+        taskset(&["-a", "-p", "-c", &cpu_split().1, &pid]);
         let clock = Arc::new(JumpClock::new(harness::T0));
         let (logger, log) = skypc_server::logging::LineLogger::capture();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Ready>();
@@ -123,7 +154,7 @@ impl Server {
         let skew_ms = config.clock_skew_s * 1000;
         let thread = std::thread::spawn(move || {
             let tid = my_tid();
-            taskset(&["-p", "-c", SERVER_CPU, &tid]);
+            taskset(&["-p", "-c", &cpu_split().0, &tid]);
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             tracing::subscriber::with_default(logger, || {
                 rt.block_on(async move {
@@ -211,7 +242,7 @@ fn key(seed: u32) -> SigningKey {
 #[ignore = "load: ./dev server load"]
 fn ed25519_verifies_per_second_one_core() {
     let h = std::thread::spawn(|| {
-        taskset(&["-p", "-c", SERVER_CPU, &my_tid()]);
+        taskset(&["-p", "-c", &cpu_split().0, &my_tid()]);
         let k = key(1);
         let vk = k.verifying_key();
         let msgs: Vec<(Vec<u8>, ed25519_dalek::Signature)> = (0..256u32)
@@ -602,4 +633,78 @@ fn presence_5000_sessions() {
     drop(rt);
     server.stop();
     assert!(okn > 0);
+}
+
+/// Review I2: the end-to-end server CPU of a forged-signature flood at 3000 requests a second
+/// (each a new TCP connection: accept, HTTP parse, the source gate, the key lookup, the global
+/// bucket, a 200-byte body read, SHA-256 and one failing `verify_strict`), from 3000 client
+/// addresses at 1/s each (within their failure allowance, so every request reaches the verify).
+#[test]
+#[ignore = "load: ./dev server load"]
+fn forged_flood_cpu_3000_per_s() {
+    const RATE: u64 = 3000;
+    let server = Server::start(load_config());
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
+    let victim = key(7);
+    let clock = server.clock.clone();
+    let store = server.state.store().clone();
+    rt.block_on(async { store.assign_tag_async(victim.verifying_key().to_bytes(), "Ash", clock.now_ms() - harness::DAY).await.unwrap() });
+    let auth = server.state.auth();
+    let api = server.api;
+    let statuses = Arc::new(Mutex::new(std::collections::BTreeMap::<u16, u64>::new()));
+    let run = |secs: u64, statuses: Arc<Mutex<std::collections::BTreeMap<u16, u64>>>| {
+        let clock = clock.clone();
+        let victim = victim.clone();
+        rt.block_on(async move {
+            let mut tick = tokio::time::interval(Duration::from_millis(10));
+            let mut handles = Vec::new();
+            let mut i = 0u64;
+            for _ in 0..secs * 100 {
+                tick.tick().await;
+                for _ in 0..RATE / 100 {
+                    i += 1;
+                    let src = i % RATE;
+                    let ip = format!("11.{}.{}.1", src / 250, src % 250);
+                    let mut n = [0u8; 16];
+                    n[..8].copy_from_slice(&i.to_be_bytes());
+                    let body = [b'x'; 200];
+                    let mut h = testclient::sign_headers(&victim, harness::AUD, "POST", "/v1/friends/request", &body, clock.now_ms(), &n);
+                    for (k, v) in &mut h {
+                        if k.eq_ignore_ascii_case("x-skypc-sig") {
+                            *v = "07".repeat(64);
+                        }
+                    }
+                    h.push(("X-Test-Client", ip));
+                    let statuses = statuses.clone();
+                    handles.push(tokio::spawn(async move {
+                        let st = http_status(api, "POST", "/v1/friends/request", &h, &body).await.unwrap_or(0);
+                        *statuses.lock().unwrap().entry(st).or_default() += 1;
+                    }));
+                }
+            }
+            for h in handles {
+                let _ = h.await;
+            }
+        });
+    };
+    run(3, statuses.clone());
+    statuses.lock().unwrap().clear();
+    let (c0, v0, t0) = (cpu_ns(&server.tid), auth.verifies(), Instant::now());
+    run(10, statuses.clone());
+    let wall = t0.elapsed().as_secs_f64();
+    let (c1, v1) = (cpu_ns(&server.tid), auth.verifies());
+    let st = statuses.lock().unwrap().clone();
+    let n: u64 = st.values().sum();
+    let cpu = (c1 - c0) as f64 / 1e9;
+    let us = cpu * 1e6 / n.max(1) as f64;
+    println!(
+        "LOAD | forged-signature flood, new connection per request | {:.0} req/s for {wall:.1} s, statuses {st:?}, verifies {} | server thread CPU {:.1} % of one core, {us:.0} us per forged request end to end | at 6000/s (auth_global_per_s): about {:.0} % of one core |",
+        n as f64 / wall,
+        v1 - v0,
+        100.0 * cpu / wall,
+        us * 6000.0 / 1e4,
+    );
+    drop(rt);
+    server.stop();
+    assert!(st.get(&401).copied().unwrap_or(0) * 10 >= n * 9, "forged requests reach the verify and get 401: {st:?}");
 }

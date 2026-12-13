@@ -47,6 +47,12 @@ fn world() -> &'static World {
             auth_global_burst: 1_000_000,
             auth_key_per_s: 500,
             auth_key_burst: 1000,
+            // Most fuzz inputs fail verification from one address: without this the source gate
+            // answers 429 to everything after the first few and the handlers are never reached.
+            auth_fail_per_src_per_s: 60_000,
+            auth_fail_per_48_per_s: 60_000,
+            auth_fail_per_32_per_s: 60_000,
+            auth_fail_shared_per_s: 60_000,
             friend_req_key_per_min: 60_000,
             friend_req_key_burst: 1000,
             friend_req_addr_per_min: 60_000,

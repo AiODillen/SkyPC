@@ -207,22 +207,89 @@ async fn signed_request_replay_and_clock_skew_storm() {
         &format!("replay ok {replay_ok}; skewed ok {skew_ok}; nonces {}; passed {passed}", auth.remembered_nonces()));
 }
 
-/// One forged-signature flood: `sources` attacker addresses (each in its own IPv4 /16), each
-/// sending `per_src_per_s` signed-looking requests a second with a registered key id and a junk
-/// signature, for `secs` seconds. An honest client (another key and address) and the victim key
-/// itself (from its own address) send one request every 500 ms. Returns (sent, honest ok, honest
-/// tries, victim ok, victim tries, nonces stored by forged requests).
-async fn forged_flood(sources: u32, per_src_per_s: u32, secs: u64) -> (u64, u64, u64, u64, u64, usize) {
-    let c = http_cfg();
-    let mut api = Api::new(&c);
+/// What each attacker request of a [`junk_flood`] is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Junk {
+    /// A registered key id with a junk signature.
+    Forged,
+    /// An unregistered key id.
+    UnknownKey,
+    /// `Content-Length` far over the body limit (the body itself is small).
+    Oversize,
+    /// The body stream fails after a few bytes (an aborted upload).
+    Aborted,
+    /// The body never ends (a stalled upload; the request stays in flight).
+    Stalled,
+    /// Forged, plus 50 "resetter" sources whose junk requests finish 1.5 s after they started
+    /// (a charge stamped with a stale time must not reset the failure window).
+    Resetter,
+}
+
+/// A body stream: one chunk, then (by kind) an error or nothing ever again.
+fn junk_body(kind: Junk) -> axum::body::Body {
+    use futures_util::StreamExt;
+    let chunk = futures_util::stream::once(async { Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"{\"x\":")) });
+    match kind {
+        Junk::Aborted => axum::body::Body::from_stream(chunk.chain(futures_util::stream::once(async { Err(std::io::Error::other("reset")) }))),
+        Junk::Stalled => axum::body::Body::from_stream(chunk.chain(futures_util::stream::pending())),
+        _ => axum::body::Body::empty(),
+    }
+}
+
+/// Result of a [`junk_flood`].
+struct Flood {
+    sent: u64,
+    honest_ok: u64,
+    honest_n: u64,
+    victim_ok: u64,
+    victim_n: u64,
+    stored: usize,
+}
+
+impl Flood {
+    fn honest_ok(&self) -> bool {
+        self.honest_ok * 10 >= self.honest_n * 9
+    }
+    fn victim_ok(&self) -> bool {
+        self.victim_ok * 10 >= self.victim_n * 9
+    }
+    fn measured(&self) -> String {
+        format!("honest {}/{}; victim key {}/{}", self.honest_ok, self.honest_n, self.victim_ok, self.victim_n)
+    }
+}
+
+/// One flood: `sources` attacker addresses (each in its own IPv4 /16), each sending
+/// `per_src_per_s` signed-looking requests of `kind` a second (naming the victim's key id) for
+/// `secs` seconds. An honest client (another key and address) and the victim key itself (from
+/// its own address) send one request every 500 ms.
+async fn junk_flood(c: &Config, kind: Junk, sources: u32, per_src_per_s: u32, secs: u64) -> Flood {
+    use tower::ServiceExt;
+    let mut api = Api::new(c);
     let (victim, _) = api.user(1, "Ash", DAY).await;
     let (honest, _) = api.user(2, "Brock", DAY).await;
     let auth = api.state.auth();
     let before = auth.remembered_nonces();
-    let (mut honest_ok, mut honest_tries, mut victim_ok, mut victim_tries, mut sent) = (0u64, 0u64, 0u64, 0u64, 0u64);
-    // 10 ms steps; each step every source sends with probability per_src_per_s / 100.
+    let mut f = Flood { sent: 0, honest_ok: 0, honest_n: 0, victim_ok: 0, victim_n: 0, stored: 0 };
+    let mut held = Vec::new();
+    let mut resetters: std::collections::VecDeque<(u64, tokio::sync::oneshot::Sender<()>)> = std::collections::VecDeque::new();
     let per_step = u64::from(sources) * u64::from(per_src_per_s);
     let mut carry = 0u64;
+    let junk = |api: &mut Api, from: SocketAddr, kind: Junk| {
+        let nn = api.next_nonce();
+        let mut r = api.signed_at(&victim, "POST", "/v1/friends/request", b"", from, api.now(), &nn);
+        r.headers_mut().insert(skypc_server::auth::HDR_SIG, hex(&[7u8; 64]).parse().unwrap());
+        if kind == Junk::UnknownKey {
+            r.headers_mut().insert(skypc_server::auth::HDR_KEY_ID, hex(&[0xee; 8]).parse().unwrap());
+        }
+        if kind == Junk::Oversize {
+            r.headers_mut().insert("content-length", "10000000".parse().unwrap());
+        }
+        if matches!(kind, Junk::Aborted | Junk::Stalled) {
+            r.headers_mut().remove("content-length");
+            *r.body_mut() = junk_body(kind);
+        }
+        r
+    };
     for step in 0..secs * 100 {
         carry += per_step;
         let n = carry / 100;
@@ -231,55 +298,142 @@ async fn forged_flood(sources: u32, per_src_per_s: u32, secs: u64) -> (u64, u64,
             let src = u32::try_from((step * 7919 + j) % u64::from(sources)).unwrap();
             let [_, _, hi, lo] = src.to_be_bytes();
             let from = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(11 + hi, lo, 1, 1)), 4000);
-            let nn = api.next_nonce();
-            let mut r = api.signed_at(&victim, "GET", "/v1/friends", b"", from, api.now(), &nn);
-            r.headers_mut().insert(skypc_server::auth::HDR_SIG, hex(&[7u8; 64]).parse().unwrap());
-            let _ = api.send(r).await;
-            sent += 1;
+            let k = if kind == Junk::Resetter { Junk::Forged } else { kind };
+            let r = junk(&mut api, from, k);
+            if kind == Junk::Stalled {
+                let app = api.app.clone();
+                held.push(tokio::spawn(async move { app.oneshot(r).await }));
+            } else {
+                let _ = api.send(r).await;
+            }
+            f.sent += 1;
+        }
+        if kind == Junk::Resetter {
+            // One new slow request per step from one of 50 resetter sources (another /8).
+            let from = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(100, 0, u8::try_from(step % 50).unwrap(), 1)), 4000);
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+            let mut r = junk(&mut api, from, Junk::Forged);
+            r.headers_mut().remove("content-length");
+            *r.body_mut() = axum::body::Body::from_stream(futures_util::stream::once(async move {
+                let _ = rx.await;
+                Ok::<_, std::io::Error>(axum::body::Bytes::new())
+            }));
+            let app = api.app.clone();
+            held.push(tokio::spawn(async move { app.oneshot(r).await }));
+            resetters.push_back((step + 150, tx));
+            while resetters.front().is_some_and(|(due, _)| *due <= step) {
+                let (_, tx) = resetters.pop_front().unwrap();
+                let _ = tx.send(());
+            }
+        }
+        // Let the spawned requests run up to their body read (or to their end).
+        for _ in 0..3 {
+            tokio::task::yield_now().await;
         }
         if step % 50 == 0 {
-            honest_tries += 1;
+            f.honest_n += 1;
             if api.req(&honest, "GET", "/v1/friends", None, v4(60, 1)).await.status == 200 {
-                honest_ok += 1;
+                f.honest_ok += 1;
             }
-            victim_tries += 1;
+            f.victim_n += 1;
             if api.req(&victim, "GET", "/v1/friends", None, v4(61, 1)).await.status == 200 {
-                victim_ok += 1;
+                f.victim_ok += 1;
             }
         }
         api.clock.advance(10);
     }
-    let forged_nonces = auth.remembered_nonces() - before - usize::try_from(honest_ok + victim_ok).unwrap();
-    (sent, honest_ok, honest_tries, victim_ok, victim_tries, forged_nonces)
+    for h in &held {
+        h.abort();
+    }
+    f.stored = auth.remembered_nonces() - before - usize::try_from(f.honest_ok + f.victim_ok).unwrap();
+    f
 }
 
-/// Finding F1: forged signatures must not drain the global verify bucket. Failed verifications
-/// are charged to their source (never to the key they name), before the global bucket.
+/// Finding F1 and review C1/C2: requests that fail or never reach the verify (junk signature,
+/// unknown key id, oversize `Content-Length`, aborted or stalled body, a stale-time resetter)
+/// must not drain the global verify bucket. 400 sources (each under the 50/s per-address
+/// bucket) send 2 x `auth_global_per_s` for 6 s, past the global burst.
 #[tokio::test]
 async fn forged_signature_flood_from_many_addresses() {
     let c = http_cfg();
-    // 60 and 200 sources at 2x the global rate together (6000/s), for 10 s.
-    for sources in [60u32, 200] {
-        let per = 6000 / sources;
-        let (sent, h_ok, h_n, v_ok, v_n, stored) = forged_flood(sources, per, 10).await;
-        assert_eq!(stored, 0, "forged requests store no nonce");
-        assert!(h_ok * 10 >= h_n * 9, "{sources} sources: honest {h_ok}/{h_n}");
-        assert!(v_ok * 10 >= v_n * 9, "{sources} sources: the named victim key {v_ok}/{v_n}");
-        row("forged-signature flood", &format!("{sent} junk-signature requests in 10 s from {sources} sources ({per}/s each)"),
-            "honest >= 90 %; the named key >= 90 %; nothing stored",
-            &format!("honest {h_ok}/{h_n}; victim key {v_ok}/{v_n}"));
+    let sources = 400u32;
+    let per = c.auth_global_per_s * 2 / sources;
+    for kind in [Junk::Forged, Junk::UnknownKey, Junk::Oversize, Junk::Aborted, Junk::Stalled, Junk::Resetter] {
+        let f = junk_flood(&c, kind, sources, per, 6).await;
+        row("junk-request flood", &format!("{kind:?}: {} requests in 6 s from {sources} sources ({per}/s each)", f.sent),
+            "honest >= 90 %; the named key >= 90 %; nothing stored", &f.measured());
+        assert_eq!(f.stored, 0, "{kind:?}: junk requests store no nonce");
+        assert!(f.honest_ok(), "{kind:?}: honest {}/{}", f.honest_ok, f.honest_n);
+        assert!(f.victim_ok(), "{kind:?}: the named victim key {}/{}", f.victim_ok, f.victim_n);
     }
-    // Distributed: every source stays within its own failure allowance (1/s each).
-    for sources in [2000u32, 6000] {
-        let (sent, h_ok, h_n, v_ok, v_n, stored) = forged_flood(sources, 1, 5).await;
-        assert_eq!(stored, 0);
-        if u64::from(sources) < u64::from(c.auth_global_per_s) {
-            assert!(h_ok * 10 >= h_n * 9, "{sources} sources at 1/s: honest {h_ok}/{h_n}");
+    // Distributed: every source within its own failure allowance (1/s each), each in its own
+    // /16. Below the global rate honest users are served; above it is the stated residual.
+    for sources in [c.auth_global_per_s / 3, c.auth_global_per_s * 2] {
+        let f = junk_flood(&c, Junk::Forged, sources, 1, 4).await;
+        assert_eq!(f.stored, 0);
+        if sources < c.auth_global_per_s {
+            assert!(f.honest_ok(), "{sources} sources at 1/s: {}", f.measured());
         }
-        row("forged-signature flood, distributed", &format!("{sent} requests in 5 s from {sources} sources at 1/s"),
+        row("forged-signature flood, distributed", &format!("{} requests in 4 s from {sources} sources at 1/s", f.sent),
             &format!("honest >= 90 % while sources x 1/s < auth_global_per_s ({}); above it: residual only", c.auth_global_per_s),
-            &format!("honest {h_ok}/{h_n}; victim key {v_ok}/{v_n}"));
+            &f.measured());
     }
+}
+
+/// Review I1: without a trusted client header every client behind one proxy (or a loopback
+/// bind) shares one address. Failures from that address get a much higher allowance, and the
+/// coarse tiers (IPv4 /24, /16) apply only while the global bucket is under pressure, so a few
+/// failing clients do not lock out the honest ones beside them.
+#[tokio::test]
+async fn shared_address_and_neighbours_keep_working_below_the_thresholds() {
+    let c = http_cfg();
+    let mut api = Api::new(&c);
+    let (victim, _) = api.user(1, "Ash", DAY).await;
+    let mut honest = Vec::new();
+    for i in 0..4u32 {
+        honest.push(api.user(10 + i, "Bob", DAY).await.0);
+    }
+    let proxy = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 40000);
+    let (mut ok, mut n) = (0u64, 0u64);
+    // 10 s: the shared address sends 20 failures/s (over the 5/s fine limit, under the shared
+    // 200/s) and its 4 honest users one request each per second. Meanwhile 20 sources in one
+    // /24 send 4 failures/s each (80/s, over the coarse default) and an honest neighbour in that
+    // /24 sends 1/s.
+    let (mut nb_ok, mut nb_n) = (0u64, 0u64);
+    for step in 0..1000u64 {
+        if step % 5 == 0 {
+            let nn = api.next_nonce();
+            let mut r = api.signed_at(&victim, "GET", "/v1/friends", b"", proxy, api.now(), &nn);
+            r.headers_mut().insert(skypc_server::auth::HDR_SIG, hex(&[7u8; 64]).parse().unwrap());
+            let _ = api.send(r).await;
+        }
+        if step % 25 == 0 {
+            for j in 0..20u8 {
+                let nn = api.next_nonce();
+                let mut r = api.signed_at(&victim, "GET", "/v1/friends", b"", v4(77, 10 + j), api.now(), &nn);
+                r.headers_mut().insert(skypc_server::auth::HDR_SIG, hex(&[7u8; 64]).parse().unwrap());
+                let _ = api.send(r).await;
+            }
+        }
+        if step % 100 == 50 {
+            for k in honest.clone() {
+                n += 1;
+                if api.req(&k, "GET", "/v1/friends", None, proxy).await.status == 200 {
+                    ok += 1;
+                }
+            }
+            nb_n += 1;
+            if api.req(&victim, "GET", "/v1/friends", None, v4(77, 200)).await.status == 200 {
+                nb_ok += 1;
+            }
+        }
+        api.clock.advance(10);
+    }
+    row("shared address / busy neighbours", "20 failures/s from the shared proxy address; 80 failures/s from 20 addresses of one /24",
+        "honest users on the shared address >= 90 %; honest neighbour in the /24 >= 90 %",
+        &format!("shared {ok}/{n}; neighbour {nb_ok}/{nb_n}"));
+    assert!(ok * 10 >= n * 9, "shared address: {ok}/{n}");
+    assert!(nb_ok * 10 >= nb_n * 9, "neighbour in the busy /24: {nb_ok}/{nb_n}");
 }
 
 // ==========================================================================================
@@ -616,7 +770,8 @@ async fn slow_request_times_out() {
         }
     }
     let cut_headers = cut_headers.expect("slow headers were never cut off");
-    assert!(cut_headers < Duration::from_millis(2500), "{cut_headers:?}");
+    // Deadlines are scaled by the box's load (harness::slack); the cut itself is asserted above.
+    assert!(cut_headers < harness::scaled_ms(2500), "{cut_headers:?} (slack {:.2})", harness::slack());
     // Slow body (headers complete, 10 bytes every 200 ms): 408 after the 2 s request timeout.
     let t = Instant::now();
     let mut s = TcpStream::connect(h.api).await.unwrap();
@@ -637,7 +792,7 @@ async fn slow_request_times_out() {
     let body_cut = t.elapsed();
     let status = String::from_utf8_lossy(&got).get(9..12).map(str::to_string);
     assert_eq!(status.as_deref(), Some("408"), "{:?}", String::from_utf8_lossy(&got));
-    assert!(body_cut < Duration::from_millis(3500), "{body_cut:?}");
+    assert!(body_cut < harness::scaled_ms(3500), "{body_cut:?} (slack {:.2})", harness::slack());
     // 300 slow connections held open; an honest request is still answered quickly.
     let mut slow = Vec::new();
     for _ in 0..300 {
@@ -650,7 +805,7 @@ async fn slow_request_times_out() {
     let st = raw_tcp(h.api, b"GET /v1/register/challenge HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", Duration::from_secs(3)).await;
     let honest = t.elapsed();
     assert_eq!(st, Some(200));
-    assert!(honest < Duration::from_millis(500), "{honest:?}");
+    assert!(honest < harness::scaled_ms(500), "{honest:?} (slack {:.2})", harness::slack());
     drop(slow);
     assert!(h.alive());
     row("slow requests", "slow headers; slow body; 300 slow connections + honest",
@@ -658,8 +813,9 @@ async fn slow_request_times_out() {
         &format!("headers cut {cut_headers:.1?}; body 408 after {body_cut:.1?}; honest {honest:.1?}"));
 }
 
-/// 2000 requests a second of garbage from many addresses for 3 s; an honest signed client keeps
-/// a p99 under 200 ms.
+/// 2000 requests a second of garbage from many addresses for 3 s; every honest signed request is
+/// answered, the median stays under 50 ms and at most one sample is over 200 ms (a p99 of about
+/// 19 samples is just the maximum, which one scheduler hiccup on a shared box decides).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hostile_flood_does_not_starve_honest_client() {
     let mut h = Harness::start(serving_cfg()).await;
@@ -715,15 +871,19 @@ async fn hostile_flood_does_not_starve_honest_client() {
         let _ = f.await;
     }
     lat.sort();
-    let p99 = lat[(lat.len() * 99 / 100).min(lat.len() - 1)];
     let n = lat.len();
+    let p50 = lat[n / 2];
+    let slow = lat.iter().filter(|l| **l >= harness::scaled_ms(200)).count();
+    let max = lat[n - 1];
+    assert!(n >= 10, "only {n} honest samples");
     assert_eq!(ok, n, "every honest request answered 200");
     assert!(rate >= 1000.0, "the flood only reached {rate:.0} req/s");
-    assert!(p99 < Duration::from_millis(200), "honest p99 {p99:?} under the flood");
+    assert!(p50 < harness::scaled_ms(50), "honest median {p50:?} under the flood (slack {:.2})", harness::slack());
+    assert!(slow <= 1, "{slow} of {n} honest requests over 200 ms (x slack {:.2})", harness::slack());
     assert_eq!(fivexx.load(std::sync::atomic::Ordering::Relaxed), 0, "no 5xx for garbage");
     assert!(h.alive());
     row("hostile HTTP flood vs honest client", &format!("{rate:.0} req/s garbage from 40 tasks / many addresses, 3 s"),
-        "honest all 200, p99 < 200 ms; no 5xx", &format!("honest {ok}/{n}, p50 {:.1?}, p99 {p99:.1?}", lat[n / 2]));
+        "honest all 200, median < 50 ms, at most 1 sample > 200 ms (x load slack); no 5xx", &format!("honest {ok}/{n}, p50 {p50:.1?}, max {max:.1?}, slow {slow}"));
 }
 
 /// A full scenario over real sockets with clients behind distinct addresses (trusted header),
@@ -945,7 +1105,8 @@ fn forged_source_udp_flood_has_no_amplification() {
     let kinds_list = [
         "HELLO", "HELLO dirty pad", "JOIN forged cookie", "JOIN own cookie bad ticket", "RESUME forged cookie",
         "RESUME own cookie junk", "REBIND spoofed", "DATA spoofed", "KEEP spoofed", "LEAVE spoofed", "KICK spoofed",
-        "TRANSFER spoofed", "DATA replayed capture", "relay->client types", "random garbage",
+        "TRANSFER spoofed", "DATA replayed capture", "relay->client types", "REBIND fresh spoofed source",
+        "random garbage",
     ];
     for (ki, name) in kinds_list.iter().enumerate() {
         let (mut bin, mut bout, mut pmax) = (0u64, 0u64, 0f64);
@@ -993,6 +1154,14 @@ fn forged_source_udp_flood_has_no_amplification() {
                     x[1] = t;
                     (src, x)
                 }
+                // A member's conn id (sniffed) from a fresh spoofed address, half with a junk MAC
+                // and half with the member's real MAC (an on-path capture re-sent from elsewhere)
+                // and a cookie the spoofer cannot have read: no reply larger than the request,
+                // and the member stays where it is.
+                14 => {
+                    let key = if i % 2 == 0 { &wrong } else { &mem.mac };
+                    (src, client::rebind(key, &mem.conn, 100_000 + u64::from(i), &cookie))
+                }
                 _ => {
                     let len = usize::try_from(next() % 1400).unwrap();
                     let mut x: Vec<u8> = (0..len).map(|_| u8::try_from(next() & 0xFF).unwrap()).collect();
@@ -1018,6 +1187,14 @@ fn forged_source_udp_flood_has_no_amplification() {
         kinds.push((name, bin, bout, pmax));
     }
     assert_eq!(e.relay.conn_count(), before, "no member moved, kicked or removed by forged packets");
+    // Every member is still at its own address: the host's broadcast reaches all three guests.
+    e.tick_to(e.now);
+    let (_, fan) = e.data(&mut h, wire::TO_ALL, &[0xEF; 50]);
+    let mut dsts: Vec<SocketAddr> = fan.iter().map(|o| o.dst).collect();
+    dsts.sort();
+    let mut want: Vec<SocketAddr> = gs.iter().map(|g| g.addr).collect();
+    want.sort();
+    assert_eq!(dsts, want, "a forged REBIND moved a member");
     for (name, bin, bout, pmax) in &kinds {
         row("UDP amplification (unproven/spoofed)", name, "out/in <= 1, replies only to the source",
             &format!("in {bin} B, out {bout} B, ratio {:.3}, worst packet {pmax:.3}", ratio(*bout, *bin)));

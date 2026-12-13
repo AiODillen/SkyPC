@@ -80,11 +80,13 @@ Checks, in this order (a client sees only the first failure):
 1. Per-address buckets (IPv4 address or IPv6 /64, plus a per-/48 bucket for IPv6): `429 rate_limited`.
 2. Header syntax: `401 unauthorized`. Time: `ts` must be within 60 s (`clock_skew_s`) of the server's clock, else
    `401 clock`.
-3. The source's allowance of failed verifications (a few per second per address, more per /48 and /32): `429
-   rate_limited`. Key lookup: an unknown key id is `401 unauthorized` and counts as a failure of the source.
-4. Global verify bucket: `429 rate_limited`. Body size: `413 too_large`. `verify_strict`: `401 unauthorized` (a bad
-   signature, which counts as a failure of the source; a ban and a replayed nonce answer the same). A client that
-   gets `401 unauthorized` must not retry in a tight loop: its address would be limited.
+3. A declared `Content-Length` over the body limit: `413 too_large`. Then the source's allowance of unproven
+   attempts (each request counts until its signature verifies; a few per second per address, more per /48 and /32
+   while the server is busy): `429 rate_limited`.
+4. Global verify bucket: `429 rate_limited` (also for an unknown key id). Key lookup and `verify_strict`: `401
+   unauthorized` (an unknown key, a bad signature, a ban and a replayed nonce all answer the same). A body over the
+   limit while reading: `413 too_large`. A client that gets `401 unauthorized` must not retry in a tight loop: its
+   address would be limited.
 5. Per-key bucket (`auth_key_per_s` 10/s, burst 40): `429 rate_limited`. Live nonces per key are capped (`429`).
 
 **Clock correction.** Every error answer carries `X-Server-Time` (decimal ms) and `server_ms` in the body. On

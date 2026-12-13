@@ -34,16 +34,19 @@
 //!    up to one skew ahead, so for about 60 s after each start every request gets `401 clock`.
 //!    These warm-up answers also carry `Retry-After` (seconds until the warm-up ends), which
 //!    tells them apart from a wrong client clock.
-//! 3. The source's failure allowance (`auth_fail_per_{src,48,32}_per_s`: failed
-//!    verifications per second per /64, /48 and /32, IPv4 /32, /24 and /16; a fixed-size,
-//!    allocation-free sketch): a source past it gets `429` before anything below. Then the key
-//!    lookup by key id ([`KeyLookup`], cached by the store): an unknown key id is a failure of
-//!    the source, `401`, without a verify. Failures are charged to the source only, never to
-//!    the key a request names, so forged requests cannot lock a key out.
-//! 4. Global bucket (`auth_global_*`) in front of the expensive work: `429`. Only sources within
-//!    their failure allowance reach it, so many forging sources cannot drain it (finding F1).
-//! 5. Body size against `Config::body_limit_bytes` (`413`), then `verify_strict` (rejects
-//!    small-order keys and non-canonical signatures): `401`, charged to the source.
+//! 3. A declared `Content-Length` over `Config::body_limit_bytes`: `413`, nothing charged.
+//! 4. The source gate (`auth_fail_*`, a fixed-size, allocation-free keyed sketch, window moving
+//!    forward only): every request is charged to its source here and refunded only when its
+//!    signature verifies, so junk signatures, unknown key ids, aborted or stalled bodies and
+//!    time in flight count against the source, never against the key a request names. The fine
+//!    tier (/64, IPv4 /32) always applies, with `auth_fail_shared_per_s` for a loopback or
+//!    private peer when no trusted client header is set; the coarse tiers (/48 and /32, IPv4 /24
+//!    and /16) only while the global bucket is below half full. Past it: `429`.
+//! 5. Global bucket (`auth_global_*`): `429`, taken before the key lookup shows anything, so an
+//!    empty bucket answers known and unknown key ids alike. Then the key lookup ([`KeyLookup`]):
+//!    an unknown key id gets `401` (the same answer as a bad signature; no verify, the token is
+//!    given back), the body (`413` past the limit) and `verify_strict` (rejects small-order keys
+//!    and non-canonical signatures): `401`.
 //! 6. Ban ([`BanCheck`], `401`) and per-key bucket (`429`), before anything is stored.
 //! 7. Nonce window (replay, `401`) with a per-key quota of live nonces
 //!    ([`Config::auth_nonce_quota_per_key`], `429`) so one key cannot fill the shared memory.
@@ -68,6 +71,7 @@
 //! without the middleware refuses with `401` (fail closed).
 use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::Json;
@@ -586,6 +590,8 @@ pub struct Auth {
     register_by_addr: KeyedLimiter<IpAddr>,
     by_key: KeyedLimiter<[u8; 32]>,
     failures: Mutex<SourceLimit>,
+    fail_shared_per_s: u32,
+    verifies: AtomicU64,
     client_header: Option<HeaderName>,
     proxy_source: Option<IpAddr>,
 }
@@ -677,9 +683,18 @@ impl Auth {
                 config.auth_fail_per_48_per_s,
                 config.auth_fail_per_32_per_s,
             )),
+            fail_shared_per_s: config.auth_fail_shared_per_s,
+            verifies: AtomicU64::new(0),
             client_header,
             proxy_source,
         })
+    }
+
+    /// Ed25519 verifications done by [`require_signed`] since start (a counter for tests and
+    /// metrics).
+    #[must_use]
+    pub fn verifies(&self) -> u64 {
+        self.verifies.load(Ordering::Relaxed)
     }
 
     /// Number of nonces in the replay window.
@@ -852,12 +867,28 @@ impl Auth {
         (now_ms <= end).then(|| (end - now_ms + 1).div_ceil(1000))
     }
 
-    fn fail_room(&self, addr: IpAddr, now: u64) -> bool {
-        self.failures.lock().unwrap_or_else(PoisonError::into_inner).has_room(addr, now)
+    /// The source gate: true (and the attempt charged) if `addr` is within its allowance of
+    /// unproven attempts. The fine tier always applies (with `auth_fail_shared_per_s` for a
+    /// shared loopback or private peer when no trusted client header is set); the coarse and
+    /// wide tiers only while the global verify bucket is below half full. Returns the second
+    /// charged, for [`Auth::unfail`]. The time is read here, under the lock.
+    fn fail_gate(&self, addr: IpAddr) -> Option<u64> {
+        let pressure = self
+            .global
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .fill(self.now_ms())
+            < COARSE_GATE_BELOW_FILL;
+        let fine = (self.client_header.is_none() && shared_peer(addr)).then_some(self.fail_shared_per_s);
+        let mut f = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = self.now_ms();
+        f.has_room_with(addr, now, fine, pressure).then(|| f.charge(addr, now))
     }
 
-    fn fail(&self, addr: IpAddr, now: u64) {
-        self.failures.lock().unwrap_or_else(PoisonError::into_inner).charge(addr, now);
+    /// Take back the gate's charge (the request proved its key, or was refused for a reason
+    /// that is not the source's failure).
+    fn unfail(&self, addr: IpAddr, second: u64) {
+        self.failures.lock().unwrap_or_else(PoisonError::into_inner).refund(addr, second);
     }
 
     fn address_buckets(&self, addr: IpAddr, now: u64) -> Result<(), AuthError> {
@@ -906,21 +937,7 @@ impl Auth {
         let (parts, body) = req.into_parts();
         let h = SignedHeaders::parse(&parts.headers).ok_or(AuthError::BadSignature)?;
         check_time(h.ts, now, self.skew_ms, self.started_ms)?;
-        // 3. The source's failure allowance, then the key id, before the global bucket: a
-        //    source whose signatures keep failing (forged requests) is refused here and never
-        //    spends the global verify budget of everyone else. Failures are charged to the
-        //    source only, never to the key they name. An unknown key id is a failure without a
-        //    verify.
-        if !self.fail_room(addr, now) {
-            return Err(AuthError::Limited);
-        }
-        let Some(key) = self.keys.known(&h.key_id) else {
-            self.fail(addr, now);
-            return Err(AuthError::UnknownKey);
-        };
-        // 4. Global bucket in front of the expensive part (body read, SHA-256, verify).
-        take(&self.global, now)?;
-        // 5. Size.
+        // 3. A declared size over the limit: refused before anything is charged or taken.
         let declared = parts
             .headers
             .get(header::CONTENT_LENGTH)
@@ -929,10 +946,29 @@ impl Auth {
         if declared.is_some_and(|n| n > u64::try_from(self.body_limit).unwrap_or(u64::MAX)) {
             return Err(AuthError::TooLarge);
         }
+        // 4. The source gate: every attempt is charged to its source now and refunded only
+        //    when its signature verifies, so a junk signature, an unknown key id, an aborted
+        //    or stalled body and the time in flight all count against the source, never
+        //    against the key a request names, and never reach the global bucket past the
+        //    source's allowance.
+        let charged = self.fail_gate(addr).ok_or(AuthError::Limited)?;
+        // 5. Global bucket, before the key lookup shows anything: an empty bucket answers
+        //    known and unknown key ids alike.
+        if take(&self.global, self.now_ms()).is_err() {
+            self.unfail(addr, charged);
+            return Err(AuthError::Limited);
+        }
+        // An unknown key id: the same 401 as a bad signature (no verify is done; the global
+        //    token is given back, the source stays charged).
+        let Some(key) = self.keys.known(&h.key_id) else {
+            refund(&self.global);
+            return Err(AuthError::UnknownKey);
+        };
+        // 6. Body (an error or a timeout leaves the source charged).
         let bytes = to_bytes(body, self.body_limit)
             .await
             .map_err(|_| AuthError::TooLarge)?;
-        // 6. Verify; a failure is charged to the source.
+        // 7. Verify; a failure leaves the source charged, a success refunds it.
         let uri = parts
             .extensions
             .get::<OriginalUri>()
@@ -947,18 +983,18 @@ impl Auth {
             &h.nonce,
             &h.key_id,
         );
-        if let Err(e) = verify_strict(&msg, &key, &h.sig) {
-            self.fail(addr, now);
-            return Err(e);
-        }
-        // 7. Ban and per-key bucket, before anything is stored for this key.
+        self.verifies.fetch_add(1, Ordering::Relaxed);
+        verify_strict(&msg, &key, &h.sig)?;
+        self.unfail(addr, charged);
+        let now = self.now_ms();
+        // 8. Ban and per-key bucket, before anything is stored for this key.
         if self.bans.banned(&key) {
             return Err(AuthError::Banned);
         }
         if !self.by_key.allow(&key, now, 1.0) {
             return Err(AuthError::Limited);
         }
-        // 8. Replay window (per-key quota inside).
+        // 9. Replay window (per-key quota inside).
         self.nonces
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -985,6 +1021,29 @@ pub async fn require_signed(State(auth): State<Arc<Auth>>, req: Request, next: N
                     .insert(header::RETRY_AFTER, HeaderValue::from(secs));
             }
             r
+        }
+    }
+}
+
+/// Give one token back to a shared bucket.
+fn refund(bucket: &Mutex<TokenBucket>) {
+    bucket.lock().unwrap_or_else(PoisonError::into_inner).refund(1.0);
+}
+
+/// The coarse and wide tiers of the source gate apply below this fill of the global bucket.
+const COARSE_GATE_BELOW_FILL: f64 = 0.5;
+
+/// A loopback, private (RFC 1918), link-local, CGNAT or unique-local peer: without a trusted
+/// client header such an address is usually a proxy or NAT that many clients share.
+fn shared_peer(ip: IpAddr) -> bool {
+    match canon_ip(ip) {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            v4.is_loopback() || v4.is_private() || v4.is_link_local() || (a == 100 && (64..128).contains(&b))
+        }
+        IpAddr::V6(v6) => {
+            let hi = v6.segments().first().copied().unwrap_or(0);
+            v6.is_loopback() || (hi & 0xfe00) == 0xfc00 || (hi & 0xffc0) == 0xfe80
         }
     }
 }

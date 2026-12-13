@@ -223,4 +223,30 @@ mod serving {
         assert_eq!(queued(&large, 40).await, 40, "backlog 64 queues all 40");
         assert_eq!(Config::default().http_listen_backlog, 4096);
     }
+
+    /// Review I1/M5: one loud line when every client would share one address, and when the
+    /// open-file limit is below what the connection cap needs.
+    #[test]
+    fn startup_warnings_for_a_shared_address_and_a_low_file_limit() {
+        use skypc_server::run::startup_warnings;
+        let local = Config { http_bind: "127.0.0.1:8080".into(), ..Config::default() };
+        let w = startup_warnings(&local, Some(1 << 20));
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("all clients share one address"), "{w:?}");
+        let private = Config { http_bind: "10.1.2.3:8080".into(), ..Config::default() };
+        assert_eq!(startup_warnings(&private, Some(1 << 20)).len(), 1);
+        let public = Config { http_bind: "0.0.0.0:8080".into(), ..Config::default() };
+        assert!(startup_warnings(&public, Some(1 << 20)).is_empty());
+        let proxied = Config {
+            trusted_client_header: Some("x-forwarded-for".into()),
+            trusted_proxy_source: Some("127.0.0.1".into()),
+            ..local.clone()
+        };
+        assert!(startup_warnings(&proxied, Some(1 << 20)).is_empty());
+        let low = startup_warnings(&public, Some(1024));
+        assert_eq!(low.len(), 1, "{low:?}");
+        assert!(low[0].contains("LimitNOFILE") && low[0].contains("1024"), "{low:?}");
+        assert!(startup_warnings(&public, Some(65_536)).is_empty(), "65536 covers 16384 connections");
+        assert!(startup_warnings(&public, None).is_empty(), "unknown limit: no guess");
+    }
 }

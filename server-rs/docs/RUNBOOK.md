@@ -124,19 +124,43 @@ pseudonymous identifier; no IP address is ever written to disk.
 
 ## Signed requests (all `/v1` routes but `register`)
 
+- **Behind a reverse proxy, set `trusted_client_header` and `trusted_proxy_source`.** Without them every client
+  shares the proxy's address and every per-address limit applies to all of them together. The server logs one line
+  at start: `WARNING: http_bind ... is loopback/private ... but trusted_client_header is not set: all clients share
+  one address; per-address limits apply to everyone`. Loopback/private peers then get the higher shared allowance
+  below, but the per-address bucket (`auth_addr_per_s` 50/s) still covers all clients together.
 - Order: per-address buckets (`auth_addr_per_s` 50/s burst 200 per IPv4 address or IPv6 /64; `auth_addr48_*` per
-  /48), header and time, then the source's **failed-verification allowance**, the key lookup, the global verify
-  bucket (`auth_global_per_s` 3000/s, burst 6000), body size, `verify_strict`, ban, per-key bucket, nonce.
-- Failed verifications (an unknown key id or a bad signature) are charged to the source, never to the key a request
-  names: `auth_fail_per_src_per_s` 5 per /64 (IPv4 address), `auth_fail_per_48_per_s` 20 per /48 (IPv4 /24),
-  `auth_fail_per_32_per_s` 100 per /32 (IPv4 /16). Past it the source gets `429` for the rest of the second, before
-  the global bucket, so forging sources cannot drain the verify budget of everyone else (fixed-size keyed sketch,
-  65536 counters per tier, reset each second; a hash collision can only limit an innocent source early).
-- Residual: an attacker with many prefixes (more than about 600 IPv4 /16s or IPv6 /32s at 5 failures/s each, or
-  3000 single addresses in distinct /16s at 1/s) still reaches the global bucket and can push honest success down
-  (measured: 6000 such sources at 1/s, honest 4/10). That costs at most `auth_global_per_s` verifies a second (about
-  9 % of a core) and stores nothing; raise `auth_global_per_s` if the CPU allows, or filter upstream.
-- Clients must not retry `401 unauthorized` in a loop: their address runs out of failures and gets `429`.
+  /48), header and time, a declared `Content-Length` over `body_limit_bytes` (`413`, nothing charged), the **source
+  gate**, the global verify bucket (`auth_global_per_s` 6000/s, burst 12000), the key lookup, the body read,
+  `verify_strict`, ban, per-key bucket, nonce.
+- Source gate: every request that gets this far is charged to its source when it starts and refunded when its
+  signature verifies. Junk signatures, unknown key ids, aborted or stalled bodies and the time a request is in
+  flight therefore count against the source. Nothing is charged to the key a request names. Limits per second:
+  - `auth_fail_per_src_per_s` 5 per /64 (IPv4 address). Always on.
+  - `auth_fail_shared_per_s` 200 replaces it for a loopback, private, link-local, CGNAT or unique-local peer when no
+    trusted client header is set: a shared proxy or NAT address is not locked out by 5 failures.
+  - `auth_fail_per_48_per_s` 50 per /48 (IPv4 /24) and `auth_fail_per_32_per_s` 300 per /32 (IPv4 /16). These
+    coarse tiers are enforced only while the global bucket is below half full (under pressure), so busy neighbours
+    do not limit each other on a quiet server.
+  A source past its limit gets `429` for the rest of the second, before the global bucket.
+- The sketch: 3 tiers x 65536 u16 counters, keyed hash (random per start), reset each second; the window only moves
+  forward. Each prefix maps to two counters (two halves of one 64-bit hash) and counts as the smaller one
+  (count-min), so an innocent prefix is limited early only if both of its counters are shared with prefixes at the
+  limit. With N prefixes at the limit in one tier that chance is about (1 - e^(-2N/65536))^2: 0.09 % at N = 1000,
+  2.8 % at N = 6000, 21 % at N = 20000 (with one counter per prefix it would be 1.5 %, 8.7 % and 26 %).
+- Anti-enumeration: an unknown key id and a bad signature answer the same `401` (status, headers and body), and an
+  empty global bucket answers `429` before the lookup, for known and unknown key ids alike. What remains: an unknown
+  key id is answered without a verify, so it is about one Ed25519 verify (about 28 us) faster. Key ids are the first
+  8 bytes of SHA-256 of the public key, so they cannot be enumerated anyway.
+- Residual: the gate is per source, so an attacker with enough sources still reaches the global bucket. Draining
+  6000/s takes about 1200 addresses at 5 failures/s each. Because the coarse tiers apply under pressure, they must
+  sit in at least about 120 IPv4 /24s (or IPv6 /48s) and 20 /16s (or /32s). Below that, honest users keep over 90 %
+  (measured: 2000 sources at 1/s, honest 8/8; 12000 sources at 1/s, honest 4/8). Such a flood stores nothing. Its
+  CPU cost is more than the verify: accept, HTTP parsing, the body read and SHA-256 come on top. **Measured end to
+  end: 50 us per forged request on a new connection, 15 % of one core at 3000/s, so about 30 % at the 6000/s
+  global cap** (`forged_flood_cpu_3000_per_s`). Raise `auth_global_per_s` only if the CPU allows (one core verifies
+  about 35 000/s), or filter upstream.
+- Clients must not retry `401 unauthorized` in a loop: their address runs out of attempts and gets `429`.
 
 ## Friends and blocks
 
@@ -185,6 +209,27 @@ pseudonymous identifier; no IP address is ever written to disk.
   `GET /v1/events` gets `events_wait_max_s + 10` (35) instead. Keep the reverse proxy's read timeout above 35 s.
 - At most `http_max_connections` (16384) connections; more are closed at accept. Keep it below the file-descriptor
   limit (`LimitNOFILE` of the unit) with room for the store and the relay socket.
+  At start the server reads its soft open-file limit (`/proc/self/limits`) and logs one `WARNING: open-file limit
+  ...` line if it is below `http_max_connections` + 256. A systemd unit:
+
+  ```ini
+  [Unit]
+  Description=skypc-server
+  After=network-online.target
+  Wants=network-online.target
+
+  [Service]
+  ExecStart=/usr/local/bin/skypc-server --config /etc/skypc/server.toml
+  User=skypc
+  LimitNOFILE=65536
+  # SIGTERM drains (see "Restart and drain"); give it drain_s plus a margin.
+  KillSignal=SIGTERM
+  TimeoutStopSec=60
+  Restart=on-failure
+
+  [Install]
+  WantedBy=multi-user.target
+  ```
 - Listen backlog `http_listen_backlog` (4096, 1 to 65535): connections the kernel completes and queues before the
   server accepts them, so a burst of reconnects (after a restart, all clients at once) is not reset. Linux caps it at
   `net.core.somaxconn` (4096 by default since kernel 5.4; older kernels 128): check `sysctl net.core.somaxconn` and
@@ -319,14 +364,15 @@ pseudonymous identifier; no IP address is ever written to disk.
 ## Capacity (load runs, `./dev server load`)
 
 Measured 2026-12-13 on one **shared vCPU** (AMD Ryzen 9 7900, 6 vCPUs shared with game servers): the whole server on
-one thread (relay reader and worker, API, sweep) pinned to one core, the load generator on the others. Details and the
+one thread (relay reader and worker, API, sweep) pinned to the first CPU of the allowed set, the load generator on the
+others. The store's SQLite writer is its own thread and not in the server-thread figure. Details and the
 abuse results: `docs/superpowers/specs/online-abuse-results.md`.
 
 | Load | Server thread CPU | Delivered | Latency p50 / p99 |
 | --- | --- | --- | --- |
 | 100 rooms x 4 members, 20 DATA/s of 200 B each (8k in, 12k out pkt/s) | 12 % | 100 % | 0.12 / 1.2 ms |
 | 250 rooms (20k in, 30k out pkt/s) | 24 % | 100 % | 0.19 / 1.3 ms |
-| 500 rooms (40k in, 60k out pkt/s) | 45 % (re-run after the F1/F3/F5 fixes: 42.5 %) | 100 % (re-run 100 %) | 0.38 / 2.7 ms (re-run 0.34 / 2.2 ms) |
+| 500 rooms (40k in, 60k out pkt/s) | 45 % (re-runs: 42.5 %, 44.0 %) | 100 % (re-run 100 %) | 0.38 / 2.7 ms (re-run 0.34 / 2.2 ms) |
 | 1000 rooms, default `relay_egress_bytes_per_s` 64 MiB/s | 83 % | 100 % | 1.3 / 27 ms |
 | 1000 rooms, egress cap lowered to 16 MiB/s | 59 % | 53 % (egress cap) | 0.74 / 32 ms |
 | 5000 presence sessions (heartbeat 15 s + held long-poll) | 7.5 % (re-run 7.7 %) | 100 % | 0.24 / 0.9 ms |
@@ -344,8 +390,9 @@ abuse results: `docs/superpowers/specs/online-abuse-results.md`.
   (measured 2026-12-13: 5000 sessions raised the process RSS by 161 MiB = 32.2 KiB each, client and server side in one
   process, so the server's own share is lower). 12000 waiters: at most about 380 MiB; size RAM and `LimitNOFILE`
   (one descriptor per connection) for it.
-- Ed25519 `verify_strict`: about 35 000 per CPU-second; the global signed-request cap (`auth_global_per_s` 3000) is
-  about 9 % of a core.
+- Ed25519 `verify_strict`: about 35 000 per CPU-second. The global signed-request cap (`auth_global_per_s` 6000) is
+  about 17 % of a core in verifies alone. End to end (new connection, parse, body, SHA-256, verify) a forged request
+  costs about 50 us, so a flood at the cap is about 30 % of one core.
 - RSS: 21 MiB at 500 rooms (whole test process); a 5-minute soak at 500 rooms stayed at 21 MiB (no growth), 43 % CPU, 100 % delivered.
 
 ## Restart and drain

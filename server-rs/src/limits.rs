@@ -48,6 +48,12 @@ impl TokenBucket {
 }
 
 impl TokenBucket {
+    /// Share of the burst available at `now_ms`, 0.0 to 1.0 (refills first; takes nothing).
+    pub fn fill(&mut self, now_ms: u64) -> f64 {
+        let _ = self.take(now_ms, 0.0);
+        if self.burst > 0.0 { self.tokens / self.burst } else { 0.0 }
+    }
+
     /// Give back `amount` tokens taken earlier (capped at the burst); for an all-or-nothing
     /// charge across several buckets. A negative or non-finite amount does nothing.
     pub fn refund(&mut self, amount: f64) {

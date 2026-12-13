@@ -282,14 +282,22 @@ pub struct Config {
     pub auth_global_per_s: u32,
     /// Signed requests: global bucket size.
     pub auth_global_burst: u32,
-    /// Signed requests: failed verifications (unknown key id or bad signature) allowed per
-    /// second per source /64 (IPv4: /32). A source past it is refused before the global
-    /// bucket; failures are charged to the source, never to the key they name.
+    /// Signed requests: unproven attempts allowed per second per source /64 (IPv4: /32). Every
+    /// request that passes the header and size checks is charged when it starts and refunded
+    /// when its signature verifies, so failures, aborted or stalled bodies and requests in
+    /// flight count. A source past it is refused before the global bucket; nothing is charged
+    /// to the key a request names.
     pub auth_fail_per_src_per_s: u32,
-    /// Signed requests: failed verifications per second per IPv6 /48 (IPv4: /24).
+    /// Signed requests: unproven attempts per second per IPv6 /48 (IPv4: /24); enforced only
+    /// while the global verify bucket is below half full.
     pub auth_fail_per_48_per_s: u32,
-    /// Signed requests: failed verifications per second per IPv6 /32 (IPv4: /16).
+    /// Signed requests: unproven attempts per second per IPv6 /32 (IPv4: /16); enforced only
+    /// while the global verify bucket is below half full.
     pub auth_fail_per_32_per_s: u32,
+    /// Signed requests: the per-source allowance instead of `auth_fail_per_src_per_s` for a
+    /// loopback or private peer when no `trusted_client_header` is set (a reverse proxy or NAT
+    /// in front: every client shares that address).
+    pub auth_fail_shared_per_s: u32,
     /// Registration (`register`): global bucket refill, registrations per second.
     pub auth_register_per_s: u32,
     /// Registration: global bucket size.
@@ -451,11 +459,12 @@ impl Default for Config {
             auth_key_burst: 40,
             auth_addr48_per_s: 200,
             auth_addr48_burst: 800,
-            auth_global_per_s: 3000,
-            auth_global_burst: 6000,
+            auth_global_per_s: 6000,
+            auth_global_burst: 12_000,
             auth_fail_per_src_per_s: 5,
-            auth_fail_per_48_per_s: 20,
-            auth_fail_per_32_per_s: 100,
+            auth_fail_per_48_per_s: 50,
+            auth_fail_per_32_per_s: 300,
+            auth_fail_shared_per_s: 200,
             auth_register_per_s: 5,
             auth_register_burst: 20,
             auth_register_addr_per_s: 1,
@@ -662,6 +671,7 @@ impl Config {
             ("auth_fail_per_src_per_s", self.auth_fail_per_src_per_s.into()),
             ("auth_fail_per_48_per_s", self.auth_fail_per_48_per_s.into()),
             ("auth_fail_per_32_per_s", self.auth_fail_per_32_per_s.into()),
+            ("auth_fail_shared_per_s", self.auth_fail_shared_per_s.into()),
             ("auth_register_per_s", self.auth_register_per_s.into()),
             ("auth_register_burst", self.auth_register_burst.into()),
             ("auth_register_addr_per_s", self.auth_register_addr_per_s.into()),
@@ -762,7 +772,7 @@ mod tests {
         assert_eq!(c.audience, "localhost");
         assert_eq!((c.auth_addr_per_s, c.auth_addr_burst, c.auth_key_per_s, c.auth_key_burst), (50, 200, 10, 40));
         assert_eq!((c.auth_addr48_per_s, c.auth_addr48_burst), (200, 800));
-        assert_eq!((c.auth_global_per_s, c.auth_global_burst), (3000, 6000));
+        assert_eq!((c.auth_global_per_s, c.auth_global_burst), (6000, 12_000));
         assert_eq!((c.auth_register_per_s, c.auth_register_burst), (5, 20));
         assert_eq!(c.auth_new_key_nonce_share_pct, 25);
         assert_eq!((c.auth_register_addr_per_s, c.auth_register_addr_burst), (1, 5));

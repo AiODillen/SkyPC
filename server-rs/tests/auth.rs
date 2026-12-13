@@ -420,9 +420,8 @@ async fn global_bucket_stops_verify_flood_and_refills() {
         };
         assert_eq!(e.send(r).await.status(), want, "flood request {i}");
     }
-    // The key lookup (a cache read) comes before the global bucket since finding F1 (an
-    // unknown key id is refused without a verify); the 429s above did no verify.
-    assert_eq!(e.lookups(), 8, "one cache lookup per request, nothing more once the bucket is empty");
+    assert_eq!(e.lookups(), 5, "no lookup once the global bucket is empty");
+    assert_eq!(e.auth.verifies(), 5, "no verify once the global bucket is empty");
     let r = e.post(b"x", e.now());
     assert_eq!(e.send(r).await.status(), StatusCode::TOO_MANY_REQUESTS);
     e.clock.advance(1000);
@@ -670,13 +669,15 @@ async fn oversized_body_refused_before_signature_verification() {
     let r = e.post(&ok, e.now());
     assert_eq!(e.send(r).await.status(), StatusCode::OK);
     let before = e.lookups();
+    let verifies = e.auth.verifies();
     let big = vec![b'a'; limit + 1];
-    let r = e.post(&big, e.now());
+    let mut r = e.post(&big, e.now());
+    r.headers_mut().insert(axum::http::header::CONTENT_LENGTH, big.len().into());
     let resp = e.send(r).await;
     assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(server_time(&resp), e.now());
-    // One cache lookup (before the global bucket since finding F1), no verification.
-    assert_eq!(e.lookups(), before + 1, "no verification for an oversized body");
+    assert_eq!(e.lookups(), before, "a declared oversize body: no key lookup");
+    assert_eq!(e.auth.verifies(), verifies, "no verification for an oversized body");
     // Without a Content-Length (streamed body) the limit still holds.
     let mut r = e.post(&big, e.now());
     r.headers_mut().remove(axum::http::header::CONTENT_LENGTH);
@@ -687,7 +688,8 @@ async fn oversized_body_refused_before_signature_verification() {
         Body::from_stream(futures_util::stream::iter([chunk])),
     );
     assert_eq!(e.send(r).await.status(), StatusCode::PAYLOAD_TOO_LARGE);
-    assert_eq!(e.lookups(), before + 2, "a cache lookup each, no verification");
+    assert_eq!(e.lookups(), before + 1, "a streamed oversize body is found while reading: one lookup");
+    assert_eq!(e.auth.verifies(), verifies, "no verification for a streamed oversized body");
 }
 
 #[tokio::test]
@@ -1135,20 +1137,6 @@ async fn failed_verifications_are_charged_to_the_source_only() {
     let config = Config { auth_fail_per_src_per_s: 3, auth_fail_per_48_per_s: 100, auth_fail_per_32_per_s: 100, ..cfg() };
     let mut e = env_with(config, Arc::new(NoBans));
     let kid = key_id(&e.sk.verifying_key().to_bytes());
-    let forged = |e: &mut Env, kid: &[u8], from: SocketAddr| {
-        let n = e.nonce();
-        let mut r = Request::builder()
-            .method("POST")
-            .uri("/v1/echo")
-            .header(auth::HDR_KEY_ID, hex(kid))
-            .header(auth::HDR_TS, e.now().to_string())
-            .header(auth::HDR_NONCE, hex(&n))
-            .header(auth::HDR_SIG, hex(&[0x55; 64]))
-            .body(Body::from("x"))
-            .unwrap();
-        r.extensions_mut().insert(ConnectInfo(from));
-        r
-    };
     // Two bad signatures and one unknown key id use up the source's three failures.
     for _ in 0..2 {
         let r = forged(&mut e, &kid, addr(1));
@@ -1166,4 +1154,87 @@ async fn failed_verifications_are_charged_to_the_source_only() {
     e.clock.advance(1000);
     let r = forged(&mut e, &kid, addr(1));
     assert_eq!(e.send(r).await.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// A request naming key id `kid` with a junk signature, from `from`.
+fn forged(e: &mut Env, kid: &[u8], from: SocketAddr) -> Request<Body> {
+    let n = e.nonce();
+    let mut r = Request::builder()
+        .method("POST")
+        .uri("/v1/echo")
+        .header(auth::HDR_KEY_ID, hex(kid))
+        .header(auth::HDR_TS, e.now().to_string())
+        .header(auth::HDR_NONCE, hex(&n))
+        .header(auth::HDR_SIG, hex(&[0x55; 64]))
+        .body(Body::from("x"))
+        .unwrap();
+    r.extensions_mut().insert(ConnectInfo(from));
+    r
+}
+
+/// Status, headers (names and values) and body of an answer.
+async fn answer(resp: Response) -> (StatusCode, Vec<(String, String)>, Bytes) {
+    let status = resp.status();
+    let mut h: Vec<(String, String)> = resp
+        .headers()
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_str().unwrap().to_string()))
+        .collect();
+    h.sort();
+    let b = axum::body::to_bytes(resp.into_body(), 1 << 16).await.unwrap();
+    (status, h, b)
+}
+
+/// Anti-enumeration: an unknown key id and a registered key id with a bad signature get the
+/// same answer: status, headers and body.
+#[tokio::test]
+async fn unknown_key_and_bad_signature_answer_identically() {
+    let mut e = env();
+    let kid = key_id(&e.sk.verifying_key().to_bytes());
+    let r = forged(&mut e, &kid, addr(1));
+    let known = answer(e.send(r).await).await;
+    let r = forged(&mut e, &[0xee; 8], addr(2));
+    let unknown = answer(e.send(r).await).await;
+    assert_eq!(known.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(known, unknown);
+}
+
+/// Anti-enumeration: with the global verify bucket empty, a request naming an unknown key id
+/// gets the same 429 as one naming a registered key (the bucket is taken before the lookup
+/// result shows).
+#[tokio::test]
+async fn empty_global_bucket_hides_whether_a_key_exists() {
+    let config = Config { auth_global_burst: 2, auth_global_per_s: 1, ..cfg() };
+    let mut e = env_with(config, Arc::new(NoBans));
+    for _ in 0..2 {
+        let r = e.post(b"x", e.now());
+        assert_eq!(e.send(r).await.status(), StatusCode::OK);
+    }
+    let kid = key_id(&e.sk.verifying_key().to_bytes());
+    let r = forged(&mut e, &kid, addr(1));
+    let known = answer(e.send(r).await).await;
+    let r = forged(&mut e, &[0xee; 8], addr(2));
+    let unknown = answer(e.send(r).await).await;
+    assert_eq!(known.0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(known, unknown);
+}
+
+/// Review C1: every attempt is charged to its source while in flight and refunded when its
+/// signature verifies, so a busy honest address is not limited by its own successes.
+#[tokio::test]
+async fn successful_requests_are_refunded_to_the_source() {
+    let config = Config { auth_fail_per_src_per_s: 3, ..cfg() };
+    let mut e = env_with(config, Arc::new(NoBans));
+    for i in 0..20 {
+        let r = e.post(b"x", e.now());
+        assert_eq!(e.send(r).await.status(), StatusCode::OK, "request {i} of one second");
+    }
+    // Three failures still use up the allowance.
+    let kid = key_id(&e.sk.verifying_key().to_bytes());
+    for _ in 0..3 {
+        let r = forged(&mut e, &kid, addr(1));
+        assert_eq!(e.send(r).await.status(), StatusCode::UNAUTHORIZED);
+    }
+    let r = e.post(b"x", e.now());
+    assert_eq!(e.send(r).await.status(), StatusCode::TOO_MANY_REQUESTS);
 }

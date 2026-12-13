@@ -19,7 +19,7 @@ struct Sketch {
 
 impl Sketch {
     fn new(limit_per_s: u32) -> Self {
-        Self { counts: vec![0; SLOTS], second: 0, limit: u16::try_from(limit_per_s).unwrap_or(u16::MAX) }
+        Self { counts: vec![0; SLOTS], second: 0, limit: clamp16(limit_per_s) }
     }
 
     fn roll(&mut self, now_ms: u64) {
@@ -30,15 +30,31 @@ impl Sketch {
         }
     }
 
-    fn below(&self, i: usize) -> bool {
-        self.counts.get(i).is_some_and(|c| *c < self.limit)
+    /// The count of a source: the smaller of its two counters (count-min).
+    fn count(&self, [i, j]: [usize; 2]) -> u16 {
+        let c = |k: usize| self.counts.get(k).copied().unwrap_or(u16::MAX);
+        c(i).min(c(j))
     }
 
-    fn bump(&mut self, i: usize) {
-        if let Some(c) = self.counts.get_mut(i) {
-            *c = c.saturating_add(1);
+    fn bump(&mut self, idx: [usize; 2]) {
+        for k in idx {
+            if let Some(c) = self.counts.get_mut(k) {
+                *c = c.saturating_add(1);
+            }
         }
     }
+
+    fn unbump(&mut self, idx: [usize; 2]) {
+        for k in idx {
+            if let Some(c) = self.counts.get_mut(k) {
+                *c = c.saturating_sub(1);
+            }
+        }
+    }
+}
+
+fn clamp16(v: u32) -> u16 {
+    u16::try_from(v).unwrap_or(u16::MAX)
 }
 
 /// The fine, coarse and wide prefixes of an address, as hashable keys.
@@ -60,6 +76,10 @@ fn prefixes(ip: IpAddr) -> [u128; 3] {
 }
 
 /// Per-source limits (fine, coarse and wide prefix) per second.
+///
+/// Each prefix maps to two counters of its tier (two halves of one keyed 64-bit hash) and
+/// counts as the smaller of the two (count-min): an innocent prefix is limited early only if
+/// both of its counters are shared with busy prefixes.
 pub struct SourceLimit {
     tiers: [Sketch; 3],
     hasher: std::collections::hash_map::RandomState,
@@ -76,8 +96,29 @@ impl SourceLimit {
         }
     }
 
-    fn index(&self, k: u128) -> usize {
-        usize::try_from(self.hasher.hash_one(k) % SLOTS as u64).unwrap_or(0)
+    fn index(&self, k: u128) -> [usize; 2] {
+        let h = self.hasher.hash_one(k);
+        let slot = |x: u64| usize::try_from(x % SLOTS as u64).unwrap_or(0);
+        [slot(h), slot(h >> 32)]
+    }
+
+    fn indices(&self, ip: IpAddr) -> [[usize; 2]; 3] {
+        prefixes(ip).map(|k| self.index(k))
+    }
+
+    /// Move the window to `now_ms`'s second; only forward: a `now_ms` from an earlier second
+    /// (taken before an await) never clears the current counts.
+    fn roll(&mut self, now_ms: u64) {
+        for t in &mut self.tiers {
+            if now_ms / 1000 > t.second {
+                t.roll(now_ms);
+            }
+        }
+    }
+
+    /// The current second of the window.
+    fn second(&self) -> u64 {
+        self.tiers.first().map_or(0, |t| t.second)
     }
 
     /// Count one request from `ip` at `now_ms`; false (nothing counted) if any of its prefixes
@@ -92,19 +133,46 @@ impl SourceLimit {
 
     /// True if every prefix of `ip` is below its limit this second (nothing counted).
     pub fn has_room(&mut self, ip: IpAddr, now_ms: u64) -> bool {
-        let idx = prefixes(ip).map(|k| self.index(k));
-        for t in &mut self.tiers {
-            t.roll(now_ms);
-        }
-        self.tiers.iter().zip(idx).all(|(t, i)| t.below(i))
+        self.has_room_with(ip, now_ms, None, true)
     }
 
-    /// Count one event of `ip` at `now_ms` (whether or not it had room).
-    pub fn charge(&mut self, ip: IpAddr, now_ms: u64) {
-        let idx = prefixes(ip).map(|k| self.index(k));
+    /// As [`SourceLimit::has_room`], with the fine tier's limit replaced by `fine_limit` (if
+    /// given) and the coarse and wide tiers checked only if `coarse`.
+    pub fn has_room_with(&mut self, ip: IpAddr, now_ms: u64, fine_limit: Option<u32>, coarse: bool) -> bool {
+        self.roll(now_ms);
+        let idx = self.indices(ip);
+        self.tiers.iter().zip(idx).enumerate().all(|(n, (t, i))| {
+            let limit = match (n, fine_limit) {
+                (0, Some(f)) => clamp16(f),
+                (0, None) => t.limit,
+                _ if !coarse => return true,
+                _ => t.limit,
+            };
+            t.count(i) < limit
+        })
+    }
+
+    /// Count one event of `ip` (whether or not it had room) in the current window, or in
+    /// `now_ms`'s second if that is later. Returns the second it was counted in (for
+    /// [`SourceLimit::refund`]).
+    pub fn charge(&mut self, ip: IpAddr, now_ms: u64) -> u64 {
+        self.roll(now_ms);
+        let idx = self.indices(ip);
         for (t, i) in self.tiers.iter_mut().zip(idx) {
-            t.roll(now_ms);
             t.bump(i);
+        }
+        self.second()
+    }
+
+    /// Take back a charge of `ip` made in `second` (saturating); nothing if the window has
+    /// moved on since.
+    pub fn refund(&mut self, ip: IpAddr, second: u64) {
+        if second != self.second() {
+            return;
+        }
+        let idx = self.indices(ip);
+        for (t, i) in self.tiers.iter_mut().zip(idx) {
+            t.unbump(i);
         }
     }
 }
@@ -129,6 +197,61 @@ mod tests {
         let mapped: IpAddr = "::ffff:198.51.100.7".parse().unwrap();
         assert!(l.allow(v4, 1000) && l.allow(mapped, 1000) && l.allow(v4, 1000));
         assert!(!l.allow(mapped, 1000), "the mapped form is the same source");
+    }
+
+    #[test]
+    fn a_stale_charge_never_wipes_the_current_second() {
+        let mut l = SourceLimit::new(3, 100, 100);
+        let a: IpAddr = "198.51.100.7".parse().unwrap();
+        let b: IpAddr = "203.0.113.9".parse().unwrap();
+        for _ in 0..3 {
+            l.charge(a, 2000);
+        }
+        assert!(!l.has_room(a, 2000));
+        // A charge stamped in an earlier second (taken before an await) arrives late.
+        l.charge(b, 1500);
+        assert!(!l.has_room(a, 2000), "the stale charge must not reset the window");
+        assert!(!l.has_room(a, 1999), "a stale check neither");
+        assert!(l.has_room(a, 3000), "the next second");
+    }
+
+    #[test]
+    fn refund_only_in_the_charged_second() {
+        let mut l = SourceLimit::new(2, 100, 100);
+        let a: IpAddr = "198.51.100.7".parse().unwrap();
+        let s = l.charge(a, 5000);
+        l.charge(a, 5100);
+        assert!(!l.has_room(a, 5200));
+        l.refund(a, s);
+        assert!(l.has_room(a, 5300), "refunded");
+        l.refund(a, s);
+        l.refund(a, s);
+        l.charge(a, 5400);
+        l.charge(a, 5500);
+        assert!(!l.has_room(a, 5600), "refunds saturate at zero, no credit");
+        let t = l.charge(a, 5700);
+        let _ = l.has_room(a, 6000);
+        l.refund(a, t);
+        l.charge(a, 6100);
+        l.charge(a, 6200);
+        assert!(!l.has_room(a, 6300), "a refund for a past second does nothing");
+    }
+
+    #[test]
+    fn coarse_tiers_only_when_asked_and_fine_limit_override() {
+        let mut l = SourceLimit::new(100, 5, 100);
+        let ips: Vec<IpAddr> = (0..10u8).map(|i| IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, i))).collect();
+        for ip in &ips {
+            l.charge(*ip, 0);
+        }
+        assert!(!l.has_room_with(ips[0], 0, None, true), "the /24 is at 5");
+        assert!(l.has_room_with(ips[0], 0, None, false), "coarse tiers off");
+        let one: IpAddr = "203.0.113.1".parse().unwrap();
+        for _ in 0..100 {
+            l.charge(one, 0);
+        }
+        assert!(!l.has_room_with(one, 0, None, false));
+        assert!(l.has_room_with(one, 0, Some(200), false), "a higher fine limit");
     }
 
     #[test]

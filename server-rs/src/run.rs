@@ -80,6 +80,48 @@ pub fn http_listener(bind: SocketAddr, backlog: u32) -> std::io::Result<TcpListe
     TcpListener::from_std(s.into())
 }
 
+/// Descriptors the server needs besides its HTTP connections (store, relay socket, listener,
+/// standard streams, log files): the margin of the open-file check.
+const FD_MARGIN: u64 = 256;
+
+/// Lines to log loudly at start: a loopback or private `http_bind` (a reverse proxy or NAT in
+/// front) without `trusted_client_header` (every client then shares the proxy's address), and
+/// an open-file limit (`nofile_soft`, from `/proc/self/limits`) below `http_max_connections`
+/// plus a margin.
+#[must_use]
+pub fn startup_warnings(config: &Config, nofile_soft: Option<u64>) -> Vec<String> {
+    let mut w = Vec::new();
+    let local = config.http_bind.parse::<SocketAddr>().is_ok_and(|a| match a.ip() {
+        std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
+        std::net::IpAddr::V6(v6) => v6.is_loopback() || (v6.segments().first().copied().unwrap_or(0) & 0xfe00) == 0xfc00,
+    });
+    if local && config.trusted_client_header.is_none() {
+        w.push(format!(
+            "WARNING: http_bind {} is loopback/private (a reverse proxy in front?) but trusted_client_header is not set: all clients share one address; per-address limits apply to everyone",
+            config.http_bind
+        ));
+    }
+    let need = (config.http_max_connections as u64).saturating_add(FD_MARGIN);
+    if let Some(n) = nofile_soft
+        && n < need
+    {
+        w.push(format!(
+            "WARNING: open-file limit {n} is below http_max_connections ({}) + {FD_MARGIN}: raise LimitNOFILE (systemd) or ulimit -n to at least {need}",
+            config.http_max_connections
+        ));
+    }
+    w
+}
+
+/// The soft "Max open files" of this process from `/proc/self/limits` (Linux); `None` if
+/// unknown or unlimited.
+#[must_use]
+pub fn nofile_soft_limit() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/self/limits").ok()?;
+    let line = text.lines().find(|l| l.starts_with("Max open files"))?;
+    line.trim_start_matches("Max open files").split_whitespace().next()?.parse().ok()
+}
+
 /// Open the store, build the state and start the sweep, the API and the relay. The servers stop
 /// accepting when `shutdown` changes (Task 9 adds the drain). Must run inside a Tokio runtime.
 ///
@@ -87,6 +129,9 @@ pub fn http_listener(bind: SocketAddr, backlog: u32) -> std::io::Result<TcpListe
 /// A readable message (no client data) if the config is invalid or a bind or the store fails.
 pub async fn start(config: &Config, clock: Arc<dyn Clock>, shutdown: watch::Receiver<bool>) -> Result<Running, String> {
     config.validate().map_err(|e| e.to_string())?;
+    for w in startup_warnings(config, nofile_soft_limit()) {
+        tracing::warn!("{w}");
+    }
     let store = Store::open_configured(&config.store_path, clock.clone(), config).map_err(|e| format!("store: {e}"))?;
     let state = AppState::new(config, clock.clone(), store).map_err(|e| e.to_string())?;
     let mut tasks = JoinSet::new();

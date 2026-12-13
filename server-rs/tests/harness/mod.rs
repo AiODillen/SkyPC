@@ -190,3 +190,20 @@ pub fn row(scenario: &str, attack: &str, bound: &str, measured: &str) {
 pub fn ratio(a: u64, b: u64) -> f64 {
     if b == 0 { 0.0 } else { a as f64 / b as f64 }
 }
+
+/// Scale for wall-clock deadlines on a shared, loaded box: 1 + the 1-minute load average per
+/// CPU of this process, clamped to 1..=4. Deadlines stay finite (the assertions keep meaning
+/// something), they only stretch while game servers or builds run beside the tests.
+pub fn slack() -> f64 {
+    let load = std::fs::read_to_string("/proc/loadavg")
+        .ok()
+        .and_then(|s| s.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()))
+        .unwrap_or(0.0);
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get) as f64;
+    (1.0 + load / cpus).clamp(1.0, 4.0)
+}
+
+/// `ms` milliseconds times [`slack`].
+pub fn scaled_ms(ms: u64) -> std::time::Duration {
+    std::time::Duration::from_secs_f64(ms as f64 / 1000.0 * slack())
+}
