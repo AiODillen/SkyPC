@@ -1,5 +1,18 @@
 # Explorers of Sky port status
 
+## 2026-12-13: online server image, run-book, licensing (branch `online`)
+
+**Done**
+- `server-rs/Containerfile`: static musl build on `FROM scratch` (6.8 MB), user 65532, one volume `/data`; checked by
+  `./dev server image-test` (read-only root, `/healthz`, one signed request, admin CLI inside, SIGTERM exit 0).
+- `GET /healthz` (no auth, no store access); `skypc-server admin backup <path>` (`VACUUM INTO`, mode 0600, refuses an existing target).
+- `server-rs/deploy/`: systemd unit, example configs (every key; a test keeps them in step with `config.rs`), nginx and Caddy snippets,
+  nftables (`notrack`, fragments), sysctl, `THIRD-PARTY.txt`. `server-rs/docs/RUNBOOK.md` rewritten as one operator run-book.
+- `docs/LICENSING.md`: server licence statement, musl and build-stage rows. `./dev server deny` and `audit` pass (123 crates, no advisory).
+
+**Open**
+- The client side (plan 2) does not speak the new server yet; no server is deployed. Pre-launch checklist: RUNBOOK section 17.
+
 ## 2026-12-11 (5): seamless: questions and menu settings synced (branch `online`)
 
 **Done**

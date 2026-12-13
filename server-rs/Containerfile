@@ -1,0 +1,56 @@
+# skypc-server image: static musl binary on an empty root (no shell, no package manager, no libc).
+#
+#   podman build -t skypc-server --build-context repo=. -f server-rs/Containerfile server-rs
+#   (run from the repository root; the named context `repo` supplies the GPL text)
+#   podman run -d --name skypc-server --read-only --cap-drop=all --security-opt no-new-privileges \
+#       --memory 512m --pids-limit 256 --ulimit nofile=65536:65536 -v skypc-data:/data \
+#       -v ./config.container.toml:/etc/skypc/config.toml:ro \
+#       -p 127.0.0.1:8080:8080 -p 7777:7777/udp skypc-server
+#
+# Health: `GET /healthz` answers `200 ok` (no auth, no store access); probe it from the host on the
+# published loopback port. There is deliberately no HEALTHCHECK instruction (no shell or curl inside).
+# Moderation and backups run inside the same binary: `podman exec skypc-server /skypc-server
+# --config /etc/skypc/config.toml admin <command>`.
+
+# Keep in step with rust-toolchain.toml (checked below).
+ARG RUST_VERSION=1.95.0
+
+FROM docker.io/library/rust:${RUST_VERSION}-alpine AS build
+ARG RUST_VERSION
+RUN apk add --no-cache build-base
+WORKDIR /src
+COPY rust-toolchain.toml Cargo.toml Cargo.lock ./
+COPY src ./src
+# The toolchain file must name the compiler this image was built with.
+RUN grep -q "channel = \"${RUST_VERSION}\"" rust-toolchain.toml
+# musl targets link statically by default; SQLite is compiled in (rusqlite "bundled").
+ENV RUSTUP_TOOLCHAIN=${RUST_VERSION} \
+    CARGO_PROFILE_RELEASE_STRIP=true \
+    CARGO_PROFILE_RELEASE_LTO=thin \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+RUN cargo build --release --locked --bin skypc-server \
+ && cargo vendor --locked /vendor >/dev/null \
+ && mkdir -p /licenses /data \
+ && cd /vendor && find . -maxdepth 2 -type f \( -iname 'LICENSE*' -o -iname 'LICENCE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -iname 'UNLICENSE*' \) \
+      -exec sh -c 'for f; do d=/licenses/$(dirname "$f"); mkdir -p "$d"; cp "$f" "$d/"; done' sh {} + \
+ && cp /src/target/release/skypc-server /skypc-server \
+ && chown -R 65532:65532 /data
+
+FROM scratch
+COPY --from=build /skypc-server /skypc-server
+COPY --from=build /licenses /licenses
+COPY --from=repo LICENSE /licenses/skypc-server-GPL-3.0
+COPY deploy/MUSL-NOTICE.txt /licenses/musl-NOTICE.txt
+COPY deploy/THIRD-PARTY.txt /licenses/THIRD-PARTY.txt
+COPY --from=build --chown=65532:65532 /data /data
+USER 65532:65532
+LABEL org.opencontainers.image.title="skypc-server" \
+      org.opencontainers.image.description="SkyPC online server: HTTP API and UDP relay" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
+# Set the source label at build time: --label org.opencontainers.image.source=<repo url>#<commit>
+# One writable path: the SQLite store (WAL files) and the resume secret. Mount the config read-only.
+VOLUME ["/data"]
+EXPOSE 8080/tcp 7777/udp
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/skypc-server"]
+CMD ["--config", "/etc/skypc/config.toml"]

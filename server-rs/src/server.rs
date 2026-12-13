@@ -226,8 +226,15 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/rooms/{id}/invite/accept", post(finder::accept_invite))
         .route_layer(from_fn_with_state(state.auth(), require_signed));
     Router::new()
+        .route("/healthz", get(healthz))
         .route("/v1/register/challenge", get(register::challenge))
         .route("/v1/register", post(register::register))
         .merge(signed)
         .with_state(state)
+}
+
+/// Liveness probe for the supervisor or the reverse proxy: `200 ok`, no state read, no auth, no
+/// store access (it says the HTTP side accepts and answers, nothing more).
+async fn healthz() -> &'static str {
+    "ok\n"
 }

@@ -238,7 +238,9 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   player 2" (with the room code through a relay) or "Joining", with Cancel; cancelling or a failure goes back to the
   start screen. A guest whose session ends is told why and goes back; the host sees "Player 2 left" and plays on.
 - Online features (invasions, bounties) are off during a session: they would change one side's game only.
-- No default relay: none is deployed.
+- No default relay: none is deployed. The relay and rendezvous service is `server-rs/` (`skypc-server`: UDP relay, finder, friends; image, systemd unit and
+  run-book in `server-rs/docs/RUNBOOK.md`; wire format in `docs/superpowers/specs/online-wire.md`). The `--coop-relay` client path above is the older
+  Python relay protocol of `server/`; the new client work (plan 2) speaks the new wire format.
 
 ## Own views online (done 2026-12-10)
 

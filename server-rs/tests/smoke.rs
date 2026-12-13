@@ -47,6 +47,36 @@ fn admin_subcommand_works_on_the_store_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn admin_backup_writes_a_consistent_private_copy() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = std::env::temp_dir().join(format!("skypc-backup-bin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let conf = dir.join("c.toml");
+    let db = dir.join("s.db");
+    std::fs::write(&conf, format!("store_path = \"{}\"\n", db.display())).unwrap();
+    drop(skypc_server::Store::open(&db, Arc::new(SystemClock)).unwrap());
+    let run = |target: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_skypc-server"))
+            .arg("--config").arg(&conf).args(["admin", "backup"]).arg(target)
+            .output().unwrap()
+    };
+    let copy = dir.join("copy.db");
+    let out = run(&copy);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("backup written:"));
+    assert_eq!(std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600);
+    // The copy opens as a store of the same schema version.
+    drop(skypc_server::Store::open(&copy, Arc::new(SystemClock)).unwrap());
+    // An existing target is refused and left alone.
+    let before = std::fs::read(&copy).unwrap();
+    let again = run(&copy);
+    assert_eq!(again.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&again.stderr).contains("must not exist"));
+    assert_eq!(std::fs::read(&copy).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 mod serving {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
@@ -94,6 +124,8 @@ mod serving {
         let resp = tokio::task::spawn_blocking(move || get_raw(http, "/v1/register/challenge")).await.unwrap();
         assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
         assert!(resp.contains("difficulty"), "{resp}");
+        let resp = tokio::task::spawn_blocking(move || get_raw(http, "/healthz")).await.unwrap();
+        assert!(resp.starts_with("HTTP/1.1 200") && resp.ends_with("ok\n"), "{resp}");
         let resp = tokio::task::spawn_blocking(move || get_raw(http, "/v1/nothing")).await.unwrap();
         assert!(resp.starts_with("HTTP/1.1 404"), "{resp}");
         // The relay answers a HELLO.

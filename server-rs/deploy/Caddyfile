@@ -1,0 +1,25 @@
+# Caddy alternative to nginx.conf (example host name). Caddy ends TLS and proxies plain HTTP.
+# skypc-server config: trusted_client_header = "X-Real-IP", trusted_proxy_source = "127.0.0.1".
+online.example.org {
+	request_body {
+		max_size 64KB
+	}
+	@api path /v1/* /healthz
+	handle @api {
+		reverse_proxy 127.0.0.1:8080 {
+			# Overwrite the header (never trust a client's).
+			header_up X-Real-IP {remote_host}
+			# Long polls: disable response buffering, keep the read timeout above 35 s.
+			flush_interval -1
+			transport http {
+				response_header_timeout 60s
+				dial_timeout 3s
+			}
+			# No retries: a retried signed request is a replay.
+			lb_try_duration 0
+		}
+	}
+	handle {
+		respond 404
+	}
+}

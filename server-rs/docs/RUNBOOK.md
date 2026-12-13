@@ -1,6 +1,573 @@
-# skypc-server runbook
+# skypc-server operator run-book
 
-## Clock
+For the person who runs the SkyPC online server: install, configure, operate, moderate, recover. The wire protocol is in
+`docs/superpowers/specs/online-wire.md`, the abuse and load measurements in `docs/superpowers/specs/online-abuse-results.md`.
+Everything below is checked against the code of this branch (`src/config.rs` for keys and defaults). Host names and
+addresses are placeholders (`online.example.org`, `203.0.113.x`).
+
+Contents: 1 Overview - 2 Requirements - 3 Install - 4 Configuration - 5 Reverse proxy - 6 Firewall and kernel - 7 Secrets and
+files - 8 First start - 9 Health, logs, privacy - 10 Backups - 11 Upgrade and rollback - 12 Restart and drain - 13 Moderation
+CLI - 14 Capacity - 15 Known limits and next hardening - 16 Incident playbooks - 17 Pre-launch checklist - 18 Behaviour
+reference (clock, store, privacy, moderation, registration, signed requests, friends, presence, finder, relay).
+
+## 1. Overview
+
+One static binary, `skypc-server`, serves two things from one process:
+
+- **HTTP API** (`http_bind`, default `127.0.0.1:8080`): registration with proof of work, signed requests (Ed25519), friends,
+  presence, long-poll events, the party finder, reports. Plain HTTP/1.1; **TLS ends at your reverse proxy**.
+- **UDP relay** (`relay_bind`, default `0.0.0.0:7777`, only with `relay_enabled = true`): forwards the clients' end-to-end
+  encrypted game packets between the members of a room. It never sees game data and keeps no game state. Its port is
+  published **directly**, not through the proxy.
+- **Store**: one SQLite file (`store_path`, WAL). It holds keys, tags, friends, blocks, reports, bans and the audit table.
+  Presence, events, listings, rooms and tickets live in memory only. No IP address is ever written to disk.
+- **Admin**: a local command line, `skypc-server admin ...`, on the same binary and config. There is no admin endpoint on
+  any socket.
+- One process, one node: there is no clustering. A restart drains first (section 12) and clients reconnect.
+
+```
+ game clients --TLS--> reverse proxy --HTTP--> 127.0.0.1:8080  skypc-server  ---> SQLite file (/var/lib/skypc-server)
+ game clients ------------ UDP 7777 (nftables notrack) -------> relay in the same process
+ operator -----> `skypc-server admin ...` (local, same user) --> the same SQLite file
+```
+
+## 2. Requirements
+
+- Linux x86-64, any kernel with `epoll` (4.x or newer; `somaxconn` defaults differ before 5.4, see section 6).
+- One CPU core is enough for the measured capacity (500 rooms, 5000 presence sessions; section 14). RAM: 1 GiB is a safe
+  limit (about 380 MiB at 12000 held long-polls). Disk: the store is small (tens of MiB for thousands of accounts); keep
+  backup space for a few copies.
+- A reverse proxy with TLS for the API (nginx or Caddy examples in `deploy/`), a public UDP port for the relay.
+- Upstream bandwidth for the relay: the default egress cap is 64 MiB/s (about 537 Mbit/s). **Lower it to your uplink**
+  (section 14) or the provider drops the excess unfairly.
+- An NTP client in slewing mode (chrony) on the host (section 16, clock step).
+- To build from source: the toolchain pinned in `rust-toolchain.toml` (1.95.0). Or podman/docker for the image.
+
+## 3. Install
+
+Both paths use the files in `server-rs/deploy/`. The binary is static (musl), about 7 MB. Build instructions: `server-rs/README.md`.
+
+### 3a. Container image (podman or docker)
+
+```sh
+# from the repository root; the named context `repo` supplies the GPL text for the image
+podman build -t skypc-server --build-context repo=. -f server-rs/Containerfile server-rs
+```
+
+The image is `FROM scratch`: the binary, `/licenses`, an empty `/data` and nothing else (no shell, no libc, no package
+manager), user `65532:65532`, `VOLUME /data`, `EXPOSE 8080/tcp 7777/udp`, stop signal SIGTERM. Size 6.8 MB. Run it with a read-only root:
+
+```sh
+podman volume create skypc-data
+podman run -d --name skypc-server --restart=on-failure \
+    --read-only --cap-drop=all --security-opt no-new-privileges \
+    --memory 1g --pids-limit 256 --ulimit nofile=65536:65536 \
+    --stop-timeout 30 \
+    -v skypc-data:/data \
+    -v /etc/skypc/config.toml:/etc/skypc/config.toml:ro \
+    -p 127.0.0.1:8080:8080 -p 7777:7777/udp \
+    skypc-server
+```
+
+Start from `deploy/config.container.toml` (it sets `http_bind = "0.0.0.0:8080"` inside the container, `store_path =
+"/data/skypc.db"`, your `audience`, and the relay). Publish the API on the host's loopback only. The only writable path is
+`/data` (the store, its `-wal` and `-shm` files, and `resume.key`). Running the CLI: `podman exec skypc-server
+/skypc-server --config /etc/skypc/config.toml admin show Name#1234`. Checked by `./dev server image-test`
+(`deploy/image-test.sh`): build, read-only start, health route, one signed request, `admin purge-expired` and `admin
+backup` inside, SIGTERM exit code 0.
+
+### 3b. Binary and systemd
+
+```sh
+install -m 0755 target/release/skypc-server /usr/local/bin/skypc-server      # or: podman cp
+useradd --system --home-dir /var/lib/skypc-server --shell /usr/sbin/nologin skypc
+install -d -m 0750 -o root -g skypc /etc/skypc
+install -m 0640 -o root -g skypc deploy/config.toml /etc/skypc/config.toml   # then edit it
+install -m 0644 deploy/skypc-server.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now skypc-server
+```
+
+The unit runs as the dedicated user `skypc` (a fixed user so the admin CLI can run as the same user), `StateDirectory`
+`/var/lib/skypc-server` (mode 0700, the only writable path: `ProtectSystem=strict` plus `ReadWritePaths`), `LimitNOFILE=65536`
+(one descriptor per connection; `http_max_connections` is 16384), `TimeoutStopSec=30` (SIGTERM drains for `drain_s`,
+20 s), `MemoryMax=1G`, `TasksMax=256`, an empty capability set, `NoNewPrivileges`, `PrivateTmp`, `RestrictAddressFamilies=AF_INET
+AF_INET6`, `SystemCallFilter=@system-service`, `Restart=on-failure`, at most 5 starts per 60 s. It binds only
+ports above 1024, so it needs no capabilities. Edit `ReadWritePaths` and `StateDirectory` together if you move the store.
+The server logs a warning at start if its open-file limit is below `http_max_connections` + 256.
+
+## 4. Configuration
+
+`skypc-server --config <file.toml>` (no argument: all defaults, store `skypc.db` in the working directory). Missing
+keys take their defaults; **unknown keys are an error**, and so are inconsistent values (the server refuses to start). The
+annotated example with every key and its default is `deploy/config.toml`; `tests/deploy.rs` fails if a key is missing from
+it or a commented default differs from the code. The reference below is the same list with the meaning of each key. Details
+of the numbers (why 20/s, what they protect) are in the behaviour sections (18).
+
+Keys an operator must decide: `audience` (your public API host name; clients sign for it), `store_path`, `relay_enabled`,
+`relay_egress_bytes_per_s` (your uplink), `trusted_client_header` + `trusted_proxy_source` (behind a proxy), `min_build`,
+`name_denylist`, `admin_label`. Relative paths (`store_path`) resolve against the working directory: use absolute ones.
+
+**Config validation highlights:** `tag_min`/`tag_max` four digits (1000 to 9999); `trusted_client_header` and `trusted_proxy_source`
+only together (header name and IP address); `pow_base_difficulty <= pow_max_difficulty <= 32`; `events_waiters_max` below
+`http_max_connections`; `finder_pending_per_listing + finder_pending_friends_reserved < events_queue_cap`;
+`admin_actions_max >= report_auto_mute_max_per_day + 100`; `relay_players_per_room` 2 to 4; `relay_egress_bytes_per_s`
+non-zero; `known_roms` entries `<eu|us|jp>-<40 lowercase hex>`; the store must be opened with the same tag limits as the
+config. Most limits must be non-zero.
+
+### Configuration reference (all 144 keys)
+
+Defaults are the built-in values (`Config::default()`); "unset" keys are off.
+
+#### Deployment and serving
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `store_path` | `skypc.db` | The SQLite store file. |
+| `audience` | `"localhost"` | Audience bound into every signed request: the public host name clients sign for. |
+| `http_bind` | `"127.0.0.1:8080"` | TCP address the HTTP API binds (plain HTTP behind the reverse proxy). |
+| `http_header_timeout_s` | `10` | Time a client has to send a request's headers, seconds (slow-request protection). |
+| `http_request_timeout_s` | `15` | Time to answer one request, seconds; `GET /v1/events` instead gets `events_wait_max_s` + 10. |
+| `http_max_connections` | `16384` | HTTP connections held at once; more are closed at accept. |
+| `http_listen_backlog` | `4096` | Listen backlog of the API socket (connections the kernel queues before accept); the kernel caps it at `net.core.somaxconn`. 1 to 65535. |
+| `drain_s` | `20` | SIGTERM/SIGINT drain: in-flight HTTP requests and the relay get at most this long, seconds. |
+| `clock_skew_s` | `60` | Allowed clock skew on signed requests, seconds. |
+| `body_limit_bytes` | `65536` | Request body limit, bytes. |
+| `trusted_client_header` | unset | Header carrying the real client address behind a reverse proxy; off (None) by default. |
+| `trusted_proxy_source` | unset | Only trust that header when the peer is this proxy; off (None) by default. |
+| `name_denylist` | unset | Name deny list: a file with one lowercase word per line, loaded at startup; a name whose look-alike skeleton contains a word is refused. Off (None) by default. |
+| `admin_label` | `"admin"` | The only operator identity written to the audit table (a label, not a person). |
+| `min_build` | `0` | Lowest client build number the finder serves; older builds get `426` (0: any build). |
+| `known_roms` | the three retail dumps (`eu-c838a5ad...`, `us-5fa96ca8...`, `jp-7785138d...`) | Known ROM dumps, `<region>-<SHA-1 of the .nds>`; a listing's `rom` must be one of them (empty: any well-formed). |
+
+#### Relay (UDP)
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `relay_replay_window` | `1024` | Relay replay window (packets). |
+| `relay_room_bytes_per_s` | `32768` | Relay sustained rate per room, bytes per second. |
+| `relay_room_burst_bytes` | `524288` | Relay one-time reserve per room after the host announces a transfer, bytes (a save). |
+| `relay_room_bucket_bytes` | `65536` | Relay per-room bucket size, bytes (ordinary jitter; the reserve is separate). |
+| `relay_transfer_interval_s` | `30` | Least time between two transfer announces of a room, seconds. |
+| `relay_conn_pkts_per_s` | `200` | Relay packets per second per connection (checked first, junk counts too). |
+| `relay_conn_pkts_burst` | `400` | Relay packet bucket per connection. |
+| `relay_conn_bytes_per_s` | `65536` | Relay ingress bytes per second per connection. |
+| `relay_conn_bytes_burst` | `1048576` | Relay ingress byte bucket per connection (holds a save). |
+| `relay_member_share_pct` | `60` | Share of the room's sustained budget one member may use while the others are active, percent. |
+| `relay_idle_s` | `30` | Idle room member dropped after, seconds. |
+| `relay_enabled` | `false` | Start the UDP relay (off by default; the API runs without it). |
+| `relay_bind` | `"0.0.0.0:7777"` | UDP address the relay binds (published directly, not through the reverse proxy). |
+| `relay_hello_per_s` | `100000` | Relay HELLO answers: global bucket refill, per second, after the per-source limits. |
+| `relay_hello_burst` | `100000` | Relay HELLO answers: global bucket size. |
+| `relay_hello_per_src_per_s` | `20` | Relay HELLOs answered per second per source (IPv6 /64, IPv4 address); a fixed-size sketch. |
+| `relay_hello_per_48_per_s` | `400` | Relay HELLOs answered per second per IPv6 /48 (IPv4 /24). |
+| `relay_hello_per_32_per_s` | `4000` | Relay HELLOs answered per second per IPv6 /32 (IPv4 /16). |
+| `relay_join_per_src_per_s` | `5` | Relay JOIN/REBIND (signature or MAC check) per second per proven source (IPv6 /64, IPv4 address). |
+| `relay_join_per_48_per_s` | `50` | Relay JOIN/REBIND per second per IPv6 /48 (IPv4 /24). |
+| `relay_join_per_32_per_s` | `200` | Relay JOIN/REBIND per second per IPv6 /32 (IPv4 /16): about 20 % of the global cap. |
+| `relay_join_global_per_s` | `1000` | Relay JOIN/REBIND: global bucket refill, per second (guards the CPU). |
+| `relay_join_global_burst` | `2000` | Relay JOIN/REBIND: global bucket size. |
+| `relay_socket_buffer_bytes` | `4194304` | Socket receive and send buffer of the relay, bytes (capped by the kernel's rmem_max/wmem_max). |
+| `relay_log_every_s` | `60` | The relay logs its counters this often, seconds. |
+| `relay_egress_bytes_per_s` | `67108864` | Relay egress, all rooms together, bytes per second (also the bucket size). The default, 64 MiB/s, is about 537 Mbit/s (512 Mibit/s): lower it to the host's uplink. |
+| `relay_queue_len` | `4096` | Datagrams queued between the relay's socket reader and its worker; more are shed. |
+
+#### Resume and drain
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `resume_credential_ttl_s` | `600` | Relay resume credentials live this long after they were last refreshed, seconds (the relay refreshes a connected member's credential every half of it). |
+| `resume_secret_path` | unset | File holding the 32-byte resume secret (created 0600 on first start). `None`: `resume.key` next to `store_path` ([`Config::resume_secret_file`]). If it cannot be used the server logs a warning and takes a random secret per process (rooms then do not survive a restart). |
+| `resume_jobs_max` | `256` | Host RESUMEs waiting for their block lookup at once; more are refused. |
+| `resume_lookup_timeout_ms` | `5000` | A host RESUME's block lookup gets this long, milliseconds; then it is refused. |
+
+#### Signed requests and registration
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `auth_addr_per_s` | `50` | Signed requests: per-address bucket refill, requests per second (loose: CGNAT is shared). |
+| `auth_addr_burst` | `200` | Signed requests: per-address bucket size. |
+| `auth_key_per_s` | `10` | Signed requests: per-key bucket refill, requests per second. |
+| `auth_key_burst` | `40` | Signed requests: per-key bucket size. |
+| `auth_addr48_per_s` | `200` | Signed requests: per-/48 bucket refill for IPv6 (a coarser second level, so cycling through the 65536 /64s of one /48 does not multiply the per-address allowance). |
+| `auth_addr48_burst` | `800` | Signed requests: per-/48 bucket size. |
+| `auth_global_per_s` | `6000` | Signed requests: global bucket refill, verifications per second (guards the CPU). |
+| `auth_global_burst` | `12000` | Signed requests: global bucket size. |
+| `auth_fail_per_src_per_s` | `5` | Signed requests: unproven attempts allowed per second per source /64 (IPv4: /32). Every request that passes the header and size checks is charged when it starts and refunded only when it is accepted (signature, ban, per-key bucket and nonce all pass), so failures, banned keys, replays, aborted or stalled bodies and requests in flight count. A source past it is refused before the global bucket; nothing is charged to the key a request names. |
+| `auth_fail_per_48_per_s` | `50` | Signed requests: unproven attempts per second per IPv6 /48 (IPv4: /24); enforced only while the global verify bucket is below half full. |
+| `auth_fail_per_32_per_s` | `300` | Signed requests: unproven attempts per second per IPv6 /32 (IPv4: /16); enforced only while the global verify bucket is below half full. |
+| `auth_fail_shared_per_s` | `200` | Signed requests: the per-source allowance instead of `auth_fail_per_src_per_s` for a loopback or private peer when no `trusted_client_header` is set (a reverse proxy or NAT in front: every client shares that address). |
+| `auth_shared_include_cgnat` | `false` | Also treat CGNAT peers (100.64.0.0/10, e.g. Tailscale) as shared for `auth_fail_shared_per_s` (default: loopback and RFC 1918 only, plus IPv6 loopback and unique-local). |
+| `auth_register_per_s` | `5` | Registration (`register`): global bucket refill, registrations per second. |
+| `auth_register_burst` | `20` | Registration: global bucket size. |
+| `auth_register_addr_per_s` | `1` | Registration: per-address (IPv6: per /48, one site) bucket refill, applied before the global registration bucket so one address cannot drain it. |
+| `auth_register_addr_burst` | `5` | Registration: per-address bucket size. |
+| `pow_base_difficulty` | `16` | Registration proof of work: leading zero bits required at normal load (1 to 32). |
+| `pow_max_difficulty` | `24` | Registration proof of work: the most bits ever required (`pow_base_difficulty` to 32). |
+| `pow_rate_threshold_per_min` | `60` | Registrations per minute above which the difficulty rises (one bit per doubling). |
+| `pow_challenge_ttl_s` | `300` | Lifetime of a registration challenge, seconds. |
+| `auth_new_key_nonce_share_pct` | `25` | Share of the nonce memory (percent, 1 to 100) that keys never seen before (the `register` path) may hold together. |
+
+#### Friends
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `max_friends` | `200` | Max friends per key. |
+| `max_requests_sent` | `50` | Max pending friend requests sent per key. |
+| `max_requests_received` | `50` | Max pending friend requests received per key. |
+| `max_blocks` | `500` | Max blocked keys per key. |
+| `friend_request_ttl_days` | `30` | Open friend requests older than this are dropped by the sweep, days. |
+| `friend_req_key_per_min` | `10` | Friend requests: per-key bucket refill, requests per minute (checked first). |
+| `friend_req_key_burst` | `10` | Friend requests: per-key bucket size. |
+| `friend_req_addr_per_min` | `120` | Friend requests: per-address bucket refill, requests per minute (loose: CGNAT is shared). |
+| `friend_req_addr_burst` | `60` | Friend requests: per-address bucket size. |
+| `friend_cooldown_days` | `30` | A declined, removed or blocked request: the same sender cannot ask that target again for this many days. |
+| `friend_requests_per_target_per_day` | `20` | Friend requests one key may receive per UTC day (so an inbox cannot be kept full). |
+| `friend_write_per_min` | `30` | Other friend writes (accept, remove, block, unblock, clear): per-key bucket refill, per minute. |
+| `friend_write_burst` | `10` | Friend writes: per-key bucket size. |
+| `friend_read_per_min` | `60` | Friend reads (list, requests): per-key bucket refill, per minute. |
+| `friend_read_burst` | `20` | Friend reads: per-key bucket size. |
+| `new_key_wait_s` | `1800` | Wait before a new key may send friend requests or list publicly, seconds. |
+
+#### Presence and events
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `presence_ttl_s` | `45` | Presence entry lifetime, seconds. |
+| `presence_key_per_min` | `12` | Presence updates: per-key bucket refill, per minute (12 = one per 5 s). |
+| `presence_key_burst` | `3` | Presence updates: per-key burst. |
+| `presence_max_entries` | `100000` | Most keys in the presence table; a new key past it gets `503` until the sweep frees room. |
+| `events_wait_max_s` | `25` | Longest `wait` of `GET /v1/events`, seconds (the request is clamped to 1..=this). |
+| `events_waiters_max` | `12000` | Long-polls held at once, all keys together; more get `503`. Each one holds an HTTP connection, so it must stay below `http_max_connections`. |
+| `events_queue_cap` | `64` | Queued events per key; the oldest is dropped past it. |
+| `events_ttl_s` | `300` | Queued events older than this are dropped, seconds. |
+| `events_max_keys` | `20000` | Most keys with queued events or waiting polls; events for other keys are dropped. |
+| `events_total_max` | `200000` | Most events queued in all, over every key; past it the pushing target's oldest goes first. |
+| `events_waiters_per_addr` | `8` | Long-polls one address (IPv6 by /64) may hold at once. |
+| `events_reserved_aged_pct` | `20` | Share of `events_waiters_max`, percent, kept for keys older than `new_key_wait_s`. |
+| `presence_announce_cooldown_s` | `30` | A key announces "came online" to its friends at most once per this many seconds. |
+| `events_key_per_min` | `60` | `GET /v1/events`: per-key bucket refill, per minute. |
+| `events_key_burst` | `20` | `GET /v1/events`: per-key burst. |
+
+#### Party finder and rooms
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `listing_ttl_s` | `60` | Public listing lifetime, seconds. |
+| `finder_create_per_min` | `6` | Listing publishes: per-key bucket refill, per minute. |
+| `finder_create_burst` | `3` | Listing publishes: per-key bucket size. |
+| `finder_write_per_min` | `60` | Other finder writes (heartbeat, delete, join, answer, rooms, invitations): per-key refill, per minute. |
+| `finder_write_burst` | `20` | Finder writes: per-key bucket size. |
+| `finder_read_per_min` | `30` | `GET /v1/listings`: per-key bucket refill, per minute. |
+| `finder_read_burst` | `10` | `GET /v1/listings`: per-key bucket size. |
+| `finder_addr_per_min` | `600` | Every finder route: per-address bucket refill, per minute (loose: CGNAT is shared; checked after the key's). |
+| `finder_addr_burst` | `200` | Finder routes: per-address bucket size. |
+| `listings_max` | `20000` | Most listings held in all; a new one past it gets `503`. |
+| `finder_pending_per_listing` | `16` | Pending join requests one listing holds at once (must stay below `events_queue_cap`). |
+| `finder_pending_friends_reserved` | `4` | Extra pending joins a listing takes from friends of the host once strangers filled `finder_pending_per_listing` (`finder_pending_per_listing` + this must stay below `events_queue_cap`). |
+| `finder_pending_per_addr48` | `4` | Pending joins from one address (IPv6 by /48) a listing takes from strangers. |
+| `relay_rooms_per_addr48` | `8` | Rooms per client address bucket of IPv6 /48 (the /64 cap is `relay_rooms_per_addr`). |
+| `rooms_per_new_key` | `1` | Rooms a key younger than `new_key_wait_s` may hold (friends-only listings and invitations only). |
+| `finder_reserved_aged_pct` | `20` | Share of `listings_max` and `rooms_max`, percent, kept for keys older than `new_key_wait_s`. |
+| `finder_joins_per_key` | `4` | Pending join requests one key holds at once, over all listings. |
+| `finder_pending_max` | `50000` | Pending join requests held in all. |
+| `join_ttl_s` | `30` | A join request the host has not answered lapses after this many seconds. |
+| `ticket_ttl_s` | `30` | A relay ticket not redeemed lapses after this many seconds. |
+| `invite_ttl_s` | `30` | A room invitation not accepted lapses after this many seconds. |
+| `rooms_max` | `5000` | Most rooms held in all; a new one past it gets `503`. |
+| `room_ttl_s` | `120` | A room nobody touches (redeems a ticket or relays) for this long is dropped, seconds. |
+| `relay_players_per_room` | `4` | Players per room. |
+| `relay_rooms_per_key` | `2` | Rooms per key. |
+| `relay_rooms_per_addr` | `4` | Rooms per client address. |
+
+#### Tags
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `tag_min` | `1000` | Lowest tag number. |
+| `tag_max` | `9999` | Highest tag number. |
+| `max_owners_per_name` | `9000` | Max owners per display name. |
+| `tag_quarantine_days` | `60` | Freed tag numbers stay quarantined, days. |
+| `rename_interval_days` | `30` | Rename allowed once per this many days. |
+
+#### Reports, moderation, audit
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `report_retention_days` | `30` | Report retention, days. |
+| `report_per_min` | `6` | `POST /v1/reports`: per-key bucket refill, reports per minute. |
+| `report_burst` | `3` | `POST /v1/reports`: per-key burst. |
+| `report_daily_cap` | `20` | Report calls a key aged 3 days or more may make per UTC day (stored or not). |
+| `report_daily_cap_young` | `5` | Report calls a key younger than 3 days may make per UTC day (stored or not). |
+| `report_mutes_per_reporter_per_day` | `3` | Automatic mutes one established reporter key (age 3 days or more) may feed per 24 hours. |
+| `reports_max_rows` | `50000` | Reports kept at most (a table bound; the oldest go first). |
+| `report_window_hours` | `72` | Auto-action window, hours: only reports this recent count. |
+| `report_mute_threshold` | `6` | Weighted reports inside the window (reporter key age: 0 below the new-key wait, 1 to 3 days, 2 from 3 days) that mark a key "needs review"; only weight-2 reports count toward the automatic mute that hides the key from public listings (6 = three established keys). |
+| `report_mute_hours` | `24` | How long an automatic mute lasts, hours. |
+| `report_auto_mute_max_per_day` | `20` | Automatic mutes per 24 hours, all keys together. |
+| `admin_actions_max` | `5000` | Audit rows kept at most (`admin_actions`; the oldest go first). |
+| `admin_actions_retention_days` | `180` | Audit rows older than this many days are swept. |
+
+## 5. Reverse proxy and the trusted client header
+
+Examples: `deploy/nginx.conf`, `deploy/Caddyfile`. The server speaks plain HTTP/1.1 on loopback.
+
+- **Set `trusted_client_header` and `trusted_proxy_source`** (for example `"X-Real-IP"` and `"127.0.0.1"`) and make the proxy
+  **overwrite** that header with the peer address it saw (never append, never pass through a client's). The server believes
+  the header only when the connection comes from `trusted_proxy_source`. Without both, every client shares the proxy's
+  address and every per-address limit applies to everyone together (the server logs a `WARNING: http_bind ... is
+  loopback/private ... but trusted_client_header is not set` line at start).
+- **Read timeout above 35 s** for `/v1/events` (a poll holds up to 25 s; the server answers it by 35 s). The examples use
+  60 s. Keep proxy buffering off for the API (small answers, events must arrive at once).
+- **Do not let the proxy retry** a request on another attempt: signed requests carry a nonce, a retry of a delivered one is a
+  replay (`401`).
+- Body limit: `body_limit_bytes` is 64 KiB; the proxy may match it (`413` otherwise, nothing charged).
+- Behind a CDN or a second proxy, use the realip module first so `$remote_addr` is the true client before it becomes the
+  header. The CDN is not in scope for launch.
+- Expose only `/v1/` and (optionally, restricted) `/healthz`.
+- Clients must not retry `401 unauthorized` in a loop: their address runs out of attempts and gets `429`.
+
+## 6. Firewall and kernel settings
+
+`deploy/nftables.conf` (checked with `nft -c`), `deploy/sysctl-skypc.conf`.
+
+- **UDP relay port (7777)**: put `notrack` on it in the raw table (prerouting and output), so a flood does not create a conntrack
+  entry per packet. Drop IP fragments on that port (relay datagrams are small). A loose per-source meter (2000 packets/s) catches
+  one source wildly above any player. The server's own per-source sketches (section 18, Relay) are the exact limits.
+- **API port (8080)**: only on loopback; drop it on other interfaces as a second line.
+- **Spoofed-source floods** are not stopped by `notrack` or the cookies: they still reach the worker and compete with real
+  handshakes in the slow lane. If HELLO/JOIN answers stall under such a flood, filter upstream (the provider's UDP rate limits).
+- **sysctl**: `net.core.rmem_max` and `net.core.wmem_max` at least 4194304 (the relay asks for `relay_socket_buffer_bytes`, 4 MiB;
+  the kernel silently caps it; in a container these are the host's settings), `net.core.somaxconn` at least 4096 (the listen
+  backlog `http_listen_backlog`; older kernels default to 128; `ss -ltn` shows the effective backlog as Send-Q).
+- `LimitNOFILE=65536` (unit) or `--ulimit nofile=65536:65536` (container).
+
+## 7. Secrets and file permissions
+
+The server has exactly one long-lived secret on disk: the **resume secret**, `resume.key` next to the store (or `resume_secret_path`).
+It is 32 random bytes, created on first start with mode 0600 (temporary file, sync, rename, sync of the directory). It must be a
+regular file (no symbolic link), readable only by its owner, exactly 32 bytes. An empty file (a crash while creating it) is replaced
+(logged). If it cannot be used (or the store is `:memory:`) the server logs a warning and starts with a random per-process secret:
+rooms then do not survive a restart. It is never logged.
+
+- Store, `-wal`, `-shm`, `resume.key`: owned by the service user, directory 0700.
+- `config.toml` holds no secret (every key is a limit or a name); keep it root-owned and group-readable by the service user.
+- The registration challenge secret and the relay cookie secrets are made at each start and exist in memory only.
+- Nothing in the repository or the image holds a secret. The admin tool refuses a store file owned by another user: run it as the
+  service user (`sudo -u skypc skypc-server --config /etc/skypc/config.toml admin ...`), so no root-owned `-wal` file appears.
+- Back up `resume.key` with the store if rooms should survive a restore. **Rotating it** (revoking every room credential): stop the
+  server, delete the file, start it (section 16).
+
+## 8. First start
+
+1. Edit the config (`audience` first). A bad config shows at start as `skypc-server: config: <reason>` with exit code 1.
+2. Start the service. The log shows `API on http://127.0.0.1:8080, relay on udp 0.0.0.0:7777`.
+3. **Warm-up:** for one clock skew (about 60 s) after every start the server answers every signed request `401` with error `clock`,
+   `X-Server-Time` and `Retry-After` (deliberate: the previous process's nonce memory is gone). Clients wait and retry.
+4. `curl -fsS http://127.0.0.1:8080/healthz` answers `ok`; `GET /v1/register/challenge` answers a JSON challenge.
+5. Create the schema by starting once; the file appears at `store_path` (the admin tool never creates it).
+
+## 9. Health, metrics, logs and privacy
+
+- **Health route:** `GET /healthz` answers `200 ok` without authentication, without a store access, without any per-address charge. It
+  says the HTTP side accepts and answers, nothing more. Use it for the proxy upstream check and the supervisor
+  (`curl -fsS http://127.0.0.1:8080/healthz`). The image has no `HEALTHCHECK` (nothing to run one with).
+- **Metrics:** there is no metrics endpoint. Every `relay_log_every_s` (60 s) the relay logs one counter line (target
+  `skypc::relay`): hello, refused, bad_mac, conn_limited, over_budget, forwarded, egress_limited, conns, rooms, shed_fast,
+  shed_slow, shed_demoted and more. Watch `shed_*` (queues full), `egress_limited` (uplink cap hit), `refused`. Other warnings
+  are single lines with counters only (for example when the automatic-mute ceiling is reached; `Hub::dropped_notices()` counts
+  `FriendOnline` fan-outs dropped because the store writer queue was full).
+- **Logs:** stderr, one line per event (`LEVEL target: message`), INFO and above; journald (`journalctl -u skypc-server`) or the
+  container log. **No client address, port, key, key id or tag is ever logged**: only the server's own bound addresses and counters.
+  Keep it that way when adding log lines.
+- **Privacy:** no IP address is stored on disk or logged. Presence, events, listings and rooms are in memory. The public key is a
+  stable pseudonymous id. The proxy's access log is the only place addresses can exist: turn it off for `/v1/` or rotate it quickly
+  (that is your policy, not the server's). What `DELETE /v1/me` keeps is in section 18 (Privacy note).
+- `main` supervises the sweep, the HTTP server and the relay worker: if any ends or panics the process logs which one and exits
+  non-zero, so the restart policy brings it back.
+
+## 10. Backups
+
+The store is the only thing that cannot be rebuilt: **losing it loses every tag**. Everything else is in memory.
+
+```sh
+sudo -u skypc skypc-server --config /etc/skypc/config.toml admin backup /var/backups/skypc/skypc-$(date +%F).db
+```
+
+`admin backup <path>` writes a consistent copy with SQLite's `VACUUM INTO`, while the server runs (one snapshot; writers are not
+blocked beyond SQLite's short locks). The target must not exist (it is created exclusively with mode 0600; an existing path is
+refused and left alone); the copy has no `-wal` file and opens as a normal store of the same schema version. In the container:
+`podman exec skypc-server /skypc-server --config /etc/skypc/config.toml admin backup /data/backups/x.db` (then `podman cp`).
+`sqlite3 <file> ".backup <copy>"` also works; **never plain `cp`** of a live store (it misses the WAL).
+
+- Run it from cron or a systemd timer (daily is enough: an account lost since the last backup just re-registers with a new tag).
+  Keep a few copies off the box; encrypt the off-site copy (it holds public keys, names and the report history).
+- Restore: stop the server, replace `skypc.db` (and delete any stale `-wal`/`-shm`), restore `resume.key` if rooms should survive,
+  start. The server mirrors banned and registered keys in memory at start, so **a file edited or replaced under a running server is
+  not noticed until a restart**.
+- Test a restore once before launch: `skypc-server --config ... admin show <tag>` on the restored file.
+
+## 11. Upgrade and rollback
+
+- **Schema version** is in `PRAGMA user_version` (now 5). A build refuses a file with a newer version (no silent downgrade). Older
+  files (3, 4) are upgraded on open in one `BEGIN IMMEDIATE` transaction (columns added only if missing, then the version written),
+  so an interrupted upgrade is simply redone. Version 4 development files also get their report weights recomputed and their old
+  mutes and automatic bans removed (see Moderation in section 18).
+- **Upgrade:** take a backup (section 10), replace the binary or pull the new image, restart (drain, section 12). The first start
+  after it has the 60 s warm-up. A newer build that upgrades the file under a still-running older server makes the old one stop at its
+  next sweep (non-zero exit; the supervisor restarts it into the schema check), so do not run two versions on one file.
+- **Rollback:** a rollback across a schema upgrade needs the pre-upgrade backup (the older binary refuses the newer file). Stop, restore
+  the backup (and delete `-wal`/`-shm`), start the old binary. Accounts created after the backup are lost.
+- Compatible changes only touch the config (new keys have defaults). Check `./dev server deny` and `audit` on the new `Cargo.lock`
+  before release.
+- **Client compatibility:** raise `min_build` when a release changes the wire format: older clients then get `426 upgrade_required`
+  with a readable message on every finder route.
+- Clients of the finder append to `PRESETS` and `TAGS` only (clients index them): never reorder or reuse an index.
+
+## 12. Restart and drain
+
+- **Stopping:** `systemctl stop skypc-server` or `podman stop -t 30` sends SIGTERM (SIGINT does the same). A second signal exits at
+  once with code 1 and skips the rest of the drain. Give the supervisor a stop timeout above `drain_s` + 5 s (`TimeoutStopSec=30`,
+  `--stop-timeout 30`).
+- The drain is described in section 18 (Restart and drain): the API stops accepting, in-flight requests finish (at most `drain_s`),
+  long-polls answer `[]`, the relay refuses new JOIN/RESUME, gives every member a fresh resume credential and a sealed DRAIN, relays
+  for exactly `drain_s`, sends GONE(restart), then the sweep stops and the store is flushed (WAL checkpoint). Exit 0. With no relay
+  members the stop is immediate (measured: 0 s).
+- **What survives a restart:** the store (accounts, friends, blocks, bans, reports); relay rooms (through the resume credentials and
+  `resume.key`, within `resume_credential_ttl_s` = 600 s). **What does not:** presence, event queues, listings, join requests, tickets
+  (clients republish within 15 s and keep polling), nonce memory (hence the 60 s warm-up), registration challenges, relay cookies.
+- Restart at a quiet time: every client reconnects at once afterwards; the listen backlog (4096) absorbs the burst.
+
+## 13. Moderation CLI
+
+Local only; the same config, run as the service user. `skypc-server [--config <file>] admin <command>`:
+
+| Command | Effect |
+| --- | --- |
+| `ban <tag\|keyid\|key> [--days N] [--reason code]` | ban (permanent without `--days`; never shortens an existing ban; reason 1 harassment, 2 cheating, 3 inappropriate_name, 4 spam, 5 other, number or name) |
+| `unban <target>` | lift the ban and any mute; earlier reports no longer count |
+| `list-reports [--tag <tag> \| --pending]` | the newest 200 reports (first line `needs_review_count: N`); `--pending` lists keys marked "needs review" |
+| `dismiss <target>` | the reports were wrong: earlier reports stop counting, mute and review mark go, audited |
+| `unmute <target>` | lift the mute only (reports keep counting, review mark stays) |
+| `show <target>` | account, ban, mute, reports, review state and the last 20 audit entries of one key |
+| `purge-expired` | remove what has expired now (reports, ended bans and mutes, old audit rows) |
+| `backup <path>` | consistent copy of the store (section 10) |
+
+A target is a tag (`Name#1234`), a 16-digit key id or a 64-digit public key (lowercase hex). Exit codes: 0 done, 1 cannot start (no
+store file, store owned by another user, bad config, in-memory store), 2 command error. A ban reaches the running server within about
+30 s (its sweep checks `PRAGMA data_version`), then the key is refused at authentication, its rooms close and it is kicked from relay
+rooms. A busy error: run the command again (SQLite WAL, the CLI waits up to 5 s). Moderation policy, automatic mutes, appeals and the
+audit table: section 18.
+
+
+## 14. Capacity
+
+Measured 2026-12-13 on one shared vCPU; table, memory and per-packet costs in section 18 (Capacity). Short form:
+
+- 500 rooms of 4 (40k packets/s in, 60k out): 45 % of one thread, p99 2.7 ms, 100 % delivered. The thread tops out near 1200 rooms of
+  that traffic profile (about ten times what co-op needs). 5000 presence sessions: about 7.5 % CPU. RSS 21 MiB at 500 rooms.
+- Memory: at most about 32 KiB per online client with a held long-poll; 12000 waiters need at most about 380 MiB.
+- Forged requests cost about 50 us each (about 30 % of a core at the 6000/s global cap). Ed25519 verify: about 35 000/s per core.
+- **Set `relay_egress_bytes_per_s` to your uplink** (default 64 MiB/s = 537 Mbit/s; for 100 Mbit/s about 11 MiB/s =
+  `11534336`). Watch `egress_limited` in the counter line.
+- Defaults assume the targets: 5000 concurrent players, 500 rooms. Beyond that, raise `rooms_max`, `listings_max`, `events_waiters_max`
+  together with RAM and `LimitNOFILE`, and re-run `./dev server load` on the target machine.
+
+## 15. Known limits and next hardening
+
+Known limits (accepted and measured, not bugs):
+
+- **No address bans.** Bans are by key only; a determined player re-registers. The brakes are the 30-minute new-key gate, the
+  per-address registration quota and the proof of work (a design decision: it would need an address on disk or a live control channel).
+- **Spoofed-source UDP floods** reach the relay worker (filter upstream). **A distributed forged flood** needs about 1200 addresses
+  (about 120 /24s and 20 /16s with the coarse tiers) to exhaust the global verify bucket; honest users then keep over 90 % (measured
+  8/8 at 2000 sources, 4/8 at 12000 sources at 1/s).
+- **The relay has no long-term key**: a client cannot authenticate the relay itself; a man in the middle of the handshake could stand in
+  for it, but it cannot read or alter game data (end-to-end AEAD between players).
+- **Residual with registered keys:** an attacker with about 600 registered keys from 120 addresses can drain the global bucket with
+  valid requests (cost: proof of work each and at least 2 minutes of the registration bucket).
+- **Shared addresses** (CGNAT, campus, family router) share per-address caps; raise `events_waiters_per_addr`, `relay_rooms_per_addr`,
+  `relay_rooms_per_addr48`, `finder_pending_per_addr48` if players report `409 limit`/`409 busy`.
+- **Single node**: no failover; in-memory state is lost at each restart. **JP names** are ASCII only for now (the port targets the EU ROM).
+- **Timing**: an unknown key id and a known one differ in time (28 us verify); key ids are 64 bits of SHA-256, so this only confirms ids
+  an attacker already has.
+- **`JoinAccepted` and `Invite` are best effort** (event queue); a joiner that misses one asks again.
+
+Next hardening (not done; the first is the reviewed design in `online-abuse-results.md` section 3a):
+
+1. A reserve of the global verify bucket for (key id, source prefix) pairs seen recently, with a per-pair cap and demotion on any failure.
+2. A metrics endpoint (counters of the relay line and request classes) on a separate loopback port.
+3. A relay long-term public key that clients pin, to authenticate the relay itself.
+4. Scheduled backups with retention and an automatic restore check; log shipping without addresses.
+5. A second node or warm standby (the room credentials already allow a restart without room state on disk).
+
+## 16. Incident playbooks
+
+**Flood (HTTP).** Symptoms: many `429`, rising latency. The per-source gate and the global bucket protect the CPU; a forged flood stores
+nothing. Check CPU and the proxy's own rate limits first. If one network dominates, drop it in the proxy or nftables (the server has no
+address ban). To tighten: lower `auth_fail_per_src_per_s` (5), `auth_global_per_s` (6000), `auth_register_per_s` (5); the proof-of-work
+difficulty rises by itself above `pow_rate_threshold_per_min` (60) up to `pow_max_difficulty` (24). Raise `auth_global_per_s` only if
+the CPU allows. Never loosen the generic `404` and `401` answers.
+
+**Flood (UDP relay).** Symptoms: `shed_slow`/`shed_fast` rising, HELLO/JOIN answers slow, `egress_limited`. `notrack` and fragment drop
+should already be in place. Real clients are unaffected unless the slow lane is full (spoofed sources): filter upstream (provider
+rate limit on the UDP port), tighten the nftables meter, or lower `relay_hello_per_s`. If egress is the limit, check
+`relay_egress_bytes_per_s` against the uplink. As a last resort set `relay_enabled = false` and restart (the API and the finder keep
+working; rooms end).
+
+**Key compromise / secret rotation.** There is no admin secret. (a) A player's key is compromised: they `DELETE /v1/me` with the old key
+(if still held) and register again, or you `ban` the key. (b) **The resume secret is suspected**: stop the server, delete `resume.key`
+(or the file named by `resume_secret_path`), start; every room credential is void and all rooms end (players reconnect through the
+finder). (c) Server host compromised: treat the store as exposed (public keys, names, friends, reports; no addresses); restore from a
+backup on a clean host, rotate `resume.key`. The registration and cookie secrets rotate at every restart.
+
+**Ban wave (many reports on one key or a coordinated report attack).** `admin list-reports --pending` (the first line is
+`needs_review_count`), `admin show <target>`: reports from reporters younger than 3 days never mute; one reporter feeds at most 3 mutes
+a day; at most 20 automatic mutes a day server-wide (a warning with a counter is logged past that). Dismiss wrong reports with `admin
+dismiss <tag>` (clears mute and review mark, audited). Ban with `ban <tag> --days N --reason code` or permanently; a ban takes effect
+within about 30 s. Appeals: the muted player's client shows `muted_until_ms`; the operator can `unmute` or `dismiss` by tag.
+`admin_actions` keeps the audit (180 days, at most 5000 rows).
+
+**Disk full.** SQLite writes fail, requests that write answer errors, the server stays up. Free space (rotate backups and logs), then
+`admin purge-expired`; no restart is needed. Check the store directory and the journal. The store grows with accounts and the
+30-day reports (at most `reports_max_rows` 50 000 rows, `admin_actions_max` 5000).
+
+**Clock step.** A forward step is harmless (clients correct from `X-Server-Time`). A backward step after running more than 60 s ahead
+makes every signed request answer `401 clock` for up to (step size - 60 s). Fix the clock, then **restart the server**; after the 60 s
+warm-up all clients work. Run chrony in slewing mode and never step the clock while the server runs (`makestep` only at boot, before
+the server). The per-second rate windows restart on a backward step of more than 30 s; token buckets simply refill later.
+
+**The server will not start.** Read the first stderr line: `config: ...` (bad value or unknown key), `start: ...` (cannot bind: the
+port is taken or below 1024 without a capability; the store is newer than this build; the tag limits differ from the ones the store was
+made with; `name_denylist` is missing). The supervisor stops retrying after 5 starts in 60 s.
+
+## 17. Pre-launch checklist
+
+- [ ] `audience` is the public host name the clients sign for; `store_path` and `resume.key` on a persistent, backed-up volume.
+- [ ] `relay_enabled` decided; `relay_egress_bytes_per_s` set to the real uplink; relay port open on UDP, API port not reachable from outside.
+- [ ] TLS at the proxy (valid certificate), HTTP redirects to HTTPS, `proxy_read_timeout` above 35 s, no retry, no buffering,
+  `trusted_client_header` + `trusted_proxy_source` set and the proxy overwrites the header (verify with two clients that they get
+  different per-address buckets: `GET /healthz` is not enough).
+- [ ] `nftables.conf` loaded: `notrack` on the relay port, fragment drop; sysctl values applied (`sysctl net.core.rmem_max net.core.somaxconn`).
+- [ ] `ulimit -n` / `LimitNOFILE` at least 65536; the start log has no `WARNING: open-file limit`.
+- [ ] NTP in slewing mode on the host; the server was started after the clock was right.
+- [ ] Threshold tuning reviewed: `new_key_wait_s` (1800), `report_mute_threshold` (6), `report_auto_mute_max_per_day` (20), `report_daily_cap`
+  (20), `min_build`, `known_roms` (add a dump's hash if players report one), `name_denylist` file filled and loaded.
+- [ ] `admin_label` set (a label, not a person); `admin show` and `admin ban` tried on a test account; a ban reaches the server in about 30 s.
+- [ ] Backup job running; one restore tested on another host; `resume.key` included.
+- [ ] `./dev server test`, `clippy`, `deny`, `audit` green on the release commit; `./dev server image-test` green if you ship the image.
+- [ ] A test from the game client against the public name: register (waiting the 60 s warm-up), add a friend, publish a listing, join,
+  play through the relay, SIGTERM the server during a session and watch the clients resume.
+- [ ] Logs checked: no addresses (also in the proxy log policy), the counter line appears every 60 s.
+- [ ] The privacy note (section 18) is what your player-facing text says.
+
+---
+
+## 18. Behaviour reference
+
+What each part does and why its numbers are what they are. Written alongside the code; keep it in step with `src/`.
+
+### 18.1 Clock
+
 
 Signed requests carry the client's timestamp; the server accepts it within `clock_skew_s` (60 s) of its own clock and
 remembers nonces in memory only.
@@ -21,21 +588,23 @@ remembers nonces in memory only.
   A forward step just starts a new second. Token buckets refill by elapsed time and ignore backward steps (they
   refill nothing until the clock passes the last reading).
 
-## Store
+### 18.2 Store
 
-- The store is one SQLite file (path set when the server is wired up; WAL mode). **Back it up regularly**: losing it
-  loses every tag. Copy it with `sqlite3 <file> ".backup <copy>"` (consistent while the server runs), not `cp`.
+
+- The store is one SQLite file (`store_path`; WAL mode). **Back it up regularly** (section 10): losing it loses every
+  tag. Copy it with `skypc-server admin backup <path>` or `sqlite3 <file> ".backup <copy>"` (consistent while the server runs), not `cp`.
 - All access goes through one writer thread; registered and banned keys are mirrored in memory at start and after each
   change. Edits made to the file while the server runs (for example with the `sqlite3` tool) are not seen by that
   cache until a restart: ban and unban through the server's own functions.
 - No IP addresses are stored. Bans are by key only.
-- The schema version (now 4) is in `PRAGMA user_version`; a build refuses a file with a newer version (no silent
-  downgrade). A version 3 file is upgraded on open (columns added only if missing, then the version written), so an
+- The schema version (now 5) is in `PRAGMA user_version`; a build refuses a file with a newer version (no silent
+  downgrade). A version 3 or 4 file is upgraded on open (columns added only if missing, then the version written), so an
   interrupted upgrade is simply redone.
 - The `admin` CLI (below) may open the same file while the server runs (WAL; its writes wait up to 5 s for the writer lock).
 - The store must be opened with the same tag limits as the config; the server refuses to start otherwise.
 
-## Privacy note: what `DELETE /v1/me` keeps
+### 18.3 Privacy note: what `DELETE /v1/me` keeps
+
 
 `DELETE /v1/me` removes the key's account (tag, names, creation time), its friends, friend requests and blocks (in
 both directions), its mutes and moderation state (review mark, daily report counter), and every report the key **made**.
@@ -52,7 +621,8 @@ taken over at once) but no longer name the key. Two things are kept, on purpose:
 The freed tag number is quarantined for 60 days under the name only (no key). The public key is a stable
 pseudonymous identifier; no IP address is ever written to disk.
 
-## Moderation: reports, bans, the admin CLI
+### 18.4 Moderation: reports, bans, the admin CLI
+
 
 - **Reports** (`POST /v1/reports {tag | listing_id, reason}`, module docs of `src/moderation.rs`): preset reason codes only,
   no free text or address. Exactly one of `tag` and `listing_id` (anonymous hosts are reported by listing id; the preset id of
@@ -109,7 +679,8 @@ pseudonymous identifier; no IP address is ever written to disk.
 - **Banned friends stay listed.** `GET /v1/friends` keeps a banned friend in the list as `offline` (decision recorded: the
   friendship survives a temporary ban and an unban; the entry never shows presence and gets no requests or events).
 
-## Registration
+### 18.5 Registration
+
 
 - The proof-of-work challenge is signed with a secret made at each start and kept in memory only; challenges from
   before a restart are refused (clients fetch a new one, a few seconds of work at most).
@@ -127,7 +698,8 @@ pseudonymous identifier; no IP address is ever written to disk.
   read at start (a missing file stops the start); a name whose look-alike form contains a word is refused with the
   generic `invalid_name`. Matching is by substring, so keep words specific. Restart to reload.
 
-## Signed requests (all `/v1` routes but `register`)
+### 18.6 Signed requests (all `/v1` routes but `register`)
+
 
 - **Behind a reverse proxy, set `trusted_client_header` and `trusted_proxy_source`.** Without them every client
   shares the proxy's address and every per-address limit applies to all of them together. The server logs one line
@@ -178,7 +750,8 @@ pseudonymous identifier; no IP address is ever written to disk.
   about 35 000/s), or filter upstream.
 - Clients must not retry `401 unauthorized` in a loop: their address runs out of attempts and gets `429`.
 
-## Friends and blocks
+### 18.7 Friends and blocks
+
 
 - Routes and the exact answers are in the module docs of `src/friends.rs`. Limits (all in the config): `max_friends` 200,
   `max_requests_sent` / `max_requests_received` 50, `max_blocks` 500, `friend_request_ttl_days` 30, per-key bucket
@@ -192,12 +765,13 @@ pseudonymous identifier; no IP address is ever written to disk.
   block or `requests/clear` starts a 30-day cooldown for that sender (`friend_cooldown_days`); each key takes at most
   20 new requests per UTC day (`friend_requests_per_target_per_day`). Both answer the generic 404. Banned keys
   never show as online and get no requests.
-- Schema version is now 2 (tables `request_cooldowns`, `request_daily`); a version 1 file is upgraded on open. The
+- Schema version 2 added the tables `request_cooldowns` and `request_daily` (now version 5); an older file is upgraded on open. The
   periodic sweep also removes expired cooldowns and old daily counters.
 - Open requests older than 30 days are dead at once and deleted by the periodic `sweep_async`; make sure the sweep job runs.
 - Friendships, requests and blocks are the only friend data on disk; presence stays in memory (see below).
 
-## Presence and events
+### 18.8 Presence and events
+
 
 - Presence (`POST /v1/presence`) and the event queues (`GET /v1/events`) live in memory only; a restart empties them
   (clients re-send a heartbeat within 45 s and keep polling). Nothing about them is logged or stored, except the
@@ -211,13 +785,15 @@ pseudonymous identifier; no IP address is ever written to disk.
   `new_key_wait_s`), `presence_announce_cooldown_s` 30 (one "came online" fan-out per key per 30 s; `FriendOnline`
   events also coalesce per tag), `events_key_per_min` 60 / `events_key_burst` 20. At most 2 long-polls wait per
   key; the oldest is answered with `[]`. Size `events_waiters_max` below the file-descriptor limit.
-- **The periodic sweep must run**: the binary has to call `skypc_server::sweep::spawn(state)` (every 30 s) once it
-  serves; it sweeps presence, event queues and `Store::sweep_async`. Tests do not start it.
+- **The periodic sweep** (`skypc_server::sweep::spawn`, every 30 s) runs in the server process and is supervised (if it ends the
+  process exits non-zero); it sweeps presence, event queues, the finder and `Store::sweep_async`. Tests do not start it.
 - Put the reverse proxy's read timeout above 30 s for `/v1/events` (a poll holds 25 s).
 
-### Serving (`main`, `src/run.rs`, `src/http.rs`)
 
-- `skypc-server --config <file.toml>` (no argument: all defaults). It opens the store at `store_path`, starts the periodic
+### 18.9 Serving (`main`, `src/run.rs`, `src/http.rs`)
+
+
+- `skypc-server --config <file.toml>` (no argument: all defaults, store `skypc.db` in the working directory). It opens the store at `store_path`, starts the periodic
   sweep, serves the API on `http_bind` (plain HTTP/1.1; TLS ends at the reverse proxy) and, with `relay_enabled = true`,
   the relay on `relay_bind` (UDP). It prints only its own bound addresses.
 - Every connection carries its peer address (`into_make_service_with_connect_info::<SocketAddr>()`).
@@ -226,26 +802,7 @@ pseudonymous identifier; no IP address is ever written to disk.
 - At most `http_max_connections` (16384) connections; more are closed at accept. Keep it below the file-descriptor
   limit (`LimitNOFILE` of the unit) with room for the store and the relay socket.
   At start the server reads its soft open-file limit (`/proc/self/limits`) and logs one `WARNING: open-file limit
-  ...` line if it is below `http_max_connections` + 256. A systemd unit:
-
-  ```ini
-  [Unit]
-  Description=skypc-server
-  After=network-online.target
-  Wants=network-online.target
-
-  [Service]
-  ExecStart=/usr/local/bin/skypc-server --config /etc/skypc/server.toml
-  User=skypc
-  LimitNOFILE=65536
-  # SIGTERM drains (see "Restart and drain"); give it drain_s plus a margin.
-  KillSignal=SIGTERM
-  TimeoutStopSec=60
-  Restart=on-failure
-
-  [Install]
-  WantedBy=multi-user.target
-  ```
+  ...` line if it is below `http_max_connections` + 256. The unit file is `deploy/skypc-server.service` (section 3b).
 - Listen backlog `http_listen_backlog` (4096, 1 to 65535): connections the kernel completes and queues before the
   server accepts them, so a burst of reconnects (after a restart, all clients at once) is not reset. Linux caps it at
   `net.core.somaxconn` (4096 by default since kernel 5.4; older kernels 128): check `sysctl net.core.somaxconn` and
@@ -264,7 +821,8 @@ pseudonymous identifier; no IP address is ever written to disk.
   `events_waiters_per_addr` if that shows up (each client holds at most 2 polls, normally 1).
 - A held-back `FriendOnline` (cooldown) is sent by the periodic sweep, so it can lag the cooldown end by up to one sweep interval.
 
-## Party finder
+### 18.10 Party finder
+
 
 - Listings, join requests, rooms, invitations and relay tickets live in memory only (`src/finder.rs`; routes and every
   answer are in its module docs). A restart empties them; clients re-publish within 15 s. Nothing about them is logged
@@ -320,7 +878,8 @@ pseudonymous identifier; no IP address is ever written to disk.
   idle and banned members are released and queued as kicks. Banned hosts' listings are hidden at once and dropped by
   the next sweep; `DELETE /v1/me` drops everything at once.
 
-## Relay (UDP)
+### 18.11 Relay (UDP)
+
 
 - The wire format and the flow are in `src/relay/wire.rs` and `src/relay/mod.rs`. The relay's port is public and
   published directly; put `notrack` on it in the raw table (no conntrack entries for a flood).
@@ -368,7 +927,7 @@ pseudonymous identifier; no IP address is ever written to disk.
   `docs/superpowers/specs/online-wire.md` section 6), forwarded as they are. The wire document is the normative
   client-facing description of the whole protocol (HTTP and UDP); its test vectors are checked by the tests.
 
-### Logs and supervision
+#### Logs and supervision
 
 - Logs go to stderr as one line per event (`LEVEL target: message`), INFO and above. Every `relay_log_every_s`
   (60) the relay logs its counters (`target skypc::relay`: hello, refused, bad_mac, conn_limited, over_budget,
@@ -377,7 +936,8 @@ pseudonymous identifier; no IP address is ever written to disk.
   which and exits non-zero, so the restart policy brings it back. If the relay worker ends its socket reader is
   aborted; if the reader ends the worker fails.
 
-## Capacity (load runs, `./dev server load`)
+### 18.12 Capacity (load runs, `./dev server load`)
+
 
 Measured 2026-12-13 on one **shared vCPU** (AMD Ryzen 9 7900, 6 vCPUs shared with game servers): the whole server on
 one thread (relay reader and worker, API, sweep) pinned to the first CPU of the allowed set, the load generator on the
@@ -411,7 +971,8 @@ abuse results: `docs/superpowers/specs/online-abuse-results.md`.
   costs about 50 us, so a flood at the cap is about 30 % of one core.
 - RSS: 21 MiB at 500 rooms (whole test process); a 5-minute soak at 500 rooms stayed at 21 MiB (no growth), 43 % CPU, 100 % delivered.
 
-## Restart and drain
+### 18.13 Restart and drain
+
 
 - **SIGTERM / SIGINT** start the drain (`src/run.rs`; the handlers are installed before the start, so a signal while
   starting drains too): the API stops accepting, requests in flight finish (at most `drain_s`), waiting long-polls
@@ -449,3 +1010,4 @@ abuse results: `docs/superpowers/specs/online-abuse-results.md`.
   the restart.
 - Config: `drain_s` (20), `resume_credential_ttl_s` (600), `resume_secret_path` (unset: next to the store),
   `resume_jobs_max` (256), `resume_lookup_timeout_ms` (5000).
+

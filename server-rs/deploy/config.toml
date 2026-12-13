@@ -1,0 +1,496 @@
+# skypc-server example configuration (systemd install; paths are examples).
+#
+# Every key is listed with its built-in default. Lines starting with "# key = value" are the default
+# and need no entry: uncomment only what you change. Unknown keys are rejected at start, and so are
+# inconsistent limits (the server refuses to start rather than run with a bad value).
+# Reference with the reasoning behind each number: docs/RUNBOOK.md ("Configuration reference").
+#
+# Three keys differ from the defaults for a real install and are therefore active below:
+# store_path (a persistent directory), audience (your public API host name) and relay_enabled.
+
+# ---------------------------------------------------------------- Deployment and serving
+
+# The SQLite store file.
+store_path = "/var/lib/skypc-server/skypc.db"
+
+# Audience bound into every signed request: the public host name clients sign for.
+audience = "online.example.org"
+
+# TCP address the HTTP API binds (plain HTTP behind the reverse proxy).
+# http_bind = "127.0.0.1:8080"
+
+# Time a client has to send a request's headers, seconds (slow-request protection).
+# http_header_timeout_s = 10
+
+# Time to answer one request, seconds; `GET /v1/events` instead gets `events_wait_max_s` + 10.
+# http_request_timeout_s = 15
+
+# HTTP connections held at once; more are closed at accept.
+# http_max_connections = 16384
+
+# Listen backlog of the API socket (connections the kernel queues before accept); the kernel caps
+# it at `net.core.somaxconn`. 1 to 65535.
+# http_listen_backlog = 4096
+
+# SIGTERM/SIGINT drain: in-flight HTTP requests and the relay get at most this long, seconds.
+# drain_s = 20
+
+# Allowed clock skew on signed requests, seconds.
+# clock_skew_s = 60
+
+# Request body limit, bytes.
+# body_limit_bytes = 65536
+
+# Header carrying the real client address behind a reverse proxy; off (None) by default.
+# (unset by default) Example: trusted_client_header = "X-Real-IP"
+
+# Only trust that header when the peer is this proxy; off (None) by default.
+# (unset by default) Example: trusted_proxy_source = "127.0.0.1"
+
+# Name deny list: a file with one lowercase word per line, loaded at startup; a name whose look-
+# alike skeleton contains a word is refused. Off (None) by default.
+# (unset by default) Example: name_denylist = "/etc/skypc/deny.txt"
+
+# The only operator identity written to the audit table (a label, not a person).
+# admin_label = "admin"
+
+# Lowest client build number the finder serves; older builds get `426` (0: any build).
+# min_build = 0
+
+# Known ROM dumps, `<region>-<SHA-1 of the .nds>`; a listing's `rom` must be one of them (empty:
+# any well-formed).
+# known_roms = ["eu-c838a5adf1ed32d2da8454976e5b1a1aa189c139", "us-5fa96ca8d8dd6405d6cd2bad73ed68bc73a9d152", "jp-7785138dd343b6f2d0f2c9cadc26b4aa927161d7"]
+
+
+# ---------------------------------------------------------------- Relay (UDP)
+
+# Relay replay window (packets).
+# relay_replay_window = 1024
+
+# Relay sustained rate per room, bytes per second.
+# relay_room_bytes_per_s = 32768
+
+# Relay one-time reserve per room after the host announces a transfer, bytes (a save).
+# relay_room_burst_bytes = 524288
+
+# Relay per-room bucket size, bytes (ordinary jitter; the reserve is separate).
+# relay_room_bucket_bytes = 65536
+
+# Least time between two transfer announces of a room, seconds.
+# relay_transfer_interval_s = 30
+
+# Relay packets per second per connection (checked first, junk counts too).
+# relay_conn_pkts_per_s = 200
+
+# Relay packet bucket per connection.
+# relay_conn_pkts_burst = 400
+
+# Relay ingress bytes per second per connection.
+# relay_conn_bytes_per_s = 65536
+
+# Relay ingress byte bucket per connection (holds a save).
+# relay_conn_bytes_burst = 1048576
+
+# Share of the room's sustained budget one member may use while the others are active, percent.
+# relay_member_share_pct = 60
+
+# Idle room member dropped after, seconds.
+# relay_idle_s = 30
+
+# Start the UDP relay (off by default; the API runs without it).
+relay_enabled = true
+
+# UDP address the relay binds (published directly, not through the reverse proxy).
+# relay_bind = "0.0.0.0:7777"
+
+# Relay HELLO answers: global bucket refill, per second, after the per-source limits.
+# relay_hello_per_s = 100000
+
+# Relay HELLO answers: global bucket size.
+# relay_hello_burst = 100000
+
+# Relay HELLOs answered per second per source (IPv6 /64, IPv4 address); a fixed-size sketch.
+# relay_hello_per_src_per_s = 20
+
+# Relay HELLOs answered per second per IPv6 /48 (IPv4 /24).
+# relay_hello_per_48_per_s = 400
+
+# Relay HELLOs answered per second per IPv6 /32 (IPv4 /16).
+# relay_hello_per_32_per_s = 4000
+
+# Relay JOIN/REBIND (signature or MAC check) per second per proven source (IPv6 /64, IPv4
+# address).
+# relay_join_per_src_per_s = 5
+
+# Relay JOIN/REBIND per second per IPv6 /48 (IPv4 /24).
+# relay_join_per_48_per_s = 50
+
+# Relay JOIN/REBIND per second per IPv6 /32 (IPv4 /16): about 20 % of the global cap.
+# relay_join_per_32_per_s = 200
+
+# Relay JOIN/REBIND: global bucket refill, per second (guards the CPU).
+# relay_join_global_per_s = 1000
+
+# Relay JOIN/REBIND: global bucket size.
+# relay_join_global_burst = 2000
+
+# Socket receive and send buffer of the relay, bytes (capped by the kernel's rmem_max/wmem_max).
+# relay_socket_buffer_bytes = 4194304
+
+# The relay logs its counters this often, seconds.
+# relay_log_every_s = 60
+
+# Relay egress, all rooms together, bytes per second (also the bucket size). The default, 64
+# MiB/s, is about 537 Mbit/s (512 Mibit/s): lower it to the host's uplink.
+# relay_egress_bytes_per_s = 67108864
+
+# Datagrams queued between the relay's socket reader and its worker; more are shed.
+# relay_queue_len = 4096
+
+
+# ---------------------------------------------------------------- Resume and drain
+
+# Relay resume credentials live this long after they were last refreshed, seconds (the relay
+# refreshes a connected member's credential every half of it).
+# resume_credential_ttl_s = 600
+
+# File holding the 32-byte resume secret (created 0600 on first start). `None`: `resume.key` next
+# to `store_path` ([`Config::resume_secret_file`]). If it cannot be used the server logs a warning
+# and takes a random secret per process (rooms then do not survive a restart).
+# (unset by default) Example: resume_secret_path = "/var/lib/skypc-server/resume.key"
+
+# Host RESUMEs waiting for their block lookup at once; more are refused.
+# resume_jobs_max = 256
+
+# A host RESUME's block lookup gets this long, milliseconds; then it is refused.
+# resume_lookup_timeout_ms = 5000
+
+
+# ---------------------------------------------------------------- Signed requests and registration
+
+# Signed requests: per-address bucket refill, requests per second (loose: CGNAT is shared).
+# auth_addr_per_s = 50
+
+# Signed requests: per-address bucket size.
+# auth_addr_burst = 200
+
+# Signed requests: per-key bucket refill, requests per second.
+# auth_key_per_s = 10
+
+# Signed requests: per-key bucket size.
+# auth_key_burst = 40
+
+# Signed requests: per-/48 bucket refill for IPv6 (a coarser second level, so cycling through the
+# 65536 /64s of one /48 does not multiply the per-address allowance).
+# auth_addr48_per_s = 200
+
+# Signed requests: per-/48 bucket size.
+# auth_addr48_burst = 800
+
+# Signed requests: global bucket refill, verifications per second (guards the CPU).
+# auth_global_per_s = 6000
+
+# Signed requests: global bucket size.
+# auth_global_burst = 12000
+
+# Signed requests: unproven attempts allowed per second per source /64 (IPv4: /32). Every request
+# that passes the header and size checks is charged when it starts and refunded only when it is
+# accepted (signature, ban, per-key bucket and nonce all pass), so failures, banned keys, replays,
+# aborted or stalled bodies and requests in flight count. A source past it is refused before the
+# global bucket; nothing is charged to the key a request names.
+# auth_fail_per_src_per_s = 5
+
+# Signed requests: unproven attempts per second per IPv6 /48 (IPv4: /24); enforced only while the
+# global verify bucket is below half full.
+# auth_fail_per_48_per_s = 50
+
+# Signed requests: unproven attempts per second per IPv6 /32 (IPv4: /16); enforced only while the
+# global verify bucket is below half full.
+# auth_fail_per_32_per_s = 300
+
+# Signed requests: the per-source allowance instead of `auth_fail_per_src_per_s` for a loopback or
+# private peer when no `trusted_client_header` is set (a reverse proxy or NAT in front: every
+# client shares that address).
+# auth_fail_shared_per_s = 200
+
+# Also treat CGNAT peers (100.64.0.0/10, e.g. Tailscale) as shared for `auth_fail_shared_per_s`
+# (default: loopback and RFC 1918 only, plus IPv6 loopback and unique-local).
+# auth_shared_include_cgnat = false
+
+# Registration (`register`): global bucket refill, registrations per second.
+# auth_register_per_s = 5
+
+# Registration: global bucket size.
+# auth_register_burst = 20
+
+# Registration: per-address (IPv6: per /48, one site) bucket refill, applied before the global
+# registration bucket so one address cannot drain it.
+# auth_register_addr_per_s = 1
+
+# Registration: per-address bucket size.
+# auth_register_addr_burst = 5
+
+# Registration proof of work: leading zero bits required at normal load (1 to 32).
+# pow_base_difficulty = 16
+
+# Registration proof of work: the most bits ever required (`pow_base_difficulty` to 32).
+# pow_max_difficulty = 24
+
+# Registrations per minute above which the difficulty rises (one bit per doubling).
+# pow_rate_threshold_per_min = 60
+
+# Lifetime of a registration challenge, seconds.
+# pow_challenge_ttl_s = 300
+
+# Share of the nonce memory (percent, 1 to 100) that keys never seen before (the `register` path)
+# may hold together.
+# auth_new_key_nonce_share_pct = 25
+
+
+# ---------------------------------------------------------------- Friends
+
+# Max friends per key.
+# max_friends = 200
+
+# Max pending friend requests sent per key.
+# max_requests_sent = 50
+
+# Max pending friend requests received per key.
+# max_requests_received = 50
+
+# Max blocked keys per key.
+# max_blocks = 500
+
+# Open friend requests older than this are dropped by the sweep, days.
+# friend_request_ttl_days = 30
+
+# Friend requests: per-key bucket refill, requests per minute (checked first).
+# friend_req_key_per_min = 10
+
+# Friend requests: per-key bucket size.
+# friend_req_key_burst = 10
+
+# Friend requests: per-address bucket refill, requests per minute (loose: CGNAT is shared).
+# friend_req_addr_per_min = 120
+
+# Friend requests: per-address bucket size.
+# friend_req_addr_burst = 60
+
+# A declined, removed or blocked request: the same sender cannot ask that target again for this
+# many days.
+# friend_cooldown_days = 30
+
+# Friend requests one key may receive per UTC day (so an inbox cannot be kept full).
+# friend_requests_per_target_per_day = 20
+
+# Other friend writes (accept, remove, block, unblock, clear): per-key bucket refill, per minute.
+# friend_write_per_min = 30
+
+# Friend writes: per-key bucket size.
+# friend_write_burst = 10
+
+# Friend reads (list, requests): per-key bucket refill, per minute.
+# friend_read_per_min = 60
+
+# Friend reads: per-key bucket size.
+# friend_read_burst = 20
+
+# Wait before a new key may send friend requests or list publicly, seconds.
+# new_key_wait_s = 1800
+
+
+# ---------------------------------------------------------------- Presence and events
+
+# Presence entry lifetime, seconds.
+# presence_ttl_s = 45
+
+# Presence updates: per-key bucket refill, per minute (12 = one per 5 s).
+# presence_key_per_min = 12
+
+# Presence updates: per-key burst.
+# presence_key_burst = 3
+
+# Most keys in the presence table; a new key past it gets `503` until the sweep frees room.
+# presence_max_entries = 100000
+
+# Longest `wait` of `GET /v1/events`, seconds (the request is clamped to 1..=this).
+# events_wait_max_s = 25
+
+# Long-polls held at once, all keys together; more get `503`. Each one holds an HTTP connection,
+# so it must stay below `http_max_connections`.
+# events_waiters_max = 12000
+
+# Queued events per key; the oldest is dropped past it.
+# events_queue_cap = 64
+
+# Queued events older than this are dropped, seconds.
+# events_ttl_s = 300
+
+# Most keys with queued events or waiting polls; events for other keys are dropped.
+# events_max_keys = 20000
+
+# Most events queued in all, over every key; past it the pushing target's oldest goes first.
+# events_total_max = 200000
+
+# Long-polls one address (IPv6 by /64) may hold at once.
+# events_waiters_per_addr = 8
+
+# Share of `events_waiters_max`, percent, kept for keys older than `new_key_wait_s`.
+# events_reserved_aged_pct = 20
+
+# A key announces "came online" to its friends at most once per this many seconds.
+# presence_announce_cooldown_s = 30
+
+# `GET /v1/events`: per-key bucket refill, per minute.
+# events_key_per_min = 60
+
+# `GET /v1/events`: per-key burst.
+# events_key_burst = 20
+
+
+# ---------------------------------------------------------------- Party finder and rooms
+
+# Public listing lifetime, seconds.
+# listing_ttl_s = 60
+
+# Listing publishes: per-key bucket refill, per minute.
+# finder_create_per_min = 6
+
+# Listing publishes: per-key bucket size.
+# finder_create_burst = 3
+
+# Other finder writes (heartbeat, delete, join, answer, rooms, invitations): per-key refill, per
+# minute.
+# finder_write_per_min = 60
+
+# Finder writes: per-key bucket size.
+# finder_write_burst = 20
+
+# `GET /v1/listings`: per-key bucket refill, per minute.
+# finder_read_per_min = 30
+
+# `GET /v1/listings`: per-key bucket size.
+# finder_read_burst = 10
+
+# Every finder route: per-address bucket refill, per minute (loose: CGNAT is shared; checked after
+# the key's).
+# finder_addr_per_min = 600
+
+# Finder routes: per-address bucket size.
+# finder_addr_burst = 200
+
+# Most listings held in all; a new one past it gets `503`.
+# listings_max = 20000
+
+# Pending join requests one listing holds at once (must stay below `events_queue_cap`).
+# finder_pending_per_listing = 16
+
+# Extra pending joins a listing takes from friends of the host once strangers filled
+# `finder_pending_per_listing` (`finder_pending_per_listing` + this must stay below
+# `events_queue_cap`).
+# finder_pending_friends_reserved = 4
+
+# Pending joins from one address (IPv6 by /48) a listing takes from strangers.
+# finder_pending_per_addr48 = 4
+
+# Rooms per client address bucket of IPv6 /48 (the /64 cap is `relay_rooms_per_addr`).
+# relay_rooms_per_addr48 = 8
+
+# Rooms a key younger than `new_key_wait_s` may hold (friends-only listings and invitations only).
+# rooms_per_new_key = 1
+
+# Share of `listings_max` and `rooms_max`, percent, kept for keys older than `new_key_wait_s`.
+# finder_reserved_aged_pct = 20
+
+# Pending join requests one key holds at once, over all listings.
+# finder_joins_per_key = 4
+
+# Pending join requests held in all.
+# finder_pending_max = 50000
+
+# A join request the host has not answered lapses after this many seconds.
+# join_ttl_s = 30
+
+# A relay ticket not redeemed lapses after this many seconds.
+# ticket_ttl_s = 30
+
+# A room invitation not accepted lapses after this many seconds.
+# invite_ttl_s = 30
+
+# Most rooms held in all; a new one past it gets `503`.
+# rooms_max = 5000
+
+# A room nobody touches (redeems a ticket or relays) for this long is dropped, seconds.
+# room_ttl_s = 120
+
+# Players per room.
+# relay_players_per_room = 4
+
+# Rooms per key.
+# relay_rooms_per_key = 2
+
+# Rooms per client address.
+# relay_rooms_per_addr = 4
+
+
+# ---------------------------------------------------------------- Tags
+
+# Lowest tag number.
+# tag_min = 1000
+
+# Highest tag number.
+# tag_max = 9999
+
+# Max owners per display name.
+# max_owners_per_name = 9000
+
+# Freed tag numbers stay quarantined, days.
+# tag_quarantine_days = 60
+
+# Rename allowed once per this many days.
+# rename_interval_days = 30
+
+
+# ---------------------------------------------------------------- Reports, moderation, audit
+
+# Report retention, days.
+# report_retention_days = 30
+
+# `POST /v1/reports`: per-key bucket refill, reports per minute.
+# report_per_min = 6
+
+# `POST /v1/reports`: per-key burst.
+# report_burst = 3
+
+# Report calls a key aged 3 days or more may make per UTC day (stored or not).
+# report_daily_cap = 20
+
+# Report calls a key younger than 3 days may make per UTC day (stored or not).
+# report_daily_cap_young = 5
+
+# Automatic mutes one established reporter key (age 3 days or more) may feed per 24 hours.
+# report_mutes_per_reporter_per_day = 3
+
+# Reports kept at most (a table bound; the oldest go first).
+# reports_max_rows = 50000
+
+# Auto-action window, hours: only reports this recent count.
+# report_window_hours = 72
+
+# Weighted reports inside the window (reporter key age: 0 below the new-key wait, 1 to 3 days, 2
+# from 3 days) that mark a key "needs review"; only weight-2 reports count toward the automatic
+# mute that hides the key from public listings (6 = three established keys).
+# report_mute_threshold = 6
+
+# How long an automatic mute lasts, hours.
+# report_mute_hours = 24
+
+# Automatic mutes per 24 hours, all keys together.
+# report_auto_mute_max_per_day = 20
+
+# Audit rows kept at most (`admin_actions`; the oldest go first).
+# admin_actions_max = 5000
+
+# Audit rows older than this many days are swept.
+# admin_actions_retention_days = 180
+

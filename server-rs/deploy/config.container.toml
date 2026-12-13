@@ -1,0 +1,14 @@
+# skypc-server inside the container image (mount read-only at /etc/skypc/config.toml).
+# Only what differs from the built-in defaults; every key is explained in deploy/config.toml
+# and in docs/RUNBOOK.md ("Configuration reference").
+#
+# Inside the container the API must listen on all interfaces; publish it on the host's loopback only
+# (`-p 127.0.0.1:8080:8080`) and let the reverse proxy reach it there.
+http_bind = "0.0.0.0:8080"
+# The one writable path of the image (volume /data, owned by uid 65532).
+store_path = "/data/skypc.db"
+# Public host name clients sign for (bound into every signed request). Example value.
+audience = "online.example.org"
+# The relay is published directly on UDP 7777 (`-p 7777:7777/udp`).
+relay_enabled = true
+relay_bind = "0.0.0.0:7777"

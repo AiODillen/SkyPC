@@ -15,6 +15,7 @@
 //! | `dismiss <tag\|keyid>` | the reports about the key were wrong: earlier reports stop counting, the mute and the review mark go, audited as `dismiss` |
 //! | `unmute <tag\|keyid>` | lift the mute only (the reports keep counting, the review mark stays), audited as `unmute` |
 //! | `show <tag\|keyid>` | account, ban, mute, reports and audit entries of one key |
+//! | `backup <path>` | write a consistent copy of the store to a new file `path` (mode 0600; refused if `path` exists) with SQLite's `VACUUM INTO`, safe while the server runs |
 //! | `purge-expired` | remove what has expired now (reports, ended bans and mutes, old audit rows) |
 //!
 //! A target is a tag (`Name#1234`), a 16-digit key id or a 64-digit public key (lowercase hex).
@@ -42,6 +43,7 @@ const USAGE: &str = "usage: skypc-server [--config <file>] admin <command>
   dismiss <tag|keyid>
   unmute <tag|keyid>
   show <tag|keyid>
+  backup <path>
   purge-expired";
 
 fn hex(b: &[u8]) -> String {
@@ -130,6 +132,10 @@ fn exec(db: &mut Db, args: &[String], label: &str, now: u64) -> Result<String, S
             let key = resolve(db, target)?;
             show(db, &key, now).map_err(|e| e.to_string())
         }
+        "backup" => {
+            let [path] = rest else { return Err(usage()) };
+            backup(db, std::path::Path::new(path))
+        }
         "purge-expired" => {
             if !rest.is_empty() {
                 return Err(usage());
@@ -142,6 +148,27 @@ fn exec(db: &mut Db, args: &[String], label: &str, now: u64) -> Result<String, S
         }
         _ => Err(usage()),
     }
+}
+
+/// Write a consistent copy of the store to the new file `path` (mode 0600). `VACUUM INTO` reads
+/// one snapshot, so the copy is consistent while the server writes; the file is created here
+/// first (exclusively, owner-only) because SQLite accepts an existing empty file.
+fn backup(db: &Db, path: &std::path::Path) -> Result<String, String> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let text = path.to_str().ok_or_else(|| "the path must be valid UTF-8".to_string())?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| format!("cannot create {text}: {e} (the target must not exist)"))?;
+    let done = db.conn().execute("VACUUM INTO ?1", [text]);
+    if let Err(e) = done {
+        let _ = std::fs::remove_file(path);
+        return Err(format!("backup failed: {e}"));
+    }
+    let size = std::fs::metadata(path).map_or(0, |m| m.len());
+    Ok(format!("backup written: {text} ({size} bytes)\n"))
 }
 
 /// A tag, key id or public key to a key.
