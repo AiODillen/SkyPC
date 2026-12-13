@@ -1238,3 +1238,41 @@ async fn successful_requests_are_refunded_to_the_source() {
     let r = e.post(b"x", e.now());
     assert_eq!(e.send(r).await.status(), StatusCode::TOO_MANY_REQUESTS);
 }
+
+/// Fix round 3: only an accepted request is refunded. A replayed nonce or a banned key costs a
+/// verify and a global token, so it stays charged to its source like a failure.
+#[tokio::test]
+async fn replays_and_banned_keys_stay_charged_to_the_source() {
+    let config = Config { auth_fail_per_src_per_s: 3, ..cfg() };
+    let mut e = env_with(config.clone(), Arc::new(NoBans));
+    let n = e.nonce();
+    let (sk, ts) = (e.sk.clone(), e.now());
+    let replay = |e: &Env| e.raw(&sk, AUD, "POST", "/v1/echo", "/v1/echo", b"x", b"x", ts, n);
+    assert_eq!(e.send(replay(&e)).await.status(), StatusCode::OK);
+    for _ in 0..3 {
+        assert_eq!(e.send(replay(&e)).await.status(), StatusCode::UNAUTHORIZED, "replay");
+    }
+    assert_eq!(e.send(replay(&e)).await.status(), StatusCode::TOO_MANY_REQUESTS, "replays are charged");
+    let mut e = env_with(config, Arc::new(BanAll));
+    for _ in 0..3 {
+        let r = e.post(b"x", e.now());
+        assert_eq!(e.send(r).await.status(), StatusCode::UNAUTHORIZED, "banned");
+    }
+    let r = e.post(b"x", e.now());
+    assert_eq!(e.send(r).await.status(), StatusCode::TOO_MANY_REQUESTS, "a banned key's requests are charged");
+}
+
+/// Fix round 3: CGNAT (100.64.0.0/10, e.g. Tailscale) counts as shared only when configured.
+#[test]
+fn shared_peer_is_loopback_and_rfc1918_unless_cgnat_is_configured() {
+    use skypc_server::auth::shared_peer;
+    let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+    for s in ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.0.1", "::1", "fd12::1", "::ffff:10.0.0.1"] {
+        assert!(shared_peer(ip(s), false), "{s}");
+    }
+    for s in ["100.64.0.1", "100.127.255.1", "169.254.1.1", "8.8.8.8", "2001:db8::1", "fe80::1"] {
+        assert!(!shared_peer(ip(s), false), "{s}");
+    }
+    assert!(shared_peer(ip("100.100.1.1"), true));
+    assert!(!shared_peer(ip("100.128.0.1"), true));
+}

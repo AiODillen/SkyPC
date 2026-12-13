@@ -220,6 +220,10 @@ enum Junk {
     Aborted,
     /// The body never ends (a stalled upload; the request stays in flight).
     Stalled,
+    /// One captured valid request (of a third key) replayed: valid signature, used nonce.
+    Replay,
+    /// Valid requests signed by the attacker's own banned key.
+    Banned,
     /// Forged, plus 50 "resetter" sources whose junk requests finish 1.5 s after they started
     /// (a charge stamped with a stale time must not reset the failure window).
     Resetter,
@@ -263,10 +267,29 @@ impl Flood {
 /// `secs` seconds. An honest client (another key and address) and the victim key itself (from
 /// its own address) send one request every 500 ms.
 async fn junk_flood(c: &Config, kind: Junk, sources: u32, per_src_per_s: u32, secs: u64) -> Flood {
+    junk_flood_from(c, kind, sources, per_src_per_s, secs, |src| {
+        let [_, _, hi, lo] = src.to_be_bytes();
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::new(11 + hi, lo, 1, 1)), 4000)
+    })
+    .await
+}
+
+/// As [`junk_flood`], with attacker source number `n` at `addr(n)`.
+async fn junk_flood_from(c: &Config, kind: Junk, sources: u32, per_src_per_s: u32, secs: u64, addr: fn(u32) -> SocketAddr) -> Flood {
     use tower::ServiceExt;
     let mut api = Api::new(c);
     let (victim, _) = api.user(1, "Ash", DAY).await;
     let (honest, _) = api.user(2, "Brock", DAY).await;
+    let (banned, _) = api.user(3, "Mal", DAY).await;
+    api.store.ban_async(pk(&banned)).await.unwrap();
+    // A captured request of a third key (TLS hides other users' requests; replaying one only
+    // costs that key its per-key bucket): sent once (accepted), then replayed by the flood.
+    let (captive, _) = api.user(4, "Cap", DAY).await;
+    let (cap_ts, cap_nonce) = (api.now(), api.next_nonce());
+    if kind == Junk::Replay {
+        let r = api.signed_at(&captive, "GET", "/v1/friends", b"", v4(62, 1), cap_ts, &cap_nonce);
+        assert_eq!(api.send(r).await.status, 200);
+    }
     let auth = api.state.auth();
     let before = auth.remembered_nonces();
     let mut f = Flood { sent: 0, honest_ok: 0, honest_n: 0, victim_ok: 0, victim_n: 0, stored: 0 };
@@ -275,6 +298,12 @@ async fn junk_flood(c: &Config, kind: Junk, sources: u32, per_src_per_s: u32, se
     let per_step = u64::from(sources) * u64::from(per_src_per_s);
     let mut carry = 0u64;
     let junk = |api: &mut Api, from: SocketAddr, kind: Junk| {
+        if kind == Junk::Replay {
+            return api.signed_at(&captive, "GET", "/v1/friends", b"", from, cap_ts, &cap_nonce);
+        }
+        if kind == Junk::Banned {
+            return api.signed(&banned, "GET", "/v1/friends", b"", from);
+        }
         let nn = api.next_nonce();
         let mut r = api.signed_at(&victim, "POST", "/v1/friends/request", b"", from, api.now(), &nn);
         r.headers_mut().insert(skypc_server::auth::HDR_SIG, hex(&[7u8; 64]).parse().unwrap());
@@ -296,8 +325,7 @@ async fn junk_flood(c: &Config, kind: Junk, sources: u32, per_src_per_s: u32, se
         carry %= 100;
         for j in 0..n {
             let src = u32::try_from((step * 7919 + j) % u64::from(sources)).unwrap();
-            let [_, _, hi, lo] = src.to_be_bytes();
-            let from = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(11 + hi, lo, 1, 1)), 4000);
+            let from = addr(src);
             let k = if kind == Junk::Resetter { Junk::Forged } else { kind };
             let r = junk(&mut api, from, k);
             if kind == Junk::Stalled {
@@ -366,6 +394,18 @@ async fn forged_signature_flood_from_many_addresses() {
         assert!(f.honest_ok(), "{kind:?}: honest {}/{}", f.honest_ok, f.honest_n);
         assert!(f.victim_ok(), "{kind:?}: the named victim key {}/{}", f.victim_ok, f.victim_n);
     }
+    // Valid signatures that are still refused (a replayed nonce, a banned key) cost a verify
+    // each: they stay charged. Scaled down (global 600/s, 100 sources at 12/s = 2 x global)
+    // so the debug build's verifies stay quick; the gate admits 100 x 5/s = 500/s.
+    let small = Config { auth_global_per_s: 600, auth_global_burst: 1200, ..http_cfg() };
+    for kind in [Junk::Replay, Junk::Banned] {
+        let f = junk_flood(&small, kind, 100, 12, 6).await;
+        row("junk-request flood (global 600/s)", &format!("{kind:?}: {} requests in 6 s from 100 sources (12/s each)", f.sent),
+            "honest >= 90 %; the named key >= 90 %; nothing stored", &f.measured());
+        assert_eq!(f.stored, 0, "{kind:?}: nothing stored");
+        assert!(f.honest_ok(), "{kind:?}: honest {}/{}", f.honest_ok, f.honest_n);
+        assert!(f.victim_ok(), "{kind:?}: the named victim key {}/{}", f.victim_ok, f.victim_n);
+    }
     // Distributed: every source within its own failure allowance (1/s each), each in its own
     // /16. Below the global rate honest users are served; above it is the stated residual.
     for sources in [c.auth_global_per_s / 3, c.auth_global_per_s * 2] {
@@ -378,6 +418,23 @@ async fn forged_signature_flood_from_many_addresses() {
             &format!("honest >= 90 % while sources x 1/s < auth_global_per_s ({}); above it: residual only", c.auth_global_per_s),
             &f.measured());
     }
+}
+
+/// Fix round 3: the coarse tiers engage under pressure. 2000 sources in 8 IPv4 /24s, each at
+/// 4 junk requests a second (under the 5/s fine limit), together 8000/s, above the global rate:
+/// once the global bucket is below half full the /24 tier (50/s) caps each /24.
+#[tokio::test]
+async fn coarse_tiers_engage_under_pressure() {
+    let c = http_cfg();
+    let f = junk_flood_from(&c, Junk::Forged, 2000, 4, 8, |n| {
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::new(45, 1, u8::try_from(n / 250).unwrap(), u8::try_from(n % 250).unwrap() + 1)), 4000)
+    })
+    .await;
+    row("forged flood inside 8 /24s", &format!("{} requests in 8 s from 2000 sources in 8 /24s (4/s each, under the fine limit)", f.sent),
+        "honest >= 90 % (the /24 tier engages below half a global bucket)", &f.measured());
+    assert_eq!(f.stored, 0);
+    assert!(f.honest_ok(), "{}", f.measured());
+    assert!(f.victim_ok(), "{}", f.measured());
 }
 
 /// Review I1: without a trusted client header every client behind one proxy (or a loopback

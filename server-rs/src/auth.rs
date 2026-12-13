@@ -36,9 +36,10 @@
 //!    tells them apart from a wrong client clock.
 //! 3. A declared `Content-Length` over `Config::body_limit_bytes`: `413`, nothing charged.
 //! 4. The source gate (`auth_fail_*`, a fixed-size, allocation-free keyed sketch, window moving
-//!    forward only): every request is charged to its source here and refunded only when its
-//!    signature verifies, so junk signatures, unknown key ids, aborted or stalled bodies and
-//!    time in flight count against the source, never against the key a request names. The fine
+//!    forward only): every request is charged to its source here and refunded only when it is
+//!    accepted (after the ban, per-key and nonce checks), so junk signatures, unknown key ids,
+//!    banned keys, replays, aborted or stalled bodies and time in flight count against the
+//!    source, never against the key a request names. The fine
 //!    tier (/64, IPv4 /32) always applies, with `auth_fail_shared_per_s` for a loopback or
 //!    private peer when no trusted client header is set; the coarse tiers (/48 and /32, IPv4 /24
 //!    and /16) only while the global bucket is below half full. Past it: `429`.
@@ -591,6 +592,7 @@ pub struct Auth {
     by_key: KeyedLimiter<[u8; 32]>,
     failures: Mutex<SourceLimit>,
     fail_shared_per_s: u32,
+    shared_cgnat: bool,
     verifies: AtomicU64,
     client_header: Option<HeaderName>,
     proxy_source: Option<IpAddr>,
@@ -684,6 +686,7 @@ impl Auth {
                 config.auth_fail_per_32_per_s,
             )),
             fail_shared_per_s: config.auth_fail_shared_per_s,
+            shared_cgnat: config.auth_shared_include_cgnat,
             verifies: AtomicU64::new(0),
             client_header,
             proxy_source,
@@ -879,7 +882,7 @@ impl Auth {
             .unwrap_or_else(PoisonError::into_inner)
             .fill(self.now_ms())
             < COARSE_GATE_BELOW_FILL;
-        let fine = (self.client_header.is_none() && shared_peer(addr)).then_some(self.fail_shared_per_s);
+        let fine = (self.client_header.is_none() && shared_peer(addr, self.shared_cgnat)).then_some(self.fail_shared_per_s);
         let mut f = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
         let now = self.now_ms();
         f.has_room_with(addr, now, fine, pressure).then(|| f.charge(addr, now))
@@ -968,7 +971,7 @@ impl Auth {
         let bytes = to_bytes(body, self.body_limit)
             .await
             .map_err(|_| AuthError::TooLarge)?;
-        // 7. Verify; a failure leaves the source charged, a success refunds it.
+        // 7. Verify; a failure leaves the source charged.
         let uri = parts
             .extensions
             .get::<OriginalUri>()
@@ -985,7 +988,6 @@ impl Auth {
         );
         self.verifies.fetch_add(1, Ordering::Relaxed);
         verify_strict(&msg, &key, &h.sig)?;
-        self.unfail(addr, charged);
         let now = self.now_ms();
         // 8. Ban and per-key bucket, before anything is stored for this key.
         if self.bans.banned(&key) {
@@ -999,6 +1001,10 @@ impl Auth {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .check_key(&key, h.ts, &h.nonce, now)?;
+        // 10. Accepted: only now is the source's charge refunded. A banned key, a key over its
+        //     bucket and a replayed nonce each cost a verify and a global token, so they stay
+        //     charged like a failure.
+        self.unfail(addr, charged);
         let mut req = Request::from_parts(parts, Body::from(bytes));
         req.extensions_mut().insert(AuthedKey(key));
         Ok(req)
@@ -1033,17 +1039,20 @@ fn refund(bucket: &Mutex<TokenBucket>) {
 /// The coarse and wide tiers of the source gate apply below this fill of the global bucket.
 const COARSE_GATE_BELOW_FILL: f64 = 0.5;
 
-/// A loopback, private (RFC 1918), link-local, CGNAT or unique-local peer: without a trusted
-/// client header such an address is usually a proxy or NAT that many clients share.
-fn shared_peer(ip: IpAddr) -> bool {
+/// A loopback or private (RFC 1918; IPv6 unique-local) peer, and CGNAT (100.64.0.0/10) only if
+/// `cgnat`: without a trusted client header such an address is usually a proxy or NAT that many
+/// clients share. CGNAT is off by default: on a Tailscale or carrier network each such address
+/// is one client.
+#[must_use]
+pub fn shared_peer(ip: IpAddr, cgnat: bool) -> bool {
     match canon_ip(ip) {
         IpAddr::V4(v4) => {
             let [a, b, ..] = v4.octets();
-            v4.is_loopback() || v4.is_private() || v4.is_link_local() || (a == 100 && (64..128).contains(&b))
+            v4.is_loopback() || v4.is_private() || (cgnat && a == 100 && (64..128).contains(&b))
         }
         IpAddr::V6(v6) => {
             let hi = v6.segments().first().copied().unwrap_or(0);
-            v6.is_loopback() || (hi & 0xfe00) == 0xfc00 || (hi & 0xffc0) == 0xfe80
+            v6.is_loopback() || (hi & 0xfe00) == 0xfc00
         }
     }
 }

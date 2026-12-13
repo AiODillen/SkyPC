@@ -80,6 +80,22 @@ pub fn http_listener(bind: SocketAddr, backlog: u32) -> std::io::Result<TcpListe
     TcpListener::from_std(s.into())
 }
 
+/// True if a bind string (`ip:port`, `[v6]:port` or `host:port`) names a loopback or private
+/// address. A host name is judged by its text (`localhost`, `*.localhost`, `ip6-localhost`); a
+/// literal by its address.
+#[must_use]
+pub fn bind_is_local(bind: &str) -> bool {
+    let host = match bind.parse::<SocketAddr>() {
+        Ok(a) => return crate::auth::shared_peer(a.ip(), false),
+        Err(_) => bind.rsplit_once(':').map_or(bind, |(h, _)| h),
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => crate::auth::shared_peer(ip, false),
+        Err(_) => host == "localhost" || host.ends_with(".localhost") || host == "ip6-localhost",
+    }
+}
+
 /// Descriptors the server needs besides its HTTP connections (store, relay socket, listener,
 /// standard streams, log files): the margin of the open-file check.
 const FD_MARGIN: u64 = 256;
@@ -91,10 +107,7 @@ const FD_MARGIN: u64 = 256;
 #[must_use]
 pub fn startup_warnings(config: &Config, nofile_soft: Option<u64>) -> Vec<String> {
     let mut w = Vec::new();
-    let local = config.http_bind.parse::<SocketAddr>().is_ok_and(|a| match a.ip() {
-        std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
-        std::net::IpAddr::V6(v6) => v6.is_loopback() || (v6.segments().first().copied().unwrap_or(0) & 0xfe00) == 0xfc00,
-    });
+    let local = bind_is_local(&config.http_bind);
     if local && config.trusted_client_header.is_none() {
         w.push(format!(
             "WARNING: http_bind {} is loopback/private (a reverse proxy in front?) but trusted_client_header is not set: all clients share one address; per-address limits apply to everyone",

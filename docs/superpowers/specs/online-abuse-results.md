@@ -31,6 +31,8 @@ address can play many clients).
 | Fresh-nonce storm, one key | 2000 at once, then 2000 over 10 s | passed the key bucket <= 40 + 10/s x 10 + 1 = 141; nonces <= per-key quota (1240) | 99 passed; 100 nonces |
 | Junk-request floods (review C1/C2) | 400 IPv4 sources (each in its own /16, 30/s each, under the 50/s per-address bucket) send 2 x `auth_global_per_s` (12 000/s) for 6 s, naming a registered key: junk signature; unknown key id; `Content-Length` 10 MB; body aborted after 6 bytes; body stalled forever (requests stay in flight); junk signatures plus 50 "resetter" sources whose requests finish 1.5 s late | nothing stored; honest client >= 90 %; the named (victim) key from its own address >= 90 % | every kind: honest 12/12, victim 12/12, nothing stored. Before the fixes: junk signature 4/20 (F1); oversize, aborted and stalled 4/12 each (C1, nothing charged to the source); resetter 8/12 (C2, with the stale-time charge and a window that moved back) |
 | Forged-signature flood, distributed | 1 req/s each from 2000 and from 12 000 sources, each in its own IPv4 /16, 4 s | 2000 sources (< `auth_global_per_s` 6000): honest >= 90 %; 12 000: residual, recorded | 2000: honest 8/8, victim 8/8; **12 000: honest 4/8, victim 4/8 (residual, see F1)** |
+| Coarse tiers under pressure (fix round 3) | 2000 sources inside 8 IPv4 /24s, 4 junk requests/s each (under the 5/s fine limit), 8000/s together, 8 s | honest >= 90 %; nothing stored | honest 16/16, victim 16/16 (`coarse_tiers_engage_under_pressure`; with the pressure check forced off it fails) |
+| Replayed nonce and banned-key floods (fix round 3) | global scaled to 600/s; 100 sources at 12/s (2 x global): one captured request of a third key replayed; valid requests of a banned key | stay charged to the source; honest >= 90 % | Replay 12/12, Banned 12/12. With the refund right after the verify (the old placement) they were refunded and drained the bucket (mutation) |
 | Shared address and busy neighbours (review I1) | no trusted header; 20 failures/s from the shared proxy address 127.0.0.1 (4 honest users behind it); 80 failures/s from 20 addresses of one /24 (an honest neighbour in it) | honest users on the shared address >= 90 %; the honest neighbour >= 90 % | 40/40; 10/10. Before: 0/40 (5/s fine limit for everyone) and 0/10 (the /24 tier always on) |
 | Friend-request spam | 1 aged key to 200 targets in 200 s; 20 fresh keys; 60 aged sybils on 60 addresses to one victim | open <= min(50, 10 + 10/min); fresh 0; victim inbox <= 20/day; queue <= 64 | 43 open; fresh 0; inbox 20; queue 20 |
 | Presence and long-poll flood | 1000 heartbeats from one key in 60 s; 30 long-polls behind one address; 60 fresh keys polling (cap 40) | heartbeats <= 3 + 12/min + 1; <= 8 polls per address; fresh keys <= 80 % of the cap; an aged honest key still gets a poll | 14; 8 (the rest 503); 32; held |
@@ -125,7 +127,9 @@ Ranked. F2 was fixed in Task 11; F1, F3, F4 and F5 in the follow-up (2026-12-13)
    **Fix as it stands** (`src/auth.rs`, `src/relay/sketch.rs`, `src/limits.rs`, `src/config.rs`):
    - A declared `Content-Length` over the limit is answered `413` before anything is charged or taken.
    - The **source gate** charges every remaining request to its source when it starts. The charge is refunded
-     (saturating, and only in the same second) when the signature verifies. Junk signatures, unknown key ids, body
+     (saturating, and only in the same second) when the request is accepted: signature, ban, per-key bucket and
+     nonce all pass. Fix round 3 moved the refund there; before, it came right after the verify, so banned keys,
+     keys over their bucket and replays were refunded although each cost a verify and a global token. Junk signatures, unknown key ids, body
      errors, stalled bodies and in-flight time therefore all count against the source. Nothing is charged to the
      key a request names.
    - Then the global bucket, then the key lookup. An unknown key id gets the token back and the same `401`.
@@ -133,7 +137,9 @@ Ranked. F2 was fixed in Task 11; F1, F3, F4 and F5 in the follow-up (2026-12-13)
      refund for another second is ignored. Times are read under the lock when charging.
    - Fine tier (`auth_fail_per_src_per_s` 5 per /64, IPv4 address): always on. It is raised to
      `auth_fail_shared_per_s` 200 for a loopback, private, link-local, CGNAT or unique-local peer when no trusted
-     client header is set (review I1c).
+     client header is set (review I1c). Since fix round 3 this means loopback and RFC 1918 (IPv6 loopback and
+     unique-local); CGNAT counts only with `auth_shared_include_cgnat`. Under pressure the /24 tier (50/s) also
+     covers 127.0.0.0/24, so the effective shared allowance is then 50/s.
    - Coarse tiers (`auth_fail_per_48_per_s` 50 per /48 or IPv4 /24, `auth_fail_per_32_per_s` 300 per /32 or IPv4
      /16; were 20 and 100): only while the global bucket is below half full (review I1b).
    - Count-min with two counters per prefix in every tier (review I3; collision figures in the RUNBOOK).
@@ -155,12 +161,19 @@ Ranked. F2 was fixed in Task 11; F1, F3, F4 and F5 in the follow-up (2026-12-13)
 
    **Anti-enumeration, precisely:** status, headers and body are identical for an unknown key id and a bad
    signature (asserted). An empty global bucket gives the same 429 for both, because the token is taken before the
-   lookup. What remains is timing: an unknown key id skips the verify, so it is answered about one Ed25519 verify
-   (about 28 us) sooner. Key ids are the first 8 bytes of SHA-256(public key), so they cannot be enumerated
-   usefully. The sentence "the response is the same `401`" in the first fix was true for the status and body, but
+   lookup. What remains is timing. An unknown key id is answered before the body is read and without a verify; a
+   known key waits for the body and one Ed25519 verify (about 28 us). Key ids are 64 bits of SHA-256(public key),
+   so this only confirms ids an attacker already has. It cannot enumerate them. The sentence "the response is the same `401`" in the first fix was true for the status and body, but
    it hid the 429 difference when the bucket was empty; that difference is now gone.
 
-   **Honest residual:** the gate is per source, so an attacker with enough sources still reaches the global bucket.
+   **Honest residual with registered keys:** accepted requests are refunded, so self-registered keys sending valid
+   requests spend the global bucket. They are capped by `auth_key_per_s` (10/s per key) and the per-address bucket
+   (50/s; IPv6 also 200/s per /48). Draining 6000/s takes about 600 registered keys from at least 120 addresses (or
+   30 IPv6 /48s). Each key costs a proof of work, and 600 keys take at least 2 minutes of the global registration
+   bucket (5/s) at 1/s per address or /48. Banned keys and replays stay charged (tests below).
+
+   **Honest residual with forged requests:** the gate is per source, so an attacker with enough sources still
+   reaches the global bucket.
    - Draining 6000/s takes about 1200 addresses at 5/s each. While the coarse tiers apply (under pressure), they
      must sit in at least about 120 /24s (or /48s) and 20 /16s (or /32s). The review's earlier figure was about
      600 addresses in as few as about 30 /16s, at 3000/s and the old tiers.
@@ -203,13 +216,18 @@ Ranked. F2 was fixed in Task 11; F1, F3, F4 and F5 in the follow-up (2026-12-13)
    an honest JOIN still went through the next second); a spoofed HELLO flood above 100 000/s starves new handshakes
    (Task 8). Neither touches established rooms.
 
-## 3a. Next hardening (not done; review design)
+## 3a. Next hardening (not done; review design, with the re-review's corrections)
 
-Reserve most of the global verify budget for (key id, source prefix) pairs that verified recently:
-- A fixed-size, keyed-hash table of pairs (key id, source /64 or IPv4 /32) with a recent successful verify, aged
-  out after some minutes. No allocation per request; a collision only grants the reserve to a stranger.
+Reserve most of the global verify budget for (key id, source prefix) pairs that were accepted recently:
+- A fixed-size, keyed-hash table of pairs (key id, source /64 or IPv4 /32), aged out after some minutes. No
+  allocation per request; a collision only grants the reserve to a stranger.
 - The global bucket gets a reserved sub-bucket of about 2/3 of `auth_global_per_s` that only such pairs may draw
   from. Everyone else, including new pairs, shares the remaining third.
+- **Each pair gets its own cap on reserve draws** (about the per-key rate). Otherwise one pair could empty the
+  reserve.
+- **Any failure demotes or evicts the pair**: a bad signature, a ban, a replay or the per-key limit. Without this,
+  an attacker with one registered key could verify once from each of many addresses, seed one pair per address,
+  and then spend the reserve from all of them.
 
 A distributed forged flood (the F1 residual) could then only take the unreserved third, and clients already known
 from their address would keep their verifies. This is not implemented now (ruling).

@@ -284,8 +284,8 @@ pub struct Config {
     pub auth_global_burst: u32,
     /// Signed requests: unproven attempts allowed per second per source /64 (IPv4: /32). Every
     /// request that passes the header and size checks is charged when it starts and refunded
-    /// when its signature verifies, so failures, aborted or stalled bodies and requests in
-    /// flight count. A source past it is refused before the global bucket; nothing is charged
+    /// only when it is accepted (signature, ban, per-key bucket and nonce all pass), so
+    /// failures, banned keys, replays, aborted or stalled bodies and requests in flight count. A source past it is refused before the global bucket; nothing is charged
     /// to the key a request names.
     pub auth_fail_per_src_per_s: u32,
     /// Signed requests: unproven attempts per second per IPv6 /48 (IPv4: /24); enforced only
@@ -298,6 +298,10 @@ pub struct Config {
     /// loopback or private peer when no `trusted_client_header` is set (a reverse proxy or NAT
     /// in front: every client shares that address).
     pub auth_fail_shared_per_s: u32,
+    /// Also treat CGNAT peers (100.64.0.0/10, e.g. Tailscale) as shared for
+    /// `auth_fail_shared_per_s` (default: loopback and RFC 1918 only, plus IPv6 loopback and
+    /// unique-local).
+    pub auth_shared_include_cgnat: bool,
     /// Registration (`register`): global bucket refill, registrations per second.
     pub auth_register_per_s: u32,
     /// Registration: global bucket size.
@@ -465,6 +469,7 @@ impl Default for Config {
             auth_fail_per_48_per_s: 50,
             auth_fail_per_32_per_s: 300,
             auth_fail_shared_per_s: 200,
+            auth_shared_include_cgnat: false,
             auth_register_per_s: 5,
             auth_register_burst: 20,
             auth_register_addr_per_s: 1,

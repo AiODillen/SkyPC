@@ -248,5 +248,12 @@ mod serving {
         assert!(low[0].contains("LimitNOFILE") && low[0].contains("1024"), "{low:?}");
         assert!(startup_warnings(&public, Some(65_536)).is_empty(), "65536 covers 16384 connections");
         assert!(startup_warnings(&public, None).is_empty(), "unknown limit: no guess");
+        use skypc_server::run::bind_is_local;
+        for b in ["127.0.0.1:8080", "10.0.0.5:80", "192.168.1.2:1", "172.20.0.1:80", "[::1]:8080", "[fd00::1]:80", "localhost:8080", "api.localhost:80", "127.0.0.1", "LOCALHOST:1"] {
+            assert!(bind_is_local(b), "{b}");
+        }
+        for b in ["0.0.0.0:8080", "[::]:8080", "203.0.113.5:80", "100.100.1.1:80", "api.example.org:443", "172.32.0.1:80"] {
+            assert!(!bind_is_local(b), "{b}");
+        }
     }
 }

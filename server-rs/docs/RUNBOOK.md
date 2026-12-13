@@ -15,6 +15,11 @@ remembers nonces in memory only.
   that point every signed request gets `401 clock`, for up to (step size - 60 s). A forward step alone is harmless:
   clients correct their offset from `X-Server-Time`.
 - **Recovery:** correct the clock, then restart the server. After about 60 s of warm-up all clients work again.
+- Per-second rate windows (the source gate of signed requests, the relay's HELLO and JOIN sketches) only move
+  forward: a reading up to 30 s behind the window counts in the current second. A backward step of more than 30 s
+  restarts the window at the new time, so the limits keep working instead of freezing until real time catches up.
+  A forward step just starts a new second. Token buckets refill by elapsed time and ignore backward steps (they
+  refill nothing until the clock passes the last reading).
 
 ## Store
 
@@ -133,12 +138,15 @@ pseudonymous identifier; no IP address is ever written to disk.
   /48), header and time, a declared `Content-Length` over `body_limit_bytes` (`413`, nothing charged), the **source
   gate**, the global verify bucket (`auth_global_per_s` 6000/s, burst 12000), the key lookup, the body read,
   `verify_strict`, ban, per-key bucket, nonce.
-- Source gate: every request that gets this far is charged to its source when it starts and refunded when its
-  signature verifies. Junk signatures, unknown key ids, aborted or stalled bodies and the time a request is in
+- Source gate: every request that gets this far is charged to its source when it starts. The charge is refunded only
+  when the request is accepted (signature, ban, per-key bucket and nonce all pass). Junk signatures, unknown key ids,
+  banned keys, keys over their bucket, replayed nonces, aborted or stalled bodies and the time a request is in
   flight therefore count against the source. Nothing is charged to the key a request names. Limits per second:
   - `auth_fail_per_src_per_s` 5 per /64 (IPv4 address). Always on.
-  - `auth_fail_shared_per_s` 200 replaces it for a loopback, private, link-local, CGNAT or unique-local peer when no
-    trusted client header is set: a shared proxy or NAT address is not locked out by 5 failures.
+  - `auth_fail_shared_per_s` 200 replaces it for a loopback or RFC 1918 peer (IPv6: loopback, unique-local) when no
+    trusted client header is set: a shared proxy or NAT address is not locked out by 5 failures. CGNAT
+    (100.64.0.0/10, e.g. Tailscale) counts only with `auth_shared_include_cgnat = true`. **Under pressure** the
+    /24 tier (50/s) also covers 127.0.0.0/24, so the effective shared allowance is then 50/s.
   - `auth_fail_per_48_per_s` 50 per /48 (IPv4 /24) and `auth_fail_per_32_per_s` 300 per /32 (IPv4 /16). These
     coarse tiers are enforced only while the global bucket is below half full (under pressure), so busy neighbours
     do not limit each other on a quiet server.
@@ -149,10 +157,18 @@ pseudonymous identifier; no IP address is ever written to disk.
   limit. With N prefixes at the limit in one tier that chance is about (1 - e^(-2N/65536))^2: 0.09 % at N = 1000,
   2.8 % at N = 6000, 21 % at N = 20000 (with one counter per prefix it would be 1.5 %, 8.7 % and 26 %).
 - Anti-enumeration: an unknown key id and a bad signature answer the same `401` (status, headers and body), and an
-  empty global bucket answers `429` before the lookup, for known and unknown key ids alike. What remains: an unknown
-  key id is answered without a verify, so it is about one Ed25519 verify (about 28 us) faster. Key ids are the first
-  8 bytes of SHA-256 of the public key, so they cannot be enumerated anyway.
-- Residual: the gate is per source, so an attacker with enough sources still reaches the global bucket. Draining
+  empty global bucket answers `429` before the lookup, for known and unknown key ids alike. What remains is timing.
+  An unknown key id is answered before the body is read and without a verify; a known key waits for the body and
+  one Ed25519 verify (about 28 us). Key ids are the first 8 bytes (64 bits) of SHA-256 of the public key, so this
+  only confirms ids an attacker already has. It cannot enumerate them.
+- Residual with registered keys: accepted requests are refunded, so an attacker who registers keys can spend the
+  global bucket with valid requests. They are limited by `auth_key_per_s` (10/s per key) and the per-address
+  bucket (50/s; IPv6 also 200/s per /48). Draining 6000/s takes about 600 registered keys sending from at least
+  120 addresses (IPv6: 30 /48s). Registering 600 keys costs a proof of work each and at least 2 minutes of the
+  global registration bucket (5/s), at 1/s per address or /48. Banned keys and replays do not help: they stay
+  charged like failures.
+- Residual with forged requests: the gate is per source, so an attacker with enough sources still reaches the
+  global bucket. Draining
   6000/s takes about 1200 addresses at 5 failures/s each. Because the coarse tiers apply under pressure, they must
   sit in at least about 120 IPv4 /24s (or IPv6 /48s) and 20 /16s (or /32s). Below that, honest users keep over 90 %
   (measured: 2000 sources at 1/s, honest 8/8; 12000 sources at 1/s, honest 4/8). Such a flood stores nothing. Its

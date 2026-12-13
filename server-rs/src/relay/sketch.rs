@@ -11,6 +11,10 @@ use std::net::IpAddr;
 /// Counters per sketch.
 pub const SLOTS: usize = 1 << 16;
 
+/// A time this many seconds (or less) behind the window is a stale reading and counts in the
+/// current window; further back, the wall clock was stepped and the window restarts.
+pub const BACKWARD_STEP_S: u64 = 30;
+
 struct Sketch {
     counts: Vec<u16>,
     second: u64,
@@ -107,10 +111,13 @@ impl SourceLimit {
     }
 
     /// Move the window to `now_ms`'s second; only forward: a `now_ms` from an earlier second
-    /// (taken before an await) never clears the current counts.
+    /// (taken before an await) never clears the current counts. A time more than
+    /// [`BACKWARD_STEP_S`] behind the window is a stepped wall clock, not a stale reading: the
+    /// window restarts there (otherwise it would stay frozen until real time caught up).
     fn roll(&mut self, now_ms: u64) {
+        let s = now_ms / 1000;
         for t in &mut self.tiers {
-            if now_ms / 1000 > t.second {
+            if s > t.second || s.saturating_add(BACKWARD_STEP_S) < t.second {
                 t.roll(now_ms);
             }
         }
@@ -213,6 +220,21 @@ mod tests {
         assert!(!l.has_room(a, 2000), "the stale charge must not reset the window");
         assert!(!l.has_room(a, 1999), "a stale check neither");
         assert!(l.has_room(a, 3000), "the next second");
+    }
+
+    #[test]
+    fn a_backward_clock_step_over_30_s_starts_a_new_window() {
+        let mut l = SourceLimit::new(2, 100, 100);
+        let a: IpAddr = "198.51.100.7".parse().unwrap();
+        let t = 100_000;
+        l.charge(a, t);
+        l.charge(a, t);
+        assert!(!l.has_room(a, t));
+        assert!(!l.has_room(a, t - 30_000), "a step back of 30 s or less: the window stays");
+        assert!(l.has_room(a, t - 31_000), "more than 30 s back: the clock was stepped, a new window");
+        l.charge(a, t - 31_000);
+        l.charge(a, t - 31_000);
+        assert!(!l.has_room(a, t - 30_900), "and it counts again from there");
     }
 
     #[test]
