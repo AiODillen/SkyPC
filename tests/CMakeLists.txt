@@ -438,4 +438,19 @@ if(TARGET sodium)
     ONLINE_WIRE_DOC="${PROJECT_SOURCE_DIR}/docs/superpowers/specs/online-wire.md")
   target_link_libraries(test_online_e2e PRIVATE sodium)
   add_test(NAME online_e2e COMMAND test_online_e2e)
+
+  # Identity (game/src/skyonline/identity.cpp): key file, atomic user-only writes, recovery export, per-tag key pins.
+  add_executable(test_online_identity test_online_identity.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/identity.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/wire.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/crypto.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/env.cpp)
+  target_include_directories(test_online_identity PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+  target_compile_definitions(test_online_identity PRIVATE ONLINE_IDENTITY_TMP="${CMAKE_CURRENT_BINARY_DIR}/online_identity_tmp")
+  target_link_libraries(test_online_identity PRIVATE sodium)
+  if(WIN32)
+    target_link_libraries(test_online_identity PRIVATE advapi32)
+  else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(test_online_identity PRIVATE Threads::Threads)
+  endif()
+  add_test(NAME online_identity COMMAND test_online_identity)
 endif()
