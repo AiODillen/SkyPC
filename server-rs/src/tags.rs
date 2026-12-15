@@ -280,6 +280,9 @@ pub enum RenameError {
     Invalid,
     /// The new name with this key's number is taken or quarantined, or the name is full.
     Taken,
+    /// The new name's skeleton got `name_new_owners_per_hour` new owners (created or renamed
+    /// into it) in the last hour.
+    NameBusy,
     /// The store failed or is overloaded.
     Unavailable,
 }
@@ -491,6 +494,78 @@ mod tests {
         let other = s.assign_tag(key(4), "Misty", T0).unwrap();
         let clash = if other.number == t1.number { "a5h" } else { "ASH" };
         assert_eq!(s.rename(key(4), clash, T0), Err(RenameError::Taken));
+    }
+
+    /// A distinct normal name per `i` (letters only, so no two share a skeleton).
+    fn rname(i: u32) -> String {
+        let l = |n: u32| char::from(b'A' + u8::try_from(n % 26).unwrap_or(0));
+        format!("Q{}{}{}", l(i), l(i / 26), l(i / 676))
+    }
+
+    /// Rename account `i` into `to`, trying fresh accounts while the number collides (a rename
+    /// keeps the tag number): the first result that is not `Taken`.
+    fn rename_next(s: &Store, next: &mut u32, to: &str, now: u64) -> Result<Tag, RenameError> {
+        loop {
+            let i = *next;
+            *next += 1;
+            match s.rename(key(i), to, now) {
+                Err(RenameError::Taken) => {}
+                r => return r,
+            }
+        }
+    }
+
+    /// N2: registering under random names and renaming each into one skeleton does not get
+    /// round the hourly new-owner cap.
+    #[test]
+    fn rename_into_a_name_obeys_the_hourly_owner_cap() {
+        let s = store_with(&Config::default());
+        for i in 0..400 {
+            s.assign_tag(key(i), &rname(i), T0).unwrap();
+        }
+        let mut next = 0;
+        for n in 0..60 {
+            assert!(rename_next(&s, &mut next, "Ash", T0).is_ok(), "rename {n}");
+        }
+        assert_eq!(rename_next(&s, &mut next, "Ash", T0), Err(RenameError::NameBusy), "61st");
+        assert_eq!(rename_next(&s, &mut next, "ASH", T0), Err(RenameError::NameBusy), "look-alike");
+        assert_eq!(s.assign_tag(key(1000), "Ash", T0), Err(TagError::NameBusy), "register too");
+        // Another name is not affected.
+        assert!(rename_next(&s, &mut next, "Misty", T0).is_ok());
+    }
+
+    /// N2: created and renamed-in accounts count together, and the hour is a window.
+    #[test]
+    fn created_and_renamed_owners_share_the_cap_and_it_expires() {
+        let s = store_with(&Config::default());
+        for i in 0..300 {
+            s.assign_tag(key(i), &rname(i), T0).unwrap();
+        }
+        for i in 1000..1030 {
+            s.assign_tag(key(i), "Ash", T0).unwrap();
+        }
+        let mut next = 0;
+        for n in 0..30 {
+            assert!(rename_next(&s, &mut next, "Ash", T0).is_ok(), "rename {n}");
+        }
+        assert_eq!(s.assign_tag(key(2000), "Ash", T0), Err(TagError::NameBusy));
+        assert_eq!(rename_next(&s, &mut next, "Ash", T0), Err(RenameError::NameBusy));
+        let later = T0 + 3_600_001;
+        assert!(s.assign_tag(key(2000), "Ash", later).is_ok(), "an hour on");
+        assert!(rename_next(&s, &mut next, "Ash", later).is_ok());
+    }
+
+    /// N2: a normal rename (an old account, an unsaturated name) still works, also into a name
+    /// that is busy with other people's renames only up to the cap.
+    #[test]
+    fn a_normal_rename_still_works() {
+        let s = store_with(&Config::default());
+        s.assign_tag(key(1), "Brock", T0).unwrap();
+        let later = T0 + 40 * DAY;
+        let t = s.rename(key(1), "Ash", later).unwrap();
+        assert_eq!(t.name, "Ash");
+        // A rename within the same skeleton (case) never counts against the cap.
+        assert!(s.rename(key(1), "ASH", later + 31 * DAY).is_ok());
     }
 
     #[test]

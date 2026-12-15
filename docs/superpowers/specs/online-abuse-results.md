@@ -222,9 +222,9 @@ Ranked. F2 was fixed in Task 11; F1, F3, F4 and F5 in the follow-up (2026-12-13)
 7. **F6 (Important, final review I1, partly fixed, residual documented): registration from many networks.** The per-address
    bucket (1/s) allowed ten addresses of one network to take the global 5/s. Fixed: per-/24 (2/s) and per-/16 (4/s) tiers
    (IPv6 /48 and /32) after the proof of work; refused attempts with a valid proof count as pressure and raise the PoW
-   (cap now 28 bits); one name skeleton gets 60 new owners an hour; never-used accounts expire after 14 days (number free
+   (cap now 28 bits); one name skeleton gets 60 new owners an hour (registrations and renames into it count together, final fix 2); never-used accounts expire after 14 days (number free
    at once); `keys_max` (2 million) bounds the key cache. Residual: addresses in five or more /16s still take the global
-   bucket (measured: honest 1/10 with ten /16s), at the PoW price; accounts used once stay. Thresholds unchanged (ruling:
+   bucket (measured: honest 1/10 with ten /16s), at the PoW price; accounts used once stay. (Final fix 2: a rename into a name shares the hourly new-owner count with registrations, so register-then-rename no longer squats a name in minutes; the hide purge is lazy, no whole-table walk under the hub lock.) Thresholds unchanged (ruling:
    document, do not tune).
 8. **F7 (Critical, final review C2, fixed): header off behind a proxy.** With no trusted header the shipped systemd config
    put every client on one address (numbers in the table). Now `deploy/config.toml` ships the header pair active, the

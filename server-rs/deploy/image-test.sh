@@ -24,9 +24,13 @@ podman run -d --name "$name" --read-only --tmpfs /tmp --stop-timeout 30 --cap-dr
     -p 127.0.0.1:18080:8080 -p 127.0.0.1:17777:7777/udp skypc-server
 trap 'podman rm -f "$name" >/dev/null 2>&1 || true; podman volume rm -f "$vol" >/dev/null 2>&1 || true; rm -f "$conf"' EXIT
 # The shipped container config alone must refuse to start (explicit client-address choice).
-if podman run --rm --read-only -v "$here/config.container.toml:/etc/skypc/config.toml:ro" -v "$vol:/data" skypc-server >/dev/null 2>&1; then
+if refusal=$(timeout 20 podman run --rm --read-only -v "$here/config.container.toml:/etc/skypc/config.toml:ro" -v "$vol:/data" skypc-server 2>&1 >/dev/null); then
     echo "FAIL: the shipped container config started without a client-address choice"; exit 1
 fi
+case "$refusal" in
+    *"trusted_client_header is not set"*) ;;
+    *) echo "FAIL: it refused to start, but not for the client-address choice (or timed out): $refusal"; exit 1 ;;
+esac
 for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS http://127.0.0.1:18080/healthz
 "$dev" server test --test image -- --ignored --nocapture

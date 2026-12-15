@@ -563,6 +563,50 @@ pub(crate) fn ms_from_sql(v: i64) -> u64 {
     u64::try_from(v).unwrap_or(0)
 }
 
+/// Delete every row about `key` in `tx` (see [`Store::delete_key`]); a `quarantined` account's
+/// number is quarantined for `quarantine_ms`.
+fn delete_account_rows(
+    tx: &rusqlite::Transaction<'_>,
+    key: &[u8; 32],
+    quarantined: Option<&Account>,
+    now: u64,
+    quarantine_ms: u64,
+) -> Result<(), rusqlite::Error> {
+    let k = key.as_slice();
+    if let Some(acc) = quarantined {
+        tx.execute(
+            "INSERT OR REPLACE INTO quarantine (skel, number, until_ms, holder) VALUES (?1, ?2, ?3, NULL)",
+            params![
+                skeleton(&acc.display),
+                acc.number,
+                ms_to_sql(now.saturating_add(quarantine_ms))
+            ],
+        )?;
+    }
+    tx.execute("DELETE FROM accounts WHERE key = ?1", [k])?;
+    tx.execute("DELETE FROM friends WHERE a = ?1 OR b = ?1", [k])?;
+    tx.execute("DELETE FROM presence_hidden WHERE owner = ?1 OR friend = ?1", [k])?;
+    tx.execute("DELETE FROM requests WHERE from_key = ?1 OR to_key = ?1", [k])?;
+    tx.execute("DELETE FROM blocks WHERE blocker = ?1 OR blocked = ?1", [k])?;
+    tx.execute("DELETE FROM request_cooldowns WHERE from_key = ?1 OR to_key = ?1", [k])?;
+    tx.execute("DELETE FROM request_daily WHERE to_key = ?1", [k])?;
+    // Moderation state goes too, except bans and reports about the key; the audit rows keep
+    // their action and time but name the key by its 8-byte id only.
+    tx.execute("DELETE FROM mutes WHERE key = ?1", [k])?;
+    tx.execute("DELETE FROM mod_state WHERE key = ?1", [k])?;
+    tx.execute("DELETE FROM mute_feeds WHERE reporter = ?1 OR target = ?1", [k])?;
+    tx.execute("DELETE FROM report_daily WHERE reporter = ?1", [k])?;
+    tx.execute(
+        "UPDATE admin_actions SET target = ?2 WHERE target = ?1",
+        params![k, key_id(key).as_slice()],
+    )?;
+    // Reports BY the key go; reports ABOUT it stay for their retention (abuse handling).
+    tx.execute("DELETE FROM reports WHERE reporter = ?1", [k])?;
+    // A rename quarantine names this key as holder: forget it (the entry stays, anonymous).
+    tx.execute("UPDATE quarantine SET holder = NULL WHERE holder = ?1", [k])?;
+    Ok(())
+}
+
 pub(crate) fn blob32(v: &[u8]) -> Option<[u8; 32]> {
     <[u8; 32]>::try_from(v).ok()
 }
@@ -1026,6 +1070,18 @@ impl Db {
         Ok(u64::try_from(n).unwrap_or(u64::MAX))
     }
 
+    /// New owners `skel` got in the last hour: accounts created with it and accounts renamed
+    /// into it (one count for `name_new_owners_per_hour`, in `assign_tag` and `rename_inner`).
+    fn recent_owners(&self, skel: &str, now: u64) -> Result<u64, StoreError> {
+        let since = ms_to_sql(now.saturating_sub(3_600_000));
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM accounts WHERE display_skel = ?1 AND (created_ms > ?2 OR renamed_ms > ?2)",
+            params![skel, since],
+            |r| r.get(0),
+        )?;
+        Ok(u64::try_from(n).unwrap_or(u64::MAX))
+    }
+
     /// A random free number for `skel`, or `None` if the name is full. Tries a few random
     /// numbers first, then picks uniformly among the free ones.
     fn pick_number(&mut self, skel: &str, now: u64, me: &[u8; 32]) -> Result<Option<u16>, StoreError> {
@@ -1104,15 +1160,7 @@ impl Db {
             return Err(Assign::Tag(TagError::Unavailable));
         }
         let skel = skeleton(name);
-        let recent: i64 = self
-            .conn
-            .query_row(
-                "SELECT COUNT(*) FROM accounts WHERE display_skel = ?1 AND created_ms > ?2",
-                params![skel, ms_to_sql(now.saturating_sub(3_600_000))],
-                |r| r.get(0),
-            )
-            .map_err(StoreError::from)?;
-        if recent >= i64::from(self.limits.name_per_hour) {
+        if self.recent_owners(&skel, now)? >= u64::from(self.limits.name_per_hour) {
             return Err(Assign::Tag(TagError::NameBusy));
         }
         let Some(number) = self.pick_number(&skel, now, &key)? else {
@@ -1160,6 +1208,10 @@ impl Db {
         {
             return Err(Renamed::Rename(RenameError::Taken));
         }
+        // The same hourly cap as for a registration: renaming into a name is a new owner too.
+        if new_skel != old_skel && self.recent_owners(&new_skel, now)? >= u64::from(self.limits.name_per_hour) {
+            return Err(Renamed::Rename(RenameError::NameBusy));
+        }
         let tx = self.conn.transaction().map_err(StoreError::from)?;
         if new_skel != old_skel {
             // The old tag is quarantined; this key may take it back.
@@ -1196,7 +1248,7 @@ impl Db {
     /// No quarantine: the tag never authenticated anything, nobody can know it as a friend.
     fn expire_unused(&mut self, now: u64) -> Result<usize, StoreError> {
         let cutoff = now.saturating_sub(self.limits.unused_ttl_ms);
-        let keys: Vec<[u8; 32]> = {
+        let mut keys: Vec<[u8; 32]> = {
             let mut st = self.conn.prepare(
                 "SELECT key FROM accounts WHERE used = 0 AND created_ms < ?1 LIMIT 1000",
             )?;
@@ -1209,8 +1261,21 @@ impl Db {
             }
             out
         };
+        // A key that made its first request after the read above is no longer unused in memory
+        // (the store mark follows): keep it.
+        {
+            let unused = self.cache.unused.read().unwrap_or_else(PoisonError::into_inner);
+            keys.retain(|k| unused.contains(k));
+        }
+        // One transaction for the batch: the writer is held once, not once per account.
+        let tx = self.conn.transaction()?;
         for k in &keys {
-            self.remove_account(*k, now, false)?;
+            delete_account_rows(&tx, k, None, now, 0)?;
+        }
+        tx.commit()?;
+        for k in &keys {
+            self.cache.drop_key(k);
+            self.cache.set_muted(*k, None);
         }
         self.cache.expired_unused.fetch_add(
             u64::try_from(keys.len()).unwrap_or(u64::MAX),
@@ -1228,39 +1293,9 @@ impl Db {
         quarantine: bool,
     ) -> Result<bool, StoreError> {
         let acc = self.account(&key)?;
-        let k = key.as_slice();
         let tx = self.conn.transaction()?;
-        if let Some(acc) = acc.as_ref().filter(|_| quarantine) {
-            tx.execute(
-                "INSERT OR REPLACE INTO quarantine (skel, number, until_ms, holder) VALUES (?1, ?2, ?3, NULL)",
-                params![
-                    skeleton(&acc.display),
-                    acc.number,
-                    ms_to_sql(now.saturating_add(self.limits.quarantine_ms))
-                ],
-            )?;
-        }
-        tx.execute("DELETE FROM accounts WHERE key = ?1", [k])?;
-        tx.execute("DELETE FROM friends WHERE a = ?1 OR b = ?1", [k])?;
-        tx.execute("DELETE FROM presence_hidden WHERE owner = ?1 OR friend = ?1", [k])?;
-        tx.execute("DELETE FROM requests WHERE from_key = ?1 OR to_key = ?1", [k])?;
-        tx.execute("DELETE FROM blocks WHERE blocker = ?1 OR blocked = ?1", [k])?;
-        tx.execute("DELETE FROM request_cooldowns WHERE from_key = ?1 OR to_key = ?1", [k])?;
-        tx.execute("DELETE FROM request_daily WHERE to_key = ?1", [k])?;
-        // Moderation state goes too, except bans and reports about the key; the audit rows keep
-        // their action and time but name the key by its 8-byte id only.
-        tx.execute("DELETE FROM mutes WHERE key = ?1", [k])?;
-        tx.execute("DELETE FROM mod_state WHERE key = ?1", [k])?;
-        tx.execute("DELETE FROM mute_feeds WHERE reporter = ?1 OR target = ?1", [k])?;
-        tx.execute("DELETE FROM report_daily WHERE reporter = ?1", [k])?;
-        tx.execute(
-            "UPDATE admin_actions SET target = ?2 WHERE target = ?1",
-            params![k, key_id(&key).as_slice()],
-        )?;
-        // Reports BY the key go; reports ABOUT it stay for their retention (abuse handling).
-        tx.execute("DELETE FROM reports WHERE reporter = ?1", [k])?;
-        // A rename quarantine names this key as holder: forget it (the entry stays, anonymous).
-        tx.execute("UPDATE quarantine SET holder = NULL WHERE holder = ?1", [k])?;
+        let q = if quarantine { acc.as_ref() } else { None };
+        delete_account_rows(&tx, &key, q, now, self.limits.quarantine_ms)?;
         tx.commit()?;
         self.cache.drop_key(&key);
         self.cache.set_muted(key, None);

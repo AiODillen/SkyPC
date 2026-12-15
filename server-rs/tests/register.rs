@@ -623,6 +623,32 @@ async fn status_line_shows_the_key_gauge_without_identities() {
     );
 }
 
+/// An account whose first signed request landed (in the key cache) just as the sweep read the
+/// list is not deleted, and a batch of expired accounts goes in one sweep.
+#[tokio::test]
+async fn expiry_skips_an_account_used_meanwhile_and_takes_a_batch() {
+    let config = Config {
+        unused_account_ttl_days: 14,
+        ..cfg()
+    };
+    let mut e = env_with(&config);
+    let (racer, a, b) = (sk(1), sk(2), sk(3));
+    e.register_ok(&racer, "Ash").await;
+    e.register_ok(&a, "Brock").await;
+    e.register_ok(&b, "Misty").await;
+    e.clock.advance(15 * DAY);
+    // The first request took the in-memory mark; the store write has not happened yet.
+    assert!(e.store.cache().take_unused(&pk(&racer)));
+    e.store.sweep_async().await.unwrap();
+    assert!(
+        e.store.account_async(pk(&racer)).await.unwrap().is_some(),
+        "used in memory: kept"
+    );
+    assert!(e.store.account_async(pk(&a)).await.unwrap().is_none());
+    assert!(e.store.account_async(pk(&b)).await.unwrap().is_none());
+    assert_eq!(e.store.cache().expired_unused(), 2);
+}
+
 /// A version 5 store gets the `used` column with every existing account marked used (none of
 /// them ever expires for want of a mark it could not have had).
 #[test]

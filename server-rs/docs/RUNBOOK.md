@@ -303,7 +303,7 @@ Defaults are the built-in values (`Config::default()`); "unset" keys are off.
 | `max_owners_per_name` | `9000` | Max owners per display name. |
 | `tag_quarantine_days` | `60` | Freed tag numbers stay quarantined, days. |
 | `rename_interval_days` | `30` | Rename allowed once per this many days. |
-| `name_new_owners_per_hour` | `60` | New owners (registrations) one name skeleton may get per hour; more get a generic `429 rate_limited`. |
+| `name_new_owners_per_hour` | `60` | New owners one name skeleton may get per hour, counting accounts created with it and accounts renamed into it; more get a generic `429 rate_limited`. |
 | `unused_account_ttl_days` | `14` | An account that never made a signed request after registering is deleted after this many days; its number is free at once (no quarantine). |
 | `keys_max` | `2000000` | Registered keys at most (the in-memory key cache); past it registration answers `503 unavailable`. About 150 to 250 bytes of RAM per key: 300 to 500 MiB at the cap. |
 
@@ -581,7 +581,7 @@ Known limits (accepted and measured, not bugs):
   registrations a second, and refused attempts with a valid proof raise the proof of work (up to 28 bits, about 2^28 SHA-256 per
   registration, see 18.5). An attacker with addresses in five or more /16s still takes most of the global 5/s (measured: ten /16s
   at 1/s each leave an honest registrant 1 of 10 tries), and every success is an account. Bounds: an account never used expires
-  after 14 days (`unused_account_ttl_days`); one name skeleton gets at most 60 new owners an hour (`name_new_owners_per_hour`, so
+  after 14 days (`unused_account_ttl_days`); one name skeleton gets at most 60 new owners an hour, registrations and renames into it together (`name_new_owners_per_hour`, so
   its 9000 numbers need 150 hours, not 30 minutes); the key cache stops at `keys_max` (2 million, then `503`). An attacker who
   uses each account once keeps it: a squatted popular name stays possible over days (watch `keys` in the status line).
 - **Shared addresses** (CGNAT, campus, family router) share per-address caps; raise `events_waiters_per_addr`, `relay_rooms_per_addr`,
@@ -800,7 +800,13 @@ pseudonymous identifier; no IP address is ever written to disk.
 - Network tiers after the proof of work and before the global bucket: `auth_register_per_24_per_s` 2 per IPv4 /24 (IPv6 /48)
   and `auth_register_per_16_per_s` 4 per IPv4 /16 (IPv6 /32), so ten addresses in one network cannot take the global 5/s.
 - One name skeleton gets at most `name_new_owners_per_hour` (60) new owners an hour (generic `429 rate_limited`), so nobody
-  fills a popular name's 9000 numbers in minutes.
+  fills a popular name's 9000 numbers in minutes. A rename into the name counts as a new owner like a registration (one
+  shared count: accounts created with it plus accounts renamed into it in the last hour), so registering under random names
+  and renaming each into "Ash" does not get round the cap. A rename inside the same skeleton (case) is not counted. The
+  admin CLI has no rename.
+- "Appear offline" and a delete purge the notices they caused lazily: the purge is remembered (O(1), no queue walked under
+  the hub lock) and the queued `FriendOnline` notices are dropped when they would be delivered. They count toward the queue
+  caps until then (at most the 5-minute event lifetime).
 - An account that never makes a signed request is deleted after `unused_account_ttl_days` (14) by the server's sweep (not by
   `admin purge-expired`); its number is free at once (it was never shown to anyone, so no quarantine). The first signed
   request marks it used (`accounts.used`).

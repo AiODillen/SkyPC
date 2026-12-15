@@ -401,6 +401,7 @@ pub async fn rename(State(st): State<AppState>, AuthedKey(key): AuthedKey, body:
         Ok(tag) => Json(serde_json::json!({ "tag": tag.to_string() })).into_response(),
         Err(RenameError::TooSoon) => error_with(StatusCode::TOO_MANY_REQUESTS, "too_soon", now),
         Err(RenameError::Taken) => error_with(StatusCode::CONFLICT, "name_taken", now),
+        Err(RenameError::NameBusy) => error_response(AuthError::Limited, now),
         Err(RenameError::Invalid) => error_with(StatusCode::BAD_REQUEST, "invalid_name", now),
         Err(RenameError::NoTag) => error_response(AuthError::UnknownKey, now),
         Err(RenameError::Unavailable) => error_with(StatusCode::SERVICE_UNAVAILABLE, "unavailable", now),

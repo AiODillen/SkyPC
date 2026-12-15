@@ -151,6 +151,9 @@ struct Queued {
     at: u64,
     /// The key the event is about (who caused it), for [`Hub::purge_from`].
     from: Option<[u8; 32]>,
+    /// The purge counter when it was queued: a source purged after that (see
+    /// [`Hub::purge_source`]) has this event dropped on delivery.
+    stamp: u64,
     event: Event,
 }
 
@@ -181,31 +184,93 @@ struct Inner {
     last_sweep: Option<u64>,
     sweeps: u64,
     /// (target, source) pairs purged recently: the purge's mark and time ([`Hub::purge_from`]).
-    severed: HashMap<([u8; 32], [u8; 32]), (u64, u64)>,
-    /// Sources purged from every queue recently: mark and time ([`Hub::purge_source`]).
-    quiet: HashMap<[u8; 32], (u64, u64)>,
+    severed: Memory<([u8; 32], [u8; 32])>,
+    /// Sources purged from every queue recently ([`Hub::purge_source`]); applied lazily when an
+    /// event is delivered, so the purge itself walks no queue.
+    quiet: Memory<[u8; 32]>,
+    /// Events looked at by walks over queues (purges of one target, retracts, sweeps): a
+    /// [`Hub::purge_source`] adds nothing here.
+    visited: u64,
     /// Purges so far: a [`Hub::mark`] taken before a purge is below that purge's number, one taken
     /// after it is not (a counter, so two things in the same millisecond still have an order).
     purges: u64,
 }
 
-/// Remember `k` with the purge number `mark` at `now` in a purge memory: entries older than
-/// [`PURGE_MEMORY_MS`] go first; a still full memory forgets its oldest entry.
-fn remember<K: std::hash::Hash + Eq + Copy>(
-    m: &mut HashMap<K, (u64, u64)>,
-    k: K,
+/// One remembered purge.
+#[derive(Clone, Copy)]
+struct Purged {
     mark: u64,
-    now: u64,
-) {
-    if !m.contains_key(&k) && m.len() >= PURGE_MEMORY_MAX {
-        m.retain(|_, (_, t)| now.saturating_sub(*t) < PURGE_MEMORY_MS);
-        if m.len() >= PURGE_MEMORY_MAX
-            && let Some(old) = m.iter().min_by_key(|(_, (_, t))| *t).map(|(k, _)| *k)
-        {
-            m.remove(&old);
+    at: u64,
+    /// Everything the source caused goes (it was deleted), not only its `FriendOnline` notices.
+    all: bool,
+}
+
+/// A purge memory: at most `max` entries, forgotten oldest first (FIFO, O(1) per insert), also
+/// when older than `keep_ms`.
+struct Memory<K> {
+    map: HashMap<K, Purged>,
+    /// Insertion order; an entry whose mark differs from the map's is a superseded one.
+    order: VecDeque<(K, u64)>,
+    /// The highest mark forgotten because the memory was full: a notice queued before it can no
+    /// longer be told apart from a purged one, so it is dropped (failing closed).
+    floor: u64,
+}
+
+impl<K: std::hash::Hash + Eq + Copy> Default for Memory<K> {
+    fn default() -> Self {
+        Self { map: HashMap::new(), order: VecDeque::new(), floor: 0 }
+    }
+}
+
+impl Memory<[u8; 32]> {
+    /// Has a [`Hub::purge_source`] (or the memory forgetting one) made `q` undeliverable?
+    fn purged(&self, q: &Queued) -> bool {
+        let Some(src) = q.from.as_ref() else { return false };
+        let online = matches!(q.event, Event::FriendOnline { .. });
+        self.get(src).is_some_and(|p| p.mark > q.stamp && (p.all || online))
+            || (online && q.stamp < self.floor)
+    }
+}
+
+impl<K: std::hash::Hash + Eq + Copy> Memory<K> {
+    fn get(&self, k: &K) -> Option<&Purged> {
+        self.map.get(k)
+    }
+
+    /// Pop the front of the order; true if it was a live entry (removed from the map).
+    fn pop_front(&mut self, full: bool) -> Option<bool> {
+        let (k, m) = self.order.pop_front()?;
+        if self.map.get(&k).is_some_and(|p| p.mark == m) {
+            self.map.remove(&k);
+            if full {
+                self.floor = self.floor.max(m);
+            }
+            return Some(true);
+        }
+        Some(false)
+    }
+
+    /// Forget entries older than `keep_ms` (the oldest are in front).
+    fn prune(&mut self, now: u64, keep_ms: u64) {
+        while let Some((k, m)) = self.order.front() {
+            let live = self.map.get(k).filter(|p| p.mark == *m);
+            if live.is_some_and(|p| now.saturating_sub(p.at) < keep_ms) {
+                break;
+            }
+            self.pop_front(false);
         }
     }
-    m.insert(k, (mark, now));
+
+    fn insert(&mut self, k: K, p: Purged, keep_ms: u64, max: usize) {
+        self.prune(p.at, keep_ms);
+        if !self.map.contains_key(&k) {
+            while self.map.len() >= max && self.pop_front(true).is_some() {}
+        }
+        // Superseded entries are bounded too.
+        while self.order.len() >= max.saturating_mul(2) && self.pop_front(true).is_some() {}
+        self.order.push_back((k, p.mark));
+        self.map.insert(k, p);
+    }
 }
 
 impl Inner {
@@ -244,16 +309,15 @@ impl Inner {
         self.last_sweep = Some(now);
         self.sweeps += 1;
         let mut total = 0;
+        self.visited += self.slots.values().map(|sl| sl.queue.len() as u64).sum::<u64>();
         for slot in self.slots.values_mut() {
             slot.queue.retain(|q| now.saturating_sub(q.at) < ttl_ms);
             total += slot.queue.len();
         }
         self.total = total;
         self.slots.retain(|_, s| !s.unused());
-        self.severed
-            .retain(|_, (_, t)| now.saturating_sub(*t) < PURGE_MEMORY_MS);
-        self.quiet
-            .retain(|_, (_, t)| now.saturating_sub(*t) < PURGE_MEMORY_MS);
+        self.severed.prune(now, PURGE_MEMORY_MS);
+        self.quiet.prune(now, PURGE_MEMORY_MS.max(ttl_ms));
     }
 }
 
@@ -370,8 +434,8 @@ impl Hub {
         let mut g = self.lock();
         let g = &mut *g;
         if let (Some(since), Some(src)) = (since, source)
-            && (g.severed.get(&(key, src)).is_some_and(|(m, _)| *m > since)
-                || g.quiet.get(&src).is_some_and(|(m, _)| *m > since))
+            && (g.severed.get(&(key, src)).is_some_and(|p| p.mark > since)
+                || g.quiet.get(&src).is_some_and(|p| p.mark > since))
         {
             return;
         }
@@ -404,12 +468,13 @@ impl Hub {
             }
             g.total -= 1;
         }
+        let stamp = g.purges;
         let slot = g.slots.entry(key).or_insert_with(Slot::new);
         while slot.queue.len() >= self.queue_cap {
             slot.queue.pop_front();
             g.total -= 1;
         }
-        slot.queue.push_back(Queued { at: now, from: source, event });
+        slot.queue.push_back(Queued { at: now, from: source, stamp, event });
         g.total += 1;
         slot.notify.notify_one();
     }
@@ -422,10 +487,11 @@ impl Hub {
         let g = &mut *g;
         g.purges += 1;
         let mark = g.purges;
-        remember(&mut g.severed, (*target, *source), mark, now);
+        g.severed.insert((*target, *source), Purged { mark, at: now, all: true }, PURGE_MEMORY_MS, PURGE_MEMORY_MAX);
         let Some(slot) = g.slots.get_mut(target) else {
             return;
         };
+        g.visited += slot.queue.len() as u64;
         let before = slot.queue.len();
         slot.queue.retain(|q| q.from.as_ref() != Some(source));
         g.total -= before - slot.queue.len();
@@ -436,26 +502,20 @@ impl Hub {
 
     /// Drop what `source` caused from every queue: only its `FriendOnline` notices if
     /// `online_only` (it turned "appear offline" on), else everything (its account was deleted).
-    /// A notice from a store read before now is dropped too ([`Hub::push_since`]). Walks every
-    /// queue: call it on such a transition only, not per heartbeat.
+    /// A notice from a store read before now is dropped too ([`Hub::push_since`]).
+    ///
+    /// Lazy: this only remembers the purge (O(1), no queue is walked under the lock, so a client
+    /// cannot stall the hub by flipping its presence); the queued events it covers are dropped
+    /// when they would be delivered (a poll) and by the sweeps. They count toward the caps until
+    /// then.
     pub fn purge_source(&self, source: &[u8; 32], online_only: bool) {
         let now = self.clock.now_ms();
         let mut g = self.lock();
         let g = &mut *g;
         g.purges += 1;
         let mark = g.purges;
-        remember(&mut g.quiet, *source, mark, now);
-        let mut dropped = 0;
-        for slot in g.slots.values_mut() {
-            let before = slot.queue.len();
-            slot.queue.retain(|q| {
-                q.from.as_ref() != Some(source)
-                    || (online_only && !matches!(q.event, Event::FriendOnline { .. }))
-            });
-            dropped += before - slot.queue.len();
-        }
-        g.total = g.total.saturating_sub(dropped);
-        g.slots.retain(|_, s| !s.unused());
+        let all = !online_only || g.quiet.get(source).is_some_and(|p| p.all && p.at.saturating_add(self.ttl_ms) > now);
+        g.quiet.insert(*source, Purged { mark, at: now, all }, PURGE_MEMORY_MS.max(self.ttl_ms), PURGE_MEMORY_MAX);
     }
 
     /// Drop the events queued for `target` that match `pred` (a join request that was answered
@@ -464,6 +524,7 @@ impl Hub {
         let mut g = self.lock();
         let g = &mut *g;
         let Some(slot) = g.slots.get_mut(target) else { return };
+        g.visited += slot.queue.len() as u64;
         let before = slot.queue.len();
         slot.queue.retain(|q| !pred(&q.event));
         g.total -= before - slot.queue.len();
@@ -472,10 +533,18 @@ impl Hub {
         }
     }
 
-    /// Events waiting for `key` (expired ones included until they are dropped).
+    /// Events waiting for `key` (expired ones included until they are dropped; ones a purge
+    /// made undeliverable are not).
     #[must_use]
     pub fn queued(&self, key: &[u8; 32]) -> usize {
-        self.lock().slots.get(key).map_or(0, |s| s.queue.len())
+        let g = self.lock();
+        g.slots.get(key).map_or(0, |s| s.queue.iter().filter(|q| !g.quiet.purged(q)).count())
+    }
+
+    /// Events looked at by queue walks so far (not counting delivery).
+    #[must_use]
+    pub fn visited(&self) -> u64 {
+        self.lock().visited
     }
 
     /// Events queued over all keys.
@@ -555,17 +624,19 @@ impl Hub {
         let now = self.clock.now_ms();
         let mut g = self.lock();
         let g = &mut *g;
-        let Some(slot) = g.slots.get_mut(key) else { return Vec::new() };
-        g.total = g.total.saturating_sub(slot.queue.len());
+        let (quiet, slots, total) = (&g.quiet, &mut g.slots, &mut g.total);
+        let Some(slot) = slots.get_mut(key) else { return Vec::new() };
+        *total = total.saturating_sub(slot.queue.len());
         let ttl = self.ttl_ms;
         let out: Vec<Event> = slot
             .queue
             .drain(..)
             .filter(|q| now.saturating_sub(q.at) < ttl)
+            .filter(|q| !quiet.purged(q))
             .map(|q| q.event)
             .collect();
         if slot.unused() {
-            g.slots.remove(key);
+            slots.remove(key);
         }
         out
     }
@@ -791,8 +862,8 @@ mod tests {
         assert_eq!(hub.queued(&friend), 1, "read after it: delivered");
     }
 
-    /// Minor 1: "appear offline" and a delete purge what the key caused in every queue, and a
-    /// notice in flight from before is dropped.
+    /// "Appear offline" and a delete purge what the key caused in every queue (lazily: the
+    /// events are dropped on delivery), and a notice in flight from before is dropped.
     #[test]
     fn purge_source_clears_every_queue() {
         let (hub, clock, keys) = hub();
@@ -804,24 +875,106 @@ mod tests {
         hub.push_from(f2, Some(other), online(4));
         clock.advance(1);
         hub.purge_source(&me, true);
+        assert!(hub.drain(&f1).is_empty(), "my FriendOnline notice is not delivered");
         assert_eq!(
-            (hub.queued(&f1), hub.queued(&f2)),
-            (0, 2),
+            hub.drain(&f2),
+            vec![Event::FriendRequest { tag: "A#1".into() }, online(4)],
             "only my FriendOnline notices go"
         );
         hub.push_since(f1, me, online(1), read_at);
-        assert_eq!(
-            hub.queued(&f1),
-            0,
-            "in flight from before the hide: dropped"
-        );
+        assert_eq!(hub.queued(&f1), 0, "in flight from before the hide: dropped");
+        // A notice queued after the hide (it showed itself again) is delivered.
+        hub.push_from(f1, Some(me), online(2));
+        assert_eq!(hub.drain(&f1), vec![online(2)]);
+        // A delete takes everything I caused.
+        hub.push_from(f2, Some(me), Event::FriendRequest { tag: "A#1".into() });
+        hub.push_from(f2, Some(other), online(4));
         hub.purge_source(&me, false);
-        assert_eq!(hub.queued(&f2), 1, "a delete takes everything I caused");
-        assert_eq!(hub.total_queued(), 1);
+        assert_eq!(hub.drain(&f2), vec![online(4)]);
+        assert_eq!(hub.total_queued(), 0);
         // Events caused by a key that is no longer registered are not queued at all.
         keys.remove(&me);
         hub.push_from(f1, Some(me), Event::FriendRequest { tag: "A#1".into() });
         assert_eq!(hub.queued(&f1), 0);
+    }
+
+    /// N1: a burst of hide transitions walks no queue under the lock, however full the table is,
+    /// and what the hidden sources queued is still not delivered.
+    #[test]
+    fn hide_burst_walks_nothing() {
+        let (hub, clock, keys) = hub();
+        let target = [200u8; 32];
+        keys.insert(target);
+        // A full table: many keys with queues.
+        let mut sources = Vec::new();
+        for i in 0..2000u32 {
+            let mut k = [0u8; 32];
+            k[..4].copy_from_slice(&i.to_le_bytes());
+            k[31] = 7;
+            keys.insert(k);
+            sources.push(k);
+        }
+        for (n, src) in sources.iter().enumerate() {
+            for t in 0..8u8 {
+                let mut to = [0u8; 32];
+                to[0] = t;
+                to[31] = 9;
+                keys.insert(to);
+                hub.push_from(to, Some(*src), Event::FriendOnline { tag: format!("S#{n}") });
+            }
+        }
+        hub.push_from(target, Some(sources[0]), online(1));
+        let (total, visited) = (hub.total_queued(), hub.visited());
+        assert!(total > 100);
+        clock.advance(1);
+        for src in &sources {
+            hub.purge_source(src, true);
+        }
+        assert_eq!(hub.visited(), visited, "2000 hides walked no queue");
+        assert_eq!(hub.total_queued(), total, "nothing was touched under the lock");
+        assert!(hub.drain(&target).is_empty(), "queued from a source that went hidden: not delivered");
+        let mut to = [0u8; 32];
+        to[31] = 9;
+        assert!(hub.drain(&to).is_empty());
+    }
+
+    /// N1: the purge memory at capacity forgets FIFO, one entry per insert, and fails closed for
+    /// the notices of the forgotten.
+    #[test]
+    fn purge_memory_evicts_fifo() {
+        let mut m: Memory<u32> = Memory::default();
+        let max = 50;
+        for i in 0..max as u32 {
+            m.insert(i, Purged { mark: u64::from(i) + 1, at: 10, all: false }, 1_000, max);
+        }
+        assert_eq!(m.map.len(), max);
+        m.insert(1000, Purged { mark: 100, at: 10, all: false }, 1_000, max);
+        assert_eq!(m.map.len(), max, "one in, one out");
+        assert!(m.get(&0).is_none() && m.get(&1).is_some(), "the oldest went");
+        assert_eq!(m.floor, 1);
+        // Repeats of one key never grow the order past twice the cap.
+        for i in 0..500u64 {
+            m.insert(1000, Purged { mark: 200 + i, at: 10, all: false }, 1_000, max);
+        }
+        assert!(m.order.len() <= 2 * max);
+        assert!(m.get(&1000).is_some_and(|p| p.mark == 699));
+        // Old entries expire from the front.
+        m.insert(5, Purged { mark: 900, at: 5_000, all: false }, 1_000, max);
+        assert_eq!(m.map.len(), 1);
+    }
+
+    /// N1: a notice queued before its source's mark was forgotten for capacity is dropped.
+    #[test]
+    fn forgotten_purge_fails_closed() {
+        let (hub, _, _) = hub();
+        let (me, friend) = ([1u8; 32], [2u8; 32]);
+        hub.push_from(friend, Some(me), online(1));
+        {
+            let mut g = hub.lock();
+            g.purges += 5;
+            g.quiet.floor = g.purges;
+        }
+        assert!(hub.drain(&friend).is_empty());
     }
 
     #[test]
