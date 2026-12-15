@@ -69,7 +69,12 @@ std::map<std::string, Bytes> load_vectors() {
         bool ok = !val.empty() && val.size() % 2 == 0;
         for (char c : name) ok = ok && ((c >= 'a' && c <= 'z') || c == '.' || c == '_' || (c >= '0' && c <= '9'));
         for (char c : val) ok = ok && ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
-        if (ok) v[name] = hex(val);
+        if (!ok) continue;
+        if (v.count(name)) {
+            std::fprintf(stderr, "wire doc vector defined twice: %s\n", name.c_str());
+            failures++;
+        }
+        v[name] = hex(val);
     }
     return v;
 }
@@ -101,10 +106,30 @@ Bytes flip_last(Bytes b) {
 
 Incoming sealed_rx(const Bytes& b, const Keys& k) { return parse_sealed(b.data(), b.size(), k); }
 
+// `m` without its MAC, re-MAC'd under the down key: a message with a VALID MAC whatever its length.
+Bytes remac(const Bytes& without_mac, const Keys& k) {
+    const auto mac = hmac_sha256(Bytes(k.down.begin(), k.down.end()), without_mac);
+    Bytes m = without_mac;
+    m.insert(m.end(), mac.begin(), mac.begin() + 16);
+    return m;
+}
+
 // Every sealed type: exact length, wrong MAC, one flipped bit anywhere (a flipped type byte may name another type, whose
 // length or MAC then fails), every truncation, one byte more.
-void check_strict(const Bytes& good, const Keys& down, Rx expect) {
+// `fixed_length`: the type has one exact length, so the same message one field byte longer or shorter, with a VALID MAC over
+// the changed bytes, must also be refused (the length check, not the MAC, has to catch it).
+void check_strict(const Bytes& good, const Keys& down, Rx expect, bool fixed_length = true) {
     CHECK(sealed_rx(good, down).type == expect);
+    if (fixed_length) {
+        const Bytes body(good.begin(), good.end() - 16);
+        Bytes longer_body = body;
+        longer_body.push_back(0);
+        CHECK(sealed_rx(remac(longer_body, down), down).type == Rx::Bad);  // one byte too many, good MAC
+        Bytes shorter_body = body;
+        shorter_body.pop_back();
+        CHECK(sealed_rx(remac(shorter_body, down), down).type == Rx::Bad);  // one byte too few, good MAC
+        CHECK(sealed_rx(remac(Bytes(body.begin(), body.begin() + 2), down), down).type == Rx::Bad);  // no counter or fields
+    }
     CHECK(sealed_rx(flip_last(good), down).type == Rx::Bad);  // wrong MAC
     for (size_t i = 0; i < good.size(); i++) {                // a flipped bit in every byte (type, counter, fields, MAC)
         Bytes bad = good;
@@ -310,7 +335,21 @@ int main() {
         const Bytes del = vec("relay.deliver");
         Incoming d = sealed_rx(del, keys_rt);
         CHECK(d.type == Rx::Deliver && d.relay_counter == 2 && d.from == 1 && d.sender_counter == 2 && d.body == Bytes({0x63, 0x74}));
-        check_strict(del, keys_rt, Rx::Deliver);
+        check_strict(del, keys_rt, Rx::Deliver, false);  // any body length
+        // DELIVER with a valid MAC: one byte longer or shorter is a longer/shorter body, but under the minimum (35) is Bad
+        {
+            const Bytes body(del.begin(), del.end() - 16);
+            Bytes more = body;
+            more.push_back(0x7E);
+            CHECK(sealed_rx(remac(more, keys_rt), keys_rt).type == Rx::Deliver);
+            CHECK(sealed_rx(remac(more, keys_rt), keys_rt).body == Bytes({0x63, 0x74, 0x7E}));
+            const Bytes d0b = sealed(keys_rt, 7, 3, cat({Bytes{2}, be64(9)}));
+            const Bytes d0body(d0b.begin(), d0b.end() - 16);
+            Bytes under = d0body;
+            under.pop_back();  // 34 bytes with a valid MAC
+            CHECK(remac(under, keys_rt).size() == 34 && sealed_rx(remac(under, keys_rt), keys_rt).type == Rx::Bad);
+            CHECK(sealed_rx(remac(Bytes(d0body.begin(), d0body.begin() + 10), keys_rt), keys_rt).type == Rx::Bad);
+        }
         // DELIVER with an empty body is the minimum (35); under it is Bad; over 1200 is Bad
         const Bytes d0 = sealed(keys_rt, 7, 3, cat({Bytes{2}, be64(9)}));
         CHECK(d0.size() == 35 && sealed_rx(d0, keys_rt).type == Rx::Deliver && sealed_rx(d0, keys_rt).body.empty());
@@ -389,7 +428,8 @@ int main() {
         CHECK(newer.newer_than(a) && a.newer_than(older) && !older.newer_than(a) && !a.newer_than(newer));
         CHECK(a.newer_than(a));
         CHECK(a.newer_than(Credential{}));  // anything beats nothing
-        CHECK(resume_ticket(cred) == arr_of<16>(Bytes(cred.begin() + 32, cred.end())));
+        CHECK(cred.size() == 48 && roster.size() == 100);  // a missing vector fails above; do not index past it
+        if (cred.size() >= 48) CHECK(resume_ticket(cred) == arr_of<16>(Bytes(cred.begin() + 32, cred.end())));
         const Id16 rt = resume_ticket(cred);
         CHECK(Bytes(rt.begin(), rt.end()) == vec("relay.resume_ticket"));
         CHECK(resume_ticket(Bytes(47, 0)) == filled<16>(0));  // a wrong size is not a ticket

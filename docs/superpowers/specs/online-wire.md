@@ -327,8 +327,8 @@ a cookie not valid for the source, over the per-source or global limits.
 ### 3.5 Counters and replay
 
 - Client counters start at 1 and count every member message of the connection (one space for all types).
-- The relay accepts each counter once: within 1024 below the highest seen and at most 2^20 above it (also for the
-  first packet). Clients send counters in order.
+- The relay accepts each counter once: fewer than 1024 below the highest seen (a 1024-wide window counting the highest)
+  and at most 2^20 above it (also for the first packet). Clients send counters in order.
 - The relay's counter for sealed messages to a connection also starts at 1; the client applies the same window.
 - Counters must stay below 2^40; a session that gets near reconnects (new connection, counters from 1).
 - REBIND keeps the connection, its keys and both counters.
