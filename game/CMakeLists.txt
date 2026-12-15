@@ -105,7 +105,7 @@ add_executable(skypc src/main.cpp src/game_module.cpp src/process.cpp src/setup.
 target_include_directories(skypc PRIVATE src)
 target_sources(skypc PRIVATE src/screen_survey.cpp)
 # Online client (wire, crypto, E2E, API, service): socket-free modules over libsodium (third_party/CMakeLists.txt).
-target_sources(skypc PRIVATE src/skyonline/crypto.cpp src/skyonline/env.cpp)
+target_sources(skypc PRIVATE src/skyonline/crypto.cpp src/skyonline/env.cpp src/skyonline/wire.cpp)
 target_sources(skypc PRIVATE src/native_world_model.cpp src/native_world_renderer.cpp src/native_world_bridge.cpp src/native_world_scene.cpp)
 # The built-in scene layout table (src/scene_layouts.txt), compiled in as a string (scene_layout.cpp includes the .inc).
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/scene_layouts.txt)

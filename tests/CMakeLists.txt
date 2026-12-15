@@ -419,4 +419,13 @@ if(TARGET sodium)
   target_include_directories(test_online_crypto PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
   target_link_libraries(test_online_crypto PRIVATE sodium)
   add_test(NAME online_crypto COMMAND test_online_crypto)
+
+  # Wire formats (game/src/skyonline/wire.cpp): the vectors are read from the wire doc itself.
+  add_executable(test_online_wire test_online_wire.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/wire.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/crypto.cpp)
+  target_include_directories(test_online_wire PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+  target_compile_definitions(test_online_wire PRIVATE
+    ONLINE_WIRE_DOC="${PROJECT_SOURCE_DIR}/docs/superpowers/specs/online-wire.md")
+  target_link_libraries(test_online_wire PRIVATE sodium)
+  add_test(NAME online_wire COMMAND test_online_wire)
 endif()
