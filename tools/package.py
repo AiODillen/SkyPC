@@ -70,6 +70,8 @@ LICENSES = [
     ("SDL3.txt", "_deps/sdl3-src/LICENSE.txt"),
     ("RmlUi.txt", "_deps/rmlui-src/LICENSE.txt"),
     ("FreeType-FTL.txt", "_deps/freetype-src/docs/FTL.TXT"),
+    ("libsodium-ISC.txt", "_deps/libsodium_cmake-src/libsodium/LICENSE"),
+    ("libsodium-cmake-ISC.txt", "_deps/libsodium_cmake-src/LICENSE"),
     ("font-Cinzel-OFL.txt", "game/ui/res/fonts/OFL-Cinzel.txt"),
     ("font-AlegreyaSans-OFL.txt", "game/ui/res/fonts/OFL-AlegreyaSans.txt"),
     ("font-Jersey10-OFL.txt", "game/ui/res/fonts/OFL-Jersey10.txt"),

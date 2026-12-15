@@ -499,3 +499,25 @@ if(FFCC_BUILD_GAME)
     endif()
   endforeach()
 endif()
+
+# ---- libsodium (ISC): the online client's only crypto library (game/src/skyonline/crypto.cpp) ----
+# libsodium has no CMake build of its own, so this uses the libsodium-cmake wrapper (github.com/robinlinden/libsodium-cmake,
+# ISC licence, Copyright (c) 2019 Robin Linden): it lists libsodium's sources untouched and carries libsodium itself as a git
+# submodule. Pinned to commit 9b2848dfc1b917a9410f0de9d81059b26cbfaa8d (master of 2026-05-30; the wrapper has no release tags),
+# whose submodule is libsodium commit 93a7d0d41fe2e32409b5d00386946f491750b7de (tag 1.0.20-FINAL, libsodium 1.0.20, ISC
+# licence, Copyright (c) 2013-2026 Frank Denis). Static library (SODIUM_STATIC), the wrapper's own tests off, no install rules; the target is `sodium`.
+# To update: change GIT_TAG to a newer wrapper commit, read its libsodium submodule pointer, and edit this comment and the
+# row in docs/LICENSING.md. Fetched at configure time like SDL3 (a full clone: a shallow clone cannot take a commit id).
+if(FFCC_BUILD_GAME)
+  include(FetchContent)
+  set(SODIUM_DISABLE_TESTS ON CACHE BOOL "" FORCE)
+  FetchContent_Declare(libsodium_cmake
+    GIT_REPOSITORY https://github.com/robinlinden/libsodium-cmake.git
+    GIT_TAG 9b2848dfc1b917a9410f0de9d81059b26cbfaa8d
+    GIT_SUBMODULES libsodium
+    EXCLUDE_FROM_ALL)
+  FetchContent_MakeAvailable(libsodium_cmake)
+  if(TARGET sodium)  # third-party code: no warnings
+    target_compile_options(sodium PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
+  endif()
+endif()

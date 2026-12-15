@@ -10,6 +10,7 @@ This is required, not a choice: FFCCEOT-Recomp and melonDS are both GPL-3.0.
 | SDL3 | libsdl.org | zlib | fetched at build; offscreen driver patched (`third_party/CMakeLists.txt`) | none beyond notice; altered source marked `ffcc patch` |
 | RmlUi | github.com/mikke89/RmlUi | MIT | fetched at build | ship notice |
 | FreeType | freetype.org | FTL | fetched at build | credit in docs |
+| libsodium 1.0.20 (+ the libsodium-cmake wrapper) | github.com/jedisct1/libsodium (tag 1.0.20-FINAL, commit 93a7d0d4); built through github.com/robinlinden/libsodium-cmake, pinned at commit 9b2848df (`third_party/CMakeLists.txt`) | ISC (libsodium, Copyright 2013-2026 Frank Denis); ISC (the wrapper, Copyright 2019 Robin Linden). Both GPL-3 compatible | fetched at build, built from source as a static library; the online client's only crypto library (`game/src/skyonline/crypto.cpp`; no hand-written primitives) | ship both notices (`licenses/libsodium-ISC.txt`, `licenses/libsodium-cmake-ISC.txt`) |
 | Cinzel, Alegreya Sans | fonts | OFL-1.1 | UI fonts (to be replaced by our own choice) | ship OFL text |
 | Jersey 10 (+ derived Bold) | github.com/scfried/soft-type-jersey (via google/fonts); Bold made by `tools/make_bold_font.py` (no reserved font name) | OFL-1.1 | pixel font of the native game windows, HUD and menus | ship OFL text (covers both) |
 | Material Symbols | Google | Apache-2.0 | icons | ship notice |

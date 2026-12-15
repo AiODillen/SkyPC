@@ -9,6 +9,8 @@ Back to the [README](../README.md) · Contributing: [CONTRIBUTING.md](../CONTRIB
 - **Linux:** clang and libstdc++ 13 or newer (C++20 `<format>`), plus the X11 or Wayland, EGL, ALSA and PulseAudio
   development packages SDL3 needs (the list is in `.github/workflows/build.yml`).
 - **Windows:** Visual Studio 2022 Build Tools (C++ workload) and LLVM's clang-cl, from an "x64 Native Tools" prompt.
+- Nothing to install for online play: libsodium is fetched and built from source by CMake (like SDL3), so the first
+  configure needs network access (see `third_party/CMakeLists.txt`).
 - Your own ROM, only to build the game itself.
 
 ## Build the program

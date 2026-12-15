@@ -410,3 +410,13 @@ if(TARGET skypc AND FFCC_ROM)
       --outdir ${CMAKE_BINARY_DIR}/scenario_out/scene_layouts)
   set_tests_properties(scene_layout_table PROPERTIES LABELS scenario TIMEOUT 2400 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif()
+
+# Online client: libsodium wrappers (hash, signatures, X25519, sealed box, AEAD) against the wire doc's vectors, and the
+# clock/random seams the other online modules take (game/src/skyonline/).
+if(TARGET sodium)
+  add_executable(test_online_crypto test_online_crypto.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/crypto.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/env.cpp)
+  target_include_directories(test_online_crypto PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+  target_link_libraries(test_online_crypto PRIVATE sodium)
+  add_test(NAME online_crypto COMMAND test_online_crypto)
+endif()

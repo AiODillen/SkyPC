@@ -104,6 +104,8 @@ file(GLOB FFCC_UI_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/*
 add_executable(skypc src/main.cpp src/game_module.cpp src/process.cpp src/setup.cpp src/crash_report.cpp src/crash_dialog.cpp src/report.cpp src/video.cpp src/team_overlay.cpp src/overlay_layout.cpp src/level_table.cpp src/portrait_table.cpp src/cfie_hooks.cpp src/speed_hooks.cpp src/coop_hooks.cpp src/coop_character.cpp src/coop_ground.cpp src/coop_run.cpp src/item_info.cpp src/native_ui_observer.cpp src/native_ui_model.cpp src/native_ui_check.cpp src/native_ui_text.cpp src/native_ui_draw.cpp src/native_ui_draw_bridge.cpp src/native_ui_bridge.cpp src/settings.cpp src/input.cpp src/app_icon.cpp src/input_script.cpp src/release_info.cpp src/update_check.cpp ${FFCC_UI_SOURCES} ${FFCC_UI_ASSETS})
 target_include_directories(skypc PRIVATE src)
 target_sources(skypc PRIVATE src/screen_survey.cpp)
+# Online client (wire, crypto, E2E, API, service): socket-free modules over libsodium (third_party/CMakeLists.txt).
+target_sources(skypc PRIVATE src/skyonline/crypto.cpp src/skyonline/env.cpp)
 target_sources(skypc PRIVATE src/native_world_model.cpp src/native_world_renderer.cpp src/native_world_bridge.cpp src/native_world_scene.cpp)
 # The built-in scene layout table (src/scene_layouts.txt), compiled in as a string (scene_layout.cpp includes the .inc).
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/scene_layouts.txt)
@@ -127,7 +129,7 @@ target_include_directories(skypc PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
 if(FFCC_ROM)
   add_dependencies(skypc cfie_game)  # (built together, next to the executable)
 endif()
-target_link_libraries(skypc PRIVATE ntr_recomp ntr_runtime ntr_common SDL3::SDL3-static rmlui_backend)
+target_link_libraries(skypc PRIVATE ntr_recomp ntr_runtime ntr_common SDL3::SDL3-static rmlui_backend sodium)
 if(NOT MSVC)
   # melonDS calls the Platform:: functions that ntr_runtime defines, and ntr_runtime calls melonDS: GNU ld reads each static
   # library once, so those libraries are rescanned until nothing is left undefined (link.exe does not care about the order).

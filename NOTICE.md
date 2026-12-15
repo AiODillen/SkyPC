@@ -19,6 +19,7 @@ of a release package; [docs/LICENSING.md](docs/LICENSING.md) has the full list.
 | [SDL3](https://libsdl.org) | Window, input, audio | zlib |
 | [RmlUi](https://github.com/mikke89/RmlUi) | The menus | MIT |
 | [FreeType](https://freetype.org) | Text rendering in the menus | FreeType Licence (FTL) |
+| [libsodium](https://libsodium.org) (built with [libsodium-cmake](https://github.com/robinlinden/libsodium-cmake)) | Online play: signatures, key exchange, encryption | ISC |
 | Cinzel, Alegreya Sans, Jersey 10 | Menu and game-window fonts | SIL Open Font Licence 1.1 |
 | Material Symbols (Rounded) | Menu icons | Apache-2.0 |
 | UI code adapted from [Dusklight](https://github.com/TwilitRealm/dusklight) | The start screen and settings windows | CC0 |
