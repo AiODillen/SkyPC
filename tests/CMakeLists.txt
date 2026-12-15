@@ -472,4 +472,23 @@ if(TARGET sodium)
     target_link_libraries(test_online_api PRIVATE Threads::Threads)
   endif()
   add_test(NAME online_api COMMAND test_online_api)
+
+  # The service thread (game/src/skyonline/service.cpp): presence, events, the one backoff gate, commands, pins, registration;
+  # over a fake Transport and a fake Clock driven by hand (real threads, no network, no protocol-time sleeping).
+  add_executable(test_online_service test_online_service.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/service.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/api.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/json.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/identity.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/wire.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/crypto.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/env.cpp ${PROJECT_SOURCE_DIR}/game/src/http.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/process.cpp)
+  target_include_directories(test_online_service PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+  target_compile_definitions(test_online_service PRIVATE ONLINE_SERVICE_TMP="${CMAKE_CURRENT_BINARY_DIR}/online_service_tmp")
+  target_link_libraries(test_online_service PRIVATE sodium)
+  if(WIN32)
+    target_link_libraries(test_online_service PRIVATE advapi32 winhttp)
+  else()
+    target_link_libraries(test_online_service PRIVATE Threads::Threads)
+  endif()
+  add_test(NAME online_service COMMAND test_online_service)
+  set_tests_properties(online_service PROPERTIES TIMEOUT 180)
 endif()

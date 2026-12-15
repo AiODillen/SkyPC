@@ -494,11 +494,13 @@ struct Api::Raw {
 Api::Api(ApiConfig config, const Identity& identity, Transport transport, Clock* clock, Rng* rng)
     : cfg_(std::move(config)), id_(identity), transport_(std::move(transport)), clock_(clock ? clock : &system_clock()),
       rng_(rng ? rng : &system_rng()) {
+    default_transport_ = !transport_;
     if (!transport_) transport_ = [this](const http::Request& r) { return http::send(r, cancel_); };
     recent_nonces_.reserve(kRecentNonces);
 }
 
 bool Api::config_ok() const {
+    if (default_transport_ && cfg_.scratch.empty()) return false;  // curl is handed a request body through a file in a private folder
     const std::string& b = cfg_.base_url;
     const std::size_t scheme = b.rfind("https://", 0) == 0 ? 8 : b.rfind("http://", 0) == 0 ? 7 : 0;
     if (!scheme || !http::allowed(b) || b.find_first_of("/?#", scheme) != std::string::npos) return false;
@@ -514,6 +516,7 @@ bool Api::config_ok() const {
 }
 
 bool Api::sleep(std::uint64_t ms) {
+    if (on_wait_ && ms) on_wait_(ms);
     if (!cancel_) {
         clock_->sleep_ms(ms);
         return true;
@@ -540,7 +543,7 @@ bool Api::fresh_nonce(Id16& out) {
 }
 
 std::uint64_t Api::next_delay_ms(int attempt, bool throttled, int retry_after_s) {
-    if (retry_after_s > 0) return std::uint64_t(std::min(retry_after_s, 300)) * 1000;
+    if (retry_after_s > 0) return std::uint64_t(std::min(retry_after_s, kMaxRetryAfterS)) * 1000;
     const std::uint64_t cap = throttled ? 60000 : 30000;
     const int shift = std::clamp(attempt, 0, 20);
     const std::uint64_t base = std::min<std::uint64_t>(std::uint64_t(1000) << shift, cap);
@@ -622,7 +625,11 @@ Api::Raw Api::exchange(const Call& call) {
                 if (auto ms = json::get_int(*doc, "server_ms"); ms && *ms >= 0) server = *ms;
             }
             if (server && !offset_used) {
-                offset_ms_ = *server - std::int64_t(clock_->now_ms());
+                // A server clock a year or more away is not believed (a hostile or broken answer must not push now + offset
+                // out of range); the call then fails with the 401.
+                const std::int64_t off = *server - std::int64_t(clock_->now_ms());
+                if (off < -kMaxClockOffsetMs || off > kMaxClockOffsetMs) return raw;
+                offset_ms_ = off;
                 offset_used = true;
                 continue;
             }
@@ -669,7 +676,7 @@ Result<None> Api::perform(const Call& call, json::Value& doc, bool want_doc) {
     }
     const http::Response& r = raw.resp;
     res.status = r.status;
-    if (r.retry_after_s) res.retry_after_s = int(std::clamp<std::int64_t>(*r.retry_after_s, 0, 1000000));
+    if (r.retry_after_s) res.retry_after_s = int(std::clamp<std::int64_t>(*r.retry_after_s, 0, kMaxRetryAfterS));
     if (r.server_time_ms) res.server_ms = *r.server_time_ms;
 
     const bool success = std::find(call.ok_status.begin(), call.ok_status.end(), r.status) != call.ok_status.end();

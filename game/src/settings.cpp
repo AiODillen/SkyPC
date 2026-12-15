@@ -1,6 +1,7 @@
 #include "settings.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <map>
@@ -65,6 +66,7 @@ bool parse_enum(const std::string& v, const char* const (&names)[N], E& out) {
     return false;
 }
 
+const char* const kJoinPolicies[] = {"friends", "anyone", "ask"};
 const char* const kLayouts[] = {"single", "main-side", "stacked", "side", "windows"};
 const char* const kAspects[] = {"4:3", "16:9", "16:10", "21:9", "32:9", "auto"};
 const char* const kNativeUiModes[] = {"off", "shadow", "supported"};
@@ -79,6 +81,35 @@ const char* const kTextureSmoothings[] = {"off", "smooth", "sharp"};
 const char* const kSpriteSmoothings[] = {"off", "sharp", "pixel-art"};
 const char* const kLanguages[] = {"english", "french", "german", "spanish"};
 const char* const kAnalogMovements[] = {"off", "single-player", "multiplayer"};
+
+// A DNS name or IPv4 address as the settings keep it: 1..253 letters, digits, '-' and '.', not starting or ending with '.' or '-'.
+bool valid_host(const std::string& h) {
+    if (h.empty() || h.size() > 253 || h.front() == '.' || h.back() == '.' || h.front() == '-' || h.back() == '-') return false;
+    return std::all_of(h.begin(), h.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.';
+    });
+}
+
+bool valid_port(const std::string& p) {
+    if (p.empty() || p.size() > 5 || !std::all_of(p.begin(), p.end(), [](char c) { return c >= '0' && c <= '9'; })) return false;
+    const int n = std::stoi(p);
+    return n >= 1 && n <= 65535;
+}
+
+// "host:port", "[v6]:port" or empty.
+bool valid_host_port(const std::string& v) {
+    if (v.empty()) return true;
+    if (v.size() > 200) return false;
+    if (v[0] == '[') {
+        const size_t close = v.find(']');
+        if (close == std::string::npos || close < 3 || close + 2 > v.size() || v[close + 1] != ':') return false;
+        const std::string inner = v.substr(1, close - 1);
+        const bool ok = std::all_of(inner.begin(), inner.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == ':'; });
+        return ok && valid_port(v.substr(close + 2));
+    }
+    const size_t colon = v.rfind(':');
+    return colon != std::string::npos && valid_host(v.substr(0, colon)) && valid_port(v.substr(colon + 1));
+}
 
 #define BOOL_FIELD(key, member)                                                   \
     Field {                                                                       \
@@ -260,6 +291,28 @@ const Field kFields[] = {
               s.online_server = v;
               return true;
           }},
+    BOOL_FIELD("net.enabled", net_enabled),
+    Field{"net.server", [](const Settings& s) { return s.net_server; },
+          [](Settings& s, const std::string& v) {
+              if (!valid_net_server(v)) return false;
+              s.net_server = v;
+              return true;
+          }},
+    Field{"net.audience", [](const Settings& s) { return s.net_audience; },
+          [](Settings& s, const std::string& v) {
+              if (!v.empty() && !valid_host(v)) return false;
+              s.net_audience = v;
+              return true;
+          }},
+    Field{"net.relay", [](const Settings& s) { return s.net_relay; },
+          [](Settings& s, const std::string& v) {
+              if (!valid_host_port(v)) return false;
+              s.net_relay = v;
+              return true;
+          }},
+    ENUM_FIELD("net.join_policy", net_join_policy, kJoinPolicies),
+    BOOL_FIELD("net.auto_accept", net_auto_accept),
+    BOOL_FIELD("net.appear_offline", net_appear_offline),
     Field{"coop.relay", [](const Settings& s) { return s.coop_relay; },
           [](Settings& s, const std::string& v) {
               if (v.size() > 200 || v.find_first_of(" \t\r\n") != std::string::npos) return false;
@@ -304,6 +357,42 @@ std::string trim(const std::string& s) {
 }
 
 }  // namespace
+
+bool valid_net_server(const std::string& url) {
+    if (url.empty()) return true;
+    if (url.size() > 200 || std::any_of(url.begin(), url.end(), [](char c) { return c <= 0x20 || c >= 0x7f || c == '\\'; })) return false;
+    const bool secure = url.rfind("https://", 0) == 0;
+    if (!secure && url.rfind("http://", 0) != 0) return false;
+    const std::string authority = url.substr(secure ? 8 : 7);  // a path, query, fragment or user name is not part of a server address
+    if (authority.empty() || authority.find_first_of("/?#@") != std::string::npos) return false;
+    std::string host, port;
+    if (authority[0] == '[') {
+        const size_t close = authority.find(']');
+        if (close == std::string::npos || close < 3) return false;
+        host = authority.substr(0, close + 1);
+        port = authority.substr(close + 1);
+        if (!std::all_of(host.begin() + 1, host.end() - 1, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == ':'; })) return false;
+    } else {
+        const size_t colon = authority.find(':');
+        host = authority.substr(0, colon);
+        port = colon == std::string::npos ? "" : authority.substr(colon);
+        if (!valid_host(host)) return false;
+    }
+    if (!port.empty() && (port[0] != ':' || !valid_port(port.substr(1)))) return false;
+    return secure || host == "127.0.0.1" || host == "localhost" || host == "[::1]";
+}
+
+std::string net_audience_of(const Settings& s) {
+    std::string host = s.net_audience;
+    if (host.empty() && !s.net_server.empty() && valid_net_server(s.net_server)) {
+        const size_t from = s.net_server.find("://") + 3;
+        host = s.net_server.substr(from);
+        if (host[0] == '[') return {};  // an IPv6 literal is no name to sign for: the operator sets net.audience
+        host = host.substr(0, host.find(':'));
+    }
+    for (char& c : host) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return host;
+}
 
 bool load_settings(const std::filesystem::path& path, Settings& s) {
     std::ifstream f(path);

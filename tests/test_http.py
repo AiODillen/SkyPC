@@ -178,5 +178,9 @@ class HttpTest(unittest.TestCase):
 if __name__ == "__main__":
     if not os.path.isdir("/proc"):
         sys.exit(77)
+    # http.cpp runs the system curl from these places (Linux); without it every request fails and so would the tests.
+    if not any(os.path.exists(c) for c in ("/usr/bin/curl", "/bin/curl", "/usr/local/bin/curl")):
+        print("skipped: no system curl")
+        sys.exit(77)
     CLI = os.path.abspath(sys.argv.pop(1))
     unittest.main()

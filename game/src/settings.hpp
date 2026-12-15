@@ -58,6 +58,7 @@ enum class Pacing { Vsync, Variable };
 
 // The language the game plays in: the DS firmware's language setting, which the game reads at start. The USA release
 // has English, French and Spanish; the European adds German (a language a release lacks plays in English).
+enum class NetJoinPolicy { Friends, Anyone, Ask };  // net.join_policy: who may ask to join the player's room
 enum class GameLanguage { English, French, German, Spanish };
 
 // Explorers of Sky draws the playable view (ground map, dungeon, menus) on the bottom screen; the top screen carries
@@ -158,6 +159,15 @@ struct Settings {
     bool online_invasions = false;   // another player's team may appear on a floor
     int online_invasion_rate = 1;    // 0 rare, 1 normal, 2 often
     bool online_bounties = false;    // other players' teams can turn up as wanted outlaws
+    // Online play through the SkyPC server (skyonline/service.hpp; the new account/finder/relay client, separate from `online_*`
+    // above). Off, and with no server, until the player says otherwise.
+    bool net_enabled = false;
+    std::string net_server;    // https://host[:port] (http only to this machine); empty: none
+    std::string net_audience;  // the server's host name for signatures; empty: taken from net_server (net_audience_of)
+    std::string net_relay;     // "host:port" of the UDP relay; empty: none
+    NetJoinPolicy net_join_policy = NetJoinPolicy::Friends;  // who may even ask to join: friends only, anyone, or ask each time
+    bool net_auto_accept = false;     // answer every join request with "yes" (the join_policy decides who may ask)
+    bool net_appear_offline = false;  // presence is sent hidden: friends see the player as offline
     // Co-op over the network (netplay.hpp): the start screen's Co-op window.
     std::string coop_relay;  // the relay both players use ("address:port"); empty: connect to the host's address
     std::string coop_join;   // the address or room code last joined
@@ -172,6 +182,13 @@ bool load_settings(const std::filesystem::path& path, Settings& s);
 bool save_settings(const std::filesystem::path& path, const Settings& s);
 // Sets one setting by its settings.ini key and value ("display.aspect", "21:9"). False if either is not valid.
 bool set_setting(Settings& s, const std::string& key, const std::string& value);
+
+// net.server as the settings accept it: empty, or "https://host[:port]" (no user name, path, query or blanks; at most 200
+// characters); "http://" only to this machine (127.0.0.1, localhost, [::1]).
+bool valid_net_server(const std::string& url);
+// The host name the server signs for: net_audience if set, else the host of net_server (lower case, no port; "" when neither
+// gives one). The audience a client uses is whatever the server operator publishes with the build; this is its default.
+std::string net_audience_of(const Settings& s);
 
 // What is in effect: the native settings unless "show original" is on (then everything is the game's own rendering).
 inline NativeUiMode native_ui_mode(const Settings& s) { return s.show_original ? NativeUiMode::Off : s.native_ui; }

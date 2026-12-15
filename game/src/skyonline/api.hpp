@@ -6,7 +6,8 @@
 // Threading: one Api is used by ONE thread at a time (the service thread; nothing here is thread safe) and every call BLOCKS
 // that thread (up to the request's timeout, the proof of work, and any wait). Never call it from the game thread. `cancel`
 // (set_cancel) is read, never written: when it becomes true a request in flight is abandoned, a wait ends, a proof of work stops,
-// and the call returns error "cancelled".
+// and the call returns error "cancelled". The service MUST always call set_cancel (with its stop flag) before the first call:
+// without it nothing can interrupt a 36 s poll, a retry wait or a proof of work, and stop() would hang for that long.
 //
 // Result codes (Result::error_code) beyond the server's own `error` values of section 2.3 ("invalid", "unauthorized", "clock",
 // "pow", "not_found", "rate_limited", "too_soon", "unavailable", "upgrade_required", ...):
@@ -23,6 +24,7 @@
 // Never logs; never puts keys or signatures in a Result.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -47,6 +49,8 @@ constexpr std::uint64_t kDefaultPowAttempts = std::uint64_t(1) << 33;  // about 
 // Caps of the answers (a longer array is a bad_response).
 constexpr std::size_t kMaxFriends = 256, kMaxRequestTags = 512, kMaxListings = 64, kMaxEvents = 100, kMaxListingTags = 3;
 constexpr std::size_t kMaxApiBody = 256 * 1024;  // http::Request::max_body of every call
+constexpr int kMaxRetryAfterS = 300;  // Result::retry_after_s and every wait derived from a Retry-After are at most this
+constexpr std::int64_t kMaxClockOffsetMs = std::int64_t(365) * 86400 * 1000;  // |clock offset| <= one year
 
 struct ApiConfig {
     std::string base_url;      // "https://host[:port]" (http only to this machine); no path, query or trailing slash
@@ -190,9 +194,14 @@ public:
     Api& operator=(const Api&) = delete;
 
     void set_cancel(const std::atomic<bool>* cancel) { cancel_ = cancel; }
+    // Called once at the start of every wait the Api makes inside a call (the warm-up wait after a server start, section 2.2; a
+    // 429/503 retry when throttle_retries > 0), with the whole wait in ms, on the calling thread. The service uses it to close
+    // its backoff gate for the other thread too. Must not call back into this Api.
+    void set_wait_observer(std::function<void(std::uint64_t ms)> observer) { on_wait_ = std::move(observer); }
     // Server time minus local time, ms, learned from the last `401 clock` (0 until then). The service may persist or reset it.
+    // Never more than a year either way (kMaxClockOffsetMs): a bigger value (a hostile answer, a damaged file) is clamped.
     std::int64_t clock_offset_ms() const { return offset_ms_; }
-    void set_clock_offset_ms(std::int64_t v) { offset_ms_ = v; }
+    void set_clock_offset_ms(std::int64_t v) { offset_ms_ = std::clamp<std::int64_t>(v, -kMaxClockOffsetMs, kMaxClockOffsetMs); }
 
     // Section 7: the wait before attempt `attempt` (0, 1, 2, ...) after a failure: 1 s doubling to 30 s (60 s when `throttled`:
     // 429/503), +-25 % jitter from the Rng; a Retry-After (`retry_after_s` > 0) replaces it (at least 1 s, at most 300 s, no
@@ -266,6 +275,8 @@ private:
     Rng* rng_;
     const std::atomic<bool>* cancel_ = nullptr;
     std::int64_t offset_ms_ = 0;
+    std::function<void(std::uint64_t)> on_wait_;
+    bool default_transport_ = false;   // http::send (needs ApiConfig::scratch)
     std::vector<Id16> recent_nonces_;  // the last 256: a nonce is never used twice
     std::size_t nonce_at_ = 0;
 };

@@ -1,5 +1,6 @@
 // Settings: the settings.ini round trip (every key, including the interface ones and the bindings) and the binding
 // swap rules of the controls window.
+#include <fstream>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -174,6 +175,77 @@ void test_set_setting() {
     std::filesystem::remove(file);
 }
 
+void test_net_settings() {
+    Settings s;
+    // The new online client is off, with no server, until the player says so; the old online.* keys are separate.
+    CHECK(!s.net_enabled && s.net_server.empty() && s.net_audience.empty() && s.net_relay.empty());
+    CHECK(s.net_join_policy == NetJoinPolicy::Friends && !s.net_auto_accept && !s.net_appear_offline);
+    CHECK(set_setting(s, "net.enabled", "true") && s.net_enabled && !s.online_enabled);
+    CHECK(set_setting(s, "net.server", "https://online.example.org") && s.net_server == "https://online.example.org");
+    CHECK(s.online_server.empty());
+    // net.server: https anywhere, http only to this machine, no path, user name, blanks, junk; a bad value changes nothing
+    for (const char* ok : {"", "https://a.b", "https://online.example.org:8443", "http://127.0.0.1:8080", "http://localhost", "http://[::1]:9",
+                           "https://[2001:db8::1]:443"}) {
+        Settings t = s;
+        CHECK(set_setting(t, "net.server", ok) && t.net_server == ok);
+    }
+    for (const char* bad : {"http://example.org", "ftp://x", "https://", "https://a b", "https://a/x", "https://a/", "https://a?x=1", "https://u@a",
+                            "https://a:", "https://a:x", "https://a:99999", "https://a:0", "example.org", "https://-a", "https://a..", "https://a\\b",
+                            "http://127.0.0.1.example.org", "https://[zz]", "https://[]", "https://a\n"}) {
+        Settings t = s;
+        CHECK(!set_setting(t, "net.server", bad));
+        CHECK(t.net_server == s.net_server);
+    }
+    CHECK(!set_setting(s, "net.server", "https://" + std::string(200, 'a')) && s.net_server == "https://online.example.org");
+    // audience: derived from the server when empty, set when given
+    CHECK(net_audience_of(s) == "online.example.org");
+    s.net_server = "https://Online.Example.org:8443";
+    CHECK(net_audience_of(s) == "online.example.org");
+    CHECK(set_setting(s, "net.audience", "play.example.org") && net_audience_of(s) == "play.example.org");
+    CHECK(!set_setting(s, "net.audience", "a b") && !set_setting(s, "net.audience", "a/b") && !set_setting(s, "net.audience", "host:1") &&
+          !set_setting(s, "net.audience", ".a") && s.net_audience == "play.example.org");
+    CHECK(set_setting(s, "net.audience", "") && s.net_audience.empty() && net_audience_of(s) == "online.example.org");
+    s.net_server = "https://[2001:db8::1]";
+    CHECK(net_audience_of(s).empty());
+    s.net_server.clear();
+    CHECK(net_audience_of(s).empty());
+    // relay: host:port
+    for (const char* ok : {"", "relay.example.org:7777", "127.0.0.1:1", "[::1]:65535"}) {
+        Settings t = s;
+        CHECK(set_setting(t, "net.relay", ok) && t.net_relay == ok);
+    }
+    for (const char* bad : {"relay.example.org", "relay.example.org:", "relay.example.org:0", "relay.example.org:70000", "relay.example.org:x", ":7777", "a b:1",
+                            "[::1]", "[::1]:", "[zz]:1", "a:b:1", "https://relay:1"}) {
+        Settings t = s;
+        CHECK(!set_setting(t, "net.relay", bad) && t.net_relay == s.net_relay);
+    }
+    // join policy: friends | anyone | ask
+    CHECK(set_setting(s, "net.join_policy", "anyone") && s.net_join_policy == NetJoinPolicy::Anyone);
+    CHECK(set_setting(s, "net.join_policy", "ask") && s.net_join_policy == NetJoinPolicy::Ask);
+    CHECK(!set_setting(s, "net.join_policy", "everyone") && !set_setting(s, "net.join_policy", "") && s.net_join_policy == NetJoinPolicy::Ask);
+    CHECK(set_setting(s, "net.join_policy", "friends") && s.net_join_policy == NetJoinPolicy::Friends);
+    CHECK(set_setting(s, "net.auto_accept", "true") && s.net_auto_accept);
+    CHECK(!set_setting(s, "net.auto_accept", "maybe") && s.net_auto_accept);
+    CHECK(set_setting(s, "net.appear_offline", "1") && s.net_appear_offline);
+    // saved and read back
+    CHECK(set_setting(s, "net.server", "https://online.example.org") && set_setting(s, "net.relay", "relay.example.org:7777"));
+    CHECK(set_setting(s, "net.audience", "play.example.org") && set_setting(s, "net.join_policy", "ask"));
+    const auto file = std::filesystem::temp_directory_path() / "skypc_test_settings_net.ini";
+    CHECK(save_settings(file, s));
+    Settings back;
+    CHECK(load_settings(file, back) && back.net_enabled && back.net_server == s.net_server && back.net_audience == "play.example.org" &&
+          back.net_relay == s.net_relay && back.net_join_policy == NetJoinPolicy::Ask && back.net_auto_accept && back.net_appear_offline);
+    // bad values in the file are ignored (the default stays)
+    {
+        std::ofstream f(file);
+        f << "net.enabled = true\nnet.server = http://example.org\nnet.relay = nope\nnet.join_policy = all\nnet.auto_accept = x\n";
+    }
+    Settings bad;
+    CHECK(load_settings(file, bad) && bad.net_enabled && bad.net_server.empty() && bad.net_relay.empty() &&
+          bad.net_join_policy == NetJoinPolicy::Friends && !bad.net_auto_accept);
+    std::filesystem::remove(file);
+}
+
 void test_assign_key_swaps() {
     using input::Action;
     auto b = input::Bindings::defaults();
@@ -273,6 +345,7 @@ int main(int argc, char** argv) {
     test_defaults_survive();
     test_set_setting();
     test_alpha_defaults();
+    test_net_settings();
     test_assign_key_swaps();
     test_assign_pad_swaps();
     if (failures) {

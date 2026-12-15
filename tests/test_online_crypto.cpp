@@ -345,6 +345,36 @@ int main() {
         CHECK(z[0] == 7 && z[3] == 10);
     }
 
+    // Sha256Stream equals the one-shot hash for every split of the input, and a copied state goes on separately
+    {
+        Bytes data(1000);
+        for (std::size_t i = 0; i < data.size(); i++) data[i] = std::uint8_t(i * 7 + 3);
+        for (std::size_t len : {0u, 1u, 55u, 56u, 63u, 64u, 65u, 72u, 128u, 1000u}) {
+            const Bytes part(data.begin(), data.begin() + len);
+            const auto want = sha256(part);
+            Sha256Stream whole;
+            whole.update(part.data(), part.size());
+            CHECK(std::memcmp(whole.final().data(), want.data(), 32) == 0);
+            for (std::size_t cut : {std::size_t(0), len / 3, len / 2, len}) {  // two updates at any split point
+                Sha256Stream two;
+                two.update(part.data(), cut);
+                two.update(part.data() + cut, len - cut);
+                CHECK(std::memcmp(two.final().data(), want.data(), 32) == 0);
+            }
+            Sha256Stream prefix;  // copy after a prefix: both copies finish independently
+            prefix.update(part.data(), len / 2);
+            Sha256Stream copy = prefix;
+            prefix.update(part.data() + len / 2, len - len / 2);
+            CHECK(std::memcmp(prefix.final().data(), want.data(), 32) == 0);
+            copy.update(part.data() + len / 2, len - len / 2);
+            CHECK(std::memcmp(copy.final().data(), want.data(), 32) == 0);
+            Sha256Stream base;  // an unspent state copied: both give the same hash
+            base.update(part.data(), len);
+            Sha256Stream again = base;
+            CHECK(again.final() == base.final());
+        }
+    }
+
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

@@ -1028,6 +1028,64 @@ void test_bad_config() {
     CHECK_EQ(e.fake.reqs.back().url, std::string("https://online.skypc.test:8443/v1/friends/accept"));
 }
 
+// Task 6 hardening: a hostile Retry-After or server time must not distort the client.
+void test_hardening() {
+    // Retry-After in a Result is at most 300 s (the longest wait the client honours), smaller ones pass through
+    {
+        Env e("ra_clamp");
+        e.fake.answer(429, R"({"error":"rate_limited","server_ms":1})", 1, 100000);
+        auto r = e.api.friend_accept("Ash#0001");
+        CHECK(!r.ok && r.error_code == "rate_limited");
+        CHECK_EQ(r.retry_after_s, 300);
+        Env f("ra_small");
+        f.fake.answer(503, R"({"error":"unavailable","server_ms":1})", 1, 7);
+        CHECK_EQ(f.api.friend_accept("Ash#0001").retry_after_s, 7);
+    }
+    // a server clock more than a year away from ours is not taken as the offset (and cannot overflow now + offset)
+    {
+        const std::int64_t year = std::int64_t(365) * 86400 * 1000;
+        for (std::int64_t delta : {std::int64_t(year + 1), std::int64_t(-(year + 1)), std::int64_t(9000000000000000000ll) - std::int64_t(1800000000000ll)}) {
+            Env e("offset_far");
+            e.fake.answer(401, R"({"error":"clock","server_ms":1})", std::int64_t(e.clock.now) + delta);
+            auto r = e.api.friend_accept("Ash#0001");
+            CHECK(!r.ok && r.error_code == "clock");
+            CHECK_EQ(e.api.clock_offset_ms(), 0);
+            CHECK_EQ(e.fake.reqs.size(), 1u);  // no retry with a made-up time
+        }
+        Env ok("offset_year");  // exactly a year is still accepted
+        ok.fake.answer(401, R"({"error":"clock","server_ms":1})", std::int64_t(ok.clock.now) + year);
+        ok.fake.answer(200, R"({"ok":true})");
+        CHECK(ok.api.friend_accept("Ash#0001").ok);
+        CHECK_EQ(ok.api.clock_offset_ms(), year);
+        ok.api.set_clock_offset_ms(std::int64_t(9000000000000000000ll));  // a persisted junk value is clamped too
+        CHECK_EQ(ok.api.clock_offset_ms(), year);
+        ok.api.set_clock_offset_ms(-std::int64_t(9000000000000000000ll));
+        CHECK_EQ(ok.api.clock_offset_ms(), -year);
+    }
+    // the wait observer is told of a warm-up wait once, with the whole wait (the service closes its gate with it)
+    {
+        Env e("observer");
+        std::vector<std::uint64_t> seen;
+        e.api.set_wait_observer([&](std::uint64_t ms) { seen.push_back(ms); });
+        e.fake.answer(401, R"({"error":"clock","server_ms":1})", std::int64_t(e.clock.now) + 5, 4);
+        e.fake.answer(200, R"({"ok":true})");
+        CHECK(e.api.friend_accept("Ash#0001").ok);
+        CHECK_EQ(seen.size(), 1u);
+        CHECK(seen.size() == 1 && seen[0] == 4000);
+    }
+    // the default transport needs a scratch folder (curl takes the body from a file): without one it is a bad_config, nothing runs
+    {
+        Env e("scratch");
+        ApiConfig c = Env::make_cfg(0, 1000);
+        c.scratch.clear();
+        Api a(c, e.id, Transport{}, &e.clock, &e.rng);
+        CHECK_EQ(a.friend_accept("Ash#0001").error_code, std::string("bad_config"));
+        Api b(c, e.id, e.fake.transport(), &e.clock, &e.rng);  // a test transport does not care
+        e.fake.answer(200, R"({"ok":true})");
+        CHECK(b.friend_accept("Ash#0001").ok);
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 // the table over every route
 
@@ -1767,6 +1825,7 @@ int main() {
     test_upgrade_required();
     test_errors_and_network();
     test_bad_config();
+    test_hardening();
     test_route_table();
     test_error_mapping_every_route();
     test_local_validation();
