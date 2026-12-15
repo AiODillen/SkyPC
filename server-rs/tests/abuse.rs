@@ -32,7 +32,16 @@ use tokio::net::TcpStream;
 const MIN: u64 = 60_000;
 
 fn http_cfg() -> Config {
-    Config { audience: harness::AUD.into(), pow_base_difficulty: 4, pow_max_difficulty: 10, min_build: 100, ..Config::default() }
+    // Many scenarios make dozens of same-named sybils at one instant: the per-name hourly cap
+    // has its own scenario.
+    Config {
+        audience: harness::AUD.into(),
+        pow_base_difficulty: 4,
+        pow_max_difficulty: 10,
+        min_build: 100,
+        name_new_owners_per_hour: 1_000_000,
+        ..Config::default()
+    }
 }
 
 fn listing(friends_only: bool) -> Value {
@@ -119,11 +128,86 @@ async fn registration_flood_one_address_and_one_48() {
         &format!("accepted {ok}; honest {honest_ok}/{honest_tries}; PoW {d0} -> {d1} bits"));
 }
 
+/// Review I1: ten addresses (one /16, ten /24s) each at their per-address rate used to take every
+/// global registration token. The /24 and /16 tiers cap the network; an honest registrant in
+/// another network keeps registering. The same flood spread over ten /16s is the residual: it
+/// still reaches the global bucket (measured, documented).
+#[tokio::test]
+async fn registration_flood_from_many_addresses() {
+    let c = http_cfg();
+    let secs = 30u64;
+    let mut out = Vec::new();
+    for spread in [false, true] {
+        let mut api = Api::new(&c);
+        let (mut ok, mut honest_ok, mut honest_tries) = (0u64, 0u64, 0u64);
+        let mut seed = if spread { 6_000_000u32 } else { 5_000_000u32 };
+        for step in 0..secs * 10 {
+            // Every attacker address once a second (1/s is its own bucket's rate).
+            if step % 10 == 0 {
+                for a in 0..10u8 {
+                    seed += 1;
+                    let from = if spread {
+                        SocketAddr::new(IpAddr::V4(Ipv4Addr::new(100 + a, 1, 1, 1)), 40000)
+                    } else {
+                        SocketAddr::new(IpAddr::V4(Ipv4Addr::new(203, 0, a, 1)), 40000)
+                    };
+                    if register(&mut api, &sk(seed), "Spam", from).await == 200 {
+                        ok += 1;
+                    }
+                }
+            }
+            // Right after the attackers, in the same instant.
+            if step % 30 == 0 {
+                honest_tries += 1;
+                let who = u8::try_from(step / 30).unwrap();
+                if register(
+                    &mut api,
+                    &sk(7_000_000 + u32::from(who) + if spread { 1000 } else { 0 }),
+                    "Ash",
+                    v4(2, who),
+                )
+                .await
+                    == 200
+                {
+                    honest_ok += 1;
+                }
+            }
+            api.clock.advance(100);
+        }
+        out.push((ok, honest_ok, honest_tries));
+    }
+    let (one16, spread) = (out[0], out[1]);
+    let bound = u64::from(c.auth_register_per_16_per_s) * secs;
+    row(
+        "registration flood, 10 addresses",
+        &format!("10 addresses at 1/s for {secs} s: one /16, then ten /16s"),
+        &format!("one /16 accepted <= {bound}; honest elsewhere >= 90 %"),
+        &format!(
+            "one /16: accepted {}, honest {}/{}; ten /16s (residual): accepted {}, honest {}/{}",
+            one16.0, one16.1, one16.2, spread.0, spread.1, spread.2
+        ),
+    );
+    assert!(one16.0 <= bound, "{} from one /16 (bound {bound})", one16.0);
+    assert!(
+        one16.1 * 10 >= one16.2 * 9,
+        "honest {}/{}",
+        one16.1,
+        one16.2
+    );
+}
+
 /// Successful registrations above `pow_rate_threshold_per_min` raise the PoW difficulty, up to
 /// the maximum; a quiet hour brings it back.
 #[tokio::test]
 async fn many_registrations_raise_pow_difficulty() {
-    let c = Config { pow_rate_threshold_per_min: 10, auth_register_per_s: 100, auth_register_burst: 100, ..http_cfg() };
+    let c = Config {
+        pow_rate_threshold_per_min: 10,
+        auth_register_per_s: 100,
+        auth_register_burst: 100,
+        auth_register_per_24_per_s: 100,
+        auth_register_per_16_per_s: 100,
+        ..http_cfg()
+    };
     let mut api = Api::new(&c);
     let base = difficulty(&api, v4(9, 9)).await;
     assert_eq!(base, u64::from(c.pow_base_difficulty));
@@ -491,6 +575,165 @@ async fn shared_address_and_neighbours_keep_working_below_the_thresholds() {
         &format!("shared {ok}/{n}; neighbour {nb_ok}/{nb_n}"));
     assert!(ok * 10 >= n * 9, "shared address: {ok}/{n}");
     assert!(nb_ok * 10 >= nb_n * 9, "neighbour in the busy /24: {nb_ok}/{nb_n}");
+}
+
+/// Review C2: with the trusted client header OFF (`allow_shared_client_address`) behind a proxy,
+/// every client comes from the proxy's one address. This pins which per-address caps then bind
+/// the whole service (the numbers RUNBOOK section 5 lists).
+#[tokio::test]
+async fn header_off_behind_a_proxy_every_cap_binds_the_whole_service() {
+    let c = Config {
+        allow_shared_client_address: true,
+        ..http_cfg()
+    };
+    assert!(c.trusted_client_header.is_none());
+    let mut api = Api::new(&c);
+    let proxy = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 40000);
+    // Long-polls: 20 aged keys.
+    let poll = |api: &mut Api, key: &SigningKey| {
+        let r = api.signed(key, "GET", "/v1/events?wait=25", b"", proxy);
+        let app = api.app.clone();
+        tokio::spawn(async move {
+            use tower::ServiceExt;
+            app.oneshot(r).await.unwrap().status().as_u16()
+        })
+    };
+    let mut polls = Vec::new();
+    for i in 0..20u32 {
+        let (k, _) = api.user(100 + i, "Poll", DAY).await;
+        polls.push(poll(&mut api, &k));
+    }
+    settle().await;
+    let waiters = api.state.hub().waiters();
+    for t in polls {
+        t.abort();
+    }
+    settle().await;
+    // Joins: 10 aged strangers ask to join one listing.
+    let (host, _) = api.user(1, "Host", DAY).await;
+    let r = api
+        .req(&host, "POST", "/v1/listings", Some(listing(false)), proxy)
+        .await;
+    assert_eq!(r.status, 201);
+    let id = r.json["id"].as_str().unwrap().to_string();
+    let mut joins = 0u64;
+    for i in 0..10u32 {
+        let (j, _) = api.user(200 + i, "Join", DAY).await;
+        if api
+            .req(&j, "POST", &format!("/v1/listings/{id}/join"), None, proxy)
+            .await
+            .status
+            == 202
+        {
+            joins += 1;
+        }
+    }
+    // Rooms: 8 aged hosts each make a room for their listing.
+    let mut rooms = 0u64;
+    for i in 0..8u32 {
+        let (h, _) = api.user(300 + i, "Room", DAY).await;
+        let r = api
+            .req(&h, "POST", "/v1/listings", Some(listing(false)), proxy)
+            .await;
+        let lid = r.json["id"].as_str().unwrap().to_string();
+        if api
+            .req(
+                &h,
+                "POST",
+                "/v1/rooms",
+                Some(json!({ "listing_id": lid })),
+                proxy,
+            )
+            .await
+            .status
+            == 201
+        {
+            rooms += 1;
+        }
+    }
+    // Registration: 10 new players at once.
+    let mut regs = 0u64;
+    for i in 0..10u32 {
+        if register(&mut api, &sk(400 + i), "New", proxy).await == 200 {
+            regs += 1;
+        }
+    }
+    // Signed requests: 400 at once from 40 keys, then 100 a second for 10 s.
+    api.clock.advance(10_000);
+    let mut keys = Vec::new();
+    for i in 0..40u32 {
+        keys.push(api.user(500 + i, "Req", DAY).await.0);
+    }
+    let mut burst = 0u64;
+    for n in 0..400usize {
+        if api
+            .req(&keys[n % 40], "GET", "/v1/friends", None, proxy)
+            .await
+            .status
+            == 200
+        {
+            burst += 1;
+        }
+    }
+    let mut steady = 0u64;
+    for n in 0..1000usize {
+        api.clock.advance(10);
+        if api
+            .req(&keys[n % 40], "GET", "/v1/friends", None, proxy)
+            .await
+            .status
+            == 200
+        {
+            steady += 1;
+        }
+    }
+    // One address: its own bucket, and its /24 and /16 per second.
+    let reg_cap = u64::from(
+        c.auth_register_addr_burst
+            .min(c.auth_register_per_24_per_s)
+            .min(c.auth_register_per_16_per_s),
+    );
+    row(
+        "header off behind a proxy",
+        "every client from the proxy address: 20 polls, 10 joins, 8 rooms, 10 registrations, 400 + 100/s requests",
+        &format!(
+            "polls {}; joins {}; rooms {}; registrations {} at once; requests {} at once, {}/s",
+            c.events_waiters_per_addr,
+            c.finder_pending_per_addr48,
+            c.relay_rooms_per_addr,
+            reg_cap,
+            c.auth_addr_burst,
+            c.auth_addr_per_s
+        ),
+        &format!(
+            "polls {waiters}; joins {joins}; rooms {rooms}; registrations {regs}; requests {burst} at once, {}/s",
+            steady / 10
+        ),
+    );
+    assert_eq!(
+        waiters, c.events_waiters_per_addr,
+        "long-polls for the whole service"
+    );
+    assert_eq!(
+        joins, c.finder_pending_per_addr48 as u64,
+        "stranger joins per listing for the whole service"
+    );
+    assert_eq!(
+        rooms,
+        u64::from(c.relay_rooms_per_addr),
+        "rooms for the whole service"
+    );
+    assert_eq!(regs, reg_cap, "registrations at once for the whole service");
+    let b = u64::from(c.auth_addr_burst);
+    assert!(
+        (b - 1..=b + 1).contains(&burst),
+        "{burst} requests at once (bucket {b})"
+    );
+    let per_s = u64::from(c.auth_addr_per_s);
+    assert!(
+        (per_s * 9..=per_s * 11).contains(&steady),
+        "{steady} requests in 10 s ({per_s}/s)"
+    );
 }
 
 // ==========================================================================================

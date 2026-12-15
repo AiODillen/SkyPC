@@ -45,6 +45,9 @@ fn cfg() -> Config {
         friend_write_burst: 1000,
         friend_read_per_min: 6000,
         friend_read_burst: 1000,
+        // Test users are made in the store and often never sign a request; the expiry of
+        // never-used accounts (14 days) has its own test in tests/register.rs.
+        unused_account_ttl_days: 3650,
         ..Config::default()
     }
 }
@@ -579,6 +582,36 @@ async fn friend_requests_expire() {
     assert_eq!(e.act(&b, "accept", &ta).await.status(), StatusCode::NOT_FOUND);
     e.store.sweep_async().await.unwrap();
     assert_eq!(e.count("SELECT COUNT(*) FROM requests").await, 0);
+}
+
+/// Review T5: clearing the inbox puts a cooldown only on the senders of live requests; an expired
+/// (not yet swept) request leaves its sender free to ask again.
+#[tokio::test]
+async fn clear_puts_no_cooldown_on_expired_requests() {
+    let mut e = env();
+    let (a, _) = e.user(1, "Ash").await;
+    let (b, tb) = e.user(2, "Brock").await;
+    let (c, _) = e.user(3, "Misty").await;
+    assert_eq!(e.act(&a, "request", &tb).await.status(), StatusCode::OK);
+    e.clock.advance(31 * DAY);
+    assert_eq!(e.act(&c, "request", &tb).await.status(), StatusCode::OK);
+    let r = e.signed(&b, "POST", "/v1/friends/requests/clear", b"{}", addr(1));
+    let resp = e.send(r).await;
+    assert_eq!(
+        body_json(resp).await["cleared"],
+        1,
+        "only the live request counts"
+    );
+    assert_eq!(
+        e.count("SELECT COUNT(*) FROM request_cooldowns").await,
+        1,
+        "only the live sender is cooled down"
+    );
+    assert_eq!(
+        e.act(&a, "request", &tb).await.status(),
+        StatusCode::OK,
+        "the expired sender may ask again"
+    );
 }
 
 #[tokio::test]

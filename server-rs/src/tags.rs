@@ -255,6 +255,8 @@ impl std::fmt::Display for Tag {
 pub enum TagError {
     /// Every number of the name is taken or quarantined.
     NameFull,
+    /// The name skeleton got `name_new_owners_per_hour` new owners in the last hour.
+    NameBusy,
     /// The key already holds a tag (one tag per key).
     KeyHasTag,
     /// The name is not a normalised, allowed name.
@@ -317,7 +319,11 @@ mod tests {
     }
 
     fn store() -> Store {
-        store_with(&Config::default())
+        // These tests fill names at one instant; the per-hour owner cap has its own test.
+        store_with(&Config {
+            name_new_owners_per_hour: 100_000,
+            ..Config::default()
+        })
     }
 
     /// A store whose names hold only two numbers (1000 and 1001).
@@ -563,15 +569,23 @@ mod tests {
         let s = Store::open(&p, clock.clone() as Arc<dyn Clock>).unwrap();
         drop(s);
         let c = rusqlite::Connection::open(&p).unwrap();
-        let v: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
-        assert_eq!(v, 5);
-        c.query_row("SELECT COUNT(*) FROM request_daily", [], |r| r.get::<_, i64>(0)).unwrap();
-        c.query_row("SELECT COUNT(*) FROM presence_hidden", [], |r| r.get::<_, i64>(0)).unwrap();
-        c.pragma_update(None, "user_version", 6).unwrap();
+        let v: i64 = c
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, 6);
+        c.query_row("SELECT COUNT(*) FROM request_daily", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap();
+        c.query_row("SELECT COUNT(*) FROM presence_hidden", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap();
+        c.pragma_update(None, "user_version", 7).unwrap();
         drop(c);
         assert!(matches!(
             Store::open(&p, clock as Arc<dyn Clock>),
-            Err(crate::store::StoreError::Schema(6))
+            Err(crate::store::StoreError::Schema(7))
         ));
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1,6 +1,7 @@
 # GPL-3-compatible licences only; no unknown registries or git sources; advisories deny.
 [graph]
-targets = [{ triple = "x86_64-unknown-linux-gnu" }]
+# The development build (gnu) and the shipped static image (musl).
+targets = [{ triple = "x86_64-unknown-linux-gnu" }, { triple = "x86_64-unknown-linux-musl" }]
 
 [advisories]
 version = 2

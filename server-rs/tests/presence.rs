@@ -389,7 +389,8 @@ async fn friend_online_event_only_on_offline_to_online() {
     // A hidden player, or one hidden from that friend, does not announce itself.
     e.presence_post(&b, json!("offline"), false).await;
     e.presence_post(&b, json!("online"), true).await;
-    assert_eq!(e.hub.queued(&a_key), 1, "hidden: no notice");
+    // Going offline purged the queued notice (final review minor 1); online but hidden: no new one.
+    assert_eq!(e.hub.queued(&a_key), 0, "offline purges, hidden: no notice");
     e.presence_post(&b, json!("offline"), false).await;
     e.post(&b, "/v1/friends/hide", json!({ "tag": a_tag, "hidden": true })).await;
     e.online(&b).await;

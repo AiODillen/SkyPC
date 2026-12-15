@@ -25,6 +25,8 @@ address can play many clients).
 | --- | --- | --- | --- |
 | Registration flood, one IPv4 address | 300 attempts in 30 s (10/s, each a new key with a solved PoW) | accepted <= 5 + 1/s x 30 = 35; honest elsewhere 100 % | accepted 34; honest 10/10 |
 | Registration flood, one IPv6 /48, new /64 per attempt | 300 attempts in 30 s | accepted <= 35; honest >= 90 % | before the fix: accepted 167 (the whole global bucket), honest 2/10 (finding F2); after: accepted 34, honest 10/10 |
+| Registration flood, 10 addresses (final review I1) | 10 IPv4 addresses at 1/s each (their own per-address rate) for 30 s: all in one /16 (ten /24s), then each in its own /16; an honest registrant elsewhere every 3 s | one /16 accepted <= 4/s x 30 = 120; honest >= 90 % | one /16: accepted 120, honest 10/10. **Ten /16s (residual): accepted 164, honest 1/10** (the global 5/s is taken; see section 3, F6) |
+| Header off behind a proxy (final review C2) | no `trusted_client_header`, every client arrives from the proxy address (`allow_shared_client_address = true` to start at all) | the per-address caps bind the whole service | polls 8; joins 4; rooms 4; registrations 2 at once (the /24 tier; 5 before it); requests 200 at once, 48/s. Without the flag the server refuses to start |
 | PoW difficulty under a rush | 200 registrations in 30 s (400/min, threshold 10/min) | difficulty rises, <= max, back to base after an hour | 4, 5, 6, 7, 7, 8, 8, 8, 8, 9, 9 bits, then 4 |
 | Signed-request replay | one captured request sent 500 times | accepted once | 1 |
 | Clock-skew storm | 500 requests outside +-60 s | 0 accepted; all carry `X-Server-Time`; nothing stored | 0; 500/500; nonce memory unchanged |
@@ -72,6 +74,7 @@ limit is the default.
 | 100 | 8 000 | 12 000 | 100.00 % | 0.12 / 1.2 / 2.5 / 4.7 ms | 12.1 % of one core | 6.0 us | 18 -> 18 MiB | none |
 | 250 | 20 000 | 30 000 | 99.99 % | 0.19 / 1.3 / 2.9 / 8.7 ms | 24.3 % | 4.9 us | 14 -> 15 MiB | none |
 | **500** | 40 000 | 60 000 | **100.00 %** | 0.38 / 2.7 / 21.8 / 35.3 ms | **44.7 %** | 4.5 us | 21 -> 21 MiB | none |
+| 500, re-run after the final review fixes (2026-12-15) | 40 000 | 60 001 | 100.00 % | 0.37 / 1.3 / 8.3 / 16.5 ms | 45.0 % | 4.5 us | 22 -> 22 MiB | none |
 | 1000, egress cap 16 MiB/s (the old default) | 80 000 | 63 800 | 53 % | 0.74 / 31.8 / 60.2 / 63.5 ms | 59 % | 4.1 us | 35 -> 35 MiB | 1.19 M `egress_limited`, 5408 shed (finding F3) |
 | 1000, egress cap 64 MiB/s (the new default) | 80 000 | 120 000 | 100.00 % | 1.3 / 26.6 / 42.3 / 46.2 ms | 82.7 % | 4.1 us | 35 -> 35 MiB | none |
 
@@ -215,6 +218,18 @@ Ranked. F2 was fixed in Task 11; F1, F3, F4 and F5 in the follow-up (2026-12-13)
    can use up the global JOIN bucket (1000/s, burst 2000) and delay honest JOINs (8 /32s used 1600 of the 2000 burst,
    an honest JOIN still went through the next second); a spoofed HELLO flood above 100 000/s starves new handshakes
    (Task 8). Neither touches established rooms.
+
+7. **F6 (Important, final review I1, partly fixed, residual documented): registration from many networks.** The per-address
+   bucket (1/s) allowed ten addresses of one network to take the global 5/s. Fixed: per-/24 (2/s) and per-/16 (4/s) tiers
+   (IPv6 /48 and /32) after the proof of work; refused attempts with a valid proof count as pressure and raise the PoW
+   (cap now 28 bits); one name skeleton gets 60 new owners an hour; never-used accounts expire after 14 days (number free
+   at once); `keys_max` (2 million) bounds the key cache. Residual: addresses in five or more /16s still take the global
+   bucket (measured: honest 1/10 with ten /16s), at the PoW price; accounts used once stay. Thresholds unchanged (ruling:
+   document, do not tune).
+8. **F7 (Critical, final review C2, fixed): header off behind a proxy.** With no trusted header the shipped systemd config
+   put every client on one address (numbers in the table). Now `deploy/config.toml` ships the header pair active, the
+   server refuses to start without a header unless `allow_shared_client_address = true`, and requests from the proxy
+   without the header are counted (`proxy_no_header`, one warning).
 
 ## 3a. Next hardening (not done; review design, with the re-review's corrections)
 

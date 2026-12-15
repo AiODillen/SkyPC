@@ -5,8 +5,9 @@
 # inconsistent limits (the server refuses to start rather than run with a bad value).
 # Reference with the reasoning behind each number: docs/RUNBOOK.md ("Configuration reference").
 #
-# Three keys differ from the defaults for a real install and are therefore active below:
-# store_path (a persistent directory), audience (your public API host name) and relay_enabled.
+# Five keys differ from the defaults for a real install and are therefore active below:
+# store_path (a persistent directory), audience (your public API host name), relay_enabled and the
+# trusted client header pair (the reverse proxy on this host; deploy/nginx.conf, deploy/Caddyfile).
 
 # ---------------------------------------------------------------- Deployment and serving
 
@@ -41,11 +42,19 @@ audience = "online.example.org"
 # Request body limit, bytes.
 # body_limit_bytes = 65536
 
-# Header carrying the real client address behind a reverse proxy; off (None) by default.
-# trusted_client_header = "X-Real-IP"
+# Header carrying the real client address behind a reverse proxy; off (None) by default. Active
+# here: the proxy on this host overwrites it (deploy/nginx.conf, deploy/Caddyfile). Without it the
+# server refuses to start unless allow_shared_client_address = true (RUNBOOK section 5).
+trusted_client_header = "X-Real-IP"
 
-# Only trust that header when the peer is this proxy; off (None) by default.
-# trusted_proxy_source = "127.0.0.1"
+# Only trust that header when the peer is this proxy; off (None) by default. Every local process
+# can connect from 127.0.0.1 and set the header (RUNBOOK section 5).
+trusted_proxy_source = "127.0.0.1"
+
+# Start without trusted_client_header: only when clients reach the server directly (no proxy, no
+# NAT). Behind a proxy every client would share one address: 8 long-polls, 4 rooms, 4 stranger
+# joins, 50 signed requests per second and 1 registration per second for the whole service.
+# allow_shared_client_address = false
 
 # Name deny list: a file with one lowercase word per line, loaded at startup; a name whose look-
 # alike skeleton contains a word is refused. Off (None) by default.
@@ -230,11 +239,18 @@ relay_enabled = true
 # Registration: per-address bucket size.
 # auth_register_addr_burst = 5
 
+# Registration: per IPv4 /24 (IPv6 /48) per second, checked after the proof of work and before the
+# global registration bucket.
+# auth_register_per_24_per_s = 2
+
+# Registration: per IPv4 /16 (IPv6 /32) per second, as `auth_register_per_24_per_s`.
+# auth_register_per_16_per_s = 4
+
 # Registration proof of work: leading zero bits required at normal load (1 to 32).
 # pow_base_difficulty = 16
 
 # Registration proof of work: the most bits ever required (`pow_base_difficulty` to 32).
-# pow_max_difficulty = 24
+# pow_max_difficulty = 28
 
 # Registrations per minute above which the difficulty rises (one bit per doubling).
 # pow_rate_threshold_per_min = 60
@@ -446,6 +462,18 @@ relay_enabled = true
 
 # Freed tag numbers stay quarantined, days.
 # tag_quarantine_days = 60
+
+# New owners (registrations) one name skeleton may get per hour; more get a generic `429` (so the
+# 9000 numbers of a popular name cannot be squatted in minutes).
+# name_new_owners_per_hour = 60
+
+# An account that never made a signed request after registering is deleted this many days after it
+# was made; its number is free again at once (no quarantine: the tag was never used).
+# unused_account_ttl_days = 14
+
+# Registered keys at most (bounds the in-memory key cache, about 150-250 bytes per key); past it
+# registration answers a generic `503`.
+# keys_max = 2000000
 
 # Rename allowed once per this many days.
 # rename_interval_days = 30

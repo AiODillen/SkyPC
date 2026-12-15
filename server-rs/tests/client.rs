@@ -46,6 +46,7 @@ fn config(dir: &std::path::Path) -> Config {
         pow_base_difficulty: 4,
         pow_max_difficulty: 4,
         drain_s: 1,
+        allow_shared_client_address: true,
         ..Config::default()
     }
 }
@@ -343,7 +344,20 @@ async fn drain_finishes_inflight_requests_and_notifies_relay_members() {
     let mut p = Player::new(3, server.api, AUD, clock.clone());
     assert_eq!(p.register("Brock").await.status, 200);
     // A relay member.
-    let (host, guest) = (SigningKey::from_bytes(&[7; 32]), SigningKey::from_bytes(&[8; 32]));
+    let (host, guest) = (
+        SigningKey::from_bytes(&[7; 32]),
+        SigningKey::from_bytes(&[8; 32]),
+    );
+    // Rooms admit registered keys only (a deleted key cannot redeem; final review C1).
+    for k in [&host, &guest] {
+        server
+            .r
+            .state
+            .store()
+            .assign_tag_async(k.verifying_key().to_bytes(), "Relay", clock.now_ms())
+            .await
+            .unwrap();
+    }
     let finder = server.r.state.finder();
     let (_rid, ht, _gt) = finder
         .room_with_tickets(&host.verifying_key().to_bytes(), &[guest.verifying_key().to_bytes()], IpAddr::V4(Ipv4Addr::LOCALHOST), clock.now_ms())
@@ -507,7 +521,20 @@ async fn drain_announces_truthfully_and_keeps_relaying() {
     let clock = Arc::new(JumpClock::new(T0));
     let cfg = Config { drain_s: 2, ..config(&dir) };
     let server = boot(&cfg, clock.clone()).await;
-    let (host, guest, late) = (SigningKey::from_bytes(&[7; 32]), SigningKey::from_bytes(&[8; 32]), SigningKey::from_bytes(&[9; 32]));
+    let (host, guest, late) = (
+        SigningKey::from_bytes(&[7; 32]),
+        SigningKey::from_bytes(&[8; 32]),
+        SigningKey::from_bytes(&[9; 32]),
+    );
+    for k in [&host, &guest, &late] {
+        server
+            .r
+            .state
+            .store()
+            .assign_tag_async(k.verifying_key().to_bytes(), "Relay", clock.now_ms())
+            .await
+            .unwrap();
+    }
     let finder = server.r.state.finder();
     let lo = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let pk = |k: &SigningKey| k.verifying_key().to_bytes();

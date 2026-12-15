@@ -4,6 +4,7 @@
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -462,6 +463,75 @@ async fn ban_closes_rooms_and_kicks_members() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Review I2: the sweep (and with it a CLI ban) has its own lane to the store writer, polled
+/// first: with the request queue full and slow, the ban still lands within one sweep tick.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cli_ban_lands_while_the_request_queue_is_full() {
+    let dir = std::env::temp_dir().join(format!("skypc-mod-prio-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("store.sqlite");
+    let _ = std::fs::remove_file(&path);
+    let config = cfg();
+    let e = env_at(&config, &path);
+    let (_, tag) = e.user(2, "Guest").await;
+    let cli = Store::open_configured(&path, e.clock.clone() as Arc<dyn Clock>, &config).unwrap();
+    skypc_server::admin::run(&args(&format!("ban {tag}")), &cli, "ops", e.now()).unwrap();
+    // Hold the writer, then fill its request queue with slow jobs (5 ms each: about 5 s).
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let st = e.store.clone();
+    let held = tokio::spawn(async move {
+        st.call_async(move |_| {
+            let _ = wait.recv();
+        })
+        .await
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let mut queued = Vec::new();
+    loop {
+        let st = e.store.clone();
+        let mut f = Box::pin(async move {
+            st.call_async(|_| std::thread::sleep(Duration::from_millis(5)))
+                .await
+        });
+        match futures_poll_once(&mut f).await {
+            Some(Err(skypc_server::store::StoreError::Busy)) => break,
+            _ => queued.push(tokio::spawn(f)),
+        }
+    }
+    assert!(
+        queued.len() >= skypc_server::store::QUEUE_LEN - 1,
+        "{} queued",
+        queued.len()
+    );
+    release.send(()).unwrap();
+    let t = std::time::Instant::now();
+    let r = skypc_server::sweep::run_once_checked(&e.state).await;
+    assert!(r.is_ok(), "{r:?}");
+    assert!(e.banned(&sk(2)), "the CLI ban is applied by this sweep");
+    assert!(
+        t.elapsed() < Duration::from_secs(2),
+        "not behind the full request queue: {:?}",
+        t.elapsed()
+    );
+    let _ = held.await;
+    for q in queued {
+        let _ = q.await;
+    }
+    drop(cli);
+    drop(e);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Poll a future once: its result if it is ready at once.
+async fn futures_poll_once<F: std::future::Future + Unpin>(f: &mut F) -> Option<F::Output> {
+    use std::task::Poll;
+    std::future::poll_fn(|cx| match std::pin::Pin::new(&mut *f).poll(cx) {
+        Poll::Ready(v) => Poll::Ready(Some(v)),
+        Poll::Pending => Poll::Ready(None),
+    })
+    .await
+}
+
 #[tokio::test]
 async fn muted_key_is_hidden_from_public_listings_only() {
     let mut e = env();
@@ -613,7 +683,7 @@ async fn v3_file_upgrades_idempotently() {
         drop(s);
         let c = rusqlite::Connection::open(&path).unwrap();
         let v: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
-        assert_eq!(v, 5);
+        assert_eq!(v, 6);
         let reason: i64 = c.query_row("SELECT reason FROM reports", [], |r| r.get(0)).unwrap();
         assert_eq!(reason, 0);
         c.query_row("SELECT COUNT(*) FROM mod_state", [], |r| r.get::<_, i64>(0)).unwrap();

@@ -166,6 +166,12 @@ pub struct Harness {
 impl Harness {
     /// Start; the clock is then moved past the signed-request warm-up.
     pub async fn start(config: Config) -> Self {
+        // Tests reach the server directly: a shared client address is what they mean.
+        let config = Config {
+            allow_shared_client_address: config.allow_shared_client_address
+                || config.trusted_client_header.is_none(),
+            ..config
+        };
         let clock = Arc::new(TestClock::new(T0));
         let (tx, rx) = watch::channel(false);
         let r = run::start(&config, clock.clone() as Arc<dyn Clock>, rx).await.unwrap();

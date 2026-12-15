@@ -3,7 +3,10 @@
 //! Every database access runs on the writer thread, one job at a time, so there are no write
 //! races and no `SQLITE_BUSY` inside the process. The queue to it is bounded
 //! ([`QUEUE_LEN`]); when it is full, async callers get [`StoreError::Busy`] (answer `503`)
-//! instead of piling up work.
+//! instead of piling up work. The periodic sweep (which applies CLI bans) and the moderation
+//! reload use a second, small lane ([`PRIORITY_QUEUE_LEN`]) that the writer empties before each
+//! request job, so request traffic can neither refuse nor delay them by more than one job (and
+//! at most [`PRIORITY_POLL`] when the writer is idle).
 //!
 //! [`StoreCache`] mirrors the registered keys (key id to public key) and the banned keys in
 //! memory. The writer updates it after each commit; [`KeyLookup`] and [`BanCheck`] read only the
@@ -13,7 +16,7 @@
 //!
 //! | Table | Columns | Notes |
 //! | --- | --- | --- |
-//! | `accounts` | `key` (32 bytes, PK), `key_id` (8 bytes, unique), `name`, `display`, `display_skel`, `number`, `created_ms`, `renamed_ms` | one tag per key; `(display_skel, number)` unique |
+//! | `accounts` | `key` (32 bytes, PK), `key_id` (8 bytes, unique), `name`, `display`, `display_skel`, `number`, `created_ms`, `renamed_ms`, `used` | one tag per key; `(display_skel, number)` unique; `used` = 1 once the key made a signed request (a never-used account expires after `unused_account_ttl_days`) |
 //! | `quarantine` | `skel`, `number` (PK together), `until_ms`, `holder` | freed numbers; `holder` is the renaming key (it may take its number back), NULL after a delete |
 //! | `friends` | `a`, `b`, `created_ms` | one row per friendship, `a < b` (byte order); see [`crate::friends`] |
 //! | `requests` | `from_key`, `to_key`, `created_ms` | open friend requests; older than `friend_request_ttl_days` they are dead and swept |
@@ -33,6 +36,7 @@
 //! | `report_daily` | `reporter`, `day` (PK together), `n` | reports (stored or not) a key filed on a UTC day, for its daily cap; swept |
 //! | `admin_actions` | `id`, `action`, `target` (key), `at_ms`, `operator` (a config label), `detail` (codes only) | audit of bans, unbans and automatic actions; at most `admin_actions_max` rows, swept after 180 days |
 //!
+//! Version 6 added `accounts.used` (every account of an older file is marked used).
 //! Version 4 added `mutes`, `admin_actions` and the columns `reports.reason`, `bans.until_ms`
 //! and `bans.reason`; version 5 `mod_state`, `report_daily` and `reports.weight`
 //! (`ALTER TABLE ... ADD COLUMN`, only if missing, inside one `BEGIN IMMEDIATE` transaction that
@@ -62,11 +66,15 @@ use crate::tags::{RenameError, Tag, TagError, is_normal, skeleton};
 
 /// Jobs that may wait for the writer.
 pub const QUEUE_LEN: usize = 1024;
+/// Jobs that may wait in the writer's priority lane (the sweep and the moderation reload).
+pub const PRIORITY_QUEUE_LEN: usize = 16;
+/// How long the idle writer waits on the request queue before it looks at the priority lane.
+const PRIORITY_POLL: std::time::Duration = std::time::Duration::from_millis(20);
 /// Random probes for a free number before the full scan.
 const PROBES: usize = 16;
 pub(crate) const MS_PER_DAY: u64 = 86_400_000;
 /// Schema version written by this build (`PRAGMA user_version`); newer files are refused.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS accounts (
@@ -180,7 +188,8 @@ CREATE TABLE IF NOT EXISTS report_daily (
 ";
 
 /// Columns added after version 3 to tables that exist in old files: `(table, column, definition)`.
-const ADDED_COLUMNS: [(&str, &str, &str); 4] = [
+const ADDED_COLUMNS: [(&str, &str, &str); 5] = [
+    ("accounts", "used", "INTEGER NOT NULL DEFAULT 0"),
     ("reports", "reason", "INTEGER NOT NULL DEFAULT 0"),
     ("reports", "weight", "INTEGER NOT NULL DEFAULT 1"),
     ("bans", "until_ms", "INTEGER"),
@@ -225,6 +234,14 @@ fn prepare_schema(conn: &mut Connection) -> Result<(), StoreError> {
             [],
         )?;
         tx.execute("DELETE FROM mutes", [])?;
+    }
+    // Never-used accounts by age, for their expiry (after the column exists).
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS accounts_unused ON accounts (created_ms) WHERE used = 0",
+    )?;
+    if version != 0 && version < 6 {
+        // Accounts made before the mark existed could not get it: none of them expires.
+        tx.execute("UPDATE accounts SET used = 1", [])?;
     }
     if version != SCHEMA_VERSION {
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -291,10 +308,19 @@ pub struct StoreLimits {
     request_ttl_ms: u64,
     cooldown_ms: u64,
     per_target_day: u32,
+    name_per_hour: u32,
+    unused_ttl_ms: u64,
+    keys_max: usize,
     pub(crate) mod_limits: crate::moderation::ModLimits,
 }
 
 impl StoreLimits {
+    /// Registered keys at most (`keys_max`).
+    #[must_use]
+    pub fn keys_max(&self) -> usize {
+        self.keys_max
+    }
+
     /// Take the tag limits from a config.
     ///
     /// # Errors
@@ -317,6 +343,9 @@ impl StoreLimits {
             request_ttl_ms: u64::from(c.friend_request_ttl_days).saturating_mul(MS_PER_DAY),
             cooldown_ms: u64::from(c.friend_cooldown_days).saturating_mul(MS_PER_DAY),
             per_target_day: c.friend_requests_per_target_per_day,
+            name_per_hour: c.name_new_owners_per_hour,
+            unused_ttl_ms: u64::from(c.unused_account_ttl_days).saturating_mul(MS_PER_DAY),
+            keys_max: c.keys_max,
             mod_limits: crate::moderation::ModLimits::from_config(c),
         })
     }
@@ -330,10 +359,20 @@ pub struct StoreCache {
     banned: RwLock<HashSet<[u8; 32]>>,
     /// Muted keys and when the mute ends (ms).
     muted: RwLock<HashMap<[u8; 32], u64>>,
+    /// Registered keys that have not made a signed request yet (`accounts.used = 0`).
+    unused: RwLock<HashSet<[u8; 32]>>,
+    /// Never-used accounts expired since start (for the status line).
+    expired_unused: std::sync::atomic::AtomicU64,
 }
 
 impl StoreCache {
-    fn put_key(&self, key: [u8; 32], created_ms: u64) {
+    fn put_key(&self, key: [u8; 32], created_ms: u64, used: bool) {
+        if !used {
+            self.unused
+                .write()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(key);
+        }
         self.created
             .write()
             .unwrap_or_else(PoisonError::into_inner)
@@ -345,7 +384,14 @@ impl StoreCache {
     }
 
     fn drop_key(&self, key: &[u8; 32]) {
-        self.created.write().unwrap_or_else(PoisonError::into_inner).remove(key);
+        self.unused
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(key);
+        self.created
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(key);
         let mut m = self.keys.write().unwrap_or_else(PoisonError::into_inner);
         let id = key_id(key);
         if m.get(&id) == Some(key) {
@@ -401,6 +447,38 @@ impl StoreCache {
     #[must_use]
     pub fn key_count(&self) -> usize {
         self.keys.read().unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    /// True (once) if `key` is registered and had not made a signed request yet: the caller
+    /// then records the mark in the store ([`Store::mark_used_async`]).
+    #[must_use]
+    pub fn take_unused(&self, key: &[u8; 32]) -> bool {
+        let read = self
+            .unused
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(key);
+        read && self
+            .unused
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(key)
+    }
+
+    /// Registered keys that never made a signed request.
+    #[must_use]
+    pub fn unused_count(&self) -> usize {
+        self.unused
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
+    /// Never-used accounts expired since start.
+    #[must_use]
+    pub fn expired_unused(&self) -> u64 {
+        self.expired_unused
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 
@@ -471,6 +549,7 @@ type Job = Box<dyn FnOnce(&mut Db) + Send>;
 #[derive(Clone)]
 pub struct Store {
     tx: SyncSender<Job>,
+    prio: SyncSender<Job>,
     cache: Arc<StoreCache>,
     clock: Arc<dyn Clock>,
     limits: StoreLimits,
@@ -533,29 +612,58 @@ impl Store {
         }
         let cache = Arc::new(StoreCache::default());
         {
-            let mut st = conn.prepare("SELECT key, created_ms FROM accounts")?;
-            let rows = st.query_map([], |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, i64>(1)?)))?;
+            let mut st = conn.prepare("SELECT key, created_ms, used FROM accounts")?;
+            let rows = st.query_map([], |r| {
+                Ok((
+                    r.get::<_, Vec<u8>>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })?;
             for row in rows {
-                let (k, created) = row?;
+                let (k, created, used) = row?;
                 if let Some(k) = blob32(&k) {
-                    cache.put_key(k, ms_from_sql(created));
+                    cache.put_key(k, ms_from_sql(created), used != 0);
                 }
             }
         }
         let mut db = Db { conn, rng, cache: cache.clone(), limits, data_version: -1 };
         db.refresh_moderation(clock.now_ms())?;
         let (tx, rx) = sync_channel::<Job>(QUEUE_LEN);
+        let (prio, prio_rx) = sync_channel::<Job>(PRIORITY_QUEUE_LEN);
         std::thread::Builder::new()
             .name("skypc-store".into())
             .spawn(move || {
-                while let Ok(job) = rx.recv() {
-                    // A panicking job drops its reply sender (the caller gets `Failed`); an open
-                    // transaction is rolled back when it unwinds. The writer keeps going.
+                // A panicking job drops its reply sender (the caller gets `Failed`); an open
+                // transaction is rolled back when it unwinds. The writer keeps going.
+                let mut run = |job: Job| {
                     let _ = catch_unwind(AssertUnwindSafe(|| job(&mut db)));
+                };
+                loop {
+                    // The priority lane first, every time.
+                    while let Ok(job) = prio_rx.try_recv() {
+                        run(job);
+                    }
+                    match rx.recv_timeout(PRIORITY_POLL) {
+                        Ok(job) => run(job),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                            while let Ok(job) = prio_rx.try_recv() {
+                                run(job);
+                            }
+                            break;
+                        }
+                    }
                 }
             })
             .map_err(StoreError::Thread)?;
-        Ok(Self { tx, cache, clock, limits })
+        Ok(Self {
+            tx,
+            prio,
+            cache,
+            clock,
+            limits,
+        })
     }
 
     /// The tag limits this store enforces.
@@ -598,6 +706,28 @@ impl Store {
     ) -> Result<R, StoreError> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.tx
+            .try_send(Box::new(move |db| {
+                let _ = tx.send(f(db));
+            }))
+            .map_err(|e| match e {
+                TrySendError::Full(_) => StoreError::Busy,
+                TrySendError::Disconnected(_) => StoreError::Closed,
+            })?;
+        rx.await.map_err(|_| StoreError::Failed)
+    }
+
+    /// As [`Store::call_async`] through the writer's priority lane (the sweep and the moderation
+    /// reload only): it runs before any waiting request job.
+    ///
+    /// # Errors
+    /// [`StoreError::Busy`] when the priority lane is full, [`StoreError::Closed`] if the writer
+    /// is gone.
+    pub async fn call_priority_async<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Db) -> R + Send + 'static,
+    ) -> Result<R, StoreError> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.prio
             .try_send(Box::new(move |db| {
                 let _ = tx.send(f(db));
             }))
@@ -685,6 +815,26 @@ impl Store {
         self.call_async(move |db| db.delete_key(key, now_ms)).await?
     }
 
+    /// Record that `key` made a signed request (`accounts.used = 1`; it no longer expires as
+    /// never used). On a store error the in-memory mark is put back, so a later request retries.
+    pub async fn mark_used_async(&self, key: [u8; 32]) {
+        let done = self
+            .call_async(move |db| {
+                db.conn.execute(
+                    "UPDATE accounts SET used = 1 WHERE key = ?1",
+                    [key.as_slice()],
+                )
+            })
+            .await;
+        if !matches!(done, Ok(Ok(_))) && self.cache.created_ms(&key).is_some() {
+            self.cache
+                .unused
+                .write()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(key);
+        }
+    }
+
     /// The account of `key`, if registered. Blocking; see [`Store::account_async`].
     ///
     /// # Errors
@@ -748,13 +898,22 @@ impl Store {
     }
 
     /// Drop expired quarantine entries, reports past their retention, friend requests past
-    /// their lifetime, expired request cooldowns and old daily counters (run periodically).
+    /// their lifetime, expired request cooldowns and old daily counters, and delete never-used
+    /// accounts past `unused_account_ttl_days` (run periodically by the server; through the
+    /// priority lane).
     ///
     /// # Errors
     /// [`StoreError`].
     pub async fn sweep_async(&self) -> Result<(), StoreError> {
         let now = self.clock.now_ms();
-        self.call_async(move |db| db.sweep(now).map(|_| ())).await?
+        // Never-used accounts expire here, in the server only: the admin CLI's purge-expired
+        // must not delete keys the running server still holds in its cache.
+        self.call_priority_async(move |db| {
+            db.sweep(now)
+                .and_then(|_| db.expire_unused(now))
+                .map(|_| ())
+        })
+        .await?
     }
 
     /// Drop expired bans and mutes and reload both into the cache, so bans made by another
@@ -764,7 +923,8 @@ impl Store {
     /// [`StoreError`].
     pub async fn refresh_moderation_async(&self) -> Result<(), StoreError> {
         let now = self.clock.now_ms();
-        self.call_async(move |db| db.refresh_moderation(now)).await?
+        self.call_priority_async(move |db| db.refresh_moderation(now))
+            .await?
     }
 }
 
@@ -939,7 +1099,22 @@ impl Db {
         if banned {
             return Err(Assign::Tag(TagError::Banned));
         }
+        // The key cache's bound: a generic 503, nothing stored.
+        if self.cache.key_count() >= self.limits.keys_max {
+            return Err(Assign::Tag(TagError::Unavailable));
+        }
         let skel = skeleton(name);
+        let recent: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM accounts WHERE display_skel = ?1 AND created_ms > ?2",
+                params![skel, ms_to_sql(now.saturating_sub(3_600_000))],
+                |r| r.get(0),
+            )
+            .map_err(StoreError::from)?;
+        if recent >= i64::from(self.limits.name_per_hour) {
+            return Err(Assign::Tag(TagError::NameBusy));
+        }
         let Some(number) = self.pick_number(&skel, now, &key)? else {
             return Err(Assign::Tag(TagError::NameFull));
         };
@@ -950,8 +1125,11 @@ impl Db {
                 params![key.as_slice(), kid.as_slice(), name, skel, number, ms_to_sql(now)],
             )
             .map_err(StoreError::from)?;
-        self.cache.put_key(key, now);
-        Ok(Tag { name: name.to_string(), number })
+        self.cache.put_key(key, now, false);
+        Ok(Tag {
+            name: name.to_string(),
+            number,
+        })
     }
 
     fn rename(&mut self, key: [u8; 32], display: &str, now: u64) -> Result<Tag, RenameError> {
@@ -1011,10 +1189,48 @@ impl Db {
     }
 
     fn delete_key(&mut self, key: [u8; 32], now: u64) -> Result<bool, StoreError> {
+        self.remove_account(key, now, true)
+    }
+
+    /// Delete never-used accounts older than `unused_account_ttl_days` (at most 1000 per call).
+    /// No quarantine: the tag never authenticated anything, nobody can know it as a friend.
+    fn expire_unused(&mut self, now: u64) -> Result<usize, StoreError> {
+        let cutoff = now.saturating_sub(self.limits.unused_ttl_ms);
+        let keys: Vec<[u8; 32]> = {
+            let mut st = self.conn.prepare(
+                "SELECT key FROM accounts WHERE used = 0 AND created_ms < ?1 LIMIT 1000",
+            )?;
+            let rows = st.query_map([ms_to_sql(cutoff)], |r| r.get::<_, Vec<u8>>(0))?;
+            let mut out = Vec::new();
+            for r in rows {
+                if let Some(k) = blob32(&r?) {
+                    out.push(k);
+                }
+            }
+            out
+        };
+        for k in &keys {
+            self.remove_account(*k, now, false)?;
+        }
+        self.cache.expired_unused.fetch_add(
+            u64::try_from(keys.len()).unwrap_or(u64::MAX),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        Ok(keys.len())
+    }
+
+    /// Remove everything about `key` (see [`Store::delete_key`]); its number is quarantined only
+    /// if `quarantine`.
+    fn remove_account(
+        &mut self,
+        key: [u8; 32],
+        now: u64,
+        quarantine: bool,
+    ) -> Result<bool, StoreError> {
         let acc = self.account(&key)?;
         let k = key.as_slice();
         let tx = self.conn.transaction()?;
-        if let Some(acc) = &acc {
+        if let Some(acc) = acc.as_ref().filter(|_| quarantine) {
             tx.execute(
                 "INSERT OR REPLACE INTO quarantine (skel, number, until_ms, holder) VALUES (?1, ?2, ?3, NULL)",
                 params![
@@ -1464,8 +1680,8 @@ impl Db {
         let tx = self.conn.transaction()?;
         tx.execute(
             "INSERT OR REPLACE INTO request_cooldowns (from_key, to_key, until_ms) \
-             SELECT from_key, to_key, ?2 FROM requests WHERE to_key = ?1",
-            params![me.as_slice(), until],
+             SELECT from_key, to_key, ?2 FROM requests WHERE to_key = ?1 AND created_ms > ?3",
+            params![me.as_slice(), until, cutoff],
         )?;
         let live: i64 = tx.query_row(
             "SELECT COUNT(*) FROM requests WHERE to_key = ?1 AND created_ms > ?2",

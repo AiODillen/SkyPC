@@ -51,6 +51,11 @@ pub const MAX_POLLS_PER_KEY: usize = 2;
 const SWEEP_RETRY_MS: u64 = 1000;
 /// Tracked keys in the poll bucket.
 const LIMITER_KEYS: usize = 1 << 16;
+/// A purge is remembered this long: a notice computed from a store read made before it (still
+/// in flight) is dropped when it arrives ([`Hub::push_since`]).
+const PURGE_MEMORY_MS: u64 = 120_000;
+/// Purges remembered at most (pairs and sources each); past it the oldest is forgotten.
+const PURGE_MEMORY_MAX: usize = 100_000;
 
 /// Something to tell a client. JSON: `{"type": "friend_request", "tag": "Ash#1234"}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +180,32 @@ struct Inner {
     /// When the last sweep ran (ms) and how many ran.
     last_sweep: Option<u64>,
     sweeps: u64,
+    /// (target, source) pairs purged recently: the purge's mark and time ([`Hub::purge_from`]).
+    severed: HashMap<([u8; 32], [u8; 32]), (u64, u64)>,
+    /// Sources purged from every queue recently: mark and time ([`Hub::purge_source`]).
+    quiet: HashMap<[u8; 32], (u64, u64)>,
+    /// Purges so far: a [`Hub::mark`] taken before a purge is below that purge's number, one taken
+    /// after it is not (a counter, so two things in the same millisecond still have an order).
+    purges: u64,
+}
+
+/// Remember `k` with the purge number `mark` at `now` in a purge memory: entries older than
+/// [`PURGE_MEMORY_MS`] go first; a still full memory forgets its oldest entry.
+fn remember<K: std::hash::Hash + Eq + Copy>(
+    m: &mut HashMap<K, (u64, u64)>,
+    k: K,
+    mark: u64,
+    now: u64,
+) {
+    if !m.contains_key(&k) && m.len() >= PURGE_MEMORY_MAX {
+        m.retain(|_, (_, t)| now.saturating_sub(*t) < PURGE_MEMORY_MS);
+        if m.len() >= PURGE_MEMORY_MAX
+            && let Some(old) = m.iter().min_by_key(|(_, (_, t))| *t).map(|(k, _)| *k)
+        {
+            m.remove(&old);
+        }
+    }
+    m.insert(k, (mark, now));
 }
 
 impl Inner {
@@ -219,6 +250,10 @@ impl Inner {
         }
         self.total = total;
         self.slots.retain(|_, s| !s.unused());
+        self.severed
+            .retain(|_, (_, t)| now.saturating_sub(*t) < PURGE_MEMORY_MS);
+        self.quiet
+            .retain(|_, (_, t)| now.saturating_sub(*t) < PURGE_MEMORY_MS);
     }
 }
 
@@ -303,12 +338,43 @@ impl Hub {
     /// the per-key cap the oldest event goes; past `events_total_max` in all, the oldest of this
     /// key's queue goes first (and the event is dropped if the key has none).
     pub fn push_from(&self, key: [u8; 32], source: Option<[u8; 32]>, event: Event) {
-        if !self.registered(&key) {
+        self.push_inner(key, source, event, None);
+    }
+
+    /// The current purge mark: take it before a store read whose result is pushed with
+    /// [`Hub::push_since`].
+    pub fn mark(&self) -> u64 {
+        self.lock().purges
+    }
+
+    /// As [`Hub::push_from`] for a notice computed from a store read made after [`Hub::mark`]
+    /// returned `since`: it is dropped if `key`'s events from `source` were purged since then ([`Hub::purge_from`]: a
+    /// block, a removal, a hide) or `source` was purged everywhere ([`Hub::purge_source`]:
+    /// "appear offline", a delete). Closes the race of a read before and a push after a purge.
+    pub fn push_since(&self, key: [u8; 32], source: [u8; 32], event: Event, since: u64) {
+        self.push_inner(key, Some(source), event, Some(since));
+    }
+
+    fn push_inner(
+        &self,
+        key: [u8; 32],
+        source: Option<[u8; 32]>,
+        event: Event,
+        since: Option<u64>,
+    ) {
+        // A deleted (or banned) source causes nothing any more, also when its push was in flight.
+        if !self.registered(&key) || source.is_some_and(|s| !self.registered(&s)) {
             return;
         }
         let now = self.clock.now_ms();
         let mut g = self.lock();
         let g = &mut *g;
+        if let (Some(since), Some(src)) = (since, source)
+            && (g.severed.get(&(key, src)).is_some_and(|(m, _)| *m > since)
+                || g.quiet.get(&src).is_some_and(|(m, _)| *m > since))
+        {
+            return;
+        }
         if !g.slots.contains_key(&key) && g.slots.len() >= self.max_keys {
             g.try_sweep(now, self.ttl_ms);
             if g.slots.len() >= self.max_keys {
@@ -348,17 +414,48 @@ impl Hub {
         slot.notify.notify_one();
     }
 
-    /// Drop the events queued for `target` that `source` caused (the relationship ended).
+    /// Drop the events queued for `target` that `source` caused (the relationship ended); a
+    /// notice from a store read before now is dropped too ([`Hub::push_since`]).
     pub fn purge_from(&self, target: &[u8; 32], source: &[u8; 32]) {
+        let now = self.clock.now_ms();
         let mut g = self.lock();
         let g = &mut *g;
-        let Some(slot) = g.slots.get_mut(target) else { return };
+        g.purges += 1;
+        let mark = g.purges;
+        remember(&mut g.severed, (*target, *source), mark, now);
+        let Some(slot) = g.slots.get_mut(target) else {
+            return;
+        };
         let before = slot.queue.len();
         slot.queue.retain(|q| q.from.as_ref() != Some(source));
         g.total -= before - slot.queue.len();
         if slot.unused() {
             g.slots.remove(target);
         }
+    }
+
+    /// Drop what `source` caused from every queue: only its `FriendOnline` notices if
+    /// `online_only` (it turned "appear offline" on), else everything (its account was deleted).
+    /// A notice from a store read before now is dropped too ([`Hub::push_since`]). Walks every
+    /// queue: call it on such a transition only, not per heartbeat.
+    pub fn purge_source(&self, source: &[u8; 32], online_only: bool) {
+        let now = self.clock.now_ms();
+        let mut g = self.lock();
+        let g = &mut *g;
+        g.purges += 1;
+        let mark = g.purges;
+        remember(&mut g.quiet, *source, mark, now);
+        let mut dropped = 0;
+        for slot in g.slots.values_mut() {
+            let before = slot.queue.len();
+            slot.queue.retain(|q| {
+                q.from.as_ref() != Some(source)
+                    || (online_only && !matches!(q.event, Event::FriendOnline { .. }))
+            });
+            dropped += before - slot.queue.len();
+        }
+        g.total = g.total.saturating_sub(dropped);
+        g.slots.retain(|_, s| !s.unused());
     }
 
     /// Drop the events queued for `target` that match `pred` (a join request that was answered
@@ -652,6 +749,79 @@ mod tests {
         assert_eq!(wait_param(&u("/v1/events?wait="), 25), None);
         assert_eq!(wait_param(&u("/v1/events?wait=99999999999999"), 25), None);
         assert_eq!(wait_param(&u("/v1/events?x=1"), 25), Some(25));
+    }
+
+    fn hub() -> (
+        Hub,
+        Arc<crate::clock::TestClock>,
+        Arc<crate::auth::MemoryKeys>,
+    ) {
+        let clock = Arc::new(crate::clock::TestClock::new(1_000));
+        let keys = Arc::new(crate::auth::MemoryKeys::default());
+        for k in 1..=4u8 {
+            keys.insert([k; 32]);
+        }
+        let hub = Hub::new(
+            &Config::default(),
+            clock.clone(),
+            keys.clone(),
+            Arc::new(crate::auth::NoBans),
+        );
+        (hub, clock, keys)
+    }
+
+    fn online(n: u8) -> Event {
+        Event::FriendOnline {
+            tag: format!("F#{n}"),
+        }
+    }
+
+    /// Minor 1: a "came online" notice computed from a store read made before a block (or a
+    /// removal, or a hide) is dropped when it arrives after the purge.
+    #[test]
+    fn a_notice_from_before_a_purge_is_dropped() {
+        let (hub, _, _) = hub();
+        let (me, friend) = ([1u8; 32], [2u8; 32]);
+        // Same millisecond throughout: the order comes from the mark, not the clock.
+        let read_at = hub.mark();
+        hub.purge_from(&friend, &me);
+        hub.push_since(friend, me, online(1), read_at);
+        assert_eq!(hub.queued(&friend), 0, "read before the purge: dropped");
+        hub.push_since(friend, me, online(1), hub.mark());
+        assert_eq!(hub.queued(&friend), 1, "read after it: delivered");
+    }
+
+    /// Minor 1: "appear offline" and a delete purge what the key caused in every queue, and a
+    /// notice in flight from before is dropped.
+    #[test]
+    fn purge_source_clears_every_queue() {
+        let (hub, clock, keys) = hub();
+        let (me, f1, f2, other) = ([1u8; 32], [2u8; 32], [3u8; 32], [4u8; 32]);
+        let read_at = hub.mark();
+        hub.push_from(f1, Some(me), online(1));
+        hub.push_from(f2, Some(me), online(1));
+        hub.push_from(f2, Some(me), Event::FriendRequest { tag: "A#1".into() });
+        hub.push_from(f2, Some(other), online(4));
+        clock.advance(1);
+        hub.purge_source(&me, true);
+        assert_eq!(
+            (hub.queued(&f1), hub.queued(&f2)),
+            (0, 2),
+            "only my FriendOnline notices go"
+        );
+        hub.push_since(f1, me, online(1), read_at);
+        assert_eq!(
+            hub.queued(&f1),
+            0,
+            "in flight from before the hide: dropped"
+        );
+        hub.purge_source(&me, false);
+        assert_eq!(hub.queued(&f2), 1, "a delete takes everything I caused");
+        assert_eq!(hub.total_queued(), 1);
+        // Events caused by a key that is no longer registered are not queued at all.
+        keys.remove(&me);
+        hub.push_from(f1, Some(me), Event::FriendRequest { tag: "A#1".into() });
+        assert_eq!(hub.queued(&f1), 0);
     }
 
     #[test]

@@ -12,11 +12,21 @@ cd "$here/.."
 podman build -t skypc-server --build-context repo="$here/../.." -f "$here/../Containerfile" "$here/.."
 podman rm -f "$name" >/dev/null 2>&1 || true
 podman volume rm -f "$vol" >/dev/null 2>&1 || true
+# The shipped container config refuses to start until the client-address choice is made (RUNBOOK
+# section 5); this test reaches the container directly, so it allows a shared client address.
+conf=$(mktemp)
+cp "$here/config.container.toml" "$conf"
+echo 'allow_shared_client_address = true' >> "$conf"
+chmod 0644 "$conf"
 podman run -d --name "$name" --read-only --tmpfs /tmp --stop-timeout 30 --cap-drop=all --security-opt no-new-privileges \
     --memory 512m --pids-limit 256 -v "$vol:/data" \
-    -v "$here/config.container.toml:/etc/skypc/config.toml:ro" \
+    -v "$conf:/etc/skypc/config.toml:ro" \
     -p 127.0.0.1:18080:8080 -p 127.0.0.1:17777:7777/udp skypc-server
-trap 'podman rm -f "$name" >/dev/null 2>&1 || true; podman volume rm -f "$vol" >/dev/null 2>&1 || true' EXIT
+trap 'podman rm -f "$name" >/dev/null 2>&1 || true; podman volume rm -f "$vol" >/dev/null 2>&1 || true; rm -f "$conf"' EXIT
+# The shipped container config alone must refuse to start (explicit client-address choice).
+if podman run --rm --read-only -v "$here/config.container.toml:/etc/skypc/config.toml:ro" -v "$vol:/data" skypc-server >/dev/null 2>&1; then
+    echo "FAIL: the shipped container config started without a client-address choice"; exit 1
+fi
 for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS http://127.0.0.1:18080/healthz
 "$dev" server test --test image -- --ignored --nocapture
@@ -24,7 +34,10 @@ podman exec "$name" /skypc-server --config /etc/skypc/config.toml admin purge-ex
 # the documented command (RUNBOOK section 10): the directory does not exist yet and is made by the tool
 podman exec "$name" /skypc-server --config /etc/skypc/config.toml admin backup /data/backups/skypc-test.db
 out=$(mktemp -u)
-podman cp "$name:/data/backups/skypc-test.db" "$out" && [ -s "$out" ] && echo 'backup copied out' && rm -f "$out"
+podman cp "$name:/data/backups/skypc-test.db" "$out"
+[ -s "$out" ] || { echo "FAIL: backup copy missing or empty"; exit 1; }
+echo 'backup copied out'
+rm -f "$out"
 start=$(date +%s)
 podman stop -t 35 "$name" >/dev/null
 code=$(podman inspect -f '{{.State.ExitCode}}' "$name")

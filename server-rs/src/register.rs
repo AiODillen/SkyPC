@@ -11,9 +11,10 @@
 //! The proof is a `u64` `pow` such that `SHA-256(mac (32 bytes) || public key (32 bytes) ||
 //! u64be(pow))` starts with `difficulty` zero bits: it covers the challenge and the key, so it
 //! cannot be precomputed (the challenge expires) or reused for another key. The difficulty is
-//! `pow_base_difficulty` while successful registrations stay at or below
+//! `pow_base_difficulty` while successful registrations plus attempts with a valid proof that the
+//! network tiers or the global bucket refused (pressure) stay at or below
 //! `pow_rate_threshold_per_min`, plus one bit per doubling above it, up to
-//! `pow_max_difficulty`. A challenge whose difficulty is more than 2 bits below the current one
+//! `pow_max_difficulty` (28 by default: about 2^28 SHA-256 per registration, see the RUNBOOK). A challenge whose difficulty is more than 2 bits below the current one
 //! is refused (so a stock of cheap challenges fetched before a rise cannot be spent during it).
 //! It is a speed bump, not a wall: the 30-minute new-key wait is the real brake.
 //!
@@ -22,8 +23,9 @@
 //! Signed by the key being registered (the signature headers of [`crate::auth`]; proof of
 //! possession). Body (JSON, unknown fields refused):
 //! `{"public_key": hex32, "name": str, "region": "eu"|"us"|"jp", "challenge": {..}, "pow": u64}`.
-//! Order: per-address buckets ([`Auth::gate_register_addr`]), body size, parse, name (charset
-//! and deny list), challenge and proof, then the global registration and verify buckets
+//! Order: per-address buckets ([`Auth::gate_register_addr`]), body size, parse, challenge and
+//! proof, name (charset and deny list: probing it costs a proof), then the /24 and /16 tiers and
+//! the global registration and verify buckets
 //! ([`Auth::gate_register_global`], so junk without a valid proof never takes a global token),
 //! signature and nonce ([`Auth::verify_register`]), ban, store. Success:
 //! `200 {"tag": "Name#1234", "name", "number"}`.
@@ -39,8 +41,8 @@
 //! | 409 | `name_full` | every number of the name is taken or quarantined |
 //! | 409 | `conflict` | key already has a tag, or its key id is taken |
 //! | 409 | `name_taken` | rename: the new name with this number is taken |
-//! | 429 | `rate_limited` / `too_soon` | buckets / rename within 30 days |
-//! | 503 | `unavailable` | store busy |
+//! | 429 | `rate_limited` / `too_soon` | buckets, or the name got `name_new_owners_per_hour` new owners in the last hour / rename within 30 days |
+//! | 503 | `unavailable` | store busy, or `keys_max` keys are registered |
 use std::net::SocketAddr;
 use std::sync::{Mutex, PoisonError};
 
@@ -208,6 +210,14 @@ impl Registrar {
         r.cur = r.cur.saturating_add(1);
     }
 
+    /// Count an attempt with a valid proof of work that the network tiers or the global
+    /// registration bucket refused: pressure raises the difficulty as a success does, so a flood
+    /// that keeps the bucket empty pays more per attempt (up to `pow_max_difficulty`). Junk
+    /// without a valid proof never gets here.
+    pub fn record_pressure(&self, now: u64) {
+        self.record_success(now);
+    }
+
     fn mac(&self, server_ms: u64, difficulty: u8) -> Option<HmacSha256> {
         let mut m = <HmacSha256 as KeyInit>::new_from_slice(&self.secret).ok()?;
         m.update(CHAL_DOMAIN);
@@ -334,16 +344,20 @@ pub async fn register(State(st): State<AppState>, req: Request) -> Response {
     let Some(public_key) = hex_array::<32>(&rb.public_key) else {
         return error_with(StatusCode::BAD_REQUEST, "invalid", now);
     };
-    let Some(name) = checked_name(&st, &rb.name, rb.region) else {
-        return error_with(StatusCode::BAD_REQUEST, "invalid_name", now);
-    };
     let registrar = st.registrar();
     if !registrar.check(&rb.challenge, &public_key, rb.pow, now) {
         return error_with(StatusCode::FORBIDDEN, "pow", now);
     }
+    // After the proof: probing the deny list costs a solved challenge per name.
+    let Some(name) = checked_name(&st, &rb.name, rb.region) else {
+        return error_with(StatusCode::BAD_REQUEST, "invalid_name", now);
+    };
     let gate = match Auth::gate_register_global(&auth, addr_gate) {
         Ok(g) => g,
-        Err(e) => return error_response(e, now),
+        Err(e) => {
+            registrar.record_pressure(now);
+            return error_response(e, now);
+        }
     };
     let key = match auth.verify_register(gate, &parts.headers, parts.method.as_str(), &pq, &bytes, &public_key) {
         Ok(k) => k,
@@ -364,7 +378,10 @@ pub async fn register(State(st): State<AppState>, req: Request) -> Response {
             .into_response()
         }
         Err(TagError::NameFull) => error_with(StatusCode::CONFLICT, "name_full", now),
-        Err(TagError::KeyHasTag | TagError::KeyIdTaken) => error_with(StatusCode::CONFLICT, "conflict", now),
+        Err(TagError::NameBusy) => error_response(AuthError::Limited, now),
+        Err(TagError::KeyHasTag | TagError::KeyIdTaken) => {
+            error_with(StatusCode::CONFLICT, "conflict", now)
+        }
         Err(TagError::Invalid) => error_with(StatusCode::BAD_REQUEST, "invalid_name", now),
         Err(TagError::Banned) => error_response(AuthError::Banned, now),
         Err(TagError::Unavailable) => error_with(StatusCode::SERVICE_UNAVAILABLE, "unavailable", now),
@@ -395,8 +412,10 @@ pub async fn delete_me(State(st): State<AppState>, AuthedKey(key): AuthedKey) ->
     let now = st.auth().now_ms();
     match st.store().delete_key_async(key, now).await {
         Ok(_) => {
-            // Nothing in memory may outlive the account.
+            // Nothing in memory may outlive the account, neither its own queue nor what it
+            // caused in others' queues.
             st.hub().drop_key(&key);
+            st.hub().purge_source(&key, false);
             st.presence_table().remove(&key);
             st.finder().drop_key(&key, now);
             StatusCode::NO_CONTENT.into_response()
@@ -478,6 +497,19 @@ mod tests {
         }
         assert_eq!(r.difficulty(t), 5);
         assert!(!r.check(&c, &pk, pow, t));
+    }
+
+    #[test]
+    fn refused_valid_attempts_raise_the_difficulty_to_the_cap() {
+        let r = Registrar::new(&Config::default()).unwrap();
+        let t = 1_800_000_000_000 - (1_800_000_000_000 % MINUTE_MS);
+        assert_eq!(r.difficulty(t), 16);
+        // 60/min threshold; 12 doublings above it reach 28.
+        for _ in 0..(60u32 << 12) + 1 {
+            r.record_pressure(t);
+        }
+        assert_eq!(r.difficulty(t), 28);
+        assert_eq!(Config::default().pow_max_difficulty, 28);
     }
 
     #[test]

@@ -225,6 +225,9 @@ fn load_config() -> Config {
         relay_join_global_burst: 60_000,
         trusted_client_header: Some("x-test-client".into()),
         trusted_proxy_source: Some("127.0.0.1".into()),
+        allow_shared_client_address: true,
+        // Room members are registered up front under a handful of names.
+        name_new_owners_per_hour: 1_000_000,
         ..Config::default()
     }
 }
@@ -384,6 +387,21 @@ fn relay_load(rooms: u32, egress: Option<u32>, measure: Duration) {
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let tally = Arc::new(Tally::new());
     let setup = Instant::now();
+    // Rooms admit registered keys only (final review C1): register every member first.
+    rt.block_on(async {
+        let store = server.state.store();
+        for r in 0..rooms * 4 {
+            let name = format!("Load{}", r % 8);
+            store
+                .assign_tag_async(
+                    key(r).verifying_key().to_bytes(),
+                    &name,
+                    server.clock.now_ms(),
+                )
+                .await
+                .unwrap();
+        }
+    });
     let tasks = rt.block_on(async {
         let mut tasks = Vec::new();
         // Rooms in batches of 25 (tickets live 30 s), all members joining at once.

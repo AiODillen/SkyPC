@@ -231,6 +231,15 @@ pub struct Config {
     pub max_owners_per_name: u32,
     /// Freed tag numbers stay quarantined, days.
     pub tag_quarantine_days: u32,
+    /// New owners (registrations) one name skeleton may get per hour; more get a generic `429`
+    /// (so the numbers of a popular name cannot be squatted in minutes).
+    pub name_new_owners_per_hour: u32,
+    /// An account that never made a signed request after registering is deleted this many
+    /// days after it was made (its number is free again at once, no quarantine).
+    pub unused_account_ttl_days: u32,
+    /// Registered keys at most (the in-memory key cache's bound); past it registration answers a
+    /// generic `503`.
+    pub keys_max: usize,
     /// Rename allowed once per this many days.
     pub rename_interval_days: u32,
     /// Report retention, days.
@@ -311,6 +320,11 @@ pub struct Config {
     pub auth_register_addr_per_s: u32,
     /// Registration: per-address bucket size.
     pub auth_register_addr_burst: u32,
+    /// Registration: per IPv4 /24 (IPv6 /48) per second, checked after the proof of work and
+    /// before the global registration bucket.
+    pub auth_register_per_24_per_s: u32,
+    /// Registration: per IPv4 /16 (IPv6 /32) per second, as `auth_register_per_24_per_s`.
+    pub auth_register_per_16_per_s: u32,
     /// Registration proof of work: leading zero bits required at normal load (1 to 32).
     pub pow_base_difficulty: u32,
     /// Registration proof of work: the most bits ever required (`pow_base_difficulty` to 32).
@@ -329,6 +343,10 @@ pub struct Config {
     pub trusted_client_header: Option<String>,
     /// Only trust that header when the peer is this proxy; off (None) by default.
     pub trusted_proxy_source: Option<String>,
+    /// Start without `trusted_client_header` (the server is reached directly, or every client
+    /// may share one address: 8 long-polls, 4 rooms and 50 signed requests per second for the
+    /// whole service). Without this or the header the server refuses to start.
+    pub allow_shared_client_address: bool,
 }
 
 impl Default for Config {
@@ -442,6 +460,9 @@ impl Default for Config {
             max_owners_per_name: 9000,
             tag_quarantine_days: 60,
             rename_interval_days: 30,
+            name_new_owners_per_hour: 60,
+            unused_account_ttl_days: 14,
+            keys_max: 2_000_000,
             report_retention_days: 30,
             report_per_min: 6,
             report_burst: 3,
@@ -474,14 +495,17 @@ impl Default for Config {
             auth_register_burst: 20,
             auth_register_addr_per_s: 1,
             auth_register_addr_burst: 5,
+            auth_register_per_24_per_s: 2,
+            auth_register_per_16_per_s: 4,
             pow_base_difficulty: 16,
-            pow_max_difficulty: 24,
+            pow_max_difficulty: 28,
             pow_rate_threshold_per_min: 60,
             pow_challenge_ttl_s: 300,
             name_denylist: None,
             auth_new_key_nonce_share_pct: 25,
             trusted_client_header: None,
             trusted_proxy_source: None,
+            allow_shared_client_address: false,
         }
     }
 }
@@ -652,6 +676,15 @@ impl Config {
             ("max_owners_per_name", self.max_owners_per_name.into()),
             ("tag_quarantine_days", self.tag_quarantine_days.into()),
             ("rename_interval_days", self.rename_interval_days.into()),
+            (
+                "name_new_owners_per_hour",
+                self.name_new_owners_per_hour.into(),
+            ),
+            (
+                "unused_account_ttl_days",
+                self.unused_account_ttl_days.into(),
+            ),
+            ("keys_max", self.keys_max as u64),
             ("report_retention_days", self.report_retention_days.into()),
             ("report_per_min", self.report_per_min.into()),
             ("report_burst", self.report_burst.into()),
@@ -679,9 +712,26 @@ impl Config {
             ("auth_fail_shared_per_s", self.auth_fail_shared_per_s.into()),
             ("auth_register_per_s", self.auth_register_per_s.into()),
             ("auth_register_burst", self.auth_register_burst.into()),
-            ("auth_register_addr_per_s", self.auth_register_addr_per_s.into()),
-            ("auth_register_addr_burst", self.auth_register_addr_burst.into()),
-            ("pow_rate_threshold_per_min", self.pow_rate_threshold_per_min.into()),
+            (
+                "auth_register_addr_per_s",
+                self.auth_register_addr_per_s.into(),
+            ),
+            (
+                "auth_register_addr_burst",
+                self.auth_register_addr_burst.into(),
+            ),
+            (
+                "auth_register_per_24_per_s",
+                self.auth_register_per_24_per_s.into(),
+            ),
+            (
+                "auth_register_per_16_per_s",
+                self.auth_register_per_16_per_s.into(),
+            ),
+            (
+                "pow_rate_threshold_per_min",
+                self.pow_rate_threshold_per_min.into(),
+            ),
             ("pow_challenge_ttl_s", self.pow_challenge_ttl_s),
         ];
         for &(name, v) in nonzero {
@@ -780,9 +830,28 @@ mod tests {
         assert_eq!((c.auth_global_per_s, c.auth_global_burst), (6000, 12_000));
         assert_eq!((c.auth_register_per_s, c.auth_register_burst), (5, 20));
         assert_eq!(c.auth_new_key_nonce_share_pct, 25);
-        assert_eq!((c.auth_register_addr_per_s, c.auth_register_addr_burst), (1, 5));
-        assert_eq!((c.pow_base_difficulty, c.pow_max_difficulty), (16, 24));
-        assert_eq!((c.pow_rate_threshold_per_min, c.pow_challenge_ttl_s), (60, 300));
+        assert_eq!(
+            (c.auth_register_addr_per_s, c.auth_register_addr_burst),
+            (1, 5)
+        );
+        assert_eq!((c.pow_base_difficulty, c.pow_max_difficulty), (16, 28));
+        assert_eq!(
+            (c.pow_rate_threshold_per_min, c.pow_challenge_ttl_s),
+            (60, 300)
+        );
+        assert_eq!(
+            (c.auth_register_per_24_per_s, c.auth_register_per_16_per_s),
+            (2, 4)
+        );
+        assert_eq!(
+            (
+                c.name_new_owners_per_hour,
+                c.unused_account_ttl_days,
+                c.keys_max
+            ),
+            (60, 14, 2_000_000)
+        );
+        assert!(!c.allow_shared_client_address);
         assert!(c.name_denylist.is_none());
         assert_eq!((c.finder_pending_friends_reserved, c.finder_pending_per_addr48, c.relay_rooms_per_addr48), (4, 4, 8));
         assert_eq!((c.rooms_per_new_key, c.finder_reserved_aged_pct, c.known_roms.len()), (1, 20, 3));
@@ -860,9 +929,14 @@ mod tests {
         bad(|c| c.auth_register_addr_per_s = 0);
         bad(|c| c.auth_register_addr_burst = 0);
         bad(|c| c.pow_base_difficulty = 0);
-        bad(|c| c.pow_base_difficulty = 25);
+        bad(|c| c.pow_base_difficulty = 29);
         bad(|c| c.pow_max_difficulty = 33);
         bad(|c| c.pow_rate_threshold_per_min = 0);
+        bad(|c| c.auth_register_per_24_per_s = 0);
+        bad(|c| c.auth_register_per_16_per_s = 0);
+        bad(|c| c.name_new_owners_per_hour = 0);
+        bad(|c| c.unused_account_ttl_days = 0);
+        bad(|c| c.keys_max = 0);
         bad(|c| c.pow_challenge_ttl_s = 0);
         bad(|c| c.tag_min = 999);
         bad(|c| c.tag_max = 10_000);

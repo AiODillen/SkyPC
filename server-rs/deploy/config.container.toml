@@ -5,16 +5,22 @@
 # Inside the container the API must listen on all interfaces; publish it on the host's loopback only
 # (`-p 127.0.0.1:8080:8080`) and let the reverse proxy reach it there.
 #
-# CLIENT ADDRESS: with a published port the server does NOT see the proxy at 127.0.0.1. Rootless podman
-# with pasta (the default of podman 5) shows the host's own address (or 169.254.1.2 for connections
-# made from the host itself), slirp4netns shows its gateway (10.0.2.x), rootful podman/docker show the
-# bridge gateway. So `trusted_proxy_source` cannot be 127.0.0.1 here. Either:
-#   (a) run with `--network host`, set `http_bind = "127.0.0.1:8080"` and
-#       trusted_client_header = "X-Real-IP", trusted_proxy_source = "127.0.0.1"; or
-#   (b) keep the published port and set trusted_proxy_source to the address your runtime shows (find it
-#       with the probe in docs/RUNBOOK.md section 5) and trusted_client_header = "X-Real-IP".
-# Without both, every client shares one address and the per-address limits apply to everyone together.
-# Not set here on purpose: the right value depends on your runtime.
+# CLIENT ADDRESS (an explicit choice is required: as shipped, this file makes the server REFUSE TO START
+# with "trusted_client_header is not set"). With a published port the server does NOT see the proxy at
+# 127.0.0.1; the peer address depends on the runtime (RUNBOOK section 5 has the table and a probe):
+#   - rootless podman with pasta (default of podman 5): the host's own address for a connection to
+#     127.0.0.1 (documentation example: 192.0.2.34); 169.254.1.2 is pasta's host-loopback mapping, seen for
+#     connections the host makes to its own public address. Not stable if the host's address changes.
+#   - rootless podman with slirp4netns: the slirp gateway (typically 10.0.2.2).
+#   - rootful podman or docker with a published port: the bridge gateway (e.g. 10.88.0.1 or 172.17.0.1).
+#   - `--network host`: 127.0.0.1 (then also set http_bind = "127.0.0.1:8080"). Recommended.
+# Then uncomment and set both (the proxy must overwrite X-Real-IP, as deploy/nginx.conf does):
+# trusted_client_header = "X-Real-IP"
+# trusted_proxy_source = "127.0.0.1"
+# Only if clients reach this container directly (no proxy, no NAT) may you instead set
+# allow_shared_client_address = true. Behind a proxy that makes every client share one address: 8
+# long-polls, 4 rooms, 4 stranger joins, 50 signed requests per second and 1 registration per second
+# for the whole service.
 http_bind = "0.0.0.0:8080"
 # The one writable path of the image (volume /data, owned by uid 65532).
 store_path = "/data/skypc.db"

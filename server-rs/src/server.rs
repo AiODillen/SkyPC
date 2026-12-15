@@ -85,7 +85,12 @@ impl AppState {
             cache.clone() as Arc<dyn KeyLookup>,
             cache.clone() as Arc<dyn BanCheck>,
         ));
-        let finder = Finder::new(config, hub.clone(), cache as Arc<dyn BanCheck>);
+        let finder = Finder::with_registry(
+            config,
+            hub.clone(),
+            cache.clone() as Arc<dyn BanCheck>,
+            cache as Arc<dyn KeyLookup>,
+        );
         Ok(Self {
             auth: Arc::new(auth),
             store,
@@ -224,6 +229,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/rooms", post(finder::create_room))
         .route("/v1/rooms/{id}/invite", post(finder::invite))
         .route("/v1/rooms/{id}/invite/accept", post(finder::accept_invite))
+        // Inner layer: runs after the signature check, with the key known.
+        .route_layer(from_fn_with_state(state.clone(), mark_used))
         .route_layer(from_fn_with_state(state.auth(), require_signed));
     Router::new()
         .route("/healthz", get(healthz))
@@ -231,6 +238,23 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/register", post(register::register))
         .merge(signed)
         .with_state(state)
+}
+
+/// The first signed request of a key marks its account used (written once, in the background):
+/// a never-used account expires after `unused_account_ttl_days` ([`Store::sweep_async`]).
+async fn mark_used(
+    axum::extract::State(st): axum::extract::State<AppState>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if let Some(crate::auth::AuthedKey(key)) =
+        req.extensions().get::<crate::auth::AuthedKey>().cloned()
+        && st.store.cache().take_unused(&key)
+    {
+        let store = st.store.clone();
+        tokio::spawn(async move { store.mark_used_async(key).await });
+    }
+    next.run(req).await
 }
 
 /// Liveness probe for the supervisor or the reverse proxy: `200 ok`, no state read, no auth, no

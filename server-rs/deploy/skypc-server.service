@@ -54,7 +54,9 @@ ProtectClock=yes
 ProtectHostname=yes
 ProtectProc=invisible
 ProcSubset=pid
-RestrictAddressFamilies=AF_INET AF_INET6
+# AF_UNIX is required: tokio's signal driver (SIGTERM drain) wakes itself through a socketpair(AF_UNIX).
+# Without it the server cannot install its signal handlers and the drain never runs.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes

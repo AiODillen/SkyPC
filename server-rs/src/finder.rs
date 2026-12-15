@@ -121,7 +121,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::auth::{
-    AuthError, AuthedKey, BanCheck, HDR_SERVER_TIME, bucket_ip, bucket_ip48, error_response, error_with, hex_array,
+    AuthError, AuthedKey, BanCheck, HDR_SERVER_TIME, KeyLookup, bucket_ip, bucket_ip48,
+    error_response, error_with, hex_array, key_id,
 };
 use crate::config::Config;
 use crate::events::{Event, Hub};
@@ -518,6 +519,23 @@ impl Room {
             || self.tickets.values().any(|t| t.key == *key && now < t.expires)
     }
 
+    /// Record `kh` as blocked in this room: the one insert path of `blocked`. False when the set
+    /// is now past [`BLOCKED_MAX`]: the caller must close the room (fail closed, a blocked key is
+    /// never forgotten while its room lives).
+    #[must_use]
+    fn block(&mut self, kh: [u8; 32]) -> bool {
+        self.blocked.insert(kh);
+        self.blocked.len() <= BLOCKED_MAX
+    }
+
+    /// Does `key` take part in this room (host, member, ticket holder or invitee)?
+    fn involves(&self, key: &Key) -> bool {
+        self.host == *key
+            || self.members.iter().any(|m| m.key == *key)
+            || self.tickets.values().any(|t| t.key == *key)
+            || self.invites.contains_key(key)
+    }
+
     /// Queue a kick. Idle kicks are capped at [`KICKS_MAX`] (one whose slot hold ran out goes
     /// first, else the oldest); block and ban kicks are kept, up to [`STICKY_KICKS_MAX`].
     fn kick(&mut self, slot: u8, kh: [u8; 32], now: u64, sticky: bool) {
@@ -619,7 +637,7 @@ impl Rms {
     }
 
     /// Take everything `key` holds in room `rid` (members, tickets, invitation); `block` keeps it
-    /// out for good. Removed members are queued as kicks.
+    /// out for good (past [`BLOCKED_MAX`] the room closes). Removed members are queued as kicks.
     fn evict(&mut self, rid: &RoomId, key: &Key, block: bool, now: u64) {
         let Some(room) = self.rooms.get_mut(rid) else { return };
         let gone: Vec<Ticket> = room.tickets.iter().filter(|(_, t)| t.key == *key).map(|(id, _)| *id).collect();
@@ -638,11 +656,12 @@ impl Rms {
                 true
             }
         });
-        if block {
-            room.blocked.insert(kh);
-        }
+        let keep = !block || room.block(kh);
         for s in slots {
             room.kick(s, kh, now, block);
+        }
+        if !keep {
+            self.remove_room(rid);
         }
     }
 
@@ -700,6 +719,8 @@ struct Shared {
     rms: Mutex<Rms>,
     hub: Arc<Hub>,
     bans: Arc<dyn BanCheck>,
+    /// Registered keys ([`Finder::with_keys`]); `None`: every key counts as registered.
+    keys: Option<Arc<dyn KeyLookup>>,
     listing_ttl_ms: u64,
     join_ttl_ms: u64,
     ticket_ttl_ms: u64,
@@ -760,9 +781,18 @@ impl Shared {
         g.sweep(now, self.idle_ms, &HashSet::new());
     }
 
-    /// The banned keys among `keys`; never under a lock of ours.
+    /// Is `key` banned or no longer registered (deleted)? Never under a lock of ours.
+    fn gone(&self, key: &Key) -> bool {
+        self.bans.banned(key)
+            || self
+                .keys
+                .as_ref()
+                .is_some_and(|k| k.known(&key_id(key)) != Some(*key))
+    }
+
+    /// The banned or deleted keys among `keys`; never under a lock of ours.
     fn banned_of(&self, keys: HashSet<Key>) -> HashSet<Key> {
-        keys.into_iter().filter(|k| self.bans.banned(k)).collect()
+        keys.into_iter().filter(|k| self.gone(k)).collect()
     }
 }
 
@@ -897,6 +927,7 @@ impl Finder {
                 rms: Mutex::new(Rms::default()),
                 hub,
                 bans,
+                keys: None,
                 listing_ttl_ms: ms(config.listing_ttl_s),
                 join_ttl_ms: ms(config.join_ttl_s),
                 ticket_ttl_ms: ms(config.ticket_ttl_s),
@@ -920,6 +951,25 @@ impl Finder {
                 known_roms: config.known_roms.iter().cloned().collect(),
             }),
         }
+    }
+
+    /// Also treat keys that `keys` does not know (deleted accounts) as gone: the sweep drops
+    /// their listings, joins, rooms and places, and a ticket of theirs is not redeemed (this
+    /// closes the race of a request in flight while its key is deleted). Otherwise as
+    /// [`Finder::new`]; the server uses this.
+    #[must_use]
+    pub fn with_registry(
+        config: &Config,
+        hub: Arc<Hub>,
+        bans: Arc<dyn BanCheck>,
+        keys: Arc<dyn KeyLookup>,
+    ) -> Self {
+        let mut f = Self::new(config, hub, bans);
+        // Just made: the only handle, so this always succeeds.
+        if let Some(sh) = Arc::get_mut(&mut f.shared) {
+            sh.keys = Some(keys);
+        }
+        f
     }
 
     /// Guest slots of an invitation room (`relay_players_per_room - 1`).
@@ -1042,7 +1092,13 @@ impl Finder {
             for id in &hosted {
                 r.remove_room(id);
             }
-            let rest: Vec<RoomId> = r.rooms.keys().copied().collect();
+            // Only the rooms it takes part in: an unrelated room's block set never grows.
+            let rest: Vec<RoomId> = r
+                .rooms
+                .iter()
+                .filter(|(_, x)| x.involves(key))
+                .map(|(id, _)| *id)
+                .collect();
             for id in &rest {
                 r.evict(id, key, true, now);
             }
@@ -1081,13 +1137,7 @@ impl Finder {
             let mut r = sh.rms();
             let mut evictions = Vec::new();
             for (rid, room) in &r.rooms {
-                let involved = |k: &Key| {
-                    room.host == *k
-                        || room.members.iter().any(|m| m.key == *k)
-                        || room.tickets.values().any(|t| t.key == *k)
-                        || room.invites.contains_key(k)
-                };
-                if involved(a) && involved(b) {
+                if room.involves(a) && room.involves(b) {
                     evictions.push((*rid, if room.host == *a { *b } else { *a }));
                 }
             }
@@ -1586,7 +1636,7 @@ impl Tickets {
             }
             entry.key
         };
-        if sh.bans.banned(&key) {
+        if sh.gone(&key) {
             return None;
         }
         let mut g = sh.rms();
@@ -1680,10 +1730,13 @@ impl Rooms {
         let Some(r) = g.rooms.get_mut(room) else { return false };
         r.members.retain(|m| !(m.slot == slot && key_hash(&m.key) == *key_hash_of));
         r.invites.retain(|k, _| key_hash(k) != *key_hash_of);
-        r.blocked.insert(*key_hash_of);
-        let full = r.blocked.len() > BLOCKED_MAX;
-        let gone: Vec<Ticket> =
-            r.tickets.iter().filter(|(_, t)| key_hash(&t.key) == *key_hash_of).map(|(id, _)| *id).collect();
+        let full = !r.block(*key_hash_of);
+        let gone: Vec<Ticket> = r
+            .tickets
+            .iter()
+            .filter(|(_, t)| key_hash(&t.key) == *key_hash_of)
+            .map(|(id, _)| *id)
+            .collect();
         for t in &gone {
             r.tickets.remove(t);
             g.tickets.remove(t);
@@ -1710,7 +1763,8 @@ impl Rooms {
     /// hash (the host's RESUME list) is blocked in the room, in the roster or not, so no
     /// invitation, join or auto-accept brings it back. A `listing` room is
     /// a listing's room again: linked to the host's live listing if that has no live room yet,
-    /// else to the next listing the host publishes. `None`: refuse.
+    /// else to the next listing the host publishes. Should the room's block set pass
+    /// [`BLOCKED_MAX`] the room is closed and the resume refused (as [`Rooms::kick`]). `None`: refuse.
     #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub fn resume_host(
@@ -1728,7 +1782,7 @@ impl Rooms {
         reserve_ms: u64,
     ) -> Option<RoomSlot> {
         let sh = &self.shared;
-        if sh.bans.banned(host) {
+        if sh.gone(host) {
             return None;
         }
         let finder = Finder { shared: sh.clone() };
@@ -1748,17 +1802,30 @@ impl Rooms {
                 finder.insert_room(g, *room, *host, lid, guests, aged, addr, now_ms).ok()?;
                 let r = g.rooms.get_mut(room)?;
                 r.for_listing = listing;
+                let mut over = false;
                 for (slot, kh) in roster {
                     if blocked.contains(kh) {
-                        r.blocked.insert(*kh);
+                        over |= !r.block(*kh);
                     } else if (1..=guests).contains(slot) {
                         r.reserved.push((*slot, *kh, now_ms.saturating_add(reserve_ms)));
                     }
                 }
+                if over {
+                    g.remove_room(room);
+                    return None;
+                }
             }
         }
         let r = g.rooms.get_mut(room)?;
-        r.blocked.extend(kicked.iter().copied());
+        // Past the cap the room closes and the resume is refused (never a forgotten kick).
+        let mut over = false;
+        for kh in kicked {
+            over |= !r.block(*kh);
+        }
+        if over {
+            g.remove_room(room);
+            return None;
+        }
         let seen = r
             .members
             .iter()
@@ -1778,7 +1845,7 @@ impl Rooms {
     #[must_use]
     pub fn resume_guest(&self, room: &RoomId, slot: u8, key: &[u8; 32], now_ms: u64) -> Option<RoomSlot> {
         let sh = &self.shared;
-        if slot == 0 || sh.bans.banned(key) {
+        if slot == 0 || sh.gone(key) {
             return None;
         }
         let kh = key_hash(key);
@@ -2570,6 +2637,173 @@ mod tests {
         fill(BLOCKED_MAX);
         assert!(finder.rooms().kick(&rid, 2, &key_hash(&g2)));
         assert!(finder.rooms().members(&rid).is_none(), "closed");
+    }
+
+    #[test]
+    fn delete_blocks_only_where_the_key_was() {
+        let config = Config::default();
+        let clock = Arc::new(TestClock::new(0));
+        let hub = Arc::new(Hub::new(
+            &config,
+            clock,
+            Arc::new(MemoryKeys::default()),
+            Arc::new(NoBans),
+        ));
+        let finder = Finder::new(&config, hub, Arc::new(NoBans));
+        let (h1, h2, x, y) = ([1u8; 32], [2u8; 32], [3u8; 32], [4u8; 32]);
+        let (r1, _, ts) = finder
+            .room_with_tickets(&h1, &[x], IpAddr::from([10, 0, 0, 1]), 0)
+            .unwrap();
+        let (r2, _, _) = finder
+            .room_with_tickets(&h2, &[y], IpAddr::from([10, 0, 0, 2]), 0)
+            .unwrap();
+        assert!(
+            finder
+                .tickets()
+                .redeem(&ts[0].0, &key_hash(&x), 1)
+                .is_some()
+        );
+        finder.drop_key(&x, 2);
+        assert!(
+            finder.rooms().is_blocked(&r1, &key_hash(&x)),
+            "its own room keeps it out"
+        );
+        let g = finder.shared.rms();
+        assert!(
+            g.rooms.get(&r2).unwrap().blocked.is_empty(),
+            "an unrelated room is untouched"
+        );
+    }
+
+    #[test]
+    fn deleted_keys_are_swept_and_cannot_redeem() {
+        let config = Config::default();
+        let clock = Arc::new(TestClock::new(0));
+        let keys = Arc::new(MemoryKeys::default());
+        let hub = Arc::new(Hub::new(&config, clock, keys.clone(), Arc::new(NoBans)));
+        let finder = Finder::with_registry(&config, hub, Arc::new(NoBans), keys.clone());
+        let (host, g1, other) = ([7u8; 32], [8u8; 32], [9u8; 32]);
+        for k in [host, g1, other] {
+            keys.insert(k);
+        }
+        let (rid, _, ts) = finder
+            .room_with_tickets(&host, &[g1], IpAddr::from([10, 0, 0, 1]), 0)
+            .unwrap();
+        let lid = finder.publish(other, spec(2), true, 0).unwrap();
+        // Deleted while its ticket was out (the store row is gone; the finder was not told yet).
+        keys.remove(&g1);
+        assert!(
+            finder
+                .tickets()
+                .redeem(&ts[0].0, &key_hash(&g1), 1)
+                .is_none(),
+            "a deleted key redeems nothing"
+        );
+        keys.remove(&other);
+        finder.sweep(2);
+        assert!(
+            finder.host_of(&lid, 2).is_none(),
+            "the deleted host's listing is swept"
+        );
+        let g = finder.shared.rms();
+        assert!(
+            !g.rooms.get(&rid).unwrap().involves(&g1),
+            "the deleted guest's places are swept"
+        );
+    }
+
+    #[test]
+    fn evict_closes_the_room_past_the_cap() {
+        let config = Config::default();
+        let clock = Arc::new(TestClock::new(0));
+        let hub = Arc::new(Hub::new(
+            &config,
+            clock,
+            Arc::new(MemoryKeys::default()),
+            Arc::new(NoBans),
+        ));
+        let finder = Finder::new(&config, hub, Arc::new(NoBans));
+        let (host, g1) = ([7u8; 32], [8u8; 32]);
+        let (rid, _, ts) = finder
+            .room_with_tickets(&host, &[g1], IpAddr::from([10, 0, 0, 1]), 0)
+            .unwrap();
+        assert!(
+            finder
+                .tickets()
+                .redeem(&ts[0].0, &key_hash(&g1), 1)
+                .is_some()
+        );
+        {
+            let mut g = finder.shared.rms();
+            let room = g.rooms.get_mut(&rid).unwrap();
+            for i in 0..BLOCKED_MAX {
+                let mut k = [0xAAu8; 32];
+                k[..8].copy_from_slice(&(i as u64).to_be_bytes());
+                room.blocked.insert(k);
+            }
+        }
+        finder.on_block(&host, &g1, 2);
+        assert!(
+            finder.rooms().members(&rid).is_none(),
+            "closed, nobody forgotten"
+        );
+    }
+
+    #[test]
+    fn resume_kicked_lists_cannot_pass_the_cap() {
+        let config = Config::default();
+        let clock = Arc::new(TestClock::new(0));
+        let hub = Arc::new(Hub::new(
+            &config,
+            clock,
+            Arc::new(MemoryKeys::default()),
+            Arc::new(NoBans),
+        ));
+        let finder = Finder::new(&config, hub, Arc::new(NoBans));
+        let host = [7u8; 32];
+        let ip = IpAddr::from([10, 0, 0, 1]);
+        let list = |base: u64, n: usize| -> Vec<[u8; 32]> {
+            (0..n as u64)
+                .map(|i| {
+                    let mut k = [0xBBu8; 32];
+                    k[..8].copy_from_slice(&(base + i).to_be_bytes());
+                    k
+                })
+                .collect()
+        };
+        let none = HashSet::new();
+        // One list past the cap: refused, no room left behind.
+        let rid = [1u8; 16];
+        let big = list(0, BLOCKED_MAX + 1);
+        assert!(
+            finder
+                .rooms()
+                .resume_host(&rid, &host, 3, false, &[], &none, &big, true, ip, 0, 1000)
+                .is_none()
+        );
+        assert!(finder.rooms().members(&rid).is_none());
+        // Repeated resumes of a live room with fresh lists: the set never passes the cap; the
+        // room closes instead.
+        let rid = [2u8; 16];
+        let mut closed = false;
+        for round in 0..4u64 {
+            let l = list(round * 1_000_000, BLOCKED_MAX / 2 + 1);
+            if finder
+                .rooms()
+                .resume_host(&rid, &host, 3, false, &[], &none, &l, true, ip, 1, 1000)
+                .is_none()
+            {
+                closed = true;
+                break;
+            }
+            let g = finder.shared.rms();
+            assert!(g.rooms.get(&rid).unwrap().blocked.len() <= BLOCKED_MAX);
+        }
+        assert!(
+            closed,
+            "the room closes once its block set would pass the cap"
+        );
+        assert!(finder.rooms().members(&rid).is_none());
     }
 
     #[test]

@@ -258,7 +258,7 @@ pub struct RegisterGate {
 /// nor `Copy`.
 #[derive(Debug)]
 pub struct AddrGate {
-    _private: (),
+    addr: IpAddr,
 }
 
 /// Proof that a registering key signed its request ([`verify_with_key`]); consumed by
@@ -517,6 +517,14 @@ impl MemoryKeys {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(key_id(&public_key), public_key);
     }
+
+    /// Forget `public_key` (a deleted account).
+    pub fn remove(&self, public_key: &[u8; 32]) {
+        let mut m = self.map.lock().unwrap_or_else(PoisonError::into_inner);
+        if m.get(&key_id(public_key)) == Some(public_key) {
+            m.remove(&key_id(public_key));
+        }
+    }
 }
 
 impl KeyLookup for MemoryKeys {
@@ -589,6 +597,8 @@ pub struct Auth {
     global: Mutex<TokenBucket>,
     register: Mutex<TokenBucket>,
     register_by_addr: KeyedLimiter<IpAddr>,
+    /// Registrations per second per IPv4 /24 and /16 (IPv6 /48 and /32), before the global bucket.
+    register_nets: Mutex<SourceLimit>,
     by_key: KeyedLimiter<[u8; 32]>,
     failures: Mutex<SourceLimit>,
     fail_shared_per_s: u32,
@@ -596,6 +606,8 @@ pub struct Auth {
     verifies: AtomicU64,
     client_header: Option<HeaderName>,
     proxy_source: Option<IpAddr>,
+    /// Requests from `trusted_proxy_source` without the client header (a misconfigured proxy).
+    proxy_no_header: AtomicU64,
 }
 
 impl Auth {
@@ -675,6 +687,11 @@ impl Auth {
                 f64::from(config.auth_register_addr_burst),
                 ADDR_LIMITER_KEYS,
             ),
+            register_nets: Mutex::new(SourceLimit::new(
+                u32::MAX,
+                config.auth_register_per_24_per_s,
+                config.auth_register_per_16_per_s,
+            )),
             by_key: KeyedLimiter::new(
                 f64::from(config.auth_key_per_s),
                 f64::from(config.auth_key_burst),
@@ -690,6 +707,7 @@ impl Auth {
             verifies: AtomicU64::new(0),
             client_header,
             proxy_source,
+            proxy_no_header: AtomicU64::new(0),
         })
     }
 
@@ -757,17 +775,27 @@ impl Auth {
         if !self.register_by_addr.allow(&bucket_ip48(addr), now, 1.0) {
             return Err(AuthError::Limited);
         }
-        Ok(AddrGate { _private: () })
+        Ok(AddrGate { addr })
     }
 
-    /// Second stage of [`Auth::gate_register`], consuming the first: the global registration
-    /// bucket, then the global verify bucket.
+    /// Second stage of [`Auth::gate_register`], consuming the first: the network tiers
+    /// (`auth_register_per_24_per_s` per IPv4 /24 or IPv6 /48, `auth_register_per_16_per_s` per
+    /// IPv4 /16 or IPv6 /32, so a handful of addresses cannot take every global token), the
+    /// global registration bucket, then the global verify bucket.
     ///
     /// # Errors
-    /// [`AuthError::Limited`] when a bucket is empty.
+    /// [`AuthError::Limited`] when a tier or bucket is empty.
     pub fn gate_register_global(&self, gate: AddrGate) -> Result<RegisterGate, AuthError> {
-        let AddrGate { _private: () } = gate;
+        let AddrGate { addr } = gate;
         let now = self.now_ms();
+        if !self
+            .register_nets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .allow(bucket_ip(addr), now)
+        {
+            return Err(AuthError::Limited);
+        }
         take(&self.register, now)?;
         take(&self.global, now)?;
         Ok(RegisterGate { _private: () })
@@ -917,11 +945,26 @@ impl Auth {
             let trusted = self
                 .proxy_source
                 .is_none_or(|p| canon_ip(p) == canon_ip(peer));
-            if trusted && let Some(ip) = header_ip(headers, name) {
-                return Some(ip);
+            if trusted {
+                if let Some(ip) = header_ip(headers, name) {
+                    return Some(ip);
+                }
+                // The proxy did not set the header: every client behind it shares its address.
+                if self.proxy_no_header.fetch_add(1, Ordering::Relaxed) == 0 {
+                    tracing::warn!(
+                        "WARNING: a request from trusted_proxy_source came without {name}: the proxy does not set the client header, so all its clients share one address (counted as proxy_no_header in the status line)"
+                    );
+                }
             }
         }
         Some(peer)
+    }
+
+    /// Requests that came from `trusted_proxy_source` without the client header (a proxy that
+    /// does not set it); for the status line.
+    #[must_use]
+    pub fn proxy_without_header(&self) -> u64 {
+        self.proxy_no_header.load(Ordering::Relaxed)
     }
 
     async fn check(&self, req: Request) -> Result<Request, AuthError> {
@@ -1199,6 +1242,47 @@ mod tests {
     }
 
     #[test]
+    fn requests_from_the_proxy_without_the_header_are_counted() {
+        use crate::clock::TestClock;
+        let config = Config {
+            audience: "online.skypc.test".into(),
+            trusted_client_header: Some("X-Real-IP".into()),
+            trusted_proxy_source: Some("127.0.0.1".into()),
+            ..Config::default()
+        };
+        let auth = Auth::new(
+            &config,
+            Arc::new(TestClock::new(0)),
+            Arc::new(MemoryKeys::default()),
+            Arc::new(NoBans),
+        )
+        .unwrap();
+        let proxy: IpAddr = "127.0.0.1".parse().unwrap();
+        let other: IpAddr = "198.51.100.9".parse().unwrap();
+        let mut with = HeaderMap::new();
+        with.insert("x-real-ip", HeaderValue::from_static("203.0.113.7"));
+        assert_eq!(
+            auth.client_addr(&with, Some(proxy)),
+            Some("203.0.113.7".parse().unwrap())
+        );
+        assert_eq!(
+            auth.client_addr(&HeaderMap::new(), Some(other)),
+            Some(other),
+            "not the proxy: not counted"
+        );
+        assert_eq!(auth.proxy_without_header(), 0);
+        assert_eq!(
+            auth.client_addr(&HeaderMap::new(), Some(proxy)),
+            Some(proxy)
+        );
+        assert_eq!(
+            auth.client_addr(&HeaderMap::new(), Some(proxy)),
+            Some(proxy)
+        );
+        assert_eq!(auth.proxy_without_header(), 2);
+    }
+
+    #[test]
     fn fresh_keypair_flood_cannot_fill_the_window() {
         use crate::clock::TestClock;
         const T0: u64 = 1_800_000_000_000;
@@ -1206,6 +1290,8 @@ mod tests {
             audience: "online.skypc.test".into(),
             auth_register_burst: 10_000,
             auth_register_per_s: 1,
+            auth_register_per_24_per_s: 100_000,
+            auth_register_per_16_per_s: 100_000,
             auth_new_key_nonce_share_pct: 1,
             ..Config::default()
         };

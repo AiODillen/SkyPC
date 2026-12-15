@@ -102,7 +102,7 @@ The unit runs as the dedicated user `skypc` (a fixed user so the admin CLI can r
 `/var/lib/skypc-server` (mode 0700, the only writable path: `ProtectSystem=strict` plus `ReadWritePaths`), `LimitNOFILE=65536`
 (one descriptor per connection; `http_max_connections` is 16384), `TimeoutStopSec=30` (SIGTERM drains for `drain_s`,
 20 s), `MemoryMax=1G`, `TasksMax=256`, an empty capability set, `NoNewPrivileges`, `PrivateTmp`, `RestrictAddressFamilies=AF_INET
-AF_INET6`, `SystemCallFilter=@system-service`, `Restart=on-failure` with `RestartSec=5` and at most 10 starts per 300 s (then the unit stays `failed`: fix the cause, `systemctl reset-failed skypc-server`, start it). It binds only
+AF_INET6 AF_UNIX` (AF_UNIX: tokio's signal driver wakes itself through a `socketpair(AF_UNIX)`; without it SIGTERM cannot drain), `SystemCallFilter=@system-service`, `Restart=on-failure` with `RestartSec=5` and at most 10 starts per 300 s (then the unit stays `failed`: fix the cause, `systemctl reset-failed skypc-server`, start it). It binds only
 ports above 1024, so it needs no capabilities. Edit `ReadWritePaths` and `StateDirectory` together if you move the store.
 The server logs a warning at start if its open-file limit is below `http_max_connections` + 256.
 
@@ -115,7 +115,8 @@ it or a commented default differs from the code. The reference below is the same
 of the numbers (why 20/s, what they protect) are in the behaviour sections (18).
 
 Keys an operator must decide: `audience` (your public API host name; clients sign for it), `store_path`, `relay_enabled`,
-`relay_egress_bytes_per_s` (your uplink), `trusted_client_header` + `trusted_proxy_source` (behind a proxy), `min_build`,
+`relay_egress_bytes_per_s` (your uplink), `trusted_client_header` + `trusted_proxy_source` (behind a proxy; without them the
+server refuses to start unless `allow_shared_client_address = true`), `min_build`,
 `name_denylist`, `admin_label`. Relative paths (`store_path`) resolve against the working directory: use absolute ones.
 
 **Config validation highlights:** `tag_min`/`tag_max` four digits (1000 to 9999); `trusted_client_header` and `trusted_proxy_source`
@@ -125,7 +126,7 @@ only together (header name and IP address); `pow_base_difficulty <= pow_max_diff
 non-zero; `known_roms` entries `<eu|us|jp>-<40 lowercase hex>`; the store must be opened with the same tag limits as the
 config. Most limits must be non-zero.
 
-### Configuration reference (all 144 keys)
+### Configuration reference (all 150 keys)
 
 Defaults are the built-in values (`Config::default()`); "unset" keys are off.
 
@@ -143,8 +144,9 @@ Defaults are the built-in values (`Config::default()`); "unset" keys are off.
 | `drain_s` | `20` | SIGTERM/SIGINT drain: in-flight HTTP requests and the relay get at most this long, seconds. |
 | `clock_skew_s` | `60` | Allowed clock skew on signed requests, seconds. |
 | `body_limit_bytes` | `65536` | Request body limit, bytes. |
-| `trusted_client_header` | unset | Header carrying the real client address behind a reverse proxy; off (None) by default. |
-| `trusted_proxy_source` | unset | Only trust that header when the peer is this proxy; off (None) by default. |
+| `trusted_client_header` | unset | Header carrying the real client address behind a reverse proxy; off (None) by default. Active in `deploy/config.toml` (`"X-Real-IP"`). |
+| `trusted_proxy_source` | unset | Only trust that header when the peer is this proxy; off (None) by default. Active in `deploy/config.toml` (`"127.0.0.1"`). |
+| `allow_shared_client_address` | `false` | Start without `trusted_client_header`. Without one of the two the server **refuses to start** (section 5). Only for clients that reach the server directly (no proxy, no NAT). |
 | `name_denylist` | unset | Name deny list: a file with one lowercase word per line, loaded at startup; a name whose look-alike skeleton contains a word is refused. Off (None) by default. |
 | `admin_label` | `"admin"` | The only operator identity written to the audit table (a label, not a person). |
 | `min_build` | `0` | Lowest client build number the finder serves; older builds get `426` (0: any build). |
@@ -212,9 +214,11 @@ Defaults are the built-in values (`Config::default()`); "unset" keys are off.
 | `auth_register_burst` | `20` | Registration: global bucket size. |
 | `auth_register_addr_per_s` | `1` | Registration: per-address (IPv6: per /48, one site) bucket refill, applied before the global registration bucket so one address cannot drain it. |
 | `auth_register_addr_burst` | `5` | Registration: per-address bucket size. |
+| `auth_register_per_24_per_s` | `2` | Registration: per IPv4 /24 (IPv6 /48) per second, after the proof of work and before the global bucket. |
+| `auth_register_per_16_per_s` | `4` | Registration: per IPv4 /16 (IPv6 /32) per second, the same. |
 | `pow_base_difficulty` | `16` | Registration proof of work: leading zero bits required at normal load (1 to 32). |
-| `pow_max_difficulty` | `24` | Registration proof of work: the most bits ever required (`pow_base_difficulty` to 32). |
-| `pow_rate_threshold_per_min` | `60` | Registrations per minute above which the difficulty rises (one bit per doubling). |
+| `pow_max_difficulty` | `28` | Registration proof of work: the most bits ever required (`pow_base_difficulty` to 32). |
+| `pow_rate_threshold_per_min` | `60` | Registrations plus refused attempts with a valid proof (pressure) per minute above which the difficulty rises (one bit per doubling). |
 | `pow_challenge_ttl_s` | `300` | Lifetime of a registration challenge, seconds. |
 | `auth_new_key_nonce_share_pct` | `25` | Share of the nonce memory (percent, 1 to 100) that keys never seen before (the `register` path) may hold together. |
 
@@ -299,6 +303,9 @@ Defaults are the built-in values (`Config::default()`); "unset" keys are off.
 | `max_owners_per_name` | `9000` | Max owners per display name. |
 | `tag_quarantine_days` | `60` | Freed tag numbers stay quarantined, days. |
 | `rename_interval_days` | `30` | Rename allowed once per this many days. |
+| `name_new_owners_per_hour` | `60` | New owners (registrations) one name skeleton may get per hour; more get a generic `429 rate_limited`. |
+| `unused_account_ttl_days` | `14` | An account that never made a signed request after registering is deleted after this many days; its number is free at once (no quarantine). |
+| `keys_max` | `2000000` | Registered keys at most (the in-memory key cache); past it registration answers `503 unavailable`. About 150 to 250 bytes of RAM per key: 300 to 500 MiB at the cap. |
 
 #### Reports, moderation, audit
 
@@ -322,11 +329,27 @@ Defaults are the built-in values (`Config::default()`); "unset" keys are off.
 
 Examples: `deploy/nginx.conf`, `deploy/Caddyfile`. The server speaks plain HTTP/1.1 on loopback.
 
-- **Set `trusted_client_header` and `trusted_proxy_source`** (for example `"X-Real-IP"` and `"127.0.0.1"`) and make the proxy
-  **overwrite** that header with the peer address it saw (never append, never pass through a client's). The server believes
-  the header only when the connection comes from `trusted_proxy_source`. Without both, every client shares the proxy's
-  address and every per-address limit applies to everyone together (the server logs a `WARNING: http_bind ... is
-  loopback/private ... but trusted_client_header is not set` line at start).
+- **Set `trusted_client_header` and `trusted_proxy_source`** (`deploy/config.toml` ships `"X-Real-IP"` and `"127.0.0.1"` active,
+  matching `deploy/nginx.conf` and `deploy/Caddyfile`) and make the proxy **overwrite** that header with the peer address it saw
+  (never append, never pass through a client's). The server believes the header only when the connection comes from
+  `trusted_proxy_source`.
+- **Without the header the server refuses to start** (`trusted_client_header is not set: ...`), whatever `http_bind` is, unless
+  you set `allow_shared_client_address = true` (only for clients that reach the server directly, no proxy and no NAT). Behind a
+  proxy with the header off, every client has the proxy's address and every per-address cap binds **the whole service** (measured
+  in the abuse scenario `header_off_behind_a_proxy_every_cap_binds_the_whole_service`, defaults):
+  - 8 waiting long-polls in all (`events_waiters_per_addr`): the 9th online player gets `503` on `GET /v1/events`;
+  - 4 relay rooms in all (`relay_rooms_per_addr`), 4 stranger joins per listing (`finder_pending_per_addr48`);
+  - 50 signed requests per second for everyone (`auth_addr_per_s`, burst 200);
+  - 2 registrations at once and 1 per second for everyone (the per-address bucket and the /24 tier);
+  - one friend-request and finder address bucket for everyone (`friend_req_addr_per_min` 120, `finder_addr_per_min` 600).
+  The server logs a `WARNING: allow_shared_client_address is set ...` line at start when it runs so.
+- **A proxy that does not set the header**: requests from `trusted_proxy_source` without it are counted. The first one logs
+  `WARNING: a request from trusted_proxy_source came without X-Real-IP ...` once, and `proxy_no_header` in the status line
+  (section 9) counts them. Any non-zero value means the proxy configuration is wrong (all its clients share one address).
+- **Local spoofing:** with `trusted_proxy_source = "127.0.0.1"` every process on the host that can connect to the API port can set
+  the header and pick any client address (to dodge or to burn someone else's per-address caps). Keep the host single-purpose (no
+  untrusted local users or services). Next hardening: a dedicated loopback address for the proxy (for example `127.0.0.2`, with
+  the proxy binding its upstream connections to it) or a Unix socket between proxy and server.
 - **Read timeout above 35 s** for `/v1/events` (a poll holds up to 25 s; the server answers it by 35 s). The examples use
   60 s. Keep proxy buffering off for the API (small answers, events must arrive at once).
 - **Do not let the proxy retry** a request on another attempt: signed requests carry a nonce, a retry of a delivered one is a
@@ -347,7 +370,7 @@ re-measured here):
 | --- | --- | --- |
 | systemd on the host (3b) | `127.0.0.1` | `trusted_client_header = "X-Real-IP"`, `trusted_proxy_source = "127.0.0.1"` |
 | container, `--network host` | `127.0.0.1` | same, and `http_bind = "127.0.0.1:8080"` |
-| rootless podman with pasta (default of podman 5), `-p 127.0.0.1:8080:8080` | the **host's own address** (measured: `10.10.10.34` for a connection to `127.0.0.1`); `169.254.1.2` for connections the host makes to its own public address | `trusted_proxy_source` = that address, which is not stable if the host's address changes: prefer `--network host` |
+| rootless podman with pasta (default of podman 5), `-p 127.0.0.1:8080:8080` | the **host's own address** (measured: the host's LAN address, `192.0.2.34` in this example, for a connection to `127.0.0.1`); `169.254.1.2` (pasta's host-loopback mapping) for connections the host makes to its own public address | `trusted_proxy_source` = that address, which is not stable if the host's address changes: prefer `--network host` |
 | rootless podman with slirp4netns | the slirp gateway (typically `10.0.2.2`) or `127.0.0.1` with the rootlessport handler | check with the probe below |
 | rootful podman or docker, published port | the bridge gateway (for example `10.88.0.1` or `172.17.0.1`) | `trusted_proxy_source` = the gateway |
 
@@ -355,7 +378,12 @@ Probe (what does this runtime show?): run a throwaway listener in the same netwo
 `podman run --rm -p 127.0.0.1:18081:8081 python:3.12-slim python3 -c "import socket;s=socket.socket();s.setsockopt(1,2,1);
 s.bind(('0.0.0.0',8081));s.listen();c,a=s.accept();print(a[0])"` and then `curl 127.0.0.1:18081`. `deploy/image-test.sh` prints the same
 observation at its end (informational, not an assertion). A client address that has been masked is harmless for safety (nothing
-is stored) but every client then shares one address: the per-address caps starve everyone, see the warning at start.
+is stored) but every client then shares one address: the per-address caps starve everyone (the list above).
+
+`deploy/config.container.toml` ships **without** a client-address choice on purpose: as shipped the server refuses to start in the
+container until you set `trusted_client_header` + `trusted_proxy_source` (the address of the table above) or, for direct access
+only, `allow_shared_client_address = true` (`deploy/image-test.sh` does the latter for its local test and checks that the shipped
+file alone refuses to start).
 
 **UDP relay.** The relay needs the players' real source addresses for its per-source sketches, the room caps per address and the
 cookie handshake. The cookie binds to whatever address the server sees, so the handshake stays correct even when the address is
@@ -373,6 +401,14 @@ install**; the API may stay in a container behind the proxy.
   the host a closed firewall. To tighten the host (default drop), first accept established traffic, loopback, your SSH port, the
   proxy's 443/80 and the relay port, and test with a timed rollback (`nft -f rules && sleep 60 && nft flush ruleset`) so a
   mistake cannot lock you out. Loading the file twice replaces its two tables (no stacked rules).
+- **The shipped file does not load until you set the relay addresses**: `define relay_v4`/`relay_v6` are commented out on purpose,
+  so `nft -c -f` and `nft -f` fail with `unknown identifier 'relay_v4'` (a placeholder address would load and silently match
+  nothing). Uncomment and set both. For a syntax check without editing (CI, `image-test`), substitute documentation addresses:
+  `sed -e 's/^# define relay_v4 = .*/define relay_v4 = 203.0.113.10/' -e 's/^# define relay_v6 = .*/define relay_v6 = 2001:db8::10/'
+  deploy/nftables.conf | nft -c -f -` (`tests/deploy.rs` checks the shipped file stays unloadable).
+- **Containers with DNAT: `notrack` breaks a relay port published by rootful podman or docker** (`-p 7777:7777/udp`): the DNAT to
+  the container needs conntrack, so untracked relay packets never arrive. With a published relay port run the relay with
+  `--network host` or from the systemd install, or delete the four `notrack` lines (keep the fragment drops).
 - **UDP relay port (7777)**: `notrack` in a chain at priority -450 (earlier than the conntrack defragmenter at -400), so a flood does not
   create a conntrack entry per packet. **Fragments:** IPv4 fragments are reassembled before the normal input hook and a non-first
   fragment has no UDP header, so a port match there is inert. The file therefore drops fragmented UDP by **destination address**
@@ -419,6 +455,10 @@ rooms then do not survive a restart. It is never logged.
 - **Health route:** `GET /healthz` answers `200 ok` without authentication, without a store access, without any per-address charge. It
   says the HTTP side accepts and answers, nothing more. Use it for the proxy upstream check and the supervisor
   (`curl -fsS http://127.0.0.1:8080/healthz`). The image has no `HEALTHCHECK` (nothing to run one with).
+- **Status line:** every 60 s the sweep logs one line (target `skypc::status`): `keys N of keys_max (never used, expired)` (the
+  key cache's gauge and bound), `sweep_failures` (store sweeps failed in a row: CLI bans wait for a good one), `proxy_no_header`
+  (section 5; must stay 0), `presence`, `deferred_dropped` (held-back "came online" notices dropped because the table was full),
+  `events_queued`, `waiters`, `dropped_notices`, `listings`, `rooms`. Counters only.
 - **Metrics:** there is no metrics endpoint. Every `relay_log_every_s` (60 s) the relay logs one counter line (target
   `skypc::relay`): hello, refused, bad_mac, conn_limited, over_budget, forwarded, egress_limited, conns, rooms, shed_fast,
   shed_slow, shed_demoted and more. Watch `shed_*` (queues full), `egress_limited` (uplink cap hit), `refused`. Other warnings
@@ -456,8 +496,9 @@ refused and left alone); the copy has no `-wal` file and opens as a normal store
 
 ## 11. Upgrade and rollback
 
-- **Schema version** is in `PRAGMA user_version` (now 5). A build refuses a file with a newer version (no silent downgrade). Older
-  files (3, 4) are upgraded on open in one `BEGIN IMMEDIATE` transaction (columns added only if missing, then the version written),
+- **Schema version** is in `PRAGMA user_version` (now 6: the `accounts.used` column; a version 5 file marks every existing
+  account used, so none of them expires as never used). A build refuses a file with a newer version (no silent downgrade). Older
+  files (3, 4, 5) are upgraded on open in one `BEGIN IMMEDIATE` transaction (columns added only if missing, then the version written),
   so an interrupted upgrade is simply redone. Version 4 development files also get their report weights recomputed and their old
   mutes and automatic bans removed (see Moderation in section 18).
 - **Upgrade:** take a backup (section 10), replace the binary or pull the new image, restart (drain, section 12). The first start
@@ -503,7 +544,10 @@ Local only; the same config, run as the service user. `skypc-server [--config <f
 A target is a tag (`Name#1234`), a 16-digit key id or a 64-digit public key (lowercase hex). Exit codes: 0 done, 1 cannot start (no
 store file, store owned by another user, bad config, in-memory store), 2 command error. A ban reaches the running server within about
 30 s (its sweep checks `PRAGMA data_version`), then the key is refused at authentication, its rooms close and it is kicked from relay
-rooms. A busy error: run the command again (SQLite WAL, the CLI waits up to 5 s). Moderation policy, automatic mutes, appeals and the
+rooms. The server's sweep reaches the store through its own priority lane (the writer empties it before every request job), so
+a full request queue neither refuses nor delays it (`tests/moderation.rs` `cli_ban_lands_while_the_request_queue_is_full`); a
+failing sweep shows as `sweep_failures` in the status line. `purge-expired` never deletes never-used accounts (only the server
+does, so its key cache stays right). A busy error: run the command again (SQLite WAL, the CLI waits up to 5 s). Moderation policy, automatic mutes, appeals and the
 audit table: section 18.
 
 
@@ -533,6 +577,13 @@ Known limits (accepted and measured, not bugs):
   for it, but it cannot read or alter game data (end-to-end AEAD between players).
 - **Residual with registered keys:** an attacker with about 600 registered keys from 120 addresses can drain the global bucket with
   valid requests (cost: proof of work each and at least 2 minutes of the registration bucket).
+- **Registration from many networks.** The registration tiers cap one IPv4 /24 (IPv6 /48) at 2 and one /16 (IPv6 /32) at 4
+  registrations a second, and refused attempts with a valid proof raise the proof of work (up to 28 bits, about 2^28 SHA-256 per
+  registration, see 18.5). An attacker with addresses in five or more /16s still takes most of the global 5/s (measured: ten /16s
+  at 1/s each leave an honest registrant 1 of 10 tries), and every success is an account. Bounds: an account never used expires
+  after 14 days (`unused_account_ttl_days`); one name skeleton gets at most 60 new owners an hour (`name_new_owners_per_hour`, so
+  its 9000 numbers need 150 hours, not 30 minutes); the key cache stops at `keys_max` (2 million, then `503`). An attacker who
+  uses each account once keeps it: a squatted popular name stays possible over days (watch `keys` in the status line).
 - **Shared addresses** (CGNAT, campus, family router) share per-address caps; raise `events_waiters_per_addr`, `relay_rooms_per_addr`,
   `relay_rooms_per_addr48`, `finder_pending_per_addr48` if players report `409 limit`/`409 busy`.
 - **Single node**: no failover; in-memory state is lost at each restart. **JP names** are ASCII only for now (the port targets the EU ROM).
@@ -545,6 +596,7 @@ Next hardening (not done; the first is the reviewed design in `online-abuse-resu
 1. A reserve of the global verify bucket for (key id, source prefix) pairs seen recently, with a per-pair cap and demotion on any failure.
 2. A metrics endpoint (counters of the relay line and request classes) on a separate loopback port.
 3. A relay long-term public key that clients pin, to authenticate the relay itself.
+3a. A dedicated loopback address (or a Unix socket) between proxy and server, so local processes cannot set the trusted header.
 4. Scheduled backups with retention and an automatic restore check; log shipping without addresses.
 5. A second node or warm standby (the room credentials already allow a restart without room state on disk).
 
@@ -594,9 +646,14 @@ made with; `name_denylist` is missing). The supervisor stops retrying after 10 s
 - [ ] `relay_enabled` decided; `relay_egress_bytes_per_s` set to the real uplink; relay port open on UDP, API port not reachable from outside.
 - [ ] TLS at the proxy (valid certificate), HTTP redirects to HTTPS, `proxy_read_timeout` above 35 s, no retry, no buffering,
   `trusted_client_header` + `trusted_proxy_source` set and the proxy overwrites the header (verify with two clients that they get
-  different per-address buckets: `GET /healthz` is not enough).
-- [ ] `nftables.conf` loaded with the relay addresses set (`nft list table inet skypc_raw`): `notrack` on the relay port, fragmented UDP dropped; the host's own default-drop policy tested with a rollback timer; sysctl values applied (`sysctl net.core.rmem_max net.core.somaxconn`).
+  different per-address buckets: `GET /healthz` is not enough); after an hour of traffic the status line shows `proxy_no_header 0`.
+  `allow_shared_client_address` is NOT set (unless clients connect directly).
+- [ ] `nftables.conf` loaded with the relay addresses set (the shipped file refuses to load until then; `grep -c '^define relay_v' /etc/nftables.d/skypc.conf` is 2) and, for a relay published with DNAT, the `notrack` lines removed (`nft list table inet skypc_raw`): `notrack` on the relay port, fragmented UDP dropped; the host's own default-drop policy tested with a rollback timer; sysctl values applied (`sysctl net.core.rmem_max net.core.somaxconn`).
 - [ ] `ulimit -n` / `LimitNOFILE` at least 65536; the start log has no `WARNING: open-file limit`.
+- [ ] systemd install: `systemd-analyze verify /etc/systemd/system/skypc-server.service` is clean (in a checkout without the binary
+  it only reports the missing `/usr/local/bin/skypc-server`), and one real `systemctl start` + `systemctl stop` of the unit on the
+  target host: the log shows `draining` and the unit stops with exit 0 well before `TimeoutStopSec` (this proves the sandbox lets
+  the signal driver work: `RestrictAddressFamilies` must include `AF_UNIX`).
 - [ ] NTP in slewing mode on the host; the server was started after the clock was right.
 - [ ] Threshold tuning reviewed: `new_key_wait_s` (1800), `report_mute_threshold` (6), `report_auto_mute_max_per_day` (20), `report_daily_cap`
   (20), `min_build`, `known_roms` (add a dump's hash if players report one), `name_denylist` file filled and loaded.
@@ -646,8 +703,8 @@ remembers nonces in memory only.
   change. Edits made to the file while the server runs (for example with the `sqlite3` tool) are not seen by that
   cache until a restart: ban and unban through the server's own functions.
 - No IP addresses are stored. Bans are by key only.
-- The schema version (now 5) is in `PRAGMA user_version`; a build refuses a file with a newer version (no silent
-  downgrade). A version 3 or 4 file is upgraded on open (columns added only if missing, then the version written), so an
+- The schema version (now 6) is in `PRAGMA user_version`; a build refuses a file with a newer version (no silent
+  downgrade). A version 3, 4 or 5 file is upgraded on open (columns added only if missing, then the version written), so an
   interrupted upgrade is simply redone.
 - The `admin` CLI (below) may open the same file while the server runs (WAL; its writes wait up to 5 s for the writer lock).
 - The store must be opened with the same tag limits as the config; the server refuses to start otherwise.
@@ -733,8 +790,22 @@ pseudonymous identifier; no IP address is ever written to disk.
 
 - The proof-of-work challenge is signed with a secret made at each start and kept in memory only; challenges from
   before a restart are refused (clients fetch a new one, a few seconds of work at most).
-- Difficulty: `pow_base_difficulty` bits (default 16) while successful registrations stay at or below
-  `pow_rate_threshold_per_min` (60), one more bit per doubling above it, at most `pow_max_difficulty` (24).
+- Difficulty: `pow_base_difficulty` bits (default 16) while successful registrations plus refused attempts that carried a
+  valid proof (pressure: the /24, /16 or global bucket said no) stay at or below `pow_rate_threshold_per_min` (60), one more bit
+  per doubling above it, at most `pow_max_difficulty` (28). Cost on one core of this box (release build, `tests/register.rs`
+  `pow_cost`): about 13 million hashes a second (Ryzen 9 7900, SHA extensions), so 2^16 takes 5 ms, 2^24 1.3 s and
+  2^28 about 20 s on average; a phone or an old CPU without SHA extensions is 5 to 10 times slower (up to a few minutes at 28
+  bits, only while registrations run far above the threshold). An attacker pays the same per account: at 28 bits the global
+  5/s needs about 100 such cores.
+- Network tiers after the proof of work and before the global bucket: `auth_register_per_24_per_s` 2 per IPv4 /24 (IPv6 /48)
+  and `auth_register_per_16_per_s` 4 per IPv4 /16 (IPv6 /32), so ten addresses in one network cannot take the global 5/s.
+- One name skeleton gets at most `name_new_owners_per_hour` (60) new owners an hour (generic `429 rate_limited`), so nobody
+  fills a popular name's 9000 numbers in minutes.
+- An account that never makes a signed request is deleted after `unused_account_ttl_days` (14) by the server's sweep (not by
+  `admin purge-expired`); its number is free at once (it was never shown to anyone, so no quarantine). The first signed
+  request marks it used (`accounts.used`).
+- `keys_max` (2 000 000) bounds the in-memory key cache; past it registration answers `503 unavailable` (the status line's
+  `keys N of keys_max` is the gauge).
 - Per-address registration bucket (`auth_register_addr_per_s` 1/s, burst 5; an IPv6 /48 counts as one address, so a
   site cannot rotate its /64s to take the global allowance) is checked first; the global registration
   bucket (`auth_register_per_s` 5/s, burst 20) and the global verify bucket are taken only after the challenge and
@@ -814,7 +885,7 @@ pseudonymous identifier; no IP address is ever written to disk.
   block or `requests/clear` starts a 30-day cooldown for that sender (`friend_cooldown_days`); each key takes at most
   20 new requests per UTC day (`friend_requests_per_target_per_day`). Both answer the generic 404. Banned keys
   never show as online and get no requests.
-- Schema version 2 added the tables `request_cooldowns` and `request_daily` (now version 5); an older file is upgraded on open. The
+- Schema version 2 added the tables `request_cooldowns` and `request_daily` (now version 6); an older file is upgraded on open. The
   periodic sweep also removes expired cooldowns and old daily counters.
 - Open requests older than 30 days are dead at once and deleted by the periodic `sweep_async`; make sure the sweep job runs.
 - Friendships, requests and blocks are the only friend data on disk; presence stays in memory (see below).
@@ -859,8 +930,11 @@ pseudonymous identifier; no IP address is ever written to disk.
   effect as Send-Q of the listening socket.
 - **Stopping: send SIGTERM** (or SIGINT); the server drains and exits 0. A second signal exits at once (code 1).
   See "Restart and drain" below.
-- Watch `Hub::dropped_notices()`: it counts `FriendOnline` fan-outs dropped because the store writer queue was full
-  (a counter only; no identities are logged).
+- Watch `dropped_notices` and `deferred_dropped` in the status line (section 9): `FriendOnline` fan-outs dropped because
+  the store writer queue was full, and held-back ones dropped because the deferred table was full (counters only).
+- Events lose their source with it: `DELETE /v1/me`, a ban, a block or a removed friendship purges the queued events of that
+  key, and a notice built before the purge (a "came online" whose store read was in flight) is dropped on push. Going hidden
+  or offline purges the "came online" notices still queued about the key.
 - A request, accept or mutual request pushes an event only when it changes something (repeats push nothing); removing or
   blocking a friend, or hiding from one, purges the events each side had queued about the other.
 - **Client address.** The per-address caps (`events_waiters_per_addr`, default 8 long-polls per address, IPv6 by /64) and the
@@ -868,7 +942,8 @@ pseudonymous identifier; no IP address is ever written to disk.
   `trusted_proxy_source` configured, every client shares the proxy's address and the per-address caps starve everyone: set
   both. Players behind one shared IPv4 (CGNAT, campus, family router) also share these caps; raise
   `events_waiters_per_addr` if that shows up (each client holds at most 2 polls, normally 1).
-- A held-back `FriendOnline` (cooldown) is sent by the periodic sweep, so it can lag the cooldown end by up to one sweep interval.
+- A held-back `FriendOnline` (cooldown) is sent by the periodic sweep in its own task (one batch at a time, so slow store
+  reads never delay the next sweep), so it can lag the cooldown end by up to one sweep interval.
 
 ### 18.10 Party finder
 
@@ -925,7 +1000,10 @@ pseudonymous identifier; no IP address is ever written to disk.
   ban check or an event push.
 - The periodic sweep (`sweep::spawn`) also sweeps the finder; joiners whose request lapsed hear `join_declined` then,
   idle and banned members are released and queued as kicks. Banned hosts' listings are hidden at once and dropped by
-  the next sweep; `DELETE /v1/me` drops everything at once.
+  the next sweep; `DELETE /v1/me` drops everything at once and blocks the deleted key in **every** room it was in
+  (host, member, pending ticket or invitation), so its credential cannot bring it back. A room's block list (keys kept
+  out by bans, blocks, deletes and kicks, also the host's RESUME roster and kicked list) holds at most 4096 entries: one
+  more closes the room (fail closed; the host makes a new one). A deleted key can no longer redeem a ticket or resume.
 
 ### 18.11 Relay (UDP)
 

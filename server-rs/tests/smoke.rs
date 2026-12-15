@@ -108,8 +108,42 @@ mod serving {
             store_path: ":memory:".into(),
             http_header_timeout_s: 1,
             audience: "online.skypc.test".into(),
+            allow_shared_client_address: true,
             ..Config::default()
         }
+    }
+
+    /// Review C2: without the trusted client header the server starts only when the operator
+    /// allowed a shared client address explicitly, whatever the bind address.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn start_refuses_without_the_header_unless_allowed() {
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        for bind in ["127.0.0.1:0", "0.0.0.0:0"] {
+            let cfg = Config {
+                http_bind: bind.into(),
+                allow_shared_client_address: false,
+                ..config()
+            };
+            let e = skypc_server::run::start(&cfg, Arc::new(SystemClock), rx.clone())
+                .await
+                .err()
+                .expect("refused");
+            assert!(
+                e.contains("trusted_client_header is not set")
+                    && e.contains("allow_shared_client_address"),
+                "{e}"
+            );
+        }
+        let proxied = Config {
+            allow_shared_client_address: false,
+            trusted_client_header: Some("X-Real-IP".into()),
+            trusted_proxy_source: Some("127.0.0.1".into()),
+            ..config()
+        };
+        let r = skypc_server::run::start(&proxied, Arc::new(SystemClock), rx.clone())
+            .await
+            .unwrap();
+        drop(r);
     }
 
     fn get_raw(addr: std::net::SocketAddr, path: &str) -> String {
@@ -273,24 +307,63 @@ mod serving {
         assert!(w[0].contains("all clients share one address"), "{w:?}");
         let private = Config { http_bind: "10.1.2.3:8080".into(), ..Config::default() };
         assert_eq!(startup_warnings(&private, Some(1 << 20)).len(), 1);
-        let public = Config { http_bind: "0.0.0.0:8080".into(), ..Config::default() };
-        assert!(startup_warnings(&public, Some(1 << 20)).is_empty());
+        // A public bind without the header (allow_shared_client_address) still gets a line.
+        let public = Config {
+            http_bind: "0.0.0.0:8080".into(),
+            ..Config::default()
+        };
+        let w = startup_warnings(&public, Some(1 << 20));
+        assert!(
+            w.len() == 1 && w[0].contains("allow_shared_client_address"),
+            "{w:?}"
+        );
+        let proxied_public = Config {
+            trusted_client_header: Some("x-forwarded-for".into()),
+            trusted_proxy_source: Some("127.0.0.1".into()),
+            ..public.clone()
+        };
         let proxied = Config {
             trusted_client_header: Some("x-forwarded-for".into()),
             trusted_proxy_source: Some("127.0.0.1".into()),
             ..local.clone()
         };
         assert!(startup_warnings(&proxied, Some(1 << 20)).is_empty());
-        let low = startup_warnings(&public, Some(1024));
+        let low = startup_warnings(&proxied_public, Some(1024));
         assert_eq!(low.len(), 1, "{low:?}");
-        assert!(low[0].contains("LimitNOFILE") && low[0].contains("1024"), "{low:?}");
-        assert!(startup_warnings(&public, Some(65_536)).is_empty(), "65536 covers 16384 connections");
-        assert!(startup_warnings(&public, None).is_empty(), "unknown limit: no guess");
+        assert!(
+            low[0].contains("LimitNOFILE") && low[0].contains("1024"),
+            "{low:?}"
+        );
+        assert!(
+            startup_warnings(&proxied_public, Some(65_536)).is_empty(),
+            "65536 covers 16384 connections"
+        );
+        assert!(
+            startup_warnings(&proxied_public, None).is_empty(),
+            "unknown limit: no guess"
+        );
         use skypc_server::run::bind_is_local;
-        for b in ["127.0.0.1:8080", "10.0.0.5:80", "192.168.1.2:1", "172.20.0.1:80", "[::1]:8080", "[fd00::1]:80", "localhost:8080", "api.localhost:80", "127.0.0.1", "LOCALHOST:1"] {
+        for b in [
+            "127.0.0.1:8080",
+            "10.0.0.5:80",
+            "192.168.1.2:1",
+            "172.20.0.1:80",
+            "[::1]:8080",
+            "[fd00::1]:80",
+        ] {
             assert!(bind_is_local(b), "{b}");
         }
-        for b in ["0.0.0.0:8080", "[::]:8080", "203.0.113.5:80", "100.100.1.1:80", "api.example.org:443", "172.32.0.1:80"] {
+        // Config::validate refuses anything but an address and port, so a name is never judged.
+        for b in [
+            "0.0.0.0:8080",
+            "[::]:8080",
+            "203.0.113.5:80",
+            "100.100.1.1:80",
+            "api.example.org:443",
+            "172.32.0.1:80",
+            "localhost:8080",
+            "127.0.0.1",
+        ] {
             assert!(!bind_is_local(b), "{b}");
         }
     }

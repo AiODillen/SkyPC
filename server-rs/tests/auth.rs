@@ -64,6 +64,10 @@ fn sk(seed: u8) -> SigningKey {
 fn cfg() -> Config {
     Config {
         audience: AUD.to_string(),
+        // The registration network tiers have their own tests (tests/register.rs); here every
+        // test address sits in one /24.
+        auth_register_per_24_per_s: 1000,
+        auth_register_per_16_per_s: 1000,
         ..Config::default()
     }
 }

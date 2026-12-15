@@ -18,6 +18,7 @@
 //! (at most once per `presence_announce_cooldown_s`, 30) each friend that is online itself, not blocked and not hidden from gets a
 //! [`crate::events::Event::FriendOnline`]; heartbeats and status changes do not.
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::Json;
@@ -87,6 +88,8 @@ pub struct Presence {
     cooldown_ms: u64,
     /// Keys whose "came online" notice the cooldown held back, with the time it may go out.
     deferred: Mutex<HashMap<[u8; 32], u64>>,
+    /// Held-back notices not remembered because the table was full (for the status line).
+    deferred_dropped: AtomicU64,
 }
 
 impl Presence {
@@ -107,6 +110,7 @@ impl Presence {
             announce: KeyedLimiter::new(1.0 / config.presence_announce_cooldown_s.max(1) as f64, 1.0, LIMITER_KEYS),
             cooldown_ms: config.presence_announce_cooldown_s.saturating_mul(1000),
             deferred: Mutex::new(HashMap::new()),
+            deferred_dropped: AtomicU64::new(0),
         }
     }
 
@@ -132,7 +136,15 @@ impl Presence {
         let mut d = self.deferred.lock().unwrap_or_else(PoisonError::into_inner);
         if d.len() < self.max_entries || d.contains_key(&key) {
             d.insert(key, now.saturating_add(self.cooldown_ms));
+        } else {
+            self.deferred_dropped.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    /// Held-back "came online" notices dropped because the deferred table was full.
+    #[must_use]
+    pub fn deferred_dropped(&self) -> u64 {
+        self.deferred_dropped.load(Ordering::Relaxed)
     }
 
     /// Keys whose held-back notice is due at `now` and that are still visible (online, not
@@ -252,6 +264,13 @@ pub async fn update(
     let Ok(hb) = serde_json::from_slice::<Heartbeat>(&body) else {
         return error_with(StatusCode::BAD_REQUEST, "invalid", now);
     };
+    // "Appear offline" turned on (or the player went offline): its queued "came online"
+    // notices go from every friend's queue, and one in flight is dropped.
+    let was_visible = table.status_of(&me).is_some();
+    let visible_now = !hb.hidden && hb.status != PresenceStatus::Offline;
+    if was_visible && !visible_now {
+        st.hub().purge_source(&me, true);
+    }
     match table.update(me, hb.status, hb.hidden, now) {
         Err(TableFull) => return error_with(StatusCode::SERVICE_UNAVAILABLE, "unavailable", now),
         Ok(true) => announce(&st, me, now, false).await,
@@ -267,6 +286,9 @@ pub async fn update(
 pub(crate) async fn announce(st: &AppState, me: [u8; 32], now: u64, retry: bool) {
     let table = st.presence_table();
     let hub = st.hub();
+    // The store read below may be older than a block, removal or hide that lands while it runs:
+    // push_since drops what was purged after this moment.
+    let read_at = hub.mark();
     let (tag, friends) = match st.store().call_async(move |db| db.online_targets(me)).await {
         Ok(Ok(Some(t))) => t,
         Ok(Ok(None)) => return,
@@ -287,6 +309,37 @@ pub(crate) async fn announce(st: &AppState, me: [u8; 32], now: u64, retry: bool)
         return;
     }
     for f in listening {
-        hub.push_from(f, Some(me), Event::FriendOnline { tag: tag.to_string() });
+        hub.push_since(
+            f,
+            me,
+            Event::FriendOnline {
+                tag: tag.to_string(),
+            },
+            read_at,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clock::TestClock;
+
+    #[test]
+    fn a_full_deferred_table_counts_what_it_drops() {
+        let config = Config {
+            presence_max_entries: 2,
+            ..Config::default()
+        };
+        let p = Presence::new(&config, Arc::new(TestClock::new(0)));
+        for n in 0..5u8 {
+            p.defer_announce([n; 32], 0);
+        }
+        p.defer_announce([0; 32], 1);
+        assert_eq!(
+            p.deferred_dropped(),
+            3,
+            "3 of 5 keys did not fit; a refresh of a held key is no drop"
+        );
     }
 }

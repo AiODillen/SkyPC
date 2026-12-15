@@ -80,39 +80,51 @@ pub fn http_listener(bind: SocketAddr, backlog: u32) -> std::io::Result<TcpListe
     TcpListener::from_std(s.into())
 }
 
-/// True if a bind string (`ip:port`, `[v6]:port` or `host:port`) names a loopback or private
-/// address. A host name is judged by its text (`localhost`, `*.localhost`, `ip6-localhost`); a
-/// literal by its address.
+/// True if a bind address (`ip:port` or `[v6]:port`; [`Config::validate`] refuses anything else,
+/// so there is no host name to judge) is a loopback or private address. Not an address: false.
 #[must_use]
 pub fn bind_is_local(bind: &str) -> bool {
-    let host = match bind.parse::<SocketAddr>() {
-        Ok(a) => return crate::auth::shared_peer(a.ip(), false),
-        Err(_) => bind.rsplit_once(':').map_or(bind, |(h, _)| h),
-    };
-    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
-    match host.parse::<std::net::IpAddr>() {
-        Ok(ip) => crate::auth::shared_peer(ip, false),
-        Err(_) => host == "localhost" || host.ends_with(".localhost") || host == "ip6-localhost",
+    bind.parse::<SocketAddr>()
+        .is_ok_and(|a| crate::auth::shared_peer(a.ip(), false))
+}
+
+/// The start refusal: without `trusted_client_header` every client behind a reverse proxy shares
+/// the proxy's address, so the server starts only if the operator chose that explicitly
+/// (`allow_shared_client_address = true`), whatever the bind address.
+///
+/// # Errors
+/// The readable reason (no client data).
+pub fn check_client_address(config: &Config) -> Result<(), String> {
+    if config.trusted_client_header.is_none() && !config.allow_shared_client_address {
+        return Err("trusted_client_header is not set: behind a reverse proxy every client would share one address \
+(8 long-polls, 4 rooms, 50 signed requests per second and 1 registration per second for the whole service). \
+Set trusted_client_header and trusted_proxy_source (RUNBOOK section 5), or allow_shared_client_address = true \
+if clients reach the server directly"
+            .to_string());
     }
+    Ok(())
 }
 
 /// Descriptors the server needs besides its HTTP connections (store, relay socket, listener,
 /// standard streams, log files): the margin of the open-file check.
 const FD_MARGIN: u64 = 256;
 
-/// Lines to log loudly at start: a loopback or private `http_bind` (a reverse proxy or NAT in
-/// front) without `trusted_client_header` (every client then shares the proxy's address), and
-/// an open-file limit (`nofile_soft`, from `/proc/self/limits`) below `http_max_connections`
+/// Lines to log loudly at start: no `trusted_client_header` (only with
+/// `allow_shared_client_address`; louder for a loopback or private `http_bind`, a reverse proxy or
+/// NAT in front, where every client then shares the proxy's address), and an open-file limit (`nofile_soft`, from `/proc/self/limits`) below `http_max_connections`
 /// plus a margin.
 #[must_use]
 pub fn startup_warnings(config: &Config, nofile_soft: Option<u64>) -> Vec<String> {
     let mut w = Vec::new();
-    let local = bind_is_local(&config.http_bind);
-    if local && config.trusted_client_header.is_none() {
-        w.push(format!(
-            "WARNING: http_bind {} is loopback/private (a reverse proxy in front?) but trusted_client_header is not set: all clients share one address; per-address limits apply to everyone",
-            config.http_bind
-        ));
+    if config.trusted_client_header.is_none() {
+        if bind_is_local(&config.http_bind) {
+            w.push(format!(
+                "WARNING: http_bind {} is loopback/private (a reverse proxy in front?) but trusted_client_header is not set: all clients share one address; per-address limits apply to everyone",
+                config.http_bind
+            ));
+        } else {
+            w.push("WARNING: allow_shared_client_address is set and trusted_client_header is not: behind a proxy or NAT all clients share one address; per-address limits apply to everyone".to_string());
+        }
     }
     let need = (config.http_max_connections as u64).saturating_add(FD_MARGIN);
     if let Some(n) = nofile_soft
@@ -142,6 +154,7 @@ pub fn nofile_soft_limit() -> Option<u64> {
 /// A readable message (no client data) if the config is invalid or a bind or the store fails.
 pub async fn start(config: &Config, clock: Arc<dyn Clock>, shutdown: watch::Receiver<bool>) -> Result<Running, String> {
     config.validate().map_err(|e| e.to_string())?;
+    check_client_address(config)?;
     for w in startup_warnings(config, nofile_soft_limit()) {
         tracing::warn!("{w}");
     }
