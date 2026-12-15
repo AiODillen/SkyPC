@@ -428,4 +428,14 @@ if(TARGET sodium)
     ONLINE_WIRE_DOC="${PROJECT_SOURCE_DIR}/docs/superpowers/specs/online-wire.md")
   target_link_libraries(test_online_wire PRIVATE sodium)
   add_test(NAME online_wire COMMAND test_online_wire)
+
+  # End-to-end layer (game/src/skyonline/e2e.cpp): KEYX/SESS/APP, epochs, counter persistence, replay window.
+  add_executable(test_online_e2e test_online_e2e.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/e2e.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/wire.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/crypto.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/env.cpp)
+  target_include_directories(test_online_e2e PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+  target_compile_definitions(test_online_e2e PRIVATE
+    ONLINE_WIRE_DOC="${PROJECT_SOURCE_DIR}/docs/superpowers/specs/online-wire.md")
+  target_link_libraries(test_online_e2e PRIVATE sodium)
+  add_test(NAME online_e2e COMMAND test_online_e2e)
 endif()
