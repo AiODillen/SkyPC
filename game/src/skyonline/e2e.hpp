@@ -17,6 +17,18 @@
 //      caller starts a new visit (a new GuestE2E, a new JOIN/RESUME with a new X25519 key pair, a new KEYX).
 //   4. The host's epoch only moves up: rekey() uses max(own epoch, highest epoch it accepted from a guest) + 1, and refuses
 //      (cannot_rekey) at 2^32 - 1.
+//   5. The sender slot in the nonce is the sender's own and distinct: the host is slot 0 and only the host uses it
+//      (GuestE2E::seal_app refuses slot 0, HostE2E::seal_app refuses any slot but 0). Two GUESTS sharing a slot cannot be
+//      detected here: the caller must give each guest the slot the relay's WELCOME reported, and must check that PEER
+//      messages are consistent (no two members share a slot) before it seals anything.
+//
+// What the caller must also know:
+//   - After restore() the receive replay windows are empty: an authentic packet that was already seen (or a reflected copy of
+//     our own packet) is accepted once more. The caller must not act on APP packets until a newer SESS has arrived.
+//   - A Blob holds secrets (session key, X25519 secret): user-only file, deleted on a clean leave. A rolled-back blob (restored
+//     from a backup or cloud sync) breaks the counter rule and cannot be detected: when in doubt the caller starts a new visit.
+//   - A replayed KEYX burns an epoch and rekeys the room: rate-limit KEYX per slot. forget(slot) alone does not revoke a guest;
+//     only a rekey() without that guest does. Pass no PEER key hash for a gone or kicked slot to on_keyx.
 #pragma once
 
 #include <algorithm>
@@ -74,6 +86,12 @@ Bytes app_packet(const std::array<std::uint8_t, 32>& key, std::uint8_t from_slot
 // The part both roles share: session key, epoch, own counter and its persisted mark, replay windows per sender slot.
 class AppCore {
 public:
+    AppCore() = default;
+    AppCore(const AppCore&) = default;
+    AppCore(AppCore&&) = default;
+    AppCore& operator=(const AppCore&) = default;
+    AppCore& operator=(AppCore&&) = default;
+    ~AppCore();  // wipes the session key
     bool has_session() const { return has_session_; }
     std::uint32_t epoch() const { return epoch_; }
     std::uint64_t counter() const { return counter_; }  // the last counter used (0: none yet in this epoch)
@@ -127,6 +145,11 @@ class GuestE2E {
 public:
     // One instance per JOIN: a fresh X25519 pair from `rng` (never reused for another visit).
     explicit GuestE2E(Ed25519Keys identity, Rng& rng = system_rng(), Clock& clock = system_clock());
+    GuestE2E(const GuestE2E&) = default;
+    GuestE2E(GuestE2E&&) = default;
+    GuestE2E& operator=(const GuestE2E&) = default;
+    GuestE2E& operator=(GuestE2E&&) = default;
+    ~GuestE2E();  // wipes the X25519 secret and the identity secret copy
 
     // The KEYX body (type 0x01, 129 bytes). The first call starts the ~10 s wait for a SESS (later calls, e.g. after a RESUME,
     // return the same bytes and do not restart it, so a silent host cannot keep the guest waiting forever).
@@ -139,7 +162,8 @@ public:
     // newer is Taken, otherwise Ignored (no change to the session; only the "stale" timer of needs_rejoin starts).
     Status on_sess(const Bytes& body, const Key32& host_key_hash_from_peer, const std::optional<Key32>& pinned_host_key);
 
-    // nullopt: no session, too long (> 1128 bytes), or the counter mark is not written yet (see the header comment).
+    // nullopt: no session, too long (> 1128 bytes), the counter mark is not written yet (see the header comment), or
+    // my_slot == 0 (the host's slot: the same nonce space as the host's).
     std::optional<Bytes> seal_app(const Bytes& plaintext, std::uint8_t my_slot);
     // `from_slot` is the slot the relay reported. nullopt for everything that is not an authentic, in-window packet of the
     // current epoch, and for packets claiming to come from our own slot.
@@ -179,6 +203,11 @@ class HostE2E {
 public:
     // `last_epoch`: the highest epoch this host persisted before (0: none). The first rekey() is above it.
     explicit HostE2E(Ed25519Keys identity, std::uint32_t last_epoch = 0, Rng& rng = system_rng());
+    HostE2E(const HostE2E&) = default;
+    HostE2E(HostE2E&&) = default;
+    HostE2E& operator=(const HostE2E&) = default;
+    HostE2E& operator=(HostE2E&&) = default;
+    ~HostE2E();  // wipes the identity secret copy
 
     // A KEYX body from slot `slot` (not 0). Checks length and type, SHA-256 of the guest's key against `guest_key_hash_from_peer`
     // (constant time) and `pinned_guest_key`, the signature, and that the X25519 key is usable (a small-order key is Rejected).
@@ -201,12 +230,16 @@ public:
     // The counter is near 2^40: rekey now.
     bool rekey_needed() const { return core_.counter() >= kRekeyAt; }
 
-    // A guest's cleartext epoch (body[1..5] of an APP body, unauthenticated): taken only if at most 2^16 above the highest epoch
-    // accepted so far (our own, or from an earlier guest); larger values are ignored. Returns the highest epoch accepted.
+    // For the RECOVERY WINDOW before the host's first SESS after it lost its state: a guest's cleartext epoch (body[1..5] of an
+    // APP body, unauthenticated). Taken only if at most 2^16 above a FIXED base, the higher of the last persisted epoch given to
+    // the constructor and the epoch of a restored blob (or 0); never relative to epochs taken from guests, so a malicious guest
+    // cannot climb in steps. Larger values are ignored. Returns the highest epoch accepted.
     std::uint32_t note_guest_epoch(std::uint32_t seen);
     std::uint32_t highest_epoch() const { return highest_; }
 
+    // nullopt for my_slot != 0 (a guest's nonce space) as well as the usual reasons.
     std::optional<Bytes> seal_app(const Bytes& plaintext, std::uint8_t my_slot = 0);
+    // nullopt for from_slot == 0 (the host never receives its own packets).
     std::optional<Bytes> open_app(const Bytes& body, std::uint8_t from_slot);
 
     bool has_session() const { return core_.has_session(); }
@@ -225,6 +258,7 @@ private:
     Ed25519Keys id_;
     Rng* rng_;
     AppCore core_;
+    std::uint64_t note_limit_ = kMaxEpochJump;  // fixed at construction/restore: max(persisted epoch, 0) + 2^16
     std::uint32_t highest_ = 0;  // highest epoch accepted from any source (own sessions, persisted, guests' APP headers)
     std::map<std::uint8_t, GuestInfo> guests_;
     std::vector<std::pair<std::uint8_t, Bytes>> other_sess_;

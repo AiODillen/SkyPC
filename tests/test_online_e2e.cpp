@@ -112,6 +112,17 @@ Bytes make_keyx(const Ed25519Keys& id, const Key32& xpub) {
     return b;
 }
 
+// Recompute the trailing big-endian CRC-32 (IEEE) of a blob after a hand edit, so the edit reaches the field checks.
+void recrc(Blob& b) {
+    std::uint32_t crc = 0xFFFFFFFFu;
+    for (std::size_t i = 0; i + 4 < b.bytes.size(); i++) {
+        crc ^= b.bytes[i];
+        for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
+    }
+    crc = ~crc;
+    for (int i = 0; i < 4; i++) b.bytes[b.bytes.size() - 4 + i] = std::uint8_t(crc >> (24 - 8 * i));
+}
+
 // A host and its guests (slot 1..), everybody sharing one epoch after join_all.
 struct Room {
     SeqRng rng_h{1}, rng_g{100};
@@ -570,25 +581,37 @@ void test_corrupt_state() {
     // A valid CRC over an inconsistent body (hand-made: session flag set with epoch 0) is refused too.
     Blob cons = gb;
     cons.bytes[6] = cons.bytes[7] = cons.bytes[8] = cons.bytes[9] = 0;  // epoch 0 but has_session = 1
-    // recompute CRC32 (IEEE) over all but the last four bytes
-    std::uint32_t crc = 0xFFFFFFFFu;
-    for (std::size_t i = 0; i + 4 < cons.bytes.size(); i++) {
-        crc ^= cons.bytes[i];
-        for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
-    }
-    crc = ~crc;
-    for (int i = 0; i < 4; i++) cons.bytes[cons.bytes.size() - 4 + i] = std::uint8_t(crc >> (24 - 8 * i));
+    recrc(cons);
     CHECK(!GuestE2E::restore(cons, r.gm[0].id).has_value());
-    // The unmodified blob with a freshly computed CRC still restores (the CRC routine here matches the implementation's).
+    // The unmodified blob with a recomputed CRC still restores (the CRC routine here matches the implementation's), so each
+    // refusal below comes from the field it edits, not from a bad checksum.
     Blob same = gb;
-    crc = 0xFFFFFFFFu;
-    for (std::size_t i = 0; i + 4 < same.bytes.size(); i++) {
-        crc ^= same.bytes[i];
-        for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
-    }
-    crc = ~crc;
-    for (int i = 0; i < 4; i++) same.bytes[same.bytes.size() - 4 + i] = std::uint8_t(crc >> (24 - 8 * i));
+    recrc(same);
     CHECK(same.bytes == gb.bytes);
+    CHECK(GuestE2E::restore(same, r.gm[0].id).has_value());
+    auto edited = [&](const Blob& base, std::size_t off, std::uint8_t v) {
+        Blob e = base;
+        e.bytes[off] = v;
+        recrc(e);
+        return e;
+    };
+    CHECK(!GuestE2E::restore(edited(gb, 4, 2), r.gm[0].id));                // wrong version
+    CHECK(!GuestE2E::restore(edited(gb, 3, '3'), r.gm[0].id));              // wrong magic
+    CHECK(!GuestE2E::restore(edited(gb, 5, 3), r.gm[0].id));                // unknown role
+    CHECK(!GuestE2E::restore(edited(gb, 5, 2), r.gm[0].id));                // host role in a guest blob
+    CHECK(!GuestE2E::restore(edited(gb, 10, 2), r.gm[0].id));               // has_session neither 0 nor 1
+    CHECK(!HostE2E::restore(edited(hb, 4, 2), r.host.id));
+    CHECK(!HostE2E::restore(edited(hb, 0, 'X'), r.host.id));
+    CHECK(!HostE2E::restore(edited(hb, 5, 1), r.host.id));
+    CHECK(!HostE2E::restore(edited(hb, 51, 99), r.host.id));                // guest count over the limit and the length
+    CHECK(HostE2E::restore(edited(hb, 4, 1), r.host.id).has_value());       // an untouched field with a fresh CRC restores
+    // A blob with no session but a nonzero mark is inconsistent.
+    GuestE2E nos(r.gm[0].id);
+    Blob nb = nos.save();
+    CHECK(GuestE2E::restore(nb, r.gm[0].id).has_value());
+    nb.bytes[50] = 1;  // low byte of the mark
+    recrc(nb);
+    CHECK(!GuestE2E::restore(nb, r.gm[0].id).has_value());
 }
 
 void test_host_restart() {
@@ -620,9 +643,20 @@ void test_host_restart() {
     CHECK(!fresh.open_app(*pa, 1));  // no key
     // A guest naming 2^32 - 1 is ignored; so is one just above the 2^16 jump; exactly 2^16 above is taken.
     CHECK(fresh.note_guest_epoch(0xFFFFFFFFu) == 9);
-    CHECK(fresh.note_guest_epoch(9 + 65537) == 9);
+    CHECK(fresh.note_guest_epoch(65537) == 9);
     CHECK(fresh.note_guest_epoch(5) == 9);  // lower: no change
-    CHECK(fresh.note_guest_epoch(9 + 65536) == 9 + 65536);
+    // The bound is a FIXED base + 2^16 (base 0 here), not relative to what guests already named: exactly 2^16 is taken, and a
+    // second near-limit jump, or any other value above the fixed limit, is refused however often it is tried.
+    CHECK(fresh.note_guest_epoch(65536) == 65536);
+    CHECK(fresh.note_guest_epoch(65536 + 65536) == 65536);
+    CHECK(fresh.note_guest_epoch(65537) == 65536);
+    for (int i = 0; i < 100; i++) CHECK(fresh.note_guest_epoch(65536 + 1 + 65000u * (i + 1)) == 65536);
+    CHECK(fresh.note_guest_epoch(0xFFFFFFFFu) == 65536);
+    // With a persisted last epoch the base is that epoch.
+    HostE2E based(h.id, 1000, hr);
+    CHECK(based.note_guest_epoch(1000 + 65537) == 1000);
+    CHECK(based.note_guest_epoch(1000 + 65536) == 1000 + 65536);
+    CHECK(based.note_guest_epoch(1000 + 65536 + 65536) == 1000 + 65536);
     HostE2E fresh2(h.id, 0, hr);
     fresh2.note_guest_epoch(epoch_of(*pa));
     // New key, epoch above everything the guests hold.
@@ -665,6 +699,27 @@ void test_host_restart() {
     Blob dl;
     auto pl = send(last, dl, str("last"), 0);
     CHECK(pl && e.open_app(*pl, 0).has_value());
+}
+
+void test_slot_guards() {
+    Room r;
+    r.join(2);
+    Blob d;
+    // A guest never seals under slot 0 (the host's nonce space), whatever the relay's WELCOME claimed; nothing is consumed.
+    r.g[0].counter_mark_written(r.g[0].save().mark);
+    CHECK(!r.g[0].seal_app(str("x"), 0));
+    auto first = r.g[0].seal_app(str("x"), 1);
+    CHECK(first && counter_of(*first) == 1);
+    // The host seals only under slot 0.
+    r.h.counter_mark_written(r.h.save().mark);
+    CHECK(!r.h.seal_app(str("x"), 1));
+    CHECK(!r.h.seal_app(str("x"), 255));
+    auto hp = r.h.seal_app(str("x"));
+    CHECK(hp && counter_of(*hp) == 1);
+    CHECK(r.g[0].open_app(*hp, 0).has_value());
+    // The host never opens a packet claiming slot 0 (its own, reflected), even one it really sealed.
+    CHECK(!r.h.open_app(*hp, 0));
+    (void)d;
 }
 
 void test_membership() {
@@ -783,6 +838,7 @@ int main() {
     test_crash_host();
     test_corrupt_state();
     test_host_restart();
+    test_slot_guards();
     test_membership();
     test_needs_rejoin();
     if (failures) {

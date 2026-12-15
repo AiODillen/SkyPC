@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstring>
 
+#include <sodium.h>
+
 namespace skyonline {
 
 namespace {
@@ -110,6 +112,8 @@ Bytes app_packet(const std::array<std::uint8_t, 32>& key, std::uint8_t from_slot
 }
 
 // ---- AppCore ----
+
+AppCore::~AppCore() { sodium_memzero(key_.data(), key_.size()); }
 
 bool AppCore::Window::would_accept(std::uint64_t c) const {
     if (c < 1 || c >= kMaxCounter) return false;
@@ -257,7 +261,15 @@ Status GuestE2E::on_sess(const Bytes& body, const Key32& host_key_hash_from_peer
     return Status::Taken;
 }
 
-std::optional<Bytes> GuestE2E::seal_app(const Bytes& plaintext, std::uint8_t my_slot) { return core_.seal(my_slot, plaintext); }
+GuestE2E::~GuestE2E() {
+    sodium_memzero(xsec_.data(), xsec_.size());
+    sodium_memzero(id_.secret.data(), id_.secret.size());
+}
+
+std::optional<Bytes> GuestE2E::seal_app(const Bytes& plaintext, std::uint8_t my_slot) {
+    if (my_slot == 0) return std::nullopt;  // slot 0 is the host's: never share its nonce space
+    return core_.seal(my_slot, plaintext);
+}
 
 std::optional<Bytes> GuestE2E::open_app(const Bytes& body, std::uint8_t from_slot) {
     core_.clear_future();
@@ -299,7 +311,10 @@ std::optional<GuestE2E> GuestE2E::restore(const Blob& blob, Ed25519Keys identity
 
 // ---- HostE2E ----
 
-HostE2E::HostE2E(Ed25519Keys identity, std::uint32_t last_epoch, Rng& rng) : id_(identity), rng_(&rng), highest_(last_epoch) {}
+HostE2E::HostE2E(Ed25519Keys identity, std::uint32_t last_epoch, Rng& rng)
+    : id_(identity), rng_(&rng), note_limit_(std::uint64_t(last_epoch) + kMaxEpochJump), highest_(last_epoch) {}
+
+HostE2E::~HostE2E() { sodium_memzero(id_.secret.data(), id_.secret.size()); }
 
 std::vector<std::pair<std::uint8_t, Bytes>> HostE2E::rekey_impl(std::map<std::uint8_t, GuestInfo> guests) {
     std::vector<std::pair<std::uint8_t, Bytes>> out;
@@ -385,13 +400,20 @@ std::vector<std::pair<std::uint8_t, Bytes>> HostE2E::take_other_sess() {
 }
 
 std::uint32_t HostE2E::note_guest_epoch(std::uint32_t seen) {
-    // Unauthenticated: a guest may name anything. Take it only if it is a small step over what we already accepted.
-    if (seen > highest_ && seen - highest_ <= kMaxEpochJump) highest_ = seen;
+    // Unauthenticated: a guest may name anything. Take it only within 2^16 of the FIXED base (note_limit_), so repeated calls
+    // cannot climb past it however they are spaced.
+    if (seen > highest_ && seen <= note_limit_) highest_ = seen;
     return highest_;
 }
 
-std::optional<Bytes> HostE2E::seal_app(const Bytes& plaintext, std::uint8_t my_slot) { return core_.seal(my_slot, plaintext); }
-std::optional<Bytes> HostE2E::open_app(const Bytes& body, std::uint8_t from_slot) { return core_.open(from_slot, body); }
+std::optional<Bytes> HostE2E::seal_app(const Bytes& plaintext, std::uint8_t my_slot) {
+    if (my_slot != 0) return std::nullopt;  // only the host uses slot 0; a guest's slot would share that guest's nonce space
+    return core_.seal(my_slot, plaintext);
+}
+std::optional<Bytes> HostE2E::open_app(const Bytes& body, std::uint8_t from_slot) {
+    if (from_slot == 0) return std::nullopt;  // the host's own slot: a reflected copy of its own packet
+    return core_.open(from_slot, body);
+}
 
 Blob HostE2E::save() {
     Blob b;
@@ -423,6 +445,7 @@ std::optional<HostE2E> HostE2E::restore(const Blob& blob, Ed25519Keys identity, 
     }
     if (h.has_session) host.core_.restore_session(h.key, h.epoch, h.mark);
     host.highest_ = h.epoch;
+    host.note_limit_ = std::uint64_t(h.epoch) + kMaxEpochJump;
     return host;
 }
 
