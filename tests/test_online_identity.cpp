@@ -7,8 +7,10 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "skyonline/crypto.hpp"
 #include "skyonline/env.hpp"
@@ -493,6 +495,181 @@ void test_recovery_repairs_a_corrupt_file() {
     cleanup(d2);
 }
 
+// ---- fix round 1: backups that fail, no-replace creation, unreadable folders, orphan tags, BOM ----
+
+void fill_bad_names(const fs::path& key) {
+    for (int n = 1; n <= 100; n++) {
+        fs::path to = key;
+        to.concat(n == 1 ? std::string(".bad") : ".bad." + std::to_string(n));
+        spit(to, to_bytes("other content " + std::to_string(n)));
+    }
+}
+
+void test_backup_failure_load() {
+    fs::path d = fresh_dir("bk1");
+    spit(d / "online_key.bin", to_bytes("damaged key file"));
+    fill_bad_names(d / "online_key.bin");
+    std::string err;
+    CHECK(!Identity::load_or_create(d, err).has_value());
+    CHECK(err.find("could not be kept") != std::string::npos);
+    CHECK(err.find("a copy was kept") == std::string::npos);
+    CHECK(slurp(d / "online_key.bin") == to_bytes("damaged key file"));
+    cleanup(d);
+}
+
+void test_backup_failure_import() {
+    fs::path d1 = fresh_dir("bk2"), d2 = fresh_dir("bk2");
+    std::string err;
+    auto a = Identity::load_or_create(d1, err);  // the key to import
+    auto old = Identity::load_or_create(d2, err);  // a valid key that must survive
+    Bytes before = slurp(d2 / "online_key.bin");
+    fill_bad_names(d2 / "online_key.bin");
+    auto r = Identity::import_recovery(a->export_recovery(), d2, err, true);
+    CHECK(!r.has_value());
+    CHECK(!err.empty());
+    CHECK(slurp(d2 / "online_key.bin") == before);  // not replaced: no backup, no overwrite
+    auto again = Identity::load_or_create(d2, err);
+    CHECK(again.has_value() && again->keys().pub == old->keys().pub);
+    // The same import works once a backup name is free.
+    std::error_code ec;
+    fs::remove(d2 / "online_key.bin.bad.7", ec);
+    auto ok = Identity::import_recovery(a->export_recovery(), d2, err, true);
+    CHECK(ok.has_value() && ok->keys().pub == a->keys().pub);
+    CHECK(slurp(d2 / "online_key.bin.bad.7") == before);
+    cleanup(d1);
+    cleanup(d2);
+}
+
+void test_write_atomic_new() {
+    fs::path d = fresh_dir("wanew");
+    bool existed = true;
+    std::string err;
+    CHECK(write_atomic_new(d / "k.bin", to_bytes("first"), true, existed, &err));
+    CHECK(!existed);
+    CHECK(slurp(d / "k.bin") == to_bytes("first"));
+    CHECK(!write_atomic_new(d / "k.bin", to_bytes("second"), true, existed, &err));
+    CHECK(existed);
+    CHECK(slurp(d / "k.bin") == to_bytes("first"));
+    // Another failure is not "existed".
+    CHECK(!write_atomic_new(d / "nodir" / "k.bin", to_bytes("x"), true, existed, &err));
+    CHECK(!existed && !err.empty());
+    int n = 0;
+    for (auto& e : fs::directory_iterator(d)) {
+        (void)e;
+        n++;
+    }
+    CHECK(n == 1);  // no temp litter after either outcome
+#ifndef _WIN32
+    mode_t old = umask(0);
+    CHECK(write_atomic_new(d / "m.bin", to_bytes("m"), true, existed, &err));
+    CHECK(mode_of(d / "m.bin") == 0600);
+    umask(old);
+#endif
+    cleanup(d);
+}
+
+// Several copies of the game start on an empty folder at once: all end with the key that is on disk.
+void test_concurrent_creation() {
+    for (int round = 0; round < 40; round++) {
+        fs::path d = fresh_dir("race");
+        const int kThreads = 8;
+        std::atomic<bool> go{false};
+        std::vector<std::optional<Identity>> got(kThreads);
+        std::vector<std::string> errs(kThreads);
+        std::vector<std::thread> threads;
+        for (int t = 0; t < kThreads; t++) {
+            threads.emplace_back([&, t] {
+                TestRng rng(std::uint8_t(t * 17 + 1));  // every thread would make a different key
+                while (!go.load()) std::this_thread::yield();
+                got[t] = Identity::load_or_create(d, errs[t], rng);
+            });
+        }
+        go = true;
+        for (auto& th : threads) th.join();
+        std::string err;
+        auto disk = Identity::load_or_create(d, err);
+        CHECK(disk.has_value());
+        bool all = disk.has_value();
+        for (int t = 0; t < kThreads; t++) {
+            if (!got[t] || !disk || got[t]->keys().pub != disk->keys().pub) all = false;
+        }
+        CHECK(all);
+        if (!all) std::fprintf(stderr, "  race round %d: instances disagree\n", round);
+        cleanup(d);
+    }
+}
+
+// import_recovery without replace_existing never overwrites a key that appears meanwhile (same primitive).
+void test_import_does_not_replace() {
+    fs::path d1 = fresh_dir("imp1"), d2 = fresh_dir("imp2");
+    std::string err;
+    auto a = Identity::load_or_create(d1, err);
+    auto b = Identity::load_or_create(d2, err);
+    Bytes before = slurp(d2 / "online_key.bin");
+    CHECK(!Identity::import_recovery(a->export_recovery(), d2, err).has_value());
+    CHECK(slurp(d2 / "online_key.bin") == before);
+    cleanup(d1);
+    cleanup(d2);
+}
+
+#ifndef _WIN32
+// A key file that cannot be looked at (EACCES) is an error, never "missing": no new key is made next to it.
+void test_unreadable_folder_is_not_missing() {
+    fs::path d = fresh_dir("eacces");
+    std::string err;
+    auto a = Identity::load_or_create(d, err);
+    CHECK(a.has_value());
+    fs::permissions(d, fs::perms::none, fs::perm_options::replace);
+    if (access((d / "online_key.bin").c_str(), F_OK) == 0) {
+        std::fprintf(stderr, "  (EACCES case skipped: permissions are not enforced for this user)\n");
+    } else {
+        auto b = Identity::load_or_create(d, err);
+        CHECK(!b.has_value());
+        CHECK(!err.empty());
+        auto c = Identity::import_recovery(a->export_recovery(), d, err, true);
+        CHECK(!c.has_value());
+        fs::permissions(d, fs::perms::owner_all, fs::perm_options::replace);
+        auto still = Identity::load_or_create(d, err);
+        CHECK(still.has_value() && still->keys().pub == a->keys().pub);
+    }
+    cleanup(d);
+}
+#endif
+
+// A tag file of an earlier key is kept aside (.bad), not deleted, when a new key is created or imported.
+void test_orphan_tag_kept() {
+    fs::path d = fresh_dir("orphan");
+    spit(d / "online_account.json", to_bytes("tag=Old#1111\n"));
+    std::string err;
+    auto a = Identity::load_or_create(d, err);
+    CHECK(a.has_value() && a->tag().empty());
+    CHECK(!present(d / "online_account.json"));
+    CHECK(slurp(d / "online_account.json.bad") == to_bytes("tag=Old#1111\n"));
+    CHECK(a->set_tag("New#2222"));
+    fs::path d2 = fresh_dir("orphan");
+    spit(d2 / "online_account.json", to_bytes("tag=Old#1111\n"));
+    auto b = Identity::import_recovery(a->export_recovery(), d2, err);
+    CHECK(b.has_value() && b->tag() == "New#2222");
+    CHECK(slurp(d2 / "online_account.json.bad") == to_bytes("tag=Old#1111\n"));
+    cleanup(d);
+    cleanup(d2);
+}
+
+void test_recovery_bom_and_blank_lines() {
+    fs::path d1 = fresh_dir("bom1"), d2 = fresh_dir("bom2");
+    std::string err;
+    auto a = Identity::load_or_create(d1, err);
+    std::string s = to_str(a->export_recovery());
+    auto r = Identity::import_recovery(to_bytes("\xEF\xBB\xBF" + s), d2, err);
+    CHECK(r.has_value() && r->keys().pub == a->keys().pub);
+    fs::path d3 = fresh_dir("bom3");
+    auto r2 = Identity::import_recovery(to_bytes("\n  \t\r\n" + s), d3, err);
+    CHECK(r2.has_value() && r2->keys().pub == a->keys().pub);
+    cleanup(d1);
+    cleanup(d2);
+    cleanup(d3);
+}
+
 void test_forget() {
     fs::path d = fresh_dir("idforget");
     std::string err;
@@ -579,14 +756,16 @@ void test_pins_unicode_and_long_tags() {
 void test_pins_reject_bad_tags() {
     fs::path d = fresh_dir("pinsb");
     Pins p(d);
-    // Tags that cannot be stored are still checked in memory (a New answer means "pinned for this session"), but never
-    // reach the file, so the file cannot be broken by a hostile name.
-    CHECK(p.check("a\tb#1", pub_n(1)) == Pins::PinResult::New);
-    CHECK(p.check("a\nb#1", pub_n(1)) == Pins::PinResult::New);
-    CHECK(p.check("a\x01" "b#1", pub_n(1)) == Pins::PinResult::New);
-    CHECK(p.check("", pub_n(1)) == Pins::PinResult::New);
-    CHECK(p.check(std::string(65, 'q'), pub_n(1)) == Pins::PinResult::New);
+    // A tag that cannot be stored is refused (Invalid), never pinned, never written: the file cannot be broken by a hostile name.
+    CHECK(p.check("a\tb#1", pub_n(1)) == Pins::PinResult::Invalid);
+    CHECK(p.check("a\nb#1", pub_n(1)) == Pins::PinResult::Invalid);
+    CHECK(p.check("a\x01" "b#1", pub_n(1)) == Pins::PinResult::Invalid);
+    CHECK(p.check("", pub_n(1)) == Pins::PinResult::Invalid);
+    CHECK(p.check(std::string(65, 'q'), pub_n(1)) == Pins::PinResult::Invalid);
+    CHECK(p.check("a\tb#1", pub_n(1)) == Pins::PinResult::Invalid);  // asked again: still Invalid, not "New" or "Same"
     CHECK(!p.accept_change("a\tb#1", pub_n(2)));
+    CHECK(p.size() == 0 && !p.last_error().empty());
+    CHECK(!present(d / "pins.json"));
     Pins q(d);
     CHECK(q.size() == 0 && !q.was_reset());
     cleanup(d);
@@ -630,38 +809,48 @@ void test_pins_corrupt_file() {
 
 void test_pins_oversize_refused() {
     std::string hex(64, 'b');
-    // More than 1 MiB.
-    {
-        std::string big = "skypc-pins 1\n";
-        std::size_t i = 0;
-        while (big.size() <= (1u << 20)) {
-            char buf[32];
-            std::snprintf(buf, sizeof buf, "T%zu", i++);
-            big += std::string(buf) + "\t" + hex + "\n";
-        }
-        check_pins_file_bad("over 1 MiB", to_bytes(big));
-    }
-    // 10001 pins in under 1 MiB.
+    // More bytes than the biggest legal file (by size alone: the content is a single valid pin plus padding).
+    check_pins_file_bad("over the byte cap", to_bytes("skypc-pins 1\nMew#1\t" + hex + "\n" + std::string(kMaxPinsFileBytes, ' ')));
+    // 10001 pins (small tags: well under the byte cap).
     {
         std::string many = "skypc-pins 1\n";
         for (std::size_t i = 0; i < kMaxPins + 1; i++) many += "t" + std::to_string(i) + "\t" + hex + "\n";
-        CHECK(many.size() < (1u << 20));
+        CHECK(many.size() < kMaxPinsFileBytes);
         check_pins_file_bad("10001 pins", to_bytes(many));
     }
-    // Exactly 10000 is fine.
+    // Exactly kMaxPins pins of the longest legal tag: the biggest file the code itself can write must load, must survive a
+    // rewrite (accept_change) and reload without a reset.
     {
         fs::path d = fresh_dir("pinsmax");
         std::string many = "skypc-pins 1\n";
-        for (std::size_t i = 0; i < kMaxPins; i++) many += "t" + std::to_string(i) + "\t" + hex + "\n";
+        std::string first;
+        for (std::size_t i = 0; i < kMaxPins; i++) {
+            std::string num = std::to_string(i);
+            std::string tag = std::string(kMaxTagBytes - num.size(), 'a') + num;  // exactly 64 bytes
+            if (i == 0) first = tag;
+            many += tag + "\t" + hex + "\n";
+        }
+        CHECK(many.size() <= kMaxPinsFileBytes);
         spit(d / "pins.json", to_bytes(many));
         Pins p(d);
         CHECK(!p.was_reset() && p.size() == kMaxPins);
-        // The 10001st evicts the oldest (it never grows past the cap, never fails).
-        CHECK(p.check("fresh#1", pub_n(1)) == Pins::PinResult::New);
-        CHECK(p.size() == kMaxPins);
-        CHECK(p.check("fresh#1", pub_n(1)) == Pins::PinResult::Same);
-        CHECK(!p.pinned("t0").has_value());
-        CHECK(p.pinned("t1").has_value());
+        // At the cap: an existing pin still answers; an unknown tag is Full, is not pinned, and changes nothing.
+        CHECK(p.check(first, Pub{}) == Pins::PinResult::Changed);
+        Pub same;
+        for (auto& b : same) b = 0xBB;
+        CHECK(p.check(first, same) == Pins::PinResult::Same);
+        CHECK(p.check("fresh#1", pub_n(1)) == Pins::PinResult::Full);
+        CHECK(p.check("fresh#1", pub_n(1)) == Pins::PinResult::Full);
+        CHECK(!p.last_error().empty());
+        CHECK(p.size() == kMaxPins && !p.pinned("fresh#1").has_value());
+        CHECK(p.pinned(first).has_value());  // nothing was evicted
+        CHECK(!p.accept_change("fresh#1", pub_n(1)));
+        // A rewrite of the full file (a change of an existing pin) round-trips.
+        CHECK(p.accept_change(first, pub_n(7)));
+        CHECK(slurp(d / "pins.json").size() == many.size());
+        Pins q(d);
+        CHECK(!q.was_reset() && q.size() == kMaxPins);
+        CHECK(q.check(first, pub_n(7)) == Pins::PinResult::Same);
         cleanup(d);
     }
 }
@@ -738,6 +927,16 @@ int main() {
     test_recovery_roundtrip();
     test_recovery_refused();
     test_recovery_repairs_a_corrupt_file();
+    test_backup_failure_load();
+    test_backup_failure_import();
+    test_write_atomic_new();
+    test_concurrent_creation();
+    test_import_does_not_replace();
+#ifndef _WIN32
+    test_unreadable_folder_is_not_missing();
+#endif
+    test_orphan_tag_kept();
+    test_recovery_bom_and_blank_lines();
     test_forget();
     test_pins_new_same_changed();
     test_pins_exact_tags();

@@ -24,6 +24,10 @@
 // bytes). It holds the secret seed: the UI says so. Import ignores case, spaces, hyphens and lines outside the markers and
 // refuses a wrong checksum, unknown version, bad base32, or an invalid tag.
 //
+// One instance rule: the data folder belongs to one running copy of the game. The key file is nevertheless created with a
+// no-replace write, so two copies starting on an empty folder end up with the same key (the loser loads the winner's file);
+// everything else (tag file, pins, E2E blobs) is last writer wins and not meant to be shared between running copies.
+//
 // Threading: none of this is thread safe; the owner serialises calls. All of it may block on the disk (fsync): call it from
 // the service thread or at start-up, not from a frame.
 //
@@ -45,8 +49,9 @@
 namespace skyonline {
 
 constexpr std::size_t kMaxTagBytes = 64;
-constexpr std::size_t kMaxPinsFileBytes = 1u << 20;  // a bigger pins file is treated as corrupt
-constexpr std::size_t kMaxPins = 10000;               // the oldest pin is dropped beyond this
+constexpr std::size_t kMaxPins = 10000;  // a pin is never dropped: at this many, an unknown tag is answered Full
+// The biggest legal pins file: the header, then kMaxPins lines of (64-byte tag, tab, 64 hex, newline). A bigger file is corrupt.
+constexpr std::size_t kMaxPinsFileBytes = kMaxPins * (kMaxTagBytes + 1 + 64 + 1) + 16;
 
 // A tag the client may store: 1..64 bytes, valid UTF-8, no control characters (C0, DEL, C1: this includes tab and newline).
 bool valid_tag(const std::string& tag);
@@ -57,6 +62,12 @@ bool valid_tag(const std::string& tag);
 // others, not even for a moment. On failure the old file is untouched, the temp file is removed, and `error` (if given) says
 // why. Creates no folders.
 bool write_atomic(const std::filesystem::path& path, const Bytes& data, bool user_only, std::string* error = nullptr);
+
+// The same, but never replaces: the file appears (complete, as in write_atomic) only if `path` did not exist. `existed` is set
+// when it did, or appeared meanwhile (another copy of the game won the race); the return value is then false and the caller
+// loads that file. POSIX: link() (renameat2 RENAME_NOREPLACE where hard links are missing); Windows: MoveFileExW without
+// MOVEFILE_REPLACE_EXISTING (untested, like the rest of the Windows branch).
+bool write_atomic_new(const std::filesystem::path& path, const Bytes& data, bool user_only, bool& existed, std::string* error = nullptr);
 
 // Reads a whole file (at most `max_bytes`; a bigger file fails). False on any error; `out` is emptied.
 bool read_file(const std::filesystem::path& path, Bytes& out, std::size_t max_bytes, std::string* error = nullptr);
@@ -75,11 +86,17 @@ public:
     std::string tag() const { return tag_; }
     bool set_tag(std::string tag, std::string* error = nullptr);
 
-    // The recovery text block (see above). Contains the secret seed.
+    // The recovery text block (see above). THIS TEXT IS THE ACCOUNT: anyone who holds it can become this player. Never log it,
+    // put it in a bug report, a screenshot or a save; the UI shows it once and tells the player to keep it private. The key pins
+    // are NOT part of it: after a recovery every friend's key is pinned again as New (the warning for a swapped key is lost
+    // once, never silently turned into a wrong answer).
     Bytes export_recovery() const;
     // Parses a recovery block and writes it as dir/online_key.bin (and the tag it carries, if any). Refuses when `dir` already
     // has a key file, unless `replace_existing` (the recovery path for a corrupt file; the old file, valid or not, is first
-    // copied to online_key.bin.bad). nullopt with `error` on a bad block or a failed write; nothing is changed then.
+    // copied to online_key.bin.bad; if that copy cannot be kept the old key is left alone and the import fails). Without
+    // `replace_existing` the key file is created with a no-replace write, so a key that appeared meanwhile is never overwritten.
+    // nullopt with `error` on a bad block or a failed write; nothing is changed then. On success `error` may still hold a
+    // warning (the key is in place but its account tag could not be saved); the old tag file, if any, is moved to .bad.
     static std::optional<Identity> import_recovery(const Bytes& text, const std::filesystem::path& dir, std::string& error,
                                                    bool replace_existing = false);
 
@@ -98,18 +115,25 @@ private:
 
 // Key pins: trust on first use of the Ed25519 key per tag (wire doc section 1). A tag whose key changed is `Changed` until the
 // player decides: check() never overwrites a pin, only accept_change() does. A corrupt, oversize or unreadable pins file is
-// renamed pins.json.bad and treated as empty (so every tag is pinned again as New: a warning is lost, never a crash).
+// renamed pins.json.bad and treated as empty (so every tag is pinned again as New: a warning is lost, never a crash; the UI must
+// tell the player when was_reset() is true).
 class Pins {
 public:
-    enum class PinResult { New, Same, Changed };
+    // New: pinned now. Same: matches the pin. Changed: another key is pinned: refuse the tag's room joins until the player
+    // decides. Full: 10000 tags are pinned and this one is unknown: NOT pinned, refuse the join (pins are never evicted: a
+    // hostile server could otherwise push a friend's pin out with invented tags and then present a new key). Invalid: the tag
+    // is not storable (valid_tag): refuse it. Callers (Tasks 6/8/10) pin only for an actual join or accepted friend, not for
+    // every tag a listing shows, and must show was_reset() and last_error() to the player.
+    enum class PinResult { New, Same, Changed, Full, Invalid };
 
     // Loads dir/pins.json (a missing file is an empty set).
     explicit Pins(std::filesystem::path dir);
 
     // New: the tag was unknown; it is pinned now and the file rewritten atomically (if that fails the pin still holds in memory
-    // and last_error() says so). Same: the key matches. Changed: another key is pinned: nothing is stored.
+    // and last_error() says so). Same: the key matches. Changed: another key is pinned: nothing is stored. Full, Invalid: see
+    // PinResult; nothing is stored and last_error() says why.
     PinResult check(const std::string& tag, const std::array<std::uint8_t, 32>& ed_pub);
-    // The player accepted the new key for this tag: replaces the pin (or adds it) and persists. False for an invalid tag or
+    // The player accepted the new key for this tag: replaces the pin (or adds it) and persists. False for an invalid tag, a new tag at the cap, or
     // when the write failed (the pin still changed in memory).
     bool accept_change(const std::string& tag, const std::array<std::uint8_t, 32>& ed_pub);
 

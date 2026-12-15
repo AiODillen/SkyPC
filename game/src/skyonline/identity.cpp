@@ -14,6 +14,7 @@
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -64,10 +65,19 @@ fs::path with_suffix(const fs::path& p, const std::string& suffix) {
     return r;
 }
 
-bool path_exists(const fs::path& p) {
+// Missing only when the system says so (ENOENT / ENOTDIR). Any other stat failure (EACCES, EIO, ...) is Error: the caller must
+// not treat a file it cannot see as absent (it would create a new key next to an unreadable one).
+enum class Presence { Missing, Present, Error };
+Presence probe(const fs::path& p) {
     std::error_code ec;
-    return fs::exists(fs::symlink_status(p, ec));
+    fs::file_status st = fs::symlink_status(p, ec);
+    if (ec) {
+        return (ec == std::errc::no_such_file_or_directory || ec == std::errc::not_a_directory) ? Presence::Missing : Presence::Error;
+    }
+    return fs::exists(st) ? Presence::Present : Presence::Missing;
 }
+// Conservative: anything but "certainly missing" counts as there (used to pick free names).
+bool path_exists(const fs::path& p) { return probe(p) != Presence::Missing; }
 
 // ---- UTF-8 ----
 
@@ -121,18 +131,20 @@ bool move_to_bad(const fs::path& p) {
     return false;
 }
 
-// Keeps a copy of a damaged secret file as .bad (the same bytes are not copied twice).
-void keep_bad_copy(const fs::path& p, const Bytes& content) {
+// Keeps a copy of a damaged (or about-to-be-replaced) secret file as .bad (the same bytes are not copied twice). False if no
+// copy exists afterwards (all 100 names taken by other content, or the write failed): the caller must not go on destroying the
+// original or claim that a copy was kept.
+bool keep_bad_copy(const fs::path& p, const Bytes& content) {
     for (int n = 1; n <= 100; n++) {
         fs::path to = bad_name(p, n);
         if (path_exists(to)) {
             Bytes have;
-            if (read_file(to, have, kMaxKeyFileRead) && have == content) return;
+            if (read_file(to, have, kMaxKeyFileRead) && have == content) return true;
             continue;
         }
-        write_atomic(to, content, true);
-        return;
+        return write_atomic(to, content, true);
     }
+    return false;
 }
 
 // ---- base32 (RFC 4648, no padding) ----
@@ -210,7 +222,9 @@ namespace {
 std::string win_error(const char* what) { return std::string(what) + " failed (Win32 error " + std::to_string(GetLastError()) + ")"; }
 }  // namespace
 
-bool write_atomic(const fs::path& path, const Bytes& data, bool user_only, std::string* error) {
+namespace {
+bool write_impl(const fs::path& path, const Bytes& data, bool user_only, std::string* error, bool replace, bool* existed) {
+    if (existed) *existed = false;
     fs::path tmp = with_suffix(path, ".tmp" + std::to_string(GetCurrentProcessId()) + "_" + std::to_string(g_tmp_counter++));
 
     SECURITY_ATTRIBUTES sa{};
@@ -266,17 +280,28 @@ bool write_atomic(const fs::path& path, const Bytes& data, bool user_only, std::
         set_err(error, win_error("flushing"));
     }
     CloseHandle(h);
-    if (ok && !MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    // Without MOVEFILE_REPLACE_EXISTING the move fails when the target exists: the create-if-absent primitive.
+    if (ok && !MoveFileExW(tmp.c_str(), path.c_str(), (replace ? MOVEFILE_REPLACE_EXISTING : 0) | MOVEFILE_WRITE_THROUGH)) {
         ok = false;
-        set_err(error, win_error("replacing the file"));
+        DWORD e = GetLastError();
+        if (!replace && (e == ERROR_ALREADY_EXISTS || e == ERROR_FILE_EXISTS)) {
+            if (existed) *existed = true;
+            set_err(error, "the file already exists");
+        } else {
+            SetLastError(e);
+            set_err(error, win_error("replacing the file"));
+        }
     }
     if (!ok) DeleteFileW(tmp.c_str());
     return ok;
 }
+}  // namespace
 
 #else
 
-bool write_atomic(const fs::path& path, const Bytes& data, bool user_only, std::string* error) {
+namespace {
+bool write_impl(const fs::path& path, const Bytes& data, bool user_only, std::string* error, bool replace, bool* existed) {
+    if (existed) *existed = false;
     int fd = -1;
     fs::path tmp;
     // The mode is given to open() itself (a chmod afterwards would leave a window), minus the umask for non-secret files.
@@ -309,9 +334,31 @@ bool write_atomic(const fs::path& path, const Bytes& data, bool user_only, std::
         ok = false;
         set_err(error, errno_text("cannot close"));
     }
-    if (ok && ::rename(tmp.c_str(), path.c_str()) != 0) {
+    if (ok && replace && ::rename(tmp.c_str(), path.c_str()) != 0) {
         ok = false;
         set_err(error, errno_text("cannot replace the file"));
+    }
+    if (ok && !replace) {
+        // Create-if-absent: link() publishes the finished file under its name or fails with EEXIST, never replacing (a plain
+        // rename() would, and a reader must never see a half-written key either).
+        int e = ::link(tmp.c_str(), path.c_str()) == 0 ? 0 : errno;
+#ifdef __linux__
+        if (e != 0 && e != EEXIST) {
+            // Some file systems (FAT, some network shares) have no hard links: renameat2 can refuse to replace instead.
+            e = ::syscall(SYS_renameat2, AT_FDCWD, tmp.c_str(), AT_FDCWD, path.c_str(), 1u /* RENAME_NOREPLACE */) == 0 ? 0 : errno;
+        }
+#endif
+        if (e == EEXIST) {
+            if (existed) *existed = true;
+            set_err(error, "the file already exists");
+            ok = false;
+        } else if (e != 0) {
+            errno = e;
+            set_err(error, errno_text("cannot create the file"));
+            ok = false;
+        }
+        ::unlink(tmp.c_str());  // after link() the temp name is a second name of the file; after a failure it is litter
+        if (!ok) return false;
     }
     if (!ok) {
         ::unlink(tmp.c_str());
@@ -326,8 +373,17 @@ bool write_atomic(const fs::path& path, const Bytes& data, bool user_only, std::
     }
     return true;
 }
+}  // namespace
 
 #endif
+
+bool write_atomic(const fs::path& path, const Bytes& data, bool user_only, std::string* error) {
+    return write_impl(path, data, user_only, error, true, nullptr);
+}
+
+bool write_atomic_new(const fs::path& path, const Bytes& data, bool user_only, bool& existed, std::string* error) {
+    return write_impl(path, data, user_only, error, false, &existed);
+}
 
 bool read_file(const fs::path& path, Bytes& out, std::size_t max_bytes, std::string* error) {
     out.clear();
@@ -432,46 +488,59 @@ std::optional<Identity> Identity::load_or_create(const fs::path& dir, std::strin
         return std::nullopt;
     }
     fs::path kp = dir / kKeyFile;
-    if (path_exists(kp)) {
-        Bytes f;
-        std::string why;
-        if (!read_file(kp, f, kMaxKeyFileRead, &why)) {
-            error = std::string("The online key file (") + kKeyFile + ") cannot be read: " + why + ". It was left as it is.";
+    // Two instances on one folder (or a restart racing a slow one): creation never replaces. The loser of the race finds the
+    // winner's file on its next lap and loads it, so both end up with the identity that is on disk.
+    for (int lap = 0; lap < 4; lap++) {
+        Presence pres = probe(kp);
+        if (pres == Presence::Error) {
+            error = std::string("The online key file (") + kKeyFile + ") cannot be looked at (a file system error). Nothing was changed.";
             return std::nullopt;
+        }
+        if (pres == Presence::Present) {
+            Bytes f;
+            std::string why;
+            if (!read_file(kp, f, kMaxKeyFileRead, &why)) {
+                error = std::string("The online key file (") + kKeyFile + ") cannot be read: " + why + ". It was left as it is.";
+                return std::nullopt;
+            }
+            std::array<std::uint8_t, 32> seed{};
+            if (!parse_key_file(f, seed, why)) {
+                bool kept = keep_bad_copy(kp, f);
+                error = std::string("The online key file (") + kKeyFile + ") is damaged: " + why + ". It was not changed, and " +
+                        (kept ? std::string("a copy was kept as ") + kKeyFile + ".bad" : std::string("a copy could not be kept (") + kKeyFile + ".bad names are taken or the folder is not writable)") +
+                        ". Import your recovery file, or delete the damaged file to start a new account (the old tag is lost).";
+                return std::nullopt;
+            }
+#ifndef _WIN32
+            struct stat st;
+            if (::stat(kp.c_str(), &st) == 0 && (st.st_mode & 077)) ::chmod(kp.c_str(), 0600);
+#endif
+            auto id = from_seed(seed, dir);
+            wipe(seed.data(), seed.size());
+            if (id) id->tag_ = load_tag(dir);
+            return id;
         }
         std::array<std::uint8_t, 32> seed{};
-        if (!parse_key_file(f, seed, why)) {
-            keep_bad_copy(kp, f);
-            error = std::string("The online key file (") + kKeyFile + ") is damaged: " + why + ". It was not changed, and a copy was kept as " +
-                    kKeyFile + ".bad. Import your recovery file, or delete the damaged file to start a new account (the old tag is lost).";
+        rng.bytes(seed.data(), seed.size());
+        std::string why;
+        bool existed = false;
+        Bytes f = make_key_file(seed);
+        bool ok = write_atomic_new(kp, f, true, existed, &why);
+        wipe(f.data(), f.size());
+        if (!ok) {
+            wipe(seed.data(), seed.size());
+            if (existed) continue;  // someone else created it first: load theirs
+            error = std::string("The online key file could not be written: ") + why;
             return std::nullopt;
         }
-#ifndef _WIN32
-        struct stat st;
-        if (::stat(kp.c_str(), &st) == 0 && (st.st_mode & 077)) ::chmod(kp.c_str(), 0600);
-#endif
         auto id = from_seed(seed, dir);
         wipe(seed.data(), seed.size());
-        if (id) id->tag_ = load_tag(dir);
+        // A tag file left from an earlier key is not this key's (kept aside, not deleted).
+        if (path_exists(dir / kAccountFile)) move_to_bad(dir / kAccountFile);
         return id;
     }
-    std::array<std::uint8_t, 32> seed{};
-    rng.bytes(seed.data(), seed.size());
-    std::string why;
-    Bytes f = make_key_file(seed);
-    bool ok = write_atomic(kp, f, true, &why);
-    wipe(f.data(), f.size());
-    if (!ok) {
-        wipe(seed.data(), seed.size());
-        error = std::string("The online key file could not be written: ") + why;
-        return std::nullopt;
-    }
-    auto id = from_seed(seed, dir);
-    wipe(seed.data(), seed.size());
-    // A tag file left from an earlier key is not this key's.
-    std::error_code rec;
-    fs::remove(dir / kAccountFile, rec);
-    return id;
+    error = "The online key file keeps changing under us (another copy of the game?). Nothing was changed.";
+    return std::nullopt;
 }
 
 bool Identity::set_tag(std::string tag, std::string* error) {
@@ -528,6 +597,7 @@ std::optional<Identity> Identity::import_recovery(const Bytes& text, const fs::p
     }
     // Lines between the header and END.
     std::string all(text.begin(), text.end());
+    if (all.compare(0, 3, "\xEF\xBB\xBF") == 0) all.erase(0, 3);  // a UTF-8 byte order mark (a file saved by a Windows editor)
     std::string data;
     bool in = false, done = false, saw_other_version = false;
     std::size_t pos = 0;
@@ -601,7 +671,14 @@ std::optional<Identity> Identity::import_recovery(const Bytes& text, const fs::p
         return std::nullopt;
     }
     fs::path kp = dir / kKeyFile;
-    if (path_exists(kp)) {
+    Presence pres = probe(kp);
+    if (pres == Presence::Error) {
+        wipe(seed.data(), seed.size());
+        error = std::string("The online key file (") + kKeyFile + ") cannot be looked at (a file system error). Nothing was changed.";
+        return std::nullopt;
+    }
+    bool replace = false;
+    if (pres == Presence::Present) {
         if (!replace_existing) {
             wipe(seed.data(), seed.size());
             error = "There is already an online key in this folder; it was not replaced.";
@@ -611,28 +688,40 @@ std::optional<Identity> Identity::import_recovery(const Bytes& text, const fs::p
         std::string why;
         if (!read_file(kp, old, kMaxKeyFileRead, &why)) {
             wipe(seed.data(), seed.size());
-            error = "The existing online key file cannot be read, so it cannot be backed up: " + why;
+            error = "The existing online key file cannot be read, so it cannot be backed up and was not replaced: " + why;
             return std::nullopt;
         }
-        keep_bad_copy(kp, old);
+        bool kept = keep_bad_copy(kp, old);
         wipe(old.data(), old.size());
+        if (!kept) {
+            wipe(seed.data(), seed.size());
+            error = std::string("The existing online key file could not be backed up (as ") + kKeyFile +
+                    ".bad), so it was not replaced. Free some space or remove old .bad files in the folder.";
+            return std::nullopt;
+        }
+        replace = true;
     }
     Bytes f = make_key_file(seed);
     std::string why;
-    bool ok = write_atomic(kp, f, true, &why);
+    bool existed = false;
+    bool ok = replace ? write_atomic(kp, f, true, &why) : write_atomic_new(kp, f, true, existed, &why);
     wipe(f.data(), f.size());
     if (!ok) {
         wipe(seed.data(), seed.size());
-        error = "The online key file could not be written: " + why;
+        error = existed ? "An online key was created in this folder just now (another copy of the game?); it was not replaced."
+                        : "The online key file could not be written: " + why;
         return std::nullopt;
     }
     auto id = from_seed(seed, dir);
     wipe(seed.data(), seed.size());
-    // The tag file of whatever key was here before is not this key's.
-    std::error_code rec;
-    fs::remove(dir / kAccountFile, rec);
-    if (id && !tag.empty() && !id->set_tag(tag)) {
-        // The key is in place; the server can tell the tag again.
+    // The tag file of whatever key was here before is not this key's (kept aside, not deleted).
+    if (path_exists(dir / kAccountFile)) move_to_bad(dir / kAccountFile);
+    if (id && !tag.empty()) {
+        std::string why_tag;
+        if (!id->set_tag(tag, &why_tag)) {
+            // The key is in place and valid: hand it back, but say what did not work (the server can tell the tag again).
+            error = "The key was restored, but its account tag could not be saved: " + why_tag;
+        }
     }
     return id;
 }
@@ -745,18 +834,11 @@ void Pins::put(const std::string& tag, const std::array<std::uint8_t, 32>& pub) 
     }
     keys_[tag] = pub;
     order_.push_back(tag);
-    if (order_.size() > kMaxPins) {
-        keys_.erase(order_.front());
-        order_.erase(order_.begin());
-    }
 }
 
 bool Pins::persist() {
     std::string text = kPinsHeader;
-    for (const std::string& tag : order_) {
-        if (!valid_tag(tag)) continue;  // kept in memory for this session only
-        text += tag + "\t" + hex_of(keys_[tag].data(), 32) + "\n";
-    }
+    for (const std::string& tag : order_) text += tag + "\t" + hex_of(keys_[tag].data(), 32) + "\n";
     std::error_code ec;
     fs::create_directories(path_.parent_path(), ec);
     std::string why;
@@ -769,10 +851,18 @@ bool Pins::persist() {
 }
 
 Pins::PinResult Pins::check(const std::string& tag, const std::array<std::uint8_t, 32>& ed_pub) {
+    if (!valid_tag(tag)) {
+        error_ = "The server sent a tag that cannot be pinned.";
+        return PinResult::Invalid;
+    }
     auto it = keys_.find(tag);
     if (it == keys_.end()) {
+        if (keys_.size() >= kMaxPins) {
+            error_ = "Too many pinned tags: this tag was not pinned.";
+            return PinResult::Full;
+        }
         put(tag, ed_pub);
-        if (valid_tag(tag)) persist();
+        persist();
         return PinResult::New;
     }
     return ct_equal(it->second.data(), ed_pub.data(), 32) ? PinResult::Same : PinResult::Changed;
@@ -780,6 +870,10 @@ Pins::PinResult Pins::check(const std::string& tag, const std::array<std::uint8_
 
 bool Pins::accept_change(const std::string& tag, const std::array<std::uint8_t, 32>& ed_pub) {
     if (!valid_tag(tag)) return false;
+    if (!keys_.count(tag) && keys_.size() >= kMaxPins) {
+        error_ = "Too many pinned tags: this tag was not pinned.";
+        return false;
+    }
     put(tag, ed_pub);
     return persist();
 }
