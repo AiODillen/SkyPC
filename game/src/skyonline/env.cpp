@@ -9,7 +9,7 @@ namespace skyonline {
 
 std::uint64_t Clock::now_ms() const {
     using namespace std::chrono;
-    return std::uint64_t(duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count());
+    return std::uint64_t(duration_cast<milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
 }
 
 void Clock::sleep_ms(std::uint64_t ms) {

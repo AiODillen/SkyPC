@@ -151,6 +151,14 @@ int main() {
         std::memset(small_r.data(), 0, 32);
         small_r[0] = 1;
         CHECK(!ed25519_verify(keys.pub, canonical, small_r));
+        // a non-canonical public key encoding: y = p + 1 (ec ff .. ff 7f + 1 = ee ff .. ff 7f) is the identity again
+        // (small-order, too), and y = p + 3 is y = 3 written past the field modulus; both are refused
+        auto noncanon = filled<32>(0xff);
+        noncanon[0] = 0xee;
+        noncanon[31] = 0x7f;
+        CHECK(!ed25519_verify(noncanon, canonical, http_sig));
+        noncanon[0] = 0xf0;  // p + 3 (p = ed ff .. ff 7f)
+        CHECK(!ed25519_verify(noncanon, canonical, http_sig));
         // S + L (the group order) is the same scalar but not canonical: refused
         static const std::uint8_t L[32] = {0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7,
                                            0xa2, 0xde, 0xf9, 0xde, 0x14, 0,    0,    0,    0,    0,    0,
@@ -238,6 +246,20 @@ int main() {
         Bytes back;
         CHECK(open_seal(s1, bob_pub, bob, back) && back == msg);
         CHECK(!open_seal(s1, alice_pub, alice, back));
+
+        // a small-order recipient key (a guest's KEYX can name one): no box, an empty result, never a buffer of zeros
+        const std::array<std::uint8_t, 32> zero_key{};
+        CHECK(seal_box(msg, zero_key).empty());
+        auto one_pt = std::array<std::uint8_t, 32>{};
+        one_pt[0] = 1;  // u = 1: order 4
+        CHECK(seal_box(msg, one_pt).empty());
+        auto order8 = hexa<32>("e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800");  // order 8
+        CHECK(seal_box(msg, order8).empty());
+        auto p_minus_1 = filled<32>(0xff);  // u = p - 1 (order 2)
+        p_minus_1[0] = 0xec;
+        p_minus_1[31] = 0x7f;
+        CHECK(seal_box(msg, p_minus_1).empty());
+        CHECK(seal_box(Bytes{}, bob_pub).size() == 48);  // an empty message still seals
     }
 
     // ---- section 6 / 8: APP AEAD (xchacha20poly1305_ietf) ----
