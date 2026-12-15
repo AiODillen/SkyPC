@@ -453,4 +453,23 @@ if(TARGET sodium)
     target_link_libraries(test_online_identity PRIVATE Threads::Threads)
   endif()
   add_test(NAME online_identity COMMAND test_online_identity)
+
+  # Signed API client (game/src/skyonline/json.cpp, api.cpp) and the HTTP pieces it needs (game/src/http.cpp: timeout, response
+  # headers): over a fake Transport, so no network and no curl run.
+  add_executable(test_online_api test_online_api.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/api.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/json.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/identity.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/wire.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/crypto.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/env.cpp ${PROJECT_SOURCE_DIR}/game/src/http.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/process.cpp)
+  target_include_directories(test_online_api PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+  target_compile_definitions(test_online_api PRIVATE
+    ONLINE_WIRE_DOC="${PROJECT_SOURCE_DIR}/docs/superpowers/specs/online-wire.md"
+    ONLINE_API_TMP="${CMAKE_CURRENT_BINARY_DIR}/online_api_tmp")
+  target_link_libraries(test_online_api PRIVATE sodium)
+  if(WIN32)
+    target_link_libraries(test_online_api PRIVATE advapi32 winhttp)
+  else()
+    target_link_libraries(test_online_api PRIVATE Threads::Threads)
+  endif()
+  add_test(NAME online_api COMMAND test_online_api)
 endif()

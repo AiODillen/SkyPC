@@ -58,6 +58,24 @@ std::array<std::uint8_t, 32> sha256_32(const std::uint8_t* data, std::size_t n) 
     return out;
 }
 
+Sha256Stream::Sha256Stream() {
+    static_assert(sizeof(crypto_hash_sha256_state) <= sizeof(state_), "state_ is too small");
+    static_assert(alignof(crypto_hash_sha256_state) <= 8, "state_ is not aligned enough");
+    ready();
+    crypto_hash_sha256_init(reinterpret_cast<crypto_hash_sha256_state*>(state_));
+}
+
+void Sha256Stream::update(const std::uint8_t* data, std::size_t n) {
+    static const std::uint8_t none = 0;
+    crypto_hash_sha256_update(reinterpret_cast<crypto_hash_sha256_state*>(state_), data ? data : &none, n);
+}
+
+std::array<std::uint8_t, 32> Sha256Stream::final() {
+    std::array<std::uint8_t, 32> out{};
+    crypto_hash_sha256_final(reinterpret_cast<crypto_hash_sha256_state*>(state_), out.data());
+    return out;
+}
+
 std::array<std::uint8_t, 32> hmac_sha256(const Bytes& key, const Bytes& msg) {
     ready();
     std::array<std::uint8_t, 32> out{};

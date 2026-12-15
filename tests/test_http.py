@@ -23,6 +23,18 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(2)
         if path == "/hang":
             time.sleep(8)
+        if path in ("/headers", "/headers-date", "/headers-none"):
+            self.send_response(401)
+            if path == "/headers":
+                self.send_header("x-SERVER-time", "1800000000123")
+                self.send_header("RETRY-after", "7")
+            elif path == "/headers-date":
+                self.send_header("X-Server-Time", "tomorrow")
+                self.send_header("Retry-After", "Wed, 21 Oct 2026 07:28:00 GMT")
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+            return
         if path == "/redirect":
             self.send_response(302)
             self.send_header("Location", "/ok")
@@ -91,6 +103,25 @@ class HttpTest(unittest.TestCase):
                 self.assertEqual(got["type"], "application/json")
         got = json.loads(self.run_cli("GET", "/ok", "--header", "X-Extra: 7")[1])
         self.assertEqual((got["extra"], got["auth"]), ("7", None))
+
+    def test_response_headers(self):
+        first, rest = self.run_cli("GET", "/headers", "--print-headers")
+        self.assertEqual((first, rest), ("status 401", "server-time 1800000000123\nretry-after 7\n{}"))
+        self.assertEqual(self.run_cli("GET", "/headers-date", "--print-headers")[1], "server-time none\nretry-after none\n{}")
+        self.assertEqual(self.run_cli("GET", "/headers-none", "--print-headers")[1], "server-time none\nretry-after none\n{}")
+        # the redirect's headers are not the final answer's when the redirect was followed
+        self.assertEqual(self.run_cli("GET", "/redirect", "--follow", "--print-headers")[1].split("\n")[:2],
+                         ["server-time none", "retry-after none"])
+        # the body is the body even when it looks like headers
+        self.assertEqual(self.run_cli("GET", "/ok")[0], "status 200")
+
+    def test_timeout(self):
+        # /slow answers after 2 s: the default (30 s) waits for it, --timeout 1 gives up
+        started = time.monotonic()
+        self.assertEqual(self.run_cli("GET", "/slow", "--timeout", "1")[0], "none")
+        self.assertLess(time.monotonic() - started, 1.9)
+        self.assertEqual(self.run_cli("GET", "/slow")[0], "status 200")
+        self.assertEqual(self.run_cli("GET", "/slow", "--timeout", "5")[0], "status 200")
 
     def test_statuses_are_returned(self):
         for status in (200, 401, 500):

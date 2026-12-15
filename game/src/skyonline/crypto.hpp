@@ -24,6 +24,18 @@ Bytes sha256(const Bytes& data);
 std::array<std::uint8_t, 32> sha256_32(const std::uint8_t* data, std::size_t n);
 std::array<std::uint8_t, 32> hmac_sha256(const Bytes& key, const Bytes& msg);
 
+// SHA-256 over pieces, for hot loops (the registration proof of work): a copyable state, no allocation. Copy a state that has
+// absorbed a common prefix, then update/final the copy.
+class Sha256Stream {
+public:
+    Sha256Stream();
+    void update(const std::uint8_t* data, std::size_t n);
+    std::array<std::uint8_t, 32> final();  // the state is spent afterwards (copy it first to go on)
+
+private:
+    alignas(8) unsigned char state_[128];  // a crypto_hash_sha256_state (104 bytes); checked in crypto.cpp
+};
+
 // Ed25519 (RFC 8032). `secret` is libsodium's form: seed (32 bytes) followed by the public key (32 bytes).
 struct Ed25519Keys {
     std::array<std::uint8_t, 32> pub{};
