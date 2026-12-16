@@ -127,6 +127,12 @@ Id16 ticket_of(std::uint8_t b) {
 
 std::string hex_of(char c, int n = 32) { return std::string(std::size_t(n), c); }
 
+Key32 hash_of(std::uint8_t b) {
+    Key32 h;
+    h.fill(b);
+    return h;
+}
+
 struct Req {
     std::uint64_t at;
     std::string key, body;  // key: "METHOD /path" with 32-hex path segments as {id}
@@ -181,7 +187,7 @@ struct FakeNet {
         if (key == "POST /v1/listings/{id}/join") return resp(202, R"({"pending_id":")" + hex_of('d') + R"("})");
         if (key == "POST /v1/rooms") return resp(201, R"({"room":")" + hex_of('b') + R"(","ticket":")" + hex_of('c') + R"(","slot":0})");
         if (key == "POST /v1/rooms/{id}/invite") return resp(200, R"({"ok":true})");
-        if (key == "POST /v1/rooms/{id}/invite/accept") return resp(200, R"({"room":")" + hex_of('b') + R"(","ticket":")" + hex_of('e') + R"(","slot":2})");
+        if (key == "POST /v1/rooms/{id}/invite/accept") return resp(200, R"({"room":")" + hex_of('b') + R"(","ticket":")" + hex_of('e') + R"(","slot":2,"host_key_hash":")" + hex_of('a', 64) + R"("})");
         if (key == "POST /v1/joins/{id}/answer") return resp(200, R"({"ok":true})");
         if (key == "POST /v1/friends/request") return resp(200, R"({"status":"pending"})");
         if (key == "POST /v1/friends/requests/clear") return resp(200, R"({"cleared":0})");
@@ -740,11 +746,11 @@ void test_join_flow_as_guest() {
     CHECK(e.net.wait_count("POST /v1/listings/{id}/join", 1));
     CHECK(wait_until([&] { return e.snap().outgoing_joins.size() == 1; }));
     CHECK_EQ(e.snap().outgoing_joins[0].pending_id, hex_of('d'));
-    e.net.push_events(R"([{"type":"join_accepted","ticket":")" + hex_of('7') + R"("}])");
+    e.net.push_events(R"([{"type":"join_accepted","ticket":")" + hex_of('7') + R"(","host_key_hash":")" + hex_of('c', 64) + R"("}])");
     CHECK(wait_until([&] { return e.snap().outgoing_joins.empty(); }));
     auto g = e.svc->take_grants();
     CHECK_EQ(g.size(), 1u);
-    if (!g.empty()) CHECK(g[0].kind == RoomGrant::Kind::Guest && g[0].ticket == ticket_of(0x77));
+    if (!g.empty()) CHECK(g[0].kind == RoomGrant::Kind::Guest && g[0].ticket == ticket_of(0x77) && g[0].host_key_hash == hash_of(0xcc));
     // declined
     e.svc->post(Command::join_listing(hex_of('8')));
     CHECK(wait_until([&] { return e.snap().outgoing_joins.size() == 1; }));
@@ -759,7 +765,7 @@ void test_join_flow_as_guest() {
     CHECK(wait_until([&] { return e.snap().invites.empty(); }));
     auto g2 = e.svc->take_grants();
     CHECK_EQ(g2.size(), 1u);
-    if (!g2.empty()) CHECK(g2[0].kind == RoomGrant::Kind::Invite && g2[0].slot == 2 && g2[0].room == hex_of('b'));
+    if (!g2.empty()) CHECK(g2[0].kind == RoomGrant::Kind::Invite && g2[0].slot == 2 && g2[0].room == hex_of('b') && g2[0].host_key_hash == hash_of(0xaa));
 }
 
 void test_426_upgrade_required_stops_everything() {
@@ -1118,7 +1124,7 @@ void test_empty_answer_flood_is_paced() {
 }
 
 void test_grants_expire() {
-    const std::string ticket_event = R"([{"type":"join_accepted","ticket":")" + hex_of('7') + R"("}])";
+    const std::string ticket_event = R"([{"type":"join_accepted","ticket":")" + hex_of('7') + R"(","host_key_hash":")" + hex_of('c', 64) + R"("}])";
     {   // 29.999 s: still there, with its time
         Env e("grant_fresh");
         CHECK(e.online());
@@ -1146,7 +1152,7 @@ void test_grants_expire() {
         CHECK(e.net.wait_count("GET /v1/events", 2));
         e.sync();
         e.advance(31000);
-        e.net.push_events(R"([{"type":"join_accepted","ticket":")" + hex_of('8') + R"("}])");
+        e.net.push_events(R"([{"type":"join_accepted","ticket":")" + hex_of('8') + R"(","host_key_hash":")" + hex_of('c', 64) + R"("}])");
         CHECK(e.net.wait_count("GET /v1/events", 3));
         e.sync();
         auto g = e.svc->take_grants();

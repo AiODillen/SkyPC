@@ -234,6 +234,19 @@ std::optional<Id16> id16_of(const json::Value& v, const char* key, std::string* 
     return out;
 }
 
+// A key hash: exactly 64 lowercase hex digits (uppercase is refused: the server only ever sends lowercase).
+std::optional<Key32> hash32_of(const json::Value& v, const char* key, std::string* why) {
+    auto s = json::get_string(v, key);
+    if (!s || s->size() != 64) return fail(why, "a key hash is missing or not 64 hex digits");
+    Key32 out{};
+    for (std::size_t i = 0; i < 64; i++) {
+        const char c = (*s)[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return fail(why, "a key hash is not lowercase hex");
+    }
+    for (std::size_t i = 0; i < 32; i++) out[i] = std::uint8_t(hexval((*s)[2 * i]) * 16 + hexval((*s)[2 * i + 1]));
+    return out;
+}
+
 const json::Value* need_object(const json::Value& v, std::string* why) {
     if (!v.is_object()) {
         fail(why, "an object was expected");
@@ -375,8 +388,10 @@ std::optional<std::vector<Event>> events(const json::Value& v, std::string* why)
         } else if (*type == "join_accepted") {
             ev.type = Event::Type::JoinAccepted;
             auto t = id16_of(e, "ticket", why);
-            if (!t) return std::nullopt;
+            auto h = hash32_of(e, "host_key_hash", why);
+            if (!t || !h) return std::nullopt;
             ev.ticket = *t;
+            ev.host_key_hash = *h;
         } else if (*type == "join_declined") {
             ev.type = Event::Type::JoinDeclined;
             auto id = id_of(e, "id", why);
@@ -479,6 +494,14 @@ std::optional<RoomTicket> room_ticket(const json::Value& v, std::string* why) {
     auto slot = int_in(v, "slot", 0, 3, why);
     if (!room || !ticket || !slot) return std::nullopt;
     return RoomTicket{*room, *ticket, int(*slot)};
+}
+
+std::optional<GuestRoomTicket> guest_room_ticket(const json::Value& v, std::string* why) {
+    auto base = room_ticket(v, why);
+    if (!base) return std::nullopt;
+    auto h = hash32_of(v, "host_key_hash", why);
+    if (!h) return std::nullopt;
+    return GuestRoomTicket{base->room, base->ticket, base->slot, *h};
 }
 
 }  // namespace parse
@@ -1022,14 +1045,14 @@ Result<None> Api::invite(const std::string& room, const std::string& tag) {
     return ok_true_answer(m, doc);
 }
 
-Result<RoomTicket> Api::accept_invite(const std::string& room) {
+Result<GuestRoomTicket> Api::accept_invite(const std::string& room) {
     Call c;
     c.method = "POST", c.finder = true, c.ok_status = {200};
     if (!valid_hex_id(room)) c.refused = "the room id is not 32 hex digits";
     c.path_and_query = path_with_id("/v1/rooms/", room, "/invite/accept");
     json::Value doc;
     const auto m = perform(c, doc, true);
-    return typed<RoomTicket>(m, doc, parse::room_ticket);
+    return typed<GuestRoomTicket>(m, doc, parse::guest_room_ticket);
 }
 
 Result<None> Api::report_tag(const std::string& tag, int reason) {

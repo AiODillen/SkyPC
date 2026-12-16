@@ -116,6 +116,7 @@ struct Event {
     std::string id;      // JoinRequest, JoinDeclined: the pending join id (32 hex)
     std::string room;    // Invite: 32 hex
     Id16 ticket{};       // JoinAccepted
+    Key32 host_key_hash{};  // JoinAccepted: SHA-256 of the host's key as the server verified it (wire doc 2.7); never logged
 };
 struct Listing {
     std::string id;  // 32 hex
@@ -150,6 +151,14 @@ struct RoomTicket {
     Id16 ticket{};
     int slot = 0;
 };
+// The answer of an accepted invitation: a guest's ticket plus the host's key hash (wire doc 2.7), which the guest compares with
+// the key the relay announces for slot 0 (RelayLink::join's expected_host_hash). Never logged.
+struct GuestRoomTicket {
+    std::string room;  // 32 hex
+    Id16 ticket{};
+    int slot = 0;
+    Key32 host_key_hash{};
+};
 
 // Pure parsers of the answers (strict: a missing field, a field of another type, an out-of-range value or an array beyond its cap
 // is nullopt, `why` says which). Exposed for the tests.
@@ -169,6 +178,8 @@ std::optional<Published> published(const json::Value& v, std::string* why = null
 std::optional<Heartbeat> heartbeat(const json::Value& v, std::string* why = nullptr);
 std::optional<PendingJoin> pending_join(const json::Value& v, std::string* why = nullptr);
 std::optional<RoomTicket> room_ticket(const json::Value& v, std::string* why = nullptr);
+// invite/accept: room_ticket plus a strict `host_key_hash` (exactly 64 lowercase hex digits; missing is a failure)
+std::optional<GuestRoomTicket> guest_room_ticket(const json::Value& v, std::string* why = nullptr);
 }  // namespace parse
 
 // 32 lowercase-or-uppercase hex characters (an id the server issued); false for anything else, so that an id never carries a
@@ -242,7 +253,7 @@ public:
     Result<RoomTicket> create_room_for_listing(const std::string& listing_id);
     Result<RoomTicket> create_room_for_invite(const std::string& tag);
     Result<None> invite(const std::string& room, const std::string& tag);
-    Result<RoomTicket> accept_invite(const std::string& room);
+    Result<GuestRoomTicket> accept_invite(const std::string& room);
 
     // ---- reports (reason: 1 harassment, 2 cheating, 3 inappropriate name, 4 spam, 5 other) ----
     Result<None> report_tag(const std::string& tag, int reason);

@@ -150,6 +150,9 @@ struct RoomGrant {
     std::string room;  // 32 hex; empty for Guest (join_accepted carries only the ticket)
     Id16 ticket{};
     int slot = -1;     // -1: unknown (Guest)
+    // Guest and Invite: the host's key hash as the server told it (wire doc 2.7), the anchor for RelayLink::join's
+    // expected_host_hash (the relay is not trusted for the host's identity). All zero for Host. Never logged.
+    Key32 host_key_hash{};
     std::uint64_t issued_ms = 0;  // Clock time the service got it; a ticket is valid 30 s (wire doc 2.7)
 };
 

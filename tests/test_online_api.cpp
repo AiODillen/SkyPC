@@ -237,6 +237,7 @@ std::string path_of(const http::Request& r) {
 }
 
 std::string hex32(char c) { return std::string(32, c); }
+std::string hex64(char c) { return std::string(64, c); }
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // JSON
@@ -1171,8 +1172,13 @@ std::vector<Route> routes() {
     add({"room_invite", [R](Api& a) { auto r = a.create_room_for_invite("Misty#1234"); CHECK(r.ok && r.value.room == R); },
          "POST", "/v1/rooms", R"({"invite_tag":"Misty#1234"})", 201, R"({"room":")" + R + R"(","ticket":")" + hex32('d') + R"(","slot":0})", true, true, 30, 30});
     add({"invite", [R](Api& a) { CHECK(a.invite(R, "Misty#1234").ok); }, "POST", "/v1/rooms/" + R + "/invite", R"({"tag":"Misty#1234"})", 200, R"({"ok":true})", true, true, 30, 30});
-    add({"accept_invite", [R](Api& a) { auto r = a.accept_invite(R); CHECK(r.ok && r.value.slot == 2); },
-         "POST", "/v1/rooms/" + R + "/invite/accept", "", 200, R"({"room":")" + R + R"(","ticket":")" + hex32('e') + R"(","slot":2})", true, true, 30, 30});
+    add({"accept_invite", [R](Api& a) {
+             auto r = a.accept_invite(R);
+             CHECK(r.ok && r.value.slot == 2 && r.value.room == R && r.value.ticket[0] == 0xee);
+             CHECK(r.ok && r.value.host_key_hash[0] == 0xaa && r.value.host_key_hash[31] == 0xaa);
+         },
+         "POST", "/v1/rooms/" + R + "/invite/accept", "", 200,
+         R"({"room":")" + R + R"(","ticket":")" + hex32('e') + R"(","slot":2,"host_key_hash":")" + hex64('a') + R"("})", true, true, 30, 30});
     add({"report_tag", [](Api& a) { CHECK(a.report_tag("Misty#1234", 2).ok); }, "POST", "/v1/reports", R"({"tag":"Misty#1234","reason":2})", 200, R"({"ok":true})", false, true, 30, 30});
     add({"report_listing", [L](Api& a) { CHECK(a.report_listing(L, 5).ok); }, "POST", "/v1/reports", "{\"listing_id\":\"" + L + "\",\"reason\":5}", 200, R"({"ok":true})", false, true, 30, 30});
     return t;
@@ -1527,7 +1533,7 @@ void test_parsers_strict() {
     // events
     const std::string ticket = hex32('d');
     auto ev = parse::events(J(R"([{"type":"friend_request","tag":"A#0001"},{"type":"friend_accepted","tag":"B#0002"},{"type":"friend_online","tag":"C#0003"},
-        {"type":"join_request","id":")" + id + R"(","tag":"D#0004"},{"type":"join_accepted","ticket":")" + ticket + R"("},{"type":"join_declined","id":")" + id +
+        {"type":"join_request","id":")" + id + R"(","tag":"D#0004"},{"type":"join_accepted","ticket":")" + ticket + R"(","host_key_hash":")" + hex64('a') + R"("},{"type":"join_declined","id":")" + id +
                                 R"("},{"type":"invite","room":")" + id + R"(","tag":"E#0005"},{"type":"new_thing","x":[1,2]}])"));
     CHECK(ev.has_value());
     if (ev) {
@@ -1536,13 +1542,23 @@ void test_parsers_strict() {
             CHECK((*ev)[0].type == Event::Type::FriendRequest && (*ev)[0].tag == "A#0001");
             CHECK((*ev)[3].type == Event::Type::JoinRequest && (*ev)[3].id == id && (*ev)[3].tag == "D#0004");
             CHECK((*ev)[4].type == Event::Type::JoinAccepted && (*ev)[4].ticket[0] == 0xdd);
+            CHECK((*ev)[4].host_key_hash[0] == 0xaa && (*ev)[4].host_key_hash[31] == 0xaa);
             CHECK((*ev)[5].type == Event::Type::JoinDeclined && (*ev)[5].id == id);
             CHECK((*ev)[6].type == Event::Type::Invite && (*ev)[6].room == id && (*ev)[6].tag == "E#0005");
         }
     }
     rejects(parse::events, {R"({})", R"([1])", R"(["x"])", R"([{"type":5}])", R"([{"no_type":1}])", R"([{"type":"friend_request"}])", R"([{"type":"friend_request","tag":5}])",
                             R"([{"type":"join_request","id":"zz","tag":"A#1"}])", R"([{"type":"join_request","tag":"A#1"}])", R"([{"type":"join_accepted","ticket":"abcd"}])",
-                            R"([{"type":"join_accepted"}])", R"([{"type":"join_declined"}])", R"([{"type":"invite","room":"x","tag":"A#1"}])", R"([{"type":"friend_online","tag":""}])"},
+                            R"([{"type":"join_accepted"}])",
+                            // host_key_hash: missing, short, long, uppercase, non-hex, a number, null are all refused
+                            R"([{"type":"join_accepted","ticket":")" + ticket + R"("}])",
+                            R"([{"type":"join_accepted","ticket":")" + ticket + R"(","host_key_hash":")" + hex64('a').substr(1) + R"("}])",
+                            R"([{"type":"join_accepted","ticket":")" + ticket + R"(","host_key_hash":")" + hex64('a') + "a" + R"("}])",
+                            R"([{"type":"join_accepted","ticket":")" + ticket + R"(","host_key_hash":")" + hex64('A') + R"("}])",
+                            R"([{"type":"join_accepted","ticket":")" + ticket + R"(","host_key_hash":")" + hex64('g') + R"("}])",
+                            R"([{"type":"join_accepted","ticket":")" + ticket + R"(","host_key_hash":")" + hex32('a') + R"("}])",
+                            R"([{"type":"join_accepted","ticket":")" + ticket + R"(","host_key_hash":5}])",
+                            R"([{"type":"join_accepted","ticket":")" + ticket + R"(","host_key_hash":null}])", R"([{"type":"join_declined"}])", R"([{"type":"invite","room":"x","tag":"A#1"}])", R"([{"type":"friend_online","tag":""}])"},
             "events");
     {
         std::string big = "[";
@@ -1619,6 +1635,21 @@ void test_parsers_strict() {
                                  R"({"room":"x","ticket":")" + ticket + R"(","slot":1})", R"({"room":")" + id + R"(","ticket":")" + ticket + R"(","slot":4})",
                                  R"({"room":")" + id + R"(","ticket":")" + ticket + R"(","slot":-1})", R"({"room":")" + id + R"(","ticket":")" + ticket + R"(","slot":"1"})"},
             "room_ticket");
+    // the invite answer: the same, plus the host's key hash, strictly
+    const std::string gt = R"({"room":")" + id + R"(","ticket":")" + ticket + R"(","slot":2,"host_key_hash":")";
+    auto g = parse::guest_room_ticket(J(gt + hex64('7') + R"("})"));
+    CHECK(g.has_value());
+    if (g) CHECK(g->slot == 2 && g->room == id && g->ticket[0] == 0xdd && g->host_key_hash[0] == 0x77 && g->host_key_hash[31] == 0x77);
+    CHECK(parse::guest_room_ticket(J(gt + "0123456789abcdef" + hex64('f').substr(16) + R"("})")).has_value());
+    rejects(parse::guest_room_ticket,
+            {R"({"room":")" + id + R"(","ticket":")" + ticket + R"(","slot":2})",  // no host_key_hash: refused
+             gt + hex64('7').substr(1) + R"("})", gt + hex64('7') + "7" + R"("})", gt + hex64('A') + R"("})", gt + hex64('z') + R"("})",
+             gt + hex32('7') + R"("})", R"({"room":")" + id + R"(","ticket":")" + ticket + R"(","slot":2,"host_key_hash":7})",
+             R"({"room":")" + id + R"(","ticket":")" + ticket + R"(","slot":2,"host_key_hash":null})",
+             R"({"room":")" + id + R"(","ticket":")" + ticket + R"(","slot":2,"host_key_hash":["a"]})",
+             R"({"ticket":")" + ticket + R"(","slot":2,"host_key_hash":")" + hex64('7') + R"("})",  // the old fields still count
+             R"({"room":")" + id + R"(","ticket":")" + ticket + R"(","slot":9,"host_key_hash":")" + hex64('7') + R"("})", R"({})"},
+            "guest_room_ticket");
 }
 
 // A bad answer through the whole stack is bad_response with the status kept.
@@ -1649,6 +1680,21 @@ void test_bad_response_through_api() {
     e.fake.answers.clear();
     e.fake.answer(200, "[" + std::string(2 << 20, '0'));
     CHECK(e.api.friends().error_code == "bad_response");
+    // the answers a guest learns its room from need the host's key hash: without it (or with a bad one) bad_response, nothing usable
+    e.fake.answers.clear();
+    e.fake.answer(200, R"({"room":")" + hex32('c') + R"(","ticket":")" + hex32('e') + R"(","slot":2})");
+    auto ai = e.api.accept_invite(hex32('c'));
+    CHECK(!ai.ok && ai.status == 200 && ai.error_code == "bad_response");
+    e.fake.answers.clear();
+    e.fake.answer(200, R"([{"type":"join_accepted","ticket":")" + hex32('e') + R"("}])");
+    CHECK(e.api.events(1).error_code == "bad_response");
+    e.fake.answers.clear();
+    e.fake.answer(200, R"([{"type":"join_accepted","ticket":")" + hex32('e') + R"(","host_key_hash":")" + hex64('A') + R"("}])");
+    CHECK(e.api.events(1).error_code == "bad_response");
+    // the host's own room answer has no hash and needs none
+    e.fake.answers.clear();
+    e.fake.answer(201, R"({"room":")" + hex32('c') + R"(","ticket":")" + hex32('e') + R"(","slot":0})");
+    CHECK(e.api.create_room_for_listing(hex32('a')).ok);
     // the success carries the server clock
     e.fake.answers.clear();
     e.fake.answer(200, R"({"ok":true})", 777, 3);
@@ -1687,6 +1733,7 @@ void run_all_parsers(const json::Value& v) {
     (void)parse::heartbeat(v, &why);
     (void)parse::pending_join(v, &why);
     (void)parse::room_ticket(v, &why);
+    (void)parse::guest_room_ticket(v, &why);
 }
 
 constexpr std::string_view kMutateChars = "{}[]\",:0-.eE\\ntfu";
@@ -1755,12 +1802,13 @@ void test_fuzz() {
         R"({"ok":true})",
         R"([{"tag":"Ash#0001","status":"online","last_seen_s":null},{"tag":"Brock#0002","status":"in_dungeon","last_seen_s":4,"dungeon":7}])",
         R"({"incoming":["A#0001"],"outgoing":["B#0002","C#0003"]})",
-        R"([{"type":"friend_request","tag":"A#0001"},{"type":"join_request","id":")" + id + R"(","tag":"D#0004"},{"type":"join_accepted","ticket":")" + id + R"("},{"type":"invite","room":")" + id + R"(","tag":"E#1"},{"type":"x"}])",
+        R"([{"type":"friend_request","tag":"A#0001"},{"type":"join_request","id":")" + id + R"(","tag":"D#0004"},{"type":"join_accepted","ticket":")" + id + R"(","host_key_hash":")" + id + id + R"("},{"type":"invite","room":")" + id + R"(","tag":"E#1"},{"type":"x"}])",
         R"([{"id":")" + id + R"(","preset":1,"tags":[1,2,3],"place":3,"slots":2,"free":1,"build":"42-ab","rom":")" + rom + R"(","friends_only":false,"friend":true,"age_s":5,"tag":"H#1"}])",
         R"({"id":")" + id + R"(","expires_s":60,"muted_until_ms":1800000600000})",
         R"({"ok":true,"free":2})",
         R"({"pending_id":")" + id + R"("})",
         R"({"room":")" + id + R"(","ticket":")" + id + R"(","slot":2})",
+        R"({"room":")" + id + R"(","ticket":")" + id + R"(","slot":2,"host_key_hash":")" + id + id + R"("})",
         R"({"error":"upgrade_required","message":"old","min_build":5,"server_ms":9})",
     };
     int mutated_ok = 0;

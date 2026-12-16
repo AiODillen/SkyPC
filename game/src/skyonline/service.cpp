@@ -607,7 +607,7 @@ struct Service::Impl {
             case T::AcceptInvite: {
                 auto r = wcall([&](Api& a) { return a.accept_invite(c.text); });
                 if (report(r)) {
-                    push_grant({RoomGrant::Kind::Invite, r.value.room, r.value.ticket, r.value.slot});
+                    push_grant({RoomGrant::Kind::Invite, r.value.room, r.value.ticket, r.value.slot, r.value.host_key_hash});
                     edit([&](Snapshot& s) {
                         s.invites.erase(std::remove_if(s.invites.begin(), s.invites.end(), [&](const InviteEntry& i) { return i.room == c.text; }), s.invites.end());
                     });
@@ -915,7 +915,7 @@ struct Service::Impl {
                 break;
             }
             case T::JoinAccepted:
-                push_grant({RoomGrant::Kind::Guest, std::string(), ev.ticket, -1});
+                push_grant({RoomGrant::Kind::Guest, std::string(), ev.ticket, -1, ev.host_key_hash});
                 edit([&](Snapshot& s) {
                     auto it = std::find_if(s.outgoing_joins.begin(), s.outgoing_joins.end(), [](const OutgoingJoin& j) { return j.state == OutgoingJoin::State::Waiting; });
                     if (it != s.outgoing_joins.end()) s.outgoing_joins.erase(it);
