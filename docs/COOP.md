@@ -180,12 +180,11 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   code differs: camera clamps, tile counts; peers run the host's width, letterboxed if their aspect differs).
 - Desync check: `state_hash()` every 60 frames; on a mismatch pause, resend the log, write a desync dump on both sides.
 - Disconnect: the leaving player's Pokémon goes to the AI; the host continues; only the host's save is written.
-- **Infrastructure (user, 2026-12-01): hosted on our aio server** (aio.rest, like the permuter container): the rendezvous
-  for room codes and the UDP relay fallback run there as one small service. It forwards packets only (no game state, no game
-  data). LAN, direct IP and VPN connections keep working without it.
-- Transport: UDP with a small reliable-ordered layer, ENet (MIT) or SDL3_net (zlib) (add a `LICENSING.md` row). v1 host
-  IP:port (LAN, port forward, Tailscale/ZeroTier); v2 room codes via a small rendezvous/relay server that only forwards
-  packets (holds no game state). Input is ~16 bytes/frame/player.
+- **Infrastructure (user, 2026-12-01): hosted on our aio server** (aio.rest, like the permuter container): accounts, the
+  list of open games, friends and a UDP relay run there as one small service (`server-rs/`, "Online play" below). It
+  forwards packets only (no game state, no game data). LAN, direct IP and VPN connections keep working without it.
+- Transport: our own small reliable-ordered layer over UDP (`netplay.cpp`), by address (LAN, port forward,
+  Tailscale/ZeroTier) or end-to-end encrypted through the relay. Input is ~16 bytes/frame/player.
 - Security: fixed-size packet parsing; the save file is the only larger transfer; nothing from a peer is executed or loaded.
 - Achievements: the host unlocks as usual; the client plays someone else's save and reports `casual` ("netplay") to
   RecompLauncher (proposal; user to confirm).
@@ -206,7 +205,7 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
    (ctest), starting from `ds_compare.cpp` and `follow_frame`.
 5. **Own views**: [x] online camera per peer ("Own views online" below); [ ] local split screen with two processes in
    one window.
-6. [x] **Netplay UI** ("The Co-op screens" below): Host / Join, address or room code, waiting screen, disconnect.
+6. [x] **Netplay UI** ("The Co-op screens" below): Host / Join by address, waiting screen, disconnect.
 
 ## Netplay, step 4 (done 2026-12-10, branch `online`)
 
@@ -248,6 +247,9 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 - Playing: "My game" > Open my game lists the game; "Find a game" asks to join; "Friends" invites. The room's ticket
   makes the game's connection (`online_play.{hpp,cpp}` over `skyonline::RelayLink`, end-to-end encrypted; the netplay
   session runs over it as over UDP). The relay and the other players see the player's IP address.
+- Leaving: "My game" > Leave the game (a guest) takes effect between two frames. A shared story ends for the guest (back
+  to the start screen) and goes on for the host alone; in seamless play both go on alone. While a guest, nothing else is
+  joined or opened, and a request to join waits.
 - Seamless (the default mode): open, join or accept at any time, also in the running game. A joiner arrives in town. Into
   a dungeon they come only through the vote when someone sets out: there is no joining a running dungeon.
 - Story together: host and guest both open, join or accept **on the start screen** (the guest plays the host's save, so
@@ -264,7 +266,9 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   session and every 1024 messages; a slow disk can show as a hitch).
 - Testing: `EOS_ONLINE_TEST=host|join` (and `EOS_ONLINE_TEST_AT=frame`) makes a run register, open and join by itself;
   `tools/online_server.py` starts a local server. ctest `netplay_online`, `seamless_online` (need
-  `server-rs/target/release/skypc-server`: `./dev server build --release`).
+  `server-rs/target/release/skypc-server`: `./dev server build --release`). The hooks are in test builds only
+  (`EOS_ONLINE_TEST_HOOKS`: `FFCC_BUILD_TESTS` without `FFCC_PACKAGE`); `netplay_online_leave` / `_kick` use
+  `EOS_ONLINE_TEST_LEAVE` / `_KICK=frame`.
 
 ## Own views online (done 2026-12-10)
 

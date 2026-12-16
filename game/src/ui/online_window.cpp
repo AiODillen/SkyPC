@@ -261,9 +261,12 @@ void OnlineWindow::header(Panes& p, Page page) {
                 pane.add_text("Old key: " + before)->SetClass("online-code", true);
                 pane.add_text("New key: " + after)->SetClass("online-code", true);
                 action(pane, "online-pin-trust", "Trust new key", [tag] { netapp::post(Command::accept_pin_change(tag)); });
-                action(pane, "online-pin-leave", "Leave", [this, mark] {
+                action(pane, "online-pin-leave", "Leave", [this, tag, mark] {
                     mDismissedPins.insert(mark);
-                    netapp::leave_room();
+                    // Only a room with this player in it is left: a warning about somebody else must not end the game.
+                    const auto members = netapp::members();
+                    if (std::any_of(members.begin(), members.end(), [&tag](const netapp::Member& m) { return m.tag == tag; }))
+                        netapp::leave_room();
                     mSignature.clear();  // (built again, without the warning)
                 });
             })
@@ -577,6 +580,7 @@ void OnlineWindow::build_game(Rml::Element* content) {
         row(p, "online-showtag", "showtag", "Show my tag", [] { return Rml::String(sShowTag ? "On" : "Off"); },
             [this](Pane& pane) {
                 pane.add_text("On: the list shows your tag as the host.");
+                pane.add_text("Players you accept see your tag either way.")->SetClass("online-note", true);
                 action(pane, "online-showtag-toggle", "Change", [] { sShowTag = !sShowTag; });
             })
             .on_pressed([] { sShowTag = !sShowTag; });

@@ -78,6 +78,12 @@ std::string clean_text(std::string_view untrusted, std::size_t max_chars) {
     return out;
 }
 
+std::string toast_text(std::string_view untrusted, std::size_t max_chars) {
+    std::string out = clean_text(untrusted, max_chars);
+    if (!out.empty() && out.front() == '<') out.insert(0, " ");
+    return out;
+}
+
 std::string escape_rml(std::string_view untrusted, std::size_t max_chars) {
     std::string out;
     for (const char c : clean_text(untrusted, max_chars)) {

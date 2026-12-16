@@ -239,6 +239,7 @@ struct Service::Impl {
     bool opts_changed = false, wake_flag = false;
     std::mutex pins_m, lifecycle_m;
     std::atomic<std::int64_t> clock_offset{0};  // the worker's Api's (server_now_ms)
+    std::atomic<bool> guest{false};             // set_guest
 
     std::atomic<bool> stop_flag{false}, worker_cancel{false}, events_cancel{false}, abort_register{false}, halted{false}, warmup_seen{false};
     std::atomic<std::uint64_t> pass_begin{0}, pass_end{0};
@@ -602,6 +603,7 @@ struct Service::Impl {
                 break;
             }
             case T::JoinListing: {
+                if (refused_as_guest()) break;
                 auto r = wcall([&](Api& a) { return a.join_listing(c.text); });
                 if (report(r))
                     edit([&](Snapshot& s) {
@@ -612,6 +614,7 @@ struct Service::Impl {
             }
             case T::AnswerJoin: exec_answer_join(c); break;
             case T::AcceptInvite: {
+                if (refused_as_guest()) break;
                 std::string inviter;
                 {
                     std::lock_guard<std::mutex> lk(m);
@@ -632,6 +635,7 @@ struct Service::Impl {
                 break;
             }
             case T::Invite: {
+                if (refused_as_guest()) break;
                 if (has_listing && !ensure_room()) break;
                 if (!live_room.empty()) {  // into the room the player already hosts
                     auto invited = wcall([&](Api& a) { return a.invite(live_room, c.text); });
@@ -657,8 +661,12 @@ struct Service::Impl {
             case T::DeleteAccount: exec_delete(); break;
             case T::RenewHostTicket:
                 room_for.clear();
-                if (has_listing) ensure_room();
-                else live_room.clear();
+                if (has_listing) {
+                    ensure_room();
+                } else {
+                    live_room.clear();
+                    set_error("The room could not be connected again. Invite again to make a new one.");
+                }
                 break;
             case T::Register:
             case T::CancelRegister:
@@ -859,6 +867,12 @@ struct Service::Impl {
         });
     }
 
+    bool refused_as_guest() {
+        if (!guest) return false;
+        set_error("You are in someone's game: leave it first.");
+        return true;
+    }
+
     void exec_answer_join(Command& c) {
         const bool autoanswer = c.number == 1;  // answered by the service itself: shown only if that fails
         const std::string id = c.text, tag = c.text2;
@@ -866,6 +880,10 @@ struct Service::Impl {
         auto fall_back_to_asking = [&] {
             if (autoanswer) show_join_request(id, tag, c.key_hash);
         };
+        if (accept && refused_as_guest()) {  // (the request stays: it can be answered after leaving)
+            fall_back_to_asking();
+            return;
+        }
         if (accept && !ensure_room()) {
             fall_back_to_asking();
             return;
@@ -882,7 +900,7 @@ struct Service::Impl {
     // ---- pins ----
 
     void exec_accept_pin(Command& c) {
-        std::array<std::uint8_t, 32> key{};
+        std::array<std::uint8_t, 32> key{}, hash{};
         bool found = false, key_known = true;
         {
             std::lock_guard<std::mutex> lk(m);
@@ -890,6 +908,7 @@ struct Service::Impl {
                 if (p.tag == c.text) {
                     key = p.new_key;
                     key_known = p.key_known;
+                    hash = p.new_hash;
                     found = true;
                 }
         }
@@ -900,7 +919,7 @@ struct Service::Impl {
         {
             std::lock_guard<std::mutex> lk(pins_m);
             if (key_known) ok = pins->accept_change(c.text, key);
-            else ok = pins->forget(c.text);
+            else ok = pins->accept_hash(c.text, hash);
             perr = pins->last_error();
             reset = pins->was_reset();
         }
@@ -952,7 +971,7 @@ struct Service::Impl {
             }
             case T::JoinRequest: {
                 const bool automatic = cur_opts.auto_accept && cur_opts.join_policy != JoinPolicy::Ask &&
-                                       (cur_opts.join_policy == JoinPolicy::Anyone || is_friend(ev.tag));
+                                       (cur_opts.join_policy == JoinPolicy::Anyone || is_friend(ev.tag)) && !guest;
                 if (automatic) {
                     Command c = Command::answer_join(ev.id, true);
                     c.number = 1;
@@ -1278,13 +1297,13 @@ Pins::PinResult Service::note_peer_key(const std::string& tag, const std::array<
     Impl& s = *impl_;
     if (!s.pins) return Pins::PinResult::Invalid;
     Pins::PinResult result;
-    std::optional<std::array<std::uint8_t, 32>> old;
+    std::optional<std::array<std::uint8_t, 32>> old;  // the hash the tag was held to
     std::string perr;
     bool reset;
     {
         std::lock_guard<std::mutex> lk(s.pins_m);
         result = s.pins->check(tag, ed_pub);
-        if (result == Pins::PinResult::Changed) old = s.pins->pinned(tag);
+        if (result == Pins::PinResult::Changed) old = s.pins->pinned_hash(tag);
         perr = s.pins->last_error();
         reset = s.pins->was_reset();
     }
@@ -1294,6 +1313,7 @@ Pins::PinResult Service::note_peer_key(const std::string& tag, const std::array<
         if (result != Pins::PinResult::Changed) return;
         for (PinChange& p : snap.pin_changed)
             if (p.tag == tag) {
+                p.key_known = true;
                 p.new_key = ed_pub;
                 p.new_fingerprint = Pins::fingerprint(ed_pub);
                 return;
@@ -1301,7 +1321,7 @@ Pins::PinResult Service::note_peer_key(const std::string& tag, const std::array<
         if (snap.pin_changed.size() >= kMaxPinChanges) return;
         PinChange p;
         p.tag = tag;
-        p.old_fingerprint = old ? Pins::fingerprint(*old) : std::string();
+        p.old_fingerprint = old ? Pins::fingerprint_of_hash(*old) : std::string();
         p.new_fingerprint = Pins::fingerprint(ed_pub);
         p.new_key = ed_pub;
         snap.pin_changed.push_back(std::move(p));
@@ -1312,20 +1332,23 @@ Pins::PinResult Service::note_peer_key(const std::string& tag, const std::array<
 void Service::note_peer_hash(const std::string& tag, const Key32& key_hash) {
     Impl& s = *impl_;
     if (!s.pins) return;
-    const auto old = s.pins->pinned(tag);
-    if (!old || key_hash_of(*old) == key_hash) return;
+    const auto old = s.pins->pinned_hash(tag);
+    if (!old || *old == key_hash) return;
     s.edit([&](Snapshot& snap) {
         for (const PinChange& p : snap.pin_changed)
             if (p.tag == tag) return;  // (a change seen with the whole key is worth more than its hash)
         if (snap.pin_changed.size() >= kMaxPinChanges) return;
         PinChange p;
         p.tag = tag;
-        p.old_fingerprint = Pins::fingerprint(*old);
+        p.old_fingerprint = Pins::fingerprint_of_hash(*old);
         p.new_fingerprint = Pins::fingerprint_of_hash(key_hash);
         p.key_known = false;
+        p.new_hash = key_hash;
         snap.pin_changed.push_back(std::move(p));
     });
 }
+
+void Service::set_guest(bool guest) { impl_->guest = guest; }
 
 Pins* Service::pins() { return impl_->pins.get(); }
 

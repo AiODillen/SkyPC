@@ -116,9 +116,10 @@ struct PinChange {
     std::string tag;
     std::string old_fingerprint, new_fingerprint;  // Pins::fingerprint, for the warning
     std::array<std::uint8_t, 32> new_key{};
-    // False: only the hash of the new key is known (the server named it for a join): accepting removes the pin, and the key
-    // that then arrives with that hash is pinned.
+    // False: only the hash of the new key is known (the server named it for a join): accepting keeps that hash with the
+    // pins (Pins::accept_hash), and only the key that has it is pinned afterwards.
     bool key_known = true;
+    std::array<std::uint8_t, 32> new_hash{};  // key_known false
 };
 
 // What the UI reads. Copyable; a plain value.
@@ -290,6 +291,9 @@ public:
     // As note_peer_key for a tag whose new key is known by its hash only (the server's host_key_hash differs from the pin):
     // puts the tag into Snapshot::pin_changed. Nothing when no key is pinned or the pinned one has that hash.
     void note_peer_hash(const std::string& tag, const Key32& key_hash);
+    // The player is a guest in someone's room (true) or not: meanwhile nobody is taken in (a join request waits, shown)
+    // and the commands that would open or enter another room are refused. Any thread.
+    void set_guest(bool guest);
     // The pins of this service, for the relay link (LinkDeps::pins; thread safe). Valid as long as the service.
     Pins* pins();
     // "Now" in the server's scale: the clock plus the offset the Api learned (LinkDeps::server_ms).

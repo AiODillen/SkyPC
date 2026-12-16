@@ -324,6 +324,13 @@ if(TARGET skypc AND FFCC_ROM)
       --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff>
       --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_online)
   set_tests_properties(netplay_online PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+  # A story shared online ends at once for the guest who leaves, or whom the host removes; the host plays on.
+  foreach(end leave kick)
+    add_test(NAME netplay_online_${end} COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py --online
+        --online-end ${end} --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff>
+        --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_online_${end})
+    set_tests_properties(netplay_online_${end} PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+  endforeach()
   # The two in different rooms, enemies attacking the guest: the games stay the same (pictures to look at beside them).
   add_test(NAME netplay_rooms COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py
       --rooms EOS_WARP_MONSTER=6,2 --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM}

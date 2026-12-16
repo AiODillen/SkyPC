@@ -800,23 +800,27 @@ Pins::Pins(fs::path dir) : path_(dir / kPinsFile) {
                 std::size_t tab = line.find('\t');
                 std::array<std::uint8_t, 32> key;
                 std::string tag = tab == std::string::npos ? "" : line.substr(0, tab);
-                if (tab == std::string::npos || !valid_tag(tag) || !unhex32(line.substr(tab + 1), key)) {
+                std::string value = tab == std::string::npos ? "" : line.substr(tab + 1);
+                const bool by_hash = !value.empty() && value[0] == '#';  // an accepted key hash, its key not seen yet
+                if (by_hash) value.erase(0, 1);
+                if (tab == std::string::npos || !valid_tag(tag) || !unhex32(value, key)) {
                     good = false;
                     why = "a line is not valid";
-                } else if (keys_.count(tag)) {
+                } else if (keys_.count(tag) || accepted_.count(tag)) {
                     good = false;
                     why = "a tag appears twice";
                 } else if (order_.size() >= kMaxPins) {
                     good = false;
                     why = "too many pins";
                 } else {
-                    keys_[tag] = key;
+                    (by_hash ? accepted_ : keys_)[tag] = key;
                     order_.push_back(tag);
                 }
             }
         }
     }
     if (!good) {
+        accepted_.clear();
         keys_.clear();
         order_.clear();
         was_reset_ = true;
@@ -833,12 +837,15 @@ void Pins::put(const std::string& tag, const std::array<std::uint8_t, 32>& pub) 
         return;
     }
     keys_[tag] = pub;
-    order_.push_back(tag);
+    if (!accepted_.erase(tag)) order_.push_back(tag);
 }
 
 bool Pins::persist() {
     std::string text = kPinsHeader;
-    for (const std::string& tag : order_) text += tag + "\t" + hex_of(keys_[tag].data(), 32) + "\n";
+    for (const std::string& tag : order_) {
+        const auto held = accepted_.find(tag);
+        text += tag + "\t" + (held != accepted_.end() ? "#" + hex_of(held->second.data(), 32) : hex_of(keys_[tag].data(), 32)) + "\n";
+    }
     std::error_code ec;
     fs::create_directories(path_.parent_path(), ec);
     std::string why;
@@ -858,7 +865,13 @@ Pins::PinResult Pins::check(const std::string& tag, const std::array<std::uint8_
     }
     auto it = keys_.find(tag);
     if (it == keys_.end()) {
-        if (keys_.size() >= kMaxPins) {
+        if (const auto held = accepted_.find(tag); held != accepted_.end()) {
+            if (key_hash_of(ed_pub) != held->second) return PinResult::Changed;
+            put(tag, ed_pub);
+            persist();
+            return PinResult::New;
+        }
+        if (order_.size() >= kMaxPins) {
             error_ = "Too many pinned tags: this tag was not pinned.";
             return PinResult::Full;
         }
@@ -872,7 +885,7 @@ Pins::PinResult Pins::check(const std::string& tag, const std::array<std::uint8_
 bool Pins::accept_change(const std::string& tag, const std::array<std::uint8_t, 32>& ed_pub) {
     std::lock_guard<std::mutex> lk(m_);
     if (!valid_tag(tag)) return false;
-    if (!keys_.count(tag) && keys_.size() >= kMaxPins) {
+    if (!keys_.count(tag) && !accepted_.count(tag) && order_.size() >= kMaxPins) {
         error_ = "Too many pinned tags: this tag was not pinned.";
         return false;
     }
@@ -880,22 +893,36 @@ bool Pins::accept_change(const std::string& tag, const std::array<std::uint8_t, 
     return persist();
 }
 
+bool Pins::accept_hash(const std::string& tag, const std::array<std::uint8_t, 32>& key_hash) {
+    std::lock_guard<std::mutex> lk(m_);
+    if (!valid_tag(tag)) return false;
+    const bool known = keys_.count(tag) || accepted_.count(tag);
+    if (!known && order_.size() >= kMaxPins) {
+        error_ = "Too many pinned tags: this tag was not pinned.";
+        return false;
+    }
+    keys_.erase(tag);
+    accepted_[tag] = key_hash;
+    if (!known) order_.push_back(tag);
+    return persist();
+}
+
+std::optional<std::array<std::uint8_t, 32>> Pins::pinned_hash(const std::string& tag) const {
+    std::lock_guard<std::mutex> lk(m_);
+    if (const auto it = keys_.find(tag); it != keys_.end()) return key_hash_of(it->second);
+    if (const auto it = accepted_.find(tag); it != accepted_.end()) return it->second;
+    return std::nullopt;
+}
+
 std::string Pins::tag_by_hash(const std::array<std::uint8_t, 32>& key_hash) const {
     std::lock_guard<std::mutex> lk(m_);
     std::string found;
-    for (const auto& [tag, pub] : keys_) {
-        if (key_hash_of(pub) != key_hash) continue;
-        if (!found.empty()) return {};
-        found = tag;
-    }
-    return found;
-}
-
-bool Pins::forget(const std::string& tag) {
-    std::lock_guard<std::mutex> lk(m_);
-    if (!keys_.erase(tag)) return false;
-    order_.erase(std::remove(order_.begin(), order_.end(), tag), order_.end());
-    return persist();
+    std::size_t matches = 0;
+    for (const auto& [tag, pub] : keys_)
+        if (key_hash_of(pub) == key_hash) found = tag, ++matches;
+    for (const auto& [tag, hash] : accepted_)
+        if (hash == key_hash) found = tag, ++matches;
+    return matches == 1 ? found : std::string();
 }
 
 std::optional<std::array<std::uint8_t, 32>> Pins::pinned(const std::string& tag) const {

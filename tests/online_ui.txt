@@ -65,6 +65,13 @@ click:[id=online-pin-0]
 until:sel=[id=online-pin-trust]
 sleep:300
 shot:pin-change
+# "Leave" on the warning about somebody who is in no room of this player's only puts it away: nothing is left.
+click:[id=online-pin-leave]
+wait:10
+until:nosel=[sent-leave]
+click:[id=online-pin-0]
+until:sel=[id=online-pin-trust]
+wait:10
 click:[id=online-pin-trust]
 until:nosel=[id=online-pin-0]
 wait:10

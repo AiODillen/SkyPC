@@ -31,6 +31,12 @@ inline skyonline::Presence presence_of(bool town, int dungeon, bool open) {
     return {town ? Kind::Town : Kind::Online, 0};
 }
 
+// Whether somebody who asked to join now could get in: only then are friends shown "open game". `free`: the listing's free
+// places (-1: not known yet). A shared story takes players only until the game is made.
+inline bool can_join(bool listed, int free, bool guest, bool seamless, bool game_running, bool by_address) {
+    return listed && free != 0 && !guest && !by_address && (seamless || !game_running);
+}
+
 // A message for the player. The text names other players by their tags: show it escaped.
 struct Note {
     std::string title, text;
@@ -52,6 +58,7 @@ public:
     bool hosting() const;
     bool ready() const;  // messages flow (false while connecting or reconnecting)
     bool over() const;   // there is a visit and its connection has ended for good
+    bool guest() const;  // in someone else's room, the visit not over
     const std::string& host_tag() const;  // guest: who hosts
 
     // For the visit's netplay::Session. Keeps working when the host's link is made anew for the same room, and goes quiet

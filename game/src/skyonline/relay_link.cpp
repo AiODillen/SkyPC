@@ -311,17 +311,24 @@ void RelayLink::flush_out() {
     for (const Bytes& d : relay_->poll(now_)) sock_->send_to(relay_ep_, d.data(), d.size());
 }
 
+// A LEAVE is one UDP datagram and nothing polls the link once it is closed: what is queued goes out a few times (the relay
+// drops the copies it already has by their counter), so that one lost datagram does not leave the member behind.
+void RelayLink::send_leave() {
+    if (!relay_ || !sock_) return;
+    for (const Bytes& d : relay_->poll(now_))
+        for (int copy = 0; copy < kLeaveCopies; ++copy) sock_->send_to(relay_ep_, d.data(), d.size());
+}
+
 void RelayLink::leave_now() {
     if (relay_) relay_->leave();
-    flush_out();  // (leave() only queues the LEAVE; the link is about to close and nothing would poll again)
+    send_leave();  // (leave() only queues the LEAVE)
 }
 
 bool RelayLink::set_host_hash(const std::string& host_tag, const std::optional<Key32>& expected) {
-    const auto pinned = d_.pins->pinned(host_tag);
+    const auto pin_hash = d_.pins->pinned_hash(host_tag);
     std::optional<Key32> want = expected;
-    if (pinned) {
-        const Key32 pin_hash = key_hash_of(*pinned);
-        if (want && *want != pin_hash) {
+    if (pin_hash) {
+        if (want && *want != *pin_hash) {
             fail("the host's key hash differs from the key pinned for its tag");
             return false;
         }
@@ -812,14 +819,14 @@ bool RelayLink::pin_ok(std::uint8_t slot, Member& m) {
     if (!host_ && slot == 0 && m.hash != host_hash_) {
         // The relay announced another key for the host than the one the join was made for (the service's hash or the pin): the relay
         // is not trusted to name the host's key, so nothing is sent to that key and nothing from it is taken.
-        const bool pinned_tag = bool(d_.pins->pinned(m.tag));
+        const bool pinned_tag = bool(d_.pins->pinned_hash(m.tag));
         pin_event(slot, m, pinned_tag ? LinkEvent::Kind::PinChanged : LinkEvent::Kind::PinRefused,
                   "the relay announced another key for the host than the one expected");
         return false;
     }
-    const auto pinned = d_.pins->pinned(m.tag);
+    const auto pinned = d_.pins->pinned_hash(m.tag);
     if (pinned) {
-        if (key_hash_of(*pinned) != m.hash) {
+        if (*pinned != m.hash) {
             pin_event(slot, m, LinkEvent::Kind::PinChanged, "the key of this player changed");
             return false;
         }
@@ -1127,6 +1134,7 @@ bool RelayLink::leave() {
     left_ = true;
     remove_files();  // a clean leave: nothing to resume
     const bool ok = relay_->leave();
+    send_leave();
     step();
     return ok;
 }

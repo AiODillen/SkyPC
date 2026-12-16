@@ -2530,6 +2530,7 @@ public:
             present_ui_only();
             if (unpaced) SDL_Delay(8);
             online_play_tick();
+            if (std::exchange(online_leave_wanted_, false)) play_.leave();  // (no session here yet)
             // A room ticket: the game starts and connect_coop takes the room (a join or an accepted friend on this screen).
             if (play_.visit() && !play_.over() && (loaded || status.state == setup::State::Ready)) start_requested_ = true;
         }
@@ -2825,16 +2826,18 @@ private:
     // Co-op guest: sends this player's pad, then plays what the host's router made of everybody's.
     bool net_frame() {
         netplay::Frame f;
-        if (!net_->next_frame(local_pad(), f, [this] { return session_idle(); })) {
+        // (an online story that is over or was left: online_end_, set between frames)
+        if (!online_end_.empty() || !net_->next_frame(local_pad(), f, [this] { return session_idle(); })) {
             if (run_phase_ == Run::On && !quit_requested_) {  // (seamless: the game goes on)
                 run_alone("the one who started it is gone");
                 update_input();
                 return true;
             }
-            std::fprintf(stderr, "coop: the session is over (%s)\n", net_->error().empty() ? "stopped" : net_->error().c_str());
-            net_over_ = online_story_ && play_.over() ? "The connection to the game was lost."
-                        : net_->error().empty()         ? "The host ended the game."
-                                                        : net_->error();
+            if (!online_end_.empty()) net_over_ = online_end_;
+            else if (online_story_ && online_leave_wanted_) net_over_ = "You left the game.";
+            else if (!net_->error().empty()) net_over_ = netui::clean_text(net_->error(), 240);  // (the host's words)
+            else net_over_ = online_story_ && play_.over() ? "The connection to the game was lost." : "The host ended the game.";
+            std::fprintf(stderr, "coop: the session is over (%s)\n", net_over_.c_str());
             return false;
         }
         if (f.number != frames_ + 1 - net_base_) {
@@ -3332,7 +3335,7 @@ private:
         if (!seamless_->error().empty()) {
             if (run_phase_ != Run::None) run_alone("the connection is gone");
             std::fprintf(stderr, "seamless: the session is over (%s)\n", seamless_->error().c_str());
-            ui::push_toast({"warning", "Seamless play ended", seamless_->error(), std::chrono::seconds(8)});
+            ui::push_toast({"warning", "Seamless play ended", netui::toast_text(seamless_->error()), std::chrono::seconds(8)});  // (the other side's words)
             for (int k = 1; k < 4; ++k) coop::set_other(k, {});
             const bool ended = seamless_->error() == "the host ended the session";
             seamless_.reset();  // (the game goes on alone)
@@ -3358,6 +3361,9 @@ private:
 
     // Co-op: the state both sides should have after this frame.
     void net_check() {
+        // (testing: "Leave the game" pressed while frames are flowing, so it is picked up between two of them)
+        static const char* const leave_at = online_test_env("EOS_ONLINE_TEST_LEAVE");
+        if (leave_at && !online_test_acted_ && frames_ >= std::strtoull(leave_at, nullptr, 10)) online_test_acted_ = online_leave_wanted_ = true;
         online_play_tick();
         online_session_tick();
         if (seamless_) seamless_tick();
@@ -3417,7 +3423,7 @@ public:
     bool coop_from_menu = false;              // started by the Co-op window: giving up goes back to the start screen
     bool explicit_rom = false;                // the ROM was named on the command line
 
-    bool has_online_room() const { return play_.visit() != 0; }
+    bool has_online_room() const { return play_.visit() != 0 && !play_.over(); }  // (a failed one is none)
 
     std::string settings_line() const {
         std::string line = "language=" + std::to_string(int(settings.language));
@@ -3442,7 +3448,7 @@ public:
     bool connect_coop(const std::vector<uint8_t>& rom, ntr::RuntimeOptions& options) {
         const auto settings_line = [this] { return this->settings_line(); };
         const std::string id = report::version() + " " + ntr::crc32_hex(ntr::crc32(rom));
-        const bool online = play_.visit() != 0;
+        const bool online = has_online_room();
         const bool hosting = online ? play_.hosting() : coop_port != 0;
         bool seamless = online ? settings.coop_seamless : coop_seamless;
         if (online && hosting && !seamless) {
@@ -3468,7 +3474,11 @@ public:
             box = modal.get();
             ui::push_document(std::move(modal));
         }
-        const auto idle = [this, &cancelled] { return ui_frame() && !cancelled && !play_.over(); };
+        const auto idle = [this, &cancelled] {
+            const bool more = ui_frame();
+            if (std::exchange(online_leave_wanted_, false)) cancelled = true;
+            return more && !cancelled && !play_.over();
+        };
         std::string error;
         std::unique_ptr<netplay::Session> session;
         idle();  // (the window shows first)
@@ -3537,15 +3547,33 @@ public:
 
     // Testing: EOS_ONLINE_TEST=host|join makes a run do by itself what the player does in the Online window: register,
     // open a game, or ask to join the first one listed (from frame EOS_ONLINE_TEST_AT on). Never set in normal play.
+    // EOS_ONLINE_TEST_LEAVE=frame: the player leaves the game then; EOS_ONLINE_TEST_KICK=frame: the host removes a
+    // player. All of it exists only in test builds (EOS_ONLINE_TEST_HOOKS, game/CMakeLists.txt).
+    static const char* online_test_env([[maybe_unused]] const char* name) {
+#ifdef EOS_ONLINE_TEST_HOOKS
+        return std::getenv(name);
+#else
+        return nullptr;
+#endif
+    }
     static const char* online_test_role() {
-        static const char* const role = std::getenv("EOS_ONLINE_TEST");
+        static const char* const role = online_test_env("EOS_ONLINE_TEST");
         return role;
     }
     // Such a run of a story-together game waits for its room before the game is made.
-    bool online_test_waits() const { return online_test_role() && !settings.coop_seamless && !std::getenv("EOS_ONLINE_TEST_AT"); }
+    bool online_test_waits() const { return online_test_role() && !settings.coop_seamless && !online_test_env("EOS_ONLINE_TEST_AT"); }
 
     void online_test_step(skyonline::Service& service) {
-        static const char* const at = std::getenv("EOS_ONLINE_TEST_AT");
+        static const char* const at = online_test_env("EOS_ONLINE_TEST_AT");
+        static const char* const kick_at = online_test_env("EOS_ONLINE_TEST_KICK");
+        const auto due = [this](const char* frame) { return frame && !online_test_acted_ && frames_ >= std::strtoull(frame, nullptr, 10); };
+        if (due(kick_at))
+            for (const skyonline::MemberInfo& m : play_.members())
+                if (m.slot != 0) {
+                    online_test_acted_ = true;
+                    play_.kick(m.slot);
+                    break;
+                }
         const uint64_t now = SDL_GetTicks();
         if (now < online_test_next_) return;
         online_test_next_ = now + 500;
@@ -3558,7 +3586,7 @@ public:
             return;
         }
         if (s.state != skyonline::ServiceState::Online || (at && frames_ < std::strtoull(at, nullptr, 10))) return;
-        if (play_.visit()) return;
+        if (play_.visit() || online_test_acted_) return;  // (left or removed on purpose: not asked for again)
         if (host && s.own_listing_id.empty()) {
             skyonline::ListingSpec spec;
             spec.slots = 3;
@@ -3584,11 +3612,6 @@ public:
     // Every frame, also while something is waited for: the relay link and what it says, and what friends see. Never ends a
     // netplay session (that is online_session_tick's, between frames).
     void online_play_tick() {
-        if (online_leave_wanted_) {
-            online_leave_wanted_ = false;
-            if (!online_story_ || (net_ && net_->hosting())) online_leave();
-            else play_.leave();  // (a shared story's guest: session_idle ends the game)
-        }
         const std::shared_ptr<skyonline::Service> service = netapp::service();
         play_.tick(service, settings.net_relay, netapp::data_dir());
         for (const online_play::Note& n : play_.take_notes()) online_note(n.title, n.text, n.bad);
@@ -3602,29 +3625,35 @@ public:
             const uint32_t d = runtime_->peek32(0x02354138);  // DUNGEON_PTR
             if (d >= 0x02000000 && d < 0x02400000 && runtime_->peek8(d + 0x749)) dungeon = int(runtime_->peek8(d + 0x748));
         }
-        service->set_status(online_play::presence_of(runtime_ && ground_, dungeon, !service->snapshot().own_listing_id.empty()));
+        const skyonline::Snapshot snap = service->snapshot();
+        const bool open = online_play::can_join(!snap.own_listing_id.empty(), snap.own_listing_free, play_.guest(), settings.coop_seamless,
+                                                runtime_ != nullptr, coop_port || !coop_address.empty());
+        service->set_status(online_play::presence_of(runtime_ && ground_, dungeon, open));
     }
 
     void online_note(const std::string& title, const std::string& message, bool bad) {
         std::fprintf(stderr, "online: %s%s%s\n", title.c_str(), online_test_role() ? ": " : "", online_test_role() ? message.c_str() : "");
         if (!ui_ready_) return;
-        std::string text = netui::clean_text(message, 240);  // (tags are other players' words)
-        if (!text.empty() && text.front() == '<') text.insert(0, " ");
-        ui::push_toast({bad ? "warning" : "info", title, std::move(text), std::chrono::seconds(6)});
+        ui::push_toast({bad ? "warning" : "info", title, netui::toast_text(message), std::chrono::seconds(6)});  // (tags: others' words)
     }
 
-    // The netplay session's waits: given up when its online connection has ended for good or was left.
+    // The netplay session's waits: given up when its online connection has ended for good or the player leaves. The wait
+    // is inside the session: it is only ended between frames (online_session_tick).
     bool session_idle() {
         if (online_story_) {
             online_play_tick();
-            if (play_.visit() != online_visit_ || play_.over()) return false;
+            if (online_leave_wanted_ || !online_end_.empty() || play_.visit() != online_visit_ || play_.over()) return false;
         }
         return pump_events();
     }
 
-    // Between frames of a running game: the netplay session of the current visit (seamless play; a story shared from the
-    // start screen is connect_coop's).
+    // Between frames of a running game, and the only place where a session is ended for the online side ("Leave", a
+    // visit that is over): the netplay session of the current visit (seamless play; a story shared from the start screen
+    // is connect_coop's).
     void online_session_tick() {
+        const bool leave = std::exchange(online_leave_wanted_, false);
+        if (online_story_ && online_visit_) return story_session_tick(leave);
+        if (leave) return online_leave();
         const uint64_t visit = play_.visit();
         if (online_visit_ && (visit != online_visit_ || play_.over())) end_online_session();
         if (!visit) return;
@@ -3666,6 +3695,25 @@ public:
         }
     }
 
+    // A shared story ends with its visit: a guest's game is the host's save, so it ends (net_frame); the host plays on
+    // alone. A guest whose link is over plays what has already arrived, and ends when there is nothing left to wait for
+    // (session_idle): a host that finishes closes its room with the last frames still on their way through.
+    void story_session_tick(bool leave) {
+        const bool current = play_.visit() == online_visit_;
+        if (net_ && !net_->hosting()) {
+            if (leave) online_end_ = "You left the game.";
+            return;
+        }
+        if (!leave && current && !play_.over()) return;
+        net_.reset();  // (the goodbye, while the link is there)
+        if (leave) play_.leave();
+        else if (current) play_.drop();  // (the link has dealt with its files)
+        online_story_ = false;
+        online_visit_ = 0;
+        std::fprintf(stderr, "coop: the shared game is over\n");
+        ui::push_toast({"info", "Co-op is over", "You play on alone.", std::chrono::seconds(6)});
+    }
+
     void seamless_joined(std::unique_ptr<netplay::Session> session, const std::string& id) {
         if (!session) return online_leave();
         run_game_ = id;
@@ -3675,11 +3723,10 @@ public:
         std::fprintf(stderr, "coop: connected\n");
     }
 
-    // The session of a visit that is over or was left ends; the game goes on alone.
+    // The seamless session of a visit that is over or was left ends; the game goes on alone.
     void end_online_session() {
         joining_.reset();
         online_visit_ = 0;
-        if (online_story_) return;  // (a shared story ends through its own waits: session_idle)
         if (!seamless_) return;
         if (run_phase_ != Run::None) run_alone("the connection is gone");
         for (int k = 1; k < 4; ++k) coop::set_other(k, {});
@@ -3689,7 +3736,6 @@ public:
 
     // The player ends it ("Leave"): the goodbye goes through the link before the link goes.
     void online_leave() {
-        if (online_story_ && net_ && net_->hosting()) net_.reset();
         end_online_session();
         play_.leave();
     }
@@ -3699,7 +3745,7 @@ public:
         joining_.reset();
         // A shared story that ended because the other side went silent: no goodbye to the room, the link's files stay (so
         // that a reconnect can take the visit up again).
-        if (online_story_ && !net_over_.empty() && net_over_ != "the host ended the session") play_.drop();
+        if (online_story_ && net_over_ == "the host does not answer") play_.drop();
         if (online_visit_) seamless_.reset(), net_.reset();
         online_visit_ = 0;
         play_.shutdown();
@@ -5490,10 +5536,11 @@ public:
     online_play::Play play_;                      // the online room (online_play.hpp)
     std::unique_ptr<netplay::Session> joining_;   // seamless: joining an online host while the game runs
     uint64_t online_visit_ = 0;                   // the play_ visit the session belongs to (0: none)
+    std::string online_end_;                      // why a shared story's guest game is to end (net_frame)
     bool online_story_ = false;                   // ... and it shares the host's story
     bool online_leave_wanted_ = false;
     uint64_t joining_since_ = 0, online_status_next_ = 0, online_test_next_ = 0;
-    bool online_test_listed_ = false;
+    bool online_test_listed_ = false, online_test_acted_ = false;
     uint64_t seamless_seen_[4] = {}, seamless_ground_ = 0;
     unsigned seamless_present_ = 0;
     // A shared dungeon run (coop_run.cpp): the player who starts it is run player 0, joiners 1-3.

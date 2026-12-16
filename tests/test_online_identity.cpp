@@ -789,8 +789,9 @@ void check_pins_file_bad(const char* what, const Bytes& content) {
     cleanup(d);
 }
 
-// The link names a restored guest by the pinned key, and a pin change announced by hash alone is accepted by forgetting.
-void test_pins_by_hash_and_forget() {
+// The link names a restored guest by the pinned key; a change known by its hash alone is accepted AS that hash: only the
+// key with that hash is pinned afterwards, whatever a server names at the next join.
+void test_pins_by_hash_and_accept_hash() {
     fs::path d = fresh_dir("pinshash");
     Pins p(d);
     CHECK(p.check("Mew#1234", pub_n(1)) == Pins::PinResult::New);
@@ -799,11 +800,23 @@ void test_pins_by_hash_and_forget() {
     CHECK(p.tag_by_hash(key_hash_of(pub_n(3))).empty());
     CHECK(p.check("Twin#0001", pub_n(2)) == Pins::PinResult::New);
     CHECK(p.tag_by_hash(key_hash_of(pub_n(2))).empty());  // two tags with one key: no guessing
-    CHECK(p.forget("Twin#0001") && !p.forget("Twin#0001") && !p.forget("Nobody#1"));
-    CHECK(p.tag_by_hash(key_hash_of(pub_n(2))) == "Eevee#0007");
-    CHECK(p.forget("Mew#1234") && p.size() == 1 && !p.pinned("Mew#1234"));
-    Pins q(d);
-    CHECK(q.size() == 1 && !q.pinned("Mew#1234") && q.check("Mew#1234", pub_n(3)) == Pins::PinResult::New);
+    CHECK(*p.pinned_hash("Mew#1234") == key_hash_of(pub_n(1)) && !p.pinned_hash("Nobody#1"));
+
+    CHECK(p.accept_hash("Mew#1234", key_hash_of(pub_n(3))) && p.size() == 3);
+    CHECK(!p.pinned("Mew#1234") && *p.pinned_hash("Mew#1234") == key_hash_of(pub_n(3)));
+    CHECK(p.tag_by_hash(key_hash_of(pub_n(3))) == "Mew#1234" && p.tag_by_hash(key_hash_of(pub_n(1))).empty());
+    CHECK(p.check("Mew#1234", pub_n(4)) == Pins::PinResult::Changed);  // not the key that was accepted
+    CHECK(p.check("Mew#1234", pub_n(1)) == Pins::PinResult::Changed);  // nor the old one
+    {
+        Pins q(d);
+        CHECK(!q.was_reset() && q.size() == 3 && !q.pinned("Mew#1234"));
+        CHECK(*q.pinned_hash("Mew#1234") == key_hash_of(pub_n(3)));
+        CHECK(q.check("Mew#1234", pub_n(3)) == Pins::PinResult::New);
+        CHECK(q.check("Mew#1234", pub_n(3)) == Pins::PinResult::Same && *q.pinned("Mew#1234") == pub_n(3));
+    }
+    Pins r(d);
+    CHECK(r.size() == 3 && *r.pinned("Mew#1234") == pub_n(3));
+    CHECK(!r.accept_hash("a\tb#1", key_hash_of(pub_n(1))) && r.size() == 3);
     cleanup(d);
 }
 
@@ -960,7 +973,7 @@ int main() {
     test_pins_exact_tags();
     test_pins_unicode_and_long_tags();
     test_pins_reject_bad_tags();
-    test_pins_by_hash_and_forget();
+    test_pins_by_hash_and_accept_hash();
     test_pins_corrupt_file();
     test_pins_oversize_refused();
     test_pins_unreadable_path();

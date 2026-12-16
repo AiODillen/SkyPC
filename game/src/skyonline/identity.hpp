@@ -140,11 +140,14 @@ public:
     bool accept_change(const std::string& tag, const std::array<std::uint8_t, 32>& ed_pub);
 
     std::optional<std::array<std::uint8_t, 32>> pinned(const std::string& tag) const;
-    // The tag pinned with the key of this hash (key_hash_of), "" if none or more than one.
+    // The hash (key_hash_of) the tag is held to: of its pinned key, or the one the player accepted before the key was
+    // seen (accept_hash). Nothing when the tag is unknown.
+    std::optional<std::array<std::uint8_t, 32>> pinned_hash(const std::string& tag) const;
+    // The tag held to this key hash, "" if none or more than one.
     std::string tag_by_hash(const std::array<std::uint8_t, 32>& key_hash) const;
-    // Removes the pin of `tag` (the player accepted a change to a key that is not known yet: the next one seen is pinned).
-    // False when there was none or the file could not be written (the pin is gone from memory all the same).
-    bool forget(const std::string& tag);
+    // The player accepted a change to a key known only by its hash: the pin is replaced by the hash, persisted, and check()
+    // pins only the key that has it (any other is Changed). False as accept_change.
+    bool accept_hash(const std::string& tag, const std::array<std::uint8_t, 32>& key_hash);
     std::size_t size() const {
         std::lock_guard<std::mutex> lk(m_);
         return order_.size();
@@ -169,6 +172,7 @@ private:
     mutable std::mutex m_;  // guards everything below but was_reset_ (set in the constructor only)
     std::filesystem::path path_;
     std::map<std::string, std::array<std::uint8_t, 32>> keys_;
+    std::map<std::string, std::array<std::uint8_t, 32>> accepted_;  // tags held to a hash only (accept_hash); never in keys_
     std::vector<std::string> order_;  // insertion order, oldest first
     bool was_reset_ = false;
     std::string error_;

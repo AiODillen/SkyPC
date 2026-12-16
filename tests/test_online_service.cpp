@@ -794,6 +794,40 @@ void test_invite_into_the_hosted_room() {
     CHECK(e.net.wait_count("POST /v1/rooms", 2));
 }
 
+// In someone else's room as a guest, nothing may make this player host or switch rooms: a join request waits.
+void test_guest_takes_no_one_in() {
+    ServiceOptions o;
+    o.auto_accept = true;
+    o.join_policy = JoinPolicy::Anyone;
+    JoinCase c("guest_busy", o);
+    c.e.svc->set_guest(true);
+    c.ask(hex_of('1'), "Brock#0042");
+    CHECK(wait_until([&] { return c.e.snap().join_requests.size() == 1; }));  // shown, not answered
+    c.e.svc->post(Command::answer_join(hex_of('1'), true));
+    CHECK(wait_until([&] { return !c.e.snap().last_error.empty(); }));
+    c.e.svc->post(Command::invite("Misty#1234"));
+    c.e.svc->post(Command::accept_invite(hex_of('5')));
+    c.e.svc->post(Command::join_listing(hex_of('6')));
+    c.e.sync();
+    CHECK_EQ(c.e.net.count("POST /v1/joins/{id}/answer"), 0);
+    CHECK_EQ(c.e.net.count("POST /v1/rooms"), 0);
+    CHECK_EQ(c.e.snap().join_requests.size(), 1u);
+    CHECK(c.e.svc->take_grants().empty());
+    c.e.svc->set_guest(false);
+    c.e.svc->post(Command::answer_join(hex_of('1'), true));
+    CHECK(c.e.net.wait_count("POST /v1/joins/{id}/answer", 1));
+    CHECK_EQ(c.e.net.count("POST /v1/rooms"), 1);
+}
+
+// A room made for an invitation has no listing to renew its ticket with: the player is told.
+void test_renew_without_listing_is_told() {
+    Env e("renew_invite");
+    CHECK(e.online());
+    e.svc->post(Command::renew_host_ticket());
+    CHECK(wait_until([&] { return !e.snap().last_error.empty(); }));
+    CHECK_EQ(e.net.count("POST /v1/rooms"), 0);
+}
+
 // The names: a hash that comes with a new tag (a rename) takes the new one, the oldest go past the cap, and they belong to the
 // account.
 void test_peer_names_rebind_cap_and_account() {
@@ -1140,6 +1174,25 @@ void test_pins_plumbing() {
     CHECK(e.svc->note_peer_key("Gary#0666", k2) == Pins::PinResult::Changed);
     e.svc->post(Command::accept_pin_change("Gary#0666"));
     CHECK(wait_until([&] { return e.snap().pin_changed.empty(); }));
+    // A change the server only NAMED (a key hash, for a join): accepting keeps that hash, and only its key is pinned.
+    std::array<std::uint8_t, 32> k3{};
+    k3.fill(3);
+    e.svc->note_peer_hash("Misty#1234", key_hash_of(k1));  // (Misty is pinned with k2 by now)
+    s = e.snap();
+    CHECK_EQ(s.pin_changed.size(), 1u);
+    if (!s.pin_changed.empty()) {
+        CHECK(!s.pin_changed[0].key_known);
+        CHECK_EQ(s.pin_changed[0].old_fingerprint, Pins::fingerprint(k2));
+        CHECK_EQ(s.pin_changed[0].new_fingerprint, Pins::fingerprint(k1));
+    }
+    e.svc->post(Command::accept_pin_change("Misty#1234"));
+    CHECK(wait_until([&] { return e.snap().pin_changed.empty(); }));
+    CHECK(e.svc->pins()->pinned_hash("Misty#1234") == key_hash_of(k1));
+    e.svc->note_peer_hash("Misty#1234", key_hash_of(k3));  // the next join names yet another key: warned again
+    CHECK_EQ(e.snap().pin_changed.size(), 1u);
+    CHECK(e.svc->note_peer_key("Misty#1234", k3) == Pins::PinResult::Changed);
+    CHECK(e.svc->note_peer_key("Misty#1234", k1) == Pins::PinResult::New);
+    CHECK(e.svc->pins()->pinned("Misty#1234") == k1);
     // a bad pins file: the player is told
     Env r("pins_reset", {}, true, true, [](const fs::path& dir) {
         std::ofstream(dir / "pins.json") << "not a pins file\n";
@@ -1562,6 +1615,8 @@ int main(int argc, char** argv) {
     RUN(test_join_request_shown_without_auto_accept);
     RUN(test_invite_names_the_invitee);
     RUN(test_invite_into_the_hosted_room);
+    RUN(test_guest_takes_no_one_in);
+    RUN(test_renew_without_listing_is_told);
     RUN(test_peer_names_rebind_cap_and_account);
     RUN(test_manual_accept_names_early);
     RUN(test_join_policy_rules);

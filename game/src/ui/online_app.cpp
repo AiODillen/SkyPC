@@ -287,9 +287,8 @@ static void tell_news(State& st) {
     const auto once = [&](const std::string& key, const char* title, const std::string& tag, const char* what) {
         now.insert(key);
         if (st.told.count(key)) return;
-        std::string text = netui::clean_text(tag, 40) + what;  // (a tag is another player's words)
-        if (!text.empty() && text.front() == '<') text.insert(0, " ");
-        ui::push_toast({"info", title, std::move(text), std::chrono::seconds(8)});
+        // (a tag is another player's words)
+        ui::push_toast({"info", title, netui::toast_text(netui::clean_text(tag, 40) + what), std::chrono::seconds(8)});
     };
     for (const auto& j : s.join_requests) once("join:" + j.id, "Join request", j.tag, " asks to join your game (Online, My game).");
     for (const auto& i : s.invites) once("invite:" + i.room, "Invitation", i.tag, " invites you (Online, Friends).");
@@ -416,7 +415,8 @@ void kick(int slot) {
 }
 
 void leave_room() {
-    if (state().hooks.leave) state().hooks.leave();
+    if (state().fake != Fake::None) ++state().fake_sent["leave"];
+    else if (state().hooks.leave) state().hooks.leave();
 }
 
 bool has_account_key() {

@@ -192,6 +192,7 @@ public:
     static constexpr std::uint64_t kKeyxRetryMs = 1500;
     static constexpr std::uint64_t kHostRecoveryMs = 1500;  // a host without restored state waits for the guests' epochs
     static constexpr std::uint64_t kPersistRetryMs = 1000;
+    static constexpr int kLeaveCopies = 3;  // how often a LEAVE's datagram is sent
     static constexpr std::uint64_t kRosterWaitMs = 1500;  // a rekey after resume waits this long for the roster PEERs
     static constexpr std::uint8_t kMaxGuestSlot = 3;
     // The biggest message `send` takes (the biggest DATA body minus the E2E overhead of 29 bytes). netplay::kMaxDatagram is lower.
@@ -277,6 +278,7 @@ private:
     bool set_host_hash(const std::string& host_tag, const std::optional<Key32>& expected);
     void flush_out();               // sends what the relay client has queued (poll + send_to)
     void leave_now();               // LEAVE queued by the relay client AND sent, before the caller closes
+    void send_leave();              // sends what is queued, each datagram kLeaveCopies times
 
     // the pump
     void step();

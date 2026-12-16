@@ -226,6 +226,15 @@ void presence() {
     CHECK(online_play::presence_of(false, 5, true).kind == Kind::Dungeon);  // never "joinable" from inside a dungeon
     CHECK(online_play::presence_of(false, 5, false).dungeon == 5);
     CHECK(online_play::presence_of(false, 999, false).dungeon == 255);
+    // "joinable" only when a join can work: (listed, free places, guest, seamless, game running, co-op by address)
+    using online_play::can_join;
+    CHECK(can_join(true, -1, false, true, true, false) && can_join(true, 2, false, true, false, false));
+    CHECK(can_join(true, 1, false, false, false, false));   // a shared story, still on the start screen
+    CHECK(!can_join(false, 3, false, true, true, false));   // not listed
+    CHECK(!can_join(true, 0, false, true, true, false));    // full
+    CHECK(!can_join(true, 3, true, true, true, false));     // in someone else's game
+    CHECK(!can_join(true, 3, false, false, true, false));   // a shared story already under way
+    CHECK(!can_join(true, 3, false, true, true, true));     // playing by address
 }
 
 void junk() {

@@ -157,6 +157,7 @@ struct FakeServer {
     std::vector<Seen> seen;  // every DATA body that passed
     int counter_serial = 0;
     int leaves = 0;                     // LEAVE messages that reached the relay
+    int lose_leaves = 0;                // this many LEAVE datagrams get lost on the way
     bool park_peers = false;            // hold back the roster PEERs a connecting host gets (released by release_parked)
     std::vector<std::pair<Endpoint, Bytes>> parked;
 
@@ -314,6 +315,10 @@ struct FakeServer {
         auto ci = conns.find(key);
         if (ci == conns.end()) return;
         Conn& c = ci->second;
+        if (lose_leaves > 0 && d.size() > 1 && d[1] == 0x0A) {  // (lost on the way: the relay never sees its counter)
+            lose_leaves--;
+            return;
+        }
         Up u;
         if (!c.fr->accept_up(d, &u)) return;
         if (!c.cred_sent) send_credential(c);
@@ -733,6 +738,16 @@ void test_pin_changed_blocks_sess() {
     CHECK(v.saw(a2.get(), Kind::PinChanged) && a2->state() == LinkState::Keying);
     CHECK(a2->send(0, payload(1)) == false);
     CHECK(h2->stats().keyx_limited == 0 && !v.host.pins->pinned("Alice#0002"));  // (the host never saw a KEYX)
+
+    // The player accepted a change known only by its hash: a server naming another key for the next join is not followed.
+    CHECK(v.g2.pins->accept_hash("Host#0001", key_hash_of(ed25519_from_seed(filled<32>(0x79)).pub)));
+    CHECK(RelayLink::join(v.deps(v.g2), v.ticket_for(v.g2, 2, 0xAA), v.host.tag, v.host.hash)->state() == LinkState::Failed);
+    CHECK(v.g2.pins->accept_hash("Host#0001", v.host.hash));  // ... and the accepted key is
+    auto b2 = RelayLink::join(v.deps(v.g2), v.ticket_for(v.g2, 2, 0xA2), v.host.tag, v.host.hash);
+    v.add(b2.get());
+    v.settle();
+    v.advance(3000);
+    CHECK(b2->state() == LinkState::Ready && *v.g2.pins->pinned("Host#0001") == v.host.id.pub);
 }
 
 void test_pin_refused_unknown_full_invalid() {
@@ -1930,6 +1945,22 @@ void test_wrong_expected_host_hash() {
     CHECK(a->state() == LinkState::Ready);
 }
 
+// A LEAVE is one UDP datagram and the link is destroyed right after: a lost one must not leave the member behind.
+void test_leave_survives_loss() {
+    World w("leave_lost");
+    auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+    w.add(h.get());
+    w.settle();
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
+    w.add(a.get());
+    w.settle();
+    CHECK(a->state() == LinkState::Ready);
+    w.server.lose_leaves = 2;
+    a->leave();
+    w.settle();
+    CHECK(w.server.leaves == 1 && !w.server.at_slot(1));
+}
+
 // LEAVE is SENT (not just queued) on the paths that close the link by themselves.
 void test_leave_is_sent_before_closing() {
     // A guest the relay welcomes into slot 0 (a ticket for the host's slot): LEAVE, then Failed.
@@ -2260,6 +2291,7 @@ int main() {
     test_cannot_rekey_repeats_do_not_crowd_out_closed();
     test_wrong_expected_host_hash();
     test_leave_is_sent_before_closing();
+    test_leave_survives_loss();
     test_empty_datagram_does_not_end_the_burst();
     test_terminal_events_pass_the_cap();
     test_rekey_after_resume_waits_for_the_roster();

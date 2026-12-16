@@ -54,7 +54,19 @@ std::vector<std::pair<int, std::string>> rust_reasons(const std::string& src) {
 }
 }  // namespace
 
+// What another player's program sends must not become markup in a toast (RML when it starts with '<').
+void test_toast_text() {
+    using netui::toast_text;
+    CHECK(toast_text("<img src=x/>") == " <img src=x/>");
+    CHECK(toast_text("  \n<p onclick=\"x\">") == " <p onclick=\"x\">");  // (cleaning strips the blanks in front)
+    CHECK(toast_text("\xe2\x80\x8b<b>") == " <b>");                    // ... and invisible characters
+    CHECK(toast_text("the host ended the session") == "the host ended the session");
+    CHECK(toast_text("").empty());
+    CHECK(toast_text(std::string(300, 'a')).size() < 260);
+}
+
 int main() {
+    test_toast_text();
     using netui::clean_text;
     // control, format and bidi characters are removed
     CHECK(clean_text("Riolu#1234") == "Riolu#1234");

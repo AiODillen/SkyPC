@@ -172,5 +172,10 @@ if(FFCC_GIT_REV STREQUAL "v${FFCC_RELEASE}")
   set(FFCC_GIT_REV "")
 endif()
 target_compile_definitions(skypc PRIVATE FFCC_VERSION="${FFCC_RELEASE}" FFCC_GIT_REV="${FFCC_GIT_REV}")
+# The scripted online test hooks (EOS_ONLINE_TEST*: the program registers, opens, joins and leaves by itself): only in
+# test builds, never in a release package.
+if(FFCC_BUILD_TESTS AND NOT FFCC_PACKAGE)
+  target_compile_definitions(skypc PRIVATE EOS_ONLINE_TEST_HOOKS)
+endif()
 
 target_sources(skypc PRIVATE src/native_sprites.cpp src/native_sprites_bridge.cpp src/native_sprites_renderer.cpp src/native_sprites_wan.cpp src/native_sprites_pass.cpp)

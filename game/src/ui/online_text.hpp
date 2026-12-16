@@ -13,6 +13,9 @@ namespace netui {
 // invisible characters are removed, line breaks and tabs become one space, broken UTF-8 becomes U+FFFD, outer blanks
 // go, and more than `max_chars` characters end in an ellipsis. The result is for a text node (never for RML).
 std::string clean_text(std::string_view untrusted, std::size_t max_chars = 64);
+// Untrusted text as a toast's content or title: a toast takes text that starts with '<' as RML (overlay.cpp), so the
+// cleaned text never does.
+std::string toast_text(std::string_view untrusted, std::size_t max_chars = 240);
 // clean_text with the markup characters escaped: for the rare place that builds RML.
 std::string escape_rml(std::string_view untrusted, std::size_t max_chars = 64);
 

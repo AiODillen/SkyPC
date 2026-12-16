@@ -140,6 +140,9 @@ struct Play::Impl {
         skyonline::Pins* pins = service->pins();
         const bool host = g.kind == RoomGrant::Kind::Host;
         const bool alive = wire && wire->link && !over;
+        // Nothing takes a guest out of the game they are in (the service declines too; this is the ticket already on its way).
+        if (alive && !hosting && wire->link->state() != LinkState::Closed)
+            return note("Online play", "You are in someone's game: leave it before joining or opening another.", true);
         std::string tag;
         if (host) {
             if (alive && hosting && room == g.room && wire->link->state() != LinkState::Closed) return;  // already there
@@ -152,8 +155,8 @@ struct Play::Impl {
             tag = g.host_tag;
             if (tag.empty() && pins) tag = pins->tag_by_hash(*g.host_key_hash);
             if (!skyonline::valid_tag(tag)) return note("Cannot join", "The server did not name the host of this game.", true);
-            const auto pinned = pins ? pins->pinned(tag) : std::nullopt;
-            if (pinned && skyonline::key_hash_of(*pinned) != *g.host_key_hash) {
+            const auto pinned = pins ? pins->pinned_hash(tag) : std::nullopt;
+            if (pinned && *pinned != *g.host_key_hash) {
                 service->note_peer_hash(tag, *g.host_key_hash);
                 return note("Cannot join", tag + "'s identity key changed. See the Online window; accept it there and join again.", true);
             }
@@ -222,8 +225,14 @@ struct Play::Impl {
             break;
         case K::Drain: note("Online play", "The relay restarts shortly. The game goes on by itself."); break;
         case K::NeedNewTicket:
-            if (host) service->post(Command::renew_host_ticket());  // (a new link for the same room follows)
-            else note("Cannot join", "The connection was not made. Ask to join again.", true), over = true;
+            if (!host) {
+                note("Cannot join", "The connection was not made. Ask to join again.", true), over = true;
+            } else if (service->snapshot().own_listing_id.empty()) {
+                // A room made for an invitation has no listing to ask a new ticket with.
+                note("Online play", "Your room could not be connected. Invite again.", true), over = true;
+            } else {
+                service->post(Command::renew_host_ticket());  // (a new link for the same room follows)
+            }
             break;
         case K::NeedRejoin:
             note("Online play", "The connection to the host was lost. Join again.", true);
@@ -259,6 +268,13 @@ Play::~Play() { shutdown(); }
 
 void Play::tick(const std::shared_ptr<Service>& service, const std::string& relay, const std::filesystem::path& dir) {
     Impl& s = *impl_;
+    struct Tell {  // (on every way out: the service takes nobody in while the player is someone's guest)
+        Play& play;
+        const std::shared_ptr<Service>& service;
+        ~Tell() {
+            if (service) service->set_guest(play.guest());
+        }
+    } tell{*this, service};
     if (service != s.service) {
         s.end_visit(true);
         s.waiting.reset();
@@ -311,6 +327,7 @@ std::uint64_t Play::visit() const { return impl_->visit; }
 bool Play::hosting() const { return impl_->wire && impl_->hosting; }
 bool Play::ready() const { return impl_->wire && impl_->wire->link && impl_->wire->link->state() == LinkState::Ready; }
 bool Play::over() const { return impl_->wire && impl_->over; }
+bool Play::guest() const { return impl_->wire && !impl_->hosting && !impl_->over; }
 const std::string& Play::host_tag() const { return impl_->host_tag; }
 
 netplay::Session::Carrier Play::carrier() const {

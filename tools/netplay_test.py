@@ -30,6 +30,7 @@ def main():
     ap.add_argument("--image-diff", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--save", default=os.path.join(ROOT, "scenarios", "eos-drenched-bluff", "start", "game.sav"))
+    ap.add_argument("--online-end", choices=["leave", "kick"], help="with --online: the guest leaves, or is removed, mid-game")
     ap.add_argument("--online", action="store_true", help="meet through a local skypc-server instead of by address")
     ap.add_argument("--host-steps", help="with --rooms: the host's script after resuming, lines split by '|'")
     ap.add_argument("--guest-steps", help="with --rooms: the guest's script, lines split by '|'")
@@ -55,6 +56,39 @@ def main():
         return 77
     with online_server.Server(server) as s:
         return run(a, s)
+
+
+END_AT = 1500  # --online-end: the frame at which the guest leaves, or the host removes it
+
+
+def ended(a, out, fails, text, states, own):
+    """The guest's game ends at once; the host plays on alone."""
+    host, guest = text["host"], text["guest"]
+    for side, t in text.items():
+        if "coop: connected" not in t:
+            fails.append(f"{side}: never connected")
+        if "coop: DESYNC" in t:
+            fails.append(f"{side}: " + re.search(r"coop: DESYNC.*", t).group(0))
+        if open(os.path.join(out, side, "data", "settings.ini")).read() != own[side]:
+            fails.append(f"{side}: the session rewrote the settings file")
+    why = "You left the game" if a.online_end == "leave" else "The connection to the game"
+    if not re.search(r"^coop: the session is over \(.*" + why, guest, re.M):
+        fails.append(f"guest: the game did not end with {why!r}: {re.findall(r'^coop: the session.*', guest, re.M)}")
+    if "does not answer" in guest:
+        fails.append("guest: it waited until the netplay timeout")
+    if any(states["host"].get(f) != h for f, h in states["guest"].items()):
+        fails.append("the states differ")
+    if "coop: player 2 left" not in host and "coop: the shared game is over" not in host:
+        fails.append("host: never noticed that the guest is gone")
+    if not os.path.exists(os.path.join(out, "host", "end.png")):
+        fails.append("host: did not play to the end")
+    if fails:
+        print(f"FAIL netplay {a.online_end} (files in {out}):")
+        for f in fails:
+            print("  - " + f)
+        return 1
+    print(f"PASS netplay {a.online_end}")
+    return 0
 
 
 def run(a, server):
@@ -103,6 +137,10 @@ def run(a, server):
                 own[side] += "net.join_policy=anyone\nnet.auto_accept=true\n"
             own[side] += "coop.seamless=false\n"  # (both wait for their room before the game is made)
             side_env = dict(env, EOS_ONLINE_TEST="host" if side == "host" else "join")
+            if a.online_end == "leave" and side != "host":
+                side_env["EOS_ONLINE_TEST_LEAVE"] = str(END_AT)
+            if a.online_end == "kick" and side == "host":
+                side_env["EOS_ONLINE_TEST_KICK"] = str(END_AT)
         with open(os.path.join(d, "data", "settings.ini"), "w") as f:
             f.write(own[side])
         with open(os.path.join(d, "script.txt"), "w") as f:
@@ -133,6 +171,8 @@ def run(a, server):
             fails.append(f"{side}: timed out")
     text = {side: open(path, errors="replace").read() for side, path in logs.items()}
     states = {side: dict(re.findall(r"^coop: frame (\d+) state ([0-9a-f]+)", t, re.M)) for side, t in text.items()}
+    if a.online_end:
+        return ended(a, out, fails, text, states, own)
     for side, t in text.items():
         if "coop: connected" not in t:
             fails.append(f"{side}: never connected")
