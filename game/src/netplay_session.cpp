@@ -335,5 +335,6 @@ unsigned Session::present() const { return impl_->host ? impl_->host->present() 
 std::uint64_t Session::desync() const { return impl_->host ? impl_->host->desync() : impl_->client->desync(); }
 
 const std::string& Session::error() const { return impl_->error; }
+End Session::end() const { return impl_->client ? impl_->client->end() : End::None; }
 
 }  // namespace netplay

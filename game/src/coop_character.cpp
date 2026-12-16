@@ -77,15 +77,6 @@ void load_test_character() {  // testing: without netplay, EOS_TEST_CHARACTER=<f
 }  // namespace
 
 namespace coop {
-bool character_ok(const std::vector<uint8_t>& e) {
-    if (e.size() != kEntry || !(e[0] & 1) || e[2] < 1 || e[2] > 100) return false;
-    const uint16_t species = half(&e[0xC]);
-    if (species < 1 || species >= 1155) return false;
-    for (int i = 0; i < 4; ++i)  // (struct move, 8 bytes: flags, id)
-        if ((e[0x1C + 8 * i] & 1) && half(&e[0x1C + 8 * i + 4]) >= 559) return false;
-    return !(e[0x3E] & 1) || half(&e[0x3E + 4]) < 1400;  // (the held item)
-}
-
 int seat(int player) { return player >= 0 && player < 4 ? seats[size_t(player)] : player; }
 
 uint32_t character_species(int player) {

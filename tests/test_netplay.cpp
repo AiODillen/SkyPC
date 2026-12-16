@@ -117,6 +117,18 @@ void refusal() {
     s.join("rev2 crc");
     CHECK(s.until([&] { return !s.clients[0].error().empty(); }));
     CHECK(s.clients[0].error().find("another version") != std::string::npos);
+    CHECK(s.clients[0].end() == netplay::End::Refused);
+    {  // a host's own words say nothing about what happened: only end() does
+        netplay::Client client("rev1 crc");
+        netplay::Link host;
+        const std::string words = "the host does not answer";
+        Bytes refuse{3, 0, 0, 0, std::uint8_t(words.size())};
+        refuse.insert(refuse.end(), words.begin(), words.end());
+        host.send(refuse);
+        for (const Bytes& d : client.flush(1000)) host.receive(d.data(), d.size(), 1000);
+        for (const Bytes& d : host.flush(1000)) client.receive(d.data(), d.size(), 1000);
+        CHECK(client.error() == words && client.end() == netplay::End::Refused);
+    }
     CHECK(s.host.guests() == 0);
     s.join();  // the seat is free again
     CHECK(s.until([&] { return s.clients[1].start() != nullptr; }));
@@ -315,6 +327,7 @@ void flow_control_and_leaving() {
     netplay::Pad p;
     CHECK(!s.host.pad(1, p));
     CHECK(!s.clients[0].error().empty());
+    CHECK(s.clients[0].end() == netplay::End::HostSilent);
 }
 
 void hashes() {
@@ -340,6 +353,7 @@ void hashes() {
     CHECK(s.clients[0].desync() == 30 && s.host.desync() == 30 && s.host.desync_slot() == 1);
     s.host.end();
     CHECK(s.until([&] { return s.host.idle() && !s.clients[0].error().empty(); }));
+    CHECK(s.clients[0].end() == netplay::End::HostEnded);
 }
 
 // Seamless play: mail between any two players and to everyone, who is here, and joining at any time.

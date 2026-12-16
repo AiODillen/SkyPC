@@ -69,6 +69,9 @@ void own_room(NtrCpu* c, std::uint32_t& room);
 
 // Seamless play's shared dungeon runs (coop_run.cpp).
 namespace coop::run {
+// The starter's state for a shared dungeon: u16 dungeon, u32 seed, then dungeon_init, team table, game state, script
+// variables and the input generator's sequence.
+inline constexpr std::size_t kPackageSize = 6 + 0x1AC + 0x9880 + 900 + 0x400 + 4;
 void arm_start(uint32_t seed);  // this player's next dungeon is a shared one: package it
 // The starter's state for that dungeon; `walk_in`: take this game there (not needed when it is going by itself).
 bool join(const std::vector<uint8_t>& package, bool walk_in);

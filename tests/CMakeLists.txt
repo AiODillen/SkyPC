@@ -97,6 +97,12 @@ find_package(Threads REQUIRED)
 target_link_libraries(test_netplay PRIVATE Threads::Threads $<$<BOOL:${WIN32}>:ws2_32>)
 add_test(NAME netplay COMMAND test_netplay)
 
+# What a peer can send: bounds and random bytes over netplay, the seamless mail, the run's package and turns.
+add_executable(test_coop_peer test_coop_peer.cpp ${PROJECT_SOURCE_DIR}/game/src/netplay.cpp
+  ${PROJECT_SOURCE_DIR}/game/src/coop_peer.cpp ${PROJECT_SOURCE_DIR}/game/src/coop_run.cpp)
+target_include_directories(test_coop_peer PRIVATE ${PROJECT_SOURCE_DIR}/game/src ${PROJECT_SOURCE_DIR}/runtime/include)
+add_test(NAME coop_peer COMMAND test_coop_peer)
+
 # The update check's release list, version comparison and notes (no network needed).
 add_executable(test_release_info test_release_info.cpp ${PROJECT_SOURCE_DIR}/game/src/release_info.cpp)
 target_include_directories(test_release_info PRIVATE ${PROJECT_SOURCE_DIR}/game/src)

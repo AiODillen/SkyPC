@@ -36,6 +36,7 @@
 #include "app_icon.hpp"
 #include "cfie_game.hpp"
 #include "coop.hpp"
+#include "coop_peer.hpp"
 #include "ntr/hash.hpp"
 #include "bounty.hpp"
 #include "bounty_director.hpp"
@@ -2765,10 +2766,10 @@ private:
     void apply_remote(const ds_compare::Input& in) {
         for (const std::string& step : in.steps) {  // (the cheats, as script_input does them)
             if (step == "stairs") cfie::request_stairs = true;
-            else if (step.rfind("levelup ", 0) == 0) cfie::request_levels = std::atoi(step.c_str() + 8);
+            else if (step.rfind("levelup ", 0) == 0) cfie::request_levels = std::clamp(std::atoi(step.c_str() + 8), 0, 100);
             else if (step == "skipfloors") cfie::request_skip = true;
             else if (step == "faint") cfie::request_faint = true;
-            else if (step.rfind("sceneskip ", 0) == 0) cfie::scene_repeat = std::atoi(step.c_str() + 10);
+            else if (step.rfind("sceneskip ", 0) == 0) cfie::scene_repeat = std::clamp(std::atoi(step.c_str() + 10), 0, kSceneRepeat);  // (a peer's)
             else if (step.rfind("explore ", 0) == 0) cfie::auto_explore = step[8] == '1';
             else if (step == "warp") cfie::request_warp = true;
             else if (step.size() == 7 + 2 * coop::kCharacter && step.rfind("char ", 0) == 0) {
@@ -2835,7 +2836,7 @@ private:
             }
             if (!online_end_.empty()) net_over_ = online_end_;
             else if (online_story_ && online_leave_wanted_) net_over_ = "You left the game.";
-            else if (!net_->error().empty()) net_over_ = netui::clean_text(net_->error(), 240);  // (the host's words)
+            else if (!net_->error().empty()) net_over_ = netui::clean_text(net_->error(), 240), net_end_ = net_->end();  // (the host's words)
             else net_over_ = online_story_ && play_.over() ? "The connection to the game was lost." : "The host ended the game.";
             std::fprintf(stderr, "coop: the session is over (%s)\n", net_over_.c_str());
             return false;
@@ -2865,7 +2866,7 @@ private:
         const int me = seamless_->slot();
         while (seamless_->poll(mail)) {
             const std::vector<uint8_t>& d = mail.data;
-            if (d.empty() || mail.from == me || mail.from > 3) continue;
+            if (d.empty() || mail.from == me || mail.from < 0 || mail.from > 3 || !coop::peer::mail_ok(d)) continue;
             if (d[0] == 'N') {
                 if (run_mail_.size() < 4096) run_mail_.emplace_back(mail.from, netplay::Bytes(d.begin() + 1, d.end()));
                 continue;
@@ -3129,26 +3130,20 @@ private:
     }
 
     void take_up_package(bool walk_in) {
-        const std::vector<uint8_t> m = std::move(run_package_);
+        const std::optional<coop::peer::Package> m = coop::peer::parse_package(run_package_);
         run_package_.clear();
-        constexpr size_t kHead = 2 + 3 * coop::kCharacter + 2;
-        if (m.size() < kHead) return run_end("a package that does not fit");
-        const size_t length = size_t(m[kHead - 2] | m[kHead - 1] << 8);
-        if (m.size() < kHead + length || m[0] < 2 || m[0] > 4 || m[1] < 1 || m[1] >= m[0]) return run_end("a package that does not fit");
-        run_joiners_ = m[0] - 1, run_index_ = m[1];
-        for (int c = 0; c < 3; ++c) {
-            const std::vector<uint8_t> own(m.begin() + 2 + c * coop::kCharacter, m.begin() + 2 + (c + 1) * coop::kCharacter);
-            coop::set_character(c + 1, coop::character_ok(own) ? own : std::vector<uint8_t>{});
-        }
-        const std::string require(m.begin() + kHead, m.begin() + kHead + length);
-        run_settings(require);
+        if (!m) return run_end("a package that does not fit");
+        run_joiners_ = m->players - 1, run_index_ = m->yours;
+        for (int c = 0; c < 3; ++c)
+            coop::set_character(c + 1, coop::character_ok(m->characters[c]) ? m->characters[c] : std::vector<uint8_t>{});
+        run_settings(m->settings);
         if (tail_ == Tail::None) {  // (script variables: where this player stands)
             run_map_ = int16_t(runtime_->peek16(0x022AB9EC + 0x34));
             run_place_ = int16_t(runtime_->peek16(0x022AB9EC + 0x36));
         }
         uint8_t scenario[4];
         for (int i = 0; i < 4; ++i) scenario[i] = uint8_t(runtime_->peek8(0x022AB9EC + 0xBA + i));
-        const std::vector<uint8_t> state(m.begin() + kHead + length, m.end());
+        const std::vector<uint8_t>& state = m->state;
         run_story_step_ = coop::run::story_step(state, scenario);
         if (std::getenv("EOS_SEAMLESS_ELSEWHERE")) run_story_step_ = -1;  // (testing: as if at another point of the story)
         run_visit_ = coop::run::story_visit(state, run_theirs_);
@@ -3337,7 +3332,7 @@ private:
             std::fprintf(stderr, "seamless: the session is over (%s)\n", seamless_->error().c_str());
             ui::push_toast({"warning", "Seamless play ended", netui::toast_text(seamless_->error()), std::chrono::seconds(8)});  // (the other side's words)
             for (int k = 1; k < 4; ++k) coop::set_other(k, {});
-            const bool ended = seamless_->error() == "the host ended the session";
+            const bool ended = seamless_->end() == netplay::End::HostEnded;
             seamless_.reset();  // (the game goes on alone)
             if (online_visit_) {
                 // Said goodbye: the visit is over. Gone silent: the link's files stay, so that it can be taken up again.
@@ -3745,7 +3740,7 @@ public:
         joining_.reset();
         // A shared story that ended because the other side went silent: no goodbye to the room, the link's files stay (so
         // that a reconnect can take the visit up again).
-        if (online_story_ && net_over_ == "the host does not answer") play_.drop();
+        if (online_story_ && net_end_ == netplay::End::HostSilent) play_.drop();
         if (online_visit_) seamless_.reset(), net_.reset();
         online_visit_ = 0;
         play_.shutdown();
@@ -3780,7 +3775,7 @@ public:
         h.now.assign(all.begin(), all.begin() + coop::kCharacter);
         h.brought.assign(all.begin() + coop::kCharacter, all.begin() + 2 * coop::kCharacter);
         h.items.assign(all.begin() + 2 * coop::kCharacter, all.end());
-        if (!coop::character_ok(h.now) || !coop::character_ok(h.brought)) return {};
+        if (!coop::peer::progress_ok(h.now, h.brought, h.items)) return {};
         return h;
     }
     void write_result(const Home& h) const {
@@ -3818,6 +3813,11 @@ public:
         home_stale_ = true;  // (something this game has not taken in yet)
         Home h{p.entry, home_.brought, home_.items};
         h.items.insert(h.items.end(), p.items.begin(), p.items.end());
+        // (it grew out of the host's game: what is not a possible character or bag is not taken into this player's save)
+        if (!coop::peer::progress_ok(h.now, h.brought, h.items)) {
+            std::fprintf(stderr, "coop: progress with impossible values is not kept\n");
+            return;
+        }
         write_result(h);
         std::fprintf(stderr, "coop: kept your character's progress (level %u, %zu items)\n", unsigned(p.entry[2]), h.items.size() / 6);
     }
@@ -3943,6 +3943,7 @@ public:
     // Co-op netplay: every peer gets the same width from the game (a 16:9 picture, unless a shape is chosen).
     void start_netplay(std::unique_ptr<netplay::Session> session) {
         net_ = std::move(session);
+        net_end_ = netplay::End::None;
         cfie::coop_view = net_->slot();  // (each sees their own Pokemon)
         for (int k = 1; k < 4; ++k) {  // (host) the guests' own characters go to every game with the first frame
             const std::vector<uint8_t> own = net_->character(k);
@@ -5329,6 +5330,7 @@ private:
     bool windowed_maximized_ = false;
     bool settings_dirty_ = false;  // changed since settings.ini was written
     static constexpr int kCoopPort = 47600;  // the Co-op window's host listens here without a relay
+    netplay::End net_end_ = netplay::End::None;  // ... as netplay saw it (the text may be the host's words: never compared)
     std::string net_over_;                   // why a guest's session ended
     uint32_t net_left_ = 0;                  // the guests the host has said left (a bit each)
     ntr::VideoSettings sent_video_;

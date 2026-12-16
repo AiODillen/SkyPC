@@ -93,7 +93,9 @@ struct Reader {
         Pad v;
         v.held = u32(), v.pressed = u32(), v.touching = u8() != 0;
         v.x = std::int16_t(u16()), v.y = std::int16_t(u16());
-        v.ax = f32(), v.ay = f32(), v.analog = u8();
+        const auto axis = [](float a) { return a >= -1 && a <= 1 ? a : a > 1 ? 1.f : a < -1 ? -1.f : 0.f; };  // (not a number: 0)
+        v.ax = axis(f32()), v.ay = axis(f32()), v.analog = u8();
+        if (v.analog > 2) v.analog = 0;
         return v;
     }
 };
@@ -308,7 +310,8 @@ Bytes mail_message(int to, int from, const Bytes& data) {
 }  // namespace
 
 void Host::deliver(int from, int to, const Bytes& data) {
-    if (from != 0 && (to == 0 || to == kEveryone) && mail_.size() < kMaxQueuedMail) mail_.push_back({from, data});
+    if (from != 0 && (to == 0 || to == kEveryone) && mail_.size() < kMaxQueuedMail && mail_bytes_ + data.size() <= kMaxQueuedMailBytes)
+        mail_.push_back({from, data}), mail_bytes_ += data.size();
     for (int i = 1; i < kMaxPlayers; i++)
         if (i != from && (to == i || to == kEveryone) && guest_[i].joined) guest_[i].link.send(mail_message(to, from, data));
 }
@@ -319,6 +322,7 @@ bool Host::take_mail(Mail& out) {
     if (mail_.empty()) return false;
     out = std::move(mail_.front());
     mail_.pop_front();
+    mail_bytes_ -= out.data.size();
     return true;
 }
 
@@ -418,7 +422,7 @@ void Client::receive(const std::uint8_t* data, std::size_t size, std::uint64_t n
 }
 
 std::vector<Bytes> Client::flush(std::uint64_t now) {
-    if (error_.empty() && link_.dead(now)) error_ = "the host does not answer";
+    if (error_.empty() && link_.dead(now)) fail(End::HostSilent, "the host does not answer");
     return link_.flush(now);
 }
 
@@ -432,16 +436,20 @@ void Client::handle(const Bytes& message) {
         if (r.ok && slot >= 1 && slot < kMaxPlayers)
             slot_ = slot, start_data_ = std::move(s), have_start_ = true;
         else
-            error_ = "the host sent a broken welcome";
+            fail(End::Broken, "the host sent a broken welcome");
         break;
     }
-    case kRefuse: error_ = r.str(256); break;
+    case kRefuse: {
+        const std::string why = r.str(256);
+        fail(End::Refused, why.empty() ? "the host refused" : why);
+        break;
+    }
     case kFrame: {
         Frame f;
         f.number = r.u64(), f.input = r.pad();
         for (int i = r.u8(); i > 0 && r.ok; i--) f.steps.push_back(r.str(256));
         if (!r.ok || frames_.size() >= kMaxQueuedFrames)
-            error_ = "the host sent a broken frame";
+            fail(End::Broken, "the host sent a broken frame");
         else
             frames_.push_back(std::move(f));
         break;
@@ -451,12 +459,13 @@ void Client::handle(const Bytes& message) {
         if (r.ok) desync_ = n;
         break;
     }
-    case kBye: error_ = "the host ended the session"; break;
+    case kBye: fail(End::HostEnded, "the host ended the session"); break;
     case kMail: {
         r.u8();
         const int from = r.u8();
         Bytes data = r.blob(kMaxMessage - 16);
-        if (r.ok && from < kMaxPlayers && mail_.size() < kMaxQueuedMail) mail_.push_back({from, std::move(data)});
+        if (r.ok && from < kMaxPlayers && mail_.size() < kMaxQueuedMail && mail_bytes_ + data.size() <= kMaxQueuedMailBytes)
+            mail_bytes_ += data.size(), mail_.push_back({from, std::move(data)});
         break;
     }
     case kRoster: {
@@ -507,6 +516,7 @@ bool Client::take_mail(Mail& out) {
     if (mail_.empty()) return false;
     out = std::move(mail_.front());
     mail_.pop_front();
+    mail_bytes_ -= out.data.size();
     return true;
 }
 

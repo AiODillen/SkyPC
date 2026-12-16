@@ -92,6 +92,11 @@ struct Mail {
 };
 constexpr int kEveryone = 0xFF;
 constexpr std::size_t kMaxQueuedMail = 4096;
+constexpr std::size_t kMaxQueuedMailBytes = 8u << 20;  // (a peer's mail that is not taken is not kept without end)
+
+// Why a guest's session is over; Client::error() is the words for the player (a refusal: the host's own words, which
+// must therefore never be compared).
+enum class End { None, HostEnded, HostSilent, Refused, Broken };
 
 // What a guest needs to start the same game as the host.
 struct Start {
@@ -157,6 +162,7 @@ private:
     Guest guest_[kMaxPlayers];  // [0] unused: the host itself
     void deliver(int from, int to, const Bytes& data);
     std::deque<Mail> mail_;
+    std::size_t mail_bytes_ = 0;  // of mail_
     unsigned roster_ = 1;  // what the guests were last told
     std::map<std::uint64_t, std::uint64_t> hashes_;
     std::uint64_t made_ = 0, desync_ = 0;
@@ -174,6 +180,7 @@ public:
     int slot() const { return slot_; }  // 1-3 once welcomed
     const Start* start() const { return have_start_ ? &start_data_ : nullptr; }
     const std::string& error() const { return error_; }  // refused, or the host is gone
+    End end() const { return end_; }                     // ... which of those
     void ready(const Bytes& character = {});  // with the guest's own character, if it has one
     void input(const Pad& pad);  // this player's pad, once per frame shown
     bool take(Frame& frame);     // the next frame to play, in order
@@ -187,8 +194,11 @@ public:
 
 private:
     void handle(const Bytes& message);
+    void fail(End end, std::string why) { end_ = end, error_ = std::move(why); }
 
     std::deque<Mail> mail_;
+    std::size_t mail_bytes_ = 0;
+    End end_ = End::None;
     unsigned present_ = 1;
     Link link_;
     Start start_data_;

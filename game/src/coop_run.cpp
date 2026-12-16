@@ -21,7 +21,8 @@ constexpr uint32_t kSetEnterDungeon = 0x0204EC84, kJumpToDungeon = 0x022E9ECC;  
 constexpr uint32_t kGetMoney = 0x0200EDA4, kAddMoney = 0x0200EE00;               // the money carried
 constexpr uint32_t kRoster = 0x984C, kRosterEntry = 0x68, kMemberIndex = 8, kHeld = 0x3E;
 constexpr uint32_t kInitSize = 0x1AC, kTableSize = 0x9880, kStateSize = 900, kVarsSize = 0x400, kSequenceSize = 4;
-constexpr size_t kPackage = 6 + kInitSize + kTableSize + kStateSize + kVarsSize + kSequenceSize;  // u16 dungeon, u32 seed
+constexpr size_t kPackage = coop::run::kPackageSize;
+static_assert(kPackage == 6 + kInitSize + kTableSize + kStateSize + kVarsSize + kSequenceSize);
 
 std::mutex lock;
 enum class State { Idle, Starter, Joining, Running };
@@ -101,7 +102,7 @@ void arm_start(uint32_t seed) {
 
 bool join(const std::vector<uint8_t>& from_starter, bool walk_in) {
     std::lock_guard<std::mutex> hold(lock);
-    if (from_starter.size() != kPackage) return false;
+    if (from_starter.size() != kPackage || from_starter[1] != 0) return false;  // (byte 1: the dungeon id stays below 256)
     package = from_starter;
     floor_seed = uint32_t(package[2] | package[3] << 8 | package[4] << 16 | uint32_t(package[5]) << 24);
     state = State::Joining, enter_now = walk_in, over = false, floor_begun = false;
@@ -430,8 +431,8 @@ void present(unsigned elsewhere) {
 void receive(const std::vector<uint8_t>& message) {
     std::lock_guard<std::mutex> hold(lock);
     if (message.size() != kMessage) return;
-    if (message[4] == kAnswer) replies.push_back(message);
-    else in.push_back(message);
+    auto& queue = message[4] == kAnswer ? replies : in;
+    if (queue.size() < 256) queue.push_back(message);  // (a game takes them turn by turn; a flood is not kept)
 }
 bool take_outgoing(std::vector<uint8_t>& message) {
     std::lock_guard<std::mutex> hold(lock);
