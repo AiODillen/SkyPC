@@ -28,6 +28,10 @@ constexpr int kMaxPlayers = 4;
 // overhead) inside one relay DATA body (at most 1157 bytes), so it must stay at or below 1157 - 29 = 1128; 1100 leaves a margin. (The old
 // Python relay and direct UDP took 1200; lower is fine for both.)
 constexpr std::size_t kMaxDatagram = 1100;
+// The biggest datagram this layer ACCEPTS. Peers of the same protocol revision (3) made datagrams of up to 1200 bytes before the
+// send size was lowered, so a new build still reads those; it only sends kMaxDatagram or less (so protocol 3 is not bumped).
+constexpr std::size_t kMaxReceive = 1200;
+static_assert(kMaxReceive >= kMaxDatagram, "a build must accept what it sends");
 constexpr std::size_t kMaxSave = 256 * 1024;
 constexpr std::uint64_t kLinkTimeoutMs = 30000;  // (a peer that loads the game does not answer for a while)
 

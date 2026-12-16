@@ -80,7 +80,10 @@ public:
     virtual ~UdpSocket() = default;
     // False: not sent (full buffer, error). UDP is lossy: the caller does not retry.
     virtual bool send_to(const Endpoint& to, const std::uint8_t* data, std::size_t n) = 0;
-    // > 0: a datagram of that many bytes (at most `cap`); 0: nothing waiting; < 0: an error (the caller stops reading for now).
+    // > 0: a datagram of that many bytes (at most `cap`); 0: an EMPTY datagram (ignored, the caller keeps reading); < 0
+    // (kRecvNothing: none waiting, kRecvError: a hard error): the caller stops reading for now.
+    static constexpr int kRecvNothing = -1;
+    static constexpr int kRecvError = -2;
     virtual int recv_from(std::uint8_t* buf, std::size_t cap, Endpoint& from) = 0;
     // The local address (ip 0: any) and port the socket is bound to; {0, 0} when unknown. For tests and diagnostics.
     virtual Endpoint local() const { return {}; }
@@ -139,7 +142,7 @@ struct LinkEvent {
         ResumeFailed,   // the resume schedule ended: the host makes a new room, a guest asks to be invited again
         Closed,         // reason = GONE reason (2 left, 3 kicked, 4 idle, 5 replaced, 6 closed)
         Unreachable,    // no answer from the relay at all
-        PersistFailed,  // the E2E file could not be written; sending is paused for a second at a time (text)
+        PersistFailed,  // the E2E file could not be written; sending and (host) every SESS wait, retried each second (text)
         CannotRekey,    // host: epochs are used up: close the room and make a new one
         Report,         // slot, tag: report(slot) found the member; post Command::report_tag(tag, reason)
     };
@@ -180,6 +183,7 @@ public:
     static constexpr std::uint64_t kKeyxRetryMs = 1500;
     static constexpr std::uint64_t kHostRecoveryMs = 1500;  // a host without restored state waits for the guests' epochs
     static constexpr std::uint64_t kPersistRetryMs = 1000;
+    static constexpr std::uint64_t kRosterWaitMs = 1500;  // a rekey after resume waits this long for the roster PEERs
     static constexpr std::uint8_t kMaxGuestSlot = 3;
     // The biggest message `send` takes (the biggest DATA body minus the E2E overhead of 29 bytes). netplay::kMaxDatagram is lower.
     static constexpr std::size_t kMaxPayload = kMaxAppPlain;
@@ -188,12 +192,26 @@ public:
     // The host restores a valid online_e2e_<room>.bin of this room (a second host() call for a live room after NeedNewTicket);
     // a guest always starts a new visit (a fresh X25519 pair for every JOIN).
     static std::unique_ptr<RelayLink> host(LinkDeps deps, const Id16& ticket);
-    static std::unique_ptr<RelayLink> join(LinkDeps deps, const Id16& ticket, const std::string& host_tag);
+    // THE HOST'S KEY MUST COME FROM SOMEONE OTHER THAN THE RELAY. The relay cannot be authenticated (wire doc section 1) and announces
+    // the key hash of slot 0 itself, so a guest that trusted that announcement would give its KEYX (and its pin) to whatever key a
+    // hostile relay named. The guest therefore holds the hash it EXPECTS for the host and refuses (PinRefused, no KEYX, no SESS taken)
+    // every other key in slot 0. The expectation is, in this order:
+    //   1. `expected_host_hash`, which the caller must take from an authenticated answer of the service (HTTPS, signed account), or
+    //   2. the hash of the key pinned for `host_tag` (a host this player has met before).
+    // If both exist they must agree (else the link is Failed: the key of that tag changed; the player decides through Pins first).
+    // If neither exists the link is Failed ("the host's key is not known"): there is no safe first contact. As of the wire doc, no
+    // service answer (listing, join_accepted, ticket, invite, friends list) carries the host's key or key hash, so a first join of a
+    // host without a pin needs the service to add the host's key hash to the join_accepted / room answer (a wire change); until then
+    // only hosts already pinned can be joined. The expectation is fixed for the life of the link: after Pins::accept_change make a
+    // new link. (resume_join takes the same parameters; its pin exists once a SESS was accepted.)
+    static std::unique_ptr<RelayLink> join(LinkDeps deps, const Id16& ticket, const std::string& host_tag,
+                                           const std::optional<Key32>& expected_host_hash = std::nullopt);
     // After a restart of the game: RESUME with the credential of online_relay_<room>.bin and continue the E2E blob. Failed (error():
     // nothing to resume) when the credential file is missing or damaged; a damaged or missing E2E blob starts a new visit (a new
     // X25519 pair, a new KEYX) on the resumed relay slot.
     static std::unique_ptr<RelayLink> resume_host(LinkDeps deps);
-    static std::unique_ptr<RelayLink> resume_join(LinkDeps deps, const std::string& host_tag);
+    static std::unique_ptr<RelayLink> resume_join(LinkDeps deps, const std::string& host_tag,
+                                                  const std::optional<Key32>& expected_host_hash = std::nullopt);
     ~RelayLink();
     RelayLink(const RelayLink&) = delete;
     RelayLink& operator=(const RelayLink&) = delete;
@@ -245,6 +263,9 @@ private:
     void fail(const std::string& why);
     void close(std::uint8_t reason, LinkEvent::Kind kind, bool delete_files);
     void emit(LinkEvent e);
+    bool set_host_hash(const std::string& host_tag, const std::optional<Key32>& expected);
+    void flush_out();               // sends what the relay client has queued (poll + send_to)
+    void leave_now();               // LEAVE queued by the relay client AND sent, before the caller closes
 
     // the pump
     void step();
@@ -252,6 +273,7 @@ private:
     void reconcile();
     void timers();
     bool rsend(std::uint8_t to, const Bytes& body);
+    bool rekey_ready() const;
 
     // relay events
     void on_welcome(std::uint8_t slot, bool resumed);
@@ -265,6 +287,8 @@ private:
     // host
     void rekey_all();
     void send_sess(std::uint8_t slot, const Bytes& body);
+    void hold_sess(std::map<std::uint8_t, Bytes> sess);  // the epoch is persisted first: then they leave (flush_sess)
+    void flush_sess();
     void process_pending_keyx();
     bool take_token(Member& m);
     bool registered(std::uint8_t slot) const;
@@ -301,6 +325,10 @@ private:
     std::optional<HostE2E> hoste_;
     std::filesystem::path e2e_path_, relay_path_;
     std::string host_tag_;
+    Key32 host_hash_{};           // guest: the hash slot 0 must have (authenticated by the caller or by the pin)
+    std::map<std::uint8_t, Bytes> held_sess_;  // host: SESS waiting for the E2E file to be written
+    bool roster_wait_ = false;    // host: a rekey after resume/restore waits for the roster PEERs of the remembered guests
+    std::uint64_t roster_until_ = 0;
     Key32 own_hash_{};
 
     std::map<std::uint8_t, Member> members_;

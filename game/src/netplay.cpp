@@ -114,7 +114,7 @@ void Link::send(const Bytes& message) {
 }
 
 bool Link::receive(const std::uint8_t* data, std::size_t size, std::uint64_t now) {
-    if (size < kHeader || size > kMaxDatagram || std::memcmp(data, kMagic, 4) != 0) return false;
+    if (size < kHeader || size > kMaxReceive || std::memcmp(data, kMagic, 4) != 0) return false;
     Reader r{data + 4, size - 4};
     const std::uint32_t ack = r.u32(), bits = r.u32();
     if (ack > next_seq_) return false;  // acknowledges what was never sent

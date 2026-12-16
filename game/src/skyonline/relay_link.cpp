@@ -102,12 +102,12 @@ public:
             if (r >= 0) {
                 from.ip = ntohl(a.sin_addr.s_addr);
                 from.port = ntohs(a.sin_port);
-                return int(r);  // (a zero-length datagram reads as 0: "nothing", which is as good as nothing)
+                return int(r);  // (a zero-length datagram is 0: the caller skips it and reads on)
             }
-            if (would_block()) return 0;
-            if (!transient_error()) return -1;
+            if (would_block()) return kRecvNothing;
+            if (!transient_error()) return kRecvError;
         }
-        return 0;
+        return kRecvNothing;
     }
     Endpoint local() const override {
         sockaddr_in a{};
@@ -279,9 +279,52 @@ void RelayLink::fail(const std::string& why) {
     sock_.reset();
 }
 
+namespace {
+// The events that end or break the visit: the game must see them however many others were dropped.
+bool terminal_event(LinkEvent::Kind k) {
+    using K = LinkEvent::Kind;
+    return k == K::Closed || k == K::NeedRejoin || k == K::ResumeFailed || k == K::Unreachable || k == K::CannotRekey;
+}
+}  // namespace
+
 void RelayLink::emit(LinkEvent e) {
-    if (events_.size() >= kMaxEvents) return;
+    if (events_.size() >= kMaxEvents) {
+        if (!terminal_event(e.kind)) return;
+        // Full: a terminal event takes the place of the oldest ordinary one (the queue never grows past its cap).
+        const auto it = std::find_if(events_.begin(), events_.end(), [](const LinkEvent& x) { return !terminal_event(x.kind); });
+        if (it == events_.end()) return;
+        events_.erase(it);
+    }
     events_.push_back(std::move(e));
+}
+
+void RelayLink::flush_out() {
+    if (!relay_ || !sock_) return;
+    for (const Bytes& d : relay_->poll(now_)) sock_->send_to(relay_ep_, d.data(), d.size());
+}
+
+void RelayLink::leave_now() {
+    if (relay_) relay_->leave();
+    flush_out();  // (leave() only queues the LEAVE; the link is about to close and nothing would poll again)
+}
+
+bool RelayLink::set_host_hash(const std::string& host_tag, const std::optional<Key32>& expected) {
+    const auto pinned = d_.pins->pinned(host_tag);
+    std::optional<Key32> want = expected;
+    if (pinned) {
+        const Key32 pin_hash = key_hash_of(*pinned);
+        if (want && *want != pin_hash) {
+            fail("the host's key hash differs from the key pinned for its tag");
+            return false;
+        }
+        want = pin_hash;
+    }
+    if (!want) {
+        fail("the host's key is not known: no pin for its tag and no key hash from the service");
+        return false;
+    }
+    host_hash_ = *want;
+    return true;
 }
 
 std::vector<LinkEvent> RelayLink::take_events() {
@@ -334,13 +377,15 @@ std::unique_ptr<RelayLink> RelayLink::host(LinkDeps deps, const Id16& ticket) {
     return l;
 }
 
-std::unique_ptr<RelayLink> RelayLink::join(LinkDeps deps, const Id16& ticket, const std::string& host_tag) {
+std::unique_ptr<RelayLink> RelayLink::join(LinkDeps deps, const Id16& ticket, const std::string& host_tag,
+                                           const std::optional<Key32>& expected_host_hash) {
     auto l = make(std::move(deps), false);
     if (l->state_ == LinkState::Failed) return l;
     if (!valid_tag(host_tag)) {
         l->fail("the host's tag is not usable");
         return l;
     }
+    if (!l->set_host_hash(host_tag, expected_host_hash)) return l;
     l->host_tag_ = host_tag;
     l->guest_.emplace(l->d_.identity, *l->rng_, *l->clock_);  // a fresh X25519 pair for this JOIN
     l->relay_->connect(ticket, l->now_);
@@ -369,13 +414,15 @@ std::unique_ptr<RelayLink> RelayLink::resume_host(LinkDeps deps) {
     return l;
 }
 
-std::unique_ptr<RelayLink> RelayLink::resume_join(LinkDeps deps, const std::string& host_tag) {
+std::unique_ptr<RelayLink> RelayLink::resume_join(LinkDeps deps, const std::string& host_tag,
+                                                  const std::optional<Key32>& expected_host_hash) {
     auto l = make(std::move(deps), false);
     if (l->state_ == LinkState::Failed) return l;
     if (!valid_tag(host_tag)) {
         l->fail("the host's tag is not usable");
         return l;
     }
+    if (!l->set_host_hash(host_tag, expected_host_hash)) return l;
     l->host_tag_ = host_tag;
     Credential cred;
     std::vector<Key32> kicked;
@@ -440,7 +487,8 @@ void RelayLink::pump(std::uint64_t now_ms) {
     for (std::size_t i = 0; i < kMaxReadPerPump; i++) {
         Endpoint from;
         const int n = sock_->recv_from(buf, sizeof buf, from);
-        if (n <= 0) break;
+        if (n < 0) break;
+        if (n == 0) continue;  // an empty datagram: nothing in it, the rest of the burst is still read
         if (from != relay_ep_) {  // only the relay's address and port are listened to
             stats_.foreign_dropped++;
             continue;
@@ -462,7 +510,7 @@ void RelayLink::step() {
         }
         const std::size_t handled = handle_events();
         timers();
-        if (out.empty() && handled == 0 && !dirty_ && !(rekey_pending_ && relay_->connected() && !recovering_)) return;
+        if (out.empty() && handled == 0 && !dirty_ && !(rekey_pending_ && relay_->connected() && !recovering_ && rekey_ready())) return;
     }
 }
 
@@ -487,8 +535,9 @@ bool RelayLink::rsend(std::uint8_t to, const Bytes& body) {
 
 void RelayLink::reconcile() {
     if (host_) {
-        if (rekey_pending_ && relay_->connected() && !recovering_) {
+        if (rekey_pending_ && relay_->connected() && !recovering_ && rekey_ready()) {
             rekey_pending_ = false;
+            roster_wait_ = false;
             rekey_all();
         }
     } else if (keyx_now_ && relay_->connected()) {
@@ -498,6 +547,13 @@ void RelayLink::reconcile() {
             send_keyx();
         }
     }
+}
+
+bool RelayLink::rekey_ready() const {
+    if (!roster_wait_ || now_ >= roster_until_ || !hoste_) return true;
+    for (const GuestInfo& g : hoste_->guests())
+        if (!members_.count(g.slot)) return false;  // a remembered guest whose PEER has not arrived yet
+    return true;
 }
 
 void RelayLink::timers() {
@@ -515,13 +571,14 @@ void RelayLink::timers() {
         }
         if (hoste_ && hoste_->has_session() && hoste_->rekey_needed()) rekey_pending_ = true;
         if (rekey_pending_ && !recovering_) reconcile();
+        flush_sess();  // SESS held back by a failed write of the E2E file: retried each kPersistRetryMs
     } else if (guest_ && welcomed_ && !left_) {
         const bool waited = !fresh_sess_ && keyx_started_ && now_ >= keyx_first_ && now_ - keyx_first_ >= kSessWaitMs;
         if (guest_->needs_rejoin(now_) || waited) {
             LinkEvent ev;
             ev.kind = LinkEvent::Kind::NeedRejoin;
             emit(ev);
-            relay_->leave();
+            leave_now();
             left_ = true;
             close(0, LinkEvent::Kind::NeedRejoin, true);
             return;
@@ -563,7 +620,7 @@ void RelayLink::on_gone(std::uint8_t reason) {
 
 void RelayLink::on_welcome(std::uint8_t slot, bool resumed) {
     if (host_ ? slot != 0 : (slot < 1 || slot > kMaxGuestSlot)) {
-        relay_->leave();
+        leave_now();
         fail("the relay gave an unexpected slot");
         return;
     }
@@ -572,10 +629,17 @@ void RelayLink::on_welcome(std::uint8_t slot, bool resumed) {
     welcomed_ = true;
     members_.clear();  // the PEERs that follow list who is there now
     pending_keyx_.clear();
+    held_sess_.clear();  // (a new connection starts a new epoch anyway)
     last_sess_.clear();
     if (host_) {
         state_ = LinkState::Ready;
-        if (resumed || e2e_restored_) rekey_pending_ = true;  // after any resume the host starts a new epoch (wire doc section 6)
+        if (resumed || e2e_restored_) {  // after any resume the host starts a new epoch (wire doc section 6) ...
+            rekey_pending_ = true;
+            // ... but not before the roster PEERs of the remembered guests are in (a rekey now would drop every one of them: the
+            // epoch is made for the guests that are in members_), or a short deadline passed.
+            roster_wait_ = true;
+            roster_until_ = now_ + kRosterWaitMs;
+        }
         if (recover_ && !recovering_) {
             recover_ = false;
             recovering_ = true;
@@ -676,6 +740,7 @@ void RelayLink::on_peer(std::uint8_t slot, std::uint8_t event, const Key32& hash
         members_.erase(slot);
         pending_keyx_.erase(slot);
         last_sess_.erase(slot);
+        held_sess_.erase(slot);
         emit(ev);
     }
     // any other event code (a later protocol revision): nothing to do
@@ -726,12 +791,13 @@ bool RelayLink::pin_ok(std::uint8_t slot, Member& m) {
         pin_event(slot, m, LinkEvent::Kind::PinRefused, "unknown player");
         return false;
     }
-    if (!host_ && slot == 0) {  // a guest also insists that the key hash belongs to the tag it was told, when it knows one
-        const std::string known = tag_for(m.hash);
-        if (!known.empty() && known != m.tag) {
-            pin_event(slot, m, LinkEvent::Kind::PinRefused, "the host's key does not belong to its tag");
-            return false;
-        }
+    if (!host_ && slot == 0 && m.hash != host_hash_) {
+        // The relay announced another key for the host than the one the join was made for (the service's hash or the pin): the relay
+        // is not trusted to name the host's key, so nothing is sent to that key and nothing from it is taken.
+        const bool pinned_tag = bool(d_.pins->pinned(m.tag));
+        pin_event(slot, m, pinned_tag ? LinkEvent::Kind::PinChanged : LinkEvent::Kind::PinRefused,
+                  "the relay announced another key for the host than the one expected");
+        return false;
     }
     const auto pinned = d_.pins->pinned(m.tag);
     if (pinned) {
@@ -778,11 +844,27 @@ void RelayLink::rekey_all() {
     }
     const auto out = hoste_->rekey(keep);
     for (auto& [s, m] : members_) m.keyed = false;
-    persist_e2e();  // the new epoch is on disk before any guest holds it
-    for (const auto& [slot, body] : out) {
-        send_sess(slot, body);
+    hold_sess(std::map<std::uint8_t, Bytes>(out.begin(), out.end()));
+}
+
+// The new epoch is on disk before any guest holds it: the SESS wait here until the E2E file was written (a failed write keeps them
+// back and is retried every kPersistRetryMs; the PersistFailed event told the game).
+void RelayLink::hold_sess(std::map<std::uint8_t, Bytes> sess) {
+    held_sess_ = std::move(sess);  // (a newer epoch replaces what still waited for the older one)
+    flush_sess();
+}
+
+void RelayLink::flush_sess() {
+    if (held_sess_.empty() || left_ || state_ == LinkState::Closed || state_ == LinkState::Failed) return;
+    if (persist_failed_ && now_ < persist_retry_at_) return;
+    if (!persist_e2e()) return;
+    std::map<std::uint8_t, Bytes> sess;
+    sess.swap(held_sess_);
+    for (const auto& [slot, body] : sess) {
         const auto it = members_.find(slot);
-        if (it != members_.end()) it->second.keyed = true;
+        if (it == members_.end()) continue;  // (gone meanwhile)
+        send_sess(slot, body);
+        it->second.keyed = true;
     }
 }
 
@@ -835,15 +917,10 @@ void RelayLink::on_keyx(std::uint8_t from, const Bytes& body) {
         return;
     }
     const auto others = hoste_->take_other_sess();
-    persist_e2e();  // the new epoch is on disk before the SESS leave
     for (auto& [s, mm] : members_) mm.keyed = false;
-    for (const GuestInfo& g : hoste_->guests()) {
-        const auto mi = members_.find(g.slot);
-        if (mi != members_.end()) mi->second.keyed = true;
-    }
-    send_sess(from, mine);
-    for (const auto& [slot, b] : others)  // ALL of them: the other guests need the new key too
-        if (members_.count(slot)) send_sess(slot, b);
+    std::map<std::uint8_t, Bytes> sess(others.begin(), others.end());  // ALL of them: the other guests need the new key too
+    sess[from] = mine;
+    hold_sess(std::move(sess));
 }
 
 void RelayLink::on_app(std::uint8_t from, const Bytes& body) {
@@ -918,7 +995,7 @@ void RelayLink::on_sess(const Bytes& body) {
     note_pins();
     if (r != Pins::PinResult::New && r != Pins::PinResult::Same) {
         pin_event(0, host, r == Pins::PinResult::Changed ? LinkEvent::Kind::PinChanged : LinkEvent::Kind::PinRefused, "the pin was refused");
-        relay_->leave();
+        leave_now();
         left_ = true;
         close(0, LinkEvent::Kind::Closed, true);
         return;

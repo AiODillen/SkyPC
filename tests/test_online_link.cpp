@@ -63,13 +63,14 @@ struct FakeSock : UdpSocket {
     std::uint64_t recv_calls = 0, sends = 0;
     std::vector<Endpoint> sent_to;
     bool fail_send = false;
+    bool deaf = false;  // the network eats everything addressed to this socket
     std::function<void(const Bytes&)> on_send;  // sees every datagram the moment the link sends it
     FakeSock(FakeNet& n, Endpoint e);
     ~FakeSock() override;
     bool send_to(const Endpoint& to, const std::uint8_t* d, std::size_t n) override;
     int recv_from(std::uint8_t* buf, std::size_t cap, Endpoint& from) override {
         recv_calls++;
-        if (in.empty()) return 0;
+        if (in.empty()) return kRecvNothing;
         auto [f, d] = std::move(in.front());
         in.pop_front();
         from = f;
@@ -100,7 +101,7 @@ struct FakeNet {
         const auto it = socks.find(ep_key(to));
         if (it == socks.end()) return;
         moved++;
-        it->second->in.emplace_back(from, d);
+        if (!it->second->deaf) it->second->in.emplace_back(from, d);
     }
     bool route(const Endpoint& from, const Endpoint& to, const Bytes& d);
 };
@@ -153,6 +154,9 @@ struct FakeServer {
     };
     std::vector<Seen> seen;  // every DATA body that passed
     int counter_serial = 0;
+    int leaves = 0;                     // LEAVE messages that reached the relay
+    bool park_peers = false;            // hold back the roster PEERs a connecting host gets (released by release_parked)
+    std::vector<std::pair<Endpoint, Bytes>> parked;
 
     FakeServer(FakeNet& n, std::uint64_t* c) : net(n), clock(c) { net.server = this; }
     ~FakeServer() { net.server = nullptr; }
@@ -194,7 +198,10 @@ struct FakeServer {
     void welcome(Conn& c) {
         to(c.addr, c.fr->welcome());
         for (auto& [k, o] : conns)
-            if (&o != &c) to(c.addr, c.fr->peer(o.slot, 1, o.kh));
+            if (&o != &c) {
+                if (park_peers && c.slot == 0) parked.emplace_back(c.addr, c.fr->peer(o.slot, 1, o.kh));
+                else to(c.addr, c.fr->peer(o.slot, 1, o.kh));
+            }
         for (auto& [k, o] : conns)
             if (&o != &c) to(o.addr, o.fr->peer(c.slot, 1, c.kh));
         if (c.slot != 0)
@@ -211,6 +218,10 @@ struct FakeServer {
             for (auto& [k2, o] : conns) to(o.addr, o.fr->peer(old.slot, 5, old.kh));
             if (old.addr != newcomer) to(old.addr, old.fr->gone(5));
         }
+    }
+    void release_parked() {
+        for (auto& [e, d] : parked) to(e, d);
+        parked.clear();
     }
     void restart() {
         for (auto& [k, c] : conns) to(c.addr, c.fr->gone(7));
@@ -326,6 +337,7 @@ struct FakeServer {
                 }
                 break;
             case 0x0A: {
+                leaves++;
                 Conn gone = std::move(c);
                 conns.erase(ci);
                 to(gone.addr, gone.fr->gone(2));
@@ -356,7 +368,7 @@ bool FakeNet::route(const Endpoint& from, const Endpoint& to, const Bytes& d) {
         return true;
     }
     const auto it = socks.find(ep_key(to));
-    if (it != socks.end()) it->second->in.emplace_back(from, d);
+    if (it != socks.end() && !it->second->deaf) it->second->in.emplace_back(from, d);
     return true;
 }
 
@@ -477,11 +489,11 @@ struct Room {
         h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
         w.add(h.get());
         w.settle();
-        a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+        a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
         w.add(a.get());
         w.settle();
         if (two) {
-            b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag);
+            b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag, w.host.hash);
             w.add(b.get());
             w.settle();
         }
@@ -502,6 +514,14 @@ std::vector<std::pair<std::uint64_t, Bytes>> drain(RelayLink& l) {
     Bytes m;
     while (l.receive(peer, m)) v.emplace_back(peer, m);
     return v;
+}
+
+// The SESS of a new epoch counted at the relay: from the host (slot 0) to `to`.
+int sess_to(World& w, std::uint8_t to) {
+    int n = 0;
+    for (auto& s : w.server.seen)
+        if (s.from == 0 && s.to == to && !s.body.empty() && s.body[0] == 2) n++;
+    return n;
 }
 
 std::uint32_t app_epoch(const Bytes& body) {
@@ -664,9 +684,9 @@ void test_pin_changed_blocks_sess() {
     auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
     w.add(h.get());
     w.settle();
-    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
     w.add(a.get());
-    auto b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag);
+    auto b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag, w.host.hash);
     w.add(b.get());
     w.settle();
     w.advance(3000);
@@ -697,11 +717,15 @@ void test_pin_changed_blocks_sess() {
     auto h2 = RelayLink::host(v.deps(v.host), v.ticket_for(v.host, 0, 0xA0));
     v.add(h2.get());
     v.settle();
+    // A hash from the service that contradicts the pin is not a join at all (the player settles it in the pins first).
+    CHECK(RelayLink::join(v.deps(v.g1), v.ticket_for(v.g1, 1, 0xA9), v.host.tag, v.host.hash)->state() == LinkState::Failed);
+    // Without one the pin is the expectation: the relay announces the real host key, which is not the pinned one: refused, no KEYX.
     auto a2 = RelayLink::join(v.deps(v.g1), v.ticket_for(v.g1, 1, 0xA1), v.host.tag);
     v.add(a2.get());
     v.advance(3000);
     CHECK(v.saw(a2.get(), Kind::PinChanged) && a2->state() == LinkState::Keying);
     CHECK(a2->send(0, payload(1)) == false);
+    CHECK(h2->stats().keyx_limited == 0 && !v.host.pins->pinned("Alice#0002"));  // (the host never saw a KEYX)
 }
 
 void test_pin_refused_unknown_full_invalid() {
@@ -712,8 +736,8 @@ void test_pin_refused_unknown_full_invalid() {
     auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
     w.add(h.get());
     w.settle();
-    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
-    auto b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag);
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
+    auto b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag, w.host.hash);
     w.add(a.get());
     w.add(b.get());
     w.advance(3000);
@@ -778,7 +802,7 @@ void test_sess_for_all_and_host_blob_persisted() {
     const std::uint32_t e1 = r.h->epoch();
     // A second guest joins: its KEYX rekeys the room; guest 1 must get the new SESS too (take_other_sess), and the host's blob
     // is on disk with the new epoch and both guests.
-    r.b = RelayLink::join(r.w.deps(r.w.g2), r.w.ticket_for(r.w.g2, 2, 0xA2), r.w.host.tag);
+    r.b = RelayLink::join(r.w.deps(r.w.g2), r.w.ticket_for(r.w.g2, 2, 0xA2), r.w.host.tag, r.w.host.hash);
     r.w.add(r.b.get());
     r.w.settle();
     CHECK(r.b->state() == LinkState::Ready);
@@ -812,7 +836,7 @@ void test_lost_sess_is_resent_and_keyx_retried() {
     Room r("lostsess", false);
     CHECK(r.ready());
     // Guest 2 joins but the SESS to it is lost (the network eats everything the relay sends to it for a moment): it asks again.
-    r.b = RelayLink::join(r.w.deps(r.w.g2), r.w.ticket_for(r.w.g2, 2, 0xA2), r.w.host.tag);
+    r.b = RelayLink::join(r.w.deps(r.w.g2), r.w.ticket_for(r.w.g2, 2, 0xA2), r.w.host.tag, r.w.host.hash);
     r.w.add(r.b.get());
     r.w.settle(8);
     const Endpoint b_addr = r.w.server.at_slot(2) ? r.w.server.at_slot(2)->addr : Endpoint{};
@@ -828,10 +852,44 @@ void test_lost_sess_is_resent_and_keyx_retried() {
     // (settled or not, the retry every 1.5 s gets through now)
     r.w.advance(4000);
     CHECK(r.b->state() == LinkState::Ready);
-    // A guest that keeps an OLD epoch and sends APP: the host re-sends its last SESS (rate limited), the guest catches up.
+}
+
+// A guest that keeps an OLD epoch and sends APP: the host sends its last SESS again, at most once per 500 ms, and the guest catches up.
+void test_sess_resent_and_rate_limited() {
+    Room r("resend", false);
+    CHECK(r.ready());
+    const Endpoint a_addr = r.w.server.at_slot(1)->addr;
+    FakeSock* as = r.w.net.socks[ep_key(a_addr)];
     const std::uint32_t old = r.a->epoch();
-    r.w.server.suppress_gone_on_kick = false;
-    CHECK(r.h->epoch() >= old);
+    // The SESS of the next epoch (guest 2 joins) never reaches guest 1.
+    as->deaf = true;
+    r.b = RelayLink::join(r.w.deps(r.w.g2), r.w.ticket_for(r.w.g2, 2, 0xA2), r.w.host.tag, r.w.host.hash);
+    r.w.add(r.b.get());
+    r.w.settle();
+    CHECK(r.b->state() == LinkState::Ready && r.h->epoch() > old && r.a->epoch() == old);
+    const int first_sess = sess_to(r.w, 1);
+    CHECK(first_sess >= 1);
+    CHECK(r.h->stats().sess_resent == 0);
+    // Two seconds of guest 1 sending under the old epoch (20 packets): the host answers with a SESS at most every 500 ms.
+    for (int i = 0; i < 20; i++) {
+        r.a->send(0, payload(i, 10));
+        r.w.advance(100);
+    }
+    const std::uint64_t resent = r.h->stats().sess_resent;
+    CHECK(resent >= 3 && resent <= 5);
+    CHECK(sess_to(r.w, 1) == first_sess + int(resent));
+    CHECK(drain(*r.h).empty());  // (nothing of the old epoch was delivered)
+    // The network is back: the next old-epoch packet brings the SESS again and the guest catches up.
+    as->deaf = false;
+    for (int i = 0; i < 10 && r.a->epoch() != r.h->epoch(); i++) {
+        r.a->send(0, payload(i, 10));
+        r.w.advance(100);
+    }
+    CHECK(r.a->epoch() == r.h->epoch());
+    r.a->send(0, payload(77, 10));
+    r.w.settle();
+    auto got = drain(*r.h);
+    CHECK(!got.empty() && got.back().second == payload(77, 10));
 }
 
 void test_restart_persisted_guest_continues() {
@@ -839,7 +897,7 @@ void test_restart_persisted_guest_continues() {
     auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
     w.add(h.get());
     w.settle();
-    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
     w.add(a.get());
     w.settle();
     CHECK(a->state() == LinkState::Ready);
@@ -876,7 +934,7 @@ void test_restart_persisted_guest_continues() {
     CHECK(fs::exists(w.g1.dir / "online_e2e_room1.bin") && fs::exists(w.g1.dir / "online_relay_room1.bin"));
     // A new process: resume from the files. It re-attaches its slot, asks for a SESS, and the host answers with a newer epoch.
     w.server.kicked.clear();
-    auto a2 = RelayLink::resume_join(w.deps(w.g1), w.host.tag);
+    auto a2 = RelayLink::resume_join(w.deps(w.g1), w.host.tag, w.host.hash);
     CHECK(a2->state() != LinkState::Failed);
     w.add(a2.get());
     // Before a newer SESS arrives, the restored session is not used for anything: nothing sent, nothing read.
@@ -910,7 +968,7 @@ void test_restart_with_damaged_blob_starts_new_visit() {
     auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
     w.add(h.get());
     w.settle();
-    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
     w.add(a.get());
     w.settle();
     for (int i = 0; i < 30; i++) CHECK(a->send(0, payload(i, 20)));
@@ -927,7 +985,7 @@ void test_restart_with_damaged_blob_starts_new_visit() {
     CHECK(read_file(w.g1.dir / "online_e2e_room1.bin", blob, 4096));
     blob[blob.size() / 2] ^= 0x01;
     CHECK(write_atomic(w.g1.dir / "online_e2e_room1.bin", blob, true));
-    auto a2 = RelayLink::resume_join(w.deps(w.g1), w.host.tag);
+    auto a2 = RelayLink::resume_join(w.deps(w.g1), w.host.tag, w.host.hash);
     CHECK(a2->state() != LinkState::Failed);
     w.add(a2.get());
     w.settle();
@@ -954,7 +1012,7 @@ void test_restart_with_damaged_blob_starts_new_visit() {
         if (variant == 1) b.clear();
         if (variant == 2) b[5] = 2;  // a host blob's role byte
         CHECK(write_atomic(w.g1.dir / "online_e2e_room1.bin", b, true));
-        auto a3 = RelayLink::resume_join(w.deps(w.g1), w.host.tag);
+        auto a3 = RelayLink::resume_join(w.deps(w.g1), w.host.tag, w.host.hash);
         CHECK(a3->state() != LinkState::Failed);
         w.add(a3.get());
         w.settle();
@@ -963,7 +1021,7 @@ void test_restart_with_damaged_blob_starts_new_visit() {
         w.drop(a3.get());
     }
     fs::remove(w.g1.dir / "online_relay_room1.bin");
-    auto a4 = RelayLink::resume_join(w.deps(w.g1), w.host.tag);
+    auto a4 = RelayLink::resume_join(w.deps(w.g1), w.host.tag, w.host.hash);
     CHECK(a4->state() == LinkState::Failed && !a4->error().empty());
 }
 
@@ -1066,7 +1124,7 @@ void test_resolve_and_socket_failures() {
         asked++;
         return false;
     };
-    auto l = RelayLink::join(d, w.ticket_for(w.g1, 1, 0xA1), "Host#0001");
+    auto l = RelayLink::join(d, w.ticket_for(w.g1, 1, 0xA1), "Host#0001", w.host.hash);
     CHECK(l->state() == LinkState::Failed && !l->error().empty() && asked == 1);
     l->pump(w.t);
     l->pump(w.t + 100000);
@@ -1083,16 +1141,16 @@ void test_resolve_and_socket_failures() {
         return false;
     };
     d2.relay_endpoint = w.net.relay;
-    auto l2 = RelayLink::join(d2, w.ticket_for(w.g1, 1, 0xA2), "Host#0001");
+    auto l2 = RelayLink::join(d2, w.ticket_for(w.g1, 1, 0xA2), "Host#0001", w.host.hash);
     CHECK(l2->state() == LinkState::Connecting && asked == 0);
     // A socket that cannot be opened.
     LinkDeps d3 = w.deps(w.g1);
     d3.open_socket = []() -> std::unique_ptr<UdpSocket> { return nullptr; };
-    CHECK(RelayLink::join(d3, w.ticket_for(w.g1, 1, 0xA3), "Host#0001")->state() == LinkState::Failed);
+    CHECK(RelayLink::join(d3, w.ticket_for(w.g1, 1, 0xA3), "Host#0001", w.host.hash)->state() == LinkState::Failed);
     // Bad deps: no pins, no clock, a room name that is a path, a host tag that cannot be pinned.
     LinkDeps d4 = w.deps(w.g1);
     d4.pins = nullptr;
-    CHECK(RelayLink::join(d4, w.ticket_for(w.g1, 1, 0xA4), "Host#0001")->state() == LinkState::Failed);
+    CHECK(RelayLink::join(d4, w.ticket_for(w.g1, 1, 0xA4), "Host#0001", w.host.hash)->state() == LinkState::Failed);
     LinkDeps d5 = w.deps(w.g1);
     d5.server_ms = nullptr;
     CHECK(RelayLink::host(d5, w.ticket_for(w.g1, 1, 0xA5))->state() == LinkState::Failed);
@@ -1102,7 +1160,7 @@ void test_resolve_and_socket_failures() {
     // The relay never answers: Unreachable after the 5 HELLO tries (about 7.75 s), reported, state Failed.
     World u("unreachable");
     u.server.mute = true;
-    auto g = RelayLink::join(u.deps(u.g1), u.ticket_for(u.g1, 1, 0xA1), "Host#0001");
+    auto g = RelayLink::join(u.deps(u.g1), u.ticket_for(u.g1, 1, 0xA1), "Host#0001", u.host.hash);
     u.add(g.get());
     u.advance(9000);
     CHECK(u.saw(g.get(), Kind::Unreachable) && g->state() == LinkState::Failed);
@@ -1110,7 +1168,7 @@ void test_resolve_and_socket_failures() {
 
 void test_pump_is_bounded() {
     World w("bounded");
-    auto g = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), "Host#0001");
+    auto g = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), "Host#0001", w.host.hash);
     w.add(g.get());
     FakeSock* s = w.net.socks.begin()->second;
     // 1000 junk datagrams from the relay's address, and 1000 from strangers.
@@ -1137,7 +1195,7 @@ void test_pump_is_bounded() {
     CHECK(s->sends - sends <= RelayClient::kMaxOutbox);
     // A stranger's datagram that looks like a COOKIE does not start anything: only the relay's address counts.
     World x("stranger");
-    auto g2 = RelayLink::join(x.deps(x.g1), x.ticket_for(x.g1, 1, 0xA1), "Host#0001");
+    auto g2 = RelayLink::join(x.deps(x.g1), x.ticket_for(x.g1, 1, 0xA1), "Host#0001", x.host.hash);
     x.add(g2.get());
     g2->pump(x.t);
     FakeRelay fake(1);
@@ -1292,7 +1350,7 @@ void test_persist_before_send() {
             drain(*r.a);
         }
         if (i == 600) {
-            r.b = RelayLink::join(r.w.deps(r.w.g2), r.w.ticket_for(r.w.g2, 2, 0xA2), r.w.host.tag);
+            r.b = RelayLink::join(r.w.deps(r.w.g2), r.w.ticket_for(r.w.g2, 2, 0xA2), r.w.host.tag, r.w.host.hash);
             r.w.add(r.b.get());
         }
     }
@@ -1312,7 +1370,7 @@ void test_restored_guest_ignores_old_epoch_traffic() {
     auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
     w.add(h.get());
     w.settle();
-    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
     w.add(a.get());
     w.settle();
     for (int i = 0; i < 5; i++) CHECK(h->send(1, payload(i, 10)));
@@ -1325,7 +1383,7 @@ void test_restored_guest_ignores_old_epoch_traffic() {
     w.drop(a.get());
     a.reset();
     w.drop(h.get());  // the host does not run: nobody answers the KEYX yet
-    auto a2 = RelayLink::resume_join(w.deps(w.g1), w.host.tag);
+    auto a2 = RelayLink::resume_join(w.deps(w.g1), w.host.tag, w.host.hash);
     w.add(a2.get());
     w.settle();
     CHECK(a2->state() == LinkState::Keying);
@@ -1350,12 +1408,12 @@ void test_need_rejoin_and_kicked_closes() {
     auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
     w.add(h.get());
     w.settle();
-    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
     w.add(a.get());
     w.settle();
     CHECK(a->state() == LinkState::Ready);
     w.drop(h.get());
-    auto b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag);
+    auto b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag, w.host.hash);
     w.add(b.get());
     w.advance(9000);
     CHECK(b->state() == LinkState::Keying && !w.saw(b.get(), Kind::NeedRejoin));
@@ -1376,8 +1434,8 @@ void test_need_rejoin_and_kicked_closes() {
 }
 
 void test_disk_trouble_is_reported_not_fatal() {
-    // The host's data folder vanishes (disk unplugged): PinsError and PersistFailed are reported, the guest still gets its SESS,
-    // nothing crashes, and sending resumes once the folder is back (retried at most once a second).
+    // The E2E file cannot be written: nothing crashes, NO SESS leaves while the write fails (the epoch must be on disk before any
+    // guest holds it), the trouble is reported once, and everything goes out once the folder is back.
     World w("disk");
     auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
     w.add(h.get());
@@ -1388,25 +1446,47 @@ void test_disk_trouble_is_reported_not_fatal() {
         std::fputs("x", f);
         std::fclose(f);
     }
-    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
     w.add(a.get());
     w.settle();
-    w.advance(500);
-    CHECK(a->state() == LinkState::Ready);  // the SESS went out although the blob could not be written
+    w.advance(3000);  // (the guest asks again every 1.5 s: still nothing may leave)
+    CHECK(sess_to(w, 1) == 0);
+    CHECK(a->state() == LinkState::Keying && !h->members().empty() && !h->members()[0].keyed);
     CHECK(w.saw(h.get(), Kind::PinsError) && w.saw(h.get(), Kind::PersistFailed));
     CHECK(w.count(h.get(), Kind::PersistFailed) == 1);  // once per episode
     // The pin is held in memory all the same.
     CHECK(w.host.pins->pinned("Alice#0002"));
-    // The host cannot send (the mark cannot be written): false, and it does not hammer the disk (one try per second).
-    const std::uint64_t writes = h->stats().e2e_writes;
-    for (int i = 0; i < 50; i++) CHECK(!h->send(1, payload(i, 10)));
-    CHECK(h->stats().e2e_writes == writes);
+    CHECK(!h->send(1, payload(1, 10)));  // no session for it yet
+    // The retries do not hammer the disk: no write succeeded and the epoch is unchanged.
+    CHECK(h->stats().e2e_writes == 0);
     fs::remove(w.host.dir);
     fs::create_directories(w.host.dir);
-    w.advance(1500);
+    w.advance(2000);  // (the held SESS is retried every kPersistRetryMs)
+    CHECK(sess_to(w, 1) >= 1);
+    CHECK(a->state() == LinkState::Ready && a->epoch() == h->epoch());
+    CHECK(h->stats().e2e_writes >= 1);
     CHECK(h->send(1, payload(1, 10)));
     w.settle();
     CHECK(drain(*a).size() == 1);
+    // A second failure after the recovery is reported again, and the next epoch waits as well: a rekey (guest 2 joins) while the
+    // folder is broken holds back every SESS, the old key keeps working for guest 1 in the meantime.
+    const std::uint32_t before = h->epoch();
+    fs::remove_all(w.host.dir);
+    {
+        FILE* f = std::fopen(w.host.dir.string().c_str(), "wb");
+        std::fputs("x", f);
+        std::fclose(f);
+    }
+    auto b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag, w.host.hash);
+    w.add(b.get());
+    w.advance(3000);
+    CHECK(sess_to(w, 2) == 0 && b->state() == LinkState::Keying);
+    CHECK(a->epoch() < h->epoch() && a->epoch() == before);  // guest 1 got nothing of the new epoch either
+    CHECK(w.count(h.get(), Kind::PersistFailed) == 2);
+    fs::remove(w.host.dir);
+    fs::create_directories(w.host.dir);
+    w.advance(3000);
+    CHECK(sess_to(w, 2) >= 1 && b->state() == LinkState::Ready && a->epoch() == h->epoch() && b->epoch() == h->epoch());
 }
 
 void test_drain_event() {
@@ -1441,18 +1521,28 @@ void test_system_sockets() {
     if (!a || !b) return;
     std::uint8_t buf[2000];
     Endpoint from;
-    CHECK(a->recv_from(buf, sizeof buf, from) == 0);
+    CHECK(a->recv_from(buf, sizeof buf, from) == UdpSocket::kRecvNothing);
     const Endpoint to{0x7F000001, b->local().port};
     CHECK(to.port != 0);
     const std::uint8_t msg[5] = {1, 2, 3, 4, 5};
     CHECK(a->send_to(to, msg, 5));
-    int n = 0;
-    for (int i = 0; i < 100 && n == 0; i++) {
+    int n = UdpSocket::kRecvNothing;
+    for (int i = 0; i < 100 && n == UdpSocket::kRecvNothing; i++) {
         n = b->recv_from(buf, sizeof buf, from);
-        if (n == 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        if (n == UdpSocket::kRecvNothing) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     CHECK(n == 5 && std::memcmp(buf, msg, 5) == 0 && from.ip == 0x7F000001 && from.port == a->local().port);
-    CHECK(b->recv_from(buf, sizeof buf, from) == 0);
+    CHECK(b->recv_from(buf, sizeof buf, from) == UdpSocket::kRecvNothing);
+    // An empty datagram is 0, not "nothing": the read burst goes on past it.
+    CHECK(a->send_to(to, msg, 0));
+    CHECK(a->send_to(to, msg, 5));
+    int first = UdpSocket::kRecvNothing;
+    for (int i = 0; i < 100 && first == UdpSocket::kRecvNothing; i++) {
+        first = b->recv_from(buf, sizeof buf, from);
+        if (first == UdpSocket::kRecvNothing) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(first == 0);
+    CHECK(b->recv_from(buf, sizeof buf, from) == 5);
 }
 
 void test_session_over_the_carrier() {
@@ -1522,6 +1612,304 @@ void test_session_over_the_carrier() {
 
 }  // namespace
 
+// ---- the fix round: host key authentication, held SESS, leaves, bursts, limits ---------------------------------------------------
+
+// A relay (or a hostile host) that puts another key in slot 0 than the one the guest was told to expect: the guest sends no KEYX to it
+// and takes nothing from it. Without a pin the expectation is the hash the caller got from the service; with a pin it is the pin.
+void test_relay_cannot_swap_the_host_key() {
+    auto keyx_to_host = [](World& w) {
+        int n = 0;
+        for (auto& s : w.server.seen)
+            if (s.from == 1 && s.to == 0 && !s.body.empty() && s.body[0] == 1) n++;
+        return n;
+    };
+    // (1) no pin: the caller's hash. Slot 0 is held by another key (g2 plays the hostile host).
+    {
+        World w("swap_nopin");
+        auto evil = RelayLink::host(w.deps(w.g2), w.ticket_for(w.g2, 0, 0xA0));
+        w.add(evil.get());
+        w.settle();
+        auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
+        w.add(a.get());
+        w.advance(4000);  // (several KEYX retries would have happened)
+        CHECK(a->state() == LinkState::Keying);
+        CHECK(keyx_to_host(w) == 0);
+        CHECK(w.saw(a.get(), Kind::PinRefused));
+        CHECK(!w.g1.pins->pinned("Host#0001") && w.g1.pins->size() == 0);
+        CHECK(!a->send(0, payload(1)) && a->epoch() == 0);
+        // A SESS forged for it (from slot 0, whatever it holds) is not taken either.
+        Bytes junk(kSessLen, 0x55);
+        junk[0] = 2;
+        w.server.inject_deliver(1, 0, junk);
+        w.advance(200);
+        CHECK(a->state() == LinkState::Keying && !a->send(0, payload(2)));
+        for (auto& m : a->members()) CHECK(!(m.slot == 0 && (m.keyed || !m.blocked)));
+    }
+    // (2) a pin for the host's tag, no hash from the caller: the same.
+    {
+        World w("swap_pin");
+        CHECK(w.g1.pins->check("Host#0001", w.host.id.pub) == Pins::PinResult::New);
+        auto evil = RelayLink::host(w.deps(w.g2), w.ticket_for(w.g2, 0, 0xA0));
+        w.add(evil.get());
+        w.settle();
+        auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+        w.add(a.get());
+        w.advance(4000);
+        CHECK(a->state() == LinkState::Keying && keyx_to_host(w) == 0);
+        CHECK(w.saw(a.get(), Kind::PinChanged) || w.saw(a.get(), Kind::PinRefused));
+        CHECK(*w.g1.pins->pinned("Host#0001") == w.host.id.pub);
+        CHECK(a->epoch() == 0);
+    }
+    // (3) the matching hash (no pin yet): it proceeds, and the key is pinned only when its SESS was accepted.
+    {
+        World w("swap_match");
+        auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+        w.add(h.get());
+        w.settle();
+        auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
+        CHECK(a->state() == LinkState::Connecting);
+        CHECK(!w.g1.pins->pinned("Host#0001"));
+        w.add(a.get());
+        w.settle();
+        CHECK(a->state() == LinkState::Ready && keyx_to_host(w) >= 1 && !w.saw(a.get(), Kind::PinRefused));
+        CHECK(*w.g1.pins->pinned("Host#0001") == w.host.id.pub);
+    }
+    // (4) only the pin (a host met before) is enough ...
+    {
+        World w("swap_pinonly");
+        CHECK(w.g1.pins->check("Host#0001", w.host.id.pub) == Pins::PinResult::New);
+        auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+        w.add(h.get());
+        w.settle();
+        auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+        w.add(a.get());
+        w.settle();
+        CHECK(a->state() == LinkState::Ready);
+    }
+    // (5) ... and with neither a pin nor a hash from the service there is no safe first contact: Failed, nothing is sent.
+    {
+        World w("swap_none");
+        auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+        w.add(h.get());
+        w.settle();
+        auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+        CHECK(a->state() == LinkState::Failed && !a->error().empty());
+        w.add(a.get());
+        w.advance(2000);
+        CHECK(w.server.conns.size() == 1 && keyx_to_host(w) == 0);
+        auto b = RelayLink::resume_join(w.deps(w.g1), w.host.tag);
+        CHECK(b->state() == LinkState::Failed);
+    }
+}
+
+// LEAVE is SENT (not just queued) on the paths that close the link by themselves.
+void test_leave_is_sent_before_closing() {
+    // A guest the relay welcomes into slot 0 (a ticket for the host's slot): LEAVE, then Failed.
+    {
+        World w("leave_badslot");
+        auto g = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 0, 0xA1), w.host.tag, w.host.hash);
+        w.add(g.get());
+        w.advance(1000);
+        CHECK(g->state() == LinkState::Failed);
+        CHECK(w.server.leaves == 1 && w.server.conns.empty());
+    }
+    // NeedRejoin after ~10 s without a SESS.
+    {
+        World w("leave_rejoin");
+        auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+        w.add(h.get());
+        w.settle();
+        w.drop(h.get());  // the host stops answering
+        auto b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag, w.host.hash);
+        w.add(b.get());
+        w.advance(9000);
+        CHECK(w.server.leaves == 0 && b->state() == LinkState::Keying);
+        w.advance(2500);
+        CHECK(w.saw(b.get(), Kind::NeedRejoin) && b->state() == LinkState::Closed);
+        CHECK(w.server.leaves == 1 && !w.server.at_slot(2));
+    }
+}
+
+// An empty datagram is not the end of the read burst.
+void test_empty_datagram_does_not_end_the_burst() {
+    World w("empty");
+    auto g = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
+    w.add(g.get());
+    FakeSock* s = w.net.socks.begin()->second;
+    for (int i = 0; i < 5; i++) s->in.emplace_back(w.net.relay, Bytes());
+    for (int i = 0; i < 3; i++) s->in.emplace_back(w.net.relay, Bytes(100, std::uint8_t(i + 1)));
+    g->pump(w.t);
+    CHECK(s->in.empty());  // all eight were read in one pump
+    CHECK(g->stats().datagrams_in == 3 && g->state() == LinkState::Connecting);
+}
+
+// The queue of events is capped, but what ends the visit always gets through.
+void test_terminal_events_pass_the_cap() {
+    Room r("evcap", false);
+    CHECK(r.ready());
+    r.w.collect();
+    const Key32 carol = key_hash_of(ed25519_from_seed(filled<32>(0x14)).pub);
+    Conn* hc = r.w.server.at_slot(0);
+    CHECK(hc != nullptr);
+    for (int i = 0; i < 200; i++) {  // 400 events (joined, left) without anybody taking them
+        r.w.server.to(hc->addr, hc->fr->peer(3, 1, carol));
+        r.h->pump(r.w.t);
+        r.w.server.to(hc->addr, hc->fr->peer(3, 2, carol));
+        r.h->pump(r.w.t);
+    }
+    r.w.server.close_room();
+    r.h->pump(r.w.t);
+    const auto ev = r.h->take_events();
+    CHECK(ev.size() <= RelayLink::kMaxEvents);
+    CHECK(!ev.empty() && ev.back().kind == Kind::Closed && r.h->state() == LinkState::Closed);
+}
+
+// A rekey after a resume waits for the roster of the guests it remembers; a roster that never comes ends the wait.
+void test_rekey_after_resume_waits_for_the_roster() {
+    {
+        Room r("rosterwait");
+        CHECK(r.ready());
+        r.h->send(1, payload(1));
+        r.w.settle();
+        drain(*r.a);
+        const std::uint32_t before = r.h->epoch();
+        r.w.drop(r.h.get());
+        r.h.reset();
+        r.w.server.park_peers = true;  // WELCOME arrives, the PEERs of the two guests do not (yet)
+        r.h = RelayLink::resume_host(r.w.deps(r.w.host));
+        r.w.add(r.h.get());
+        r.w.advance(800);
+        CHECK(r.h->state() == LinkState::Ready && r.h->members().empty());
+        CHECK(r.h->epoch() == before);  // no new epoch with an empty roster (it would have left both guests out)
+        const int sess_before = sess_to(r.w, 1) + sess_to(r.w, 2);
+        r.w.server.park_peers = false;
+        r.w.server.release_parked();
+        r.w.advance(500);
+        CHECK(r.h->epoch() > before);
+        CHECK(sess_to(r.w, 1) > 0 && sess_to(r.w, 2) > 0 && sess_to(r.w, 1) + sess_to(r.w, 2) >= sess_before + 2);  // both guests got one
+        r.w.advance(1500);
+        CHECK(r.a->epoch() == r.h->epoch() && r.b->epoch() == r.h->epoch());
+        CHECK(r.h->send(1, payload(2)) && r.h->send(2, payload(3)));
+        r.w.settle();
+        CHECK(drain(*r.a).size() == 1 && drain(*r.b).size() == 1);
+    }
+    {  // the roster never arrives: after the deadline the epoch changes anyway (nobody is left in it)
+        Room r("rosterdeadline");
+        CHECK(r.ready());
+        const std::uint32_t before = r.h->epoch();
+        r.w.drop(r.h.get());
+        r.h.reset();
+        r.w.server.park_peers = true;
+        r.h = RelayLink::resume_host(r.w.deps(r.w.host));
+        r.w.add(r.h.get());
+        r.w.advance(1000);
+        CHECK(r.h->epoch() == before);
+        r.w.advance(1500);
+        CHECK(r.h->epoch() > before);
+    }
+}
+
+// Sends that fail (a full buffer, EMSGSIZE) are lost datagrams, nothing more: the link carries on and recovers.
+void test_failed_sends_are_lost_datagrams() {
+    Room r("failsend");
+    CHECK(r.ready());
+    FakeSock* hs = r.w.net.socks[ep_key(r.w.server.at_slot(0)->addr)];
+    FakeSock* as = r.w.net.socks[ep_key(r.w.server.at_slot(1)->addr)];
+    hs->fail_send = as->fail_send = true;
+    for (int i = 0; i < 10; i++) {
+        r.h->send(1, payload(i, 20));
+        r.a->send(0, payload(i, 20));
+        r.w.advance(50);
+    }
+    CHECK(r.h->state() == LinkState::Ready && r.a->state() == LinkState::Ready);
+    CHECK(drain(*r.h).empty() && drain(*r.a).empty());
+    hs->fail_send = as->fail_send = false;
+    CHECK(r.h->send(1, payload(100, 20)) && r.a->send(0, payload(101, 20)));
+    r.w.settle();
+    auto ga = drain(*r.a), gh = drain(*r.h);
+    CHECK(ga.size() == 1 && ga[0].second == payload(100, 20) && gh.size() == 1 && gh[0].second == payload(101, 20));
+    // A joiner whose first datagrams fail gets there on the HELLO retries.
+    r.b = RelayLink::join(r.w.deps(r.w.g2), r.w.ticket_for(r.w.g2, 2, 0xA2), r.w.host.tag, r.w.host.hash);
+    r.w.add(r.b.get());
+    FakeSock* bs = r.w.net.socks.rbegin()->second;
+    bs->fail_send = true;
+    r.w.advance(1000);
+    CHECK(r.b->state() == LinkState::Connecting);
+    bs->fail_send = false;
+    r.w.advance(4000);
+    CHECK(r.b->state() == LinkState::Ready);
+}
+
+// A datagram from a stranger's address does not feed the handshake: its COOKIE produces no JOIN; the relay's own does.
+void test_stranger_cookie_gets_no_join() {
+    World x("strangercookie");
+    auto g = RelayLink::join(x.deps(x.g1), x.ticket_for(x.g1, 1, 0xA1), x.host.tag, x.host.hash);
+    x.add(g.get());
+    g->pump(x.t);
+    FakeSock* s = x.net.socks.begin()->second;
+    int joins = 0;
+    s->on_send = [&](const Bytes& d) { joins += d.size() == 248 && d[1] == 3; };
+    // (the relay's own answer to the HELLO is never delivered; a stranger sends the cookie instead)
+    FakeRelay fake(1);
+    const Bytes cookie = fake.cookie_msg();
+    const Endpoint stranger{0x0B000001, 4000};
+    s->in.emplace_back(stranger, cookie);
+    g->pump(x.t + 10);
+    CHECK(g->stats().foreign_dropped == 1 && joins == 0);
+    // The same datagram from the relay's address is taken and the JOIN follows (the check can fail).
+    s->in.emplace_back(x.net.relay, cookie);
+    g->pump(x.t + 20);
+    CHECK(joins == 1);
+}
+
+// A slot that is used again: nothing sealed for the member that left reaches (or opens at) the one that took its place.
+void test_slot_reuse_and_app_from_an_empty_slot() {
+    Room r("slotreuse");
+    CHECK(r.ready());
+    for (int i = 0; i < 5; i++) r.h->send(2, payload(i, 30));
+    r.w.settle();
+    drain(*r.b);
+    std::vector<Bytes> old_for_slot2;
+    for (auto& s : r.w.server.seen)
+        if (s.from == 0 && s.to == 2 && !s.body.empty() && s.body[0] == 3) old_for_slot2.push_back(s.body);
+    CHECK(old_for_slot2.size() == 5);
+    // Guest 2 leaves for good; a third player takes slot 2.
+    CHECK(r.b->leave());
+    r.w.settle();
+    r.w.drop(r.b.get());
+    Player carol(r.w.root, "g3", "Carol#0004", 0x14);
+    r.w.tags[carol.hash] = carol.tag;
+    auto c = RelayLink::join(r.w.deps(carol), r.w.ticket_for(carol, 2, 0xA3), r.w.host.tag, r.w.host.hash);
+    r.w.add(c.get());
+    r.w.settle();
+    CHECK(c->state() == LinkState::Ready && c->slot() == 2 && c->epoch() == r.h->epoch());
+    // What was sealed for the old member is replayed at the new one: nothing is delivered.
+    const auto app_in = c->stats().app_in;
+    for (const Bytes& body : old_for_slot2) r.w.server.inject_deliver(2, 0, body);
+    r.w.settle();
+    CHECK(drain(*c).empty() && c->stats().app_in == app_in && c->stats().app_bad >= 1);
+    // The host does not take the old member's key for the new one either: a message of the new guest opens, the old guest's cannot.
+    CHECK(r.h->send(2, payload(50, 30)));
+    r.w.settle();
+    auto got = drain(*c);
+    CHECK(got.size() == 1 && got[0].second == payload(50, 30));
+    // APP "from" a slot nobody holds (3): ignored by the host, no delivery, no resend, no event.
+    r.a->send(0, payload(9, 10));
+    r.w.settle();
+    Bytes app;
+    for (auto& s : r.w.server.seen)
+        if (s.from == 1 && s.to == 0 && !s.body.empty() && s.body[0] == 3) app = s.body;
+    CHECK(!app.empty());
+    drain(*r.h);
+    const auto host_in = r.h->stats().app_in;
+    const auto resent = r.h->stats().sess_resent;
+    r.w.server.inject_deliver(0, 3, app);
+    r.w.server.inject_deliver(0, 3, Bytes(40, 3));
+    r.w.settle();
+    CHECK(drain(*r.h).empty() && r.h->stats().app_in == host_in && r.h->stats().sess_resent == resent);
+    CHECK(r.h->state() == LinkState::Ready);
+}
+
 int main() {
     if (!crypto_init()) {
         std::fprintf(stderr, "crypto_init failed\n");
@@ -1537,6 +1925,7 @@ int main() {
     test_keyx_rate_limit();
     test_sess_for_all_and_host_blob_persisted();
     test_lost_sess_is_resent_and_keyx_retried();
+    test_sess_resent_and_rate_limited();
     test_restart_persisted_guest_continues();
     test_restart_with_damaged_blob_starts_new_visit();
     test_host_restart_from_blob();
@@ -1554,6 +1943,14 @@ int main() {
     test_drain_event();
     test_system_sockets();
     test_session_over_the_carrier();
+    test_relay_cannot_swap_the_host_key();
+    test_leave_is_sent_before_closing();
+    test_empty_datagram_does_not_end_the_burst();
+    test_terminal_events_pass_the_cap();
+    test_rekey_after_resume_waits_for_the_roster();
+    test_failed_sends_are_lost_datagrams();
+    test_stranger_cookie_gets_no_join();
+    test_slot_reuse_and_app_from_an_empty_slot();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

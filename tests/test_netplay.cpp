@@ -251,9 +251,26 @@ void mail(int loss) {
     CHECK(s.until([&] { return s.host.present() == (1u | 1u << a) && s.clients[0].present() == (1u | 1u << a); }));
 }
 
+// A datagram of the sizes the previous build made (up to 1200 bytes) is still accepted; a build only sends kMaxDatagram or less.
+void receive_limit() {
+    netplay::Link a, b;
+    a.send(Bytes(3000, 0x5a));
+    const std::vector<Bytes> out = a.flush(1000);
+    CHECK(!out.empty());
+    for (const Bytes& d : out) CHECK(d.size() <= netplay::kMaxDatagram);
+    Bytes old = out[0];
+    old.resize(netplay::kMaxReceive, 0x11);  // an old build's longer fragment
+    CHECK(b.receive(old.data(), old.size(), 1000));
+    Bytes too_big = out[0];
+    too_big.resize(netplay::kMaxReceive + 1, 0x11);
+    CHECK(!b.receive(too_big.data(), too_big.size(), 1000));
+    CHECK(b.receive(out[0].data(), out[0].size(), 1000));  // (the normal size)
+}
+
 }  // namespace
 
 int main() {
+    receive_limit();
     mail(0);
     mail(20);
     join_and_start(0);
