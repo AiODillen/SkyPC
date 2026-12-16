@@ -125,6 +125,10 @@ runs the tests that cover the change (`./dev port test -R <regex>`).
 - Trap: the server facts that shape reconnecting: the relay drops a member idle for 30 s and closes a room whose host is
   idle; netplay gives a silent peer up after `kLinkTimeoutMs` (30 s).
 - Tests: `netplay_online`, `seamless_online` (`tools/online_server.py`; build the server first).
+- Peers are strangers: what they send is checked in `coop_peer.cpp` / `netplay.cpp` (ctest `coop_peer`; after touching a
+  parser also run it under the sanitizers: `g++ -std=c++20 -g -fsanitize=address,undefined -Igame/src -Iruntime/include
+  tests/test_coop_peer.cpp game/src/{netplay,coop_peer,coop_run}.cpp`). What stays unchecked: `docs/COOP.md` "Security".
+- Trap: never compare netplay error text (a refusal is the host's own words): use `netplay::End`.
 - In the worktree `wt/port-online` `./dev port ...` does not apply (it builds `port/`): from the workspace root
   `./dev x bash -c 'cd wt/port-online && cmake --build build-rel'`, ctest the same way; server `./dev server build
   --release` and `./dev server test` from inside the worktree.

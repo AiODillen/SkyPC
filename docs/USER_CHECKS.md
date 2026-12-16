@@ -208,13 +208,15 @@ Nothing here has been tried: no real server, no real network, no UI flow by hand
   6. Pull B's network for 5 s (should go on), then for a minute (B is out and can join again, not into the dungeon).
   7. During play restart the server (`systemctl restart skypc-server`): does the game go on after a short freeze, or
      end? (The link's resume is tested in `online_interop`; with the game it is not.)
-- [ ] **Recovery key:** there is no first-run backup prompt, only Account > Show recovery key: do you want a prompt after
-  creating an account? Save the key and import it into a second data folder (clipboard and file): same tag?
+- [ ] **Recovery key:** after *Create account* one dialog offers it (*Show recovery key* / *Later*): is that the right
+  place and wording? Save the key and import it into a second data folder (clipboard and file): same tag?
+- [ ] **Forget this account** (point a spare data folder at a server with another database, or change *Signing name*): the
+  warning names *Settings*, the dialog offers the recovery key, the key is in `online_key.bin.forgotten-*` afterwards.
 - [ ] **Pin-change warning:** close A's game, change one hex digit in B's line of `pins.json` in A's data folder, meet B
   again: Friends shows "Key changed!" with Trust new key / Leave; joining B's room is refused until you decide.
 - [ ] **Delete account** on a spare account: gone from the friend's list, new account can be made.
-- [ ] **Privacy texts** (Account tab, recovery warnings, delete): wording right? The text says the players you play with
-  see your IP address; online they do not (all traffic goes through the relay). Keep the cautious wording or correct it.
+- [ ] **Privacy texts** (Account tab, recovery warnings, delete): wording right? They say the server and relay see your
+  IP address and do not store it, other players never get it, and reports are kept 30 days (the server's default).
 - [ ] **Windows** (the new Winsock and WinHTTP code has never been compiled): build libsodium and the game with MSVC or the
   MinGW cross build (`./dev x python tools/package.py windows --accept-ms-license`), then on a real PC against the server:
   friends and events load (WinHTTP keeps the query string in the request path, else every signed GET with a query is 401);

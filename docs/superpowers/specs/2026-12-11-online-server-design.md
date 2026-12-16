@@ -272,7 +272,7 @@ Accepted (the reviewer was right); the writer's calls unless stated.
 
 ## Deployment decision (owner, 2026-12-11; replaces revision 1)
 
-Launch **without a CDN**: the HTTPS API is served by the server behind the owner's existing reverse proxy on aio.rest, with the
+Launch **without a CDN**: the HTTPS API is served by the server behind the owner's existing reverse proxy, with the
 server's own limits (per key, per address, global) and the host's and provider's DDoS filtering; the relay's UDP port is
 published directly. No Cloudflare Tunnel for now. The server must work unchanged if a tunnel or CDN is put in front later:
 the trusted client-address header and its source are config values (off by default). The design doc's CDN remarks stay as

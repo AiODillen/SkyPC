@@ -21,10 +21,8 @@ Online window, play through `server-rs/`, old relay removed, docs)
   flows by hand (start screen, invite accept, remove, leave, pin-change accept, toasts in play), Windows and macOS builds.
   The new Winsock and WinHTTP code has never been compiled. No server is deployed.
 - Nobody joins a dungeon that is already running (co-op: nobody joins later; seamless: only at the dungeon-start vote).
-- The Online window says other players see your IP address; online they do not (relay only). Wording: USER_CHECKS.
-- No first-run prompt to save the recovery key (only Account > Show recovery key).
 - Two settings are called "Online": Settings > Online (item histories, `server/`) and the Online window (`server-rs/`).
-- Small, known: a story-together guest can still press "Open my game"; ending a session can block up to 2 s; the E2E
+- Small, known: ending a session can block up to 2 s; the E2E
   state file is synced on the game thread; relay names are IPv4 only; `seamless_four` is flaky.
 
 **Next**

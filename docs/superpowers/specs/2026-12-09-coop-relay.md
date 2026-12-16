@@ -44,7 +44,7 @@ transport's business (`docs/COOP.md` names ENet or SDL3_net).
   The peers still compare it themselves. **(call)**
 - Star: guests send to the host only; the host's game orders all input. **(call)**
 - Four players per room (owner, 2026-12-09).
-- Peers learn each other's IP address: direct play needs it. The settings screen that offers online co-op has to say so. **(call)**
+- Peers learn each other's IP address: direct play needs it. The settings screen that offers online co-op has to say so. **(call)** (Superseded: online play is relay only, `2026-12-11-online-server-design.md`.)
 - No encryption in the relay protocol. The payload (inputs, and the host's save at the start) travels in the clear unless
   the client's transport encrypts it; decide that with the client. **(call)**
 - Python, standard library, one thread: 4 players at 60 packets a second each is far below what it can carry. **(call)**

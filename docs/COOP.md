@@ -180,12 +180,19 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   code differs: camera clamps, tile counts; peers run the host's width, letterboxed if their aspect differs).
 - Desync check: `state_hash()` every 60 frames; on a mismatch pause, resend the log, write a desync dump on both sides.
 - Disconnect: the leaving player's Pokémon goes to the AI; the host continues; only the host's save is written.
-- **Infrastructure (user, 2026-12-01): hosted on our aio server** (aio.rest, like the permuter container): accounts, the
+- **Infrastructure (user, 2026-12-01): hosted on the owner's own server** (`online.example.org` stands for it here: the
+  repository is public): accounts, the
   list of open games, friends and a UDP relay run there as one small service (`server-rs/`, "Online play" below). It
   forwards packets only (no game state, no game data). LAN, direct IP and VPN connections keep working without it.
 - Transport: our own small reliable-ordered layer over UDP (`netplay.cpp`), by address (LAN, port forward,
   Tailscale/ZeroTier) or end-to-end encrypted through the relay. Input is ~16 bytes/frame/player.
-- Security: fixed-size packet parsing; the save file is the only larger transfer; nothing from a peer is executed or loaded.
+- Security: a peer can be a stranger with a changed game, and its data is not harmless. No code of theirs is run, but a
+  guest loads the host's save and console profile into its game, a shared dungeon loads the starter's memory (team table,
+  game state, script variables) into the joiner's, turns write actions into it, and what a guest earns there goes into its
+  own save. Checked before use (`coop_peer.cpp`, `netplay.cpp`; random bytes in ctest `coop_peer`): message sizes and
+  counts, characters, items and numbers that go into the own save, the package's shape. **Not checked:** the contents of
+  the save and of the dungeon package (they are emulator memory), the money and story step taken over from a shared
+  dungeon, and values that are possible but were not earned. Play with people you trust with that.
 - Achievements: the host unlocks as usual; the client plays someone else's save and reports `casual` ("netplay") to
   RecompLauncher (proposal; user to confirm).
 
@@ -246,21 +253,26 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   it (`join_accepted` carries the host's tag).
 - Playing: "My game" > Open my game lists the game; "Find a game" asks to join; "Friends" invites. The room's ticket
   makes the game's connection (`online_play.{hpp,cpp}` over `skyonline::RelayLink`, end-to-end encrypted; the netplay
-  session runs over it as over UDP). The server and relay see the player's IP address; the other players are not given it
-  (the Online window's privacy text still says they can see it: open, USER_CHECKS).
-- Leaving: "My game" > Leave the game (a guest) takes effect between two frames. A shared story ends for the guest (back
+  session runs over it as over UDP). The server and relay see the player's IP address (the server does not store it);
+  the other players never get it.
+- Leaving: "My game" > Leave the game (a guest) takes effect between two frames. The player list is there with or
+  without a listing (a guest and an "Invite to my game" room have none). A shared story ends for the guest (back
   to the start screen) and goes on for the host alone; in seamless play both go on alone. While a guest, nothing else is
   joined or opened, and a request to join waits.
 - Seamless (the default mode): open, join or accept at any time, also in the running game. A joiner arrives in town. Into
   a dungeon they come only through the vote when someone sets out: there is no joining a running dungeon.
 - Story together: host and guest both open, join or accept **on the start screen** (the guest plays the host's save, so
-  their game must not be made yet). The host waits for the first guest, as by address.
+  their game must not be made yet). The host waits for as many guests as the Co-op window's Players less one (the
+  listing has that many places), as by address. Once the story begins the listing is removed, and accepting, inviting and
+  opening a game are refused until the game ends. A guest cannot open a game of their own.
 - Which mode: the host's (Co-op window); a guest follows it.
-- Status friends see: online, in town, in a dungeon (with its number), or "Open game" while a game is listed (read from
-  EU addresses).
+- Status friends see: online, in town, in a dungeon (with its number), or "Open game" while a game is listed. All but
+  "online" is read from EU addresses, so with a US or JP ROM friends see only "online".
 - A new request to join and a new invitation show a toast. "My game" lists the players; the host removes, a guest leaves.
 - Lost connection: a few seconds are bridged (messages are sent again, the relay connection is resumed). After 30 s of
   silence the netplay session gives the player up (as by address); they join again. A host silent for 30 s loses the room.
+  A host whose relay is unreachable for good loses the listing too. After a server restart the listing is published
+  again; if players are still in a room the new listing does not have, new askers are declined until they have left.
   A restarted game does not take its old place back yet (the link's `online_relay_*` / `online_e2e_*` files in the data
   folder, swept when their credential expires, are what a later reconnect would use).
 - **Required, not built (owner, 2026-12-16):** reconnecting to a *running* dungeon in both modes (co-op and seamless),

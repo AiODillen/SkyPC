@@ -35,7 +35,8 @@ cartridge. Do not ask for ROMs in the issues.
 | The game's save | `saves/cfie.sav` in that folder (the cartridge's own save) |
 | The log | `logs/skypc.log` |
 | Achievements | `achievements.txt` (what you unlocked; RecompLauncher keeps its own copy for its profile) |
-| Online account (once made) | `online_key.bin` (your account: never share it or put it in a bug report), `online_account.json`, `pins.json` |
+| Online account (once made) | `online_key.bin` (your account: never share it or put it in a bug report); `online_key.bin.forgotten-*` (an account you set aside: never share it either); `online_account.json` (your tag) and `pins.json` (other players' keys), plain lines of text despite the names |
+| Online sessions | `online_relay_*.bin`, `online_e2e_*.bin` (session keys: never share them); `online_scratch/` (requests on their way) |
 
 On the start screen, Settings → Game files → *Open data folder* opens it, and *Set up again* rebuilds the game.
 
@@ -95,7 +96,8 @@ teams.)
    server address only, not the relay.
 2. *Account* tab: type a name (1 to 10 letters or digits), *Create account*. No e-mail, no password. You get a tag such
    as `Riolu#1234`.
-3. Save the recovery key (*Account* → *Show recovery key*). The game does not ask you to. It is the only way to get the
+3. Save the recovery key: the game offers it once, right after the account is made, and *Account* → *Show recovery key*
+   shows it at any time. The key on your computer is the only credential. The recovery key is the only way to get the
    account back, or to move it to another computer (*Import from clipboard* / *Import from a file*, which replaces the
    account there). Whoever has it can be you.
 
@@ -107,27 +109,31 @@ teams.)
   game* also shows who asks and who is in, with *Remove from game* and *Leave the game*.
 - The mode is the host's (Co-op window → *Mode*). **Seamless**: open or join at any time; you meet in town, and into a
   dungeon the others come only when you set out and they vote to join. **Story together**: open and join on the start
-  screen; the guest plays the host's save.
+  screen; the guest plays the host's save. The places are the *Players* of the Co-op window, and the game comes off the
+  list once it has begun: nobody can join after that.
 - **Nobody joins a dungeon that is already running.** If your connection is gone for more than about 30 seconds, or your
   game restarts, you are out and join again as new; you do not get your place in a running dungeon back.
 
 **What is shared.**
 
 - The server and its relay see your IP address. The other players are not given it: all game traffic goes through the
-  relay. (The window's privacy text says players can see it too; it is more cautious than what happens.)
+  relay. The server does not store it.
 - Game data between players is end-to-end encrypted: the relay forwards it and cannot read it. The first time you meet a
   tag, your game takes the key the server names for it and remembers it; if it changes later, you are warned and can
   trust the new one or leave.
 - The server keeps your public key, your tag, friends, blocks and reports. Friends see your status (online, in town, in a
-  dungeon, open game) unless you choose *Appear offline*, for everyone or for one friend.
+  dungeon, open game) unless you choose *Appear offline*, for everyone or for one friend. With a US or JP ROM they see
+  only "online".
 - A listed game shows its preset title, tags and free places, and your tag only with *Show my tag* on. **Players you
   accept see your tag either way.** There is no chat and no free text.
 - Reports only mute (the player's public games are hidden for a while); they never ban by themselves.
 
 **Deleting the account.** *Account* → *Delete account* removes the account and friends on the server and the key on this
 computer. It does not lift a ban, and the server keeps reports about the account for a while (30 days by default).
-*Forget this account* (shown only when the server does not accept the account) removes the key here and tells the server
-nothing.
+*Forget this account* (shown only when the server does not accept the account) sets the key aside in the data folder
+(`online_key.bin.forgotten-...`) and tells the server nothing. A server that refuses the account can also mean a wrong
+*Server address* or *Signing name*: check *Settings* first. To get a set-aside account back, rename the file to
+`online_key.bin` while the game is closed.
 
 ## Problems?
 
