@@ -1,0 +1,32 @@
+# online_ui_guest: the player is in someone's game (--online-fake=guest: no listing of their own). "My game" shows who is
+# in it, with "Leave the game", and offers no game of one's own to open.
+timeout:20
+until:sel=menu-list
+sleep:1500
+# (the start screen's fourth button; its menu is placed by transforms, so keys rather than a click)
+key:Down
+wait:10
+key:Down
+wait:10
+key:Down
+wait:10
+until:sel=[id=online-open]:focus-visible
+key:Return
+until:sel=[id=online-account]
+click:[id=online-tab-game]
+until:sel=[id=online-member-0]
+until:nosel=[id=online-open-game]
+click:[id=online-member-0]
+until:sel=[id=online-act-leave]
+until:nosel=[id=online-act-kick]
+sleep:300
+shot:guest
+click:[id=online-act-leave]
+until:sel=[sent-leave=1]
+until:nosel=[id=online-member-0]
+until:sel=[id=online-open-game]
+wait:10
+key:Escape
+until:nosel=[id=online-game]
+wait:10
+quit

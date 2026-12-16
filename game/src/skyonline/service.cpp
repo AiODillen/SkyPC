@@ -847,6 +847,7 @@ struct Service::Impl {
         edit([&](Snapshot& s) {
             s.own_listing_id = r.value.id;
             s.own_listing_free = -1;
+            s.own_listing_slots = own_spec.slots;
             s.muted_until_ms = r.value.muted_until_ms;
         });
     }
@@ -857,7 +858,7 @@ struct Service::Impl {
         has_listing = republish_pending = false;  // (without heartbeats it lapses within 60 s even if the delete is lost)
         own_id.clear();
         room_for.clear();
-        edit([&](Snapshot& s) { s.own_listing_id.clear(), s.own_listing_free = -1; });
+        edit([&](Snapshot& s) { s.own_listing_id.clear(), s.own_listing_free = s.own_listing_slots = -1; });
         report(wcall([&](Api& a) { return a.delete_listing(id); }));
     }
 

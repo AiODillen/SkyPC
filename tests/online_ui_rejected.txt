@@ -19,11 +19,27 @@ click:[id=online-forget]
 until:sel=[id=online-forget-yes]
 sleep:300
 shot:forget-confirm
+# the key can still be saved first
+click:[id=online-forget-recovery]
+until:sel=[id=online-recovery-reveal]
+wait:10
+click:[id=online-modal-cancel]
+until:nosel=[id=online-recovery-reveal]
+sleep:300
+click:[id=online-forget]
+until:sel=[id=online-forget-yes]
+sleep:300
 click:[id=online-forget-yes]
 until:sel=[id=online-create]
 sleep:300
 shot:new-account
 click:[id=online-create]
+# the new account's key is offered for keeping, once
+until:sel=[id=online-backup-later]
+sleep:300
+shot:backup
+click:[id=online-backup-later]
+until:nosel=[id=online-backup-later]
 until:sel=[id=online-state].state-online
 sleep:300
 shot:created

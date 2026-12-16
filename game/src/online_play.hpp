@@ -23,9 +23,11 @@ namespace online_play {
 
 // The status friends see, from what the game is doing: on a dungeon floor (`dungeon` its id, -1 not on one), else with an
 // open game, else in town, else just online. "Joinable" never covers a dungeon: a newcomer gets into one only through the
-// vote at its start.
-inline skyonline::Presence presence_of(bool town, int dungeon, bool open) {
+// vote at its start. `eu`: the ROM is the European one, the only one whose memory the program reads; with any other,
+// friends are told "online" and no more.
+inline skyonline::Presence presence_of(bool eu, bool town, int dungeon, bool open) {
     using Kind = skyonline::PresenceState::Kind;
+    if (!eu) return {Kind::Online, 0};
     if (dungeon >= 0) return {Kind::Dungeon, dungeon > 255 ? 255 : dungeon};
     if (open) return {Kind::Joinable, 0};
     return {town ? Kind::Town : Kind::Online, 0};
@@ -35,6 +37,12 @@ inline skyonline::Presence presence_of(bool town, int dungeon, bool open) {
 // places (-1: not known yet). A shared story takes players only until the game is made.
 inline bool can_join(bool listed, int free, bool guest, bool seamless, bool game_running, bool by_address) {
     return listed && free != 0 && !guest && !by_address && (seamless || !game_running);
+}
+
+// A hosted room that has become unusable: the game comes off the list too, or people would be accepted into nothing.
+inline bool closes_listing(skyonline::LinkEvent::Kind kind) {
+    using K = skyonline::LinkEvent::Kind;
+    return kind == K::Unreachable || kind == K::ResumeFailed || kind == K::CannotRekey;
 }
 
 // A message for the player. The text names other players by their tags: show it escaped.

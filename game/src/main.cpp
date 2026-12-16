@@ -3446,8 +3446,11 @@ public:
         const bool online = has_online_room();
         const bool hosting = online ? play_.hosting() : coop_port != 0;
         bool seamless = online ? settings.coop_seamless : coop_seamless;
+        const std::uint64_t visit = play_.visit();  // (the room this connects to: another one means it is gone)
         if (online && hosting && !seamless) {
-            story_settings(options, 0);
+            // Nobody beyond the listing's places can come, so those are not waited for.
+            const int listed = netapp::snapshot().own_listing_slots;
+            story_settings(options, listed > 0 ? std::min(listed + 1, std::clamp(settings.coop_players, 2, 4)) : 0);
             apply_settings();
         }
         const std::string require = settings_line();
@@ -3469,10 +3472,10 @@ public:
             box = modal.get();
             ui::push_document(std::move(modal));
         }
-        const auto idle = [this, &cancelled] {
+        const auto idle = [this, &cancelled, online, visit] {
             const bool more = ui_frame();
             if (std::exchange(online_leave_wanted_, false)) cancelled = true;
-            return more && !cancelled && !play_.over();
+            return more && !cancelled && !play_.over() && !(online && play_.visit() != visit);
         };
         std::string error;
         std::unique_ptr<netplay::Session> session;
@@ -3515,17 +3518,19 @@ public:
         }
         if (box && !cancelled) box->pop();
         if (!session) {
-            if (online && play_.over()) error = "the connection did not come about";
+            if (online && (play_.over() || play_.visit() != visit)) error = "the connection did not come about";
             std::fprintf(stderr, "coop: %s\n", cancelled ? "cancelled" : error.c_str());
-            if (online) play_.leave();
+            if (online && play_.visit() == visit) play_.leave();
             if (!cancelled) tell("Co-op did not start", error);
             if ((coop_from_menu || (online && !online_test_role())) && !quit_requested_) back_to_start();
             return false;
         }
         std::fprintf(stderr, "coop: connected\n");
         if (online) {
-            online_visit_ = play_.visit();
+            online_visit_ = visit;
             online_story_ = !seamless;
+            // A shared story takes nobody once it has begun: off the list, or people would ask and wait for nothing.
+            if (hosting && !seamless) netapp::post(skyonline::Command::remove_listing());
             if (!online_test_role()) coop_from_menu = true;  // (when it ends: back to the start screen)
         }
         if (seamless) {
@@ -3584,7 +3589,7 @@ public:
         if (play_.visit() || online_test_acted_) return;  // (left or removed on purpose: not asked for again)
         if (host && s.own_listing_id.empty()) {
             skyonline::ListingSpec spec;
-            spec.slots = 3;
+            spec.slots = settings.coop_seamless ? 3 : std::clamp(settings.coop_players, 2, 4) - 1;
             spec.build = netapp::build_id();
             spec.rom = netapp::rom_id();
             netapp::post(skyonline::Command::publish_listing(spec));
@@ -3611,19 +3616,22 @@ public:
         play_.tick(service, settings.net_relay, netapp::data_dir());
         for (const online_play::Note& n : play_.take_notes()) online_note(n.title, n.text, n.bad);
         if (!service) return;
+        // A story that runs takes nobody: a shared one whatever the setting says by now, one played alone in that mode.
+        service->set_closed(runtime_ != nullptr && !seamless_ && (!settings.coop_seamless || (online_story_ && online_visit_)));
         if (online_test_role()) online_test_step(*service);
         const uint64_t now = SDL_GetTicks();
         if (now < online_status_next_) return;
         online_status_next_ = now + 500;
+        const bool eu = netapp::rom_id().rfind("eu-", 0) == 0;  // (the only ROM whose memory is read here)
         int dungeon = -1;
-        if (runtime_ && runtime_->overlay_loaded(29)) {  // (EU addresses)
+        if (eu && runtime_ && runtime_->overlay_loaded(29)) {
             const uint32_t d = runtime_->peek32(0x02354138);  // DUNGEON_PTR
             if (d >= 0x02000000 && d < 0x02400000 && runtime_->peek8(d + 0x749)) dungeon = int(runtime_->peek8(d + 0x748));
         }
         const skyonline::Snapshot snap = service->snapshot();
         const bool open = online_play::can_join(!snap.own_listing_id.empty(), snap.own_listing_free, play_.guest(), settings.coop_seamless,
                                                 runtime_ != nullptr, coop_port || !coop_address.empty());
-        service->set_status(online_play::presence_of(runtime_ && ground_, dungeon, open));
+        service->set_status(online_play::presence_of(eu, runtime_ && ground_, dungeon, open));
     }
 
     void online_note(const std::string& title, const std::string& message, bool bad) {
@@ -6302,7 +6310,7 @@ int main(int argc, char** argv) {
                      "  --report-at-frame <n>                make a problem report at frame n, as the menu's Bug dump does\n"
                      "  --ui-script <file>                   drive the start screen and the menu (see src/ui/ui_script.hpp)\n"
                      "  --ui-shots <folder>                  where the script's screenshots go (default: here)\n"
-                     "  --online-fake[=upgrade|rejected]     the Online window with made-up data (no server, nothing written)\n"
+                     "  --online-fake[=upgrade|rejected|guest]  the Online window with made-up data (no server, nothing written)\n"
                      "  --save-file <file>                   use this save file instead of the usual one\n"
                      "  --read-only-save                     never write the save file\n"
                      "  --no-settings                        ignore settings.ini (neither read nor written)\n"
@@ -6334,6 +6342,7 @@ int main(int argc, char** argv) {
             // testing: the Online window shows a canned snapshot (ui/online_app.hpp); nothing is sent or written
             netapp::set_fake(a == "--online-fake=upgrade"    ? netapp::Fake::Upgrade
                              : a == "--online-fake=rejected" ? netapp::Fake::Rejected
+                             : a == "--online-fake=guest"    ? netapp::Fake::Guest
                                                              : netapp::Fake::Full);
             settings_path.clear();
         }

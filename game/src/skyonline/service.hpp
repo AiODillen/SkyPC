@@ -137,6 +137,7 @@ struct Snapshot {
     std::vector<OutgoingJoin> outgoing_joins;      // the player's own asks to join, at most 8
     std::string own_listing_id;                    // "" without a listing of the player's own
     int own_listing_free = -1;                     // free slots from the last heartbeat (-1: unknown)
+    int own_listing_slots = -1;                    // the places it was opened with (-1: none open)
     std::optional<std::int64_t> muted_until_ms;    // the player's public listings are muted until then (server clock)
     std::string last_error;                        // readable, "" if the last command worked
     std::vector<PinChange> pin_changed;            // tags whose identity key changed and wait for the player

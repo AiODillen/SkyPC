@@ -300,9 +300,7 @@ std::string make_report(Dialog& d) {
     files.push_back({"crash.txt", report::bytes(txt)});
     files.push_back({"system.txt", report::bytes(report::redact(report::system_info()))});
     if (auto ini = report::read_file(d.data / "settings.ini"); !ini.empty()) {  // (their game settings)
-        std::string kept, line;
-        for (std::istringstream in(std::string(ini.begin(), ini.end())); std::getline(in, line);)
-            if (line.rfind("online.", 0) != 0) kept += line + "\n";  // (not the server's address)
+        const std::string kept = report::settings_for_report(std::string(ini.begin(), ini.end()));  // (not the servers)
         files.push_back({"settings.ini", report::bytes(report::redact(kept))});
     }
     files.push_back({"skypc.log", report::bytes(report::redact(report::read_lines(d.data / "logs" / "skypc.log", 80, 600)))});

@@ -1,6 +1,7 @@
 // The Online window's plain text (game/src/ui/online_text.cpp): untrusted text (tags, friend names, server messages) is
 // cleaned before it is shown, the preset tables cover everything the server can send (read from server-rs/), and the build
 // id has the shape the server's compatibility gate reads.
+#include "report.hpp"
 #include "ui/online_text.hpp"
 
 #include <cctype>
@@ -65,8 +66,18 @@ void test_toast_text() {
     CHECK(toast_text(std::string(300, 'a')).size() < 260);
 }
 
+// A report's settings.ini names no server of the player's.
+static void test_report_settings() {
+    const std::string kept = report::settings_for_report(
+        "video.filter = 1\nnet.enabled = 1\nnet.server = https://play.example.org\nnet.relay = play.example.org:47201\n"
+        "net.audience = secret.example\n  net.server = x\nonline.server = https://old.example.org\ngame.coop = 0");
+    CHECK(kept == "video.filter = 1\ngame.coop = 0\n");
+    CHECK(report::settings_for_report("").empty());
+}
+
 int main() {
     test_toast_text();
+    test_report_settings();
     using netui::clean_text;
     // control, format and bidi characters are removed
     CHECK(clean_text("Riolu#1234") == "Riolu#1234");

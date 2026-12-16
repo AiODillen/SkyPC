@@ -261,6 +261,7 @@ void set_fake(Fake mode) {
     State& st = state();
     st.fake = mode;
     if (mode != Fake::None) st.fake_snap = fake_snapshot(mode);
+    if (mode == Fake::Guest) st.fake_members = {{0, "Riolu#1111"}};
 }
 
 bool fake() { return state().fake != Fake::None; }
@@ -415,8 +416,9 @@ void kick(int slot) {
 }
 
 void leave_room() {
-    if (state().fake != Fake::None) ++state().fake_sent["leave"];
-    else if (state().hooks.leave) state().hooks.leave();
+    State& st = state();
+    if (st.fake != Fake::None) ++st.fake_sent["leave"], st.fake_members.clear();
+    else if (st.hooks.leave) st.hooks.leave();
 }
 
 bool has_account_key() {
@@ -432,12 +434,7 @@ std::optional<std::string> export_recovery(std::string& error) {
         error = "An account is being imported. Try again in a moment.";
         return std::nullopt;
     }
-    // (load_or_create would make a new key where there is none)
-    if (!has_account_key()) {
-        error = "There is no account key on this computer.";
-        return std::nullopt;
-    }
-    const auto identity = Identity::load_or_create(st.dir, error);
+    const auto identity = Identity::load(st.dir, error);  // (never a new key)
     if (!identity) return std::nullopt;
     const skyonline::Bytes text = identity->export_recovery();
     return std::string(text.begin(), text.end());

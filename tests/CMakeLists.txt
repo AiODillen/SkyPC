@@ -59,7 +59,8 @@ if(TARGET skypc)
                   -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/eos_hotkeys_ui.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/ui_smoke.cmake)
   # The Online window (src/ui/online_window.cpp): every page against a canned snapshot (--online-fake: no server, nothing
   # written), and the real service without any server contact. STRICT: a script step that finds no element fails too.
-  foreach(run online_ui:--online-fake online_ui_upgrade:--online-fake=upgrade online_ui_rejected:--online-fake=rejected online_ui_real:)
+  foreach(run online_ui:--online-fake online_ui_upgrade:--online-fake=upgrade online_ui_rejected:--online-fake=rejected
+               online_ui_guest:--online-fake=guest online_ui_real:)
     string(REPLACE ":" ";" run "${run}")
     list(GET run 0 name)
     list(GET run 1 flag)

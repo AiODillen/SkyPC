@@ -22,9 +22,9 @@ struct Settings;
 
 namespace netapp {
 
-// --online-fake[=upgrade|rejected]: the window shows a canned snapshot and its commands only change that. No server, no
-// network, no files. Set before the UI starts.
-enum class Fake { None, Full, Upgrade, Rejected };
+// --online-fake[=upgrade|rejected|guest]: the window shows a canned snapshot and its commands only change that. No server,
+// no network, no files. Set before the UI starts. Guest: the player is in someone's game.
+enum class Fake { None, Full, Upgrade, Rejected, Guest };
 void set_fake(Fake mode);
 bool fake();
 // --online-fake: how often each kind of command (and "kick") was sent. The window shows it as attributes ("sent-refresh")

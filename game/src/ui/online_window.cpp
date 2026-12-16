@@ -157,7 +157,14 @@ private:
     void confirm(const std::string& title, const std::string& body, const std::string& yes, const std::string& id,
                  std::function<void()> fn, bool danger = false);
 
+    void build_open_rows(Panes& p);
+    void build_listing_rows(Panes& p);
+    static int places();  // "Places for others": the choice, or what a shared story needs
+    void build_members(Panes& p, const std::vector<netapp::Member>& members);
     void show_recovery();
+    void confirm_recovery();
+    void forget_account();
+    void offer_backup();
     void import_from(bool clipboard);
     void open_game();
     void ask_listings();
@@ -186,6 +193,9 @@ private:
     static inline int sPreset = 2, sSlots = 3;
     static inline std::set<int> sTags;
     static inline bool sFriendsOnly = true, sShowTag = true;
+    // "Create account" was pressed: the recovery key is offered once, when the account is there (the window may have been
+    // closed and opened again in between).
+    static inline bool sOfferBackup = false;
 };
 
 OnlineWindow::OnlineWindow() {
@@ -287,9 +297,10 @@ void OnlineWindow::build_account(Rml::Element* content) {
     Panes p = open_page(content, Page::Account, "online-account");
     const Detail privacy = [](Pane& pane) {
         pane.add_section("Privacy");
-        pane.add_text("Your IP address is visible to the relay server and to the players you play with: playing together "
-                      "needs it.");
-        pane.add_text("The account key on this computer is your identity online until you delete the account.");
+        pane.add_text("The online server and its relay see your IP address, as any internet service does; the server does "
+                      "not store it. Other players never get it: all game traffic goes through the relay.");
+        pane.add_text("The account key on this computer is your identity online until you delete the account. Players see "
+                      "your tag, friends also your status (online, town, dungeon, open game).");
     };
     privacy(p.right);
     if (mSnap.state == ServiceState::UpgradeRequired) return;
@@ -303,12 +314,7 @@ void OnlineWindow::build_account(Rml::Element* content) {
     const auto recovery_row = [&] {
         button_row(p, "online-recovery-show", "Show recovery key",
                    with_privacy("The recovery key brings this account to another computer. Whoever has it can be you."),
-                   [this] {
-                       confirm("Recovery key",
-                               "The recovery key IS your account: whoever reads it can use it. Do not show it on a stream, "
-                               "in a screenshot or to anyone.",
-                               "Show key", "online-recovery-reveal", [this] { show_recovery(); });
-                   });
+                   [this] { confirm_recovery(); });
     };
 
     if (mSnap.state == ServiceState::Registering) {
@@ -321,17 +327,13 @@ void OnlineWindow::build_account(Rml::Element* content) {
         row(p, "online-tag", "tag", "Your tag", [tag] { return Rml::String(tag); },
             with_privacy("Friends add you with this name and number."));
         if (mSnap.account_rejected) {
-            auto* warning = p.left.add_text("The server does not accept this account. You can forget it and make a new one.");
+            auto* warning = p.left.add_text("The server does not accept this account. This can also be a wrong Server "
+                                            "address or Signing name: check Settings first.");
             warning->SetClass("online-warning", true);
             button_row(p, "online-forget", "Forget this account",
-                       with_privacy("Removes the account key from this computer only, so that a new account can be made. "
-                                    "Nothing is sent to the server."),
-                       [this] {
-                           confirm("Forget this account",
-                                   "The account key is removed from this computer. Without a saved recovery key the account "
-                                   "cannot be used again. Forgetting it does not lift a ban.",
-                                   "Forget", "online-forget-yes", [] { netapp::post(Command::forget_account()); }, true);
-                       });
+                       with_privacy("Sets the account key on this computer aside, so that a new account can be made. Nothing "
+                                    "is sent to the server."),
+                       [this] { forget_account(); });
         }
         recovery_row();
         button_row(p, "online-delete", "Delete account",
@@ -339,7 +341,7 @@ void OnlineWindow::build_account(Rml::Element* content) {
                    [this] {
                        confirm("Delete account",
                                "Your account, friends and games on the server are deleted, and the key on this computer. "
-                               "Deleting your account does not lift a ban.",
+                               "Deleting your account does not lift a ban. Reports about the account are kept 30 days.",
                                "Delete", "online-delete-yes", [] { netapp::post(Command::delete_account()); }, true);
                    });
     } else if (mSnap.state == ServiceState::NeedsAccount) {
@@ -357,7 +359,7 @@ void OnlineWindow::build_account(Rml::Element* content) {
                    with_privacy("Makes a key on this computer and registers it. No e-mail or password. Takes up to a "
                                 "minute."),
                    [this] {
-                       if (!mName.empty()) netapp::post(Command::registration(mName));
+                       if (!mName.empty() && netapp::post(Command::registration(mName))) sOfferBackup = true;
                    },
                    [this] { return mName.empty(); });
     }
@@ -514,11 +516,13 @@ void OnlineWindow::build_find(Rml::Element* content) {
     }
 }
 
+int OnlineWindow::places() { return cfg().coop_seamless ? sSlots : std::clamp(cfg().coop_players, 2, 4) - 1; }
+
 void OnlineWindow::open_game() {
     skyonline::ListingSpec spec;
     spec.preset = sPreset;
     spec.tags.assign(sTags.begin(), sTags.end());
-    spec.slots = sSlots;
+    spec.slots = places();
     spec.build = netapp::build_id();
     spec.rom = netapp::rom_id();
     spec.show_tag = sShowTag;
@@ -533,75 +537,95 @@ void OnlineWindow::build_game(Rml::Element* content) {
         p.left.add_text("Reports from other players: strangers cannot see your public games for now. Friends still can.")
             ->SetClass("online-warning", true);
 
-    if (mSnap.own_listing_id.empty()) {
-        row(p, "online-preset", "preset", "Title", [] { return Rml::String(netui::preset_title(sPreset)); },
-            [](Pane& pane) {
-                for (int i = 0; i < int(netui::kPresets.size()); i++)
-                    pane.add_button({.text = netui::preset_title(i), .isSelected = [i] { return sPreset == i; }, .isDisabled = {}})
-                        .on_pressed([i] { sPreset = i; })
-                        .root()
-                        ->SetId("online-preset-" + std::to_string(i));
-            });
-        row(p, "online-tags", "tags", "Tags",
-            [] {
-                return Rml::String(sTags.empty() ? std::string("None") : std::to_string(sTags.size()) + " of 3");
-            },
-            [](Pane& pane) {
-                pane.add_text("Up to three.")->SetClass("online-note", true);
-                for (int i = 0; i < int(netui::kTags.size()); i++)
-                    pane.add_button({.text = netui::tag_name(i), .isSelected = [i] { return sTags.count(i) > 0; }, .isDisabled = {}})
-                        .on_pressed([i] {
-                            if (!sTags.erase(i) && sTags.size() < skyonline::kMaxListingTags) sTags.insert(i);
-                        })
-                        .root()
-                        ->SetId("online-tag-" + std::to_string(i));
-            });
-        row(p, "online-slots", "slots", "Places for others", [] { return Rml::String(std::to_string(sSlots)); },
-            [](Pane& pane) {
-                for (int i = 1; i <= 3; i++)
-                    pane.add_button({.text = std::to_string(i), .isSelected = [i] { return sSlots == i; }, .isDisabled = {}})
-                        .on_pressed([i] { sSlots = i; })
-                        .root()
-                        ->SetId("online-slots-" + std::to_string(i));
-            });
-        row(p, "online-visibility", "visibility", "Who sees it",
-            [] {
-                return Rml::String(sFriendsOnly || cfg().net_join_policy == NetJoinPolicy::Friends ? "Friends only" : "Everyone");
-            },
-            [this](Pane& pane) {
-                const auto locked = [] { return cfg().net_join_policy == NetJoinPolicy::Friends; };
-                action(pane, "online-visibility-friends", "Friends only", [] { sFriendsOnly = true; });
-                action(pane, "online-visibility-public", "Everyone", [] { sFriendsOnly = false; }, locked);
-                if (locked())
-                    pane.add_text("Your setting \"Who may ask to join\" is Friends, so only friends see your game.");
-                else
-                    pane.add_text("A public game needs an account that is at least 30 minutes old.");
-            });
-        row(p, "online-showtag", "showtag", "Show my tag", [] { return Rml::String(sShowTag ? "On" : "Off"); },
-            [this](Pane& pane) {
-                pane.add_text("On: the list shows your tag as the host.");
-                pane.add_text("Players you accept see your tag either way.")->SetClass("online-note", true);
-                action(pane, "online-showtag-toggle", "Change", [] { sShowTag = !sShowTag; });
-            })
-            .on_pressed([] { sShowTag = !sShowTag; });
-        const bool no_rom = netapp::rom_id().empty();
-        const bool no_relay = !netapp::fake() && cfg().net_relay.empty();
-        button_row(p, "online-open-game", "Open my game",
-                   [](Pane& pane) {
-                       pane.add_text("Lists your game under Find a game. You choose who joins.");
-                       // (the mode is the Co-op window's; nobody is promised a way into a running dungeon)
-                       pane.add_text(cfg().coop_seamless
-                                         ? "Seamless: the others visit your town. Into a dungeon they come only if you ask them as you set out."
-                                         : "Story together: open it on the start screen; your game starts when someone joins.")
-                           ->SetClass("online-note", true);
-                       pane.add_text("Reports only mute, never ban.")->SetClass("online-note", true);
-                   },
-                   [this] { open_game(); }, [no_rom, no_relay] { return no_rom || no_relay; });
-        if (no_rom) p.left.add_text("Start the game once before opening it to others.")->SetClass("online-note", true);
-        if (no_relay) p.left.add_text("Enter a relay address under Settings first.")->SetClass("online-note", true);
-        return;
-    }
+    const std::vector<netapp::Member> members = netapp::members();
+    // (slot 0 is the host: when it is among the others, the player is a guest, and leaves instead of removing)
+    const bool guest = std::any_of(members.begin(), members.end(), [](const netapp::Member& m) { return m.slot == 0; });
+    const bool listed = !mSnap.own_listing_id.empty();
+    if (listed) build_listing_rows(p);
+    else if (guest) p.left.add_text("You are in someone's game: leave it before opening your own.")->SetClass("online-note", true);
+    else build_open_rows(p);
+    // Who is in the game can be left or removed whatever the listing says: a guest has none, nor does a room made for an
+    // invitation.
+    if (listed || !members.empty()) build_members(p, members);
+}
 
+void OnlineWindow::build_open_rows(Panes& p) {
+    row(p, "online-preset", "preset", "Title", [] { return Rml::String(netui::preset_title(sPreset)); },
+        [](Pane& pane) {
+            for (int i = 0; i < int(netui::kPresets.size()); i++)
+                pane.add_button({.text = netui::preset_title(i), .isSelected = [i] { return sPreset == i; }, .isDisabled = {}})
+                    .on_pressed([i] { sPreset = i; })
+                    .root()
+                    ->SetId("online-preset-" + std::to_string(i));
+        });
+    row(p, "online-tags", "tags", "Tags",
+        [] {
+            return Rml::String(sTags.empty() ? std::string("None") : std::to_string(sTags.size()) + " of 3");
+        },
+        [](Pane& pane) {
+            pane.add_text("Up to three.")->SetClass("online-note", true);
+            for (int i = 0; i < int(netui::kTags.size()); i++)
+                pane.add_button({.text = netui::tag_name(i), .isSelected = [i] { return sTags.count(i) > 0; }, .isDisabled = {}})
+                    .on_pressed([i] {
+                        if (!sTags.erase(i) && sTags.size() < skyonline::kMaxListingTags) sTags.insert(i);
+                    })
+                    .root()
+                    ->SetId("online-tag-" + std::to_string(i));
+        });
+    row(p, "online-slots", "slots", "Places for others", [] { return Rml::String(std::to_string(places())); },
+        [](Pane& pane) {
+            if (!cfg().coop_seamless) {
+                pane.add_text("A shared story waits for everyone: the places are the Players of the Co-op window, less you.");
+                return;
+            }
+            for (int i = 1; i <= 3; i++)
+                pane.add_button({.text = std::to_string(i), .isSelected = [i] { return sSlots == i; }, .isDisabled = {}})
+                    .on_pressed([i] { sSlots = i; })
+                    .root()
+                    ->SetId("online-slots-" + std::to_string(i));
+        });
+    row(p, "online-visibility", "visibility", "Who sees it",
+        [] {
+            return Rml::String(sFriendsOnly || cfg().net_join_policy == NetJoinPolicy::Friends ? "Friends only" : "Everyone");
+        },
+        [this](Pane& pane) {
+            const auto locked = [] { return cfg().net_join_policy == NetJoinPolicy::Friends; };
+            action(pane, "online-visibility-friends", "Friends only", [] { sFriendsOnly = true; });
+            action(pane, "online-visibility-public", "Everyone", [] { sFriendsOnly = false; }, locked);
+            if (locked())
+                pane.add_text("Your setting \"Who may ask to join\" is Friends, so only friends see your game.");
+            else
+                pane.add_text("A public game needs an account that is at least 30 minutes old.");
+        });
+    row(p, "online-showtag", "showtag", "Show my tag", [] { return Rml::String(sShowTag ? "On" : "Off"); },
+        [this](Pane& pane) {
+            pane.add_text("On: the list shows your tag as the host.");
+            pane.add_text("Players you accept see your tag either way.")->SetClass("online-note", true);
+            action(pane, "online-showtag-toggle", "Change", [] { sShowTag = !sShowTag; });
+        })
+        .on_pressed([] { sShowTag = !sShowTag; });
+    const bool no_rom = netapp::rom_id().empty();
+    const bool no_relay = !netapp::fake() && cfg().net_relay.empty();
+    // A shared story takes players only from the start screen, before it is made.
+    const bool story_runs = !cfg().coop_seamless && app().game_running && app().game_running();
+    button_row(p, "online-open-game", "Open my game",
+               [](Pane& pane) {
+                   pane.add_text("Lists your game under Find a game. You choose who joins.");
+                   // (the mode is the Co-op window's; nobody is promised a way into a running dungeon)
+                   pane.add_text(cfg().coop_seamless
+                                     ? "Seamless: the others visit your town. Into a dungeon they come only if you ask them as you set out."
+                                     : "Story together: open it on the start screen; your game starts when someone joins.")
+                       ->SetClass("online-note", true);
+                   pane.add_text("Reports only mute, never ban.")->SetClass("online-note", true);
+               },
+               [this] { open_game(); }, [no_rom, no_relay, story_runs] { return no_rom || no_relay || story_runs; });
+    if (story_runs)
+        p.left.add_text("To play your story together, open your game on the start screen.")->SetClass("online-note", true);
+    if (no_rom) p.left.add_text("Start the game once before opening it to others.")->SetClass("online-note", true);
+    if (no_relay) p.left.add_text("Enter a relay address under Settings first.")->SetClass("online-note", true);
+}
+
+void OnlineWindow::build_listing_rows(Panes& p) {
     const std::string free = free_text(mSnap.own_listing_free), title = netui::preset_title(sPreset);
     row(p, "online-open-state", "open", "Your game is open", [free] { return Rml::String(free); },
         [title](Pane& pane) {
@@ -625,12 +649,13 @@ void OnlineWindow::build_game(Rml::Element* content) {
                 report_buttons(pane, "Report " + shown, [tag](int r) { return Command::report_tag(tag, r); });
             });
     }
+}
+
+void OnlineWindow::build_members(Panes& p, const std::vector<netapp::Member>& members) {
     p.left.add_section("Players");
-    const auto members = netapp::members();
     if (members.empty()) p.left.add_text("Nobody has joined yet.")->SetClass("online-note", true);
-    // (slot 0 is the host: when it is among the others, the player is a guest, and leaves instead of removing)
     const bool guest = std::any_of(members.begin(), members.end(), [](const netapp::Member& m) { return m.slot == 0; });
-    n = 0;
+    int n = 0;
     for (const auto& m : members) {
         const int slot = m.slot;
         const std::string tag = m.tag, shown = m.tag.empty() ? "Player " + std::to_string(m.slot + 1) : clean_text(m.tag, kTagChars);
@@ -826,7 +851,65 @@ void OnlineWindow::show_recovery() {
     push(std::move(modal));
 }
 
+void OnlineWindow::confirm_recovery() {
+    confirm("Recovery key",
+            "The recovery key IS your account: whoever reads it can use it. Do not show it on a stream, in a screenshot or "
+            "to anyone.",
+            "Show key", "online-recovery-reveal", [this] { show_recovery(); });
+}
+
+void OnlineWindow::forget_account() {
+    push(std::make_unique<Modal>(Modal::Props{
+        .title = "Forget this account",
+        .bodyText = "The server does not accept this account. This can also be a wrong Server address or Signing name: check "
+                    "Settings first. The key is not deleted: it is set aside in the data folder (online_key.bin.forgotten-...). "
+                    "Forgetting it does not lift a ban.",
+        .actions =
+            {
+                ModalAction{.label = "Cancel", .onPressed = [](Modal& m) { m.pop(); }, .id = "online-modal-cancel"},
+                ModalAction{.label = "Show recovery key",
+                            .onPressed =
+                                [this](Modal& m) {
+                                    m.pop();
+                                    confirm_recovery();
+                                },
+                            .id = "online-forget-recovery"},
+                ModalAction{.label = "Forget",
+                            .onPressed =
+                                [](Modal& m) {
+                                    m.pop();
+                                    netapp::post(Command::forget_account());
+                                },
+                            .id = "online-forget-yes"},
+            },
+        .onDismiss = [](Modal& m) { m.pop(); },
+        .variant = "danger",
+    }));
+}
+
+// Right after the account was made: the key is all there is of it.
+void OnlineWindow::offer_backup() {
+    push(std::make_unique<Modal>(Modal::Props{
+        .title = "Save your recovery key",
+        .bodyText = "The key on this computer is the only way into this account: there is no password and no e-mail. Lose "
+                    "it and the account is gone. Save the recovery key somewhere safe.",
+        .actions =
+            {
+                ModalAction{.label = "Later", .onPressed = [](Modal& m) { m.pop(); }, .id = "online-backup-later"},
+                ModalAction{.label = "Show recovery key",
+                            .onPressed =
+                                [this](Modal& m) {
+                                    m.pop();
+                                    show_recovery();
+                                },
+                            .id = "online-backup-show"},
+            },
+        .onDismiss = [](Modal& m) { m.pop(); },
+    }));
+}
+
 void OnlineWindow::import_from(bool clipboard) {
+    sOfferBackup = false;  // (an imported key has been saved already)
     confirm("Import account",
             "The account on this computer is replaced by the imported one. Save its recovery key first if you still need it.",
             "Import", "online-import-yes", [clipboard] {
@@ -940,6 +1023,10 @@ void OnlineWindow::update() {
     if (top_document() == this && !editing()) {
         const Snapshot now = fetch();
         if (signature(now) != mSignature) rebuild();
+        if (sOfferBackup && !mSnap.own_tag.empty()) {
+            sOfferBackup = false;
+            offer_backup();
+        }
     }
     live_text();
     Window::update();

@@ -129,7 +129,7 @@ struct Play::Impl {
 
     bool load_identity() {
         std::string error;
-        auto id = skyonline::Identity::load_or_create(dir, error);  // (there is one: the service got a ticket with it)
+        auto id = skyonline::Identity::load(dir, error);  // (there is one: the service got a ticket with it)
         if (!id) return false;
         identity = id->keys();
         return true;
@@ -147,7 +147,7 @@ struct Play::Impl {
         if (host) {
             if (alive && hosting && room == g.room && wire->link->state() != LinkState::Closed) return;  // already there
             if (alive && hosting && room != g.room && !wire->link->members().empty()) {
-                note("Online play", "You already host players in another room. Close that game first.", true);
+                note("Online play", "Players are still in your game, and this new room does not have them. Open your game again after they have left.", true);
                 return;
             }
         } else {
@@ -178,6 +178,7 @@ struct Play::Impl {
         if (wire->link->state() == LinkState::Failed) {
             note("Online play", "Cannot connect: " + wire->link->error() + ".", true);
             over = true;
+            if (host) service->post(Command::remove_listing());
         }
     }
     void sodium_wipe() { identity.secret.fill(0); }
@@ -239,11 +240,12 @@ struct Play::Impl {
             over = true;
             break;
         case K::ResumeFailed:
-            note("Online play", host ? "The relay could not be reached again. Your room is closed." : "The relay could not be reached again. Join again.", true);
+            note("Online play", host ? "The relay could not be reached again. Your room is closed, and your game is off the list."
+                                     : "The relay could not be reached again. Join again.", true);
             over = true;
             break;
         case K::Unreachable:
-            note("Online play", "The relay does not answer.", true);
+            note("Online play", host ? "The relay does not answer. Your game is off the list." : "The relay does not answer.", true);
             over = true;
             break;
         case K::Closed:
@@ -260,6 +262,7 @@ struct Play::Impl {
         case K::Report: break;  // (the Online window reports by tag itself)
         }
         if (over && host && service) service->post(Command::host_room_closed());
+        if (host && service && closes_listing(e.kind)) service->post(Command::remove_listing());
     }
 };
 
@@ -272,7 +275,9 @@ void Play::tick(const std::shared_ptr<Service>& service, const std::string& rela
         Play& play;
         const std::shared_ptr<Service>& service;
         ~Tell() {
-            if (service) service->set_guest(play.guest());
+            if (!service) return;
+            service->set_guest(play.guest());
+            service->set_hosting_players(play.hosting() && !play.members().empty());
         }
     } tell{*this, service};
     if (service != s.service) {

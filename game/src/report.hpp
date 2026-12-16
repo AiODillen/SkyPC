@@ -29,6 +29,20 @@ std::string version();
 std::string system_info();
 // Hides the user's name, profile folder and computer name from text that is going to be posted.
 std::string redact(std::string text);
+// settings.ini as it may go into a report: without the lines that name the player's servers (net.*, online.*).
+inline std::string settings_for_report(const std::string& ini) {
+    std::string kept;
+    for (std::size_t at = 0; at < ini.size();) {
+        std::size_t end = ini.find('\n', at);
+        if (end == std::string::npos) end = ini.size();
+        const std::string line = ini.substr(at, end - at);
+        at = end + 1;
+        const std::size_t key = line.find_first_not_of(" \t");
+        if (key != std::string::npos && (line.compare(key, 4, "net.") == 0 || line.compare(key, 7, "online.") == 0)) continue;
+        kept += line + "\n";
+    }
+    return kept;
+}
 
 // The program is a windowed one (no console window of its own when started from the desktop). Started from a terminal, this
 // ties its output to that terminal again, so the options and messages still show there. Windows only; call first.

@@ -232,13 +232,20 @@ void carried() {
 // What friends see of the player's game.
 void presence() {
     using Kind = skyonline::PresenceState::Kind;
-    CHECK(online_play::presence_of(false, -1, false).kind == Kind::Online);
-    CHECK(online_play::presence_of(true, -1, false).kind == Kind::Town);
-    CHECK(online_play::presence_of(true, -1, true).kind == Kind::Joinable);
-    CHECK(online_play::presence_of(false, 5, true).kind == Kind::Dungeon);  // never "joinable" from inside a dungeon
-    CHECK(online_play::presence_of(false, 5, false).dungeon == 5);
-    CHECK(online_play::presence_of(false, 999, false).dungeon == 255);
+    CHECK(online_play::presence_of(true, false, -1, false).kind == Kind::Online);
+    CHECK(online_play::presence_of(true, true, -1, false).kind == Kind::Town);
+    CHECK(online_play::presence_of(true, true, -1, true).kind == Kind::Joinable);
+    CHECK(online_play::presence_of(true, false, 5, true).kind == Kind::Dungeon);  // never "joinable" from inside a dungeon
+    CHECK(online_play::presence_of(true, false, 5, false).dungeon == 5);
+    CHECK(online_play::presence_of(true, false, 999, false).dungeon == 255);
     // "joinable" only when a join can work: (listed, free places, guest, seamless, game running, co-op by address)
+    // (another ROM's memory is not read)
+    CHECK(online_play::presence_of(false, true, 5, true).kind == Kind::Online && online_play::presence_of(false, true, 5, true).dungeon == 0);
+    using Link = skyonline::LinkEvent::Kind;
+    CHECK(online_play::closes_listing(Link::Unreachable) && online_play::closes_listing(Link::ResumeFailed) &&
+          online_play::closes_listing(Link::CannotRekey));
+    CHECK(!online_play::closes_listing(Link::Reconnecting) && !online_play::closes_listing(Link::Resumed) &&
+          !online_play::closes_listing(Link::MemberLeft) && !online_play::closes_listing(Link::Drain));
     using online_play::can_join;
     CHECK(can_join(true, -1, false, true, true, false) && can_join(true, 2, false, true, false, false));
     CHECK(can_join(true, 1, false, false, false, false));   // a shared story, still on the start screen
