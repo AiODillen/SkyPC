@@ -9,16 +9,14 @@ namespace skyonline {
 
 namespace {
 
-constexpr std::uint8_t kVersion = 1;
-
-// Message types.
-constexpr std::uint8_t kHello = 0x01, kCookie = 0x02, kJoin = 0x03, kWelcome = 0x04, kRefused = 0x05, kData = 0x06,
-                       kDeliver = 0x07, kKeep = 0x08, kKeepAck = 0x09, kLeave = 0x0A, kKick = 0x0B, kPeer = 0x0C, kGone = 0x0E,
+// Message types (kVersion, kTypeWelcome, kTypePeer and kPeerLen are exported by wire.hpp).
+constexpr std::uint8_t kHello = 0x01, kCookie = 0x02, kJoin = 0x03, kWelcome = kTypeWelcome, kRefused = 0x05, kData = 0x06,
+                       kDeliver = 0x07, kKeep = 0x08, kKeepAck = 0x09, kLeave = 0x0A, kKick = 0x0B, kPeer = kTypePeer, kGone = 0x0E,
                        kRebind = 0x0F, kTransfer = 0x10, kRebound = 0x11, kResume = 0x12, kCredential = 0x13, kDrain = 0x14;
 
 // Lengths of the relay's answers (3.2).
 constexpr std::size_t kCookieLen = 18, kRefusedLen = 2, kWelcomeLen = 67, kWelcomeMacAt = 51, kDeliverMin = 35, kKeepAckLen = 26,
-                      kPeerLen = 60, kGoneLen = 27, kReboundLen = 42, kCredentialMsgLen = 174, kDrainLen = 28;
+                      kGoneLen = 27, kReboundLen = 42, kCredentialMsgLen = 174, kDrainLen = 28;
 constexpr std::size_t kMemberPrefix = 2 + 16 + 8;  // version, type, conn, counter
 constexpr std::size_t kSealedPrefix = 2 + 8;       // version, type, relay counter
 

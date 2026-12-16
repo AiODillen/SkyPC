@@ -11,11 +11,8 @@ namespace skyonline {
 
 namespace {
 
-constexpr std::uint8_t kVersion = 1;
-constexpr std::uint8_t kTypeWelcome = 0x04, kTypePeer = 0x0C;
-constexpr std::size_t kPeerLen = 60;
 constexpr std::uint8_t kReasonRestart = 7, kReasonLeft = 2;
-constexpr std::uint8_t kPeerJoined = 1, kPeerKicked = 3;
+constexpr std::uint8_t kPeerJoined = 1, kPeerLeft = 2, kPeerKicked = 3, kPeerReplaced = 5;
 constexpr std::uint64_t kHelloFirstWaitMs = 250;  // 250 ms << try
 constexpr std::uint64_t kResumeWaitsMs[RelayClient::kResumeRetries] = {500, 1000, 2000, 4000, 8000, 15000, 15000, 15000};
 constexpr std::uint64_t kMaxStep = std::uint64_t(1) << 40;   // one call never moves the internal time more than this
@@ -63,6 +60,8 @@ void RelayClient::reset_session() {
     last_sent_ = t_;
     keeps_out_ = 0;
     last_keep_ = 0;
+    alive_t_ = t_;
+    keep_now_ = false;
     reconnect_pending_ = false;
     leaving_ = false;
     leave_timer_ = false;
@@ -90,9 +89,13 @@ std::uint64_t RelayClient::jitter(std::uint64_t base) {
 
 void RelayClient::push_event(RelayEvent e) {
     // A hostile relay cannot grow the queue: DELIVERs stop at kMaxEvents, every other event at twice that (so a flood of
-    // DELIVERs can never push out a Welcome, a Gone or a ResumeFailed).
+    // DELIVERs can never push out a Welcome). The events that END a session (Gone, ResumeFailed, NeedNewTicket, Unreachable) are
+    // never dropped: a session ends once per connect/resume call, so they cannot be made to pile up, and losing one would leave the
+    // caller waiting on a session that is over.
+    const bool terminal = std::holds_alternative<relay_event::Gone>(e) || std::holds_alternative<relay_event::ResumeFailed>(e) ||
+                          std::holds_alternative<relay_event::NeedNewTicket>(e) || std::holds_alternative<relay_event::Unreachable>(e);
     const std::size_t cap = std::holds_alternative<relay_event::Deliver>(e) ? kMaxEvents : 2 * kMaxEvents;
-    if (events_.size() >= cap) return;
+    if (!terminal && events_.size() >= cap) return;
     events_.push_back(std::move(e));
 }
 
@@ -147,11 +150,15 @@ void RelayClient::resume(const Credential& credential, const std::vector<Key32>&
     wipe_credential(cred_);
     state_ = State::Idle;
     kicked_.assign(kicked.end() - std::min(kicked.size(), kMaxKicked), kicked.end());
-    if (!credential_shape_ok(credential) || credential.bytes48[0] != 1) {
+    // The fields next to the bytes are not trusted: the credential is parsed again and the slot and the expiry it claims must be
+    // the ones inside the 48 bytes (the expiry decides how long the schedule runs, the slot which connection the relay hands out).
+    Credential parsed;
+    if (!credential_shape_ok(credential) || !parse_credential(credential.bytes48, credential.roster100, parsed) ||
+        parsed.slot != credential.slot || parsed.expiry_ms != credential.expiry_ms) {
         push_event(relay_event::ResumeFailed{});
         return;
     }
-    cred_ = credential;
+    cred_ = parsed;
     if (credential_expired()) {
         push_event(relay_event::ResumeFailed{});
         return;
@@ -247,6 +254,8 @@ void RelayClient::accept_welcome(const Incoming& w) {
     have_join_ticket_ = false;
     state_ = State::Connected;
     last_sent_ = t_;
+    alive_t_ = t_;
+    keep_now_ = true;  // a KEEP with the first poll: the relay answers it with the CREDENTIAL
     resume_idx_ = 0;
     push_event(relay_event::Welcome{slot_, was_resume});
     for (const Bytes& d : early) {
@@ -307,16 +316,17 @@ void RelayClient::push_kicked(const Key32& h) {
 void RelayClient::on_sealed(const Incoming& in) {
     if (!replay_.accept(in.relay_counter)) return;
     keeps_out_ = 0;  // the relay answered something: the path is alive
+    alive_t_ = t_;
     switch (in.type) {
         case Rx::Deliver: push_event(relay_event::Deliver{in.from, in.body}); break;
         case Rx::KeepAck: break;
         case Rx::Peer:
             if (in.event == kPeerJoined) {
                 peers_[in.slot] = in.key_hash;
-            } else {
+            } else if (in.event >= kPeerLeft && in.event <= kPeerReplaced) {  // left, kicked, idle, replaced
                 if (in.event == kPeerKicked && slot_ == 0) push_kicked(in.key_hash);
                 peers_.erase(in.slot);
-            }
+            }  // an event code of a later protocol revision: passed on below, the member list is not touched
             push_event(relay_event::Peer{in.slot, in.event, in.key_hash});
             break;
         case Rx::Gone:
@@ -335,6 +345,8 @@ void RelayClient::on_sealed(const Incoming& in) {
             break;
         case Rx::Credential:
             if (in.credential.slot == slot_ && (cred_.bytes48.empty() || in.credential.newer_than(cred_))) {
+                // The same bytes and roster again (the relay repeats it every 5 minutes and at a drain): nothing changed.
+                if (in.credential.bytes48 == cred_.bytes48 && in.credential.roster100 == cred_.roster100) break;
                 wipe_credential(cred_);
                 cred_ = in.credential;
                 push_event(relay_event::CredentialUpdated{});
@@ -413,7 +425,11 @@ void RelayClient::connected_step() {
     }
     const bool silent = t_ >= last_sent_ + kKeepIdleMs;
     const bool probing = keeps_out_ > 0 && t_ >= last_keep_ + kKeepIdleMs;  // an unanswered KEEP is repeated even under traffic
-    if ((silent || probing) && keeps_out_ < kKeepsUnanswered) {
+    // A member that sends but hears nothing never gets to the two rules above: after 10 s without any sealed message it asks for a
+    // KEEP_ACK (at most once per 10 s), so a healthy but quiet relay is not mistaken for a dead one by the caller's liveness rule.
+    const bool deaf = t_ >= alive_t_ + kKeepIdleMs && t_ >= last_keep_ + kKeepIdleMs;
+    if ((keep_now_ || silent || probing || deaf) && keeps_out_ < kKeepsUnanswered) {
+        keep_now_ = false;
         const std::uint64_t c = next_counter();
         if (c == 0) return;
         Bytes d = keep(conn_, c, keys_.up);
@@ -489,6 +505,15 @@ bool RelayClient::leave() {
     leaving_ = true;
     leave_timer_ = false;
     rebind_ = Rebind::None;
+    return true;
+}
+
+// ---- reconnect ----
+
+bool RelayClient::reconnect(std::uint64_t now_ms) {
+    tick(now_ms);
+    if (state_ != State::Connected || leaving_) return false;
+    begin_resume(true);  // ResumeFailed at once when there is no usable credential
     return true;
 }
 

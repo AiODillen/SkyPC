@@ -24,7 +24,10 @@ using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint16_t kProtocol = 3;
 constexpr int kMaxPlayers = 4;
-constexpr std::size_t kMaxDatagram = 1200;  // (the relay's payload limit)
+// The biggest datagram this layer makes. Through the online relay a datagram travels as the plaintext of one E2E APP packet (29 bytes of
+// overhead) inside one relay DATA body (at most 1157 bytes), so it must stay at or below 1157 - 29 = 1128; 1100 leaves a margin. (The old
+// Python relay and direct UDP took 1200; lower is fine for both.)
+constexpr std::size_t kMaxDatagram = 1100;
 constexpr std::size_t kMaxSave = 256 * 1024;
 constexpr std::uint64_t kLinkTimeoutMs = 30000;  // (a peer that loads the game does not answer for a while)
 

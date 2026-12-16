@@ -501,4 +501,23 @@ if(TARGET sodium)
   target_link_libraries(test_online_relay_client PRIVATE sodium)
   add_test(NAME online_relay_client COMMAND test_online_relay_client)
   set_tests_properties(online_relay_client PROPERTIES TIMEOUT 180)
+
+  # The carrier (game/src/skyonline/relay_link.cpp): UDP socket + relay session + E2E as a netplay::Session::Carrier, against an
+  # in-process fake relay (a star between a host and two guests) on an in-memory network and a fake clock.
+  add_executable(test_online_link test_online_link.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/relay_link.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/relay_client.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/e2e.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/identity.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/wire.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/crypto.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/env.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/netplay.cpp)
+  target_include_directories(test_online_link PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+  target_compile_definitions(test_online_link PRIVATE ONLINE_LINK_TMP="${CMAKE_CURRENT_BINARY_DIR}/online_link_tmp")
+  target_link_libraries(test_online_link PRIVATE sodium)
+  if(WIN32)
+    target_link_libraries(test_online_link PRIVATE advapi32 ws2_32)
+  else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(test_online_link PRIVATE Threads::Threads)
+  endif()
+  add_test(NAME online_link COMMAND test_online_link)
+  set_tests_properties(online_link PROPERTIES TIMEOUT 240)
 endif()

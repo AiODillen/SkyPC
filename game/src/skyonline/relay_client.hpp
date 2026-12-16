@@ -30,7 +30,7 @@
 //   NeedNewTicket            the JOIN's ticket is spent or refused (WELCOME lost, REFUSED): ask the finder for a new ticket
 //                            and call `connect` again (the same JOIN is never sent twice)
 //   Unreachable              no COOKIE after the 5 HELLO tries of a first connect
-//   CredentialUpdated        a newer resume credential is held (`newest_credential`)
+//   CredentialUpdated        a newer or changed resume credential is held (`newest_credential`); the same bytes and roster again are no event
 //   Reconnecting             the path was lost (3 unanswered KEEPs, or the counter limit): the resume schedule runs
 //   ResumeFailed             the resume schedule ended (8 retries used, credential expired, or no usable credential): the host
 //                            makes a new room through the finder, a guest asks to be invited again
@@ -40,9 +40,9 @@
 // from the poll that lets a datagram leave), then advances the current state by at most one step: HELLO try k is sent when the
 // wait after try k-1 is over (tries at 0, 250, 750, 1750 and 3750 ms, `Unreachable` at 7750 ms: waits 250 ms << k); JOIN or
 // RESUME is built when the COOKIE arrives (at `receive`, queued for the next poll), once; a WELCOME not accepted within 2 s ends
-// the attempt; KEEP goes out after 10 s without a member message sent, and an unanswered KEEP is repeated every 10 s whatever
+// the attempt; a KEEP goes out with the first poll after WELCOME (the relay answers the first member message with the CREDENTIAL, so it is held early), after 10 s without a member message sent, after 10 s without any sealed message heard (a member that only sends otherwise never probes), and an unanswered KEEP is repeated every 10 s whatever
 // else is sent; a KEEP counts as unanswered when no sealed message from the relay was accepted for 2 s after it, and the third
-// unanswered one starts a reconnect (32 s after the last message when nothing else is sent: KEEPs at 10, 20, 30 s). Any accepted
+// unanswered one starts a reconnect (22 s after WELCOME when the relay never answers: KEEPs at 0, 10, 20 s; the link's `reconnect` is the earlier decision, 15 s without a sealed message while it sends). Any accepted
 // sealed message (not only KEEP_ACK) shows the path is alive and resets the count. A reconnect and GONE(7) both run the resume
 // schedule: attempt 0 at once, then retries after 0.5, 1, 2, 4, 8, 15, 15, 15 s, each wait measured from the end of the failed
 // attempt (REFUSED, no WELCOME in 2 s, or the 5 HELLO tries) and multiplied by 0.75 + 0.5 * u, u in [0, 1) from ONE 2-byte
@@ -168,6 +168,13 @@ public:
     // left as it was (the KEEP rules reconnect if the old path is dead). False when not connected.
     bool rebind(std::uint64_t now_ms);
 
+    // The caller decides the relay is dead (the link: no sealed message for 15 s while it sends): same as a lost path. The resume
+    // schedule starts at once (Reconnecting, then Welcome{resumed} or ResumeFailed), or ResumeFailed at once without a credential.
+    // False (nothing done) when not connected or leaving.
+    bool reconnect(std::uint64_t now_ms);
+    // Milliseconds (internal timer, as of the last call) since a sealed message of the relay was last accepted (WELCOME counts).
+    std::uint64_t heard_ago_ms() const { return t_ - alive_t_; }
+
     std::optional<RelayEvent> next_event();
     // The newest credential (highest expiry, equal counts as newer), empty bytes48 before the first one. Secret: never log.
     Credential newest_credential() const { return cred_; }
@@ -246,6 +253,8 @@ private:
     std::uint64_t counter_ = 0;
     std::uint64_t last_sent_ = 0;
     int keeps_out_ = 0;
+    std::uint64_t alive_t_ = 0;  // when a sealed message was last accepted
+    bool keep_now_ = false;      // a KEEP is due with the next poll (right after WELCOME)
     std::uint64_t last_keep_ = 0;
     bool reconnect_pending_ = false;
     bool leaving_ = false;

@@ -28,6 +28,9 @@ constexpr std::size_t kMacLen = 16;
 constexpr std::size_t kMaxBody = kMaxDatagram - 43;  // 1157: the biggest DATA body
 constexpr std::uint64_t kMaxCounter = std::uint64_t(1) << 40;
 constexpr std::uint8_t kToAll = 0xFF;  // DATA `to` of the host: every guest
+constexpr std::uint8_t kVersion = 0x01;     // first byte of every relay datagram
+constexpr std::uint8_t kTypeWelcome = 0x04, kTypePeer = 0x0C;  // the two types a client reads before it has keys
+constexpr std::size_t kPeerLen = 60;        // a PEER datagram's exact length (3.2)
 
 // ---- section 2.2: signed requests ----
 

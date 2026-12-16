@@ -17,6 +17,7 @@
 #include "skyonline/crypto.hpp"
 #include "skyonline/env.hpp"
 #include "skyonline/relay_client.hpp"
+#include "online_fake_relay.hpp"
 #include "skyonline/wire.hpp"
 
 static int failures = 0;
@@ -35,228 +36,8 @@ namespace {
 
 constexpr std::uint64_t T0 = 1'800'000'000'000ull;
 
-// The generator the client draws from: deterministic, and optionally a fixed jitter (the client's jitter is one 2-byte draw).
-struct ScriptRng : Rng {
-    std::uint64_t s;
-    bool fix = false;
-    std::uint16_t jit = 0x8000;  // 0x8000 is exactly 100 %: 0 is 75 %, 0xFFFF is 124.9 %
-    explicit ScriptRng(std::uint64_t s) : s(s) {}
-    void bytes(std::uint8_t* out, std::size_t n) override {
-        if (n == 2 && fix) {
-            out[0] = std::uint8_t(jit >> 8);
-            out[1] = std::uint8_t(jit & 255);
-            return;
-        }
-        for (std::size_t i = 0; i < n; i++) {
-            s = s * 6364136223846793005ull + 1442695040888963407ull;
-            out[i] = std::uint8_t(s >> 56);
-        }
-    }
-};
+using namespace skyonline_fake;
 
-template <std::size_t N>
-std::array<std::uint8_t, N> filled(std::uint8_t v) {
-    std::array<std::uint8_t, N> a;
-    a.fill(v);
-    return a;
-}
-
-void put_u64(Bytes& b, std::uint64_t v) {
-    for (int i = 7; i >= 0; i--) b.push_back(std::uint8_t(v >> (8 * i)));
-}
-std::uint64_t get_u64(const std::uint8_t* p) {
-    std::uint64_t v = 0;
-    for (int i = 0; i < 8; i++) v = (v << 8) | p[i];
-    return v;
-}
-Bytes mac16_of(const Key32& key, const Bytes& m) {
-    const auto full = hmac_sha256(Bytes(key.begin(), key.end()), m);
-    return Bytes(full.begin(), full.begin() + 16);
-}
-
-// What the fake relay makes of a datagram of the client.
-struct Up {
-    int type = -1;
-    std::size_t len = 0;
-    bool mac_ok = false;
-    bool conn_ok = false;
-    std::uint64_t counter = 0;
-    std::uint8_t to = 0;  // DATA: to; KICK: slot
-    Bytes body;           // DATA
-    Id16 cookie{};        // REBIND
-};
-
-// The relay's side of one connection, with its own implementation of the key schedule of section 3.3.
-struct FakeRelay {
-    Key32 sec = filled<32>(0x44), pub{};
-    Id16 cookie = filled<16>(0x11), conn = filled<16>(0x55);
-    std::uint8_t slot = 1;
-    Id16 ticket{};
-    Key32 client_eph{};
-    Keys keys;
-    std::uint64_t rc = 0;
-    ReplayWindow up_window;
-
-    explicit FakeRelay(std::uint8_t slot) : slot(slot) { pub = x25519_public(sec); }
-
-    Bytes cookie_msg() const {
-        Bytes m = {1, 0x02};
-        m.insert(m.end(), cookie.begin(), cookie.end());
-        return m;
-    }
-    static Bytes refused() { return {1, 0x05}; }
-
-    void derive() {
-        Key32 s{};
-        if (!x25519_shared(sec, client_eph, s)) std::abort();
-        const Bytes salt = {'S', 'K', 'Y', 'P', 'C', '-', 'R', 'E', 'L', 'A', 'Y', '-', 'K', 'D', 'F', 0};
-        const auto prk = hmac_sha256(salt, Bytes(s.begin(), s.end()));
-        auto key = [&](std::uint8_t label) {
-            Bytes info = {1};
-            info.insert(info.end(), cookie.begin(), cookie.end());
-            info.insert(info.end(), ticket.begin(), ticket.end());
-            info.insert(info.end(), client_eph.begin(), client_eph.end());
-            info.insert(info.end(), pub.begin(), pub.end());
-            info.insert(info.end(), conn.begin(), conn.end());
-            info.push_back(slot);
-            info.push_back(label);
-            return hmac_sha256(Bytes(prk.begin(), prk.end()), info);
-        };
-        keys.up = key(1);
-        keys.down = key(2);
-        rc = 0;
-        up_window = ReplayWindow();
-    }
-
-    // A JOIN: exact length, header, our cookie, a good signature by the key inside it.
-    bool on_join(const Bytes& d, const Id16* expect_ticket = nullptr) {
-        if (d.size() != 248 || d[0] != 1 || d[1] != 3) return false;
-        Id16 ck, tk;
-        std::copy(d.begin() + 2, d.begin() + 18, ck.begin());
-        std::copy(d.begin() + 18, d.begin() + 34, tk.begin());
-        Key32 ed, eph;
-        std::copy(d.begin() + 34, d.begin() + 66, ed.begin());
-        std::copy(d.begin() + 66, d.begin() + 98, eph.begin());
-        std::array<std::uint8_t, 64> sig;
-        std::copy(d.begin() + 98, d.begin() + 162, sig.begin());
-        if (ck != cookie || (expect_ticket && tk != *expect_ticket)) return false;
-        if (!ed25519_verify(ed, join_signed_bytes(ck, tk, eph), sig)) return false;
-        for (size_t i = 162; i < 248; i++)
-            if (d[i] != 0) return false;
-        ticket = tk;
-        client_eph = eph;
-        derive();
-        return true;
-    }
-    bool on_resume(const Bytes& d, const Credential& cred) {
-        if (d.size() != 551 || d[0] != 1 || d[1] != 0x12) return false;
-        Id16 ck;
-        std::copy(d.begin() + 2, d.begin() + 18, ck.begin());
-        const Bytes c48(d.begin() + 18, d.begin() + 66);
-        Key32 ed, eph;
-        std::copy(d.begin() + 66, d.begin() + 98, ed.begin());
-        std::copy(d.begin() + 98, d.begin() + 130, eph.begin());
-        std::array<std::uint8_t, 64> sig;
-        std::copy(d.begin() + 130, d.begin() + 194, sig.begin());
-        const Bytes roster(d.begin() + 194, d.begin() + 294), kicked(d.begin() + 294, d.end());
-        if (ck != cookie || c48 != cred.bytes48 || roster != cred.roster100) return false;
-        if (!ed25519_verify(ed, resume_signed_bytes(ck, c48, eph, roster, kicked), sig)) return false;
-        ticket = resume_ticket(c48);
-        client_eph = eph;
-        derive();
-        return true;
-    }
-
-    Bytes welcome() const {
-        Bytes m = {1, 0x04};
-        m.insert(m.end(), conn.begin(), conn.end());
-        m.push_back(slot);
-        m.insert(m.end(), pub.begin(), pub.end());
-        const Bytes tag = mac16_of(keys.down, m);
-        m.insert(m.end(), tag.begin(), tag.end());
-        return m;
-    }
-
-    // A sealed message with an explicit counter (the MAC is the last 16 bytes).
-    Bytes sealed_at(std::uint8_t type, std::uint64_t counter, const Bytes& fields) const {
-        Bytes m = {1, type};
-        put_u64(m, counter);
-        m.insert(m.end(), fields.begin(), fields.end());
-        const Bytes tag = mac16_of(keys.down, m);
-        m.insert(m.end(), tag.begin(), tag.end());
-        return m;
-    }
-    Bytes sealed(std::uint8_t type, const Bytes& fields) { return sealed_at(type, ++rc, fields); }
-    // The fields of each type (without version, type, counter, MAC).
-    static Bytes f_deliver(std::uint8_t from, std::uint64_t sender, const Bytes& body) {
-        Bytes f = {from};
-        put_u64(f, sender);
-        f.insert(f.end(), body.begin(), body.end());
-        return f;
-    }
-    static Bytes f_peer(std::uint8_t slot, std::uint8_t ev, const Key32& kh) {
-        Bytes f = {slot, ev};
-        f.insert(f.end(), kh.begin(), kh.end());
-        return f;
-    }
-    Bytes deliver(std::uint8_t from, const Bytes& body) { return sealed(0x07, f_deliver(from, 1, body)); }
-    Bytes keep_ack() { return sealed(0x09, {}); }
-    Bytes peer(std::uint8_t s, std::uint8_t ev, const Key32& kh) { return sealed(0x0C, f_peer(s, ev, kh)); }
-    Bytes gone(std::uint8_t reason) { return sealed(0x0E, {reason}); }
-    Bytes rebound() { return sealed(0x11, Bytes(conn.begin(), conn.end())); }
-    static Bytes f_credential(const Credential& c) {
-        Bytes f = c.bytes48;
-        f.insert(f.end(), c.roster100.begin(), c.roster100.end());
-        return f;
-    }
-    Bytes credential(const Credential& c) { return sealed(0x13, f_credential(c)); }
-    Bytes drain(std::uint16_t s) { return sealed(0x14, {std::uint8_t(s >> 8), std::uint8_t(s & 255)}); }
-
-    // A client datagram, as the relay reads it.
-    Up parse_up(const Bytes& d) const {
-        Up u;
-        u.len = d.size();
-        if (d.size() < 26 || d[0] != 1) return u;
-        u.type = d[1];
-        Id16 c;
-        std::copy(d.begin() + 2, d.begin() + 18, c.begin());
-        u.conn_ok = c == conn;
-        u.counter = get_u64(d.data() + 18);
-        const Bytes tag = mac16_of(keys.up, Bytes(d.begin(), d.end() - 16));
-        u.mac_ok = std::equal(tag.begin(), tag.end(), d.end() - 16);
-        if (u.type == 0x06 && d.size() >= 43) {
-            u.to = d[26];
-            u.body.assign(d.begin() + 27, d.end() - 16);
-        } else if (u.type == 0x0B && d.size() == 43) {
-            u.to = d[26];
-        } else if (u.type == 0x0F && d.size() == 58) {
-            std::copy(d.begin() + 26, d.begin() + 42, u.cookie.begin());
-        }
-        return u;
-    }
-    // Reads a datagram and applies the counter window: true when a real relay would act on it.
-    bool accept_up(const Bytes& d, Up* out = nullptr) {
-        const Up u = parse_up(d);
-        if (out) *out = u;
-        return u.mac_ok && u.conn_ok && up_window.accept(u.counter);
-    }
-};
-
-Bytes cred48(std::uint8_t slot, std::uint64_t expiry, std::uint8_t tag = 0x77) {
-    Bytes c(48, tag);
-    c[0] = 1;
-    c[1] = slot;
-    c[2] = 3;
-    c[3] = 0;
-    for (int i = 4; i < 8; i++) c[i] = 0;
-    for (int i = 0; i < 8; i++) c[8 + i] = std::uint8_t(expiry >> (56 - 8 * i));
-    return c;
-}
-Credential make_cred(std::uint8_t slot, std::uint64_t expiry, std::uint8_t tag = 0x77, const Bytes& roster = Bytes(100, 0)) {
-    Credential c;
-    if (!parse_credential(cred48(slot, expiry, tag), roster, c)) std::abort();
-    return c;
-}
 
 template <class T>
 std::vector<T> events_of(const std::vector<RelayEvent>& v) {
@@ -329,7 +110,12 @@ struct Rig {
         if (welcome) {
             rx(r.welcome());
             ev.clear();
-            return c.connected();
+            if (!c.connected()) return false;
+            // The KEEP that leaves with the first poll after WELCOME (it takes counter 1; the relay would answer it with the
+            // CREDENTIAL, tests that want one send it themselves).
+            const auto k = poll();
+            Up u;
+            return k.size() == 1 && r.accept_up(k[0], &u) && u.type == 8 && u.counter == 1;
         }
         return true;
     }
@@ -373,18 +159,21 @@ void test_handshake() {
     CHECK(w.size() == 1 && w[0].slot == 1 && !w[0].resumed);
     CHECK(g.c.slot() == 1);
 
-    // Member messages are MAC'd under the up key the relay derived on its own, counters from 1.
+    // Member messages are MAC'd under the up key the relay derived on its own, counters from 1: the first is the KEEP that leaves
+    // right after the WELCOME.
+    Up u;
+    o = g.poll();
+    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.type == 8 && u.counter == 1);
     CHECK(g.c.send(0, {1, 2, 3}));
     o = g.poll();
-    Up u;
     CHECK(o.size() == 1 && g.r.accept_up(o[0], &u));
-    CHECK(u.type == 6 && u.counter == 1 && u.to == 0 && u.body == Bytes({1, 2, 3}) && u.len == 46);
+    CHECK(u.type == 6 && u.counter == 2 && u.to == 0 && u.body == Bytes({1, 2, 3}) && u.len == 46);
     // A sealed message of the relay under the down key is understood.
     g.rx(g.r.deliver(0, {9, 9}));
     auto d = g.take<Deliver>();
     CHECK(d.size() == 1 && d[0].from_slot == 0 && d[0].body == Bytes({9, 9}));
     // The ticket was single use and is not kept: a second connect is a new session.
-    CHECK(g.c.counter_used() == 1);
+    CHECK(g.c.counter_used() == 2);
 }
 
 void test_welcome_forged_then_timeout() {
@@ -652,14 +441,14 @@ void test_keep() {
     g.adv(1);
     auto o = g.poll();
     Up u;
-    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.type == 8 && u.counter == 1 && u.len == 42);
+    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.type == 8 && u.counter == 2 && u.len == 42);  // (1 was the one after WELCOME)
     // A KEEP_ACK resets the unanswered count; the next KEEP is 10 s after the last message we sent.
     g.rx(g.r.keep_ack());
     g.adv(9999);
     CHECK(g.poll().empty());
     g.adv(1);
     o = g.poll();
-    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.type == 8 && u.counter == 2);
+    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.type == 8 && u.counter == 3);
 
     // Data sent within the 10 s keeps KEEP away: the 10 s count from the last message sent.
     Rig h;
@@ -667,13 +456,14 @@ void test_keep() {
     h.adv(5000);
     CHECK(h.c.send(0, {1}));
     CHECK(h.poll().size() == 1);
+    h.rx(h.r.keep_ack());  // (heard from the relay, so the 10 s of hearing nothing do not apply: that rule has its own test)
     h.adv(5000);  // 10 s after the WELCOME, 5 s after the data
     CHECK(h.poll().empty());
     h.adv(4999);
     CHECK(h.poll().empty());
     h.adv(1);
     o = h.poll();
-    CHECK(o.size() == 1 && h.r.accept_up(o[0], &u) && u.type == 8 && u.counter == 2);
+    CHECK(o.size() == 1 && h.r.accept_up(o[0], &u) && u.type == 8 && u.counter == 3);
     // Received traffic does not count as "sent": a DELIVER every second still gets a KEEP at 10 s of our silence.
     Rig k;
     CHECK(k.join_through());
@@ -726,11 +516,13 @@ void test_keep_unanswered_reconnect() {
     g.rx(g.r.welcome());
     auto w = g.take<Welcome>();
     CHECK(w.size() == 1 && w[0].resumed && g.c.connected());
-    CHECK(g.c.send(0, {4}));
     Up u;
-    auto o = g.poll();
-    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.counter == 1 && u.type == 6);
-    CHECK(g.c.counter_used() == 1);
+    auto o = g.poll();  // the KEEP after the WELCOME, counter 1
+    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.counter == 1 && u.type == 8);
+    CHECK(g.c.send(0, {4}));
+    o = g.poll();
+    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.counter == 2 && u.type == 6);
+    CHECK(g.c.counter_used() == 2);
 
     // One answer in time keeps it alive: the count restarts.
     Rig h;
@@ -1012,11 +804,11 @@ void test_host_operations() {
     CHECK(h.c.leave());
     auto o = h.poll();
     CHECK(o.size() == 5);
-    CHECK(h.r.accept_up(o[0], &u) && u.type == 6 && u.to == 0xFF && u.body == Bytes({5, 5}) && u.counter == 1);
-    CHECK(h.r.accept_up(o[1], &u) && u.type == 6 && u.to == 2 && u.counter == 2);
-    CHECK(h.r.accept_up(o[2], &u) && u.type == 0x0B && u.to == 1 && u.len == 43 && u.counter == 3);
-    CHECK(h.r.accept_up(o[3], &u) && u.type == 0x10 && u.len == 42 && u.counter == 4);
-    CHECK(h.r.accept_up(o[4], &u) && u.type == 0x0A && u.len == 42 && u.counter == 5);
+    CHECK(h.r.accept_up(o[0], &u) && u.type == 6 && u.to == 0xFF && u.body == Bytes({5, 5}) && u.counter == 2);
+    CHECK(h.r.accept_up(o[1], &u) && u.type == 6 && u.to == 2 && u.counter == 3);
+    CHECK(h.r.accept_up(o[2], &u) && u.type == 0x0B && u.to == 1 && u.len == 43 && u.counter == 4);
+    CHECK(h.r.accept_up(o[3], &u) && u.type == 0x10 && u.len == 42 && u.counter == 5);
+    CHECK(h.r.accept_up(o[4], &u) && u.type == 0x0A && u.len == 42 && u.counter == 6);
     // The kicked guest's hash joined the kicked list at once.
     CHECK(h.c.kicked_hashes().size() == 1 && h.c.kicked_hashes()[0] == g1);
     // After leave(): no more sends; the relay's GONE(left) ends it with Gone{2}.
@@ -1073,7 +865,7 @@ void test_host_operations() {
 void test_counters_5000() {
     Rig g;
     CHECK(g.join_through());
-    std::vector<std::uint64_t> seen;
+    std::vector<std::uint64_t> seen = {1};  // (the KEEP after the WELCOME took counter 1)
     int n = 0;
     while (n < 5000) {
         for (int i = 0; i < 100 && n < 5000; i++, n++) CHECK(g.c.send(0, {std::uint8_t(n)}));
@@ -1084,19 +876,19 @@ void test_counters_5000() {
         }
         g.adv(1);
     }
-    CHECK(seen.size() == 5000);
+    CHECK(seen.size() == 5001);
     bool in_order = true;
     for (size_t i = 0; i < seen.size(); i++) in_order = in_order && seen[i] == i + 1;
     CHECK(in_order);
-    CHECK(g.c.counter_used() == 5000);
+    CHECK(g.c.counter_used() == 5001);
     // Every type shares one counter space: mix KEEP (after silence), data, and check no repeats.
     g.adv(10000);
     Up u;
     auto o = g.poll();
-    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.type == 8 && u.counter == 5001);
+    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.type == 8 && u.counter == 5002);
     CHECK(g.c.send(0, {1}));
     o = g.poll();
-    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.counter == 5002);
+    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.counter == 5003);
 }
 
 void test_counter_limit() {
@@ -1104,10 +896,10 @@ void test_counter_limit() {
     o.counter_limit = 5;
     Rig g(1, o);
     CHECK(g.connected_with_credential());
-    for (int i = 1; i <= 5; i++) CHECK(g.c.send(0, {std::uint8_t(i)}));
+    for (int i = 1; i <= 4; i++) CHECK(g.c.send(0, {std::uint8_t(i)}));  // (counter 1 went to the KEEP after the WELCOME)
     CHECK(!g.c.send(0, {6}));  // the limit: no counter is taken, a reconnect starts
     auto out = g.poll();
-    CHECK(count_type(out, 6) == 5);
+    CHECK(count_type(out, 6) == 4);
     CHECK(count_type(out, 1) == 1 && g.count<Reconnecting>() == 1);
     CHECK(!g.c.send(0, {7}));
     const Credential cred = make_cred(1, T0 + 600'000);
@@ -1117,10 +909,12 @@ void test_counter_limit() {
     g.r.derive();
     g.rx(g.r.welcome());
     CHECK(g.c.connected() && g.c.counter_used() == 0);
-    CHECK(g.c.send(0, {1}));
     Up u;
-    auto o2 = g.poll();
-    CHECK(o2.size() == 1 && g.r.accept_up(o2[0], &u) && u.counter == 1);
+    auto o2 = g.poll();  // the KEEP after the WELCOME: counter 1
+    CHECK(o2.size() == 1 && g.r.accept_up(o2[0], &u) && u.type == 8 && u.counter == 1);
+    CHECK(g.c.send(0, {1}));
+    o2 = g.poll();
+    CHECK(o2.size() == 1 && g.r.accept_up(o2[0], &u) && u.counter == 2);
 }
 
 void test_rebind() {
@@ -1136,7 +930,7 @@ void test_rebind() {
     o = g.poll();
     Up u;
     CHECK(o.size() == 1 && g.r.accept_up(o[0], &u));
-    CHECK(u.type == 0x0F && u.len == 58 && u.counter == 2 && u.cookie == g.r.cookie);
+    CHECK(u.type == 0x0F && u.len == 58 && u.counter == 3 && u.cookie == g.r.cookie);
     // A REBOUND for another connection, an unsolicited-looking one with a wrong length, and a forged one change nothing.
     Bytes wrong = g.r.sealed(0x11, Bytes(16, 0x99));
     g.rx(wrong);
@@ -1150,7 +944,7 @@ void test_rebind() {
     g.ev.clear();
     CHECK(g.c.send(0, {2}));
     o = g.poll();
-    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.type == 6 && u.counter == 3);
+    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.type == 6 && u.counter == 4);
     // A second REBOUND with no rebind pending is ignored.
     g.rx(g.r.rebound());
     CHECK(g.ev.empty());
@@ -1508,6 +1302,219 @@ void test_fuzz() {
     for (Phase ph : {Phase::Idle, Phase::AwaitCookie, Phase::AwaitWelcome, Phase::Connected, Phase::ResumeWait}) fuzz_phase(ph, std::uint64_t(seed++), 4000);
 }
 
+
+// ---- Task 8 carry-ins (review of Task 7) ----------------------------------------------------------------------------------
+
+void test_keep_right_after_welcome() {
+    // (a) A KEEP leaves with the first poll after WELCOME: the relay answers the first member message with a CREDENTIAL, so the
+    // credential is held within a round trip and not only after the first member message (or 10 s).
+    Rig g;
+    CHECK(g.join_through(false));
+    g.rx(g.r.welcome());
+    CHECK(g.c.connected() && g.count<Welcome>() == 1);
+    g.ev.clear();
+    auto o = g.poll();
+    Up u;
+    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.type == 8 && u.counter == 1 && u.len == 42);
+    // Once, not on every poll.
+    CHECK(g.poll().empty());
+    g.adv(5000);
+    CHECK(g.poll().empty());
+    // The credential the relay sends with its answer arrives and is kept.
+    g.rx(g.r.credential(make_cred(1, T0 + 600'000)));
+    CHECK(g.count<CredentialUpdated>() == 1 && !g.c.newest_credential().bytes48.empty());
+    // The next KEEP is 10 s after this one (silent for 10 s), counter 2.
+    g.adv(5000);
+    o = g.poll();
+    CHECK(o.size() == 1 && g.r.accept_up(o[0], &u) && u.type == 8 && u.counter == 2);
+    // A resumed connection gets one too.
+    Rig h(0);
+    const Credential cred = make_cred(0, T0 + 600'000);
+    h.c.resume(cred, {}, h.now);
+    h.poll();
+    CHECK(!h.resume_through(cred, 0x42).empty());
+    h.ev.clear();
+    o = h.poll();
+    CHECK(count_type(o, 8) == 1);
+}
+
+void test_reconnect_and_liveness() {
+    // (b) reconnect(): the caller's decision that the relay is dead.
+    Rig g;
+    CHECK(!g.c.reconnect(g.now));  // not connected
+    CHECK(g.connected_with_credential());
+    g.poll();  // the KEEP after WELCOME
+    CHECK(g.c.reconnect(g.now));
+    g.drain_events();
+    CHECK(g.count<Reconnecting>() == 1 && !g.c.connected() && !g.c.finished());
+    auto o = g.poll();
+    CHECK(o.size() == 1 && o[0] == hello());
+    CHECK(!g.resume_through(make_cred(1, T0 + 600'000), 0x42, true).empty());
+    CHECK(g.c.connected() && events_of<Welcome>(g.ev).size() == 1 && events_of<Welcome>(g.ev)[0].resumed);
+    // Without a credential the loss ends with ResumeFailed (as a lost path does).
+    Rig h;
+    CHECK(h.join_through());
+    CHECK(h.c.reconnect(h.now));
+    h.drain_events();
+    CHECK(h.count<ResumeFailed>() == 1 && h.c.finished());
+
+    // The liveness clock: heard_ago_ms() grows with the time and resets on an accepted sealed message only.
+    Rig k;
+    CHECK(k.connected_with_credential());
+    CHECK(k.c.heard_ago_ms() == 0);
+    k.adv(4000);
+    k.poll();
+    CHECK(k.c.heard_ago_ms() == 4000);
+    Bytes forged = k.r.deliver(0, {1});
+    forged.back() ^= 1;
+    k.rx(forged);
+    CHECK(k.c.heard_ago_ms() == 4000);
+    k.rx(k.r.keep_ack());
+    CHECK(k.c.heard_ago_ms() == 0);
+
+    // A member that keeps sending but hears nothing asks for a KEEP_ACK after 10 s (a sending member otherwise never probes):
+    // data every second, no answer, a KEEP at 10 s.
+    Rig m;
+    CHECK(m.connected_with_credential());
+    m.poll();
+    int keeps = 0;
+    std::uint64_t at = 0;
+    for (std::uint64_t t = 1; t <= 12; t++) {
+        m.adv(1000);
+        CHECK(m.c.send(0, {1}));
+        const int n = count_type(m.poll(), 8);
+        if (n) at = t;
+        keeps += n;
+    }
+    CHECK(keeps == 1 && at == 10);
+}
+
+void test_unknown_peer_event_passes() {
+    // (c) An event code we do not know is passed on unchanged and does not forget the member; only 2, 3, 4, 5 erase it.
+    Rig g(0);
+    CHECK(g.join_through());
+    const Key32 kh = filled<32>(0x61);
+    g.rx(g.r.peer(1, 1, kh));
+    g.rx(g.r.peer(1, 9, kh));
+    g.rx(g.r.peer(1, 0, kh));
+    g.rx(g.r.peer(1, 255, kh));
+    auto p = g.take<Peer>();
+    CHECK(p.size() == 4 && p[1].event == 9 && p[1].slot == 1 && p[1].key_hash == kh && p[2].event == 0 && p[3].event == 255);
+    CHECK(g.c.kick(1));  // still a member: the kick lists its key hash
+    CHECK(g.c.kicked_hashes().size() == 1 && g.c.kicked_hashes()[0] == kh);
+    for (std::uint8_t ev : {2, 3, 4, 5}) {
+        Rig h(0);
+        CHECK(h.join_through());
+        h.rx(h.r.peer(2, 1, kh));
+        h.rx(h.r.peer(2, ev, kh));
+        const std::size_t before = h.c.kicked_hashes().size();
+        CHECK(h.c.kick(2));
+        CHECK(h.c.kicked_hashes().size() == before);  // erased: nobody to list (event 3 already listed it)
+    }
+}
+
+void test_identical_credential_is_no_event() {
+    // (d) The same credential again (bytes and roster) is not an event; a new roster with the same bytes is.
+    Rig g;
+    CHECK(g.join_through());
+    const Credential a = make_cred(1, T0 + 100'000, 0x71);
+    g.rx(g.r.credential(a));
+    CHECK(g.count<CredentialUpdated>() == 1);
+    g.ev.clear();
+    g.rx(g.r.credential(a));
+    g.rx(g.r.credential(a));
+    CHECK(g.ev.empty() && g.c.newest_credential().bytes48 == a.bytes48);
+    Bytes roster(100, 0);
+    roster[0] = 1;
+    roster[1] = 2;
+    g.rx(g.r.credential(make_cred(1, T0 + 100'000, 0x71, roster)));
+    CHECK(g.count<CredentialUpdated>() == 1 && g.c.newest_credential().roster100 == roster);
+    g.ev.clear();
+    // Same roster, other MAC bytes, same expiry: a change.
+    g.rx(g.r.credential(make_cred(1, T0 + 100'000, 0x72, roster)));
+    CHECK(g.count<CredentialUpdated>() == 1);
+}
+
+void test_terminal_events_bypass_cap() {
+    // (e) A flood of events cannot push out the event that ends the session.
+    Rig g;
+    CHECK(g.join_through());
+    for (int i = 0; i < 3 * int(RelayClient::kMaxEvents); i++) {
+        const Bytes d = g.r.drain(std::uint16_t(i));
+        g.c.receive(d.data(), d.size(), g.now);
+    }
+    const Bytes gone = g.r.gone(6);
+    g.c.receive(gone.data(), gone.size(), g.now);
+    std::size_t n = 0;
+    bool last_is_gone = false;
+    while (auto e = g.c.next_event()) {
+        n++;
+        last_is_gone = std::holds_alternative<relay_event::Gone>(*e) && std::get<relay_event::Gone>(*e).reason == 6;
+    }
+    CHECK(last_is_gone && n <= 2 * RelayClient::kMaxEvents + 1);
+    CHECK(g.c.finished());
+
+    // The same for the events of a failed attempt: NeedNewTicket, ResumeFailed and Unreachable are always queued.
+    Rig h;
+    CHECK(h.join_through());
+    for (int i = 0; i < 3 * int(RelayClient::kMaxEvents); i++) {
+        const Bytes d = h.r.drain(std::uint16_t(i));
+        h.c.receive(d.data(), d.size(), h.now);
+    }
+    CHECK(h.c.reconnect(h.now));  // no credential: ResumeFailed
+    bool failed = false;
+    while (auto e = h.c.next_event()) failed = failed || std::holds_alternative<ResumeFailed>(*e);
+    CHECK(failed);
+}
+
+void test_resume_reparses_credential() {
+    // (f) resume() trusts the 48 bytes, not the fields next to them: a Credential whose slot or expiry field says something else
+    // than its bytes is refused (ResumeFailed), and the parsed values are the ones that count.
+    const Credential good = make_cred(0, T0 + 600'000);
+    {
+        Rig g(0);
+        Credential bad = good;
+        bad.expiry_ms = T0 + 900'000'000;  // claims a far expiry, the bytes say 10 minutes
+        g.c.resume(bad, {}, g.now);
+        g.drain_events();
+        CHECK(g.count<ResumeFailed>() == 1 && g.c.finished());
+    }
+    {
+        Rig g(0);
+        Credential bad = good;
+        bad.slot = 2;
+        g.c.resume(bad, {}, g.now);
+        g.drain_events();
+        CHECK(g.count<ResumeFailed>() == 1 && g.c.finished());
+    }
+    {
+        Rig g(0);
+        Credential bad = good;
+        bad.bytes48[0] = 2;  // a version the parser refuses
+        g.c.resume(bad, {}, g.now);
+        g.drain_events();
+        CHECK(g.count<ResumeFailed>() == 1 && g.c.finished());
+    }
+    {
+        // Expired by its BYTES though the field says otherwise.
+        Rig g(0);
+        Credential bad = make_cred(0, T0 - 1);
+        bad.expiry_ms = T0 + 600'000;
+        g.c.resume(bad, {}, g.now);
+        g.drain_events();
+        CHECK(g.count<ResumeFailed>() == 1 && g.c.finished());
+    }
+    {
+        Rig g(0);
+        g.c.resume(good, {}, g.now);
+        CHECK(!g.c.finished() && g.count<ResumeFailed>() == 0);
+        CHECK(g.c.newest_credential().bytes48 == good.bytes48 && g.c.newest_credential().expiry_ms == good.expiry_ms);
+    }
+}
+
+// (g) The constants come from wire.hpp.
+static_assert(skyonline::kVersion == 1 && skyonline::kTypeWelcome == 0x04 && skyonline::kTypePeer == 0x0C && skyonline::kPeerLen == 60);
+
 }  // namespace
 
 int main() {
@@ -1540,6 +1547,12 @@ int main() {
     test_resume_from_start();
     test_bounded_memory();
     test_length_table();
+    test_keep_right_after_welcome();
+    test_reconnect_and_liveness();
+    test_unknown_peer_event_passes();
+    test_identical_credential_is_no_event();
+    test_terminal_events_bypass_cap();
+    test_resume_reparses_credential();
     test_fuzz();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

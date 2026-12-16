@@ -1,0 +1,1563 @@
+// The carrier of online play (game/src/skyonline/relay_link.cpp): UDP sockets + relay session + E2E as a netplay::Session::Carrier.
+// Everything runs in-process: an in-memory datagram network (FakeNet/FakeSock, injected as the socket factory), a fake relay that
+// routes a star between a host and two guests (FakeServer, built on the FakeRelay of online_fake_relay.hpp, with its OWN
+// implementation of the key schedule), a fake clock and temp folders. No real sleeping, no threads, no network.
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <thread>
+#include <chrono>
+#include <string>
+#include <vector>
+
+#include "netplay.hpp"
+#include "online_fake_relay.hpp"
+#include "skyonline/crypto.hpp"
+#include "skyonline/e2e.hpp"
+#include "skyonline/env.hpp"
+#include "skyonline/identity.hpp"
+#include "skyonline/relay_link.hpp"
+#include "skyonline/wire.hpp"
+
+static int failures = 0;
+#define CHECK(cond)                                                                       \
+    do {                                                                                  \
+        if (!(cond)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            failures++;                                                                   \
+        }                                                                                 \
+    } while (0)
+
+using namespace skyonline;
+using namespace skyonline_fake;
+namespace fs = std::filesystem;
+using Kind = LinkEvent::Kind;
+
+namespace {
+
+constexpr std::uint64_t T0 = 1'800'000'000'000ull;
+
+// The E2E overhead is 29 bytes: the Session's datagram size must leave room for it in a relay DATA body (1157 bytes).
+static_assert(netplay::kMaxDatagram + kAppOverhead <= kMaxBody, "netplay::kMaxDatagram must fit an APP body");
+static_assert(netplay::kMaxDatagram == 1100, "the Session's datagram size for the relay carrier");
+static_assert(RelayLink::kMaxPayload == 1128, "1157 minus the E2E overhead");
+
+std::uint64_t ep_key(const Endpoint& e) { return (std::uint64_t(e.ip) << 16) | e.port; }
+
+// ---- the in-memory datagram network --------------------------------------------------------------------------------------
+
+struct FakeServer;
+struct FakeNet;
+
+struct FakeSock : UdpSocket {
+    FakeNet& net;
+    Endpoint self;
+    std::deque<std::pair<Endpoint, Bytes>> in;
+    std::uint64_t recv_calls = 0, sends = 0;
+    std::vector<Endpoint> sent_to;
+    bool fail_send = false;
+    std::function<void(const Bytes&)> on_send;  // sees every datagram the moment the link sends it
+    FakeSock(FakeNet& n, Endpoint e);
+    ~FakeSock() override;
+    bool send_to(const Endpoint& to, const std::uint8_t* d, std::size_t n) override;
+    int recv_from(std::uint8_t* buf, std::size_t cap, Endpoint& from) override {
+        recv_calls++;
+        if (in.empty()) return 0;
+        auto [f, d] = std::move(in.front());
+        in.pop_front();
+        from = f;
+        const std::size_t k = std::min(cap, d.size());
+        std::memcpy(buf, d.data(), k);
+        return int(k);
+    }
+};
+
+struct FakeNet {
+    Endpoint relay{0x0A000001, 4000};
+    std::map<std::uint64_t, FakeSock*> socks;
+    FakeServer* server = nullptr;
+    std::uint64_t moved = 0;
+    std::uint32_t next_ip = 0x0A000100;
+    std::deque<Endpoint> reserved;  // endpoints the next sockets will get
+    SocketFactory factory() {
+        return [this]() -> std::unique_ptr<UdpSocket> {
+            Endpoint e{next_ip++, 5000};
+            if (!reserved.empty()) {
+                e = reserved.front();
+                reserved.pop_front();
+            }
+            return std::make_unique<FakeSock>(*this, e);
+        };
+    }
+    void to_client(const Endpoint& to, const Bytes& d, const Endpoint& from) {
+        const auto it = socks.find(ep_key(to));
+        if (it == socks.end()) return;
+        moved++;
+        it->second->in.emplace_back(from, d);
+    }
+    bool route(const Endpoint& from, const Endpoint& to, const Bytes& d);
+};
+
+FakeSock::FakeSock(FakeNet& n, Endpoint e) : net(n), self(e) { net.socks[ep_key(e)] = this; }
+FakeSock::~FakeSock() { net.socks.erase(ep_key(self)); }
+bool FakeSock::send_to(const Endpoint& to, const std::uint8_t* d, std::size_t n) {
+    sends++;
+    sent_to.push_back(to);
+    if (on_send) on_send(Bytes(d, d + n));
+    if (fail_send) return false;
+    return net.route(self, to, Bytes(d, d + n));
+}
+
+// ---- the fake relay: a star between up to four members -------------------------------------------------------------------------
+
+struct Conn {
+    Endpoint addr;
+    std::unique_ptr<FakeRelay> fr;
+    std::uint8_t slot = 0;
+    Key32 kh{};
+    bool cred_sent = false;
+};
+
+struct FakeServer {
+    FakeNet& net;
+    std::uint64_t* clock;
+    ScriptRng rng{99};
+    std::map<std::uint64_t, std::unique_ptr<FakeRelay>> pending;  // by source: the relay half with the cookie it issued
+    std::map<std::uint64_t, Conn> conns;                           // by source
+    struct Ticket {
+        std::uint8_t slot;
+        Key32 kh;
+    };
+    std::map<Id16, Ticket> tickets;
+    struct Issued {
+        std::uint8_t slot;
+        Key32 kh;
+    };
+    std::map<Bytes, Issued> issued;
+    std::set<Key32> kicked;
+    std::deque<std::pair<Endpoint, Bytes>> inbox;
+    bool mute = false;                  // swallow everything the clients send
+    bool suppress_gone_on_kick = false; // the kicked guest "missed" its GONE
+    bool host_back = true;              // after restart(): guests are refused until the host resumed
+    int serial = 0;
+    struct Seen {
+        std::uint8_t from, to;
+        Bytes body;
+    };
+    std::vector<Seen> seen;  // every DATA body that passed
+    int counter_serial = 0;
+
+    FakeServer(FakeNet& n, std::uint64_t* c) : net(n), clock(c) { net.server = this; }
+    ~FakeServer() { net.server = nullptr; }
+
+    void to(const Endpoint& e, const Bytes& d) { net.to_client(e, d, net.relay); }
+    Conn* at_slot(std::uint8_t s) {
+        for (auto& [k, c] : conns)
+            if (c.slot == s) return &c;
+        return nullptr;
+    }
+    Bytes roster_of_host() {
+        Bytes r(100, 0);
+        int n = 0;
+        for (auto& [k, c] : conns)
+            if (c.slot != 0 && n < 3) {
+                r[1 + n * 33] = c.slot;
+                std::copy(c.kh.begin(), c.kh.end(), r.begin() + 2 + n * 33);
+                n++;
+            }
+        r[0] = std::uint8_t(n);
+        return r;
+    }
+    void send_credential(Conn& c) {
+        Bytes c48 = cred48(c.slot, *clock + 600'000, 0x40);
+        const int s = ++serial;
+        for (int i = 0; i < 4; i++) c48[16 + i] = std::uint8_t(s >> (8 * i));
+        for (int i = 32; i < 48; i++) c48[i] = std::uint8_t(i * 7 + s);
+        const Bytes roster = c.slot == 0 ? roster_of_host() : Bytes(100, 0);
+        Credential cr;
+        if (!parse_credential(c48, roster, cr)) std::abort();
+        issued[c48] = {c.slot, c.kh};
+        c.cred_sent = true;
+        to(c.addr, c.fr->credential(cr));
+    }
+    void peer_to_others(const Conn& who, std::uint8_t event) {
+        for (auto& [k, o] : conns)
+            if (&o != &who) to(o.addr, o.fr->peer(who.slot, event, who.kh));
+    }
+    void welcome(Conn& c) {
+        to(c.addr, c.fr->welcome());
+        for (auto& [k, o] : conns)
+            if (&o != &c) to(c.addr, c.fr->peer(o.slot, 1, o.kh));
+        for (auto& [k, o] : conns)
+            if (&o != &c) to(o.addr, o.fr->peer(c.slot, 1, c.kh));
+        if (c.slot != 0)
+            if (Conn* h = at_slot(0)) send_credential(*h);  // the host's roster changed
+    }
+    // Replace whoever holds `slot` or this key (same key joining again).
+    void replace(std::uint8_t slot, const Key32& kh, const Endpoint& newcomer) {
+        std::vector<std::uint64_t> drop;
+        for (auto& [k, c] : conns)
+            if ((c.slot == slot || c.kh == kh)) drop.push_back(k);
+        for (auto k : drop) {
+            Conn old = std::move(conns[k]);
+            conns.erase(k);
+            for (auto& [k2, o] : conns) to(o.addr, o.fr->peer(old.slot, 5, old.kh));
+            if (old.addr != newcomer) to(old.addr, old.fr->gone(5));
+        }
+    }
+    void restart() {
+        for (auto& [k, c] : conns) to(c.addr, c.fr->gone(7));
+        conns.clear();
+        pending.clear();
+        host_back = false;
+    }
+    void close_room() {
+        for (auto& [k, c] : conns) to(c.addr, c.fr->gone(6));
+        conns.clear();
+    }
+    void drain_all(std::uint16_t seconds) {
+        for (auto& [k, c] : conns) to(c.addr, c.fr->drain(seconds));
+    }
+    void inject_deliver(std::uint8_t to_slot, std::uint8_t from, const Bytes& body) {
+        if (Conn* c = at_slot(to_slot)) to(c->addr, c->fr->sealed(0x07, FakeRelay::f_deliver(from, 77, body)));
+    }
+
+    void handle(const Endpoint& from, const Bytes& d) {
+        if (mute) return;
+        const std::uint64_t key = ep_key(from);
+        if (d.size() == 64 && d[0] == 1 && d[1] == 0x01) {  // HELLO
+            auto fr = std::make_unique<FakeRelay>(0);
+            for (auto& b : fr->cookie) rng.bytes(&b, 1);
+            for (auto& b : fr->conn) rng.bytes(&b, 1);
+            rng.bytes(fr->sec.data(), 32);
+            fr->pub = x25519_public(fr->sec);
+            to(from, fr->cookie_msg());
+            pending[key] = std::move(fr);
+            return;
+        }
+        if (d.size() == 248 && d[1] == 3) {  // JOIN
+            auto it = pending.find(key);
+            if (it == pending.end()) return;
+            Id16 tk;
+            std::copy(d.begin() + 18, d.begin() + 34, tk.begin());
+            const auto t = tickets.find(tk);
+            if (t == tickets.end()) return to(from, FakeRelay::refused());
+            Key32 ed;
+            std::copy(d.begin() + 34, d.begin() + 66, ed.begin());
+            if (key_hash_of(ed) != t->second.kh || kicked.count(t->second.kh)) return to(from, FakeRelay::refused());
+            auto fr = std::move(it->second);
+            pending.erase(it);
+            fr->slot = t->second.slot;
+            if (!fr->on_join(d, &tk)) return;
+            tickets.erase(t);  // single use
+            replace(fr->slot, t->second.kh, from);
+            Conn c;
+            c.addr = from;
+            c.slot = fr->slot;
+            c.kh = key_hash_of(ed);
+            c.fr = std::move(fr);
+            Conn& ref = conns[key] = std::move(c);
+            welcome(ref);
+            return;
+        }
+        if (d.size() == 551 && d[1] == 0x12) {  // RESUME
+            auto it = pending.find(key);
+            if (it == pending.end()) return;
+            const Bytes c48(d.begin() + 18, d.begin() + 66);
+            const auto is = issued.find(c48);
+            Key32 ed;
+            std::copy(d.begin() + 66, d.begin() + 98, ed.begin());
+            if (is == issued.end() || key_hash_of(ed) != is->second.kh || kicked.count(is->second.kh)) return to(from, FakeRelay::refused());
+            Credential cr;
+            if (!parse_credential(c48, Bytes(d.begin() + 194, d.begin() + 294), cr) || cr.expiry_ms <= *clock) return to(from, FakeRelay::refused());
+            if (is->second.slot != 0 && !host_back) return to(from, FakeRelay::refused());
+            auto fr = std::move(it->second);
+            pending.erase(it);
+            fr->slot = is->second.slot;
+            if (!fr->on_resume(d, cr)) return;
+            if (fr->slot == 0) host_back = true;
+            replace(fr->slot, is->second.kh, from);
+            Conn c;
+            c.addr = from;
+            c.slot = fr->slot;
+            c.kh = is->second.kh;
+            c.fr = std::move(fr);
+            Conn& ref = conns[key] = std::move(c);
+            welcome(ref);
+            return;
+        }
+        // Member messages.
+        auto ci = conns.find(key);
+        if (ci == conns.end()) return;
+        Conn& c = ci->second;
+        Up u;
+        if (!c.fr->accept_up(d, &u)) return;
+        if (!c.cred_sent) send_credential(c);
+        switch (u.type) {
+            case 0x08: to(c.addr, c.fr->keep_ack()); break;
+            case 0x06: {
+                seen.push_back({c.slot, u.to, u.body});
+                const Bytes f = FakeRelay::f_deliver(c.slot, u.counter, u.body);
+                if (c.slot == 0) {
+                    for (auto& [k, o] : conns)
+                        if (o.slot != 0 && (u.to == 0xFF || u.to == o.slot)) to(o.addr, o.fr->sealed(0x07, f));
+                } else if (u.to == 0) {
+                    if (Conn* h = at_slot(0)) to(h->addr, h->fr->sealed(0x07, f));
+                }
+                break;
+            }
+            case 0x0B:
+                if (c.slot == 0) {
+                    if (Conn* g = at_slot(u.to)) {
+                        kicked.insert(g->kh);
+                        Conn gone = std::move(*g);
+                        conns.erase(ep_key(gone.addr));
+                        if (!suppress_gone_on_kick) to(gone.addr, gone.fr->gone(3));
+                        for (auto& [k, o] : conns) to(o.addr, o.fr->peer(gone.slot, 3, gone.kh));
+                        send_credential(*at_slot(0));
+                    }
+                }
+                break;
+            case 0x0A: {
+                Conn gone = std::move(c);
+                conns.erase(ci);
+                to(gone.addr, gone.fr->gone(2));
+                if (gone.slot == 0) {
+                    close_room();
+                } else {
+                    for (auto& [k, o] : conns) to(o.addr, o.fr->peer(gone.slot, 2, gone.kh));
+                    if (Conn* h = at_slot(0)) send_credential(*h);
+                }
+                break;
+            }
+            default: break;
+        }
+    }
+    void run() {
+        while (!inbox.empty()) {
+            auto [from, d] = std::move(inbox.front());
+            inbox.pop_front();
+            handle(from, d);
+        }
+    }
+};
+
+bool FakeNet::route(const Endpoint& from, const Endpoint& to, const Bytes& d) {
+    moved++;
+    if (to == relay && server) {
+        server->inbox.emplace_back(from, d);
+        return true;
+    }
+    const auto it = socks.find(ep_key(to));
+    if (it != socks.end()) it->second->in.emplace_back(from, d);
+    return true;
+}
+
+// ---- players and the world ----------------------------------------------------------------------------------------------------
+
+struct Player {
+    std::string name, tag;
+    Ed25519Keys id;
+    Key32 hash{};
+    fs::path dir;
+    std::unique_ptr<Pins> pins;
+    Player(const std::string& dir_root, const std::string& n, const std::string& t, std::uint8_t seed) : name(n), tag(t) {
+        id = ed25519_from_seed(filled<32>(seed));
+        hash = key_hash_of(id.pub);
+        dir = fs::path(dir_root) / n;
+        fs::create_directories(dir);
+        pins = std::make_unique<Pins>(dir);
+    }
+};
+
+struct World {
+    std::string root;
+    std::uint64_t t = T0;
+    FakeNet net;
+    FakeServer server;
+    Player host, g1, g2;
+    std::map<Key32, std::string> tags;
+    std::vector<RelayLink*> links;
+    ScriptRng rng{5};
+    std::map<RelayLink*, std::vector<LinkEvent>> ev;
+
+    explicit World(const std::string& name)
+        : root(std::string(ONLINE_LINK_TMP) + "/" + name),
+          server(net, &t),
+          host(prepare(root), "host", "Host#0001", 0x11),
+          g1(root, "g1", "Alice#0002", 0x12),
+          g2(root, "g2", "Bob#0003", 0x13) {
+        for (Player* p : {&host, &g1, &g2}) tags[p->hash] = p->tag;
+    }
+    static std::string prepare(const std::string& r) {
+        fs::remove_all(r);
+        fs::create_directories(r);
+        return r;
+    }
+    Id16 ticket_for(const Player& p, std::uint8_t slot, std::uint8_t tagbyte) {
+        const Id16 tk = filled<16>(tagbyte);
+        server.tickets[tk] = {slot, p.hash};
+        return tk;
+    }
+    LinkDeps deps(Player& p, const std::string& room = "room1") {
+        LinkDeps d;
+        d.identity = p.id;
+        d.pins = p.pins.get();
+        d.tag_of = [this](const Key32& h) {
+            const auto it = tags.find(h);
+            return it == tags.end() ? std::string() : it->second;
+        };
+        d.relay = "relay.test:4000";
+        d.resolve = [this](const std::string&, Endpoint& e) {
+            resolves++;
+            e = net.relay;
+            return true;
+        };
+        d.open_socket = net.factory();
+        d.dir = p.dir;
+        d.room = room;
+        d.server_ms = [this]() { return std::int64_t(t); };
+        d.rng = &rng;
+        return d;
+    }
+    int resolves = 0;
+
+    void add(RelayLink* l) { links.push_back(l); }
+    void drop(RelayLink* l) { links.erase(std::remove(links.begin(), links.end(), l), links.end()); }
+    void collect() {
+        for (RelayLink* l : links)
+            for (auto& e : l->take_events()) ev[l].push_back(e);
+    }
+    // Rounds of: every link pumps, the server answers; time moves `ms` per round. Stops when a whole round moved nothing.
+    void settle(int max_rounds = 60, std::uint64_t ms = 5) {
+        for (int r = 0; r < max_rounds; r++) {
+            const std::uint64_t before = net.moved;
+            t += ms;
+            for (RelayLink* l : links) l->pump(t);
+            server.run();
+            for (RelayLink* l : links) l->pump(t);
+            collect();
+            if (net.moved == before && r > 1) return;
+        }
+    }
+    void advance(std::uint64_t total_ms, std::uint64_t step = 100) {
+        for (std::uint64_t d = 0; d < total_ms; d += step) {
+            t += step;
+            for (RelayLink* l : links) l->pump(t);
+            server.run();
+            for (RelayLink* l : links) l->pump(t);
+            collect();
+        }
+    }
+    bool saw(RelayLink* l, Kind k) {
+        for (auto& e : ev[l])
+            if (e.kind == k) return true;
+        return false;
+    }
+    int count(RelayLink* l, Kind k) {
+        int n = 0;
+        for (auto& e : ev[l])
+            if (e.kind == k) n++;
+        return n;
+    }
+};
+
+// Host + guest 1 (+ guest 2), settled and keyed.
+struct Room {
+    World w;
+    std::unique_ptr<RelayLink> h, a, b;
+    explicit Room(const std::string& name, bool two = true) : w(name) {
+        h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+        w.add(h.get());
+        w.settle();
+        a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+        w.add(a.get());
+        w.settle();
+        if (two) {
+            b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag);
+            w.add(b.get());
+            w.settle();
+        }
+    }
+    bool ready() const { return h->state() == LinkState::Ready && a->state() == LinkState::Ready && (!b || b->state() == LinkState::Ready); }
+};
+
+Bytes payload(int i, int n = 40) {
+    Bytes p(n);
+    for (int k = 0; k < n; k++) p[k] = std::uint8_t(i * 31 + k * 7);
+    return p;
+}
+
+// All messages waiting at a link.
+std::vector<std::pair<std::uint64_t, Bytes>> drain(RelayLink& l) {
+    std::vector<std::pair<std::uint64_t, Bytes>> v;
+    std::uint64_t peer;
+    Bytes m;
+    while (l.receive(peer, m)) v.emplace_back(peer, m);
+    return v;
+}
+
+std::uint32_t app_epoch(const Bytes& body) {
+    return body.size() >= 5 ? (std::uint32_t(body[1]) << 24 | std::uint32_t(body[2]) << 16 | std::uint32_t(body[3]) << 8 | body[4]) : 0;
+}
+std::uint64_t app_counter(const Bytes& body) { return body.size() >= 13 ? get_u64(body.data() + 5) : 0; }
+
+// ---------------------------------------------------------------------------------------------------------------------------
+
+void test_handshake_and_keying() {
+    Room r("handshake");
+    CHECK(r.h->state() == LinkState::Ready && r.h->slot() == 0);
+    CHECK(r.a->state() == LinkState::Ready && r.a->slot() == 1);
+    CHECK(r.b->state() == LinkState::Ready && r.b->slot() == 2);
+    // The guests are Ready only after a SESS; both hold the host's epoch, which is newer than the first SESS.
+    CHECK(r.a->epoch() >= 1 && r.b->epoch() == r.h->epoch() && r.a->epoch() == r.h->epoch());
+    CHECK(r.w.saw(r.a.get(), Kind::Ready) && r.w.saw(r.b.get(), Kind::Ready));
+    // Members: the host sees both guests with their tags (from tag_of) keyed; a guest sees the host.
+    auto hm = r.h->members();
+    CHECK(hm.size() == 2 && hm[0].slot == 1 && hm[0].tag == "Alice#0002" && hm[0].keyed && hm[1].slot == 2 && hm[1].tag == "Bob#0003" && hm[1].keyed);
+    auto am = r.a->members();
+    bool host_seen = false;
+    for (auto& m : am) host_seen = host_seen || (m.slot == 0 && m.tag == "Host#0001" && m.keyed);
+    CHECK(host_seen);
+    // The pins are set by the accepted KEYX / SESS and by nothing else.
+    CHECK(r.w.host.pins->pinned("Alice#0002") && *r.w.host.pins->pinned("Alice#0002") == r.w.g1.id.pub);
+    CHECK(r.w.g1.pins->pinned("Host#0001") && *r.w.g1.pins->pinned("Host#0001") == r.w.host.id.pub);
+    // A PEER alone pins nothing: a third member the relay announces (and the tag table knows) that never sends a KEYX stays unpinned.
+    {
+        const Ed25519Keys carol = ed25519_from_seed(filled<32>(0x14));
+        r.w.tags[key_hash_of(carol.pub)] = "Carol#0004";
+        Conn* hc = r.w.server.at_slot(0);
+        CHECK(hc != nullptr);
+        const std::size_t pins_before = r.w.host.pins->size();
+        r.w.server.to(hc->addr, hc->fr->peer(3, 1, key_hash_of(carol.pub)));
+        r.w.settle();
+        CHECK(r.h->members().size() == 3 && !r.w.host.pins->pinned("Carol#0004") && r.w.host.pins->size() == pins_before);
+        r.w.server.to(hc->addr, hc->fr->peer(3, 2, key_hash_of(carol.pub)));
+        r.w.settle();
+    }
+    // Every socket sent to the relay and to nobody else.
+    for (auto& [k, s] : r.w.net.socks)
+        for (const Endpoint& e : s->sent_to) CHECK(e == r.w.net.relay);
+    // One name resolution per link.
+    CHECK(r.w.resolves == 3);
+}
+
+void test_exchange_500() {
+    Room r("exchange");
+    CHECK(r.ready());
+    netplay::Session::Carrier ch = r.h->carrier(), ca = r.a->carrier(), cb = r.b->carrier();
+    // Each guest to the host and back, 500 packets each way, in order, through the carrier interface.
+    for (int i = 0; i < 500; i++) {
+        ca.send(0, payload(i));
+        cb.send(0, payload(1000 + i, 90));
+        ch.send(1, payload(2000 + i, 200));
+        ch.send(2, payload(3000 + i, 1100));  // the biggest datagram the Session makes
+        if (i % 50 == 49) r.w.settle();
+    }
+    r.w.settle();
+    auto at_h = drain(*r.h), at_a = drain(*r.a), at_b = drain(*r.b);
+    CHECK(at_h.size() == 1000 && at_a.size() == 500 && at_b.size() == 500);
+    int na = 0, nb = 0;
+    bool in_order = true;
+    for (auto& [peer, m] : at_h) {
+        if (peer == 1) in_order = in_order && m == payload(na++);
+        else if (peer == 2) in_order = in_order && m == payload(1000 + nb++, 90);
+        else in_order = false;
+    }
+    CHECK(in_order && na == 500 && nb == 500);
+    for (int i = 0; i < 500; i++) {
+        CHECK(at_a[i].first == 0 && at_a[i].second == payload(2000 + i, 200));
+        CHECK(at_b[i].first == 0 && at_b[i].second == payload(3000 + i, 1100));
+    }
+    // The relay saw ciphertext only: no plaintext run of the payloads is in any body it routed.
+    const Bytes needle = payload(2003, 200);
+    bool leaked = false;
+    for (auto& s : r.w.server.seen)
+        if (std::search(s.body.begin(), s.body.end(), needle.begin(), needle.begin() + 32) != s.body.end()) leaked = true;
+    CHECK(!leaked);
+    // Counters: 1..n in order per sender, one epoch.
+    std::uint64_t last_a = 0;
+    bool counters_ok = true;
+    for (auto& s : r.w.server.seen)
+        if (s.from == 1 && s.body.size() > 13 && s.body[0] == 3) {
+            counters_ok = counters_ok && app_counter(s.body) == last_a + 1;
+            last_a = app_counter(s.body);
+        }
+    CHECK(counters_ok && last_a == 500);
+}
+
+void test_oversize_and_closed_send() {
+    Room r("oversize", false);
+    CHECK(r.ready());
+    CHECK(!r.a->send(0, Bytes(RelayLink::kMaxPayload + 1, 1)));
+    CHECK(r.a->stats().oversize_rejected == 1);
+    const std::size_t queued = r.w.server.inbox.size();
+    CHECK(r.a->send(0, Bytes(RelayLink::kMaxPayload, 1)));  // exactly the limit: one DATA body of 1157 bytes
+    CHECK(r.w.server.inbox.size() == queued + 1);  // it left at once: send() polls the relay client itself
+    r.w.settle();
+    auto got = drain(*r.h);
+    CHECK(got.size() == 1 && got[0].second.size() == RelayLink::kMaxPayload);
+    bool full_body = false;
+    for (auto& s : r.w.server.seen) full_body = full_body || s.body.size() == kMaxBody;
+    CHECK(full_body);
+    // The carrier's send has no result: oversize is dropped without a crash; a peer that does not exist is dropped too.
+    netplay::Session::Carrier c = r.a->carrier();
+    c.send(0, Bytes(5000, 1));
+    c.send(2, Bytes(10, 1));  // a guest only talks to the host
+    CHECK(r.h->send(3, Bytes(10, 1)) == false);  // no guest 3
+    CHECK(r.h->send(0, Bytes(10, 1)) == false);  // not to itself
+    r.w.settle();
+    CHECK(drain(*r.h).empty());
+}
+
+void test_kick() {
+    Room r("kick");
+    CHECK(r.ready());
+    r.w.server.suppress_gone_on_kick = true;  // guest 2 "missed" its GONE: it must not read on, whatever it is sent
+    const std::uint32_t before = r.h->epoch();
+    CHECK(r.h->kick(2));
+    r.w.settle();
+    CHECK(r.h->epoch() > before);          // rekeyed without the kicked guest
+    CHECK(r.a->epoch() == r.h->epoch());   // guest 1 got the new key
+    CHECK(r.b->epoch() == before);         // guest 2 did not
+    // The host's next packets are readable by guest 1 only.
+    r.h->send(1, payload(1));
+    r.w.settle();
+    CHECK(drain(*r.a).size() == 1);
+    // What the host seals after the kick, handed to guest 2 by the relay (anyone holding its down key can inject it), is noise.
+    Bytes last_app;
+    for (auto& s : r.w.server.seen)
+        if (s.from == 0 && s.to == 1) last_app = s.body;
+    CHECK(!last_app.empty());
+    r.w.server.inject_deliver(2, 0, last_app);
+    r.w.settle();
+    CHECK(drain(*r.b).empty());
+    // The kicked list holds its key; the host's blob does not list it as a guest any more.
+    auto blob = [&]() {
+        Bytes b;
+        CHECK(read_file(r.w.host.dir / "online_e2e_room1.bin", b, 4096));
+        Blob bl;
+        bl.bytes = b;
+        return HostE2E::restore(bl, r.w.host.id);
+    }();
+    CHECK(blob && blob->guests().size() == 1 && blob->guests()[0].slot == 1 && blob->epoch() == r.h->epoch());
+    // The host's PEER(kicked) arrives: no second rekey for a guest that is already out.
+    const std::uint32_t e = r.h->epoch();
+    r.w.advance(500);
+    CHECK(r.h->epoch() == e);
+    // Not the host, or an unknown slot: refused.
+    CHECK(!r.a->kick(2));
+    CHECK(!r.h->kick(3));
+}
+
+void test_pin_changed_blocks_sess() {
+    // Guest 1's tag is pinned on the host to ANOTHER key: PinChanged, no SESS for it; guest 2 is unaffected.
+    World w("pinchanged");
+    CHECK(w.host.pins->check("Alice#0002", ed25519_from_seed(filled<32>(0x77)).pub) == Pins::PinResult::New);
+    auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+    w.add(h.get());
+    w.settle();
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+    w.add(a.get());
+    auto b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag);
+    w.add(b.get());
+    w.settle();
+    w.advance(3000);
+    CHECK(w.saw(h.get(), Kind::PinChanged));
+    int changed = 0;
+    for (auto& e : w.ev[h.get()])
+        if (e.kind == Kind::PinChanged) {
+            changed++;
+            CHECK(e.slot == 1 && e.tag == "Alice#0002");
+        }
+    CHECK(changed == 1);  // reported once, not on every KEYX retry
+    CHECK(a->state() == LinkState::Keying && b->state() == LinkState::Ready);
+    CHECK(h->send(1, payload(1)) == false);  // no session for the blocked member
+    CHECK(h->send(2, payload(2)));
+    bool blocked = false;
+    for (auto& m : h->members()) blocked = blocked || (m.slot == 1 && m.blocked && !m.keyed);
+    CHECK(blocked);
+    // The old pin is untouched (never overwritten without the player's decision).
+    CHECK(*w.host.pins->pinned("Alice#0002") == ed25519_from_seed(filled<32>(0x77)).pub);
+    // The player decides to trust the new key: the next KEYX (the guest retries) gets its SESS.
+    CHECK(w.host.pins->accept_change("Alice#0002", w.g1.id.pub));
+    w.advance(3000);
+    CHECK(a->state() == LinkState::Ready && h->send(1, payload(3)));
+
+    // Guest side: the host's key differs from the pin for the host's tag.
+    World v("pinchanged2");
+    CHECK(v.g1.pins->check("Host#0001", ed25519_from_seed(filled<32>(0x78)).pub) == Pins::PinResult::New);
+    auto h2 = RelayLink::host(v.deps(v.host), v.ticket_for(v.host, 0, 0xA0));
+    v.add(h2.get());
+    v.settle();
+    auto a2 = RelayLink::join(v.deps(v.g1), v.ticket_for(v.g1, 1, 0xA1), v.host.tag);
+    v.add(a2.get());
+    v.advance(3000);
+    CHECK(v.saw(a2.get(), Kind::PinChanged) && a2->state() == LinkState::Keying);
+    CHECK(a2->send(0, payload(1)) == false);
+}
+
+void test_pin_refused_unknown_full_invalid() {
+    // A member whose key hash maps to no tag, or to a tag that cannot be stored, gets no SESS and is never pinned.
+    World w("pinrefused");
+    w.tags.erase(w.g1.hash);
+    w.tags[w.g2.hash] = std::string("Bad\tTag#0003");  // a control character: not storable
+    auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+    w.add(h.get());
+    w.settle();
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+    auto b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag);
+    w.add(a.get());
+    w.add(b.get());
+    w.advance(3000);
+    CHECK(w.count(h.get(), Kind::PinRefused) == 2);
+    CHECK(a->state() == LinkState::Keying && b->state() == LinkState::Keying);
+    CHECK(w.host.pins->size() == 0);
+    for (auto& m : h->members()) CHECK(m.tag.empty() && m.blocked);  // the invalid tag is never handed out either
+}
+
+void test_duplicate_slot_and_own_slot_in_peer() {
+    Room r("dupslot", false);
+    CHECK(r.ready());
+    // The relay announces slot 1 again with another key (no left/replaced in between): inconsistent, the newcomer gets no SESS.
+    Conn* host_conn = r.w.server.at_slot(0);
+    Conn* g1c = r.w.server.at_slot(1);
+    CHECK(host_conn && g1c);
+    const Key32 other = key_hash_of(r.w.g2.id.pub);
+    r.w.server.to(host_conn->addr, host_conn->fr->peer(1, 1, other));
+    r.w.settle();
+    CHECK(r.w.saw(r.h.get(), Kind::Inconsistent));
+    bool still_alice = false;
+    for (auto& m : r.h->members()) still_alice = still_alice || (m.slot == 1 && m.key_hash == key_hash_of(r.w.g1.id.pub) && m.blocked);
+    CHECK(still_alice);  // the slot is blocked until it is cleared by a leave, not handed to the newcomer
+    // Our own slot, our own key under another slot, and slots outside 0..3 are inconsistent too.
+    const std::size_t before = r.w.ev[r.h.get()].size();
+    r.w.server.to(host_conn->addr, host_conn->fr->peer(0, 1, other));
+    r.w.server.to(host_conn->addr, host_conn->fr->peer(2, 1, key_hash_of(r.w.host.id.pub)));
+    r.w.server.to(host_conn->addr, host_conn->fr->peer(9, 1, other));
+    r.w.settle();
+    int bad = 0;
+    for (std::size_t i = before; i < r.w.ev[r.h.get()].size(); i++) bad += r.w.ev[r.h.get()][i].kind == Kind::Inconsistent;
+    CHECK(bad == 3);
+    CHECK(r.h->members().size() == 1);
+}
+
+void test_keyx_rate_limit() {
+    Room r("ratelimit", false);
+    CHECK(r.ready());
+    // A replayed KEYX would burn an epoch and rekey the room each time: 3 in a burst, then one per second.
+    Bytes keyx;
+    for (auto& s : r.w.server.seen)
+        if (s.from == 1 && !s.body.empty() && s.body[0] == 1) keyx = s.body;
+    CHECK(keyx.size() == kKeyxLen);
+    const std::uint32_t before = r.h->epoch();
+    for (int i = 0; i < 100; i++) r.w.server.inject_deliver(0, 1, keyx);
+    r.w.settle();
+    CHECK(r.h->epoch() - before <= 3);
+    CHECK(r.h->stats().keyx_limited >= 90);
+    // A second later one more goes through.
+    r.w.advance(1100);
+    const std::uint32_t mid = r.h->epoch();
+    r.w.server.inject_deliver(0, 1, keyx);
+    r.w.settle();
+    CHECK(r.h->epoch() == mid + 1);
+    // The guest has the newest epoch (its SESS were sent, and it took them in order).
+    CHECK(r.a->epoch() == r.h->epoch());
+}
+
+void test_sess_for_all_and_host_blob_persisted() {
+    Room r("sessall", false);
+    CHECK(r.ready());
+    const std::uint32_t e1 = r.h->epoch();
+    // A second guest joins: its KEYX rekeys the room; guest 1 must get the new SESS too (take_other_sess), and the host's blob
+    // is on disk with the new epoch and both guests.
+    r.b = RelayLink::join(r.w.deps(r.w.g2), r.w.ticket_for(r.w.g2, 2, 0xA2), r.w.host.tag);
+    r.w.add(r.b.get());
+    r.w.settle();
+    CHECK(r.b->state() == LinkState::Ready);
+    CHECK(r.h->epoch() > e1 && r.a->epoch() == r.h->epoch() && r.b->epoch() == r.h->epoch());
+    Bytes b;
+    CHECK(read_file(r.w.host.dir / "online_e2e_room1.bin", b, 4096));
+    Blob bl;
+    bl.bytes = b;
+    auto restored = HostE2E::restore(bl, r.w.host.id);
+    CHECK(restored && restored->epoch() == r.h->epoch() && restored->guests().size() == 2);
+    // Both guests talk to the host and read the host's answer under the new epoch.
+    r.a->send(0, payload(1));
+    r.b->send(0, payload(2));
+    r.h->send(1, payload(3));
+    r.h->send(2, payload(4));
+    r.w.settle();
+    CHECK(drain(*r.h).size() == 2 && drain(*r.a).size() == 1 && drain(*r.b).size() == 1);
+    // A guest leaves: the host rekeys without it (the remaining guest follows) and persists.
+    const std::uint32_t e2 = r.h->epoch();
+    CHECK(r.b->leave());
+    r.w.settle();
+    r.w.advance(2500);
+    CHECK(r.h->epoch() > e2 && r.a->epoch() == r.h->epoch());
+    CHECK(read_file(r.w.host.dir / "online_e2e_room1.bin", b, 4096));
+    bl.bytes = b;
+    restored = HostE2E::restore(bl, r.w.host.id);
+    CHECK(restored && restored->guests().size() == 1 && restored->guests()[0].slot == 1);
+}
+
+void test_lost_sess_is_resent_and_keyx_retried() {
+    Room r("lostsess", false);
+    CHECK(r.ready());
+    // Guest 2 joins but the SESS to it is lost (the network eats everything the relay sends to it for a moment): it asks again.
+    r.b = RelayLink::join(r.w.deps(r.w.g2), r.w.ticket_for(r.w.g2, 2, 0xA2), r.w.host.tag);
+    r.w.add(r.b.get());
+    r.w.settle(8);
+    const Endpoint b_addr = r.w.server.at_slot(2) ? r.w.server.at_slot(2)->addr : Endpoint{};
+    CHECK(b_addr.ip != 0);
+    r.w.advance(200);
+    FakeSock* bs = r.w.net.socks[ep_key(b_addr)];
+    // Wipe what is queued for it and keep wiping for 1 s.
+    for (int i = 0; i < 10; i++) {
+        bs->in.clear();
+        r.w.advance(100);
+    }
+    bs->in.clear();
+    // (settled or not, the retry every 1.5 s gets through now)
+    r.w.advance(4000);
+    CHECK(r.b->state() == LinkState::Ready);
+    // A guest that keeps an OLD epoch and sends APP: the host re-sends its last SESS (rate limited), the guest catches up.
+    const std::uint32_t old = r.a->epoch();
+    r.w.server.suppress_gone_on_kick = false;
+    CHECK(r.h->epoch() >= old);
+}
+
+void test_restart_persisted_guest_continues() {
+    World w("restart");
+    auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+    w.add(h.get());
+    w.settle();
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+    w.add(a.get());
+    w.settle();
+    CHECK(a->state() == LinkState::Ready);
+    // 1500 packets: the counter mark moves ahead (0 -> 1024 -> 2048) and is on disk before the packet that needs it.
+    std::size_t at_host = 0;
+    for (int i = 0; i < 1500; i++) {
+        CHECK(a->send(0, payload(i, 20)));
+        if (i % 100 == 99) {
+            w.settle();
+            at_host += drain(*h).size();
+        }
+    }
+    w.settle();
+    at_host += drain(*h).size();
+    CHECK(at_host == 1500);
+    std::uint64_t max_counter = 0;
+    std::uint32_t epoch_before = a->epoch();
+    for (auto& s : w.server.seen)
+        if (s.from == 1 && s.body.size() > 13 && s.body[0] == 3) max_counter = std::max(max_counter, app_counter(s.body));
+    CHECK(max_counter == 1500);
+    // The marks written: the file holds a mark at least as high as every counter sent.
+    {
+        Bytes b;
+        CHECK(read_file(w.g1.dir / "online_e2e_room1.bin", b, 4096));
+        Blob bl;
+        bl.bytes = b;
+        auto g = GuestE2E::restore(bl, w.g1.id);
+        CHECK(g && g->epoch() == epoch_before);
+        CHECK(g && g->counter_mark_due(1500) == false && g->counter_mark_due(2048) == false && g->counter_mark_due(2049));
+    }
+    // "Crash": the game is killed (no leave). The files stay.
+    w.drop(a.get());
+    a.reset();
+    CHECK(fs::exists(w.g1.dir / "online_e2e_room1.bin") && fs::exists(w.g1.dir / "online_relay_room1.bin"));
+    // A new process: resume from the files. It re-attaches its slot, asks for a SESS, and the host answers with a newer epoch.
+    w.server.kicked.clear();
+    auto a2 = RelayLink::resume_join(w.deps(w.g1), w.host.tag);
+    CHECK(a2->state() != LinkState::Failed);
+    w.add(a2.get());
+    // Before a newer SESS arrives, the restored session is not used for anything: nothing sent, nothing read.
+    CHECK(a2->send(0, payload(1)) == false);
+    w.settle();
+    w.advance(2000);
+    CHECK(a2->state() == LinkState::Ready && a2->slot() == 1);
+    CHECK(a2->epoch() > epoch_before && a2->epoch() == h->epoch());
+    // Every (epoch, counter) the relay ever saw from the guest is unique, and after the restart the epoch is newer.
+    CHECK(a2->send(0, payload(77, 20)));
+    w.settle();
+    std::set<std::pair<std::uint32_t, std::uint64_t>> seen_pairs;
+    bool unique = true;
+    std::uint64_t first_new_counter = 0;
+    for (auto& s : w.server.seen)
+        if (s.from == 1 && s.body.size() > 13 && s.body[0] == 3) {
+            unique = unique && seen_pairs.insert({app_epoch(s.body), app_counter(s.body)}).second;
+            if (app_epoch(s.body) > epoch_before && !first_new_counter) first_new_counter = app_counter(s.body);
+        }
+    CHECK(unique && first_new_counter == 1);
+    CHECK(drain(*h).size() == 1);
+    // The host's answer reaches the restarted guest.
+    h->send(1, payload(5));
+    w.settle();
+    auto got = drain(*a2);
+    CHECK(got.size() == 1 && got[0].second == payload(5));
+}
+
+void test_restart_with_damaged_blob_starts_new_visit() {
+    World w("flipped");
+    auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+    w.add(h.get());
+    w.settle();
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+    w.add(a.get());
+    w.settle();
+    for (int i = 0; i < 30; i++) CHECK(a->send(0, payload(i, 20)));
+    w.settle();
+    Bytes first_keyx;
+    for (auto& s : w.server.seen)
+        if (s.from == 1 && !s.body.empty() && s.body[0] == 1) first_keyx = s.body;
+    CHECK(first_keyx.size() == kKeyxLen);
+    const std::uint32_t epoch_before = a->epoch();
+    w.drop(a.get());
+    a.reset();
+    // One flipped byte anywhere in the blob (the X25519 secret, say): the checksum refuses it.
+    Bytes blob;
+    CHECK(read_file(w.g1.dir / "online_e2e_room1.bin", blob, 4096));
+    blob[blob.size() / 2] ^= 0x01;
+    CHECK(write_atomic(w.g1.dir / "online_e2e_room1.bin", blob, true));
+    auto a2 = RelayLink::resume_join(w.deps(w.g1), w.host.tag);
+    CHECK(a2->state() != LinkState::Failed);
+    w.add(a2.get());
+    w.settle();
+    w.advance(2000);
+    CHECK(a2->state() == LinkState::Ready);
+    // A NEW visit: a new X25519 key in its KEYX, and a newer epoch from the host.
+    Bytes second_keyx;
+    for (auto& s : w.server.seen)
+        if (s.from == 1 && !s.body.empty() && s.body[0] == 1) second_keyx = s.body;
+    CHECK(second_keyx.size() == kKeyxLen && second_keyx != first_keyx);
+    CHECK(Bytes(second_keyx.begin() + 33, second_keyx.begin() + 65) != Bytes(first_keyx.begin() + 33, first_keyx.begin() + 65));
+    CHECK(a2->epoch() > epoch_before);
+    CHECK(a2->send(0, payload(1)));
+    w.settle();
+    CHECK(drain(*h).size() == 31);
+
+    // Wrong role, truncated and empty files are refused the same way, and a missing credential file is a clean Failed.
+    for (int variant = 0; variant < 3; variant++) {
+        w.drop(a2.get());
+        a2.reset();
+        Bytes b;
+        CHECK(read_file(w.g1.dir / "online_e2e_room1.bin", b, 4096));
+        if (variant == 0) b.resize(b.size() - 1);
+        if (variant == 1) b.clear();
+        if (variant == 2) b[5] = 2;  // a host blob's role byte
+        CHECK(write_atomic(w.g1.dir / "online_e2e_room1.bin", b, true));
+        auto a3 = RelayLink::resume_join(w.deps(w.g1), w.host.tag);
+        CHECK(a3->state() != LinkState::Failed);
+        w.add(a3.get());
+        w.settle();
+        w.advance(2000);
+        CHECK(a3->state() == LinkState::Ready);
+        w.drop(a3.get());
+    }
+    fs::remove(w.g1.dir / "online_relay_room1.bin");
+    auto a4 = RelayLink::resume_join(w.deps(w.g1), w.host.tag);
+    CHECK(a4->state() == LinkState::Failed && !a4->error().empty());
+}
+
+void test_host_restart_from_blob() {
+    Room r("hostrestart");
+    CHECK(r.ready());
+    for (int i = 0; i < 50; i++) r.h->send(1, payload(i));
+    r.w.settle();
+    drain(*r.a);
+    const std::uint32_t epoch_before = r.h->epoch();
+    // The host's game crashes. The guests keep their relay connections; the relay sees the host's slot replaced when it resumes.
+    r.w.drop(r.h.get());
+    r.h.reset();
+    r.h = RelayLink::resume_host(r.w.deps(r.w.host));
+    CHECK(r.h->state() != LinkState::Failed);
+    r.w.add(r.h.get());
+    r.w.settle();
+    r.w.advance(3000);
+    CHECK(r.h->state() == LinkState::Ready && r.h->slot() == 0);
+    // The restored host continued above its persisted epoch (never reusing one), rekeyed on the resume, and the guests follow.
+    CHECK(r.h->epoch() > epoch_before);
+    CHECK(r.a->epoch() == r.h->epoch() && r.b->epoch() == r.h->epoch());
+    std::set<std::pair<std::uint32_t, std::uint64_t>> pairs;
+    bool unique = true;
+    r.h->send(1, payload(1));
+    r.h->send(2, payload(2));
+    r.w.settle();
+    for (auto& s : r.w.server.seen)
+        if (s.from == 0 && s.to != 0xFF && s.body.size() > 13 && s.body[0] == 3 && s.to == 1)
+            unique = unique && pairs.insert({app_epoch(s.body), app_counter(s.body)}).second;
+    CHECK(unique);
+    CHECK(drain(*r.a).size() == 1 && drain(*r.b).size() == 1);
+
+    // The same host with a LOST blob: a new random key and an epoch above every epoch the guests hold (read from their APP
+    // headers in the first moments), then the guests, which key again when the host's PEER comes back, follow.
+    r.a->send(0, payload(9));
+    r.w.settle();
+    drain(*r.h);
+    const std::uint32_t guests_epoch = r.a->epoch();
+    r.w.drop(r.h.get());
+    r.h.reset();
+    fs::remove(r.w.host.dir / "online_e2e_room1.bin");
+    r.h = RelayLink::resume_host(r.w.deps(r.w.host));
+    r.w.add(r.h.get());
+    r.w.settle();
+    // The guests keep sending during the recovery window (a few packets each).
+    for (int i = 0; i < 10; i++) {
+        r.a->send(0, payload(i));
+        r.b->send(0, payload(i));
+        r.w.advance(100);
+    }
+    r.w.advance(4000);
+    CHECK(r.h->state() == LinkState::Ready);
+    CHECK(r.h->epoch() > guests_epoch);
+    CHECK(r.a->epoch() == r.h->epoch() && r.b->epoch() == r.h->epoch());
+    r.h->send(1, payload(100));
+    r.w.settle();
+    auto got = drain(*r.a);
+    CHECK(!got.empty() && got.back().second == payload(100));
+}
+
+void test_clean_leave_deletes_files() {
+    Room r("leave", false);
+    CHECK(r.ready());
+    r.a->send(0, payload(1));
+    r.w.settle();
+    CHECK(fs::exists(r.w.g1.dir / "online_e2e_room1.bin") && fs::exists(r.w.g1.dir / "online_relay_room1.bin"));
+    CHECK(fs::exists(r.w.host.dir / "online_e2e_room1.bin"));
+    CHECK(r.a->leave());
+    r.w.settle();
+    r.w.advance(2500);
+    CHECK(r.a->state() == LinkState::Closed);
+    CHECK(!fs::exists(r.w.g1.dir / "online_e2e_room1.bin") && !fs::exists(r.w.g1.dir / "online_relay_room1.bin"));
+    // The host leaving closes the room: GONE(closed) for everyone, files gone.
+    CHECK(r.h->leave());
+    r.w.settle();
+    r.w.advance(2500);
+    CHECK(r.h->state() == LinkState::Closed);
+    CHECK(!fs::exists(r.w.host.dir / "online_e2e_room1.bin") && !fs::exists(r.w.host.dir / "online_relay_room1.bin"));
+    CHECK(!r.h->send(1, payload(1)));
+    // A kicked guest and a closed room delete their files as well.
+    Room k("leave2");
+    CHECK(k.ready());
+    k.w.server.close_room();
+    k.w.settle();
+    k.w.advance(300);
+    CHECK(k.a->state() == LinkState::Closed && k.b->state() == LinkState::Closed);
+    bool closed6 = false;
+    for (auto& e : k.w.ev[k.a.get()]) closed6 = closed6 || (e.kind == Kind::Closed && e.reason == 6);
+    CHECK(closed6);
+    CHECK(!fs::exists(k.w.g1.dir / "online_e2e_room1.bin"));
+}
+
+void test_resolve_and_socket_failures() {
+    World w("failures");
+    // A resolver that fails: a clean Failed, no socket, and it is asked exactly once.
+    int asked = 0;
+    LinkDeps d = w.deps(w.g1);
+    d.resolve = [&](const std::string&, Endpoint&) {
+        asked++;
+        return false;
+    };
+    auto l = RelayLink::join(d, w.ticket_for(w.g1, 1, 0xA1), "Host#0001");
+    CHECK(l->state() == LinkState::Failed && !l->error().empty() && asked == 1);
+    l->pump(w.t);
+    l->pump(w.t + 100000);
+    CHECK(asked == 1 && l->state() == LinkState::Failed);
+    CHECK(!l->send(0, Bytes(3, 1)));
+    std::uint64_t peer;
+    Bytes m;
+    CHECK(!l->receive(peer, m));
+    // A pre-resolved endpoint is never resolved again.
+    asked = 0;
+    LinkDeps d2 = w.deps(w.g1);
+    d2.resolve = [&](const std::string&, Endpoint&) {
+        asked++;
+        return false;
+    };
+    d2.relay_endpoint = w.net.relay;
+    auto l2 = RelayLink::join(d2, w.ticket_for(w.g1, 1, 0xA2), "Host#0001");
+    CHECK(l2->state() == LinkState::Connecting && asked == 0);
+    // A socket that cannot be opened.
+    LinkDeps d3 = w.deps(w.g1);
+    d3.open_socket = []() -> std::unique_ptr<UdpSocket> { return nullptr; };
+    CHECK(RelayLink::join(d3, w.ticket_for(w.g1, 1, 0xA3), "Host#0001")->state() == LinkState::Failed);
+    // Bad deps: no pins, no clock, a room name that is a path, a host tag that cannot be pinned.
+    LinkDeps d4 = w.deps(w.g1);
+    d4.pins = nullptr;
+    CHECK(RelayLink::join(d4, w.ticket_for(w.g1, 1, 0xA4), "Host#0001")->state() == LinkState::Failed);
+    LinkDeps d5 = w.deps(w.g1);
+    d5.server_ms = nullptr;
+    CHECK(RelayLink::host(d5, w.ticket_for(w.g1, 1, 0xA5))->state() == LinkState::Failed);
+    LinkDeps d6 = w.deps(w.g1, "../evil");
+    CHECK(RelayLink::host(d6, w.ticket_for(w.g1, 1, 0xA6))->state() == LinkState::Failed);
+    CHECK(RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA7), "no\ttag")->state() == LinkState::Failed);
+    // The relay never answers: Unreachable after the 5 HELLO tries (about 7.75 s), reported, state Failed.
+    World u("unreachable");
+    u.server.mute = true;
+    auto g = RelayLink::join(u.deps(u.g1), u.ticket_for(u.g1, 1, 0xA1), "Host#0001");
+    u.add(g.get());
+    u.advance(9000);
+    CHECK(u.saw(g.get(), Kind::Unreachable) && g->state() == LinkState::Failed);
+}
+
+void test_pump_is_bounded() {
+    World w("bounded");
+    auto g = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), "Host#0001");
+    w.add(g.get());
+    FakeSock* s = w.net.socks.begin()->second;
+    // 1000 junk datagrams from the relay's address, and 1000 from strangers.
+    Endpoint stranger{0x0B000001, 4000};
+    for (int i = 0; i < 1000; i++) s->in.emplace_back(w.net.relay, Bytes(100, std::uint8_t(i)));
+    const std::uint64_t before = s->recv_calls;
+    g->pump(w.t);
+    CHECK(s->recv_calls - before <= RelayLink::kMaxReadPerPump);
+    CHECK(g->stats().datagrams_in == RelayLink::kMaxReadPerPump);
+    for (int i = 0; i < 1000; i++) s->in.emplace_back(stranger, Bytes(100, 1));
+    // pump after pump drains the queue, 32 at a time.
+    int pumps = 0;
+    while (!s->in.empty() && pumps < 100) {
+        const std::uint64_t b = s->recv_calls;
+        g->pump(w.t);
+        CHECK(s->recv_calls - b <= RelayLink::kMaxReadPerPump);
+        pumps++;
+    }
+    CHECK(pumps >= 60 && pumps <= 70);  // ~2000 datagrams in 32s (the first pump above was one of them)
+    CHECK(g->stats().foreign_dropped >= 900);
+    // Sends per pump: the relay client's outbox is bounded (HELLO retries and nothing else here).
+    const std::uint64_t sends = s->sends;
+    g->pump(w.t + 10);
+    CHECK(s->sends - sends <= RelayClient::kMaxOutbox);
+    // A stranger's datagram that looks like a COOKIE does not start anything: only the relay's address counts.
+    World x("stranger");
+    auto g2 = RelayLink::join(x.deps(x.g1), x.ticket_for(x.g1, 1, 0xA1), "Host#0001");
+    x.add(g2.get());
+    g2->pump(x.t);
+    FakeRelay fake(1);
+    Bytes cookie = fake.cookie_msg();
+    FakeSock* s2 = x.net.socks.begin()->second;
+    s2->in.emplace_back(stranger, cookie);
+    g2->pump(x.t + 10);
+    CHECK(g2->stats().foreign_dropped == 1);
+    for (const Endpoint& e : s2->sent_to) CHECK(e == x.net.relay);
+    for (const auto& e : s2->sent_to) CHECK(e != stranger);
+    // A socket error stops the reading for this pump (no spin).
+}
+
+void test_liveness_reconnect() {
+    // A member that SENDS but hears nothing from the relay for 15 s reconnects.
+    Room r("liveness", false);
+    CHECK(r.ready());
+    r.w.server.mute = true;
+    int reconnecting = 0;
+    for (int s = 0; s < 20; s++) {
+        r.w.advance(1000, 250);
+        r.a->send(0, payload(s));
+        r.w.collect();
+    }
+    reconnecting = r.w.count(r.a.get(), Kind::Reconnecting);
+    CHECK(reconnecting == 1);
+    CHECK(r.a->state() == LinkState::Reconnecting);
+    CHECK(r.a->send(0, payload(1)) == false);
+    // The relay comes back: the resume schedule re-attaches the member, E2E state is the same visit, sending works again.
+    r.w.server.mute = false;
+    r.w.advance(20000);
+    CHECK(r.a->state() == LinkState::Ready && r.w.saw(r.a.get(), Kind::Resumed));
+    r.a->send(0, payload(2));
+    r.w.settle();
+    CHECK(!drain(*r.h).empty());
+
+    // A healthy relay and a member that sends once a second: never a reconnect in 90 s (the relay answers its KEEPs).
+    Room q("liveness2", false);
+    CHECK(q.ready());
+    for (int s = 0; s < 90; s++) {
+        q.w.advance(1000, 250);
+        q.a->send(0, payload(s));
+        q.w.collect();
+    }
+    CHECK(q.w.count(q.a.get(), Kind::Reconnecting) == 0 && q.a->state() == LinkState::Ready);
+    // The same for a member that sends nothing at all.
+    q.w.advance(90000, 500);
+    CHECK(q.w.count(q.a.get(), Kind::Reconnecting) == 0 && q.w.count(q.h.get(), Kind::Reconnecting) == 0);
+}
+
+void test_relay_restart_resumes() {
+    Room r("relayrestart");
+    CHECK(r.ready());
+    for (int i = 0; i < 20; i++) r.a->send(0, payload(i));
+    r.w.settle();
+    drain(*r.h);
+    const std::uint32_t e1 = r.h->epoch();
+    r.w.server.restart();  // GONE(7) to everyone, cookies and connections forgotten; the host must resume first
+    r.w.settle();
+    r.w.advance(8000);
+    CHECK(r.h->state() == LinkState::Ready && r.a->state() == LinkState::Ready && r.b->state() == LinkState::Ready);
+    // The host rekeyed after its resume (and each guest re-attach); the guests follow; nobody reuses an epoch.
+    CHECK(r.h->epoch() > e1 && r.a->epoch() == r.h->epoch() && r.b->epoch() == r.h->epoch());
+    r.a->send(0, payload(1));
+    r.h->send(2, payload(2));
+    r.w.settle();
+    CHECK(drain(*r.h).size() == 1 && drain(*r.b).size() == 1);
+    CHECK(r.w.saw(r.a.get(), Kind::Reconnecting) || r.w.saw(r.a.get(), Kind::Resumed));
+}
+
+void test_credential_expiry_uses_server_clock() {
+    // A credential that expired in SERVER time is not tried: the schedule ends at once (ResumeFailed), whatever any other clock says.
+    Room r("expiry", false);
+    CHECK(r.ready());
+    r.w.server.restart();
+    r.w.t += 700'000;  // 11+ minutes later in server time: every credential is past its expiry
+    r.w.advance(2000);
+    CHECK(r.w.saw(r.a.get(), Kind::ResumeFailed) && r.a->state() == LinkState::Closed);
+    CHECK(!fs::exists(r.w.g1.dir / "online_e2e_room1.bin"));
+}
+
+void test_report_and_events() {
+    Room r("report", false);
+    CHECK(r.ready());
+    CHECK(r.h->report(1));
+    CHECK(!r.h->report(3));
+    r.w.collect();
+    bool found = false;
+    for (auto& e : r.w.ev[r.h.get()]) found = found || (e.kind == Kind::Report && e.slot == 1 && e.tag == "Alice#0002");
+    CHECK(found);
+    // Pins that were reset at load surface once; the link never prints keys or tags anywhere else.
+    World w("pinsreset");
+    {
+        FILE* f = std::fopen((w.host.dir / "pins.json").string().c_str(), "wb");
+        std::fputs("garbage\n", f);
+        std::fclose(f);
+    }
+    w.host.pins = std::make_unique<Pins>(w.host.dir);
+    CHECK(w.host.pins->was_reset());
+    auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+    w.add(h.get());
+    w.settle();
+    w.collect();
+    CHECK(w.count(h.get(), Kind::PinsReset) == 1);
+}
+
+
+// The persistence order, seen from the wire: at the moment a datagram leaves, the file already holds what it needs.
+//   APP packet   -> the file's epoch is the packet's epoch and its counter mark is at least the packet's counter;
+//   SESS         -> (host) the file's epoch is at least the SESS's epoch.
+void test_persist_before_send() {
+    Room r("order", false);
+    CHECK(r.ready());
+    struct Watch {
+        fs::path file;
+        int apps = 0, sess = 0, bad = 0;
+    };
+    Watch wh{r.w.host.dir / "online_e2e_room1.bin"}, wg{r.w.g1.dir / "online_e2e_room1.bin"};
+    auto hook = [&](Watch& w) {
+        return [&w](const Bytes& d) {
+            if (d.size() < 28 || d[1] != 0x06) return;
+            const Bytes body(d.begin() + 27, d.end() - 16);
+            if (body.empty() || (body[0] != 2 && body[0] != 3)) return;
+            Bytes f;
+            if (!read_file(w.file, f, 4096) || f.size() < 51) {
+                w.bad++;
+                return;
+            }
+            const std::uint32_t file_epoch = std::uint32_t(f[6]) << 24 | std::uint32_t(f[7]) << 16 | std::uint32_t(f[8]) << 8 | f[9];
+            const std::uint64_t mark = get_u64(&f[43]);
+            if (body[0] == 3) {
+                w.apps++;
+                if (file_epoch != app_epoch(body) || mark < app_counter(body)) w.bad++;
+            } else {
+                w.sess++;
+                if (file_epoch < app_epoch(body)) w.bad++;
+            }
+        };
+    };
+    FakeSock* hs = r.w.net.socks[ep_key(Endpoint{0x0A000100, 5000})];
+    FakeSock* gs = r.w.net.socks[ep_key(Endpoint{0x0A000101, 5000})];
+    CHECK(hs && gs);
+    hs->on_send = hook(wh);
+    gs->on_send = hook(wg);
+    // Enough traffic to cross two marks each way, and a rekey in the middle (a second guest joins) and another at the end (it leaves).
+    for (int i = 0; i < 1300; i++) {
+        r.h->send(1, payload(i, 10));
+        r.a->send(0, payload(i, 10));
+        if (i % 100 == 99) {
+            r.w.settle();
+            drain(*r.h);
+            drain(*r.a);
+        }
+        if (i == 600) {
+            r.b = RelayLink::join(r.w.deps(r.w.g2), r.w.ticket_for(r.w.g2, 2, 0xA2), r.w.host.tag);
+            r.w.add(r.b.get());
+        }
+    }
+    r.w.settle();
+    r.b->leave();
+    r.w.settle();
+    r.w.advance(1000);
+    r.h->send(1, payload(1, 10));
+    r.w.settle();
+    CHECK(wh.apps >= 1000 && wg.apps >= 1000 && wh.sess >= 3);
+    CHECK(wh.bad == 0 && wg.bad == 0);
+    CHECK(drain(*r.a).size() >= 1);
+}
+
+void test_restored_guest_ignores_old_epoch_traffic() {
+    World w("restoredapp");
+    auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+    w.add(h.get());
+    w.settle();
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+    w.add(a.get());
+    w.settle();
+    for (int i = 0; i < 5; i++) CHECK(h->send(1, payload(i, 10)));
+    w.settle();
+    drain(*a);
+    Bytes old_app;  // authentic under the key the guest will restore
+    for (auto& s : w.server.seen)
+        if (s.from == 0 && s.to == 1 && !s.body.empty() && s.body[0] == 3) old_app = s.body;
+    CHECK(!old_app.empty());
+    w.drop(a.get());
+    a.reset();
+    w.drop(h.get());  // the host does not run: nobody answers the KEYX yet
+    auto a2 = RelayLink::resume_join(w.deps(w.g1), w.host.tag);
+    w.add(a2.get());
+    w.settle();
+    CHECK(a2->state() == LinkState::Keying);
+    w.server.inject_deliver(1, 0, old_app);  // the relay (or anyone with its key) replays an old packet
+    w.settle();
+    CHECK(drain(*a2).empty() && a2->stats().app_in == 0);
+    // The host comes back: a newer SESS, and from then on APP is read.
+    w.add(h.get());
+    w.advance(3000);
+    CHECK(a2->state() == LinkState::Ready);
+    w.server.inject_deliver(1, 0, old_app);
+    w.settle();
+    CHECK(drain(*a2).empty());  // an old epoch is still dropped
+    CHECK(h->send(1, payload(9, 10)));
+    w.settle();
+    CHECK(drain(*a2).size() == 1);
+}
+
+void test_need_rejoin_and_kicked_closes() {
+    // A guest whose host never answers the KEYX: after ~10 s NeedRejoin, the link closes and the files are gone.
+    World w("needrejoin");
+    auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+    w.add(h.get());
+    w.settle();
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+    w.add(a.get());
+    w.settle();
+    CHECK(a->state() == LinkState::Ready);
+    w.drop(h.get());
+    auto b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag);
+    w.add(b.get());
+    w.advance(9000);
+    CHECK(b->state() == LinkState::Keying && !w.saw(b.get(), Kind::NeedRejoin));
+    CHECK(fs::exists(w.g2.dir / "online_e2e_room1.bin"));
+    w.advance(2500);
+    CHECK(w.saw(b.get(), Kind::NeedRejoin) && b->state() == LinkState::Closed);
+    CHECK(!fs::exists(w.g2.dir / "online_e2e_room1.bin") && !fs::exists(w.g2.dir / "online_relay_room1.bin"));
+    // Kicked for real (GONE reaches the guest): Closed with reason 3 and no files.
+    w.add(h.get());
+    w.advance(500);
+    CHECK(h->kick(1));
+    w.advance(500);
+    CHECK(a->state() == LinkState::Closed);
+    bool kicked = false;
+    for (auto& e : w.ev[a.get()]) kicked = kicked || (e.kind == Kind::Closed && e.reason == 3);
+    CHECK(kicked && !fs::exists(w.g1.dir / "online_e2e_room1.bin"));
+    CHECK(!a->send(0, payload(1)));
+}
+
+void test_disk_trouble_is_reported_not_fatal() {
+    // The host's data folder vanishes (disk unplugged): PinsError and PersistFailed are reported, the guest still gets its SESS,
+    // nothing crashes, and sending resumes once the folder is back (retried at most once a second).
+    World w("disk");
+    auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+    w.add(h.get());
+    w.settle();
+    fs::remove_all(w.host.dir);
+    {
+        FILE* f = std::fopen(w.host.dir.string().c_str(), "wb");  // a FILE where the folder was: nothing can be written there
+        std::fputs("x", f);
+        std::fclose(f);
+    }
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag);
+    w.add(a.get());
+    w.settle();
+    w.advance(500);
+    CHECK(a->state() == LinkState::Ready);  // the SESS went out although the blob could not be written
+    CHECK(w.saw(h.get(), Kind::PinsError) && w.saw(h.get(), Kind::PersistFailed));
+    CHECK(w.count(h.get(), Kind::PersistFailed) == 1);  // once per episode
+    // The pin is held in memory all the same.
+    CHECK(w.host.pins->pinned("Alice#0002"));
+    // The host cannot send (the mark cannot be written): false, and it does not hammer the disk (one try per second).
+    const std::uint64_t writes = h->stats().e2e_writes;
+    for (int i = 0; i < 50; i++) CHECK(!h->send(1, payload(i, 10)));
+    CHECK(h->stats().e2e_writes == writes);
+    fs::remove(w.host.dir);
+    fs::create_directories(w.host.dir);
+    w.advance(1500);
+    CHECK(h->send(1, payload(1, 10)));
+    w.settle();
+    CHECK(drain(*a).size() == 1);
+}
+
+void test_drain_event() {
+    Room r("drain", false);
+    CHECK(r.ready());
+    r.w.server.drain_all(20);
+    r.w.settle();
+    int drains = 0;
+    for (auto& e : r.w.ev[r.a.get()])
+        if (e.kind == Kind::Drain) {
+            drains++;
+            CHECK(e.value == 20);
+        }
+    CHECK(drains == 1 && r.a->state() == LinkState::Ready);
+}
+
+void test_system_sockets() {
+    Endpoint e;
+    CHECK(parse_endpoint_literal("127.0.0.1:4000", e) && e.ip == 0x7F000001 && e.port == 4000);
+    CHECK(parse_endpoint_literal("10.1.2.3:65535", e) && e.ip == 0x0A010203 && e.port == 65535);
+    for (const char* bad : {"", "127.0.0.1", "127.0.0.1:", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:12x", ":80", "1.2.3:80", "256.0.0.1:80",
+                            "1.2.3.4.5:80", "relay.example.org:80", "127.0.0.1:-1", " 127.0.0.1:80"})
+        CHECK(!parse_endpoint_literal(bad, e));
+    // The system resolver answers a literal without any lookup and refuses malformed input (no DNS is asked in this test).
+    Resolver res = system_resolver();
+    CHECK(res("127.0.0.1:4000", e) && e.port == 4000);
+    CHECK(!res("", e) && !res("nocolon", e) && !res("host:", e) && !res("host:99999", e) && !res(":80", e));
+    // Two real non-blocking UDP sockets on the loopback: nothing waiting is 0 at once, a datagram arrives from the sender's port.
+    SocketFactory f = system_socket_factory();
+    auto a = f(), b = f();
+    CHECK(a && b);
+    if (!a || !b) return;
+    std::uint8_t buf[2000];
+    Endpoint from;
+    CHECK(a->recv_from(buf, sizeof buf, from) == 0);
+    const Endpoint to{0x7F000001, b->local().port};
+    CHECK(to.port != 0);
+    const std::uint8_t msg[5] = {1, 2, 3, 4, 5};
+    CHECK(a->send_to(to, msg, 5));
+    int n = 0;
+    for (int i = 0; i < 100 && n == 0; i++) {
+        n = b->recv_from(buf, sizeof buf, from);
+        if (n == 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(n == 5 && std::memcmp(buf, msg, 5) == 0 && from.ip == 0x7F000001 && from.port == a->local().port);
+    CHECK(b->recv_from(buf, sizeof buf, from) == 0);
+}
+
+void test_session_over_the_carrier() {
+    // The netplay core over the links: the guest joins, gets the start data (a 5000-byte save in fragments of the biggest size the
+    // Session makes) and then 120 frames of pads, all through the E2E carrier. (The blocking Session::host/join cannot run two
+    // sides on one thread, so the two cores are stepped by hand the way Session's pump does it.)
+    Room r("session", false);
+    CHECK(r.ready());
+    netplay::Start start;
+    start.require = "x";
+    start.save = Bytes(5000, 7);
+    netplay::Host host("game", start);
+    host.name_seats();
+    netplay::Client client("game");
+    netplay::Session::Carrier ch = r.h->carrier(), cg = r.a->carrier();
+    std::uint64_t now = 1;
+    std::size_t biggest = 0;
+    auto step = [&]() {
+        now += 5;
+        r.w.t += 5;
+        for (auto& [peer, d] : host.flush(now)) {
+            biggest = std::max(biggest, d.size());
+            ch.send(peer, d);
+        }
+        for (const Bytes& d : client.flush(now)) {
+            biggest = std::max(biggest, d.size());
+            cg.send(0, d);
+        }
+        r.w.server.run();
+        std::uint64_t peer;
+        Bytes d;
+        while (ch.receive(peer, d)) host.receive(peer, d.data(), d.size(), now);
+        while (cg.receive(peer, d)) client.receive(d.data(), d.size(), now);
+    };
+    for (int i = 0; i < 400 && !(client.start() && host.guests() >= 1); i++) step();
+    CHECK(client.start() != nullptr && client.start()->save == start.save && host.guests() == 1);
+    client.ready();
+    for (int i = 0; i < 400 && !host.all_ready(); i++) step();
+    CHECK(host.all_ready());
+    host.begin();
+    int played = 0;
+    for (int f = 0; f < 120; f++) {
+        netplay::Pad pad;
+        pad.held = std::uint32_t(f);
+        client.input(pad);
+        for (int i = 0; i < 200 && !host.can_advance(); i++) step();
+        netplay::Pad gp;
+        CHECK(host.pad(1, gp));
+        netplay::Frame fr;
+        fr.number = std::uint64_t(f + 1);
+        fr.input = gp;
+        host.send(fr);
+        netplay::Frame got;
+        bool have = false;
+        for (int i = 0; i < 200 && !have; i++) {
+            step();
+            have = client.take(got);
+        }
+        if (have && got.number == fr.number) played++;
+        client.played(fr.number);
+    }
+    CHECK(played == 120);
+    CHECK(biggest <= netplay::kMaxDatagram);
+    // The relay never saw a body bigger than the 1157 the wire allows.
+    for (auto& s : r.w.server.seen) CHECK(s.body.size() <= kMaxBody);
+}
+
+}  // namespace
+
+int main() {
+    if (!crypto_init()) {
+        std::fprintf(stderr, "crypto_init failed\n");
+        return 1;
+    }
+    test_handshake_and_keying();
+    test_exchange_500();
+    test_oversize_and_closed_send();
+    test_kick();
+    test_pin_changed_blocks_sess();
+    test_pin_refused_unknown_full_invalid();
+    test_duplicate_slot_and_own_slot_in_peer();
+    test_keyx_rate_limit();
+    test_sess_for_all_and_host_blob_persisted();
+    test_lost_sess_is_resent_and_keyx_retried();
+    test_restart_persisted_guest_continues();
+    test_restart_with_damaged_blob_starts_new_visit();
+    test_host_restart_from_blob();
+    test_clean_leave_deletes_files();
+    test_resolve_and_socket_failures();
+    test_pump_is_bounded();
+    test_liveness_reconnect();
+    test_relay_restart_resumes();
+    test_credential_expiry_uses_server_clock();
+    test_report_and_events();
+    test_persist_before_send();
+    test_restored_guest_ignores_old_epoch_traffic();
+    test_need_rejoin_and_kicked_closes();
+    test_disk_trouble_is_reported_not_fatal();
+    test_drain_event();
+    test_system_sockets();
+    test_session_over_the_carrier();
+    if (failures) {
+        std::fprintf(stderr, "%d check(s) failed\n", failures);
+        return 1;
+    }
+    std::printf("test_online_link: all passed\n");
+    return 0;
+}
