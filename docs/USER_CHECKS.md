@@ -185,6 +185,11 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 ## Co-op (branch `online`, 2026-12-10)
 - Two PCs on one network: start screen > Co-op > Host; on the other, enter `address:47600` and Join. In a dungeon, does
   player 2 walk and attack with the partner? Mouse and pad in the Co-op window; closing either side mid-game.
+- Online play, once a `skypc-server` of yours is deployed (two PCs on different networks, `docs/COOP.md` "Online play"):
+  open a game, find and join it, invite a friend, kick; in seamless mode from the running game, in story mode from the
+  start screen. Are the toasts and the "My game" page clear? Pull the network for 5 s, then for a minute.
+- Online status friends see ("in town", "dungeon") is read from EU addresses only; check it with an EU ROM, and that a
+  dungeon's number is meaningful to show.
 
 ## Bugs (collected, parked until the native work is done)
 - 2026-11-27 Chapter card ("Chapter 2" after Beach Cave): the previous screen's "The Pokemon Company / CHUNSOFT / PRESENTS" shows

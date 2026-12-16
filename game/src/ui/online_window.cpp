@@ -160,6 +160,7 @@ private:
     void show_recovery();
     void import_from(bool clipboard);
     void open_game();
+    void ask_listings();
 
     std::string signature(const Snapshot& s) const;
     void rebuild();
@@ -168,6 +169,10 @@ private:
     Rml::Element* element(const std::string& id) const;
 
     bool mRebuilding = false;
+    Page mShown = Page::Account;  // the tab the player is on
+    // The service the list of open games was asked of (null: still to be asked): one that restarts meanwhile drops the
+    // question, and the next one is asked again.
+    const void* mListingsFrom = nullptr;
     Snapshot mSnap;
     std::string mSignature;
     std::vector<Row> mRows;
@@ -189,7 +194,7 @@ OnlineWindow::OnlineWindow() {
     add_tab("Friends", [this](Rml::Element* c) { build_friends(c); });
     add_tab("Find a game", [this](Rml::Element* c) {
         // Only when the player chooses the tab: a page built again (the answer arrived, say) must not ask again.
-        if (!mRebuilding) netapp::post(Command::refresh_listings());
+        if (!mRebuilding) ask_listings();
         build_find(c);
     });
     add_tab("My game", [this](Rml::Element* c) { build_game(c); });
@@ -209,6 +214,7 @@ void OnlineWindow::hide(bool close) {
 // ---- building ----
 
 OnlineWindow::Panes OnlineWindow::open_page(Rml::Element* content, Page page, const char* id) {
+    mShown = page;
     mSnap = fetch();
     mSignature = signature(mSnap);
     mRows.clear();
@@ -460,11 +466,16 @@ void OnlineWindow::build_friends(Rml::Element* content) {
                [] { netapp::post(Command::refresh_friends()); });
 }
 
+// Asks the server for the open games; when that cannot be done now, update() does it once it can.
+void OnlineWindow::ask_listings() {
+    mListingsFrom = netapp::post(Command::refresh_listings()) ? netapp::service().get() : nullptr;
+}
+
 void OnlineWindow::build_find(Rml::Element* content) {
     Panes p = open_page(content, Page::Find, "online-find");
     if (needs_account(p)) return;
     button_row(p, "online-refresh", "Refresh the list", [](Pane& pane) { pane.add_text("Asks the server for open games."); },
-               [] { netapp::post(Command::refresh_listings()); });
+               [this] { ask_listings(); });
     int n = 0;
     for (const auto& join : mSnap.outgoing_joins) {
         auto* e = p.left.add_text(join.state == skyonline::OutgoingJoin::State::Waiting ? "Asked to join: waiting for the host."
@@ -570,13 +581,20 @@ void OnlineWindow::build_game(Rml::Element* content) {
             })
             .on_pressed([] { sShowTag = !sShowTag; });
         const bool no_rom = netapp::rom_id().empty();
+        const bool no_relay = !netapp::fake() && cfg().net_relay.empty();
         button_row(p, "online-open-game", "Open my game",
                    [](Pane& pane) {
                        pane.add_text("Lists your game under Find a game. You choose who joins.");
+                       // (the mode is the Co-op window's; nobody is promised a way into a running dungeon)
+                       pane.add_text(cfg().coop_seamless
+                                         ? "Seamless: the others visit your town. Into a dungeon they come only if you ask them as you set out."
+                                         : "Story together: open it on the start screen; your game starts when someone joins.")
+                           ->SetClass("online-note", true);
                        pane.add_text("Reports only mute, never ban.")->SetClass("online-note", true);
                    },
-                   [this] { open_game(); }, [no_rom] { return no_rom; });
+                   [this] { open_game(); }, [no_rom, no_relay] { return no_rom || no_relay; });
         if (no_rom) p.left.add_text("Start the game once before opening it to others.")->SetClass("online-note", true);
+        if (no_relay) p.left.add_text("Enter a relay address under Settings first.")->SetClass("online-note", true);
         return;
     }
 
@@ -606,14 +624,17 @@ void OnlineWindow::build_game(Rml::Element* content) {
     p.left.add_section("Players");
     const auto members = netapp::members();
     if (members.empty()) p.left.add_text("Nobody has joined yet.")->SetClass("online-note", true);
+    // (slot 0 is the host: when it is among the others, the player is a guest, and leaves instead of removing)
+    const bool guest = std::any_of(members.begin(), members.end(), [](const netapp::Member& m) { return m.slot == 0; });
     n = 0;
     for (const auto& m : members) {
         const int slot = m.slot;
         const std::string tag = m.tag, shown = m.tag.empty() ? "Player " + std::to_string(m.slot + 1) : clean_text(m.tag, kTagChars);
         row(p, "online-member-" + std::to_string(n++), "member:" + std::to_string(slot) + tag, shown,
-            [] { return Rml::String("Playing"); }, [this, slot, tag, shown](Pane& pane) {
-                pane.add_text(shown + " is in your game.");
-                action(pane, "online-act-kick", "Remove from game", [slot] { netapp::kick(slot); });
+            [] { return Rml::String("Playing"); }, [this, slot, tag, shown, guest](Pane& pane) {
+                pane.add_text(guest ? "You are in a game with " + shown + "." : shown + " is in your game.");
+                if (guest) action(pane, "online-act-leave", "Leave the game", [] { netapp::leave_room(); });
+                else action(pane, "online-act-kick", "Remove from game", [slot] { netapp::kick(slot); });
                 if (!tag.empty())
                     report_buttons(pane, "Report " + shown, [tag](int r) { return Command::report_tag(tag, r); });
             });
@@ -852,6 +873,7 @@ std::string OnlineWindow::signature(const Snapshot& s) const {
     add("|");
     for (const auto& m : netapp::members()) num(m.slot), add(m.tag);
     num(netapp::rom_id().empty());
+    num(netapp::has_account_key()), num(cfg().net_relay.empty());
     return out;
 }
 
@@ -907,6 +929,10 @@ void OnlineWindow::update() {
     bool failed = false;
     if (const std::string notice = netapp::take_notice(&failed); !notice.empty())
         note("Online", clean_text(notice, kMessageChars), failed ? "warning" : "info");
+    if (mShown == Page::Find) {
+        const auto service = netapp::service();
+        if (service && service.get() != mListingsFrom) ask_listings();
+    }
     if (top_document() == this && !editing()) {
         const Snapshot now = fetch();
         if (signature(now) != mSignature) rebuild();

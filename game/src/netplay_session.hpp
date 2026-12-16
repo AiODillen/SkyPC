@@ -1,7 +1,6 @@
-// A co-op session over UDP: netplay.hpp's host or client with a socket and the clock. All calls are from the game thread;
-// each one also moves the traffic along. IPv4 only for now. Either directly (the guest knows the host's address) or
-// through the relay (server/skypc_relay.py; docs/superpowers/specs/2026-12-09-coop-relay.md): the host gets a room code,
-// the guest joins with it, and every datagram goes through the relay.
+// A co-op session: netplay.hpp's host or client with the clock and a way to move datagrams. All calls are from the game
+// thread; each one also moves the traffic along. Either over its own UDP socket, directly (the guest knows the host's
+// address; IPv4 only), or over a Carrier: the online relay link (skyonline/relay_link.hpp) or seamless play's mail.
 #pragma once
 
 #include <cstdint>
@@ -18,26 +17,32 @@ public:
     // Called while a wait goes on (window events); false gives up.
     using Idle = std::function<bool()>;
 
-    // Listens on UDP `port` (or opens a room on `relay`, "address:port"; the code goes to `on_code`) and waits for
-    // `guests` guests to be ready. Null and `error` on failure or after `seconds`.
+    // Listens on UDP `port` and waits for `guests` guests to be ready. Null and `error` on failure or after `seconds`.
     static std::unique_ptr<Session> host(std::uint16_t port, const std::string& game, const Start& start, int seconds,
-                                         std::string& error, const std::string& relay = {},
-                                         const std::function<void(const std::string&)>& on_code = {}, const Idle& idle = {}, int guests = 1);
-    // Joins the host at "address:port" (with a `relay`: the room code) and waits for the start data.
+                                         std::string& error, const Idle& idle = {}, int guests = 1);
+    // Joins the host at "address:port" and waits for the start data.
     static std::unique_ptr<Session> join(const std::string& address, const std::string& game, int seconds, std::string& error,
-                                         const std::string& relay = {}, const Idle& idle = {}, const Bytes& character = {});
+                                         const Idle& idle = {}, const Bytes& character = {});
     ~Session();
 
-    // A lockstep session carried by something else (seamless play: mail between players): `send` puts a datagram out for
-    // `peer` (the host sees guests as 1-3, a guest sees the host as 0), `receive` gets the next one that came, if any.
+    // A session carried by something else: `send` puts a datagram out for `peer` (the host sees guests as 1-3, a guest sees
+    // the host as 0), `receive` gets the next one that came, if any. Both must stay usable as long as the Session lives.
     struct Carrier {
         std::function<void(std::uint64_t peer, const Bytes&)> send;
         std::function<bool(std::uint64_t& peer, Bytes&)> receive;
+        // Optional, host side: the next peer id that now is somebody else (or nobody): its seat is dropped before anything
+        // more is received (netplay::Host::forget). False: none waits.
+        std::function<bool(std::uint64_t& peer)> gone;
     };
+    // With `guests` 0 the host does not wait: whoever comes later joins (seamless play).
     static std::unique_ptr<Session> host(const Carrier& carrier, const std::string& game, const Start& start, int seconds,
                                          std::string& error, const Idle& idle, int guests);
     static std::unique_ptr<Session> join(const Carrier& carrier, const std::string& game, int seconds, std::string& error,
-                                         const Idle& idle);
+                                         const Idle& idle, const Bytes& character = {});
+    // A guest that does not wait (joining while the game runs): call joined() every frame until it is true, or error() says
+    // why not. There is no time limit: the caller gives up.
+    static std::unique_ptr<Session> joining(const Carrier& carrier, const std::string& game, const Bytes& character = {});
+    bool joined();
 
     bool hosting() const;
     const Start& start() const;  // guest: what the host sent

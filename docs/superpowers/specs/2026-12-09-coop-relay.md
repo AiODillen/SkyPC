@@ -1,5 +1,7 @@
 # Co-op relay: protocol (2026-12-09)
 
+Removed 2026-12-16 (never deployed): the game uses `server-rs/` (`online-wire.md`; `docs/COOP.md` "Online play"). Kept as history.
+
 Status: **server built and tested (`server/skypc_relay.py`, `server/test_relay.py`); the game's client is `game/src/netplay_session.cpp` (relayed only, no hole punching yet), not deployed.**
 It is the "one small service" of `docs/COOP.md`, Network: room codes (rendezvous) and a UDP relay fallback. It forwards
 packets only. Lines marked **(call)** were decided by the writer while the owner was away, not by the owner.

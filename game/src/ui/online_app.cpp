@@ -6,10 +6,12 @@
 #include "../report.hpp"
 #include "../settings.hpp"
 #include "../skyonline/identity.hpp"
+#include "ui.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <utility>
 
@@ -75,6 +77,8 @@ struct State {
     skyonline::ServiceOptions options;
     RoomHooks hooks;
     std::unique_ptr<ConnectionTest> test;
+    std::set<std::string> told;  // join requests and invitations the player has been told of
+    unsigned ticks = 0;
 };
 
 State& state() {
@@ -276,6 +280,22 @@ std::string build_id() {
     return netui::build_id_of(v.substr(0, open), v.substr(open + 2, v.find(')', open) - open - 2));
 }
 
+// Somebody asks to join, a friend invites: said once each, whatever the player is looking at.
+static void tell_news(State& st) {
+    const Snapshot s = st.service->snapshot();
+    std::set<std::string> now;
+    const auto once = [&](const std::string& key, const char* title, const std::string& tag, const char* what) {
+        now.insert(key);
+        if (st.told.count(key)) return;
+        std::string text = netui::clean_text(tag, 40) + what;  // (a tag is another player's words)
+        if (!text.empty() && text.front() == '<') text.insert(0, " ");
+        ui::push_toast({"info", title, std::move(text), std::chrono::seconds(8)});
+    };
+    for (const auto& j : s.join_requests) once("join:" + j.id, "Join request", j.tag, " asks to join your game (Online, My game).");
+    for (const auto& i : s.invites) once("invite:" + i.room, "Invitation", i.tag, " invites you (Online, Friends).");
+    st.told = std::move(now);
+}
+
 void tick(const Settings& settings, const fs::path& data_dir, bool allowed) {
     State& st = state();
     if (st.fake != Fake::None) {
@@ -324,6 +344,7 @@ void tick(const Settings& settings, const fs::path& data_dir, bool allowed) {
         return;
     }
     if (st.service) st.service->set_options(st.options);
+    if (st.service && ++st.ticks % 16 == 0) tell_news(st);
 }
 
 void shutdown() {

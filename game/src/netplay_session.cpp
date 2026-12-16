@@ -14,7 +14,6 @@
 
 #include <chrono>
 #include <cstdlib>
-#include <cstring>
 #include <thread>
 
 namespace netplay {
@@ -88,25 +87,6 @@ bool resolve(const std::string& address, std::uint64_t& peer) {
     return true;
 }
 
-// The relay's wire format (the spec): "SKR1", one type byte, the body.
-enum : std::uint8_t { kHello = 1, kHostRoom, kJoinRoom, kData, kKeep, kLeave, kCookie = 0x81, kRoom, kPeer, kForward, kError = 0x8F };
-constexpr std::size_t kCookieSize = 16, kCodeSize = 6, kTokenSize = 8, kMaxGameId = 64;
-constexpr std::uint64_t kKeepEveryMs = 10000, kAskEveryMs = 300;
-
-Bytes relay_message(std::uint8_t type) { return {'S', 'K', 'R', '1', type}; }
-void append(Bytes& to, const Bytes& from) { to.insert(to.end(), from.begin(), from.end()); }
-
-const char* relay_error(int reason) {
-    switch (reason) {
-    case 2: return "the relay has no room with that code";
-    case 3: return "that room is full";
-    case 4: return "the host runs another version of SkyPC or another ROM";
-    case 5: return "the relay is busy; try again in a minute";
-    case 6: return "the relay lost the room";
-    default: return "the relay refused the request";
-    }
-}
-
 }  // namespace
 
 struct Session::Impl {
@@ -116,81 +96,17 @@ struct Session::Impl {
     std::uint64_t host_peer = 0;  // guest: where the host is
     std::string error;
     Start no_start;
-    // Through the relay: its address, our seat, and then "peer" is the other member's slot (the host is slot 0).
-    std::uint64_t relay = 0, kept = 0;
-    Bytes cookie, token;
-    std::string code;
-    int slot = -1, refused = 0;
     Carrier carrier;  // instead of the socket
+    Bytes character;  // joining(): what ready() sends
+    bool ready_sent = false;
 
     ~Impl() {
         if (socket != kNoSocket) close_socket(socket);
     }
     void put(std::uint64_t peer, const Bytes& d) {
         if (carrier.send) return carrier.send(peer, d);
-        if (!relay) return send_to(peer, d);
-        Bytes m = relay_message(kData);
-        append(m, token);
-        m.push_back(std::uint8_t(peer));
-        append(m, d);
-        send_to(relay, m);
-    }
-    void send_to(std::uint64_t peer, const Bytes& d) {
         const sockaddr_in a = address_of(peer);
         sendto(socket, reinterpret_cast<const char*>(d.data()), int(d.size()), 0, reinterpret_cast<const sockaddr*>(&a), sizeof a);
-    }
-    // A datagram from the relay: its answers while entering a room, and the other member's traffic after.
-    void from_relay(const std::uint8_t* d, std::size_t n) {
-        if (n < 5 || std::memcmp(d, "SKR1", 4) != 0) return;
-        const std::uint8_t type = d[4];
-        d += 5, n -= 5;
-        if (type == kCookie && n == kCookieSize) {
-            cookie.assign(d, d + n);
-        } else if (type == kRoom && n == kCodeSize + kTokenSize + 1 && slot < 0) {
-            code.assign(reinterpret_cast<const char*>(d), kCodeSize);
-            token.assign(d + kCodeSize, d + kCodeSize + kTokenSize);
-            slot = d[n - 1];
-        } else if (type == kError && n == 1) {
-            refused = d[0];
-        } else if (type == kForward && n > 1) {
-            if (host)
-                host->receive(d[0], d + 1, n - 1, now_ms());
-            else if (client && d[0] == 0)
-                client->receive(d + 1, n - 1, now_ms());
-        }
-    }
-    // Gets a seat: a new room (`join` empty) or the one with the code `join`.
-    bool enter(const std::string& game, const std::string& join, const Idle& idle) {
-        const std::string id = game.substr(0, kMaxGameId);
-        std::uint64_t asked = 0;
-        for (const std::uint64_t deadline = now_ms() + 10000; now_ms() < deadline; pump(20)) {
-            if (idle && !idle()) break;
-            if (slot >= 0) return true;
-            if (refused) break;
-            const bool had_cookie = !cookie.empty();
-            if (asked && now_ms() - asked < kAskEveryMs) continue;
-            asked = now_ms();
-            if (!had_cookie) {
-                Bytes m = relay_message(kHello);
-                m.resize(32);
-                send_to(relay, m);
-                continue;
-            }
-            Bytes m = relay_message(join.empty() ? kHostRoom : kJoinRoom);
-            append(m, cookie);
-            m.insert(m.end(), join.begin(), join.end());
-            m.push_back(std::uint8_t(id.size()));
-            m.insert(m.end(), id.begin(), id.end());
-            send_to(relay, m);
-        }
-        error = refused ? relay_error(refused) : "the relay does not answer";
-        return false;
-    }
-    void leave_relay() {
-        if (!relay || token.empty()) return;
-        Bytes m = relay_message(kLeave);
-        append(m, token);
-        send_to(relay, m);
     }
     // Takes what has arrived (waiting up to `wait_ms` for the first datagram) and sends what is due.
     void pump(int wait_ms) {
@@ -199,12 +115,19 @@ struct Session::Impl {
             std::uint64_t peer = 0;
             Bytes d;
             bool any = false;
+            const auto drop_gone = [&] {
+                std::uint64_t who = 0;
+                while (host && carrier.gone && carrier.gone(who)) host->forget(who);
+            };
+            drop_gone();
             for (int i = 0; i < 512 && carrier.receive(peer, d); i++, any = true) {
+                drop_gone();  // (receive may have learned it: what it returns belongs to whoever came instead)
                 if (host)
                     host->receive(peer, d.data(), d.size(), now_ms());
                 else if (client)
                     client->receive(d.data(), d.size(), now_ms());
             }
+            drop_gone();
             if (!any && wait_ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         for (int i = 0; !carrier.send && i < 512 && readable(socket, i ? 0 : wait_ms); i++) {
@@ -212,18 +135,10 @@ struct Session::Impl {
             socklen_t size = sizeof from;
             const auto n = recvfrom(socket, reinterpret_cast<char*>(buffer), sizeof buffer, 0, reinterpret_cast<sockaddr*>(&from), &size);
             if (n <= 0) break;  // (Windows reports an unreachable peer here; the link's timeout deals with it)
-            if (relay) {
-                if (peer_of(from) == relay) from_relay(buffer, std::size_t(n));
-            } else if (host)
+            if (host)
                 host->receive(peer_of(from), buffer, std::size_t(n), now_ms());
             else if (client && peer_of(from) == host_peer)
                 client->receive(buffer, std::size_t(n), now_ms());
-        }
-        if (relay && !token.empty() && now_ms() - kept >= kKeepEveryMs) {  // (also while nothing is to be said)
-            Bytes m = relay_message(kKeep);
-            append(m, token);
-            send_to(relay, m);
-            kept = now_ms();
         }
         if (host)
             for (const auto& [peer, d] : host->flush(now_ms())) put(peer, d);
@@ -261,28 +176,15 @@ Session::~Session() {
         impl_->client->leave();
         impl_->pump(0);
     }
-    impl_->leave_relay();
 }
 
 std::unique_ptr<Session> Session::host(std::uint16_t port, const std::string& game, const Start& start, int seconds,
-                                       std::string& error, const std::string& relay,
-                                       const std::function<void(const std::string&)>& on_code, const Idle& idle, int guests) {
+                                       std::string& error, const Idle& idle, int guests) {
     auto impl = std::make_unique<Impl>();
-    if (!relay.empty() && !resolve(relay, impl->relay)) {
-        error = "not an address:port: " + relay;
-        return nullptr;
-    }
-    impl->socket = open_udp(relay.empty() ? port : 0);
+    impl->socket = open_udp(port);
     if (impl->socket == kNoSocket) {
         error = "cannot listen on UDP port " + std::to_string(port);
         return nullptr;
-    }
-    if (impl->relay) {
-        if (!impl->enter(game, {}, idle)) {
-            error = impl->error;
-            return nullptr;
-        }
-        if (on_code) on_code(impl->code);
     }
     impl->host = std::make_unique<Host>(game, start);
     Host& h = *impl->host;
@@ -295,23 +197,15 @@ std::unique_ptr<Session> Session::host(std::uint16_t port, const std::string& ga
 }
 
 std::unique_ptr<Session> Session::join(const std::string& address, const std::string& game, int seconds, std::string& error,
-                                       const std::string& relay, const Idle& idle, const Bytes& character) {
+                                       const Idle& idle, const Bytes& character) {
     auto impl = std::make_unique<Impl>();
-    if (relay.empty() ? !resolve(address, impl->host_peer) : !resolve(relay, impl->relay)) {
-        error = "not an address:port: " + (relay.empty() ? address : relay);
-        return nullptr;
-    }
-    if (!relay.empty() && address.size() != kCodeSize) {
-        error = "a room code has 6 characters: " + address;
+    if (!resolve(address, impl->host_peer)) {
+        error = "not an address:port: " + address;
         return nullptr;
     }
     impl->socket = open_udp(0);
     if (impl->socket == kNoSocket) {
         error = "cannot open a UDP socket";
-        return nullptr;
-    }
-    if (impl->relay && !impl->enter(game, address, idle)) {
-        error = impl->error;
         return nullptr;
     }
     impl->client = std::make_unique<Client>(game);
@@ -332,16 +226,16 @@ std::unique_ptr<Session> Session::host(const Carrier& carrier, const std::string
     impl->host = std::make_unique<Host>(game, start);
     Host& h = *impl->host;
     h.name_seats();
-    if (!impl->wait([&] { return h.guests() >= guests && h.all_ready(); }, now_ms() + std::uint64_t(seconds) * 1000, idle)) {
+    if (guests && !impl->wait([&] { return h.guests() >= guests && h.all_ready(); }, now_ms() + std::uint64_t(seconds) * 1000, idle)) {
         error = "not everyone arrived";
         return nullptr;
     }
-    h.begin();
+    if (guests) h.begin();
     return std::unique_ptr<Session>(new Session(std::move(impl)));
 }
 
 std::unique_ptr<Session> Session::join(const Carrier& carrier, const std::string& game, int seconds, std::string& error,
-                                       const Idle& idle) {
+                                       const Idle& idle, const Bytes& character) {
     auto impl = std::make_unique<Impl>();
     impl->carrier = carrier;
     impl->client = std::make_unique<Client>(game);
@@ -350,9 +244,30 @@ std::unique_ptr<Session> Session::join(const Carrier& carrier, const std::string
         error = c.error().empty() ? "the others do not answer" : c.error();
         return nullptr;
     }
-    c.ready();
+    c.ready(character);
     impl->pump(0);
     return std::unique_ptr<Session>(new Session(std::move(impl)));
+}
+
+std::unique_ptr<Session> Session::joining(const Carrier& carrier, const std::string& game, const Bytes& character) {
+    auto impl = std::make_unique<Impl>();
+    impl->carrier = carrier;
+    impl->character = character;
+    impl->client = std::make_unique<Client>(game);
+    return std::unique_ptr<Session>(new Session(std::move(impl)));
+}
+
+bool Session::joined() {
+    if (!impl_->client) return true;
+    impl_->pump(0);
+    Client& c = *impl_->client;
+    if (!c.error().empty()) impl_->error = c.error();
+    if (!impl_->ready_sent && c.error().empty() && c.start()) {
+        c.ready(impl_->character);
+        impl_->ready_sent = true;
+        impl_->pump(0);
+    }
+    return impl_->ready_sent;
 }
 
 bool Session::hosting() const { return impl_->host != nullptr; }

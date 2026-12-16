@@ -15,6 +15,8 @@ import subprocess
 import sys
 import time
 
+import online_server
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -37,10 +39,22 @@ def main():
     ap.add_argument("--defeat", action="store_true", help="with --run: the dungeon is lost")
     ap.add_argument("--players", type=int, default=2, help="with --run: how many (2-4)")
     ap.add_argument("--stay", action="store_true", help="with --run: player two stays")
+    ap.add_argument("--online", action="store_true", help="meet through a local skypc-server, joining while both games run")
     a = ap.parse_args()
     if not os.path.exists(a.rom) or not os.path.exists(a.save):
         print("skip: no ROM or no test save")
         return 77
+    if not a.online:
+        return run(a, None)
+    server = online_server.binary()
+    if not server:
+        print("skip: no server binary (./dev server build --release)")
+        return 77
+    with online_server.Server(server) as s:
+        return run(a, s)
+
+
+def run(a, server):
     out = os.path.abspath(a.out)
     shutil.rmtree(out, ignore_errors=True)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -120,6 +134,8 @@ def main():
         os.makedirs(os.path.join(d, "data"))
         with open(os.path.join(d, "data", "settings.ini"), "w") as f:
             f.write("interface.achievement_toasts=false\n")
+            if server:  # (the first opens its game once it runs, the others ask to join theirs)
+                f.write(server.settings() + ("net.join_policy=anyone\nnet.auto_accept=true\n" if side == "one" else ""))
         if a.on:
             if side == "one":
                 lines = lines + ["8100 acting story:s:D03P11A/M03A0601"] + [f"{f} press A 2" for f in range(10800, 13800, 45)]
@@ -147,7 +163,10 @@ def main():
             side_env["EOS_SEAMLESS_SHOT"] = os.path.join(d, "vote.png")
         if os.environ.get("SEAMLESS_DUMP"):
             side_env = dict(side_env, EOS_HASH_DUMP=d)
-        cmd += ["--coop-host", str(port)] if side == "one" else ["--coop-join", f"127.0.0.1:{port}"]
+        if server:  # (the save is resumed by frame 900; the meeting happens in play)
+            side_env = dict(side_env, EOS_ONLINE_TEST="host" if side == "one" else "join", EOS_ONLINE_TEST_AT="1000")
+        else:
+            cmd += ["--coop-host", str(port)] if side == "one" else ["--coop-join", f"127.0.0.1:{port}"]
         logs[side] = os.path.join(d, "run.log")
         procs[side] = subprocess.Popen(cmd, stdout=open(logs[side], "w"), stderr=subprocess.STDOUT, env=side_env, cwd=ROOT)
         time.sleep(3 if side == "one" else 0)  # (the second joins a game already running)

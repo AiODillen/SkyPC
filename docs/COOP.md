@@ -212,9 +212,8 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 
 - `skypc <rom> --coop-host PORT` and `skypc <rom> --coop-join ADDRESS:PORT` (command line only; IPv4). Before its window
   opens the host waits for the guest (10 minutes) and sends it the save and console profile. The guest never writes them.
-- Through the relay: both add `--coop-relay ADDRESS:PORT`; the host prints "coop: room code XXXXXX" and the guest passes
-  that code to `--coop-join`. (`--coop-host` still needs a number; it is not used then.) All traffic goes through the
-  relay; connecting the two directly (hole punching) is not tried. Test: `netplay_relay` with a local relay.
+- Over the internet: "Online play" below (no command line). The first relay (room codes, `--coop-relay`,
+  `server/skypc_relay.py`) is gone; it is in the git history.
 - The host's input router makes what the game gets in each frame, with its commands (`pass N`, ...), as for the DS
   comparison window; the guest plays that stream. The guest sends only its pad. State hashes are compared every 60 frames
   ("coop: DESYNC at frame N").
@@ -224,23 +223,48 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   identity (no own wireless MAC for the second program on a PC).
 - Code: `game/src/netplay.{hpp,cpp}` (protocol; own small reliable-ordered layer over UDP, so no new dependency: **(call)**
   instead of ENet / SDL3_net), `netplay_session.{hpp,cpp}` (socket). Tests: `netplay` (lossy fake network),
-  `netplay_loopback` and `netplay_relay` (two processes: same states, same final picture).
-- Not done / limits **(call)**: two players (the protocol takes four, the router two); no encryption; no direct connection through the relay;
+  `netplay_loopback` and `netplay_online` (two processes, the second through a local `skypc-server`: same states, same
+  final picture).
+- Not done / limits **(call)**: two players (the protocol takes four, the router two); no encryption by address (online is
+  end-to-end encrypted); no direct connection through the relay;
   guest has no touch and no app keys (menu, speed-up); no mid-session join or settings changes; invasion and bounty
   files beside a save are not sent, so do not host a save that has them; no direct test over a real network.
   The guest unlocks no achievements (it is the host's save) **(call)**; the host unlocks as usual.
 
 ## The Co-op screens (done 2026-12-10)
 
-- Start screen > Co-op: "Relay server" (`coop.relay`), "Join (address or code)" (`coop.join`), Host, Join. Both start
-  from the beginning of the game, so there is no joining from the in-game menu.
+- Start screen > Co-op: "Join (address:port)" (`coop.join`), Host, Join (same network or an open port). Both start from
+  the beginning of the game, so there is no joining from the in-game menu.
 - Host and Join start the program again (`--coop-host 47600` / `--coop-join`, `--coop-from-menu`). It shows "Waiting for
-  player 2" (with the room code through a relay) or "Joining", with Cancel; cancelling or a failure goes back to the
-  start screen. A guest whose session ends is told why and goes back; the host sees "Player 2 left" and plays on.
+  player 2" or "Joining", with Cancel; cancelling or a failure goes back to the start screen. A guest whose session ends is told why and goes back; the host sees "Player 2 left" and plays on.
 - Online features (invasions, bounties) are off during a session: they would change one side's game only.
-- No default relay: none is deployed. The relay and rendezvous service is `server-rs/` (`skypc-server`: UDP relay, finder, friends; image, systemd unit and
-  run-book in `server-rs/docs/RUNBOOK.md`; wire format in `docs/superpowers/specs/online-wire.md`). The `--coop-relay` client path above is the older
-  Python relay protocol of `server/`; the new client work (plan 2) speaks the new wire format.
+
+## Online play (2026-12-16)
+
+- Server: `server-rs/` (`skypc-server`: finder, friends, UDP relay; run-book `server-rs/docs/RUNBOOK.md`, wire format
+  `docs/superpowers/specs/online-wire.md`). None is deployed, so the address settings are empty by default. Online
+  window > Settings: server address, its signing name, relay address. Deploy the server of this branch before clients of
+  it (`join_accepted` carries the host's tag).
+- Playing: "My game" > Open my game lists the game; "Find a game" asks to join; "Friends" invites. The room's ticket
+  makes the game's connection (`online_play.{hpp,cpp}` over `skyonline::RelayLink`, end-to-end encrypted; the netplay
+  session runs over it as over UDP). The relay and the other players see the player's IP address.
+- Seamless (the default mode): open, join or accept at any time, also in the running game. A joiner arrives in town. Into
+  a dungeon they come only through the vote when someone sets out: there is no joining a running dungeon.
+- Story together: host and guest both open, join or accept **on the start screen** (the guest plays the host's save, so
+  their game must not be made yet). The host waits for the first guest, as by address.
+- Which mode: the host's (Co-op window); a guest follows it.
+- Status friends see: online, in town, in a dungeon (with its number), or "Open game" while a game is listed (read from
+  EU addresses).
+- A new request to join and a new invitation show a toast. "My game" lists the players; the host removes, a guest leaves.
+- Lost connection: a few seconds are bridged (messages are sent again, the relay connection is resumed). After 30 s of
+  silence the netplay session gives the player up (as by address); they join again. A host silent for 30 s loses the room.
+  A restarted game does not take its old place back yet (the link's `online_relay_*` / `online_e2e_*` files in the data
+  folder, swept when their credential expires, are what a later reconnect would use).
+- Limits **(call)**: relay names resolve to IPv4 only; the E2E state file is synced to disk on the game thread (at a new
+  session and every 1024 messages; a slow disk can show as a hitch).
+- Testing: `EOS_ONLINE_TEST=host|join` (and `EOS_ONLINE_TEST_AT=frame`) makes a run register, open and join by itself;
+  `tools/online_server.py` starts a local server. ctest `netplay_online`, `seamless_online` (need
+  `server-rs/target/release/skypc-server`: `./dev server build --release`).
 
 ## Own views online (done 2026-12-10)
 
@@ -375,7 +399,8 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   (5) restore, story advance and save blocking, (6) cutscenes with seen flags.
 
 ### Seamless: what is built (2026-12-11)
-- Start: Co-op window > Mode "Seamless" (or `--seamless` with `--coop-host`/`--coop-join`). Anyone joins at any time.
+- Start: Co-op window > Mode "Seamless" (or `--seamless` with `--coop-host`/`--coop-join`; online: see "Online play").
+  Anyone joins at any time.
 - Town: the others on the same map walk as their own Pokemon (`coop_ground.cpp walk_others`).
 - Runs (`coop_run.cpp`, `main.cpp run_tick`): the player whose game enters a dungeon asks ('Join the dungeon?'); joiners
   get the package and walk in. Their own hero joins the team. Afterwards own state is restored, XP/moves/items come home,

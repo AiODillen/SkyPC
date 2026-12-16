@@ -40,7 +40,7 @@ struct App {
     std::function<void(const SaveSpot&, const std::string&)> load_save_spot;
     std::function<std::string()> save_current_as_spot;  // copy the running game's save into save_spots/; returns its label ("" = failed)
     std::function<void()> quit;
-    // Co-op: starts the program again as host or guest, with the settings coop_relay / coop_join.
+    // Co-op: starts the program again as host or guest, with the setting coop_join.
     std::function<void(bool host)> coop_start;
 
     // Online (online_app.hpp): false in runs that are not the player's own play (nothing is then sent), and the hero's

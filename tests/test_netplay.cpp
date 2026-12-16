@@ -1,10 +1,14 @@
 // Co-op netplay core (game/src/netplay.cpp) over a fake network that loses, doubles and reorders datagrams: join and
 // refusal, the start data, the ordered input stream, no press lost, the host's flow control, the state-hash check.
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <random>
+#include <thread>
 
 #include "netplay.hpp"
+#include "netplay_session.hpp"
+#include "online_play.hpp"
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -117,6 +121,111 @@ void refusal() {
     s.join();  // the seat is free again
     CHECK(s.until([&] { return s.clients[1].start() != nullptr; }));
     CHECK(s.clients[1].slot() == 1);
+}
+
+// A seat whose player left is given to somebody new at once when the carrier says so (online play: the relay's PEER
+// message): the newcomer's messages must not be taken for the old one's (its link would never answer).
+void reseat() {
+    for (const bool forget : {false, true}) {
+        Session s(netplay::Start{"seamless", {}, {}});
+        s.host.name_seats();
+        s.join();
+        CHECK(s.until([&] { return s.clients[0].start() != nullptr; }));
+        s.clients[0].ready();
+        for (int i = 0; i < 400; i++) s.step();
+        // The player is gone without a word, and another is given the same seat (peer id).
+        s.cut[0] = true;
+        netplay::Client next("rev1 crc");
+        const auto step = [&] {
+            s.net.now += 5;
+            for (auto& [peer, d] : s.host.flush(s.net.now))
+                if (peer == 1) next.receive(d.data(), d.size(), s.net.now);
+            for (const Bytes& d : next.flush(s.net.now)) s.host.receive(1, d.data(), d.size(), s.net.now);
+        };
+        if (forget) s.host.forget(1);
+        for (int i = 0; i < 400 && !next.start(); i++) step();
+        if (!forget) {
+            CHECK(next.start() == nullptr);  // (why forget() is needed)
+            continue;
+        }
+        CHECK(next.start() != nullptr);
+        CHECK(next.slot() == 1);
+        CHECK(s.host.guests() == 1);
+    }
+    netplay::Host host("g", {});
+    host.forget(0), host.forget(7), host.forget(2);  // (nothing there: nothing happens)
+    CHECK(host.guests() == 0);
+}
+
+// The Session over a carrier, as the online play uses it: the host opens without waiting, a guest joins without blocking,
+// and a seat the carrier calls gone is free for whoever comes with that number next.
+void carried() {
+    struct Wires {
+        std::deque<std::pair<std::uint64_t, Bytes>> to_host, to_guest[2];
+        std::deque<std::uint64_t> gone;
+        int now = 0;  // which guest holds peer 1
+    } w;
+    netplay::Session::Carrier hc;
+    hc.send = [&](std::uint64_t, const Bytes& d) { w.to_guest[w.now].push_back({0, d}); };
+    hc.receive = [&](std::uint64_t& peer, Bytes& d) {
+        if (w.to_host.empty()) return false;
+        peer = w.to_host.front().first, d = w.to_host.front().second;
+        w.to_host.pop_front();
+        return true;
+    };
+    hc.gone = [&](std::uint64_t& peer) {
+        if (w.gone.empty()) return false;
+        peer = w.gone.front();
+        w.gone.pop_front();
+        return true;
+    };
+    const auto guest_carrier = [&](int n) {
+        netplay::Session::Carrier c;
+        c.send = [&w, n](std::uint64_t, const Bytes& d) {
+            if (w.now == n) w.to_host.push_back({1, d});
+        };
+        c.receive = [&w, n](std::uint64_t& peer, Bytes& d) {
+            if (w.to_guest[n].empty()) return false;
+            peer = 0, d = w.to_guest[n].front().second;
+            w.to_guest[n].pop_front();
+            return true;
+        };
+        return c;
+    };
+    std::string error;
+    auto host = netplay::Session::host(hc, "g", netplay::Start{"seamless", {}, {}}, 1, error, {}, 0);
+    CHECK(host != nullptr);
+    for (int n = 0; n < 2; n++) {
+        w.now = n;
+        auto guest = netplay::Session::joining(guest_carrier(n), "g", {7});
+        bool in = false;
+        netplay::Mail m;
+        for (int i = 0; i < 2000 && !in; i++) {
+            in = guest->joined();
+            host->poll(m);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK(in && guest->error().empty() && guest->slot() == 1 && guest->start().require == "seamless");
+        for (int i = 0; i < 200 && host->character(1) != Bytes{7}; i++) host->poll(m), std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        CHECK(host->character(1) == Bytes{7});
+        CHECK(host->present() == 3);
+        w.to_host.clear();
+        w.gone.push_back(1);  // (the guest itself is dropped without a goodbye below)
+        host->poll(m);
+        CHECK(host->present() == 1);
+        w.now = -1;  // nothing of the old guest's leaving reaches the host
+    }
+}
+
+// What friends see of the player's game.
+void presence() {
+    using Kind = skyonline::PresenceState::Kind;
+    CHECK(online_play::presence_of(false, -1, false).kind == Kind::Online);
+    CHECK(online_play::presence_of(true, -1, false).kind == Kind::Town);
+    CHECK(online_play::presence_of(true, -1, true).kind == Kind::Joinable);
+    CHECK(online_play::presence_of(false, 5, true).kind == Kind::Dungeon);  // never "joinable" from inside a dungeon
+    CHECK(online_play::presence_of(false, 5, false).dungeon == 5);
+    CHECK(online_play::presence_of(false, 999, false).dungeon == 255);
 }
 
 void junk() {
@@ -270,6 +379,9 @@ void receive_limit() {
 }  // namespace
 
 int main() {
+    reseat();
+    carried();
+    presence();
     receive_limit();
     mail(0);
     mail(20);

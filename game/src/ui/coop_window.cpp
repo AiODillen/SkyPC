@@ -34,8 +34,8 @@ std::unique_ptr<Document> make_coop_window() {
     auto window = std::make_unique<Modal>(Modal::Props{
         .title = "Co-op",
         .bodyText = "Seamless: everyone plays their own save and meets in town; going to a dungeon asks the others to join. "
-                    "Story together: one game from the host's save. Up to four players with the same SkyPC and ROM. With a relay "
-                    "server, join with the room code; without one, with the host's address.",
+                    "Story together: one game from the host's save. Up to four players with the same SkyPC and ROM. Here you "
+                    "join by the host's address (same network or an open port); over the internet, use the Online window.",
         .actions =
             {
                 ModalAction{.label = "Host",
@@ -68,8 +68,7 @@ std::unique_ptr<Document> make_coop_window() {
         if (app().save_settings) app().save_settings();
     });
     players.root()->SetId("coop-players");
-    text_row(pane, "Relay server", "coop.relay", "coop-relay", &Settings::coop_relay);
-    text_row(pane, "Join (address or code)", "coop.join", "coop-address", &Settings::coop_join);
+    text_row(pane, "Join (address:port)", "coop.join", "coop-address", &Settings::coop_join);
     return window;
 }
 

@@ -313,12 +313,6 @@ const Field kFields[] = {
     ENUM_FIELD("net.join_policy", net_join_policy, kJoinPolicies),
     BOOL_FIELD("net.auto_accept", net_auto_accept),
     BOOL_FIELD("net.appear_offline", net_appear_offline),
-    Field{"coop.relay", [](const Settings& s) { return s.coop_relay; },
-          [](Settings& s, const std::string& v) {
-              if (v.size() > 200 || v.find_first_of(" \t\r\n") != std::string::npos) return false;
-              s.coop_relay = v;
-              return true;
-          }},
     BOOL_FIELD("coop.seamless", coop_seamless),
     Field{"coop.join", [](const Settings& s) { return s.coop_join; },
           [](Settings& s, const std::string& v) {

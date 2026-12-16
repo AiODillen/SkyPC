@@ -1,5 +1,24 @@
 # Explorers of Sky port status
 
+## 2026-12-16: online play through the new server (branch `online`)
+
+**Done**
+- The game plays through `server-rs/` (`docs/COOP.md` "Online play"): Open my game, Find a game, invitations; seamless at
+  any time, story together from the start screen. `game/src/online_play.{hpp,cpp}` drives `skyonline::RelayLink` as the
+  netplay session's carrier. Join/invite toasts, players in "My game" (remove/leave), presence status.
+- Removed: `--coop-relay`, room codes, `coop.relay`, `server/skypc_relay.py` and its test and Dockerfile. LAN
+  (`--coop-join address:port`) is unchanged.
+- Server: `join_accepted` now carries the host's tag (deploy the server before the clients; nothing is deployed).
+- ctest `netplay_online` and `seamless_online` pass: two game processes through a local `skypc-server` on loopback.
+
+**Broken / open**
+- Not tried over a real network, on Windows or macOS, or by a person. Story together online from the start screen's UI is
+  not covered by a test (the test uses `EOS_ONLINE_TEST`).
+- No reconnect to a running game after a restart or after 30 s of silence (owner asked for it 2026-12-16: own design).
+
+**Next**
+- Design reconnecting to a running dungeon (co-op and seamless).
+
 ## 2026-12-13: online server image, run-book, licensing (branch `online`)
 
 **Done**

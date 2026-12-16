@@ -90,8 +90,11 @@ target_compile_definitions(test_online_ui_text PRIVATE SERVER_SRC="${PROJECT_SOU
 add_test(NAME online_ui_text COMMAND test_online_ui_text)
 
 # Co-op netplay core: join, ordered input stream, hash check, over a lossy fake network.
-add_executable(test_netplay test_netplay.cpp ${PROJECT_SOURCE_DIR}/game/src/netplay.cpp)
+add_executable(test_netplay test_netplay.cpp ${PROJECT_SOURCE_DIR}/game/src/netplay.cpp
+  ${PROJECT_SOURCE_DIR}/game/src/netplay_session.cpp)
 target_include_directories(test_netplay PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+find_package(Threads REQUIRED)
+target_link_libraries(test_netplay PRIVATE Threads::Threads $<$<BOOL:${WIN32}>:ws2_32>)
 add_test(NAME netplay COMMAND test_netplay)
 
 # The update check's release list, version comparison and notes (no network needed).
@@ -291,7 +294,6 @@ if(Python3_FOUND)
   add_test(NAME http COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_http.py $<TARGET_FILE:test_http_cli>)
   set_tests_properties(http PROPERTIES SKIP_RETURN_CODE 77)
   add_test(NAME online_server COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/server/test_server.py)
-  add_test(NAME online_relay COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/server/test_relay.py)
 endif()
 
 # Scenario tests (tools/scenario_test.py, one per tests/scenarios/*.txt): headless play from a test save in scenarios/
@@ -316,10 +318,12 @@ if(TARGET skypc AND FFCC_ROM)
       --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff>
       --out ${CMAKE_BINARY_DIR}/scenario_out/netplay)
   set_tests_properties(netplay_loopback PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
-  add_test(NAME netplay_relay COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py --relay
+  # The same, the two meeting through a local skypc-server (accounts, open game, join request, relay): the online way.
+  # Skipped where server-rs/target/release/skypc-server is missing.
+  add_test(NAME netplay_online COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py --online
       --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff>
-      --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_relay)
-  set_tests_properties(netplay_relay PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+      --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_online)
+  set_tests_properties(netplay_online PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   # The two in different rooms, enemies attacking the guest: the games stay the same (pictures to look at beside them).
   add_test(NAME netplay_rooms COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py
       --rooms EOS_WARP_MONSTER=6,2 --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM}
@@ -361,6 +365,10 @@ if(TARGET skypc AND FFCC_ROM)
   add_test(NAME seamless_town COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/seamless_test.py
     --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --out ${CMAKE_BINARY_DIR}/scenario_out/seamless_town)
   set_tests_properties(seamless_town PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+  # The town, the two meeting through a local skypc-server while their games already run.
+  add_test(NAME seamless_online COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/seamless_test.py --online
+    --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --out ${CMAKE_BINARY_DIR}/scenario_out/seamless_online)
+  set_tests_properties(seamless_online PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   # Two saves: one goes to a dungeon, the other joins from town; both must stay in the same state.
   add_test(NAME seamless_run COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/seamless_test.py --run
     --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --out ${CMAKE_BINARY_DIR}/scenario_out/seamless_run

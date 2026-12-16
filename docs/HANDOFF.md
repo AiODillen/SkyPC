@@ -118,6 +118,14 @@ runs the tests that cover the change (`./dev port test -R <regex>`).
 - Debugging a mismatch: dump `net_hash`'s bytes on both sides and compare by section; log `Rand16Bit` callers (r14).
 - Test switches: `EOS_SEAMLESS_VOTE=join|stay`, `EOS_SEAMLESS_SHOT=png` (real window, then Enter).
 
+## Online play (branch `online`) - 2026-12-16
+- `docs/COOP.md` "Online play". Layers: `skyonline::Service` (finder, friends; own threads), `skyonline::RelayLink`
+  (E2E over UDP; game thread, never blocks), `online_play::Play` (one visit: ticket -> link -> `netplay::Session::Carrier`),
+  `main.cpp` (`connect_coop`, `online_play_tick` every frame also while waiting, `online_session_tick` between frames).
+- Trap: the server facts that shape reconnecting: the relay drops a member idle for 30 s and closes a room whose host is
+  idle; netplay gives a silent peer up after `kLinkTimeoutMs` (30 s).
+- Tests: `netplay_online`, `seamless_online` (`tools/online_server.py`; build the server first).
+
 ## Co-op online (branch `online`) - 2026-12-11
 - Own characters `coop_character.cpp` (+ main.cpp `bring_home`/`keep_result`), town `coop_ground.cpp`, ready check
   main.cpp `ready_check`. Test switches: `EOS_TEST_CHARACTER=<.coopchar>`, `EOS_TEST_GUEST_ITEM`, `EOS_COOP_NO_READY`.
@@ -937,7 +945,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Packaging: AppImage built + smoke OK 2026-10-27 (`tools/package.py linux`, Docker; `SKYPC_ENGINE=podman` and `--prepare-only` since 2026-11-19), Windows exe (cross-built on Linux: `./dev x python tools/package.py windows --accept-ms-license`, zip builds, setup + start screen verified under Proton 2026-11-25, not yet on a real Windows PC; CI job `package-windows` 2026-11-24 never run), macOS dmg (see docs/PACKAGING.md); CI check for no game data
 - [ ] Achievements: [x] local list, window, pop-ups, warnings and RecompLauncher channel (2026-11-30, first release 0.6.5), [ ] late-game flags on a real save, [ ] real RecompLauncher check and list submission
 - [ ] Mod support: SkyTemple ROMs; native hook API
-- [ ] Co-op, both players lead (design agreed 2026-12-01, `docs/COOP.md` build order): [x] camera check (position per player is safe, target is not; ctest `coop_camera`), [x] ownership + router, turn by turn (2a, `game.coop`), [x] moves shown together (2b), [x] free roam (2c), [ ] per-player port menus, [x] loopback netplay (2026-12-10, `--coop-host` / `--coop-join`), [ ] own views ([x] online camera per player, [ ] local split screen), [x] netplay UI, [x] 4 players, [x] fights scale, [x] one-page bag per player, [ ] guests bring their own character (docs/COOP.md), [ ] relay ([x] server and tests `server/skypc_relay.py`, 2026-12-09; [x] client (`--coop-relay`, 2026-12-10), [ ] deployed)
+- [ ] Co-op, both players lead (design agreed 2026-12-01, `docs/COOP.md` build order): [x] camera check (position per player is safe, target is not; ctest `coop_camera`), [x] ownership + router, turn by turn (2a, `game.coop`), [x] moves shown together (2b), [x] free roam (2c), [ ] per-player port menus, [x] loopback netplay (2026-12-10, `--coop-host` / `--coop-join`), [ ] own views ([x] online camera per player, [ ] local split screen), [x] netplay UI, [x] 4 players, [x] fights scale, [x] one-page bag per player, [ ] guests bring their own character (docs/COOP.md), online play ([x] `server-rs`, [x] client 2026-12-16, [ ] deployed, [ ] reconnect to a running dungeon)
 - [x] 2026-12-10 Co-op Host / Join screens (COOP.md step 6); [ ] tried by two people over a real network; [ ] relay deployed
 
 ## Working agreements

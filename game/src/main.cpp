@@ -85,7 +85,9 @@ const char kStoryPoints[] =
 #include "ui/overlay.hpp"
 #include "process.hpp"
 #include "ds_compare.hpp"
+#include "online_play.hpp"
 #include "ui/online_app.hpp"
+#include "ui/online_text.hpp"
 #include "ui/prelaunch.hpp"
 #include "update_check.hpp"
 #include "ui/preset.hpp"
@@ -2442,7 +2444,6 @@ private:
             if (!save_path_.empty()) args.insert(args.end(), {"--save-file", save_path_.string()});
             if (hosting) args.insert(args.end(), {"--coop-host", std::to_string(kCoopPort)});
             else args.insert(args.end(), {"--coop-join", settings.coop_join});
-            if (!settings.coop_relay.empty()) args.insert(args.end(), {"--coop-relay", settings.coop_relay});
             if (settings.coop_seamless) args.push_back("--seamless");
             args.push_back("--coop-from-menu");
             if (exe.empty() || !proc::respawn(exe, args)) show_error("Co-op did not start", "Could not start the program again.");
@@ -2453,6 +2454,7 @@ private:
         a.status = status;
         a.game_running = [this] { return runtime_ != nullptr; };
         a.start_game = [this] { game_built(); };
+        install_room_hooks();
         if (!ui::initialize()) {
             std::fprintf(stderr, "the menu is unavailable\n");
             ui::host::shutdown();
@@ -2510,8 +2512,9 @@ public:
 
 public:
     // Game thread: the start screen alone, with no game behind it yet (the ROM is chosen and the game built here). True
-    // when a game can start, false when the player quits.
-    bool run_start_screen(const std::filesystem::path& startup_rom = {}) {
+    // when a game can start, false when the player quits. `loaded`: the game is there already (a ROM on the command line);
+    // only an online room is waited for.
+    bool run_start_screen(const std::filesystem::path& startup_rom = {}, bool loaded = false) {
         start_requested_ = false;
         presenter_.set_vsync(true);
         if (!startup_rom.empty() && ui_ready_) ui::rom_setup::use_rom(startup_rom.string());
@@ -2526,6 +2529,9 @@ public:
             if (!after_events()) break;
             present_ui_only();
             if (unpaced) SDL_Delay(8);
+            online_play_tick();
+            // A room ticket: the game starts and connect_coop takes the room (a join or an accepted friend on this screen).
+            if (play_.visit() && !play_.over() && (loaded || status.state == setup::State::Ready)) start_requested_ = true;
         }
         return start_requested_ && !quit_requested_;
     }
@@ -2542,6 +2548,7 @@ public:
         if (!after_events()) return false;
         present_ui_only();
         if (unpaced) SDL_Delay(8);
+        online_play_tick();
         return !quit_requested_;
     }
 
@@ -2818,14 +2825,16 @@ private:
     // Co-op guest: sends this player's pad, then plays what the host's router made of everybody's.
     bool net_frame() {
         netplay::Frame f;
-        if (!net_->next_frame(local_pad(), f, [this] { return pump_events(); })) {
+        if (!net_->next_frame(local_pad(), f, [this] { return session_idle(); })) {
             if (run_phase_ == Run::On && !quit_requested_) {  // (seamless: the game goes on)
                 run_alone("the one who started it is gone");
                 update_input();
                 return true;
             }
             std::fprintf(stderr, "coop: the session is over (%s)\n", net_->error().empty() ? "stopped" : net_->error().c_str());
-            net_over_ = net_->error().empty() ? "The host ended the game." : net_->error();
+            net_over_ = online_story_ && play_.over() ? "The connection to the game was lost."
+                        : net_->error().empty()         ? "The host ended the game."
+                                                        : net_->error();
             return false;
         }
         if (f.number != frames_ + 1 - net_base_) {
@@ -2918,6 +2927,7 @@ private:
         const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
         bool ok = false;
         while (!(ok = done()) && !cancelled && std::chrono::steady_clock::now() < until && pump_events()) {
+            online_play_tick();
             if (seamless_) seamless_dispatch();
             present_waiting();
             SDL_Delay(10);
@@ -3066,6 +3076,7 @@ private:
                 ui::push_document(std::move(modal));
                 const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
                 for (int turns = 0; !decided && std::chrono::steady_clock::now() < until && pump_events(); ++turns) {
+                    online_play_tick();
                     seamless_dispatch();
                     if (const char* shot = std::getenv("EOS_SEAMLESS_SHOT")) {  // (testing: a picture, then Enter)
                         if (turns == 100) script_shot_ = shot;
@@ -3098,6 +3109,7 @@ private:
     // The package message: u8 players, u8 yours, 3 characters (zeroes: none), u16 length + settings line, the game state.
     void send_package(const std::vector<uint8_t>& state) {
         const std::string require = settings_line();
+        play_.before_big_send();
         for (int k = 0; k < run_joiners_; ++k) {
             std::vector<uint8_t> m{'K', uint8_t(1 + run_joiners_), uint8_t(k + 1)};
             for (int c = 0; c < 3; ++c) {
@@ -3322,7 +3334,14 @@ private:
             std::fprintf(stderr, "seamless: the session is over (%s)\n", seamless_->error().c_str());
             ui::push_toast({"warning", "Seamless play ended", seamless_->error(), std::chrono::seconds(8)});
             for (int k = 1; k < 4; ++k) coop::set_other(k, {});
+            const bool ended = seamless_->error() == "the host ended the session";
             seamless_.reset();  // (the game goes on alone)
+            if (online_visit_) {
+                // Said goodbye: the visit is over. Gone silent: the link's files stay, so that it can be taken up again.
+                if (ended) play_.leave();
+                else play_.drop();
+                online_visit_ = 0;
+            }
             return;
         }
         if (frames_ % 3) return;
@@ -3339,6 +3358,8 @@ private:
 
     // Co-op: the state both sides should have after this frame.
     void net_check() {
+        online_play_tick();
+        online_session_tick();
         if (seamless_) seamless_tick();
         else if (run_phase_ != Run::None || go_home_at_) run_tick();
         if (frames_ % 600 == 599) bring_home(), keep_character();
@@ -3390,11 +3411,13 @@ private:
     }
 
 public:
-    int coop_port = 0;                        // --coop-host, --coop-join, --coop-relay
-    std::string coop_address, coop_relay;
+    int coop_port = 0;                        // --coop-host, --coop-join
+    std::string coop_address;
     bool coop_seamless = false;               // --seamless: own games, the others only visit (docs/COOP.md)
     bool coop_from_menu = false;              // started by the Co-op window: giving up goes back to the start screen
     bool explicit_rom = false;                // the ROM was named on the command line
+
+    bool has_online_room() const { return play_.visit() != 0; }
 
     std::string settings_line() const {
         std::string line = "language=" + std::to_string(int(settings.language));
@@ -3402,23 +3425,41 @@ public:
         return line;
     }
 
-    // Connects to the other player before the game is made, the interface showing how it stands. False: no session
-    // (given up or failed): the program ends, or starts again without co-op.
+    // Story together: what both games must have, and nothing of it goes into the player's settings file.
+    void story_settings(ntr::RuntimeOptions& options, int players) {
+        settings.coop = true;
+        if (players) settings.coop_players = std::clamp(players, 2, 4);
+        settings.layout.layout = video::Layout::Single;
+        settings.online_enabled = false;  // (invasions and bounties would change one side's game only)
+        options.same_console = true;
+        settings_path.clear();  // (the session forces some settings, and a guest takes the host's)
+    }
+
+    // Connects to the others before the game is made, the interface showing how it stands: by address (--coop-host,
+    // --coop-join) or in the online room the player has a ticket for (online_play.hpp; a guest then plays as the host
+    // does, story together or seamless). False: no session (given up or failed): the program ends, or starts again
+    // without co-op.
     bool connect_coop(const std::vector<uint8_t>& rom, ntr::RuntimeOptions& options) {
         const auto settings_line = [this] { return this->settings_line(); };
-        const std::string require = settings_line();
         const std::string id = report::version() + " " + ntr::crc32_hex(ntr::crc32(rom));
-        const bool hosting = coop_port != 0;
-        const int guests = coop_seamless ? 0 : std::clamp(settings.coop_players, 2, 4) - 1;
+        const bool online = play_.visit() != 0;
+        const bool hosting = online ? play_.hosting() : coop_port != 0;
+        bool seamless = online ? settings.coop_seamless : coop_seamless;
+        if (online && hosting && !seamless) {
+            story_settings(options, 0);
+            apply_settings();
+        }
+        const std::string require = settings_line();
+        const int guests = seamless ? 0 : std::clamp(settings.coop_players, 2, 4) - 1;
         const std::string others = guests == 1 ? "player 2" : std::to_string(guests) + " players";
         const std::string waiting = hosting ? "Waiting for " + others : "Joining";
         bool cancelled = false;
         ui::Modal* box = nullptr;
-        if (ui_ready_) {
+        if (ui_ready_ && !(online && hosting && seamless)) {  // (a seamless host waits for nobody)
             const auto give_up = [&cancelled](ui::Modal& m) { cancelled = true, m.pop(); };
             auto modal = std::make_unique<ui::Modal>(ui::Modal::Props{
                 .title = waiting,
-                .bodyText = !coop_relay.empty() ? "Asking the relay " + coop_relay + "."
+                .bodyText = online    ? (hosting ? "The others join your open game." : "Connecting to the host's game.")
                             : hosting ? "The others join with this computer's address and port " + std::to_string(coop_port) + " (UDP)."
                                       : "Looking for the host at " + coop_address + ".",
                 .actions = {ui::ModalAction{.label = "Cancel", .onPressed = give_up, .id = "coop-cancel"}},
@@ -3427,37 +3468,41 @@ public:
             box = modal.get();
             ui::push_document(std::move(modal));
         }
-        const auto idle = [this, &cancelled] { return ui_frame() && !cancelled; };
+        const auto idle = [this, &cancelled] { return ui_frame() && !cancelled && !play_.over(); };
         std::string error;
         std::unique_ptr<netplay::Session> session;
-        idle();  // (the window shows before the relay is asked)
+        idle();  // (the window shows first)
+        const netplay::Start start = seamless ? netplay::Start{kSeamless, {}, {}} : netplay::Start{require, options.save_data, options.wifi_settings};
         if (hosting) {
-            if (coop_relay.empty()) std::fprintf(stderr, "coop: waiting for %s on UDP port %d\n", others.c_str(), coop_port);
-            session = netplay::Session::host(
-                uint16_t(coop_port), id,
-                coop_seamless ? netplay::Start{kSeamless, {}, {}} : netplay::Start{require, options.save_data, options.wifi_settings},
-                600, error, coop_relay,
-                [&](const std::string& code) {
-                    std::fprintf(stderr, "coop: room code %s, waiting for %s\n", code.c_str(), others.c_str());
-                    if (box && !cancelled) box->set_body_text("Room code: " + code + ". The others join with it.");
-                    if (coop_seamless) ui::push_toast({"info", "Room code " + code, "Others join with it at any time.", std::chrono::seconds(30)});
-                },
-                idle, guests);
+            if (online) {
+                session = netplay::Session::host(play_.carrier(), id, start, 600, error, idle, guests);
+            } else {
+                std::fprintf(stderr, "coop: waiting for %s on UDP port %d\n", others.c_str(), coop_port);
+                session = netplay::Session::host(uint16_t(coop_port), id, start, 600, error, idle, guests);
+            }
         } else {
-            const std::vector<uint8_t> own = coop_seamless ? std::vector<uint8_t>{} : character_to_bring();
-            session = netplay::Session::join(coop_address, id, 60, error, coop_relay, idle, own);
-            if (session && (session->start().require == kSeamless) != coop_seamless) {
-                error = coop_seamless ? "that game is online co-op, not seamless" : "that game is seamless play";
+            const std::vector<uint8_t> own = !online && seamless ? std::vector<uint8_t>{} : character_to_bring();
+            session = online ? netplay::Session::join(play_.carrier(), id, 60, error, idle, own)
+                             : netplay::Session::join(coop_address, id, 60, error, idle, own);
+            if (session && online) {
+                seamless = session->start().require == kSeamless;  // (as the host plays)
+                if (!seamless) {
+                    story_settings(options, 0);
+                    apply_settings();
+                }
+            }
+            if (session && (session->start().require == kSeamless) != seamless) {
+                error = seamless ? "that game is online co-op, not seamless" : "that game is seamless play";
                 session.reset();
             }
-            if (session && !coop_seamless) {
+            if (session && !seamless) {
                 apply_emulation_settings(settings, session->start().require);
                 if (session->start().require != settings_line()) {
                     error = "cannot use the host's settings\n  host: " + session->start().require + "\n  here: " + settings_line();
                     session.reset();
                 }
             }
-            if (session && !coop_seamless) {
+            if (session && !seamless) {
                 options.save_data = session->start().save;
                 options.wifi_settings = session->start().console;
                 read_only_save = true;  // (it is the host's game)
@@ -3465,13 +3510,20 @@ public:
         }
         if (box && !cancelled) box->pop();
         if (!session) {
+            if (online && play_.over()) error = "the connection did not come about";
             std::fprintf(stderr, "coop: %s\n", cancelled ? "cancelled" : error.c_str());
+            if (online) play_.leave();
             if (!cancelled) tell("Co-op did not start", error);
-            if (coop_from_menu && !quit_requested_) back_to_start();
+            if ((coop_from_menu || (online && !online_test_role())) && !quit_requested_) back_to_start();
             return false;
         }
         std::fprintf(stderr, "coop: connected\n");
-        if (coop_seamless) {
+        if (online) {
+            online_visit_ = play_.visit();
+            online_story_ = !seamless;
+            if (!online_test_role()) coop_from_menu = true;  // (when it ends: back to the start screen)
+        }
+        if (seamless) {
             run_game_ = id;
             seamless_ = std::move(session);
             cfie::seamless = true;
@@ -3479,6 +3531,190 @@ public:
         }
         start_netplay(std::move(session));
         return true;
+    }
+
+    // ---- online play (online_play.hpp; docs/COOP.md "Online") ----
+
+    // Testing: EOS_ONLINE_TEST=host|join makes a run do by itself what the player does in the Online window: register,
+    // open a game, or ask to join the first one listed (from frame EOS_ONLINE_TEST_AT on). Never set in normal play.
+    static const char* online_test_role() {
+        static const char* const role = std::getenv("EOS_ONLINE_TEST");
+        return role;
+    }
+    // Such a run of a story-together game waits for its room before the game is made.
+    bool online_test_waits() const { return online_test_role() && !settings.coop_seamless && !std::getenv("EOS_ONLINE_TEST_AT"); }
+
+    void online_test_step(skyonline::Service& service) {
+        static const char* const at = std::getenv("EOS_ONLINE_TEST_AT");
+        const uint64_t now = SDL_GetTicks();
+        if (now < online_test_next_) return;
+        online_test_next_ = now + 500;
+        const bool host = std::string_view(online_test_role()) == "host";
+        const skyonline::Snapshot s = service.snapshot();
+        if (!s.last_error.empty()) std::fprintf(stderr, "online test: %s\n", s.last_error.c_str());
+        if (s.state == skyonline::ServiceState::NeedsAccount) {
+            netapp::post(skyonline::Command::registration(host ? "Hosting" : "Joining"));
+            online_test_next_ = now + 2000;  // (the server's rate limit per address)
+            return;
+        }
+        if (s.state != skyonline::ServiceState::Online || (at && frames_ < std::strtoull(at, nullptr, 10))) return;
+        if (play_.visit()) return;
+        if (host && s.own_listing_id.empty()) {
+            skyonline::ListingSpec spec;
+            spec.slots = 3;
+            spec.build = netapp::build_id();
+            spec.rom = netapp::rom_id();
+            netapp::post(skyonline::Command::publish_listing(spec));
+            online_test_next_ = now + 3000;
+        } else if (!host) {
+            if (std::any_of(s.outgoing_joins.begin(), s.outgoing_joins.end(),
+                            [](const skyonline::OutgoingJoin& j) { return j.state == skyonline::OutgoingJoin::State::Waiting; }))
+                return;
+            if (!s.listings.empty() && online_test_listed_) {
+                netapp::post(skyonline::Command::join_listing(s.listings.front().id));
+                online_test_listed_ = false;
+            } else {
+                netapp::post(skyonline::Command::refresh_listings());
+                online_test_listed_ = true;
+            }
+            online_test_next_ = now + 1500;
+        }
+    }
+
+    // Every frame, also while something is waited for: the relay link and what it says, and what friends see. Never ends a
+    // netplay session (that is online_session_tick's, between frames).
+    void online_play_tick() {
+        if (online_leave_wanted_) {
+            online_leave_wanted_ = false;
+            if (!online_story_ || (net_ && net_->hosting())) online_leave();
+            else play_.leave();  // (a shared story's guest: session_idle ends the game)
+        }
+        const std::shared_ptr<skyonline::Service> service = netapp::service();
+        play_.tick(service, settings.net_relay, netapp::data_dir());
+        for (const online_play::Note& n : play_.take_notes()) online_note(n.title, n.text, n.bad);
+        if (!service) return;
+        if (online_test_role()) online_test_step(*service);
+        const uint64_t now = SDL_GetTicks();
+        if (now < online_status_next_) return;
+        online_status_next_ = now + 500;
+        int dungeon = -1;
+        if (runtime_ && runtime_->overlay_loaded(29)) {  // (EU addresses)
+            const uint32_t d = runtime_->peek32(0x02354138);  // DUNGEON_PTR
+            if (d >= 0x02000000 && d < 0x02400000 && runtime_->peek8(d + 0x749)) dungeon = int(runtime_->peek8(d + 0x748));
+        }
+        service->set_status(online_play::presence_of(runtime_ && ground_, dungeon, !service->snapshot().own_listing_id.empty()));
+    }
+
+    void online_note(const std::string& title, const std::string& message, bool bad) {
+        std::fprintf(stderr, "online: %s%s%s\n", title.c_str(), online_test_role() ? ": " : "", online_test_role() ? message.c_str() : "");
+        if (!ui_ready_) return;
+        std::string text = netui::clean_text(message, 240);  // (tags are other players' words)
+        if (!text.empty() && text.front() == '<') text.insert(0, " ");
+        ui::push_toast({bad ? "warning" : "info", title, std::move(text), std::chrono::seconds(6)});
+    }
+
+    // The netplay session's waits: given up when its online connection has ended for good or was left.
+    bool session_idle() {
+        if (online_story_) {
+            online_play_tick();
+            if (play_.visit() != online_visit_ || play_.over()) return false;
+        }
+        return pump_events();
+    }
+
+    // Between frames of a running game: the netplay session of the current visit (seamless play; a story shared from the
+    // start screen is connect_coop's).
+    void online_session_tick() {
+        const uint64_t visit = play_.visit();
+        if (online_visit_ && (visit != online_visit_ || play_.over())) end_online_session();
+        if (!visit) return;
+        if (play_.over()) return play_.drop();  // (the link has dealt with its files)
+        if (coop_port || !coop_address.empty()) {
+            online_note("Online play", "This game is already in a co-op session by address.", true);
+            return play_.leave();
+        }
+        const std::string id = report::version() + " " + ntr::crc32_hex(checkpoint_rom_);
+        if (visit != online_visit_) {
+            online_visit_ = visit;
+            online_story_ = false;
+            if (seamless_ || net_) {
+                online_note("Online play", "Already playing together.", true);
+                return online_leave();
+            }
+            std::string error;
+            if (play_.hosting()) {
+                if (!settings.coop_seamless) {
+                    online_note("Online play", "To play your story together, open your game from the start screen.", true);
+                    return online_leave();
+                }
+                seamless_joined(netplay::Session::host(play_.carrier(), id, netplay::Start{kSeamless, {}, {}}, 0, error, {}, 0), id);
+            } else {
+                joining_ = netplay::Session::joining(play_.carrier(), id);
+                joining_since_ = SDL_GetTicks();
+            }
+        }
+        if (!joining_) return;
+        if (joining_->joined()) {
+            if (joining_->start().require != kSeamless) {
+                online_note("Cannot join", "That game shares the host's story: join it from the start screen.", true);
+                return online_leave();
+            }
+            seamless_joined(std::move(joining_), id);
+        } else if (!joining_->error().empty() || SDL_GetTicks() - joining_since_ > 60000) {
+            online_note("Cannot join", joining_->error().empty() ? "The host does not answer." : joining_->error(), true);
+            online_leave();
+        }
+    }
+
+    void seamless_joined(std::unique_ptr<netplay::Session> session, const std::string& id) {
+        if (!session) return online_leave();
+        run_game_ = id;
+        seamless_ = std::move(session);
+        seamless_present_ = 0;
+        cfie::seamless = true;
+        std::fprintf(stderr, "coop: connected\n");
+    }
+
+    // The session of a visit that is over or was left ends; the game goes on alone.
+    void end_online_session() {
+        joining_.reset();
+        online_visit_ = 0;
+        if (online_story_) return;  // (a shared story ends through its own waits: session_idle)
+        if (!seamless_) return;
+        if (run_phase_ != Run::None) run_alone("the connection is gone");
+        for (int k = 1; k < 4; ++k) coop::set_other(k, {});
+        seamless_.reset();
+        std::fprintf(stderr, "seamless: the online game is over\n");
+    }
+
+    // The player ends it ("Leave"): the goodbye goes through the link before the link goes.
+    void online_leave() {
+        if (online_story_ && net_ && net_->hosting()) net_.reset();
+        end_online_session();
+        play_.leave();
+    }
+
+    // At the end of the program's game: the session's goodbye, then the room's.
+    void close_online() {
+        joining_.reset();
+        // A shared story that ended because the other side went silent: no goodbye to the room, the link's files stay (so
+        // that a reconnect can take the visit up again).
+        if (online_story_ && !net_over_.empty() && net_over_ != "the host ended the session") play_.drop();
+        if (online_visit_) seamless_.reset(), net_.reset();
+        online_visit_ = 0;
+        play_.shutdown();
+    }
+
+    void install_room_hooks() {
+        netapp::RoomHooks hooks;
+        hooks.members = [this] {
+            std::vector<netapp::Member> out;
+            for (const skyonline::MemberInfo& m : play_.members()) out.push_back({int(m.slot), m.tag});
+            return out;
+        };
+        hooks.kick = [this](int slot) { play_.kick(uint8_t(slot)); };
+        hooks.leave = [this] { online_leave_wanted_ = true; };  // (from inside the window: carried out between frames)
+        netapp::set_room_hooks(std::move(hooks));
     }
 
     std::filesystem::path character_path() const { return std::filesystem::path(save_path_) += ".coopchar"; }
@@ -4402,7 +4638,7 @@ private:
         float lx = 0, ly = 0;
         if (net_) {  // (co-op host: player 2 is the guest)
             netplay::Pad p;
-            if (!net_->guest_pad(who, p, [this] { return pump_events(); })) {
+            if (!net_->guest_pad(who, p, [this] { return session_idle(); })) {
                 if (!(net_left_ & 1u << who)) {
                     net_left_ |= 1u << who;
                     const std::string name = "Player " + std::to_string(who + 1);
@@ -5251,6 +5487,13 @@ public:
     // Co-op netplay (netplay_session.hpp): null when playing alone.
     std::unique_ptr<netplay::Session> net_;
     std::unique_ptr<netplay::Session> seamless_;  // seamless play: presence and messages, no shared game
+    online_play::Play play_;                      // the online room (online_play.hpp)
+    std::unique_ptr<netplay::Session> joining_;   // seamless: joining an online host while the game runs
+    uint64_t online_visit_ = 0;                   // the play_ visit the session belongs to (0: none)
+    bool online_story_ = false;                   // ... and it shares the host's story
+    bool online_leave_wanted_ = false;
+    uint64_t joining_since_ = 0, online_status_next_ = 0, online_test_next_ = 0;
+    bool online_test_listed_ = false;
     uint64_t seamless_seen_[4] = {}, seamless_ground_ = 0;
     unsigned seamless_present_ = 0;
     // A shared dungeon run (coop_run.cpp): the player who starts it is run player 0, joiners 1-3.
@@ -6005,7 +6248,6 @@ int main(int argc, char** argv) {
                      "  --follow-input                       with --load-bug-state: be the DS comparison window (input from stdin)\n"
                      "  --coop-host <udp port>               two-player co-op: wait for a player, who plays this save\n"
                      "  --coop-join <address:port>           join one (same version, ROM and settings)\n"
-                     "  --coop-relay <address:port>          connect through a relay: the host gets a room code, join takes it\n"
                      "  --ignore-bug-state-version          debug a report in a modified build; memory check still required\n"
                      "  --verify-bug-state                   exit after verifying the restored memory\n"
                      "  --report-at-frame <n>                make a problem report at frame n, as the menu's Bug dump does\n"
@@ -6082,7 +6324,6 @@ int main(int argc, char** argv) {
     int coop_port = 0;          // --coop-host
     int coop_players = 0;       // --coop-players (0: the setting)
     std::string coop_address;   // --coop-join
-    std::string coop_relay;     // --coop-relay: both go through it; --coop-join then takes the room code
     bool host_coop_from_menu = false;
     bool seamless = false;      // --seamless: with --coop-host/--coop-join
     uint64_t ds_compare_at = 0;
@@ -6106,8 +6347,6 @@ int main(int argc, char** argv) {
             host_coop_from_menu = true;
         else if (a == "--seamless")
             seamless = true;
-        else if (a == "--coop-relay" && i + 1 < argc)
-            coop_relay = argv[++i];
         else if (a == "--ds-compare")
             ds_compare_at = 1;
         else if (a == "--ds-compare-at-frame" && has_value)
@@ -6620,6 +6859,7 @@ int main(int argc, char** argv) {
     // The online service (ui/online_app.hpp) only in the player's own play: not in a replay or an input-script run, not in
     // a second window of the same game and not when the save is only read.
     host.net_allowed = bug_state_path.empty() && !follow_input && !read_only_save && host.script.empty();
+    if (SdlHost::online_test_role()) host.net_allowed = true;  // (testing: the two-game online runs are scripted)
     host.dump_movie_dir = dump_movie_dir;
     host.unpaced = !bug_state_path.empty() || unpaced;
     if (coop_port || !coop_address.empty()) {
@@ -6639,7 +6879,7 @@ int main(int argc, char** argv) {
             host.settings_path.clear();
         }
         host.coop_seamless = seamless;
-        host.coop_port = coop_port, host.coop_address = coop_address, host.coop_relay = coop_relay;
+        host.coop_port = coop_port, host.coop_address = coop_address;
     }
     {
         // Only unattended runs: unpaced, with screenshots scheduled or a script that ends by itself (--exit-after-frames:
@@ -6729,7 +6969,9 @@ int main(int argc, char** argv) {
                 quit = true;
                 g.rc = 2;
             }
-            if (g.loaded && !quit && (host.coop_port || !host.coop_address.empty()) && !host.connect_coop(g.rom, g.options)) {
+            if (g.loaded && !quit && host.online_test_waits() && !host.run_start_screen({}, true)) quit = true;
+            // (by address, or a room ticket from the start screen)
+            if (g.loaded && !quit && (host.coop_port || !host.coop_address.empty() || host.has_online_room()) && !host.connect_coop(g.rom, g.options)) {
                 quit = true;
                 g.rc = 1;
             }
@@ -6755,6 +6997,7 @@ int main(int argc, char** argv) {
                 host.attach(runtime.get());
                 g.rc = runtime->run();
                 if (g.restoring && !host.restore_ok) g.rc = 2;
+                host.close_online();  // (the goodbyes, while the game is still there)
                 host.detach();
                 runtime.reset();  // writes the exit reports (interpreter coverage, function profile); frees the GL renderer
                 host.coop_over();

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Co-op netplay over loopback (docs/COOP.md step 4): a host and a guest process play one dungeon. The host's script walks
 the leader right, the guest's own script walks the partner up. Both must stay in the same state (hashes, no DESYNC), end
-with the same picture, and the partner must have walked by the guest's input. With --relay, the two meet through a local
-relay (server/skypc_relay.py) by room code.
+with the same picture, and the partner must have walked by the guest's input. With --online, the two meet through a
+local skypc-server (tools/online_server.py): accounts, an open game, a join request and the relay, as in real play.
 
   python3 tools/netplay_test.py --skypc build/game/skypc --rom ROM --image-diff build/tests/image_diff --out DIR [--save F]
 
@@ -17,6 +17,8 @@ import subprocess
 import sys
 import time
 
+import online_server
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 END = 4200  # (long enough for the two to walk apart and for the floor's monsters to act)
 
@@ -28,7 +30,7 @@ def main():
     ap.add_argument("--image-diff", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--save", default=os.path.join(ROOT, "scenarios", "eos-drenched-bluff", "start", "game.sav"))
-    ap.add_argument("--relay", action="store_true")
+    ap.add_argument("--online", action="store_true", help="meet through a local skypc-server instead of by address")
     ap.add_argument("--host-steps", help="with --rooms: the host's script after resuming, lines split by '|'")
     ap.add_argument("--guest-steps", help="with --rooms: the guest's script, lines split by '|'")
     ap.add_argument("--shot-at", help="with --rooms: screenshot frames, comma-separated")
@@ -45,6 +47,17 @@ def main():
     if not os.path.exists(a.rom) or not os.path.exists(a.save):
         print("skip: no ROM or no test save")
         return 77
+    if not a.online:
+        return run(a, None)
+    server = online_server.binary()
+    if not server:
+        print("skip: no server binary (./dev server build --release)")
+        return 77
+    with online_server.Server(server) as s:
+        return run(a, s)
+
+
+def run(a, server):
     out = os.path.abspath(a.out)
     shutil.rmtree(out, ignore_errors=True)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -77,18 +90,19 @@ def main():
     for n in range(3, a.players + 1):  # (more guests, each walking a little)
         scripts[f"guest{n}"] = [f"{2400 + 300 * n} press Left 60"]
     procs, logs, own = {}, {}, {}
-    relay = None
-    if a.relay:
-        relay = subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "skypc_relay.py"), "serve", "--port", "0"],
-                                 stdout=subprocess.PIPE, text=True)
-        port = int(relay.stdout.readline().split()[-1])  # ("listening on N")
-    code = None
     for side, lines in scripts.items():
         d = os.path.join(out, side)
         os.makedirs(os.path.join(d, "data"))
         # (the guest starts with other settings: it must take the host's for the session and leave its own file alone)
         own[side] = (f"game.coop=true\ngame.coop_players={a.players}\ninterface.achievement_toasts=false\n" if side == "host" else
                      "game.coop=false\ngame.text_speed=3\ngame.dungeon_speed=2\ngame.no_tips=true\n")
+        side_env = env
+        if server:  # (the host's game is "story together"; it lets the guest in by itself)
+            own[side] += server.settings()
+            if side == "host":
+                own[side] += "net.join_policy=anyone\nnet.auto_accept=true\n"
+            own[side] += "coop.seamless=false\n"  # (both wait for their room before the game is made)
+            side_env = dict(env, EOS_ONLINE_TEST="host" if side == "host" else "join")
         with open(os.path.join(d, "data", "settings.ini"), "w") as f:
             f.write(own[side])
         with open(os.path.join(d, "script.txt"), "w") as f:
@@ -101,21 +115,14 @@ def main():
             shutil.copy(a.guest_card, os.path.join(d, "none.sav.coopchar"))
         if side == "host":
             shutil.copy(a.save, os.path.join(d, "game.sav"))
-            cmd += ["--save-file", os.path.join(d, "game.sav"), "--read-only-save", "--coop-host", "1" if relay else str(port)]
+            cmd += ["--save-file", os.path.join(d, "game.sav"), "--read-only-save"]
+            cmd += [] if server else ["--coop-host", str(port)]
         else:  # (no save of its own: the host sends it)
-            cmd += ["--save-file", os.path.join(d, "none.sav"), "--coop-join", code or "NOCODE" if relay else f"127.0.0.1:{port}"]
-        if relay:
-            cmd += ["--coop-relay", f"127.0.0.1:{port}"]
+            cmd += ["--save-file", os.path.join(d, "none.sav")]
+            cmd += [] if server else ["--coop-join", f"127.0.0.1:{port}"]
         logs[side] = os.path.join(d, "run.log")
-        procs[side] = subprocess.Popen(cmd, stdout=open(logs[side], "w"), stderr=subprocess.STDOUT, env=env, cwd=ROOT)
-        time.sleep(1)
-        if relay and side == "host":
-            for _ in range(60):
-                found = re.search(r"room code (\w{6})", open(logs[side], errors="replace").read())
-                if found:
-                    code = found.group(1)
-                    break
-                time.sleep(0.5)
+        procs[side] = subprocess.Popen(cmd, stdout=open(logs[side], "w"), stderr=subprocess.STDOUT, env=side_env, cwd=ROOT)
+        time.sleep(2 if server else 1)  # (online: one registration a second from an address)
     fails = []
     for side, p in procs.items():
         try:
@@ -124,9 +131,6 @@ def main():
         except subprocess.TimeoutExpired:
             p.kill()
             fails.append(f"{side}: timed out")
-    if relay:
-        relay.terminate()
-        relay.wait()
     text = {side: open(path, errors="replace").read() for side, path in logs.items()}
     states = {side: dict(re.findall(r"^coop: frame (\d+) state ([0-9a-f]+)", t, re.M)) for side, t in text.items()}
     for side, t in text.items():
