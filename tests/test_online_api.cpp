@@ -1169,13 +1169,18 @@ std::vector<Route> routes() {
              CHECK(r.ok && r.value.room == R && r.value.slot == 0 && r.value.ticket[0] == 0xdd && r.value.ticket[15] == 0xdd);
          },
          "POST", "/v1/rooms", "{\"listing_id\":\"" + L + "\"}", 201, R"({"room":")" + R + R"(","ticket":")" + hex32('d') + R"(","slot":0})", true, true, 30, 30});
-    add({"room_invite", [R](Api& a) { auto r = a.create_room_for_invite("Misty#1234"); CHECK(r.ok && r.value.room == R); },
-         "POST", "/v1/rooms", R"({"invite_tag":"Misty#1234"})", 201, R"({"room":")" + R + R"(","ticket":")" + hex32('d') + R"(","slot":0})", true, true, 30, 30});
-    add({"invite", [R](Api& a) {
-             auto r = a.invite(R, "Misty#1234");
-             CHECK(r.ok && r.value.key_hash[0] == 0xbb && r.value.key_hash[31] == 0xbb);
+    add({"room_invite", [R](Api& a) {
+             auto r = a.create_room_for_invite("misty#1234");
+             CHECK(r.ok && r.value.room == R && r.value.ticket[0] == 0xdd && r.value.slot == 0);
+             CHECK(r.ok && r.value.invitee.tag == "Misty#1234" && r.value.invitee.key_hash[0] == 0xbb);
          },
-         "POST", "/v1/rooms/" + R + "/invite", R"({"tag":"Misty#1234"})", 200, R"({"ok":true,"key_hash":")" + hex64('b') + R"("})", true, true, 30, 30});
+         "POST", "/v1/rooms", R"({"invite_tag":"misty#1234"})", 201,
+         R"({"room":")" + R + R"(","ticket":")" + hex32('d') + R"(","slot":0,"tag":"Misty#1234","key_hash":")" + hex64('b') + R"("})", true, true, 30, 30});
+    add({"invite", [R](Api& a) {
+             auto r = a.invite(R, "M1sty#1234");
+             CHECK(r.ok && r.value.tag == "Misty#1234" && r.value.key_hash[0] == 0xbb && r.value.key_hash[31] == 0xbb);
+         },
+         "POST", "/v1/rooms/" + R + "/invite", R"({"tag":"M1sty#1234"})", 200, R"({"ok":true,"tag":"Misty#1234","key_hash":")" + hex64('b') + R"("})", true, true, 30, 30});
     add({"accept_invite", [R](Api& a) {
              auto r = a.accept_invite(R);
              CHECK(r.ok && r.value.slot == 2 && r.value.room == R && r.value.ticket[0] == 0xee);
@@ -1360,7 +1365,7 @@ void test_tags_travel_in_bodies_not_paths() {
     const std::string tag = "Zo\xC3\xAB/..?x=1&y#1234";
     CHECK(e.api.friend_accept(tag).ok);
     e.fake.answers.clear();
-    e.fake.answer(200, R"({"ok":true,"key_hash":")" + hex64('b') + R"("})");
+    e.fake.answer(200, R"({"ok":true,"tag":"A#0001","key_hash":")" + hex64('b') + R"("})");
     CHECK(e.api.invite(hex32('c'), tag).ok);
     CHECK(e.api.report_tag(tag, 1).ok);
     for (const auto& r : e.fake.reqs) {
@@ -1665,15 +1670,26 @@ void test_parsers_strict() {
              R"({"ticket":")" + ticket + R"(","slot":2,"host_key_hash":")" + hex64('7') + R"("})",  // the old fields still count
              R"({"room":")" + id + R"(","ticket":")" + ticket + R"(","slot":9,"host_key_hash":")" + hex64('7') + R"("})", R"({})"},
             "guest_room_ticket");
-    // the answer of an invitation: ok plus the invitee's key hash, strictly
-    auto iv = parse::invited(J(R"({"ok":true,"key_hash":")" + hex64('5') + R"("})"));
-    CHECK(iv.has_value() && iv->key_hash[0] == 0x55 && iv->key_hash[31] == 0x55);
-    const std::string ik = R"({"ok":true,"key_hash":")";
+    // the answer of an invitation: ok plus the invitee's registered tag and key hash, strictly
+    const std::string kh = hex64('5');
+    auto iv = parse::invited(J(R"({"ok":true,"tag":"Misty#1234","key_hash":")" + kh + R"("})"));
+    CHECK(iv.has_value() && iv->tag == "Misty#1234" && iv->key_hash[0] == 0x55 && iv->key_hash[31] == 0x55);
+    const std::string ik = R"({"ok":true,"tag":"A#1","key_hash":")";
     rejects(parse::invited,
-            {R"({})", R"({"ok":true})", ik + hex64('5').substr(1) + R"("})", ik + hex64('5') + "5" + R"("})", ik + hex64('A') + R"("})", ik + hex64('z') + R"("})",
-             ik + hex32('5') + R"("})", ik + hex64('0') + R"("})", R"({"ok":true,"key_hash":5})", R"({"ok":true,"key_hash":null})",
-             R"({"key_hash":")" + hex64('5') + R"("})", R"({"ok":false,"key_hash":")" + hex64('5') + R"("})", R"([])"},
+            {R"({})", R"({"ok":true,"tag":"A#1"})", ik + kh.substr(1) + R"("})", ik + kh + "5" + R"("})", ik + hex64('A') + R"("})", ik + hex64('z') + R"("})",
+             ik + hex32('5') + R"("})", ik + hex64('0') + R"("})", R"({"ok":true,"tag":"A#1","key_hash":5})", R"({"ok":true,"tag":"A#1","key_hash":null})",
+             R"({"tag":"A#1","key_hash":")" + kh + R"("})", R"({"ok":false,"tag":"A#1","key_hash":")" + kh + R"("})", R"([])",
+             R"({"ok":true,"key_hash":")" + kh + R"("})", R"({"ok":true,"tag":"","key_hash":")" + kh + R"("})",
+             R"({"ok":true,"tag":5,"key_hash":")" + kh + R"("})", R"({"ok":true,"tag":"A\u0001#1","key_hash":")" + kh + R"("})"},
             "invited");
+    // the answer of a new invitation room: the host's ticket plus the same two fields
+    const std::string rt = R"({"room":")" + id + R"(","ticket":")" + ticket + R"(","slot":0)";
+    auto ir = parse::invite_room_ticket(J(rt + R"(,"tag":"Misty#1234","key_hash":")" + kh + R"("})"));
+    CHECK(ir.has_value() && ir->room == id && ir->ticket[0] == 0xdd && ir->slot == 0 && ir->invitee.tag == "Misty#1234" && ir->invitee.key_hash[0] == 0x55);
+    rejects(parse::invite_room_ticket,
+            {rt + "}", rt + R"(,"tag":"A#1"})", rt + R"(,"key_hash":")" + kh + R"("})", rt + R"(,"tag":"A#1","key_hash":")" + hex64('0') + R"("})",
+             rt + R"(,"tag":"","key_hash":")" + kh + R"("})", R"({"tag":"A#1","key_hash":")" + kh + R"("})"},
+            "invite_room_ticket");
 }
 
 // A bad answer through the whole stack is bad_response with the status kept.
@@ -1716,9 +1732,13 @@ void test_bad_response_through_api() {
     e.fake.answer(200, R"([{"type":"join_accepted","ticket":")" + hex32('e') + R"(","host_key_hash":")" + hex64('A') + R"("}])");
     CHECK(e.api.events(1).error_code == "bad_response");
     e.fake.answers.clear();
-    e.fake.answer(200, R"({"ok":true})");  // an invitation answered without the invitee's key hash
+    e.fake.answer(200, R"({"ok":true})");  // an invitation answered without naming the invitee
     auto iv = e.api.invite(hex32('c'), "Misty#1234");
     CHECK(!iv.ok && iv.status == 200 && iv.error_code == "bad_response");
+    e.fake.answers.clear();
+    e.fake.answer(201, R"({"room":")" + hex32('c') + R"(","ticket":")" + hex32('e') + R"(","slot":0})");  // nor the create answer
+    auto ic = e.api.create_room_for_invite("Misty#1234");
+    CHECK(!ic.ok && ic.status == 201 && ic.error_code == "bad_response");
     e.fake.answers.clear();
     e.fake.answer(200, R"([{"type":"join_request","id":")" + hex32('e') + R"(","tag":"A#0001"}])");
     CHECK(e.api.events(1).error_code == "bad_response");
@@ -1766,6 +1786,7 @@ void run_all_parsers(const json::Value& v) {
     (void)parse::room_ticket(v, &why);
     (void)parse::guest_room_ticket(v, &why);
     (void)parse::invited(v, &why);
+    (void)parse::invite_room_ticket(v, &why);
 }
 
 constexpr std::string_view kMutateChars = "{}[]\",:0-.eE\\ntfu";
@@ -1841,7 +1862,8 @@ void test_fuzz() {
         R"({"pending_id":")" + id + R"("})",
         R"({"room":")" + id + R"(","ticket":")" + id + R"(","slot":2})",
         R"({"room":")" + id + R"(","ticket":")" + id + R"(","slot":2,"host_key_hash":")" + id + id + R"("})",
-        R"({"ok":true,"key_hash":")" + id + id + R"("})",
+        R"({"ok":true,"tag":"H#1","key_hash":")" + id + id + R"("})",
+        R"({"room":")" + id + R"(","ticket":")" + id + R"(","slot":0,"tag":"H#1","key_hash":")" + id + id + R"("})",
         R"({"error":"upgrade_required","message":"old","min_build":5,"server_ms":9})",
     };
     int mutated_ok = 0;

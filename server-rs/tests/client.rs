@@ -269,10 +269,12 @@ async fn invite_answer_key_hash_is_what_the_relay_announces() {
     assert_eq!(r.status, 201, "{:?}", r.json());
     let room = r.json()["room"].as_str().unwrap().to_string();
     let host_ticket = testclient::unhex16(r.json()["ticket"].as_str().unwrap());
+    let at_create = (r.json()["tag"].clone(), r.json()["key_hash"].clone());
     let r = g.host.signed("POST", &format!("/v1/rooms/{room}/invite"), Some(json!({ "tag": pal.tag }))).await;
     assert_eq!(r.status, 200, "{:?}", r.json());
     let named = r.json()["key_hash"].as_str().unwrap().to_string();
     assert_eq!(named, testclient::hex(&testclient::sha256(&pal.key.verifying_key().to_bytes())));
+    assert_eq!(at_create, (json!(pal.tag), json!(named)), "the create answer names the invitee the same way");
     let r = pal.signed("POST", &format!("/v1/rooms/{room}/invite/accept"), None).await;
     let guest_ticket = testclient::unhex16(r.json()["ticket"].as_str().unwrap());
     let hs = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());

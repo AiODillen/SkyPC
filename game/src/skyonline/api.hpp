@@ -152,9 +152,18 @@ struct RoomTicket {
     Id16 ticket{};
     int slot = 0;
 };
-// The answer of an invitation: the invitee's key hash (wire doc 2.7). Never logged.
+// Who an invitation went to (wire doc 2.7): the tag AS THE SERVER HAS IT (tags resolve by look-alike spelling and pins are
+// kept per exact string, so this and never the typed one names the invitee) and the key hash. The hash is never logged.
 struct Invited {
+    std::string tag;
     Key32 key_hash{};
+};
+// The answer of a new invitation room: the host's own ticket plus the invitee.
+struct InviteRoomTicket {
+    std::string room;  // 32 hex
+    Id16 ticket{};
+    int slot = 0;
+    Invited invitee;
 };
 // The answer of an accepted invitation: a guest's ticket plus the host's key hash (wire doc 2.7), which the guest compares with
 // the key the relay announces for slot 0 (RelayLink::join's expected_host_hash). Never logged.
@@ -183,8 +192,11 @@ std::optional<Published> published(const json::Value& v, std::string* why = null
 std::optional<Heartbeat> heartbeat(const json::Value& v, std::string* why = nullptr);
 std::optional<PendingJoin> pending_join(const json::Value& v, std::string* why = nullptr);
 std::optional<RoomTicket> room_ticket(const json::Value& v, std::string* why = nullptr);
-// invite: {"ok":true} plus a strict `key_hash`. Every key hash here is exactly 64 lowercase hex digits and not all zero.
+// invite: {"ok":true} plus a valid `tag` and a strict `key_hash`. Every key hash here is exactly 64 lowercase hex digits and
+// not all zero.
 std::optional<Invited> invited(const json::Value& v, std::string* why = nullptr);
+// rooms {invite_tag}: room_ticket plus the same `tag` and `key_hash` (missing is a failure)
+std::optional<InviteRoomTicket> invite_room_ticket(const json::Value& v, std::string* why = nullptr);
 // invite/accept: room_ticket plus a strict `host_key_hash` (missing is a failure)
 std::optional<GuestRoomTicket> guest_room_ticket(const json::Value& v, std::string* why = nullptr);
 }  // namespace parse
@@ -258,7 +270,7 @@ public:
     Result<PendingJoin> join_listing(const std::string& id);
     Result<None> answer_join(const std::string& pending_id, bool accept);
     Result<RoomTicket> create_room_for_listing(const std::string& listing_id);
-    Result<RoomTicket> create_room_for_invite(const std::string& tag);
+    Result<InviteRoomTicket> create_room_for_invite(const std::string& tag);
     Result<Invited> invite(const std::string& room, const std::string& tag);
     Result<GuestRoomTicket> accept_invite(const std::string& room);
 

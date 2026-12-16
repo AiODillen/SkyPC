@@ -220,8 +220,8 @@ compatibility gate). Below the minimum, or missing: `426 upgrade_required` with 
 | `POST /v1/listings/{id}/heartbeat` | - | `200 {"ok": true, "free": n}`; `404` once it is gone |
 | `POST /v1/listings/{id}/join` | - | `202 {"pending_id"}`; the host gets `join_request` |
 | `POST /v1/joins/{pending_id}/answer` | `{accept}` | `200 {"ok": true}` (host only); the joiner gets `join_accepted` or `join_declined` |
-| `POST /v1/rooms` | `{"listing_id"}` or `{"invite_tag"}` | `201 {"room", "ticket", "slot": 0}`: the host's own ticket (again for its live room) |
-| `POST /v1/rooms/{id}/invite` | `{tag}` | `200 {"ok": true, "key_hash"}` (the invitee's) |
+| `POST /v1/rooms` | `{"listing_id"}` or `{"invite_tag"}` | `201 {"room", "ticket", "slot": 0}`: the host's own ticket (again for its live room); with `invite_tag` also `"tag"` and `"key_hash"` (the invitee's) |
+| `POST /v1/rooms/{id}/invite` | `{tag}` | `200 {"ok": true, "tag", "key_hash"}` (the invitee's) |
 | `POST /v1/rooms/{id}/invite/accept` | - | `200 {"room", "ticket", "slot", "host_key_hash"}` |
 
 - `preset` indexes the server's preset phrase table, `tags` up to 3 distinct indices into its tag table (no free text;
@@ -244,14 +244,16 @@ compatibility gate). Below the minimum, or missing: `426 upgrade_required` with 
   no longer has a host; the hash stays valid for the key it names, so it needs no refresh while the guest joins.
   Examples: `{"type":"join_accepted","ticket":"9f0c…(32 hex)","host_key_hash":"7a1d…(64 hex)"}` and `{"room":"…","ticket":"…","slot":2,"host_key_hash":"7a1d…"}`.
 - **Guest key hash.** The relay's PEER message names a guest by its key hash only; the host learns which tag that is from
-  this API. `key_hash` (exactly 64 lowercase hex digits, never all zero) is in the two answers by which a host learns who
-  may join its room: the `join_request` event (the asker's, to the listing's host alone) and the answer of `POST
-  /v1/rooms/{id}/invite` (the invitee's, only for a successful invitation: the caller's own live room and an unblocked
-  friend; no error carries it). It is the **key hash** of section 1 over the key the server verified, never a value from a
-  client. The host keeps the pairs `key_hash` -> tag of the requests it accepts and the invitations it sends, and takes the
-  tag of a PEER from them: a PEER whose hash it cannot name gets no SESS. A client treats a missing, malformed or all-zero
-  `key_hash` as a bad response. The `invite` event and the `POST /v1/rooms {invite_tag}` answer carry no key hash: a host
-  that needs the invitee's calls `POST /v1/rooms/{id}/invite` (inviting the same friend again only renews the invitation).
+  this API. `key_hash` (exactly 64 lowercase hex digits, never all zero) is in the answers by which a host learns who may
+  join its room: the `join_request` event (the asker's, to the listing's host alone; so a listing host learns an asker's
+  `key_hash` even if it then declines) and the answers of a successful invitation, `POST /v1/rooms {invite_tag}` and `POST
+  /v1/rooms/{id}/invite` (the invitee's: the caller's own room and an unblocked friend; no error carries it). It is the
+  **key hash** of section 1 over the key the server verified, never a value from a client. The two invite answers also
+  carry `tag`, the invitee's tag **as registered**: tags resolve by look-alike spelling, so a client names the invitee
+  with this `tag`, never with what was typed (pins are kept per exact tag string). The host keeps the pairs `key_hash` ->
+  tag of the requests it accepts and the invitations it sends, and takes the tag of a PEER from them: a PEER whose hash it
+  cannot name gets no SESS. A client treats a missing or malformed `tag` or `key_hash` as a bad response (so a server
+  that sends these fields must be deployed before a client that requires them). The `invite` event carries no key hash.
 - Consent: a join request reserves nothing; only the host's accept makes a **ticket**: single use, bound to the joiner's
   key hash, valid 30 s, holding one slot. The host must have made the room (`POST /v1/rooms`) before accepting. An
   "auto-accept" setting is the client's: it answers every request itself.

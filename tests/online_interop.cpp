@@ -33,6 +33,7 @@ int main() {
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -822,12 +823,18 @@ struct Scenario {
             B.link.reset();
             B.link_events.clear();
             A.names.clear();  // (nothing learned from the join requests helps below)
-            auto room = A.api->create_room_for_invite(B.tag);
+            std::string typed = B.tag;  // spelled another way: the server resolves it and names the registered tag
+            for (char& ch : typed) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+            REQUIRE(typed != B.tag, "no other spelling of " + B.tag);
+            auto room = A.api->create_room_for_invite(typed);
             REQUIRE(room.ok, "create invite room: " + room.error_code + " " + room.message);
-            auto inv = A.api->invite(room.value.room, B.tag);
+            CHECK(room.value.invitee.tag == B.tag, "the create answer names %s, not %s", room.value.invitee.tag.c_str(), B.tag.c_str());
+            CHECK(room.value.invitee.key_hash == B.hash(), "the create answer's key_hash is not the hash of B's key");
+            auto inv = A.api->invite(room.value.room, typed);
             REQUIRE(inv.ok, "invite: " + inv.error_code + " " + std::to_string(inv.status));
+            CHECK(inv.value.tag == B.tag, "the invite answer names %s, not %s", inv.value.tag.c_str(), B.tag.c_str());
             CHECK(inv.value.key_hash == B.hash(), "the invite answer's key_hash is not the hash of B's key");
-            A.names[inv.value.key_hash] = B.tag;
+            A.names[inv.value.key_hash] = inv.value.tag;
             Event iv;
             REQUIRE(next_event(B, 8000, [&](const Event& e) { return e.type == Event::Type::Invite && e.room == room.value.room; }, iv), "B got no invite");
             CHECK(iv.tag == A.tag, "invite tag %s", iv.tag.c_str());

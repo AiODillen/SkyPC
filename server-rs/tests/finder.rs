@@ -1434,7 +1434,7 @@ async fn guest_key_hash_reaches_the_host_only() {
     // A friend: the answer names the invitee's hash; the invitee's event names nobody's.
     let r = e.req(&h, "POST", &path, Some(json!({ "tag": f_tag }))).await;
     assert_eq!(r.status(), StatusCode::OK);
-    assert_eq!(body_json(r).await, json!({ "ok": true, "key_hash": fh }));
+    assert_eq!(body_json(r).await, json!({ "ok": true, "tag": f_tag, "key_hash": fh }));
     assert_eq!(e.events(&f).await, vec![json!({ "type": "invite", "room": room, "tag": h_tag })]);
     assert!(e.events(&h).await.is_empty());
     let r = e.req(&f, "POST", &format!("/v1/rooms/{room}/invite/accept"), None).await;
@@ -1448,6 +1448,43 @@ async fn guest_key_hash_reaches_the_host_only() {
     let r = e.req(&h, "POST", &path, Some(json!({ "tag": g_tag }))).await;
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
     assert!(body_json(r).await.get("key_hash").is_none());
+}
+
+/// Tags resolve by look-alike skeleton, so a caller may spell a friend's tag its own way. Both
+/// answers that invite name the friend as the server has the tag, never as the caller typed it
+/// (the client keys its pins by that string).
+#[tokio::test]
+async fn invite_answers_name_the_registered_tag_not_the_callers_spelling() {
+    let mut e = env();
+    let (h, h_tag) = e.user(1, "Host").await;
+    let (m, m_tag) = e.user(2, "Misty").await;
+    let (s, s_tag) = e.user(3, "Stranger").await;
+    e.befriend(&h, &h_tag, &m, &m_tag).await;
+    let mh = hex(&Sha256::digest(pk(&m)));
+    let number = m_tag.rsplit_once('#').unwrap().1;
+    // Not a friend, by any spelling: nothing about it comes back.
+    let r = e.room_raw(&h, json!({ "invite_tag": s_tag.to_lowercase() }), addr(1)).await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    let b = body_json(r).await;
+    assert!(b.get("tag").is_none() && b.get("key_hash").is_none(), "{b}");
+    assert!(e.events(&s).await.is_empty());
+
+    let r = e.room_raw(&h, json!({ "invite_tag": format!("misty#{number}") }), addr(1)).await;
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let v = body_json(r).await;
+    assert_eq!((v["tag"].as_str(), v["key_hash"].as_str()), (Some(m_tag.as_str()), Some(mh.as_str())), "{v}");
+    assert_eq!(v.as_object().unwrap().len(), 5, "room, ticket, slot, tag, key_hash: {v}");
+    let room = v["room"].as_str().unwrap().to_string();
+    for typed in [format!("MISTY#{number}"), format!("M1sty#{number}")] {
+        let r = e.req(&h, "POST", &format!("/v1/rooms/{room}/invite"), Some(json!({ "tag": typed }))).await;
+        assert_eq!(r.status(), StatusCode::OK, "{typed}");
+        assert_eq!(body_json(r).await, json!({ "ok": true, "tag": m_tag, "key_hash": mh }), "{typed}");
+    }
+    // The host's ticket for a listing names nobody.
+    let id = e.publish(&h, listing(2, false)).await;
+    let r = e.room_raw(&h, json!({ "listing_id": id }), addr(1)).await;
+    let v = body_json(r).await;
+    assert!(v.get("tag").is_none() && v.get("key_hash").is_none(), "{v}");
 }
 
 #[tokio::test]

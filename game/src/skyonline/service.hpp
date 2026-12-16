@@ -168,9 +168,9 @@ struct Command {
         AcceptPinChange,
     };
     Type type = Type::RefreshFriends;
-    std::string text, text2;  // name / tag / id / room (text), build filter (text2 of RefreshListings)
+    std::string text, text2;  // name / tag / id / room (text), build filter (RefreshListings) / asker's tag (AnswerJoin) (text2)
     bool flag = false;        // accept (AnswerJoin), hidden (FriendHide)
-    Key32 key_hash{};         // the service's own auto-accept (AnswerJoin): the asker's key hash
+    Key32 key_hash{};         // AnswerJoin: the asker's key hash (text2 and this are filled in by the service)
     int number = 0;           // report reason, place filter of RefreshListings (-1 none)
     ListingSpec spec;         // PublishListing
 

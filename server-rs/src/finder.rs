@@ -8,8 +8,8 @@
 //! | `POST /v1/listings/{id}/heartbeat` | `200 {"ok", "free"}`; `404` unless the caller's live listing |
 //! | `POST /v1/listings/{id}/join` | `202 {"pending_id"}`; the host gets [`Event::JoinRequest`] (with the asker's `key_hash`) |
 //! | `POST /v1/joins/{pending_id}/answer {accept}` | `200 {"ok"}` (host only); the joiner gets [`Event::JoinAccepted`] (ticket and the host's `host_key_hash`) or [`Event::JoinDeclined`] |
-//! | `POST /v1/rooms {listing_id}` or `{invite_tag}` | `201 {"room", "ticket", "slot": 0}`: the host's own ticket (again for its existing room) |
-//! | `POST /v1/rooms/{id}/invite {tag}` | `200 {"ok", "key_hash"}`: invites one more friend to the caller's room; `key_hash` is the invitee's |
+//! | `POST /v1/rooms {listing_id}` or `{invite_tag}` | `201 {"room", "ticket", "slot": 0}`: the host's own ticket (again for its existing room); with `invite_tag` also the invitee's `"tag"` and `"key_hash"` |
+//! | `POST /v1/rooms/{id}/invite {tag}` | `200 {"ok", "tag", "key_hash"}`: invites one more friend to the caller's room; `tag` (as registered) and `key_hash` are the invitee's |
 //! | `POST /v1/rooms/{id}/invite/accept` | `200 {"room", "ticket", "slot", "host_key_hash"}` for the invited friend |
 //!
 //! A listing in `GET`: `{"id", "preset", "tags", "place", "slots", "free", "build", "rom",
@@ -2338,9 +2338,18 @@ struct InviteBody {
     tag: String,
 }
 
-/// The key of friend `tag` of `me` (unblocked, not banned, not `me`) and `me`'s own tag;
-/// `Err` is the answer.
-async fn friend_of(st: &AppState, me: Key, tag: &str, now: u64) -> Result<(Key, String), Response> {
+/// A friend resolved from the tag a caller typed.
+struct Friendly {
+    key: Key,
+    /// The friend's tag as the account has it: tags resolve by look-alike skeleton, so the
+    /// caller's spelling may differ, and a client keys its pins by this string.
+    tag: String,
+    /// The caller's own tag.
+    mine: String,
+}
+
+/// The friend `tag` of `me` (unblocked, not banned, not `me`); `Err` is the answer.
+async fn friend_of(st: &AppState, me: Key, tag: &str, now: u64) -> Result<Friendly, Response> {
     let (name, number) = crate::friends::parse_tag(tag).ok_or_else(|| invalid(now))?;
     let name = name.to_string();
     let got = st
@@ -2348,13 +2357,12 @@ async fn friend_of(st: &AppState, me: Key, tag: &str, now: u64) -> Result<(Key, 
         .call_async(move |db| -> Result<_, crate::store::FriendError> {
             let Some(other) = db.key_of_tag(&name, number)? else { return Ok(None) };
             let (friends, blocked) = db.relation(&me, &other)?;
-            let mine = db.tag_of(me)?;
-            Ok(Some((other, friends && !blocked, mine)))
+            Ok(Some((other, friends && !blocked, db.tag_of(other)?, db.tag_of(me)?)))
         })
         .await;
     match got {
-        Ok(Ok(Some((other, true, Some(mine))))) if other != me && !st.store().cache().banned(&other) => {
-            Ok((other, mine.to_string()))
+        Ok(Ok(Some((other, true, Some(theirs), Some(mine))))) if other != me && !st.store().cache().banned(&other) => {
+            Ok(Friendly { key: other, tag: theirs.to_string(), mine: mine.to_string() })
         }
         Ok(Ok(_)) => Err(not_found(now)),
         Ok(Err(_)) | Err(_) => Err(unavailable(now)),
@@ -2376,37 +2384,44 @@ pub async fn create_room(
     let Ok(b) = serde_json::from_slice::<RoomBody>(&body) else { return invalid(now) };
     let finder = st.finder();
     let is_aged = aged(&st, &me, now);
+    // Who an invitation room is for: the answer names them as the invite route does.
+    let mut invitee = None;
     let made = match (b.listing_id, b.invite_tag) {
         (Some(lid), None) => {
             let Some(lid) = parse_id(&lid) else { return not_found(now) };
             finder.listing_room(me, &lid, is_aged, addr, now)
         }
         (None, Some(tag)) => {
-            let (friend, mine) = match friend_of(&st, me, &tag, now).await {
+            let friend = match friend_of(&st, me, &tag, now).await {
                 Ok(x) => x,
                 Err(r) => return r,
             };
-            let made = finder.invite_room(me, friend, is_aged, addr, now);
+            let made = finder.invite_room(me, friend.key, is_aged, addr, now);
             if let Ok((rid, _)) = &made {
-                st.hub().push_from(friend, Some(me), Event::Invite { room: hex(rid), tag: mine });
+                st.hub().push_from(friend.key, Some(me), Event::Invite { room: hex(rid), tag: friend.mine });
+                invitee = Some((friend.tag, friend.key));
             }
             made
         }
         _ => return invalid(now),
     };
     match made {
-        Ok((rid, ticket)) => (
-            StatusCode::CREATED,
-            Json(serde_json::json!({ "room": hex(&rid), "ticket": hex(&ticket), "slot": 0 })),
-        )
-            .into_response(),
+        Ok((rid, ticket)) => {
+            let mut answer = serde_json::json!({ "room": hex(&rid), "ticket": hex(&ticket), "slot": 0 });
+            if let (Some((tag, friend)), Some(fields)) = (invitee, answer.as_object_mut()) {
+                fields.insert("tag".into(), tag.into());
+                fields.insert("key_hash".into(), hex(&key_hash(&friend)).into());
+            }
+            (StatusCode::CREATED, Json(answer)).into_response()
+        }
         Err(e) => failure(e, now),
     }
 }
 
 /// `POST /v1/rooms/{id}/invite {tag}`: invite one more friend to the caller's room. The answer
-/// names the invitee's key hash; only a successful invitation (the caller's own live room, an
-/// unblocked friend) does, so this tells no one a key they could not already invite.
+/// names the invitee (their registered tag and key hash); only a successful invitation (the
+/// caller's own live room, an unblocked friend) does, so this tells no one a key they could not
+/// already invite.
 pub async fn invite(
     State(st): State<AppState>,
     AuthedKey(me): AuthedKey,
@@ -2425,14 +2440,14 @@ pub async fn invite(
     if finder.room_host(&rid, now) != Some(me) {
         return not_found(now);
     }
-    let (friend, mine) = match friend_of(&st, me, &b.tag, now).await {
+    let friend = match friend_of(&st, me, &b.tag, now).await {
         Ok(x) => x,
         Err(r) => return r,
     };
-    match finder.invite(&me, &rid, friend, now) {
+    match finder.invite(&me, &rid, friend.key, now) {
         Ok(()) => {
-            st.hub().push_from(friend, Some(me), Event::Invite { room: hex(&rid), tag: mine });
-            Json(serde_json::json!({ "ok": true, "key_hash": hex(&key_hash(&friend)) })).into_response()
+            st.hub().push_from(friend.key, Some(me), Event::Invite { room: hex(&rid), tag: friend.mine });
+            Json(serde_json::json!({ "ok": true, "tag": friend.tag, "key_hash": hex(&key_hash(&friend.key)) })).into_response()
         }
         Err(e) => failure(e, now),
     }

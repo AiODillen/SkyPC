@@ -749,6 +749,29 @@ void test_pin_refused_unknown_full_invalid() {
     for (auto& m : h->members()) CHECK(m.tag.empty() && m.blocked);  // the invalid tag is never handed out either
 }
 
+// The service may learn a guest's name after its PEER arrived (the invite answer still on its way): the host asks again instead
+// of keeping "unknown" for the life of the member.
+void test_tag_learned_after_the_peer() {
+    World w("late_tag");
+    w.tags.erase(w.g1.hash);
+    auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+    w.add(h.get());
+    w.settle();
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
+    w.add(a.get());
+    w.settle();
+    CHECK(w.saw(h.get(), Kind::PinRefused));
+    CHECK(a->state() == LinkState::Keying);
+    CHECK(h->members().size() == 1 && h->members()[0].tag.empty() && h->members()[0].blocked && !h->members()[0].keyed);
+    w.tags[w.g1.hash] = w.g1.tag;
+    w.advance(RelayLink::kKeyxRetryMs + 500);  // the guest asks again with its next KEYX
+    w.settle();
+    CHECK(a->state() == LinkState::Ready);
+    CHECK(h->members().size() == 1 && h->members()[0].tag == w.g1.tag && !h->members()[0].blocked && h->members()[0].keyed);
+    CHECK(w.host.pins->pinned(w.g1.tag) && *w.host.pins->pinned(w.g1.tag) == w.g1.id.pub);
+    CHECK(w.count(h.get(), Kind::PinRefused) == 1);
+}
+
 void test_duplicate_slot_and_own_slot_in_peer() {
     Room r("dupslot", false);
     CHECK(r.ready());
@@ -2101,6 +2124,7 @@ int main() {
     test_kick();
     test_pin_changed_blocks_sess();
     test_pin_refused_unknown_full_invalid();
+    test_tag_learned_after_the_peer();
     test_duplicate_slot_and_own_slot_in_peer();
     test_keyx_rate_limit();
     test_sess_for_all_and_host_blob_persisted();

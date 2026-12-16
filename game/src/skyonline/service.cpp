@@ -622,9 +622,12 @@ struct Service::Impl {
             case T::Invite: {
                 auto room = wcall([&](Api& a) { return a.create_room_for_invite(c.text); });
                 if (!report(room)) break;
+                // (the create has sent the invitation: its answer names the invitee, before any guest can be there; by the
+                // server's tag, never by what was typed)
+                name_peer(room.value.invitee.key_hash, room.value.invitee.tag);
                 push_grant({RoomGrant::Kind::Host, room.value.room, room.value.ticket, room.value.slot});
                 auto invited = wcall([&](Api& a) { return a.invite(room.value.room, c.text); });
-                if (report(invited)) name_peer(invited.value.key_hash, c.text);
+                if (report(invited)) name_peer(invited.value.key_hash, invited.value.tag);
                 break;
             }
             case T::ReportTag: report(wcall([&](Api& a) { return a.report_tag(c.text, c.number); })); break;
@@ -838,19 +841,8 @@ struct Service::Impl {
             return;
         }
         // Named BEFORE the answer goes out: the guest's PEER may reach the relay link while the answer is still on its way.
-        if (accept) {
-            if (autoanswer) {
-                name_peer(c.key_hash, tag);
-            } else {
-                std::optional<JoinRequestEntry> asked;
-                {
-                    std::lock_guard<std::mutex> lk(m);
-                    for (const auto& j : snap.join_requests)
-                        if (j.id == id) asked = j;
-                }
-                if (asked) name_peer(asked->key_hash, asked->tag);
-            }
-        }
+        // (tag and hash are in the command: from the event, or from the entry the player accepted, taken by post())
+        if (accept && !tag.empty()) name_peer(c.key_hash, tag);
         auto r = wcall([&](Api& a) { return a.answer_join(id, accept); });
         const bool worked = report(r);
         if (worked || (r.error_code != "network" && r.error_code != "cancelled" && !is_failure(r.error_code, r.status))) remove_join_request(id);
@@ -1210,6 +1202,15 @@ void Service::post(Command command) {
             s.snap.last_error = "Too many things are waiting for the server.";
             s.snap.revision++;
             return;
+        }
+        if (command.type == Command::Type::AnswerJoin) {
+            // Who is being accepted, as the player saw them: newer requests can push the entry out of the list before the
+            // command runs.
+            command.number = 0;  // (1 is the service's own auto-accept, which never comes this way)
+            command.text2.clear();
+            command.key_hash = {};
+            for (const auto& j : s.snap.join_requests)
+                if (j.id == command.text) command.text2 = j.tag, command.key_hash = j.key_hash;
         }
         s.queue.push_back(std::move(command));
     }

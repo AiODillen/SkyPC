@@ -500,11 +500,26 @@ std::optional<RoomTicket> room_ticket(const json::Value& v, std::string* why) {
     return RoomTicket{*room, *ticket, int(*slot)};
 }
 
+namespace {
+std::optional<Invited> invitee_of(const json::Value& v, std::string* why) {
+    auto tag = tag_of(v, "tag", why);
+    auto h = hash32_of(v, "key_hash", why);
+    if (!tag || !h) return std::nullopt;
+    return Invited{*tag, *h};
+}
+}  // namespace
+
 std::optional<Invited> invited(const json::Value& v, std::string* why) {
     if (!need_object(v, why) || !ok_true(v, why)) return std::nullopt;
-    auto h = hash32_of(v, "key_hash", why);
-    if (!h) return std::nullopt;
-    return Invited{*h};
+    return invitee_of(v, why);
+}
+
+std::optional<InviteRoomTicket> invite_room_ticket(const json::Value& v, std::string* why) {
+    auto base = room_ticket(v, why);
+    if (!base) return std::nullopt;
+    auto who = invitee_of(v, why);
+    if (!who) return std::nullopt;
+    return InviteRoomTicket{base->room, base->ticket, base->slot, *who};
 }
 
 std::optional<GuestRoomTicket> guest_room_ticket(const json::Value& v, std::string* why) {
@@ -1032,7 +1047,7 @@ Result<RoomTicket> Api::create_room_for_listing(const std::string& listing_id) {
     return typed<RoomTicket>(m, doc, parse::room_ticket);
 }
 
-Result<RoomTicket> Api::create_room_for_invite(const std::string& tag) {
+Result<InviteRoomTicket> Api::create_room_for_invite(const std::string& tag) {
     Call c;
     c.method = "POST", c.path_and_query = "/v1/rooms", c.finder = true, c.ok_status = {201};
     if (!good_text(tag)) c.refused = "the tag is empty, too long or has control characters";
@@ -1041,7 +1056,7 @@ Result<RoomTicket> Api::create_room_for_invite(const std::string& tag) {
     c.body = json::write(body);
     json::Value doc;
     const auto m = perform(c, doc, true);
-    return typed<RoomTicket>(m, doc, parse::room_ticket);
+    return typed<InviteRoomTicket>(m, doc, parse::invite_room_ticket);
 }
 
 Result<Invited> Api::invite(const std::string& room, const std::string& tag) {

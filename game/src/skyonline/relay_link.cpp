@@ -794,6 +794,8 @@ void RelayLink::pin_event(std::uint8_t slot, Member& m, LinkEvent::Kind kind, co
 // May this member be given (or give us) a session? Checks the tag and the pin WITHOUT writing anything.
 bool RelayLink::pin_ok(std::uint8_t slot, Member& m) {
     m.pin_blocked = false;
+    // The service may have learned the name after the PEER came (the answer that names them was still on its way): ask again.
+    if (m.tag.empty()) m.tag = tag_for(m.hash);
     if (m.tag.empty() || !valid_tag(m.tag)) {
         pin_event(slot, m, LinkEvent::Kind::PinRefused, "unknown player");
         return false;

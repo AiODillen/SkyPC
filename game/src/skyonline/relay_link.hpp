@@ -103,8 +103,8 @@ struct LinkDeps {
     Ed25519Keys identity;                  // the player's key (the link keeps a copy and wipes it)
     Pins* pins = nullptr;                  // required; used from the game thread only; must outlive the link
     // Key hash -> tag, from what the service knows (a host: Service::tag_of; a guest's host is named by join's host_tag). ""
-    // or a tag that is not storable (valid_tag) means unknown: that member gets no SESS. The only source of tags the link ever
-    // shows.
+    // or a tag that is not storable (valid_tag) means unknown: that member gets no SESS (it is asked again when the member next
+    // needs one). The only source of tags the link ever shows.
     std::function<std::string(const Key32&)> tag_of;
     std::string relay;                     // "host:port" (resolved once, unless relay_endpoint is set)
     std::optional<Endpoint> relay_endpoint;

@@ -185,8 +185,8 @@ struct FakeNet {
         if (key == "DELETE /v1/listings/{id}") return resp(204);
         if (key == "GET /v1/listings") return resp(200, "[]");
         if (key == "POST /v1/listings/{id}/join") return resp(202, R"({"pending_id":")" + hex_of('d') + R"("})");
-        if (key == "POST /v1/rooms") return resp(201, R"({"room":")" + hex_of('b') + R"(","ticket":")" + hex_of('c') + R"(","slot":0})");
-        if (key == "POST /v1/rooms/{id}/invite") return resp(200, R"({"ok":true,"key_hash":")" + hex_of('5', 64) + R"("})");
+        if (key == "POST /v1/rooms") return resp(201, R"({"room":")" + hex_of('b') + R"(","ticket":")" + hex_of('c') + R"(","slot":0})");  // (for a listing)
+        if (key == "POST /v1/rooms/{id}/invite") return resp(200, R"({"ok":true,"tag":"Misty#1234","key_hash":")" + hex_of('5', 64) + R"("})");
         if (key == "POST /v1/rooms/{id}/invite/accept") return resp(200, R"({"room":")" + hex_of('b') + R"(","ticket":")" + hex_of('e') + R"(","slot":2,"host_key_hash":")" + hex_of('a', 64) + R"("})");
         if (key == "POST /v1/joins/{id}/answer") return resp(200, R"({"ok":true})");
         if (key == "POST /v1/friends/request") return resp(200, R"({"status":"pending"})");
@@ -723,29 +723,130 @@ void test_join_request_shown_without_auto_accept() {
     CHECK_EQ(c.e.svc->tag_of(hash_of(0x88)), std::string());  // a refused asker is not named
 }
 
-// An invitation we send names the invitee's key from the server's answer; a failed one names nobody.
+// The answer of POST /v1/rooms {invite_tag}.
+std::string invite_room_answer(const std::string& tag, const std::string& key_hash) {
+    return R"({"room":")" + hex_of('b') + R"(","ticket":")" + hex_of('c') + R"(","slot":0,"tag":")" + tag + R"(","key_hash":")" + key_hash + R"("})";
+}
+std::string invited_answer(const std::string& tag, const std::string& key_hash) {
+    return R"({"ok":true,"tag":")" + tag + R"(","key_hash":")" + key_hash + R"("})";
+}
+
+// An invitation we send names the invitee as the SERVER has them (tags resolve by look-alike spelling and pins are kept per
+// exact string), from the create answer already: before the re-invite call, and whatever that call then says.
 void test_invite_names_the_invitee() {
     Env e("invite_hash");
     CHECK(e.online());
-    CHECK_EQ(e.svc->tag_of(hash_of(0x55)), std::string());
-    e.svc->post(Command::invite("Misty#1234"));
+    const Key32 h5 = hash_of(0x55);
+    CHECK_EQ(e.svc->tag_of(h5), std::string());
+    e.net.answer("POST /v1/rooms", 201, invite_room_answer("Misty#1234", hex_of('5', 64)));
+    e.net.hold("POST /v1/rooms/{id}/invite");
+    e.svc->post(Command::invite("m1sty#1234"));
     CHECK(e.net.wait_count("POST /v1/rooms/{id}/invite", 1));
-    CHECK(wait_until([&] { return e.svc->tag_of(hash_of(0x55)) == "Misty#1234"; }));
+    CHECK_EQ(e.svc->tag_of(h5), std::string("Misty#1234"));  // named while the second call is still out
+    e.net.unhold("POST /v1/rooms/{id}/invite");
+    e.sync();
+    CHECK_EQ(e.svc->tag_of(h5), std::string("Misty#1234"));  // never the typed spelling
     auto g = e.svc->take_grants();
     CHECK_EQ(g.size(), 1u);
     if (!g.empty()) CHECK(g[0].kind == RoomGrant::Kind::Host && !g[0].host_key_hash.has_value());
     CHECK_EQ(e.svc->tag_of(hash_of(0x56)), std::string());
-    // an answer without the hash is a bad answer: nothing is learned
-    e.net.answer("POST /v1/rooms/{id}/invite", 200, R"({"ok":true})");
-    e.svc->post(Command::invite("Brock#0042"));
+    // the friend is in already (409 on the re-invite): the name is there
+    e.net.answer("POST /v1/rooms", 201, invite_room_answer("Brock#0042", hex_of('6', 64)));
+    e.net.answer("POST /v1/rooms/{id}/invite", 409, R"({"error":"already_joined","server_ms":1})", kT0);
+    e.svc->post(Command::invite("brock#0042"));
     CHECK(e.net.wait_count("POST /v1/rooms/{id}/invite", 2));
     CHECK(wait_until([&] { return !e.snap().last_error.empty(); }));
-    CHECK_EQ(e.svc->tag_of(hash_of(0x55)), std::string("Misty#1234"));
-    // the names belong to the account
+    CHECK_EQ(e.svc->tag_of(hash_of(0x66)), std::string("Brock#0042"));
+    // a create answer that names nobody is a bad answer: nothing is learned, no ticket
     e.advance(120000);
-    e.svc->post(Command::delete_account());
-    CHECK(e.wait_state(ServiceState::NeedsAccount));
-    CHECK_EQ(e.svc->tag_of(hash_of(0x55)), std::string());
+    e.svc->take_grants();
+    e.net.answer("POST /v1/rooms", 201, R"({"room":")" + hex_of('b') + R"(","ticket":")" + hex_of('c') + R"(","slot":0})");
+    e.svc->post(Command::invite("Gary#0666"));
+    CHECK(e.net.wait_count("POST /v1/rooms", 3));
+    e.sync();
+    CHECK(!e.snap().last_error.empty());
+    CHECK(e.svc->take_grants().empty());
+    CHECK_EQ(e.net.count("POST /v1/rooms/{id}/invite"), 2);
+}
+
+// The names: a hash that comes with a new tag (a rename) takes the new one, the oldest go past the cap, and they belong to the
+// account.
+void test_peer_names_rebind_cap_and_account() {
+    for (const bool forget : {false, true}) {
+        Env e(forget ? "names_forget" : "names_delete");
+        CHECK(e.online());
+        int invites = 0;
+        auto invite = [&](const std::string& tag, int n) {
+            char kh[65];
+            std::snprintf(kh, sizeof kh, "%064x", n);
+            e.net.answer("POST /v1/rooms", 201, invite_room_answer(tag, kh));
+            e.net.answer("POST /v1/rooms/{id}/invite", 200, invited_answer(tag, kh));
+            e.svc->post(Command::invite(tag));
+            CHECK(e.net.wait_count("POST /v1/rooms/{id}/invite", ++invites));
+            e.sync();
+        };
+        auto hash = [](int n) {
+            Key32 h{};
+            h[30] = std::uint8_t(n >> 8), h[31] = std::uint8_t(n);
+            return h;
+        };
+        const int cap = int(Service::kMaxPeerNames);
+        CHECK_EQ(cap, 64);
+        for (int n = 1; n <= cap; n++) invite("P#" + std::to_string(1000 + n), n);
+        CHECK_EQ(e.svc->tag_of(hash(1)), std::string("P#1001"));
+        CHECK_EQ(e.svc->tag_of(hash(cap)), std::string("P#1064"));
+        // a rename: the same key, another tag (and it counts as the newest again)
+        invite("New#1001", 1);
+        CHECK_EQ(e.svc->tag_of(hash(1)), std::string("New#1001"));
+        CHECK_EQ(e.svc->tag_of(hash(2)), std::string("P#1002"));
+        invite("P#2000", cap + 1);  // one more than the cap: the oldest (now 2) goes
+        CHECK_EQ(e.svc->tag_of(hash(2)), std::string());
+        CHECK_EQ(e.svc->tag_of(hash(1)), std::string("New#1001"));
+        CHECK_EQ(e.svc->tag_of(hash(3)), std::string("P#1003"));
+        CHECK_EQ(e.svc->tag_of(hash(cap + 1)), std::string("P#2000"));
+        e.svc->post(forget ? Command::forget_account() : Command::delete_account());
+        CHECK(e.wait_state(ServiceState::NeedsAccount));
+        for (int n : {1, 3, cap + 1}) CHECK_EQ(e.svc->tag_of(hash(n)), std::string());
+    }
+}
+
+// A manual accept names the guest before the answer goes out, from the entry as it was when the player accepted it: newer
+// requests may push it out of the list before the command runs.
+void test_manual_accept_names_early() {
+    ServiceOptions o;
+    o.join_policy = JoinPolicy::Anyone;
+    {   // the answer is held: the name is already there
+        JoinCase c("accept_early", o);
+        c.ask(hex_of('1'), "Brock#0042");
+        CHECK(wait_until([&] { return c.e.snap().join_requests.size() == 1; }));
+        c.e.net.hold("POST /v1/joins/{id}/answer");
+        c.e.svc->post(Command::answer_join(hex_of('1'), true));
+        CHECK(c.e.net.wait_count("POST /v1/joins/{id}/answer", 1));
+        CHECK_EQ(c.e.svc->tag_of(hash_of(0x99)), std::string("Brock#0042"));
+        c.e.net.unhold("POST /v1/joins/{id}/answer");
+        CHECK(wait_until([&] { return c.e.snap().join_requests.empty(); }));
+    }
+    {   // evicted between the accept and its run
+        JoinCase c("accept_evicted", o);
+        c.ask(hex_of('1'), "Brock#0042");
+        CHECK(wait_until([&] { return c.e.snap().join_requests.size() == 1; }));
+        c.e.net.hold("POST /v1/friends/request");  // the worker is busy
+        c.e.svc->post(Command::friend_request("Misty#1234"));
+        CHECK(c.e.net.wait_count("POST /v1/friends/request", 1));
+        std::string more = "[";
+        for (char id : {'2', '3', '4', '5', '6', '7', '8', '9'})
+            more += std::string(more.size() > 1 ? "," : "") + R"({"type":"join_request","id":")" + hex_of(id) + R"(","tag":"N#000)" + id + R"(","key_hash":")" + hex_of(id == '9' ? 'a' : id, 64) + R"("})";
+        const int polls = c.e.net.count("GET /v1/events");
+        c.e.net.push_events(more + "]");
+        CHECK(c.e.net.wait_count("GET /v1/events", polls + 1));  // (the events are queued for the worker)
+        c.e.svc->post(Command::answer_join(hex_of('1'), true));
+        c.e.net.unhold("POST /v1/friends/request");
+        CHECK(c.e.net.wait_count("POST /v1/joins/{id}/answer", 1));
+        CHECK_EQ(c.e.svc->tag_of(hash_of(0x99)), std::string("Brock#0042"));
+        const Snapshot s = c.e.snap();
+        CHECK_EQ(s.join_requests.size(), 8u);
+        for (const auto& j : s.join_requests) CHECK(j.id != hex_of('1'));
+    }
 }
 
 void test_join_policy_rules() {
@@ -1434,6 +1535,8 @@ int main(int argc, char** argv) {
     RUN(test_join_request_auto_accept);
     RUN(test_join_request_shown_without_auto_accept);
     RUN(test_invite_names_the_invitee);
+    RUN(test_peer_names_rebind_cap_and_account);
+    RUN(test_manual_accept_names_early);
     RUN(test_join_policy_rules);
     RUN(test_join_flow_as_guest);
     RUN(test_426_upgrade_required_stops_everything);
