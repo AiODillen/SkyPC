@@ -37,7 +37,8 @@
 // `presence offline` (that would be a request that cannot be cancelled): the entry lives 45 s on the server.
 //
 // What is never logged (nothing here logs at all): keys, signatures, tickets, request bodies, recovery text. Snapshot carries
-// tags, ids, statuses and readable messages; tickets leave only through take_grants() (to the relay layer, never to the UI).
+// tags, ids, statuses, readable messages and a join request's key hash (not for display); tickets leave only through
+// take_grants() (to the relay layer, never to the UI).
 //
 // Settings: the `net.*` keys of settings.ini (settings.hpp) map onto ServiceOptions and the ApiConfig the factory builds; this
 // header does not include settings.hpp (the caller maps them, Task 10: net_audience_of(), valid_net_server()).
@@ -100,6 +101,7 @@ enum class ServiceState {
 struct JoinRequestEntry {
     std::string id;   // pending join id (32 hex)
     std::string tag;  // who asks
+    Key32 key_hash{};  // SHA-256 of the asker's key as the server verified it (wire doc 2.7); not for display, never logged
 };
 struct InviteEntry {
     std::string room;  // 32 hex
@@ -150,9 +152,10 @@ struct RoomGrant {
     std::string room;  // 32 hex; empty for Guest (join_accepted carries only the ticket)
     Id16 ticket{};
     int slot = -1;     // -1: unknown (Guest)
-    // Guest and Invite: the host's key hash as the server told it (wire doc 2.7), the anchor for RelayLink::join's
-    // expected_host_hash (the relay is not trusted for the host's identity). All zero for Host. Never logged.
-    Key32 host_key_hash{};
+    // Guest and Invite: the host's key hash as the server told it (wire doc 2.7), passed on as RelayLink::join's
+    // expected_host_hash (the relay is not trusted for the host's identity). Empty for Host (the host knows its own key). Never
+    // logged.
+    std::optional<Key32> host_key_hash{};
     std::uint64_t issued_ms = 0;  // Clock time the service got it; a ticket is valid 30 s (wire doc 2.7)
 };
 
@@ -167,6 +170,7 @@ struct Command {
     Type type = Type::RefreshFriends;
     std::string text, text2;  // name / tag / id / room (text), build filter (text2 of RefreshListings)
     bool flag = false;        // accept (AnswerJoin), hidden (FriendHide)
+    Key32 key_hash{};         // the service's own auto-accept (AnswerJoin): the asker's key hash
     int number = 0;           // report reason, place filter of RefreshListings (-1 none)
     ListingSpec spec;         // PublishListing
 
@@ -276,6 +280,14 @@ public:
     Pins::PinResult note_peer_key(const std::string& tag, const std::array<std::uint8_t, 32>& ed_pub);
     // True while `tag` has a changed key the player has not accepted: refuse its room joins.
     bool pin_blocked(const std::string& tag) const;
+
+    // The tag of a guest's key hash, as the server told it: of the join requests this player accepted (by hand or
+    // automatically) and of the friends this player invited. "" for any other hash. For LinkDeps::tag_of of a HOST's link (a
+    // guest's link gets the host's tag from RelayLink::join). Callable from any thread. Kept in memory only, at most
+    // kMaxPeerNames (the oldest goes first); gone with the account. A new process knows none: after a restart of the game the
+    // host's link must name restored guests another way (their pins).
+    static constexpr std::size_t kMaxPeerNames = 64;
+    std::string tag_of(const Key32& key_hash) const;
 
     // Takes the tickets queued for the relay layer (host rooms, join_accepted, accepted invites). Each is returned once.
     std::vector<RoomGrant> take_grants();

@@ -102,8 +102,9 @@ bool parse_endpoint_literal(const std::string& host_port, Endpoint& out);
 struct LinkDeps {
     Ed25519Keys identity;                  // the player's key (the link keeps a copy and wipes it)
     Pins* pins = nullptr;                  // required; used from the game thread only; must outlive the link
-    // Key hash -> tag, from what the service knows (tickets, rosters, the listing you joined). "" or a tag that is not
-    // storable (valid_tag) means unknown: that member gets no SESS. The only source of tags the link ever shows.
+    // Key hash -> tag, from what the service knows (a host: Service::tag_of; a guest's host is named by join's host_tag). ""
+    // or a tag that is not storable (valid_tag) means unknown: that member gets no SESS. The only source of tags the link ever
+    // shows.
     std::function<std::string(const Key32&)> tag_of;
     std::string relay;                     // "host:port" (resolved once, unless relay_endpoint is set)
     std::optional<Endpoint> relay_endpoint;
@@ -200,11 +201,10 @@ public:
     //   1. `expected_host_hash`, which the caller must take from an authenticated answer of the service (HTTPS, signed account), or
     //   2. the hash of the key pinned for `host_tag` (a host this player has met before).
     // If both exist they must agree (else the link is Failed: the key of that tag changed; the player decides through Pins first).
-    // If neither exists the link is Failed ("the host's key is not known"): there is no safe first contact. As of the wire doc, no
-    // service answer (listing, join_accepted, ticket, invite, friends list) carries the host's key or key hash, so a first join of a
-    // host without a pin needs the service to add the host's key hash to the join_accepted / room answer (a wire change); until then
-    // only hosts already pinned can be joined. The expectation is fixed for the life of the link: after Pins::accept_change make a
-    // new link. (resume_join takes the same parameters; its pin exists once a SESS was accepted.)
+    // If neither exists the link is Failed ("the host's key is not known"): there is no safe first contact. The service gives the
+    // hash with every ticket a guest gets (RoomGrant::host_key_hash, from join_accepted and invite/accept, wire doc 2.7). The
+    // expectation is fixed for the life of the link: after Pins::accept_change make a new link. (resume_join takes the same
+    // parameters; its pin exists once a SESS was accepted.)
     static std::unique_ptr<RelayLink> join(LinkDeps deps, const Id16& ticket, const std::string& host_tag,
                                            const std::optional<Key32>& expected_host_hash = std::nullopt);
     // After a restart of the game: RESUME with the credential of online_relay_<room>.bin and continue the E2E blob. Failed (error():

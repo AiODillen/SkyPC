@@ -186,7 +186,7 @@ struct FakeNet {
         if (key == "GET /v1/listings") return resp(200, "[]");
         if (key == "POST /v1/listings/{id}/join") return resp(202, R"({"pending_id":")" + hex_of('d') + R"("})");
         if (key == "POST /v1/rooms") return resp(201, R"({"room":")" + hex_of('b') + R"(","ticket":")" + hex_of('c') + R"(","slot":0})");
-        if (key == "POST /v1/rooms/{id}/invite") return resp(200, R"({"ok":true})");
+        if (key == "POST /v1/rooms/{id}/invite") return resp(200, R"({"ok":true,"key_hash":")" + hex_of('5', 64) + R"("})");
         if (key == "POST /v1/rooms/{id}/invite/accept") return resp(200, R"({"room":")" + hex_of('b') + R"(","ticket":")" + hex_of('e') + R"(","slot":2,"host_key_hash":")" + hex_of('a', 64) + R"("})");
         if (key == "POST /v1/joins/{id}/answer") return resp(200, R"({"ok":true})");
         if (key == "POST /v1/friends/request") return resp(200, R"({"status":"pending"})");
@@ -661,8 +661,9 @@ struct JoinCase {
         e.svc->post(Command::publish_listing(spec));
         CHECK(wait_until([&] { return !e.snap().own_listing_id.empty(); }));
     }
-    void ask(const std::string& id, const std::string& tag) {
-        e.net.push_events(R"([{"type":"join_request","id":")" + id + R"(","tag":")" + tag + R"("}])");
+    // `kh`: the hex digit the asker's key hash is made of.
+    void ask(const std::string& id, const std::string& tag, char kh = '9') {
+        e.net.push_events(R"([{"type":"join_request","id":")" + id + R"(","tag":")" + tag + R"(","key_hash":")" + hex_of(kh, 64) + R"("}])");
     }
 };
 
@@ -671,10 +672,12 @@ void test_join_request_auto_accept() {
     o.auto_accept = true;
     o.join_policy = JoinPolicy::Anyone;
     JoinCase c("join_auto", o);
+    CHECK_EQ(c.e.svc->tag_of(hash_of(0x99)), std::string());
     c.ask(hex_of('1'), "Brock#0042");
     CHECK(c.e.net.wait_count("POST /v1/joins/{id}/answer", 1));
     CHECK(has(c.e.net.body("POST /v1/joins/{id}/answer", 0), R"("accept":true)"));
     CHECK(c.e.net.count("POST /v1/rooms") == 1);  // the room exists before the answer (the server insists)
+    CHECK_EQ(c.e.svc->tag_of(hash_of(0x99)), std::string("Brock#0042"));  // an auto-accepted guest has a name
     CHECK(c.e.snap().join_requests.empty());
     CHECK(has(c.e.net.body("POST /v1/listings", 0), R"("friends_only":false)"));  // anyone: a public listing
     auto grants = c.e.svc->take_grants();
@@ -684,9 +687,11 @@ void test_join_request_auto_accept() {
     }
     CHECK(c.e.svc->take_grants().empty());  // handed out once
     // the second request: the room is already there
-    c.ask(hex_of('2'), "Gary#0666");
+    c.ask(hex_of('2'), "Gary#0666", '8');
     CHECK(c.e.net.wait_count("POST /v1/joins/{id}/answer", 2));
     CHECK_EQ(c.e.net.count("POST /v1/rooms"), 1);
+    CHECK_EQ(c.e.svc->tag_of(hash_of(0x88)), std::string("Gary#0666"));
+    CHECK_EQ(c.e.svc->tag_of(hash_of(0x99)), std::string("Brock#0042"));
 }
 
 void test_join_request_shown_without_auto_accept() {
@@ -697,21 +702,50 @@ void test_join_request_shown_without_auto_accept() {
     CHECK(wait_until([&] { return c.e.snap().join_requests.size() == 1; }));
     CHECK_EQ(c.e.snap().join_requests[0].id, hex_of('1'));
     CHECK_EQ(c.e.snap().join_requests[0].tag, std::string("Brock#0042"));
+    CHECK(c.e.snap().join_requests[0].key_hash == hash_of(0x99));
     c.e.sync();
     CHECK_EQ(c.e.net.count("POST /v1/joins/{id}/answer"), 0);
+    CHECK_EQ(c.e.svc->tag_of(hash_of(0x99)), std::string());  // not accepted: not named
     c.e.svc->post(Command::answer_join(hex_of('1'), true));
     CHECK(c.e.net.wait_count("POST /v1/joins/{id}/answer", 1));
     CHECK(has(c.e.net.body("POST /v1/joins/{id}/answer", 0), R"("accept":true)"));
     CHECK_EQ(c.e.net.count("POST /v1/rooms"), 1);
     CHECK(wait_until([&] { return c.e.snap().join_requests.empty(); }));
+    CHECK_EQ(c.e.svc->tag_of(hash_of(0x99)), std::string("Brock#0042"));
     // a refusal makes no room
-    c.ask(hex_of('3'), "Gary#0666");
+    c.ask(hex_of('3'), "Gary#0666", '8');
     CHECK(wait_until([&] { return c.e.snap().join_requests.size() == 1; }));
     c.e.svc->post(Command::answer_join(hex_of('3'), false));
     CHECK(c.e.net.wait_count("POST /v1/joins/{id}/answer", 2));
     CHECK(has(c.e.net.body("POST /v1/joins/{id}/answer", 1), R"("accept":false)"));
     CHECK_EQ(c.e.net.count("POST /v1/rooms"), 1);
     CHECK(wait_until([&] { return c.e.snap().join_requests.empty(); }));
+    CHECK_EQ(c.e.svc->tag_of(hash_of(0x88)), std::string());  // a refused asker is not named
+}
+
+// An invitation we send names the invitee's key from the server's answer; a failed one names nobody.
+void test_invite_names_the_invitee() {
+    Env e("invite_hash");
+    CHECK(e.online());
+    CHECK_EQ(e.svc->tag_of(hash_of(0x55)), std::string());
+    e.svc->post(Command::invite("Misty#1234"));
+    CHECK(e.net.wait_count("POST /v1/rooms/{id}/invite", 1));
+    CHECK(wait_until([&] { return e.svc->tag_of(hash_of(0x55)) == "Misty#1234"; }));
+    auto g = e.svc->take_grants();
+    CHECK_EQ(g.size(), 1u);
+    if (!g.empty()) CHECK(g[0].kind == RoomGrant::Kind::Host && !g[0].host_key_hash.has_value());
+    CHECK_EQ(e.svc->tag_of(hash_of(0x56)), std::string());
+    // an answer without the hash is a bad answer: nothing is learned
+    e.net.answer("POST /v1/rooms/{id}/invite", 200, R"({"ok":true})");
+    e.svc->post(Command::invite("Brock#0042"));
+    CHECK(e.net.wait_count("POST /v1/rooms/{id}/invite", 2));
+    CHECK(wait_until([&] { return !e.snap().last_error.empty(); }));
+    CHECK_EQ(e.svc->tag_of(hash_of(0x55)), std::string("Misty#1234"));
+    // the names belong to the account
+    e.advance(120000);
+    e.svc->post(Command::delete_account());
+    CHECK(e.wait_state(ServiceState::NeedsAccount));
+    CHECK_EQ(e.svc->tag_of(hash_of(0x55)), std::string());
 }
 
 void test_join_policy_rules() {
@@ -749,6 +783,7 @@ void test_join_flow_as_guest() {
     e.net.push_events(R"([{"type":"join_accepted","ticket":")" + hex_of('7') + R"(","host_key_hash":")" + hex_of('c', 64) + R"("}])");
     CHECK(wait_until([&] { return e.snap().outgoing_joins.empty(); }));
     auto g = e.svc->take_grants();
+    CHECK(!g.empty() && g[0].host_key_hash.has_value());
     CHECK_EQ(g.size(), 1u);
     if (!g.empty()) CHECK(g[0].kind == RoomGrant::Kind::Guest && g[0].ticket == ticket_of(0x77) && g[0].host_key_hash == hash_of(0xcc));
     // declined
@@ -1398,6 +1433,7 @@ int main(int argc, char** argv) {
     RUN(test_friend_lists_refresh);
     RUN(test_join_request_auto_accept);
     RUN(test_join_request_shown_without_auto_accept);
+    RUN(test_invite_names_the_invitee);
     RUN(test_join_policy_rules);
     RUN(test_join_flow_as_guest);
     RUN(test_426_upgrade_required_stops_everything);

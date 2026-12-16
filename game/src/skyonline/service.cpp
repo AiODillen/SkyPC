@@ -231,6 +231,7 @@ struct Service::Impl {
     std::deque<Command> queue;
     std::vector<Event> inbox;
     std::vector<RoomGrant> grants;
+    std::deque<std::pair<Key32, std::string>> peer_names;  // key hash -> tag (Service::tag_of), oldest first
     Presence status;
     bool status_dirty = true;
     ServiceOptions opts;
@@ -622,7 +623,8 @@ struct Service::Impl {
                 auto room = wcall([&](Api& a) { return a.create_room_for_invite(c.text); });
                 if (!report(room)) break;
                 push_grant({RoomGrant::Kind::Host, room.value.room, room.value.ticket, room.value.slot});
-                report(wcall([&](Api& a) { return a.invite(room.value.room, c.text); }));
+                auto invited = wcall([&](Api& a) { return a.invite(room.value.room, c.text); });
+                if (report(invited)) name_peer(invited.value.key_hash, c.text);
                 break;
             }
             case T::ReportTag: report(wcall([&](Api& a) { return a.report_tag(c.text, c.number); })); break;
@@ -645,6 +647,14 @@ struct Service::Impl {
         grants.erase(std::remove_if(grants.begin(), grants.end(), [&](const RoomGrant& g) { return now >= g.issued_ms && now - g.issued_ms >= kGrantTtlMs; }),
                      grants.end());
     }
+    // The server told us `tag` has this key hash, and the player lets them in (an accepted join request, an invitation).
+    void name_peer(const Key32& hash, const std::string& tag) {
+        std::lock_guard<std::mutex> lk(m);
+        peer_names.erase(std::remove_if(peer_names.begin(), peer_names.end(), [&](const auto& p) { return p.first == hash; }), peer_names.end());
+        peer_names.emplace_back(hash, tag);
+        if (peer_names.size() > Service::kMaxPeerNames) peer_names.pop_front();
+    }
+
     void push_grant(RoomGrant g) {
         const std::uint64_t now = base_clock.now_ms();
         g.issued_ms = now;
@@ -731,6 +741,7 @@ struct Service::Impl {
             if (!forgot) fresh.last_error = "The account is gone, but its key file could not be removed from this computer.";
             snap = std::move(fresh);
             grants.clear();
+            peer_names.clear();
         }
         warmup_seen = false;
         gate.reset(false);
@@ -806,11 +817,11 @@ struct Service::Impl {
                                   s.join_requests.end());
         });
     }
-    void show_join_request(const std::string& id, const std::string& tag) {
+    void show_join_request(const std::string& id, const std::string& tag, const Key32& hash) {
         edit([&](Snapshot& s) {
             for (const auto& j : s.join_requests)
                 if (j.id == id) return;
-            s.join_requests.push_back({id, tag});
+            s.join_requests.push_back({id, tag, hash});
             if (s.join_requests.size() > kMaxJoinRequests) s.join_requests.erase(s.join_requests.begin());
         });
     }
@@ -820,11 +831,25 @@ struct Service::Impl {
         const std::string id = c.text, tag = c.text2;
         const bool accept = c.flag;
         auto fall_back_to_asking = [&] {
-            if (autoanswer) show_join_request(id, tag);
+            if (autoanswer) show_join_request(id, tag, c.key_hash);
         };
         if (accept && !ensure_room()) {
             fall_back_to_asking();
             return;
+        }
+        // Named BEFORE the answer goes out: the guest's PEER may reach the relay link while the answer is still on its way.
+        if (accept) {
+            if (autoanswer) {
+                name_peer(c.key_hash, tag);
+            } else {
+                std::optional<JoinRequestEntry> asked;
+                {
+                    std::lock_guard<std::mutex> lk(m);
+                    for (const auto& j : snap.join_requests)
+                        if (j.id == id) asked = j;
+                }
+                if (asked) name_peer(asked->key_hash, asked->tag);
+            }
         }
         auto r = wcall([&](Api& a) { return a.answer_join(id, accept); });
         const bool worked = report(r);
@@ -908,9 +933,10 @@ struct Service::Impl {
                     Command c = Command::answer_join(ev.id, true);
                     c.number = 1;
                     c.text2 = ev.tag;
+                    c.key_hash = ev.key_hash;
                     deferred.push_back(std::move(c));
                 } else {
-                    show_join_request(ev.id, ev.tag);
+                    show_join_request(ev.id, ev.tag, ev.key_hash);
                 }
                 break;
             }
@@ -1253,6 +1279,13 @@ Pins::PinResult Service::note_peer_key(const std::string& tag, const std::array<
 bool Service::pin_blocked(const std::string& tag) const {
     std::lock_guard<std::mutex> lk(impl_->m);
     return std::any_of(impl_->snap.pin_changed.begin(), impl_->snap.pin_changed.end(), [&](const PinChange& p) { return p.tag == tag; });
+}
+
+std::string Service::tag_of(const Key32& key_hash) const {
+    std::lock_guard<std::mutex> lk(impl_->m);
+    for (const auto& p : impl_->peer_names)
+        if (p.first == key_hash) return p.second;
+    return {};
 }
 
 std::vector<RoomGrant> Service::take_grants() {

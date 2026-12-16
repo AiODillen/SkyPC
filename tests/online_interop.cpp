@@ -68,7 +68,7 @@ using Clk = std::chrono::steady_clock;
 namespace {
 
 constexpr int kOverallSeconds = 120;
-constexpr int kWarmupMs = 5000;   // clock_skew_s in tools/online_interop.sh
+constexpr std::uint64_t kWarmupMs = 5000;  // clock_skew_s in tools/online_interop.sh
 constexpr int kDrainSeconds = 4;  // must match tools/online_interop.sh (drain_s)
 constexpr const char* kRom = "eu-c838a5adf1ed32d2da8454976e5b1a1aa189c139";
 
@@ -228,6 +228,8 @@ struct Player {
     std::unique_ptr<Pins> pins;
     std::unique_ptr<Api> api;
     std::deque<Event> events;  // API events taken from the long poll, not yet consumed
+    std::map<Key32, std::string> names;  // key hash -> tag as the SERVER told this player (Service::tag_of in the game)
+    std::vector<std::uint64_t> warmups;  // the waits (ms) the Api made inside its calls: here only the server's warm-up
     std::unique_ptr<RelayLink> link;
     std::vector<SeenLinkEvent> link_events;  // everything the link reported (kept for the asserts)
     Key32 hash() const { return key_hash_of(id->keys().pub); }
@@ -317,6 +319,7 @@ struct Scenario {
         cfg.build_header = "1";
         cfg.scratch = p.dir / "scratch";
         p.api = std::make_unique<Api>(cfg, *p.id, Transport{}, &p.clock);
+        p.api->set_wait_observer([&p](std::uint64_t ms) { p.warmups.push_back(ms); });
     }
 
     void register_player(Player& p, const std::string& display) {
@@ -336,11 +339,13 @@ struct Scenario {
         LinkDeps d;
         d.identity = me.id->keys();
         d.pins = me.pins.get();
-        // What the service would know (tickets, listing, rosters): the tag of each key hash. (The host cannot learn a guest's key
-        // hash from the API: join_request carries a tag only. See the report.)
-        const Key32 ha = A.hash(), hb = B.hash();
-        const std::string ta = A.tag, tb = B.tag;
-        d.tag_of = [ha, hb, ta, tb](const Key32& h) { return h == ha ? ta : h == hb ? tb : std::string(); };
+        // Only what the service told this player: a host's guests from join_request / the invite answer (a guest's host is named
+        // by join's host_tag, so a guest's table stays empty).
+        Player* known = &me;
+        d.tag_of = [known](const Key32& h) {
+            const auto it = known->names.find(h);
+            return it == known->names.end() ? std::string() : it->second;
+        };
         d.relay = relay_addr;
         d.dir = me.dir;
         d.room = room;
@@ -500,6 +505,8 @@ struct Scenario {
         const bool saw = next_event(A, 8000, [&](const Event& e) { return e.type == Event::Type::JoinRequest && e.id == pending; }, jr);
         REQUIRE(saw, "the host never got join_request");
         CHECK(jr.tag == B.tag, "join_request tag %s", jr.tag.c_str());
+        CHECK(jr.key_hash == B.hash(), "join_request key_hash is not the hash of B's key");
+        if (accept) A.names[jr.key_hash] = jr.tag;  // (as the service does, before the answer goes out)
         auto ans = A.api->answer_join(pending, accept);
         answer_ok = ans.ok;
         got_event = next_event(B, wait_ms,
@@ -511,7 +518,6 @@ struct Scenario {
     void run() {
         say("start the server");
         REQUIRE(server.start(), "the server did not come up (see its log)");
-        const auto server_started = Clk::now();
         relay_addr = "127.0.0.1:" + std::to_string(relay_port);
 
         // ---- 1. two accounts ----
@@ -522,15 +528,12 @@ struct Scenario {
             REQUIRE(ch.ok, "challenge: " + ch.error_code);
             CHECK(ch.value.difficulty >= 1 && ch.value.difficulty <= 8, "difficulty %d (the test config asks for 4)", ch.value.difficulty);
         }
-        // SERVER DEVIATION from the wire doc (section 2.2), reported to the controller: during the warm-up after a start,
-        // `POST /v1/register` answers `401 clock` WITHOUT Retry-After (only the signed-route middleware adds it, the register handler
-        // builds its own error), so a client cannot tell the warm-up from a wrong clock and fails the registration. The scenario
-        // therefore waits out the warm-up (clock_skew_s = 5 in tools/online_interop.sh) before it registers. (The documented
-        // Retry-After wait on other routes is not asserted here: the calls after the restart may or may not fall into the warm-up.)
-        say("waiting out the server's warm-up before registering (register answers 401 clock without Retry-After there)");
-        std::this_thread::sleep_until(server_started + std::chrono::milliseconds(kWarmupMs + 1500));
+        // No waiting out the server's warm-up: for one skew after its start every signed request (registration included) answers
+        // `401 clock` with Retry-After, which the Api waits out inside the call (wire doc 2.2), keeping its clock offset.
         say("register");
         register_player(A, "Ash");
+        CHECK(!A.warmups.empty(), "the first registration did not meet the server's warm-up");
+        for (const std::uint64_t ms : A.warmups) CHECK(ms >= 1000 && ms <= kWarmupMs + 1000, "a warm-up wait of %llu ms", (unsigned long long)ms);
         settle_ms(1500);  // (registrations are limited per source address and /24: a second apart)
         register_player(B, "Brock");
         CHECK(A.tag != B.tag, "tags differ");
@@ -809,7 +812,38 @@ struct Scenario {
         REQUIRE(wait_stable(b2, 20000), "the epoch did not settle after the restart");
         exchange(300, 4, b2, "exchange after the restart");
 
-        // ---- 11. DELETE /v1/me for B (after the restart; if the warm-up still runs, the Api waits it out inside the call) ----
+        // ---- 11. invitation: the answer names the invitee's key, and that name alone lets the host key the guest ----
+        say("invite B into a new room");
+        {
+            B.link->leave();
+            A.link->leave();
+            CHECK(wait_until(5000, [&] { return A.link->state() == LinkState::Closed && B.link->state() == LinkState::Closed; }), "room 2 links did not close");
+            A.link.reset();
+            B.link.reset();
+            B.link_events.clear();
+            A.names.clear();  // (nothing learned from the join requests helps below)
+            auto room = A.api->create_room_for_invite(B.tag);
+            REQUIRE(room.ok, "create invite room: " + room.error_code + " " + room.message);
+            auto inv = A.api->invite(room.value.room, B.tag);
+            REQUIRE(inv.ok, "invite: " + inv.error_code + " " + std::to_string(inv.status));
+            CHECK(inv.value.key_hash == B.hash(), "the invite answer's key_hash is not the hash of B's key");
+            A.names[inv.value.key_hash] = B.tag;
+            Event iv;
+            REQUIRE(next_event(B, 8000, [&](const Event& e) { return e.type == Event::Type::Invite && e.room == room.value.room; }, iv), "B got no invite");
+            CHECK(iv.tag == A.tag, "invite tag %s", iv.tag.c_str());
+            auto g = B.api->accept_invite(room.value.room);
+            REQUIRE(g.ok, "accept invite: " + g.error_code + " " + g.message);
+            CHECK(g.value.host_key_hash == A.hash(), "the invitation's host_key_hash is not the hash of A's key");
+            A.link = RelayLink::host(deps(A, room.value.room), room.value.ticket);
+            REQUIRE(A.link->state() != LinkState::Failed, "host link: " + A.link->error());
+            REQUIRE(wait_until(10000, [&] { return A.link->state() == LinkState::Ready; }), "the host never connected (invite room)");
+            B.link = RelayLink::join(deps(B, "g5-" + room.value.room), g.value.ticket, A.tag, g.value.host_key_hash);
+            REQUIRE(B.link->state() != LinkState::Failed, "join link: " + B.link->error());
+            REQUIRE(wait_until(15000, [&] { return both_keyed(B.link->slot()); }), "invite room: not keyed");
+            exchange(50, 5, B.link->slot(), "invited exchange");
+        }
+
+        // ---- 12. DELETE /v1/me for B (after the restart; if the warm-up still runs, the Api waits it out inside the call) ----
         say("DELETE /v1/me for B");
         {
             auto before = A.api->friends();  // (so that the empty list below is the deletion's doing)
@@ -828,7 +862,7 @@ struct Scenario {
             wait_until(3000, [&] { return B.link->state() == LinkState::Closed; });
         }
 
-        // ---- 12. A's skewed clock: still corrected, still working after a restart of the server ----
+        // ---- 13. A's skewed clock: still corrected, still working after a restart of the server ----
         {
             CHECK(std::llabs(A.api->clock_offset_ms() + 90'000) < 3000, "A's offset after everything: %lld ms", (long long)A.api->clock_offset_ms());
             auto fr = A.api->friend_requests();
