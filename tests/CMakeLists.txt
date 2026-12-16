@@ -491,4 +491,14 @@ if(TARGET sodium)
   endif()
   add_test(NAME online_service COMMAND test_online_service)
   set_tests_properties(online_service PROPERTIES TIMEOUT 180)
+
+  # Relay session state machine (game/src/skyonline/relay_client.cpp): handshake, sealed checks, KEEP, resume schedule, REBIND,
+  # against a scripted fake relay on a fake clock; plus a fuzz of hostile datagrams.
+  add_executable(test_online_relay_client test_online_relay_client.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/relay_client.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/wire.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/crypto.cpp
+    ${PROJECT_SOURCE_DIR}/game/src/skyonline/env.cpp)
+  target_include_directories(test_online_relay_client PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+  target_link_libraries(test_online_relay_client PRIVATE sodium)
+  add_test(NAME online_relay_client COMMAND test_online_relay_client)
+  set_tests_properties(online_relay_client PROPERTIES TIMEOUT 180)
 endif()
