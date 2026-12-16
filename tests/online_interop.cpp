@@ -9,14 +9,14 @@
 //
 // Everything runs on ONE thread: the links are pumped between the (blocking) API calls and while the test waits; time is the real
 // clock; every wait is bounded and the whole run has a hard limit of 120 s (SIGALRM kills the server and exits 1). Exit 0: all
-// checks passed; 1: a check failed or the scenario could not go on; 77: not supported here (Windows).
+// checks passed; 1: a check failed or the scenario could not go on; 77: not supported here (not Linux).
 //
 // What is NOT asserted here (and why): the E2E key schedule, pins and the relay state machine are covered byte for byte by the
 // other online_* tests; this test asserts that the real server and the client agree on them, end to end.
-#ifdef _WIN32
+#ifndef __linux__
 #include <cstdio>
 int main() {
-    std::puts("online_interop: skipped (needs POSIX fork/exec to run the server)");
+    std::puts("online_interop: skipped (Linux only: fork/exec, prctl and /proc to run and stop the server)");
     return 77;
 }
 #else
@@ -54,6 +54,7 @@ int main() {
 #include "netplay_session.hpp"
 #include "skyonline/api.hpp"
 #include "skyonline/crypto.hpp"
+#include "skyonline/e2e.hpp"
 #include "skyonline/env.hpp"
 #include "skyonline/identity.hpp"
 #include "skyonline/relay_link.hpp"
@@ -348,6 +349,22 @@ struct Scenario {
         return d;  // real UDP sockets (SystemUdp) and the system resolver: the defaults
     }
 
+    // ---- E2E state on disk ----
+
+    static Blob e2e_blob(const fs::path& file) {
+        Blob b;
+        REQUIRE(read_file(file, b.bytes, 4096), "no E2E file " + file.filename().string());
+        return b;
+    }
+    // One APP packet sealed by a restored host state (the counter mark is taken as written: nothing is stored).
+    static Bytes sealed_by(HostE2E& host, const Bytes& plain) {
+        const Blob b = host.save();
+        host.counter_mark_written(b.mark);
+        const auto app = host.seal_app(plain, 0);
+        REQUIRE(app.has_value(), "the restored host state cannot seal");
+        return *app;
+    }
+
     // ---- messages through the carrier ----
 
     static Bytes make_msg(char dir, std::uint32_t round, std::uint32_t i) {
@@ -359,6 +376,8 @@ struct Scenario {
     }
     // Both directions: `count` messages from A to B (host to guest slot `b_slot`) and from B to A through the two carriers, paced in
     // batches; every message must arrive exactly once with the right content from the right peer. False if anything is missing.
+    // ORDER is deliberately not asserted: the carrier passes UDP datagrams and promises none (netplay::Session above numbers and
+    // reorders its own), even though loopback happens to keep it.
     bool exchange(int count, std::uint32_t round, int b_slot, const char* what) {
         auto ca = A.link->carrier();
         auto cb = B.link->carrier();
@@ -505,9 +524,9 @@ struct Scenario {
         }
         // SERVER DEVIATION from the wire doc (section 2.2), reported to the controller: during the warm-up after a start,
         // `POST /v1/register` answers `401 clock` WITHOUT Retry-After (only the signed-route middleware adds it, the register handler
-        // builds its own error), so a client cannot tell the warm-up from a wrong clock and fails the registration. Every other
-        // signed route behaves as documented and the Api waits it out (asserted below, after the restart). The scenario therefore
-        // waits out the warm-up (clock_skew_s = 5 in tools/online_interop.sh) before it registers.
+        // builds its own error), so a client cannot tell the warm-up from a wrong clock and fails the registration. The scenario
+        // therefore waits out the warm-up (clock_skew_s = 5 in tools/online_interop.sh) before it registers. (The documented
+        // Retry-After wait on other routes is not asserted here: the calls after the restart may or may not fall into the warm-up.)
         say("waiting out the server's warm-up before registering (register answers 401 clock without Retry-After there)");
         std::this_thread::sleep_until(server_started + std::chrono::milliseconds(kWarmupMs + 1500));
         say("register");
@@ -579,8 +598,9 @@ struct Scenario {
             wrong[0] ^= 0x80;
             B.link = RelayLink::join(deps(B, "g1-" + l1.listing_id), acc.ticket, A.tag, wrong);
             REQUIRE(B.link->state() != LinkState::Failed, "join link: " + B.link->error());
-            CHECK(wait_until(10000, [&] { return B.count(Kind::PinRefused) + B.count(Kind::PinChanged) > 0 || B.link->state() == LinkState::Failed; }),
-                  "a wrong host hash was not refused");
+            CHECK(wait_until(10000, [&] { return B.count(Kind::PinRefused) > 0; }), "a wrong host hash was not refused with PinRefused");
+            CHECK(B.link->state() != LinkState::Failed && B.count(Kind::PinChanged) == 0, "refused for another reason (state %d, PinChanged %d)",
+                  int(B.link->state()), B.count(Kind::PinChanged));
             CHECK(B.link->state() != LinkState::Ready && B.link->epoch() == 0, "B must not key with a host whose key hash is not the expected one");
             settle_ms(1500);
             CHECK(!B.pins->pinned(A.tag), "the wrong-hash host must not be pinned");
@@ -624,21 +644,52 @@ struct Scenario {
         }
 
         // ---- 8. kick: B stops decrypting ----
+        // B's link closes on the kick (and A refuses to send to it), so nothing that arrives at B can show this. The keys do: both
+        // E2E files as they are BEFORE the kick are kept (B's is deleted when its link closes), and the host's file after the kick
+        // says what A seals under now and for whom.
         {
+            const fs::path host_file = A.dir / ("online_e2e_" + l1.host_ticket.room + ".bin");
+            const fs::path guest_file = B.dir / ("online_e2e_g2-" + l1.listing_id + ".bin");
             const std::uint32_t epoch_before = A.link->epoch();
-            const std::uint64_t b_in = B.link->stats().app_in;
+            const Blob guest_before = e2e_blob(guest_file), host_before = e2e_blob(host_file);
+            auto old_guest = GuestE2E::restore(guest_before, B.id->keys());
+            auto old_host = HostE2E::restore(host_before, A.id->keys());
+            REQUIRE(old_guest && old_host, "the E2E files from before the kick do not restore");
+            const Key32 b_hash = B.hash();
+            auto registered = [&](const HostE2E& h) {
+                for (const auto& g : h.guests())
+                    if (g.key_hash == b_hash) return true;
+                return false;
+            };
+            // the control: before the kick B's state opens what A's state seals (so the refusal below is not vacuous)
+            {
+                const Bytes plain = make_msg('a', 8, 0);
+                GuestE2E g = *old_guest;
+                const auto app = sealed_by(*old_host, plain);
+                CHECK(g.epoch() == epoch_before && old_host->epoch() == epoch_before && registered(*old_host),
+                      "state before the kick: guest epoch %u, host epoch %u, link %u", g.epoch(), old_host->epoch(), epoch_before);
+                const auto open = g.open_app(app, 0);
+                REQUIRE(open && *open == plain, "control: B's state from before the kick must open A's packet of that time");
+            }
+            // What the host's file says after the kick: a newer epoch, B not among its guests, and B's old state opens nothing of it.
+            auto check_host_without_b = [&](const char* when) {
+                auto h = HostE2E::restore(e2e_blob(host_file), A.id->keys());
+                REQUIRE(h.has_value(), "the host's E2E file does not restore");
+                CHECK(h->epoch() > epoch_before, "%s: the host did not rekey (epoch %u)", when, h->epoch());
+                CHECK(!registered(*h), "%s: the host's new epoch %u is still made for the kicked guest", when, h->epoch());
+                GuestE2E g = *old_guest;
+                const auto app = sealed_by(*h, make_msg('a', 9, 0));
+                CHECK(!g.open_app(app, 0), "%s: B's state from before the kick opens what A seals now", when);
+            };
             CHECK(A.link->kick(std::uint8_t(b_slot)), "kick refused");
+            check_host_without_b("at once");  // (kick() writes the new epoch before the relay has answered)
             CHECK(wait_until(10000, [&] { return B.link->state() == LinkState::Closed; }), "B's link did not close after the kick");
             const SeenLinkEvent* c = B.first(Kind::Closed);
             CHECK(c && c->ev.reason == 3, "B's Closed reason %d (want 3, kicked)", c ? c->ev.reason : -1);
-            CHECK(A.link->epoch() > epoch_before, "the host did not rekey after the kick (epoch %u)", A.link->epoch());
-            CHECK(B.link->epoch() < A.link->epoch(), "B holds the new epoch");
-            for (int i = 0; i < 20; i++) A.link->send(std::uint64_t(b_slot), make_msg('a', 9, std::uint32_t(i)));  // (refused: no such peer)
-            settle_ms(500);
-            Bytes m;
-            std::uint64_t peer;
-            CHECK(!B.link->receive(peer, m) && B.link->stats().app_in == b_in, "B decrypted something after the kick");
-            say("kicked: B closed (reason 3), host rekeyed to epoch %u", A.link->epoch());
+            settle_ms(500);  // the relay's PEER(kicked) has reached the host too
+            check_host_without_b("after the relay's answer");
+            CHECK(!A.link->send(std::uint64_t(b_slot), make_msg('a', 9, 1)), "the host still sends to the kicked guest");
+            say("kicked: B closed (reason 3), host rekeyed to epoch %u without B", A.link->epoch());
         }
         // The kicked key cannot come back to THAT room (wire doc 3.6): however the server refuses it (the join, the request never
         // reaching the host, the answer, the ticket), the player must not end up keyed.
@@ -727,7 +778,7 @@ struct Scenario {
             Bytes m;
             while (cb.receive(peer, m)) got_b += m.size() > 8 && m[2] == 'a' && m[3] == std::uint8_t(round);
             while (ca.receive(peer, m)) got_a += m.size() > 8 && m[2] == 'b' && m[3] == std::uint8_t(round);
-            CHECK(sent_a > 0 && got_b == sent_a && got_a == sent_b, "messages during the drain: host sent %d guest got %d, guest sent %d host got %d", sent_a, got_b, sent_b, got_a);
+            CHECK(sent_a > 0 && sent_b > 0 && got_b == sent_a && got_a == sent_b, "messages during the drain: host sent %d guest got %d, guest sent %d host got %d", sent_a, got_b, sent_b, got_a);
         }
         const SeenLinkEvent* da = A.first(Kind::Drain);
         const SeenLinkEvent* db = B.first(Kind::Drain);
@@ -758,9 +809,12 @@ struct Scenario {
         REQUIRE(wait_stable(b2, 20000), "the epoch did not settle after the restart");
         exchange(300, 4, b2, "exchange after the restart");
 
-        // ---- 11. DELETE /v1/me for B (after the restart: the API warm-up is waited out inside the call) ----
+        // ---- 11. DELETE /v1/me for B (after the restart; if the warm-up still runs, the Api waits it out inside the call) ----
         say("DELETE /v1/me for B");
         {
+            auto before = A.api->friends();  // (so that the empty list below is the deletion's doing)
+            CHECK(before.ok && before.value.size() == 1 && before.value[0].tag == B.tag, "A does not list B before the deletion (%s, %zu)",
+                  before.error_code.c_str(), before.value.size());
             auto del = B.api->delete_me();
             CHECK(del.ok, "DELETE /v1/me: %s %d", del.error_code.c_str(), del.status);
             auto again = B.api->friends();
@@ -863,4 +917,4 @@ int main(int argc, char** argv) {
     return 0;
 }
 
-#endif  // _WIN32
+#endif  // __linux__

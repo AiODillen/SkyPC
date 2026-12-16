@@ -11,6 +11,11 @@
 # The config below follows server-rs/deploy/config.toml; each value that differs from the default is explained.
 set -u
 
+if [ "$(uname -s)" != Linux ]; then
+    echo "online_interop: SKIPPED: Linux only (the server is stopped by its /proc entry)"
+    exit 77
+fi
+
 test_bin="${1:-}"
 if [ -z "$test_bin" ] || [ ! -x "$test_bin" ]; then
     echo "usage: tools/online_interop.sh <online_interop test binary>" >&2

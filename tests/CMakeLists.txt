@@ -524,7 +524,7 @@ if(TARGET sodium)
   # Interop against the REAL server (server-rs/): tools/online_interop.sh writes a test config, tests/online_interop.cpp starts the
   # server binary, runs one scenario over real curl/HTTP and real UDP on loopback, restarts it (SIGTERM, resume) and stops it.
   # Skipped (exit 77) when server-rs/target/release/skypc-server is missing: ./dev server build --release.
-  if(UNIX)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")  # prctl and /proc: not macOS
     add_executable(online_interop online_interop.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/api.cpp
       ${PROJECT_SOURCE_DIR}/game/src/skyonline/json.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/identity.cpp
       ${PROJECT_SOURCE_DIR}/game/src/skyonline/relay_link.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/relay_client.cpp
