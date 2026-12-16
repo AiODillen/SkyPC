@@ -12,6 +12,7 @@ use axum::http::{Request, StatusCode};
 use axum::response::Response;
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use skypc_server::auth::{self, canonical, key_id};
 use skypc_server::events::Hub;
 use skypc_server::finder::{self, Finder, RoomSlot};
@@ -263,6 +264,11 @@ impl Env {
             .map(|v| v["ticket"].as_str().unwrap().to_string())
     }
 
+    /// The `join_accepted` events queued for `key`, taken.
+    async fn accepted_of(&mut self, key: &SigningKey) -> Vec<Value> {
+        self.events(key).await.into_iter().filter(|v| v["type"] == "join_accepted").collect()
+    }
+
     fn redeem(&self, ticket: &str, key: &SigningKey) -> Option<RoomSlot> {
         self.finder.tickets().redeem(&unhex16(ticket), &finder::key_hash(&pk(key)), self.now())
     }
@@ -350,7 +356,16 @@ async fn join_creates_no_ticket_until_host_accepts() {
     // The host accepts: now the joiner gets a ticket, and a slot is taken.
     let r = e.answer(&h, &pending, true).await;
     assert_eq!(r.status(), StatusCode::OK);
-    let ticket = e.ticket_of(&j).await.expect("a join_accepted event");
+    let accepted = e.accepted_of(&j).await;
+    assert_eq!(accepted.len(), 1);
+    let ticket = accepted[0]["ticket"].as_str().unwrap().to_string();
+    // The event names the host's key hash: SHA-256 of the host's public key, exactly 64 lowercase hex digits.
+    let hkh = accepted[0]["host_key_hash"].as_str().unwrap();
+    assert_eq!(hkh, hex(&finder::key_hash(&pk(&h))));
+    assert_eq!(hkh, hex(&Sha256::digest(pk(&h))));
+    assert!(hkh.len() == 64 && hkh.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
+    assert_ne!(hkh, hex(&finder::key_hash(&pk(&j))), "the host's hash, not the joiner's");
+    assert_eq!(accepted[0].as_object().unwrap().len(), 3, "type, ticket, host_key_hash: {:?}", accepted[0]);
     assert_eq!(e.finder.tickets().len(), tickets_before + 1);
     assert_eq!(e.free_of(&j, &id).await, Some(1));
     let slot = e.redeem(&ticket, &j).unwrap();
@@ -1022,6 +1037,7 @@ async fn invite_flow_gives_friend_a_ticket_only_after_accept() {
     assert_eq!(r.status(), StatusCode::OK);
     let v = body_json(r).await;
     assert_eq!(v["room"], room.as_str());
+    assert_eq!(v["host_key_hash"], hex(&finder::key_hash(&pk(&h))).as_str(), "the host's key hash, not the friend's");
     let t = v["ticket"].as_str().unwrap().to_string();
     assert!(e.redeem(&t, &s).is_none());
     let slot = e.redeem(&t, &f).unwrap();
@@ -1322,6 +1338,55 @@ async fn invite_accept_checks_holder_and_keeps_invite_when_full() {
     // Holding a ticket, a second invitation cannot be taken twice.
     let r = e.req(&h, "POST", &format!("/v1/rooms/{room}/invite"), Some(json!({ "tag": f_tag }))).await;
     assert_eq!(r.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn host_key_hash_is_the_rooms_host_and_vanishes_with_a_deleted_host() {
+    let mut e = env();
+    let (h, h_tag) = e.user(1, "Host").await;
+    let (f, f_tag) = e.user(2, "Pal").await;
+    let (j, _) = e.user(3, "Joiner").await;
+    let (k, k_tag) = e.user(4, "Kin").await;
+    e.befriend(&h, &h_tag, &f, &f_tag).await;
+    let hh = hex(&finder::key_hash(&pk(&h)));
+    // Every guest of one room hears the same host hash, never its own.
+    let id = e.publish(&h, listing(3, false)).await;
+    let (room, host_ticket) = e.room_for(&h, &id).await;
+    let p = e.join_ok(&j, &id).await;
+    assert_eq!(e.answer(&h, &p, true).await.status(), StatusCode::OK);
+    let ev = e.accepted_of(&j).await;
+    assert_eq!(ev.len(), 1);
+    assert_eq!(ev[0]["host_key_hash"], hh.as_str());
+    let r = e.req(&h, "POST", &format!("/v1/rooms/{room}/invite"), Some(json!({ "tag": f_tag }))).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let r = e.req(&f, "POST", &format!("/v1/rooms/{room}/invite/accept"), None).await;
+    assert_eq!(body_json(r).await["host_key_hash"], hh.as_str());
+    // The host's own answers (host ticket) carry no such field: the host knows its own key.
+    let r = e.room_raw(&h, json!({ "listing_id": id }), addr(1)).await;
+    let v = body_json(r).await;
+    assert_eq!(v["ticket"].as_str().unwrap().len(), 32);
+    assert!(v.get("host_key_hash").is_none(), "{v}");
+    assert_ne!(v["ticket"], host_ticket.as_str());
+    // A declined join and a plain failure carry no hash.
+    let (d, _) = e.user(5, "Decl").await;
+    let p = e.join_ok(&d, &id).await;
+    assert_eq!(e.answer(&h, &p, false).await.status(), StatusCode::OK);
+    assert!(e.accepted_of(&d).await.is_empty());
+    // A host who deletes the account after accepting: its events are dropped, the guest hears no
+    // hash (and no ticket); the invitation of its room answers a plain 404.
+    let (g, g_tag) = e.user(6, "Gone").await;
+    e.befriend(&g, &g_tag, &k, &k_tag).await;
+    let gid = e.publish(&g, listing(2, false)).await;
+    let (groom, _) = e.room_for(&g, &gid).await;
+    let p = e.join_ok(&j, &gid).await;
+    assert_eq!(e.answer(&g, &p, true).await.status(), StatusCode::OK);
+    let r = e.req(&g, "POST", &format!("/v1/rooms/{groom}/invite"), Some(json!({ "tag": k_tag }))).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(e.req(&g, "DELETE", "/v1/me", None).await.status(), StatusCode::NO_CONTENT);
+    assert!(e.accepted_of(&j).await.is_empty(), "no join_accepted from a deleted host");
+    let r = e.req(&k, "POST", &format!("/v1/rooms/{groom}/invite/accept"), None).await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    assert!(body_json(r).await.get("host_key_hash").is_none());
 }
 
 #[tokio::test]

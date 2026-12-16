@@ -201,7 +201,7 @@ Events (`type` field, snake case):
 | `friend_accepted` | `tag` | your request was accepted (or both asked) |
 | `friend_online` | `tag` | a friend came online (at most once per 30 s per friend) |
 | `join_request` | `id`, `tag` | someone wants to join your listing: answer with `POST /v1/joins/{id}/answer` |
-| `join_accepted` | `ticket` (32 hex) | the host accepted: redeem the ticket at the relay within 30 s |
+| `join_accepted` | `ticket` (32 hex), `host_key_hash` (64 hex) | the host accepted: redeem the ticket at the relay within 30 s; `host_key_hash` is the host's key hash (see "Host key hash" in 2.7) |
 | `join_declined` | `id` | refused, lapsed, or the listing went away (one event for every reason) |
 | `invite` | `room`, `tag` | a friend invites you: `POST /v1/rooms/{room}/invite/accept` |
 
@@ -222,13 +222,27 @@ compatibility gate). Below the minimum, or missing: `426 upgrade_required` with 
 | `POST /v1/joins/{pending_id}/answer` | `{accept}` | `200 {"ok": true}` (host only); the joiner gets `join_accepted` or `join_declined` |
 | `POST /v1/rooms` | `{"listing_id"}` or `{"invite_tag"}` | `201 {"room", "ticket", "slot": 0}`: the host's own ticket (again for its live room) |
 | `POST /v1/rooms/{id}/invite` | `{tag}` | `200 {"ok": true}` |
-| `POST /v1/rooms/{id}/invite/accept` | - | `200 {"room", "ticket", "slot"}` |
+| `POST /v1/rooms/{id}/invite/accept` | - | `200 {"room", "ticket", "slot", "host_key_hash"}` |
 
 - `preset` indexes the server's preset phrase table, `tags` up to 3 distinct indices into its tag table (no free text;
   clients translate the tables, which only ever grow). `slots` is 1..3 guest slots. `rom` is
   `<eu|us|jp>-<SHA-1 of the .nds>`; an unknown dump is `400 invalid`.
 - A listing in `GET`: `{"id", "preset", "tags", "place", "slots", "free", "build", "rom", "friends_only", "friend",
   "age_s", "tag"?}` (`tag` only with `show_tag`). Ids and tickets are 128-bit random values in hex.
+- **Host key hash.** `host_key_hash` (exactly 64 lowercase hex digits; it is in every answer by which a guest learns it will
+  join a room: the `join_accepted` event and the `invite/accept` answer; the host's own `POST /v1/rooms` answer has none) is
+  the **key hash** of section 1, SHA-256 over the 32 raw bytes of the host's Ed25519 public key: the very value the relay
+  announces for slot 0 in its PEER message (the server's `finder::key_hash`, the client's `key_hash_of`). The server
+  takes it from the key it verified for the room's host account when the answer is made, never from a client. A
+  guest **must** compare it with the key hash PEER announces for slot 0 (and with the pinned key of the host's tag, when
+  there is a pin) and join the room only if they are equal; **the relay is not trusted for the host's identity**, only this
+  answer is (it comes over the signed API, from the server that authenticated the account at registration), which is what
+  makes a first join of an unpinned host safe against a relay that announces another key. The field is present in both
+  answers or the answer is malformed: a client treats a missing or malformed `host_key_hash` as a bad response (no join).
+  A host who deleted its account cannot answer, and its undelivered events are dropped (a queued `join_accepted`
+  from it is never delivered); an invitation to its room answers `404 not_found`. The field is never sent for a room that
+  no longer has a host; the hash stays valid for the key it names, so it needs no refresh while the guest joins.
+  Examples: `{"type":"join_accepted","ticket":"9f0c…(32 hex)","host_key_hash":"7a1d…(64 hex)"}` and `{"room":"…","ticket":"…","slot":2,"host_key_hash":"7a1d…"}`.
 - Consent: a join request reserves nothing; only the host's accept makes a **ticket**: single use, bound to the joiner's
   key hash, valid 30 s, holding one slot. The host must have made the room (`POST /v1/rooms`) before accepting. An
   "auto-accept" setting is the client's: it answers every request itself.

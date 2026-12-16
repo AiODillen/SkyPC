@@ -7,10 +7,10 @@
 //! | `DELETE /v1/listings/{id}` | `204`, always |
 //! | `POST /v1/listings/{id}/heartbeat` | `200 {"ok", "free"}`; `404` unless the caller's live listing |
 //! | `POST /v1/listings/{id}/join` | `202 {"pending_id"}`; the host gets [`Event::JoinRequest`] |
-//! | `POST /v1/joins/{pending_id}/answer {accept}` | `200 {"ok"}` (host only); the joiner gets [`Event::JoinAccepted`] or [`Event::JoinDeclined`] |
+//! | `POST /v1/joins/{pending_id}/answer {accept}` | `200 {"ok"}` (host only); the joiner gets [`Event::JoinAccepted`] (ticket and the host's `host_key_hash`) or [`Event::JoinDeclined`] |
 //! | `POST /v1/rooms {listing_id}` or `{invite_tag}` | `201 {"room", "ticket", "slot": 0}`: the host's own ticket (again for its existing room) |
 //! | `POST /v1/rooms/{id}/invite {tag}` | `200 {"ok"}`: invites one more friend to the caller's room |
-//! | `POST /v1/rooms/{id}/invite/accept` | `200 {"room", "ticket", "slot"}` for the invited friend |
+//! | `POST /v1/rooms/{id}/invite/accept` | `200 {"room", "ticket", "slot", "host_key_hash"}` for the invited friend |
 //!
 //! A listing in `GET`: `{"id", "preset", "tags", "place", "slots", "free", "build", "rom",
 //! "friends_only", "friend", "age_s", "tag"?}` (`tag` only with `show_tag`). Ids (listing, pending
@@ -2316,7 +2316,7 @@ pub async fn answer(
     match finder.answer(&me, &pid, b.accept, now) {
         Ok(accepted) => {
             if let Some((joiner, ticket)) = accepted {
-                st.hub().push_from(joiner, Some(me), Event::JoinAccepted { ticket });
+                st.hub().push_from(joiner, Some(me), Event::JoinAccepted { ticket, host_key_hash: key_hash(&me) });
             }
             Json(serde_json::json!({ "ok": true })).into_response()
         }
@@ -2459,9 +2459,10 @@ pub async fn accept_invite(
         Ok(Err(_)) | Err(_) => return unavailable(now),
     }
     match finder.accept_invite(&me, &rid, now) {
-        Ok((ticket, slot)) => {
-            Json(serde_json::json!({ "room": hex(&rid), "ticket": hex(&ticket), "slot": slot })).into_response()
-        }
+        Ok((ticket, slot)) => Json(serde_json::json!({
+            "room": hex(&rid), "ticket": hex(&ticket), "slot": slot, "host_key_hash": hex(&key_hash(&host)),
+        }))
+        .into_response(),
         Err(e) => failure(e, now),
     }
 }

@@ -139,6 +139,8 @@ async fn game(name: &str) -> Game {
     assert_eq!(host.answer(&pending, true).await.status, 200);
     let ja = guest.wait_event("join_accepted", 5).await;
     let guest_ticket = testclient::unhex16(ja["ticket"].as_str().unwrap());
+    // The server names the host's key hash (the one PEER later announces for slot 0): the guest's anchor.
+    assert_eq!(ja["host_key_hash"], json!(testclient::hex(&host.key_hash())), "{ja}");
 
     // The relay, each player through a tap that records what the relay sees.
     let (htap, gtap) = (Tap::new(server.relay).await, Tap::new(server.relay).await);
@@ -151,6 +153,7 @@ async fn game(name: &str) -> Game {
     gc.wait_for(|r| matches!(r, Relayed::Peer { slot: 0, event: peer::JOINED, .. }), WAIT).await.unwrap();
     assert_eq!(hc.peers[&1], guest.key_hash(), "PEER carries the key hash the host checks");
     assert_eq!(gc.peers[&0], host.key_hash());
+    assert_eq!(testclient::hex(&gc.peers[&0]), ja["host_key_hash"].as_str().unwrap(), "relay PEER agrees with the server's answer");
 
     // End-to-end key exchange through the relay: KEYX up, SESS down.
     let xsk = testclient::sha256(b"guest x25519 secret");

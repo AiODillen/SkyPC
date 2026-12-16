@@ -86,8 +86,13 @@ pub enum Event {
     /// Your join request was accepted ([`crate::finder`]).
     JoinAccepted {
         /// The relay ticket, 32 hex digits.
-        #[serde(with = "hex16")]
+        #[serde(with = "hexn")]
         ticket: [u8; 16],
+        /// The host's key hash, 64 hex digits: SHA-256 of the Ed25519 key the server verified at
+        /// registration for the host account of the room, taken when the host answered. The relay is
+        /// not trusted for it: the guest compares it with PEER slot 0.
+        #[serde(with = "hexn")]
+        host_key_hash: [u8; 32],
     },
     /// Your join request will not be answered: refused, lapsed or the listing went away. The
     /// same event for every reason ([`crate::finder`]).
@@ -104,24 +109,25 @@ pub enum Event {
     },
 }
 
-mod hex16 {
+/// Lowercase hex of a fixed-size byte array (16 for tickets, 32 for key hashes).
+mod hexn {
     use serde::{Deserialize, Deserializer, Serializer};
 
-    pub fn serialize<S: Serializer>(v: &[u8; 16], s: S) -> Result<S::Ok, S::Error> {
-        let mut out = String::with_capacity(32);
+    pub fn serialize<S: Serializer, const N: usize>(v: &[u8; N], s: S) -> Result<S::Ok, S::Error> {
+        let mut out = String::with_capacity(2 * N);
         for b in v {
             out.push_str(&format!("{b:02x}"));
         }
         s.serialize_str(&out)
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[u8; 16], D::Error> {
+    pub fn deserialize<'de, D: Deserializer<'de>, const N: usize>(d: D) -> Result<[u8; N], D::Error> {
         let s = String::deserialize(d)?;
-        let bad = || serde::de::Error::custom("ticket must be 32 lowercase hex digits");
-        if s.len() != 32 {
+        let bad = || serde::de::Error::custom("must be lowercase hex digits of the right length");
+        if s.len() != 2 * N {
             return Err(bad());
         }
-        let mut out = [0u8; 16];
+        let mut out = [0u8; N];
         for (o, pair) in out.iter_mut().zip(s.as_bytes().chunks(2)) {
             let digit = |c: u8| match c {
                 b'0'..=b'9' => Some(c - b'0'),
@@ -979,9 +985,12 @@ mod tests {
 
     #[test]
     fn event_json_shape() {
-        let e = Event::JoinAccepted { ticket: [0xab; 16] };
+        let e = Event::JoinAccepted { ticket: [0xab; 16], host_key_hash: [0xcd; 32] };
         let s = serde_json::to_string(&e).unwrap();
-        assert_eq!(s, format!("{{\"type\":\"join_accepted\",\"ticket\":\"{}\"}}", "ab".repeat(16)));
+        assert_eq!(
+            s,
+            format!("{{\"type\":\"join_accepted\",\"ticket\":\"{}\",\"host_key_hash\":\"{}\"}}", "ab".repeat(16), "cd".repeat(32))
+        );
         assert_eq!(serde_json::from_str::<Event>(&s).unwrap(), e);
         let e = Event::JoinRequest { id: "ab".repeat(16), tag: "Ash#1234".into() };
         assert_eq!(
