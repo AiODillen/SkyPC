@@ -201,7 +201,7 @@ Events (`type` field, snake case):
 | `friend_accepted` | `tag` | your request was accepted (or both asked) |
 | `friend_online` | `tag` | a friend came online (at most once per 30 s per friend) |
 | `join_request` | `id`, `tag`, `key_hash` (64 hex) | someone wants to join your listing: answer with `POST /v1/joins/{id}/answer`; `key_hash` is the asker's key hash (see "Guest key hash" in 2.7) |
-| `join_accepted` | `ticket` (32 hex), `host_key_hash` (64 hex), `tag` | the host accepted: redeem the ticket at the relay within 30 s; `host_key_hash` is the host's key hash (see "Host key hash" in 2.7); `tag` is the host's tag as registered, what the guest pins that key to (sent also when the listing did not show it) |
+| `join_accepted` | `id` (32 hex), `ticket` (32 hex), `host_key_hash` (64 hex), `tag` | the host accepted the request whose `pending_id` is `id` (a client takes the ticket only for a request of its own that is still waiting): redeem the ticket at the relay within 30 s; `host_key_hash` is the host's key hash (see "Host key hash" in 2.7); `tag` is the host's tag as registered, what the guest pins that key to (sent also when the listing did not show it) |
 | `join_declined` | `id` | refused, lapsed, or the listing went away (one event for every reason) |
 | `invite` | `room`, `tag` | a friend invites you: `POST /v1/rooms/{room}/invite/accept` |
 

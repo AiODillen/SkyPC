@@ -78,6 +78,8 @@ public:
     // Loads dir/online_key.bin, creating one (and `dir`) when the file is missing. nullopt with a readable `error` when the
     // file is corrupt (see above: kept, copied to .bad), unreadable, or a new one cannot be written.
     static std::optional<Identity> load_or_create(const std::filesystem::path& dir, std::string& error, Rng& rng = system_rng());
+    // The same key, only if there is one: never creates a folder or a key.
+    static std::optional<Identity> load(const std::filesystem::path& dir, std::string& error);
 
     const Ed25519Keys& keys() const { return keys_; }
     const std::filesystem::path& dir() const { return dir_; }
@@ -104,10 +106,16 @@ public:
     // Deletes online_key.bin and online_account.json (after DELETE /v1/me succeeded) and wipes the keys held here. The object
     // must not be used afterwards. False when a file could not be removed (a leftover key file is reported in `error`).
     bool forget(std::string* error = nullptr);
+    // "Forget this account": copies online_key.bin and online_account.json to <name>.forgotten-<unix seconds> (.2, .3, ...
+    // if that name holds something else), then does what forget() does. The key is never lost: the server's refusal that
+    // leads there can also come from a wrong server address or signing name. False, with nothing removed, when a copy
+    // cannot be written.
+    bool set_aside(std::uint64_t now_ms, std::string* error = nullptr);
 
 private:
     Identity() = default;
     static std::optional<Identity> from_seed(const std::array<std::uint8_t, 32>& seed, const std::filesystem::path& dir);
+    static std::optional<Identity> open_key(const std::filesystem::path& dir, std::string& error);  // the file is there
 
     std::filesystem::path dir_;
     Ed25519Keys keys_;
@@ -172,6 +180,7 @@ private:
     mutable std::mutex m_;  // guards everything below but was_reset_ (set in the constructor only)
     std::filesystem::path path_;
     std::map<std::string, std::array<std::uint8_t, 32>> keys_;
+    std::map<std::string, std::array<std::uint8_t, 32>> hashes_;  // key_hash_of(keys_[tag]): asked for every frame
     std::map<std::string, std::array<std::uint8_t, 32>> accepted_;  // tags held to a hash only (accept_hash); never in keys_
     std::vector<std::string> order_;  // insertion order, oldest first
     bool was_reset_ = false;

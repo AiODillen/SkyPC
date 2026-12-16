@@ -294,6 +294,12 @@ public:
     // The player is a guest in someone's room (true) or not: meanwhile nobody is taken in (a join request waits, shown)
     // and the commands that would open or enter another room are refused. Any thread.
     void set_guest(bool guest);
+    // The player's own story runs where nobody can enter it (story together after the start screen): join requests are
+    // only shown, and accepting, inviting and opening a game are refused. Any thread.
+    void set_closed(bool closed);
+    // Players are in the game this player hosts. A room request that then names ANOTHER room (the server restarted) is not
+    // taken: the relay link stays with them, and a new asker is declined. Any thread.
+    void set_hosting_players(bool players);
     // The pins of this service, for the relay link (LinkDeps::pins; thread safe). Valid as long as the service.
     Pins* pins();
     // "Now" in the server's scale: the clock plus the offset the Api learned (LinkDeps::server_ms).

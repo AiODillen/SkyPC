@@ -684,6 +684,58 @@ void test_forget() {
     cleanup(d);
 }
 
+// Loading alone never makes a key.
+void test_load_never_creates() {
+    fs::path d = fresh_dir("idload");
+    std::string err;
+    CHECK(!Identity::load(d, err).has_value());
+    CHECK(!err.empty());
+    CHECK(!present(d / "online_key.bin"));
+    CHECK(!Identity::load(d / "nothing", err).has_value());
+    CHECK(!present(d / "nothing"));
+    auto a = Identity::load_or_create(d, err);
+    CHECK(a->set_tag("Ash#1111"));
+    auto b = Identity::load(d, err);
+    CHECK(b.has_value() && b->keys().pub == a->keys().pub && b->tag() == "Ash#1111");
+    spit(d / "online_key.bin", to_bytes("garbage"));
+    CHECK(!Identity::load(d, err).has_value());
+    CHECK(slurp(d / "online_key.bin") == to_bytes("garbage"));
+    cleanup(d);
+}
+
+// "Forget this account": the key and the tag are moved aside under the time, never deleted and never overwritten.
+void test_set_aside() {
+    fs::path d = fresh_dir("idaside");
+    std::string err;
+    auto a = Identity::load_or_create(d, err);
+    CHECK(a->set_tag("Bye#1111"));
+    const Bytes key = slurp(d / "online_key.bin"), tag = slurp(d / "online_account.json");
+    CHECK(a->set_aside(1800000000123, &err));
+    CHECK(!present(d / "online_key.bin"));
+    CHECK(!present(d / "online_account.json"));
+    CHECK(slurp(d / "online_key.bin.forgotten-1800000000") == key);
+    CHECK(slurp(d / "online_account.json.forgotten-1800000000") == tag);
+#ifndef _WIN32
+    CHECK(mode_of(d / "online_key.bin.forgotten-1800000000") == 0600);
+#endif
+    auto b = Identity::load_or_create(d, err);
+    const Bytes second = slurp(d / "online_key.bin");
+    CHECK(second != key);
+    CHECK(b->set_aside(1800000000999, &err));  // within the same second: another name
+    CHECK(slurp(d / "online_key.bin.forgotten-1800000000") == key);
+    CHECK(slurp(d / "online_key.bin.forgotten-1800000000.2") == second);
+    // No place for the copy: nothing is removed.
+    auto c = Identity::load_or_create(d, err);
+    const Bytes third = slurp(d / "online_key.bin");
+    for (int n = 1; n <= 100; n++)
+        spit(d / ("online_key.bin.forgotten-1800000001" + (n == 1 ? std::string() : "." + std::to_string(n))), to_bytes("taken " + std::to_string(n)));
+    err.clear();
+    CHECK(!c->set_aside(1800000001000, &err));
+    CHECK(!err.empty());
+    CHECK(slurp(d / "online_key.bin") == third);
+    cleanup(d);
+}
+
 // ---- pins ----
 
 void test_pins_new_same_changed() {
@@ -969,6 +1021,8 @@ int main() {
     test_orphan_tag_kept();
     test_recovery_bom_and_blank_lines();
     test_forget();
+    test_load_never_creates();
+    test_set_aside();
     test_pins_new_same_changed();
     test_pins_exact_tags();
     test_pins_unicode_and_long_tags();

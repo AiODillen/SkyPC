@@ -808,7 +808,11 @@ void test_guest_takes_no_one_in() {
     c.e.svc->post(Command::invite("Misty#1234"));
     c.e.svc->post(Command::accept_invite(hex_of('5')));
     c.e.svc->post(Command::join_listing(hex_of('6')));
+    ListingSpec mine;
+    mine.preset = 1, mine.slots = 1, mine.build = "42", mine.rom = "eu-" + hex_of('a', 40);
+    c.e.svc->post(Command::publish_listing(mine));  // (nor a game of the guest's own)
     c.e.sync();
+    CHECK_EQ(c.e.net.count("POST /v1/listings"), 1);  // the one JoinCase made
     CHECK_EQ(c.e.net.count("POST /v1/joins/{id}/answer"), 0);
     CHECK_EQ(c.e.net.count("POST /v1/rooms"), 0);
     CHECK_EQ(c.e.snap().join_requests.size(), 1u);
@@ -941,7 +945,7 @@ void test_join_flow_as_guest() {
     CHECK(e.net.wait_count("POST /v1/listings/{id}/join", 1));
     CHECK(wait_until([&] { return e.snap().outgoing_joins.size() == 1; }));
     CHECK_EQ(e.snap().outgoing_joins[0].pending_id, hex_of('d'));
-    e.net.push_events(R"([{"type":"join_accepted","ticket":")" + hex_of('7') + R"(","host_key_hash":")" + hex_of('c', 64) + R"("}])");
+    e.net.push_events(R"([{"type":"join_accepted","id":")" + hex_of('d') + R"(","ticket":")" + hex_of('7') + R"(","host_key_hash":")" + hex_of('c', 64) + R"("}])");
     CHECK(wait_until([&] { return e.snap().outgoing_joins.empty(); }));
     auto g = e.svc->take_grants();
     CHECK(!g.empty() && g[0].host_key_hash.has_value());
@@ -1338,11 +1342,120 @@ void test_empty_answer_flood_is_paced() {
     CHECK(e.snap().state == ServiceState::Online);  // (no failure: the gate was never closed)
 }
 
+// Asks to join a listing: only then is a join_accepted with that pending id taken (the fake names it 32 x 'd').
+void ask_to_join_a_listing(Env& e) {
+    const int asked = e.net.count("POST /v1/listings/{id}/join");
+    e.svc->post(Command::join_listing(hex_of('9')));
+    CHECK(e.net.wait_count("POST /v1/listings/{id}/join", asked + 1));
+    CHECK(wait_until([&] {
+        const auto s = e.snap();
+        return std::any_of(s.outgoing_joins.begin(), s.outgoing_joins.end(),
+                           [](const OutgoingJoin& j) { return j.state == OutgoingJoin::State::Waiting; });
+    }));
+}
+
+// A ticket nobody asked for does not pull the player into a game.
+void test_unsolicited_join_accepted_is_dropped() {
+    Env e("unsolicited");
+    CHECK(e.online());
+    const auto accepted = [](char pending) {
+        return R"([{"type":"join_accepted","id":")" + hex_of(pending) + R"(","ticket":")" + hex_of('7') + R"(","host_key_hash":")" + hex_of('c', 64) +
+               R"(","tag":"Misty#1234"}])";
+    };
+    int polls = 1;
+    const auto push = [&](const std::string& events) {
+        e.net.push_events(events);
+        CHECK(e.net.wait_count("GET /v1/events", ++polls));
+        e.sync();
+    };
+    push(accepted('d'));  // nothing was asked
+    CHECK(e.svc->take_grants().empty());
+    ask_to_join_a_listing(e);
+    push(accepted('e'));  // another request's id
+    CHECK(e.svc->take_grants().empty());
+    CHECK_EQ(e.snap().outgoing_joins.size(), 1u);
+    push(R"([{"type":"join_accepted","ticket":")" + hex_of('7') + R"(","host_key_hash":")" + hex_of('c', 64) + R"("}])");  // no id at all
+    CHECK(e.svc->take_grants().empty());
+    push(R"([{"type":"join_declined","id":")" + hex_of('d') + R"("}])");
+    push(accepted('d'));  // already declined
+    CHECK(e.svc->take_grants().empty());
+    ask_to_join_a_listing(e);
+    push(accepted('d'));
+    CHECK_EQ(e.svc->take_grants().size(), 1u);
+    push(accepted('d'));  // replayed: the request is answered
+    CHECK(e.svc->take_grants().empty());
+}
+
+// The player's story runs (a shared one, or alone): nobody can join it, so nobody is accepted, invited or listed.
+void test_story_running_takes_no_one_in() {
+    ServiceOptions o;
+    o.auto_accept = true;
+    o.join_policy = JoinPolicy::Anyone;
+    JoinCase c("story_closed", o);
+    c.e.svc->set_closed(true);
+    c.ask(hex_of('1'), "Brock#0042");
+    CHECK(wait_until([&] { return c.e.snap().join_requests.size() == 1; }));  // shown, not answered
+    c.e.svc->post(Command::answer_join(hex_of('1'), true));
+    CHECK(wait_until([&] { return !c.e.snap().last_error.empty(); }));
+    c.e.svc->post(Command::invite("Misty#1234"));
+    ListingSpec mine;
+    mine.preset = 1, mine.slots = 1, mine.build = "42", mine.rom = "eu-" + hex_of('a', 40);
+    c.e.svc->post(Command::publish_listing(mine));
+    c.e.sync();
+    CHECK_EQ(c.e.net.count("POST /v1/joins/{id}/answer"), 0);
+    CHECK_EQ(c.e.net.count("POST /v1/rooms"), 0);
+    CHECK_EQ(c.e.net.count("POST /v1/listings"), 1);
+    c.e.svc->post(Command::answer_join(hex_of('1'), false));  // saying no still works
+    CHECK(c.e.net.wait_count("POST /v1/joins/{id}/answer", 1));
+    c.e.svc->set_closed(false);
+    c.ask(hex_of('2'), "Gary#0666", '8');
+    CHECK(c.e.net.wait_count("POST /v1/joins/{id}/answer", 2));
+    CHECK(has(c.e.net.body("POST /v1/joins/{id}/answer", 1), R"("accept":true)"));
+}
+
+// The server restarted while players were in the room: the new listing gets another room, which they are not in. A new
+// asker is declined (the link cannot take them in), until the players have left.
+void test_accept_declined_while_players_are_in_the_old_room() {
+    ServiceOptions o;
+    o.auto_accept = true;
+    o.join_policy = JoinPolicy::Anyone;
+    JoinCase c("lost_room", o);
+    c.ask(hex_of('1'), "Brock#0042");
+    CHECK(c.e.net.wait_count("POST /v1/joins/{id}/answer", 1));
+    CHECK_EQ(c.e.svc->take_grants().size(), 1u);
+    c.e.svc->set_hosting_players(true);
+    const std::string first = c.e.snap().own_listing_id;
+    c.e.net.answer("POST /v1/listings/{id}/heartbeat", 404);
+    c.e.advance(25000);
+    CHECK(wait_until([&] { return !c.e.snap().own_listing_id.empty() && c.e.snap().own_listing_id != first; }));
+    const std::string other = R"({"room":")" + hex_of('f') + R"(","ticket":")" + hex_of('c') + R"(","slot":0})";
+    c.e.net.answer("POST /v1/rooms", 201, other);
+    c.ask(hex_of('2'), "Gary#0666", '8');
+    CHECK(c.e.net.wait_count("POST /v1/joins/{id}/answer", 2));
+    CHECK(has(c.e.net.body("POST /v1/joins/{id}/answer", 1), R"("accept":false)"));
+    CHECK(c.e.svc->take_grants().empty());
+    CHECK(has(c.e.snap().last_error, "leave"));
+    CHECK(c.e.snap().join_requests.empty());
+    // an invitation does not go to a second room either
+    c.e.net.answer("POST /v1/rooms", 201, other);
+    const int invites = c.e.net.count("POST /v1/rooms/{id}/invite");
+    c.e.svc->post(Command::invite("Misty#1234"));
+    c.e.sync();
+    CHECK_EQ(c.e.net.count("POST /v1/rooms/{id}/invite"), invites);
+    CHECK(c.e.svc->take_grants().empty());
+    // the old room is the listing's again (the host resumed it): accepted as before
+    c.ask(hex_of('3'), "Misty#1234", '7');
+    CHECK(c.e.net.wait_count("POST /v1/joins/{id}/answer", 3));
+    CHECK(has(c.e.net.body("POST /v1/joins/{id}/answer", 2), R"("accept":true)"));
+    c.e.svc->take_grants();
+}
+
 void test_grants_expire() {
-    const std::string ticket_event = R"([{"type":"join_accepted","ticket":")" + hex_of('7') + R"(","host_key_hash":")" + hex_of('c', 64) + R"("}])";
+    const std::string ticket_event = R"([{"type":"join_accepted","id":")" + hex_of('d') + R"(","ticket":")" + hex_of('7') + R"(","host_key_hash":")" + hex_of('c', 64) + R"("}])";
     {   // 29.999 s: still there, with its time
         Env e("grant_fresh");
         CHECK(e.online());
+        ask_to_join_a_listing(e);
         e.net.push_events(ticket_event);
         CHECK(e.net.wait_count("GET /v1/events", 2));
         e.sync();
@@ -1354,6 +1467,7 @@ void test_grants_expire() {
     {   // 30 s: gone
         Env e("grant_stale");
         CHECK(e.online());
+        ask_to_join_a_listing(e);
         e.net.push_events(ticket_event);
         CHECK(e.net.wait_count("GET /v1/events", 2));
         e.sync();
@@ -1363,11 +1477,13 @@ void test_grants_expire() {
     {   // a stale one is dropped when the next arrives
         Env e("grant_pruned");
         CHECK(e.online());
+        ask_to_join_a_listing(e);
         e.net.push_events(ticket_event);
         CHECK(e.net.wait_count("GET /v1/events", 2));
         e.sync();
         e.advance(31000);
-        e.net.push_events(R"([{"type":"join_accepted","ticket":")" + hex_of('8') + R"(","host_key_hash":")" + hex_of('c', 64) + R"("}])");
+        ask_to_join_a_listing(e);
+        e.net.push_events(R"([{"type":"join_accepted","id":")" + hex_of('d') + R"(","ticket":")" + hex_of('8') + R"(","host_key_hash":")" + hex_of('c', 64) + R"("}])");
         CHECK(e.net.wait_count("GET /v1/events", 3));
         e.sync();
         auto g = e.svc->take_grants();
@@ -1377,6 +1493,7 @@ void test_grants_expire() {
     {   // stop() and start() drop what is queued
         Env e("grant_restart");
         CHECK(e.online());
+        ask_to_join_a_listing(e);
         e.net.push_events(ticket_event);
         CHECK(e.net.wait_count("GET /v1/events", 2));
         e.sync();
@@ -1416,6 +1533,15 @@ void test_forget_account_and_rejected() {
     CHECK(s.own_tag.empty() && s.friends.empty() && s.own_listing_id.empty() && !s.account_rejected);
     CHECK_EQ(s.pin_changed.size(), 1u);  // the pins of other players are kept
     CHECK(!fs::exists(key) && !fs::exists(account));
+    // ... but the key and its tag are only set aside: a refusal can also be a wrong server address
+    int kept_keys = 0, kept_tags = 0;
+    for (const auto& f : fs::directory_iterator(e.dir)) {
+        const std::string name = f.path().filename().string();
+        kept_keys += name.rfind("online_key.bin.forgotten", 0) == 0;
+        kept_tags += name.rfind("online_account.json.forgotten", 0) == 0;
+    }
+    CHECK_EQ(kept_keys, 1);
+    CHECK_EQ(kept_tags, 1);
     CHECK(e.svc->take_grants().empty());
     const int total = e.net.total();
     e.advance(300000);
@@ -1635,6 +1761,9 @@ int main(int argc, char** argv) {
     RUN(test_poll_unauthorized);
     RUN(test_empty_answer_flood_is_paced);
     RUN(test_grants_expire);
+    RUN(test_unsolicited_join_accepted_is_dropped);
+    RUN(test_story_running_takes_no_one_in);
+    RUN(test_accept_declined_while_players_are_in_the_old_room);
     RUN(test_forget_account_and_rejected);
     RUN(test_presence_bucket_paces_changes);
     RUN(test_warmup_holds_the_poll_thread);

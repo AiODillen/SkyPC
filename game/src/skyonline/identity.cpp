@@ -117,7 +117,9 @@ bool utf8_valid_no_controls(const std::string& s) {
 
 // ---- unique ".bad" names ----
 
-fs::path bad_name(const fs::path& p, int n) { return with_suffix(p, n == 1 ? ".bad" : ".bad." + std::to_string(n)); }
+fs::path bad_name(const fs::path& p, int n, const std::string& suffix = ".bad") {
+    return with_suffix(p, n == 1 ? suffix : suffix + "." + std::to_string(n));
+}
 
 // Moves a damaged file out of the way (never overwrites an earlier .bad). False if it could not be moved.
 bool move_to_bad(const fs::path& p) {
@@ -131,12 +133,13 @@ bool move_to_bad(const fs::path& p) {
     return false;
 }
 
-// Keeps a copy of a damaged (or about-to-be-replaced) secret file as .bad (the same bytes are not copied twice). False if no
+// Keeps a copy of a damaged (or about-to-be-replaced, or forgotten) secret file as <name><suffix> (the same bytes are not
+// copied twice). False if no
 // copy exists afterwards (all 100 names taken by other content, or the write failed): the caller must not go on destroying the
 // original or claim that a copy was kept.
-bool keep_bad_copy(const fs::path& p, const Bytes& content) {
+bool keep_bad_copy(const fs::path& p, const Bytes& content, const std::string& suffix = ".bad") {
     for (int n = 1; n <= 100; n++) {
-        fs::path to = bad_name(p, n);
+        fs::path to = bad_name(p, n, suffix);
         if (path_exists(to)) {
             Bytes have;
             if (read_file(to, have, kMaxKeyFileRead) && have == content) return true;
@@ -479,6 +482,41 @@ std::string load_tag(const fs::path& dir) {
 
 }  // namespace
 
+std::optional<Identity> Identity::open_key(const fs::path& dir, std::string& error) {
+    const fs::path kp = dir / kKeyFile;
+    Bytes f;
+    std::string why;
+    if (!read_file(kp, f, kMaxKeyFileRead, &why)) {
+        error = std::string("The online key file (") + kKeyFile + ") cannot be read: " + why + ". It was left as it is.";
+        return std::nullopt;
+    }
+    std::array<std::uint8_t, 32> seed{};
+    if (!parse_key_file(f, seed, why)) {
+        bool kept = keep_bad_copy(kp, f);
+        error = std::string("The online key file (") + kKeyFile + ") is damaged: " + why + ". It was not changed, and " +
+                (kept ? std::string("a copy was kept as ") + kKeyFile + ".bad" : std::string("a copy could not be kept (") + kKeyFile + ".bad names are taken or the folder is not writable)") +
+                ". Import your recovery file, or delete the damaged file to start a new account (the old tag is lost).";
+        return std::nullopt;
+    }
+#ifndef _WIN32
+    struct stat st;
+    if (::stat(kp.c_str(), &st) == 0 && (st.st_mode & 077)) ::chmod(kp.c_str(), 0600);
+#endif
+    auto id = from_seed(seed, dir);
+    wipe(seed.data(), seed.size());
+    if (id) id->tag_ = load_tag(dir);
+    return id;
+}
+
+std::optional<Identity> Identity::load(const fs::path& dir, std::string& error) {
+    error.clear();
+    const Presence pres = probe(dir / kKeyFile);
+    if (pres == Presence::Present) return open_key(dir, error);
+    error = pres == Presence::Error ? std::string("The online key file (") + kKeyFile + ") cannot be looked at (a file system error)."
+                                    : "There is no account key on this computer.";
+    return std::nullopt;
+}
+
 std::optional<Identity> Identity::load_or_create(const fs::path& dir, std::string& error, Rng& rng) {
     error.clear();
     std::error_code ec;
@@ -496,30 +534,7 @@ std::optional<Identity> Identity::load_or_create(const fs::path& dir, std::strin
             error = std::string("The online key file (") + kKeyFile + ") cannot be looked at (a file system error). Nothing was changed.";
             return std::nullopt;
         }
-        if (pres == Presence::Present) {
-            Bytes f;
-            std::string why;
-            if (!read_file(kp, f, kMaxKeyFileRead, &why)) {
-                error = std::string("The online key file (") + kKeyFile + ") cannot be read: " + why + ". It was left as it is.";
-                return std::nullopt;
-            }
-            std::array<std::uint8_t, 32> seed{};
-            if (!parse_key_file(f, seed, why)) {
-                bool kept = keep_bad_copy(kp, f);
-                error = std::string("The online key file (") + kKeyFile + ") is damaged: " + why + ". It was not changed, and " +
-                        (kept ? std::string("a copy was kept as ") + kKeyFile + ".bad" : std::string("a copy could not be kept (") + kKeyFile + ".bad names are taken or the folder is not writable)") +
-                        ". Import your recovery file, or delete the damaged file to start a new account (the old tag is lost).";
-                return std::nullopt;
-            }
-#ifndef _WIN32
-            struct stat st;
-            if (::stat(kp.c_str(), &st) == 0 && (st.st_mode & 077)) ::chmod(kp.c_str(), 0600);
-#endif
-            auto id = from_seed(seed, dir);
-            wipe(seed.data(), seed.size());
-            if (id) id->tag_ = load_tag(dir);
-            return id;
-        }
+        if (pres == Presence::Present) return open_key(dir, error);
         std::array<std::uint8_t, 32> seed{};
         rng.bytes(seed.data(), seed.size());
         std::string why;
@@ -746,6 +761,22 @@ bool Identity::forget(std::string* error) {
     return ok;
 }
 
+bool Identity::set_aside(std::uint64_t now_ms, std::string* error) {
+    const std::string suffix = ".forgotten-" + std::to_string(now_ms / 1000);
+    for (const char* name : {kKeyFile, kAccountFile}) {
+        const fs::path p = dir_ / name;
+        if (!path_exists(p)) continue;
+        Bytes content;
+        const bool kept = read_file(p, content, kMaxKeyFileRead) && keep_bad_copy(p, content, suffix);
+        wipe(content.data(), content.size());
+        if (!kept) {
+            set_err(error, std::string(name) + " could not be set aside, so the account was not forgotten.");
+            return false;
+        }
+    }
+    return forget(error);
+}
+
 // ---- Pins ----
 
 namespace {
@@ -814,6 +845,7 @@ Pins::Pins(fs::path dir) : path_(dir / kPinsFile) {
                     why = "too many pins";
                 } else {
                     (by_hash ? accepted_ : keys_)[tag] = key;
+                    if (!by_hash) hashes_[tag] = key_hash_of(key);
                     order_.push_back(tag);
                 }
             }
@@ -822,6 +854,7 @@ Pins::Pins(fs::path dir) : path_(dir / kPinsFile) {
     if (!good) {
         accepted_.clear();
         keys_.clear();
+        hashes_.clear();
         order_.clear();
         was_reset_ = true;
         bool moved = move_to_bad(path_);
@@ -831,6 +864,7 @@ Pins::Pins(fs::path dir) : path_(dir / kPinsFile) {
 }
 
 void Pins::put(const std::string& tag, const std::array<std::uint8_t, 32>& pub) {
+    hashes_[tag] = key_hash_of(pub);
     auto it = keys_.find(tag);
     if (it != keys_.end()) {
         it->second = pub;
@@ -902,6 +936,7 @@ bool Pins::accept_hash(const std::string& tag, const std::array<std::uint8_t, 32
         return false;
     }
     keys_.erase(tag);
+    hashes_.erase(tag);
     accepted_[tag] = key_hash;
     if (!known) order_.push_back(tag);
     return persist();
@@ -909,7 +944,7 @@ bool Pins::accept_hash(const std::string& tag, const std::array<std::uint8_t, 32
 
 std::optional<std::array<std::uint8_t, 32>> Pins::pinned_hash(const std::string& tag) const {
     std::lock_guard<std::mutex> lk(m_);
-    if (const auto it = keys_.find(tag); it != keys_.end()) return key_hash_of(it->second);
+    if (const auto it = hashes_.find(tag); it != hashes_.end()) return it->second;
     if (const auto it = accepted_.find(tag); it != accepted_.end()) return it->second;
     return std::nullopt;
 }
@@ -918,8 +953,8 @@ std::string Pins::tag_by_hash(const std::array<std::uint8_t, 32>& key_hash) cons
     std::lock_guard<std::mutex> lk(m_);
     std::string found;
     std::size_t matches = 0;
-    for (const auto& [tag, pub] : keys_)
-        if (key_hash_of(pub) == key_hash) found = tag, ++matches;
+    for (const auto& [tag, hash] : hashes_)
+        if (hash == key_hash) found = tag, ++matches;
     for (const auto& [tag, hash] : accepted_)
         if (hash == key_hash) found = tag, ++matches;
     return matches == 1 ? found : std::string();

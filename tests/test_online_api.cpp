@@ -1544,7 +1544,7 @@ void test_parsers_strict() {
     // events
     const std::string ticket = hex32('d');
     auto ev = parse::events(J(R"([{"type":"friend_request","tag":"A#0001"},{"type":"friend_accepted","tag":"B#0002"},{"type":"friend_online","tag":"C#0003"},
-        {"type":"join_request","id":")" + id + R"(","tag":"D#0004","key_hash":")" + hex64('9') + R"("},{"type":"join_accepted","ticket":")" + ticket + R"(","host_key_hash":")" + hex64('a') + R"("},{"type":"join_declined","id":")" + id +
+        {"type":"join_request","id":")" + id + R"(","tag":"D#0004","key_hash":")" + hex64('9') + R"("},{"type":"join_accepted","id":")" + id + R"(","ticket":")" + ticket + R"(","host_key_hash":")" + hex64('a') + R"("},{"type":"join_declined","id":")" + id +
                                 R"("},{"type":"invite","room":")" + id + R"(","tag":"E#0005"},{"type":"new_thing","x":[1,2]}])"));
     CHECK(ev.has_value());
     if (ev) {
@@ -1555,6 +1555,7 @@ void test_parsers_strict() {
             CHECK((*ev)[3].key_hash[0] == 0x99 && (*ev)[3].key_hash[31] == 0x99);
             CHECK((*ev)[4].type == Event::Type::JoinAccepted && (*ev)[4].ticket[0] == 0xdd);
             CHECK((*ev)[4].host_key_hash[0] == 0xaa && (*ev)[4].host_key_hash[31] == 0xaa);
+            CHECK((*ev)[4].id == id);  // (the pending join it answers)
             CHECK((*ev)[5].type == Event::Type::JoinDeclined && (*ev)[5].id == id);
             CHECK((*ev)[6].type == Event::Type::Invite && (*ev)[6].room == id && (*ev)[6].tag == "E#0005");
         }
@@ -1571,6 +1572,7 @@ void test_parsers_strict() {
                             R"([{"type":"join_accepted","ticket":")" + ticket + R"(","host_key_hash":")" + hex32('a') + R"("}])",
                             R"([{"type":"join_accepted","ticket":")" + ticket + R"(","host_key_hash":5}])",
                             R"([{"type":"join_accepted","ticket":")" + ticket + R"(","host_key_hash":null}])",
+                            R"([{"type":"join_accepted","id":"zz","ticket":")" + ticket + R"(","host_key_hash":")" + hex64('a') + R"("}])",
                             R"([{"type":"join_accepted","ticket":")" + ticket + R"(","host_key_hash":")" + hex64('0') + R"("}])",  // all zero: no key
                             // key_hash of a join request: missing, short, uppercase, a number, all zero
                             R"([{"type":"join_request","id":")" + id + R"(","tag":"A#1"}])",

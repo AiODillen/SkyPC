@@ -140,6 +140,8 @@ async fn game(name: &str) -> Game {
     assert_eq!(jr["key_hash"], json!(testclient::hex(&testclient::sha256(&guest.key.verifying_key().to_bytes()))), "{jr}");
     assert_eq!(host.answer(&pending, true).await.status, 200);
     let ja = guest.wait_event("join_accepted", 5).await;
+    // ... and the request the ticket answers (a client takes a ticket only for a request of its own).
+    assert_eq!(ja["id"], json!(pending), "{ja}");
     let guest_ticket = testclient::unhex16(ja["ticket"].as_str().unwrap());
     // The server names the host's key hash (the one PEER later announces for slot 0): the guest's anchor.
     assert_eq!(ja["host_key_hash"], json!(testclient::hex(&host.key_hash())), "{ja}");

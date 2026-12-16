@@ -113,7 +113,7 @@ struct Event {
     enum class Type { FriendRequest, FriendAccepted, FriendOnline, JoinRequest, JoinAccepted, JoinDeclined, Invite };
     Type type = Type::FriendRequest;
     std::string tag;     // FriendRequest, FriendAccepted, FriendOnline, JoinRequest, JoinAccepted (the host's), Invite
-    std::string id;      // JoinRequest, JoinDeclined: the pending join id (32 hex)
+    std::string id;      // JoinRequest, JoinAccepted, JoinDeclined: the pending join id (32 hex; JoinAccepted: "" if absent)
     std::string room;    // Invite: 32 hex
     Id16 ticket{};       // JoinAccepted
     Key32 host_key_hash{};  // JoinAccepted: SHA-256 of the host's key as the server verified it (wire doc 2.7); never logged

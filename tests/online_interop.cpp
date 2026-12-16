@@ -512,6 +512,7 @@ struct Scenario {
         answer_ok = ans.ok;
         got_event = next_event(B, wait_ms,
                                [&](const Event& e) { return e.type == Event::Type::JoinAccepted || e.type == Event::Type::JoinDeclined; }, ev);
+        if (got_event) CHECK(ev.id == pending, "the answer does not name the pending join (%s)", ev.id.c_str());
     }
 
     // ---- the scenario ----

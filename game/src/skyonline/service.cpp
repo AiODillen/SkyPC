@@ -240,6 +240,8 @@ struct Service::Impl {
     std::mutex pins_m, lifecycle_m;
     std::atomic<std::int64_t> clock_offset{0};  // the worker's Api's (server_now_ms)
     std::atomic<bool> guest{false};             // set_guest
+    std::atomic<bool> closed{false};            // set_closed
+    std::atomic<bool> hosting_players{false};   // set_hosting_players
 
     std::atomic<bool> stop_flag{false}, worker_cancel{false}, events_cancel{false}, abort_register{false}, halted{false}, warmup_seen{false};
     std::atomic<std::uint64_t> pass_begin{0}, pass_end{0};
@@ -563,7 +565,7 @@ struct Service::Impl {
     bool run_command(Command& c) {
         if (!needs_network(c.type)) {
             if (c.type == Command::Type::AcceptPinChange) exec_accept_pin(c);
-            if (c.type == Command::Type::ForgetAccount) drop_account();
+            if (c.type == Command::Type::ForgetAccount) exec_forget();
             if (c.type == Command::Type::HostRoomClosed) live_room.clear(), room_for.clear();
             return true;
         }
@@ -595,7 +597,9 @@ struct Service::Impl {
             case T::FriendHide: friend_op(wcall([&](Api& a) { return a.friend_hide(c.text, c.flag); })); break;
             case T::ClearRequests: friend_op(wcall([&](Api& a) { return a.friend_clear_requests(); })); break;
             case T::RefreshFriends: refresh_friends(); break;
-            case T::PublishListing: exec_publish(c); break;
+            case T::PublishListing:
+                if (!refused_as_guest() && !refused_as_closed()) exec_publish(c);
+                break;
             case T::RemoveListing: exec_remove_listing(); break;
             case T::RefreshListings: {
                 auto r = wcall([&](Api& a) { return a.listings(c.text2, c.number); });
@@ -635,12 +639,16 @@ struct Service::Impl {
                 break;
             }
             case T::Invite: {
-                if (refused_as_guest()) break;
-                if (has_listing && !ensure_room()) break;
+                if (refused_as_guest() || refused_as_closed()) break;
+                if (has_listing && ensure_room() != Room::Ready) break;
                 if (!live_room.empty()) {  // into the room the player already hosts
                     auto invited = wcall([&](Api& a) { return a.invite(live_room, c.text); });
                     if (invited.ok || invited.status != 404) {
                         if (report(invited)) name_peer(invited.value.key_hash, invited.value.tag);
+                        break;
+                    }
+                    if (hosting_players) {  // (players are still linked to it: a second room would lead away from them)
+                        set_error(kPlayersElsewhere);
                         break;
                     }
                     live_room.clear(), room_for.clear();  // it is gone: a new one
@@ -753,6 +761,22 @@ struct Service::Impl {
         drop_account();
     }
 
+    // Forgotten here without the server (it does not accept this account): the key is set aside first, never deleted, since a
+    // wrong server address or signing name looks the same as a lost account.
+    void exec_forget() {
+        if (!identity) return;
+        stop_events();
+        api.reset();  // (it refers to the identity)
+        std::string err;
+        if (!identity->set_aside(base_clock.now_ms(), &err)) {
+            set_error(err);
+            ensure_api();
+            if (connected) start_events();
+            return;
+        }
+        drop_account();
+    }
+
     // The account is gone (deleted on the server, or forgotten here without the server: forget_account): the events thread ends,
     // the key and tag files are removed, the snapshot starts again. Pins stay (other people's public keys). No network.
     void drop_account() {
@@ -837,19 +861,28 @@ struct Service::Impl {
         report(wcall([&](Api& a) { return a.delete_listing(id); }));
     }
 
-    bool ensure_room() {
+    static constexpr const char* kPlayersElsewhere =
+        "Your room on the server changed while players are in your game, so nobody new can be added. Once they leave, open your game again.";
+
+    // The room a new player of the listing goes into. Elsewhere: it is not the one the players of this game are in.
+    enum class Room { Ready, Failed, Elsewhere };
+    Room ensure_room() {
         if (!has_listing) {
             set_error("There is no listing of yours to accept into.");
-            return false;
+            return Room::Failed;
         }
-        if (room_for == own_id) return true;
+        if (room_for == own_id) return Room::Ready;
         const std::string id = own_id;
         auto r = wcall([&](Api& a) { return a.create_room_for_listing(id); });
-        if (!report(r)) return false;
+        if (!report(r)) return Room::Failed;
+        if (hosting_players && !live_room.empty() && r.value.room != live_room) {
+            set_error(kPlayersElsewhere);
+            return Room::Elsewhere;
+        }
         room_for = id;
         live_room = r.value.room;
         push_grant({RoomGrant::Kind::Host, r.value.room, r.value.ticket, r.value.slot});
-        return true;
+        return Room::Ready;
     }
 
     void remove_join_request(const std::string& id) {
@@ -873,20 +906,31 @@ struct Service::Impl {
         return true;
     }
 
+    bool refused_as_closed() {
+        if (!closed) return false;
+        set_error("Your story is already running: nobody can join it now. Go back to the start screen to play together.");
+        return true;
+    }
+
     void exec_answer_join(Command& c) {
         const bool autoanswer = c.number == 1;  // answered by the service itself: shown only if that fails
         const std::string id = c.text, tag = c.text2;
-        const bool accept = c.flag;
+        bool accept = c.flag;
         auto fall_back_to_asking = [&] {
             if (autoanswer) show_join_request(id, tag, c.key_hash);
         };
-        if (accept && refused_as_guest()) {  // (the request stays: it can be answered after leaving)
+        if (accept && (refused_as_guest() || refused_as_closed())) {  // (the request stays: it can be answered later)
             fall_back_to_asking();
             return;
         }
-        if (accept && !ensure_room()) {
-            fall_back_to_asking();
-            return;
+        bool elsewhere = false;
+        if (accept) {
+            const Room room = ensure_room();
+            if (room == Room::Failed) {
+                fall_back_to_asking();
+                return;
+            }
+            if (room == Room::Elsewhere) accept = false, elsewhere = true;  // they could not be taken in: say no rather than leave them waiting
         }
         // Named BEFORE the answer goes out: the guest's PEER may reach the relay link while the answer is still on its way.
         // (tag and hash are in the command: from the event, or from the entry the player accepted, taken by post())
@@ -895,6 +939,7 @@ struct Service::Impl {
         const bool worked = report(r);
         if (worked || (r.error_code != "network" && r.error_code != "cancelled" && !is_failure(r.error_code, r.status))) remove_join_request(id);
         else fall_back_to_asking();
+        if (worked && elsewhere) set_error(kPlayersElsewhere);  // (an answered call clears the error: say why again)
     }
 
     // ---- pins ----
@@ -971,7 +1016,7 @@ struct Service::Impl {
             }
             case T::JoinRequest: {
                 const bool automatic = cur_opts.auto_accept && cur_opts.join_policy != JoinPolicy::Ask &&
-                                       (cur_opts.join_policy == JoinPolicy::Anyone || is_friend(ev.tag)) && !guest;
+                                       (cur_opts.join_policy == JoinPolicy::Anyone || is_friend(ev.tag)) && !guest && !closed;
                 if (automatic) {
                     Command c = Command::answer_join(ev.id, true);
                     c.number = 1;
@@ -983,13 +1028,19 @@ struct Service::Impl {
                 }
                 break;
             }
-            case T::JoinAccepted:
+            case T::JoinAccepted: {
+                // Only the answer to a request of one's own that still waits: a ticket nobody asked for pulls nobody anywhere.
+                const auto waiting = [&](const OutgoingJoin& j) { return j.pending_id == ev.id && j.state == OutgoingJoin::State::Waiting; };
+                bool asked;
+                {
+                    std::lock_guard<std::mutex> lk(m);
+                    asked = std::any_of(snap.outgoing_joins.begin(), snap.outgoing_joins.end(), waiting);
+                }
+                if (!asked) break;
                 push_grant({RoomGrant::Kind::Guest, std::string(), ev.ticket, -1, ev.tag, ev.host_key_hash});
-                edit([&](Snapshot& s) {
-                    auto it = std::find_if(s.outgoing_joins.begin(), s.outgoing_joins.end(), [](const OutgoingJoin& j) { return j.state == OutgoingJoin::State::Waiting; });
-                    if (it != s.outgoing_joins.end()) s.outgoing_joins.erase(it);
-                });
+                edit([&](Snapshot& s) { s.outgoing_joins.erase(std::remove_if(s.outgoing_joins.begin(), s.outgoing_joins.end(), waiting), s.outgoing_joins.end()); });
                 break;
+            }
             case T::JoinDeclined:
                 edit([&](Snapshot& s) {
                     for (OutgoingJoin& j : s.outgoing_joins)
@@ -1349,6 +1400,8 @@ void Service::note_peer_hash(const std::string& tag, const Key32& key_hash) {
 }
 
 void Service::set_guest(bool guest) { impl_->guest = guest; }
+void Service::set_closed(bool closed) { impl_->closed = closed; }
+void Service::set_hosting_players(bool players) { impl_->hosting_players = players; }
 
 Pins* Service::pins() { return impl_->pins.get(); }
 

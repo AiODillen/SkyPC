@@ -89,6 +89,9 @@ pub enum Event {
     },
     /// Your join request was accepted ([`crate::finder`]).
     JoinAccepted {
+        /// The pending join id (32 hex digits) that `POST /v1/listings/{id}/join` answered: a
+        /// client takes the ticket only for a request of its own that is still waiting.
+        id: String,
         /// The relay ticket, 32 hex digits.
         #[serde(with = "hexn")]
         ticket: [u8; 16],
@@ -991,11 +994,16 @@ mod tests {
 
     #[test]
     fn event_json_shape() {
-        let e = Event::JoinAccepted { ticket: [0xab; 16], host_key_hash: [0xcd; 32], tag: "Mew#0042".into() };
+        let e = Event::JoinAccepted { id: "ef".repeat(16), ticket: [0xab; 16], host_key_hash: [0xcd; 32], tag: "Mew#0042".into() };
         let s = serde_json::to_string(&e).unwrap();
         assert_eq!(
             s,
-            format!("{{\"type\":\"join_accepted\",\"ticket\":\"{}\",\"host_key_hash\":\"{}\",\"tag\":\"Mew#0042\"}}", "ab".repeat(16), "cd".repeat(32))
+            format!(
+                "{{\"type\":\"join_accepted\",\"id\":\"{}\",\"ticket\":\"{}\",\"host_key_hash\":\"{}\",\"tag\":\"Mew#0042\"}}",
+                "ef".repeat(16),
+                "ab".repeat(16),
+                "cd".repeat(32)
+            )
         );
         assert_eq!(serde_json::from_str::<Event>(&s).unwrap(), e);
         let e = Event::JoinRequest { id: "ab".repeat(16), tag: "Ash#1234".into(), key_hash: [0xef; 32] };
