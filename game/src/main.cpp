@@ -3617,7 +3617,8 @@ public:
         for (const online_play::Note& n : play_.take_notes()) online_note(n.title, n.text, n.bad);
         if (!service) return;
         // A story that runs takes nobody: a shared one whatever the setting says by now, one played alone in that mode.
-        service->set_closed(runtime_ != nullptr && !seamless_ && (!settings.coop_seamless || (online_story_ && online_visit_)));
+        const bool closed = runtime_ != nullptr && !seamless_ && (!settings.coop_seamless || (online_story_ && online_visit_));
+        service->set_closed(closed);
         if (online_test_role()) online_test_step(*service);
         const uint64_t now = SDL_GetTicks();
         if (now < online_status_next_) return;
@@ -3629,6 +3630,8 @@ public:
             if (d >= 0x02000000 && d < 0x02400000 && runtime_->peek8(d + 0x749)) dungeon = int(runtime_->peek8(d + 0x748));
         }
         const skyonline::Snapshot snap = service->snapshot();
+        // Listed but taking nobody (the story was started without waiting for guests): off the list.
+        if (closed && !snap.own_listing_id.empty()) netapp::post(skyonline::Command::remove_listing());
         const bool open = online_play::can_join(!snap.own_listing_id.empty(), snap.own_listing_free, play_.guest(), settings.coop_seamless,
                                                 runtime_ != nullptr, coop_port || !coop_address.empty());
         service->set_status(online_play::presence_of(eu, runtime_ && ground_, dungeon, open));
@@ -3805,6 +3808,7 @@ public:
         own.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
         if (!coop::character_ok(own)) return {};
         home_ = {{}, own, {}};
+        home_refused_told_ = false;
         const Home before = read_result();
         if (!before.now.empty() && std::equal(own.begin() + 0xC, own.begin() + 0xE, before.brought.begin() + 0xC) &&
             std::equal(own.begin() + 0x5E, own.end(), before.brought.begin() + 0x5E)) {
@@ -3817,15 +3821,17 @@ public:
     void keep_result(int slot) {
         const coop::Progress& p = coop::progress(slot);
         if (p.revision == home_kept_ || p.entry.size() != coop::kCharacter || home_.brought.empty() || save_path_.empty()) return;
-        home_kept_ = p.revision;
-        home_stale_ = true;  // (something this game has not taken in yet)
+        home_kept_ = p.revision;  // (looked at once, kept or not)
         Home h{p.entry, home_.brought, home_.items};
         h.items.insert(h.items.end(), p.items.begin(), p.items.end());
         // (it grew out of the host's game: what is not a possible character or bag is not taken into this player's save)
         if (!coop::peer::progress_ok(h.now, h.brought, h.items)) {
             std::fprintf(stderr, "coop: progress with impossible values is not kept\n");
+            if (!std::exchange(home_refused_told_, true))
+                ui::push_toast({"warning", "Co-op: your character's progress has impossible values and is not kept.", "", std::chrono::seconds(8)});
             return;
         }
+        home_stale_ = true;  // (something this game has not taken in yet)
         write_result(h);
         std::fprintf(stderr, "coop: kept your character's progress (level %u, %zu items)\n", unsigned(p.entry[2]), h.items.size() / 6);
     }
@@ -5354,6 +5360,7 @@ private:
     unsigned home_kept_ = 0;               // guest: the progress revision last written
     uint64_t home_applied_ = 0;            // alone: the frame progress was taken into this game (0: not yet)
     bool home_stale_ = false;              // newer progress than what was taken in
+    bool home_refused_told_ = false;       // the player has heard that progress was refused
     size_t home_given_ = 0;                // bytes of recorded items already on their way to the bag
     std::vector<uint8_t> home_moves_;      // the character last taken in (its moves count as this game's)
     uint32_t coop_held_[4] = {};       // co-op: the other players' DS buttons last frame (their presses are the new ones)

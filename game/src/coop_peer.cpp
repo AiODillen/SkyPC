@@ -7,7 +7,8 @@
 
 namespace {
 constexpr int kSpecies = 1155, kMoves = 559, kItems = 1400, kDungeons = 256;
-constexpr std::size_t kMaxSettings = 4096, kMaxItems = 4096;
+constexpr std::size_t kMaxSettings = 4096;
+constexpr std::size_t kMaxItems = 65536;  // (they wait while the bag is full: far more than a player piles up)
 unsigned u16(const std::uint8_t* p) { return unsigned(p[0]) | unsigned(p[1]) << 8; }
 std::uint32_t u32(const std::uint8_t* p) { return u16(p) | u16(p + 2) << 16; }
 }  // namespace
@@ -56,11 +57,13 @@ std::optional<Package> parse_package(const Bytes& m) {
 
 bool progress_ok(const Bytes& now, const Bytes& brought, const Bytes& items) {
     if (!character_ok(now) || !character_ok(brought) || u16(&now[0xC]) != u16(&brought[0xC])) return false;
-    if (u16(&now[6]) > 999 || u16(&now[0x10]) > 999 || u32(&now[0x18]) > 99999999u) return false;  // IQ, HP, experience
+    // IQ, HP (the game keeps both within 999) and experience (within 9999999; room to spare).
+    if (u16(&now[6]) > 999 || u16(&now[0x10]) > 999 || u32(&now[0x18]) > 99999999u) return false;
     if (items.size() % 6 != 0 || items.size() / 6 > kMaxItems) return false;
     for (std::size_t i = 0; i < items.size(); i += 6) {  // (struct item: flags, holder, u16 quantity, u16 id)
+        // The quantity is a stack's size, the number of a used TM, or for a treasure box the item inside: below kItems.
         const unsigned quantity = u16(&items[i + 2]), id = u16(&items[i + 4]);
-        if (!(items[i] & 1) || id < 1 || id >= kItems || quantity > 999) return false;
+        if (!(items[i] & 1) || id < 1 || id >= kItems || quantity >= kItems) return false;
     }
     return true;
 }

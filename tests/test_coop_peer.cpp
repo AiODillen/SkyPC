@@ -305,10 +305,20 @@ void test_progress_bounds() {
     CHECK(!progress_ok(now, brought, Bytes(item.begin(), item.begin() + 5)));
     CHECK(!progress_ok(now, brought, with(item, 4, 1400, 2)));
     CHECK(!progress_ok(now, brought, with(item, 4, 0, 2)));
-    CHECK(!progress_ok(now, brought, with(item, 2, 1000, 2)));
+    // The quantity of a treasure box is the item inside (ITEM_VULPIX_TAG is 1000, exclusive items go up to 1399).
+    CHECK(progress_ok(now, brought, with(item, 2, 1000, 2)) && progress_ok(now, brought, with(item, 2, 1399, 2)));
+    CHECK(progress_ok(now, brought, with(item, 4, 1399, 2)));
+    CHECK(!progress_ok(now, brought, with(item, 2, 1400, 2)));
+    // Everything at the most the game stores.
+    Bytes most = with(with(with(with(now, 2, 100, 1), 6, 999, 2), 0x10, 999, 2), 0x18, 9999999, 4);
+    most = with(with(most, 0x1C, 1, 1), 0x20, 558, 2);
+    CHECK(progress_ok(most, brought, item));
     CHECK(!progress_ok(now, brought, with(item, 0, 0, 1)));
     Bytes many;
     for (int i = 0; i < 4097; ++i) many.insert(many.end(), item.begin(), item.end());
+    CHECK(progress_ok(now, brought, many));  // items wait while the bag is full, session after session
+    many.clear();
+    for (int i = 0; i < 65537; ++i) many.insert(many.end(), item.begin(), item.end());
     CHECK(!progress_ok(now, brought, many));
 }
 

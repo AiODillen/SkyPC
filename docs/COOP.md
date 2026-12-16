@@ -191,8 +191,9 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   game state, script variables) into the joiner's, turns write actions into it, and what a guest earns there goes into its
   own save. Checked before use (`coop_peer.cpp`, `netplay.cpp`; random bytes in ctest `coop_peer`): message sizes and
   counts, characters, items and numbers that go into the own save, the package's shape. **Not checked:** the contents of
-  the save and of the dungeon package (they are emulator memory), the money and story step taken over from a shared
-  dungeon, and values that are possible but were not earned. Play with people you trust with that.
+  the save, of the console profile and of the dungeon package (they are emulator memory), the actions of a turn (written
+  into emulator memory), the money and story step taken over from a shared dungeon, and values that are possible but
+  were not earned. What waits to be sent to a slow guest is not bounded. Play with people you trust with that.
 - Achievements: the host unlocks as usual; the client plays someone else's save and reports `casual` ("netplay") to
   RecompLauncher (proposal; user to confirm).
 
@@ -264,7 +265,8 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
 - Story together: host and guest both open, join or accept **on the start screen** (the guest plays the host's save, so
   their game must not be made yet). The host waits for as many guests as the Co-op window's Players less one (the
   listing has that many places), as by address. Once the story begins the listing is removed, and accepting, inviting and
-  opening a game are refused until the game ends. A guest cannot open a game of their own.
+  opening a game are refused until the game ends. A story started without waiting for anyone comes off the list too.
+  A guest cannot open a game of their own.
 - Which mode: the host's (Co-op window); a guest follows it.
 - Status friends see: online, in town, in a dungeon (with its number), or "Open game" while a game is listed. All but
   "online" is read from EU addresses, so with a US or JP ROM friends see only "online".
