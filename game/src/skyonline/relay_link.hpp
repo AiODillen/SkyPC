@@ -172,6 +172,7 @@ struct LinkStats {
     std::uint64_t inbox_dropped = 0;
     std::uint64_t sess_resent = 0;
     std::uint64_t e2e_writes = 0;
+    std::uint64_t e2e_failures = 0;       // E2E file writes that failed (retried at most once per kPersistRetryMs)
 };
 
 class RelayLink {
@@ -327,6 +328,7 @@ private:
     std::string host_tag_;
     Key32 host_hash_{};           // guest: the hash slot 0 must have (authenticated by the caller or by the pin)
     std::map<std::uint8_t, Bytes> held_sess_;  // host: SESS waiting for the E2E file to be written
+    bool epoch_unsaved_ = false;  // host: a new epoch was made and the E2E file does not hold it yet (even with no SESS to send)
     bool roster_wait_ = false;    // host: a rekey after resume/restore waits for the roster PEERs of the remembered guests
     std::uint64_t roster_until_ = 0;
     Key32 own_hash_{};

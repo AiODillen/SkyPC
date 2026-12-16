@@ -146,6 +146,7 @@ struct FakeServer {
     std::deque<std::pair<Endpoint, Bytes>> inbox;
     bool mute = false;                  // swallow everything the clients send
     bool suppress_gone_on_kick = false; // the kicked guest "missed" its GONE
+    bool suppress_peer_on_kick = false; // the host's PEER(kicked) does not arrive (lost, late)
     bool host_back = true;              // after restart(): guests are refused until the host resumed
     int serial = 0;
     struct Seen {
@@ -331,7 +332,8 @@ struct FakeServer {
                         Conn gone = std::move(*g);
                         conns.erase(ep_key(gone.addr));
                         if (!suppress_gone_on_kick) to(gone.addr, gone.fr->gone(3));
-                        for (auto& [k, o] : conns) to(o.addr, o.fr->peer(gone.slot, 3, gone.kh));
+                        for (auto& [k, o] : conns)
+                            if (!(suppress_peer_on_kick && o.slot == 0)) to(o.addr, o.fr->peer(gone.slot, 3, gone.kh));
                         send_credential(*at_slot(0));
                     }
                 }
@@ -1459,6 +1461,8 @@ void test_disk_trouble_is_reported_not_fatal() {
     CHECK(!h->send(1, payload(1, 10)));  // no session for it yet
     // The retries do not hammer the disk: no write succeeded and the epoch is unchanged.
     CHECK(h->stats().e2e_writes == 0);
+    // ... and the FAILED attempts show it: about one per kPersistRetryMs over the ~3 s, not one per pump (a pump every 100 ms).
+    CHECK(h->stats().e2e_failures >= 2 && h->stats().e2e_failures <= 6);
     fs::remove(w.host.dir);
     fs::create_directories(w.host.dir);
     w.advance(2000);  // (the held SESS is retried every kPersistRetryMs)
@@ -1656,7 +1660,8 @@ void test_relay_cannot_swap_the_host_key() {
         w.add(a.get());
         w.advance(4000);
         CHECK(a->state() == LinkState::Keying && keyx_to_host(w) == 0);
-        CHECK(w.saw(a.get(), Kind::PinChanged) || w.saw(a.get(), Kind::PinRefused));
+        CHECK(w.saw(a.get(), Kind::PinChanged) && !w.saw(a.get(), Kind::PinRefused));
+        CHECK(w.count(a.get(), Kind::PinChanged) == 1);  // once, not on every retry
         CHECK(*w.g1.pins->pinned("Host#0001") == w.host.id.pub);
         CHECK(a->epoch() == 0);
     }
@@ -1697,9 +1702,179 @@ void test_relay_cannot_swap_the_host_key() {
         w.add(a.get());
         w.advance(2000);
         CHECK(w.server.conns.size() == 1 && keyx_to_host(w) == 0);
-        auto b = RelayLink::resume_join(w.deps(w.g1), w.host.tag);
+        // resume_join without a pin or hash must fail for THAT reason, not because there is nothing to resume: give it a credential
+        // file (the one a joined guest left behind, copied to a player that never pinned the host).
+        auto g = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
+        w.add(g.get());
+        w.settle();
+        CHECK(g->state() == LinkState::Ready);
+        w.drop(g.get());
+        g.reset();  // (a crash: the files stay)
+        CHECK(fs::exists(w.g1.dir / "online_relay_room1.bin"));
+        fs::copy_file(w.g1.dir / "online_relay_room1.bin", w.g2.dir / "online_relay_room1.bin");
+        CHECK(!w.g2.pins->pinned("Host#0001"));
+        auto b = RelayLink::resume_join(w.deps(w.g2), w.host.tag);
         CHECK(b->state() == LinkState::Failed);
+        CHECK(b->error().find("not known") != std::string::npos);  // the host's key, not "nothing to resume"
+        // The same file with the hash from the service is a real resume.
+        auto c = RelayLink::resume_join(w.deps(w.g2), w.host.tag, w.host.hash);
+        CHECK(c->state() != LinkState::Failed);
     }
+}
+
+// An epoch made with no guest to tell (the last guest left) is still written: the host's file must hold the newest epoch.
+void test_rekey_without_guests_is_persisted() {
+    Room r("rekeynone", false);
+    CHECK(r.ready());
+    r.h->send(1, payload(1));
+    r.w.settle();
+    auto epoch_on_disk = [&]() -> std::int64_t {
+        Bytes b;
+        if (!read_file(r.w.host.dir / "online_e2e_room1.bin", b, 4096)) return -1;
+        Blob bl;
+        bl.bytes = b;
+        auto e = HostE2E::restore(bl, r.w.host.id);
+        return e ? std::int64_t(e->epoch()) : -2;
+    };
+    const std::uint32_t before = r.h->epoch();
+    CHECK(epoch_on_disk() == std::int64_t(before));
+    CHECK(r.a->leave());
+    r.w.advance(1000);
+    CHECK(r.h->epoch() == before + 1);                       // rekeyed without the guest that left (nobody is left)
+    CHECK(r.h->members().empty());
+    CHECK(epoch_on_disk() == std::int64_t(r.h->epoch()));    // ... and the new epoch was written although no SESS had to leave
+    // A write that fails is retried (and reported once) until the epoch is on disk.
+    World& w = r.w;
+    auto b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 2, 0xA2), w.host.tag, w.host.hash);
+    w.add(b.get());
+    w.advance(1500);
+    CHECK(b->state() == LinkState::Ready);
+    const std::uint32_t e2 = r.h->epoch();
+    fs::remove(w.host.dir / "online_e2e_room1.bin");
+    fs::create_directories(w.host.dir / "online_e2e_room1.bin" / "x");  // a folder where the file goes: the write cannot replace it
+    CHECK(b->leave());
+    w.advance(800);
+    CHECK(r.h->epoch() == e2 + 1);
+    CHECK(w.count(r.h.get(), Kind::PersistFailed) >= 1);
+    fs::remove_all(w.host.dir / "online_e2e_room1.bin");
+    w.advance(2500);
+    CHECK(epoch_on_disk() == std::int64_t(r.h->epoch()));
+}
+
+// A SESS held back by a failed E2E write never reaches a member that was kicked or blocked meanwhile. The rekey that would replace
+// the held set waits here (a resumed host waits for the roster of the guests it remembers), so only the guard itself can stop it.
+// mode 0: the relay announces ANOTHER key under guest 1's slot (a conflict); mode 1: the host kicks guest 1 and the relay's PEER(kicked)
+// does not arrive.
+void held_sess_skips_blocked(int mode) {
+    Room r(mode == 0 ? "heldconflict" : "heldkick");
+    CHECK(r.ready());
+    r.w.drop(r.h.get());
+    r.h.reset();
+    r.w.server.park_peers = true;  // the PEERs of both guests wait (guest 1 first, then guest 2: the order of the relay's table)
+    r.h = RelayLink::resume_host(r.w.deps(r.w.host));
+    r.w.add(r.h.get());
+    r.w.advance(300);
+    CHECK(r.h->state() == LinkState::Ready && r.h->members().empty());
+    CHECK(r.w.server.parked.size() == 2);
+    // The disk breaks. Only guest 1's PEER arrives: its KEYX (the guest keys again when the host's PEER comes back) makes a new
+    // epoch whose SESS must wait for the file.
+    fs::remove_all(r.w.host.dir);
+    {
+        FILE* f = std::fopen(r.w.host.dir.string().c_str(), "wb");
+        std::fputs("x", f);
+        std::fclose(f);
+    }
+    const auto first = r.w.server.parked.front();
+    r.w.server.parked.erase(r.w.server.parked.begin());
+    r.w.server.to(first.first, first.second);
+    r.w.advance(200);
+    CHECK(r.w.count(r.h.get(), Kind::PersistFailed) == 1);
+    CHECK(!r.h->members().empty() && !r.h->members()[0].keyed);
+    const int sess1_before = sess_to(r.w, 1);
+    if (mode == 0) {
+        Conn* hc = r.w.server.at_slot(0);
+        CHECK(hc != nullptr);
+        r.w.server.to(hc->addr, hc->fr->peer(1, 1, key_hash_of(ed25519_from_seed(filled<32>(0x14)).pub)));
+    } else {
+        r.w.server.suppress_peer_on_kick = true;
+        CHECK(r.h->kick(1));
+    }
+    r.w.advance(100);
+    fs::remove(r.w.host.dir);
+    fs::create_directories(r.w.host.dir);
+    r.w.advance(1000);  // (the held SESS is retried once the file can be written; the roster wait of 1.5 s is not over yet)
+    CHECK(r.h->stats().e2e_writes >= 1);
+    CHECK(sess_to(r.w, 1) == sess1_before);  // nothing was sent to the blocked member
+    for (const auto& m : r.h->members())
+        if (m.slot == 1) CHECK(!m.keyed && m.blocked);
+}
+
+void test_held_sess_skips_a_blocked_member() {
+    held_sess_skips_blocked(0);
+    held_sess_skips_blocked(1);
+}
+
+// CannotRekey comes again and again once the epochs are used up: the queue must stay bounded WITHOUT losing Closed or the events
+// of other kinds (a repeat takes the place of the oldest CannotRekey).
+void test_cannot_rekey_repeats_do_not_crowd_out_closed() {
+    World w("cannotrekey");
+    ScriptRng rng(42);
+    Clock clock;
+    HostE2E h0(w.host.id, 0xFFFFFFFEu, rng);
+    GuestE2E g(w.g1.id, rng, clock);
+    CHECK(!h0.on_keyx(g.keyx(), 1, w.g1.hash, std::nullopt).empty());  // the last epoch, with guest 1 registered
+    Blob b = h0.save();
+    CHECK(write_atomic(w.host.dir / "online_e2e_room1.bin", b.bytes, true));
+    auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+    for (int i = 0; i < 20; i++) {  // (no w.settle(): it would take the events this test wants to see in the queue)
+        w.t += 5;
+        h->pump(w.t);
+        w.server.run();
+        h->pump(w.t);
+    }
+    Conn* hc = w.server.at_slot(0);
+    CHECK(hc != nullptr && h->state() == LinkState::Ready);
+    for (int i = 0; i < 400; i++) {  // the relay announces guest 1 again and again (a flapping connection): a rekey wanted each time
+        w.server.to(hc->addr, hc->fr->peer(1, 1, w.g1.hash));
+        h->pump(w.t + std::uint64_t(i) * 10);
+    }
+    w.server.close_room();
+    h->pump(w.t + 5000);
+    const auto ev = h->take_events();
+    CHECK(ev.size() <= RelayLink::kMaxEvents);
+    CHECK(h->state() == LinkState::Closed);
+    CHECK(!ev.empty() && ev.back().kind == Kind::Closed);
+    int cannot = 0;
+    bool ready = false, joined = false;
+    for (const auto& e : ev) {
+        cannot += e.kind == Kind::CannotRekey;
+        ready = ready || e.kind == Kind::Ready;
+        joined = joined || e.kind == Kind::MemberJoined;
+    }
+    CHECK(cannot >= 100);                 // the newest ones are there
+    CHECK(ready && joined);               // ... and the oldest CannotRekey made room, not the other events
+}
+
+// A wrong hash from the service for the host (the answer was about another key): the real host is refused, nothing is sent to it.
+void test_wrong_expected_host_hash() {
+    World w("wronghash");
+    auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+    w.add(h.get());
+    w.settle();
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.g2.hash);
+    w.add(a.get());
+    w.advance(4000);
+    CHECK(a->state() != LinkState::Ready && a->epoch() == 0);
+    CHECK(w.saw(a.get(), Kind::PinRefused));
+    for (auto& s : w.server.seen) CHECK(!(s.from == 1 && s.to == 0 && !s.body.empty() && s.body[0] == 1));  // no KEYX to the host
+    CHECK(!w.g1.pins->pinned("Host#0001"));
+    // The right hash for the same host works (a new link: the expectation is fixed for the life of one).
+    w.drop(a.get());
+    a.reset();
+    a = RelayLink::join(w.deps(w.g1, "room1b"), w.ticket_for(w.g1, 1, 0xA4), w.host.tag, w.host.hash);
+    w.add(a.get());
+    w.advance(3000);
+    CHECK(a->state() == LinkState::Ready);
 }
 
 // LEAVE is SENT (not just queued) on the paths that close the link by themselves.
@@ -1785,9 +1960,12 @@ void test_rekey_after_resume_waits_for_the_roster() {
         r.w.server.park_peers = false;
         r.w.server.release_parked();
         r.w.advance(500);
-        CHECK(r.h->epoch() > before);
+        // ONE rekey for the whole resume (it waited for the roster: both guests got its SESS), plus one epoch per guest KEYX that
+        // arrived with the roster (a KEYX always starts an epoch): before + 3, not one rekey per PEER.
+        CHECK(r.h->epoch() == before + 3);
         CHECK(sess_to(r.w, 1) > 0 && sess_to(r.w, 2) > 0 && sess_to(r.w, 1) + sess_to(r.w, 2) >= sess_before + 2);  // both guests got one
         r.w.advance(1500);
+        CHECK(r.h->epoch() == before + 3);  // and no further one once the guests keyed again
         CHECK(r.a->epoch() == r.h->epoch() && r.b->epoch() == r.h->epoch());
         CHECK(r.h->send(1, payload(2)) && r.h->send(2, payload(3)));
         r.w.settle();
@@ -1805,7 +1983,9 @@ void test_rekey_after_resume_waits_for_the_roster() {
         r.w.advance(1000);
         CHECK(r.h->epoch() == before);
         r.w.advance(1500);
-        CHECK(r.h->epoch() > before);
+        CHECK(r.h->epoch() == before + 1);
+        r.w.advance(3000);
+        CHECK(r.h->epoch() == before + 1);
     }
 }
 
@@ -1944,6 +2124,10 @@ int main() {
     test_system_sockets();
     test_session_over_the_carrier();
     test_relay_cannot_swap_the_host_key();
+    test_rekey_without_guests_is_persisted();
+    test_held_sess_skips_a_blocked_member();
+    test_cannot_rekey_repeats_do_not_crowd_out_closed();
+    test_wrong_expected_host_hash();
     test_leave_is_sent_before_closing();
     test_empty_datagram_does_not_end_the_burst();
     test_terminal_events_pass_the_cap();

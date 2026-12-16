@@ -290,8 +290,15 @@ bool terminal_event(LinkEvent::Kind k) {
 void RelayLink::emit(LinkEvent e) {
     if (events_.size() >= kMaxEvents) {
         if (!terminal_event(e.kind)) return;
-        // Full: a terminal event takes the place of the oldest ordinary one (the queue never grows past its cap).
-        const auto it = std::find_if(events_.begin(), events_.end(), [](const LinkEvent& x) { return !terminal_event(x.kind); });
+        // Full: a terminal event takes a place that is worth less than it. In this order: the oldest event of its own kind (CannotRekey
+        // is emitted again and again while epochs are used up: a repeat must not crowd out anything else), the oldest CannotRekey
+        // (a repeat of a message the game already has), and last the oldest ordinary event. Closed, which ends the visit, always gets in.
+        auto it = std::find_if(events_.begin(), events_.end(), [&](const LinkEvent& x) { return x.kind == e.kind; });
+        if (it == events_.end())
+            it = std::find_if(events_.begin(), events_.end(),
+                              [](const LinkEvent& x) { return x.kind == LinkEvent::Kind::CannotRekey; });
+        if (it == events_.end())
+            it = std::find_if(events_.begin(), events_.end(), [](const LinkEvent& x) { return !terminal_event(x.kind); });
         if (it == events_.end()) return;
         events_.erase(it);
     }
@@ -851,18 +858,21 @@ void RelayLink::rekey_all() {
 // back and is retried every kPersistRetryMs; the PersistFailed event told the game).
 void RelayLink::hold_sess(std::map<std::uint8_t, Bytes> sess) {
     held_sess_ = std::move(sess);  // (a newer epoch replaces what still waited for the older one)
+    epoch_unsaved_ = true;         // (also with no guest to tell: the epoch itself must reach the disk)
     flush_sess();
 }
 
 void RelayLink::flush_sess() {
-    if (held_sess_.empty() || left_ || state_ == LinkState::Closed || state_ == LinkState::Failed) return;
+    if ((held_sess_.empty() && !epoch_unsaved_) || left_ || state_ == LinkState::Closed || state_ == LinkState::Failed) return;
     if (persist_failed_ && now_ < persist_retry_at_) return;
     if (!persist_e2e()) return;
+    epoch_unsaved_ = false;
     std::map<std::uint8_t, Bytes> sess;
     sess.swap(held_sess_);
     for (const auto& [slot, body] : sess) {
         const auto it = members_.find(slot);
         if (it == members_.end()) continue;  // (gone meanwhile)
+        if (it->second.blocked()) continue;  // (pin refused, inconsistent or kicked meanwhile: a held SESS must not re-key it)
         send_sess(slot, body);
         it->second.keyed = true;
     }
@@ -1062,6 +1072,7 @@ bool RelayLink::kick(std::uint8_t slot) {
     it->second.keyed = false;
     pending_keyx_.erase(slot);
     last_sess_.erase(slot);
+    held_sess_.erase(slot);  // (a SESS held back by a failed E2E write must not re-key the kicked guest)
     persist_relay();  // the kicked list is on disk before the relay has answered
     rekey_pending_ = true;
     reconcile();  // a new epoch WITHOUT the guest, now
@@ -1099,6 +1110,7 @@ bool RelayLink::persist_e2e() {
     std::string err;
     if (!write_atomic(e2e_path_, b.bytes, true, &err)) {
         sodium_memzero(b.bytes.data(), b.bytes.size());
+        stats_.e2e_failures++;
         persist_retry_at_ = now_ + kPersistRetryMs;
         if (!persist_failed_) {
             persist_failed_ = true;
