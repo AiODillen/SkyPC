@@ -772,6 +772,31 @@ void test_tag_learned_after_the_peer() {
     CHECK(w.count(h.get(), Kind::PinRefused) == 1);
 }
 
+// A name learned late may belong to a pin that does not match: the "unknown player" refusal reported before must not swallow
+// the key-change warning (without it the player could never accept the new key).
+void test_late_tag_with_a_changed_key_still_warns() {
+    World w("late_tag_changed");
+    w.tags.erase(w.g1.hash);
+    Key32 old_key = w.g1.id.pub;
+    old_key[0] ^= 1;
+    CHECK(w.host.pins->check(w.g1.tag, old_key) == Pins::PinResult::New);
+    auto h = RelayLink::host(w.deps(w.host), w.ticket_for(w.host, 0, 0xA0));
+    w.add(h.get());
+    w.settle();
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
+    w.add(a.get());
+    w.settle();
+    CHECK(w.count(h.get(), Kind::PinRefused) == 1 && w.count(h.get(), Kind::PinChanged) == 0);
+    w.tags[w.g1.hash] = w.g1.tag;
+    w.advance(3 * RelayLink::kKeyxRetryMs + 500);  // several KEYX retries: the warning comes once
+    w.settle();
+    CHECK(w.count(h.get(), Kind::PinChanged) == 1);
+    CHECK(w.count(h.get(), Kind::PinRefused) == 1);
+    CHECK(a->state() == LinkState::Keying);
+    CHECK(h->members().size() == 1 && h->members()[0].tag == w.g1.tag && h->members()[0].blocked && !h->members()[0].keyed);
+    CHECK(w.host.pins->pinned(w.g1.tag) && *w.host.pins->pinned(w.g1.tag) == old_key);
+}
+
 void test_duplicate_slot_and_own_slot_in_peer() {
     Room r("dupslot", false);
     CHECK(r.ready());
@@ -2125,6 +2150,7 @@ int main() {
     test_pin_changed_blocks_sess();
     test_pin_refused_unknown_full_invalid();
     test_tag_learned_after_the_peer();
+    test_late_tag_with_a_changed_key_still_warns();
     test_duplicate_slot_and_own_slot_in_peer();
     test_keyx_rate_limit();
     test_sess_for_all_and_host_blob_persisted();

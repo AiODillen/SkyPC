@@ -795,7 +795,8 @@ void RelayLink::pin_event(std::uint8_t slot, Member& m, LinkEvent::Kind kind, co
 bool RelayLink::pin_ok(std::uint8_t slot, Member& m) {
     m.pin_blocked = false;
     // The service may have learned the name after the PEER came (the answer that names them was still on its way): ask again.
-    if (m.tag.empty()) m.tag = tag_for(m.hash);
+    // Once a name is there the pin is checked for the first time: what "unknown player" reported before must not silence that.
+    if (m.tag.empty() && !(m.tag = tag_for(m.hash)).empty()) m.pin_event = false;
     if (m.tag.empty() || !valid_tag(m.tag)) {
         pin_event(slot, m, LinkEvent::Kind::PinRefused, "unknown player");
         return false;
