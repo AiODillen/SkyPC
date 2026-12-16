@@ -14,10 +14,14 @@ constexpr std::uint64_t kHeartbeatEveryMs = 25000;  // 20 to 30 s (a listing liv
 constexpr std::uint64_t kFriendsEveryMs = 60000;    // reads are 60 per minute at most
 constexpr std::uint64_t kRepublishRetryMs = 5000;   // the server forgot the listing: re-publish well inside 15 s
 constexpr double kPresenceBurst = 3;                // the server's bucket: 12 a minute (one per 5 s), burst 3
-constexpr std::uint64_t kPresenceRefillMs = 5000;
+constexpr std::uint64_t kPresenceRefillMs = 6000;  // a little slower than the server's own 5 s: never ahead of it
 constexpr std::uint64_t kMaxHoldMs = 301000;        // the longest legal wait (Retry-After 300 s) plus a second: a due time further away is a clock jump
 constexpr std::size_t kMaxQueued = 64, kMaxDeferred = 32, kMaxJoinRequests = 8, kMaxInvites = 16, kMaxOutgoing = 8, kMaxGrants = 8;
 constexpr std::size_t kMaxPinChanges = 64;
+constexpr std::uint64_t kGrantTtlMs = 30000;        // a ticket is valid 30 s (wire doc 2.7): older ones are dropped
+constexpr std::uint64_t kFastPollMs = 2000;         // a poll that answers `[]` sooner than this is a fast empty answer
+constexpr int kFastEmptiesAllowed = 2;              // this many in a row are polled again at once; then 1 s, 2 s, 4 s ... up to 30 s
+constexpr std::uint64_t kGoodbyeMs = 1000;          // the best-effort `presence offline` of stop() gets this long (real time)
 constexpr Ms kSlice{1000};  // the longest a thread sleeps without looking at the clock again
 
 // Things the server answers that are about the SERVER being unwell (or us being refused as a whole), not about one action: they
@@ -78,20 +82,35 @@ bool contains_tag(const std::vector<std::string>& v, const std::string& tag) { r
 
 namespace {
 
+// Who makes a call, and how its refusals count.
+struct CallOpts {
+    int lane = 0;                  // 0 the worker, 1 the events thread (each has its own failure streak)
+    bool strict = false;           // every answer that is not a success is a failure (the poll: a 404 from a proxy is no answer)
+    std::uint64_t not_before = 0;  // the lane's own pacing time
+};
+
+// Lane 0 is the worker, lane 1 the events thread. A lane's phase is for the test hook (settle): 0 not running, 1 busy, 2 inside a
+// request, 3 parked in the gate, 4 (worker) idle, waiting for work.
 class Gate {
 public:
     explicit Gate(Clock& clock) : clock_(clock) {}
 
-    // Blocks until no failure delay is pending. False when `cancel` is set or the gate was halted (426).
-    bool wait_open(const std::atomic<bool>& cancel) {
+    // Blocks until no failure delay is pending (and `not_before`, a pacing time of this lane, has come). False when `cancel` is
+    // set or the gate was halted (426).
+    bool wait_open(const std::atomic<bool>& cancel, int lane, std::uint64_t not_before = 0) {
         std::unique_lock<std::mutex> lk(m_);
         for (;;) {
-            checks_++;
+            lanes_[lane].checks++;
+            poke();
             if (cancel.load() || halted_) return false;
             const std::uint64_t now = clock_.now_ms();
             if (until_ > now + kMaxHoldMs) until_ = now;  // the clock went back
-            if (now >= until_) return true;
-            cv_.wait_for(lk, std::min<Ms>(Ms(until_ - now), kSlice));
+            if (not_before > now + kMaxHoldMs) not_before = now;
+            const std::uint64_t target = std::max(until_, not_before);
+            if (now >= target) return true;
+            set_phase(lane, 3);
+            cv_.wait_for(lk, std::min<Ms>(Ms(target - now), kSlice));
+            set_phase(lane, 1);
         }
     }
     bool open() {
@@ -104,10 +123,11 @@ public:
         std::lock_guard<std::mutex> lk(m_);
         return until_;
     }
-    // A failure: returns the attempt number (0 for the first of a streak); the caller computes the delay and calls hold_for.
-    int begin_failure() {
+    // A failure of `lane`: returns the attempt number (0 for the first of that lane's streak); the caller computes the delay and
+    // calls hold_for. The streak is per lane (a success of the other thread does not cut it short), the delay is shared.
+    int begin_failure(int lane) {
         std::lock_guard<std::mutex> lk(m_);
-        return failures_++;
+        return failures_[lane]++;
     }
     void hold_for(std::uint64_t ms) { hold_until(clock_.now_ms() + ms); }
     void hold_until(std::uint64_t t) {
@@ -115,35 +135,58 @@ public:
         until_ = std::max(until_, std::min(t, clock_.now_ms() + kMaxHoldMs));
         cv_.notify_all();
     }
-    void success() {
+    void success(int lane) {
         std::lock_guard<std::mutex> lk(m_);
-        failures_ = 0;
+        failures_[lane] = 0;
     }
     void halt() {
         std::lock_guard<std::mutex> lk(m_);
         halted_ = true;
         cv_.notify_all();
     }
-    void reset() {
+    // A new start (clear_halt) or a new account: no delay, no streak.
+    void reset(bool clear_halt) {
         std::lock_guard<std::mutex> lk(m_);
-        halted_ = false;
-        failures_ = 0;
+        if (clear_halt) halted_ = false;
+        failures_[0] = failures_[1] = 0;
         until_ = 0;
     }
     void wake() {
         std::lock_guard<std::mutex> lk(m_);
         cv_.notify_all();
     }
-    std::uint64_t checks() const { return checks_.load(); }
+
+    // ---- for the test hook ----
+    void set_phase(int lane, int phase) {
+        lanes_[lane].phase = phase;
+        poke();
+    }
+    int phase(int lane) const { return lanes_[lane].phase.load(); }
+    std::uint64_t checks(int lane) const { return lanes_[lane].checks.load(); }
+    void poke() {
+        { std::lock_guard<std::mutex> lk(sm_); }
+        scv_.notify_all();
+    }
+    template <class P>
+    bool settle_wait(P pred, std::chrono::milliseconds limit) {
+        std::unique_lock<std::mutex> lk(sm_);
+        return scv_.wait_for(lk, limit, pred);
+    }
 
 private:
+    struct Lane {
+        std::atomic<int> phase{0};
+        std::atomic<std::uint64_t> checks{0};
+    };
     Clock& clock_;
     mutable std::mutex m_;
     std::condition_variable cv_;
     std::uint64_t until_ = 0;
-    int failures_ = 0;
+    int failures_[2] = {0, 0};
     bool halted_ = false;
-    std::atomic<std::uint64_t> checks_{0};
+    Lane lanes_[2];
+    std::mutex sm_;
+    std::condition_variable scv_;
 };
 
 // The Rng both threads' Apis share.
@@ -192,10 +235,10 @@ struct Service::Impl {
     bool status_dirty = true;
     ServiceOptions opts;
     bool opts_changed = false, wake_flag = false;
-    std::mutex pins_m;
+    std::mutex pins_m, lifecycle_m;
 
     std::atomic<bool> stop_flag{false}, worker_cancel{false}, events_cancel{false}, abort_register{false}, halted{false}, warmup_seen{false};
-    std::atomic<std::uint64_t> passes{0};
+    std::atomic<std::uint64_t> pass_begin{0}, pass_end{0};
     std::thread worker, events_thread;
 
     // the worker's own (no lock)
@@ -212,6 +255,8 @@ struct Service::Impl {
     ListingSpec own_spec;
     Presence cur_status;
     ServiceOptions cur_opts;
+    // the events thread's pacing of fast empty answers (events thread only)
+    int fast_empties = 0;
 
     Impl(ServiceDeps& d)
         : make_api(std::move(d.make_api)),
@@ -304,37 +349,49 @@ struct Service::Impl {
         cv.notify_all();
     }
 
+    void set_rejected(bool v) {
+        std::lock_guard<std::mutex> lk(m);
+        if (snap.account_rejected == v) return;
+        snap.account_rejected = v;
+        snap.revision++;
+    }
+
     // What every Api result goes through: the gate (failure delay or reset), 426, the connection state.
     template <class T>
-    void note(Api& a, const Result<T>& r) {
+    void note(Api& a, const Result<T>& r, const CallOpts& o) {
         if (r.error_code == "cancelled") return;
         if (r.error_code == "upgrade_required") {
             halt(r.message);
             return;
         }
-        if (is_failure(r.error_code, r.status)) {
-            const int attempt = gate.begin_failure();
+        if (r.error_code == "unauthorized") set_rejected(true);
+        else if (r.ok) set_rejected(false);
+        const bool failure = is_failure(r.error_code, r.status);
+        if (failure || (o.strict && !r.ok)) {
+            const int attempt = gate.begin_failure(o.lane);
             gate.hold_for(a.next_delay_ms(attempt, is_throttle(r.error_code, r.status), r.retry_after_s));
-            set_offline(describe(r), gate.until());
+            set_offline(failure ? describe(r) : std::string("The server gave an unexpected answer."), gate.until());
             return;
         }
-        gate.success();
+        gate.success(o.lane);
         if (r.ok) set_online();
     }
 
     // The ONE way to make a request: waits for the gate, makes the call, notes the result.
     template <class F>
-    auto call(Api& a, const std::atomic<bool>& cancel, F f) -> decltype(f(a)) {
+    auto call(Api& a, const std::atomic<bool>& cancel, F f, const CallOpts& o) -> decltype(f(a)) {
         using R = decltype(f(a));
         if (halted.load()) return cancelled_result<R>();
-        if (!gate.wait_open(cancel)) return cancelled_result<R>();
+        if (!gate.wait_open(cancel, o.lane, o.not_before)) return cancelled_result<R>();
+        gate.set_phase(o.lane, 2);
         R r = f(a);
-        note(a, r);
+        gate.set_phase(o.lane, 1);
+        note(a, r, o);
         return r;
     }
     template <class F>
     auto wcall(F f) -> decltype(f(*api)) {  // the worker's
-        return call(*api, worker_cancel, std::move(f));
+        return call(*api, worker_cancel, std::move(f), CallOpts{});
     }
 
     // Reports a command's result; true when it worked.
@@ -380,14 +437,43 @@ struct Service::Impl {
         } else {
             set_state(ServiceState::NeedsAccount);
         }
+        gate.set_phase(0, 1);
         while (!stop_flag.load()) {
+            pass_begin++;
             pass();
-            passes++;
+            pass_end++;
+            gate.poke();
             if (stop_flag.load()) break;
             wait_for_work();
         }
         stop_events();
+        say_goodbye();
         api.reset();
+        gate.set_phase(0, 0);
+    }
+
+    // stop(): one best-effort `presence offline` (the entry would live 45 s otherwise), only when the gate is open and the server
+    // was reachable, on a thread of its own with its own cancel flag, for at most kGoodbyeMs of real time.
+    void say_goodbye() {
+        if (!registered || !connected || !identity || halted.load() || !gate.open()) return;
+        std::atomic<bool> cancel{false};
+        std::unique_ptr<Api> a = make_api(*identity, &cancel, base_clock, rng);
+        a->set_cancel(&cancel);
+        std::mutex dm;
+        std::condition_variable dcv;
+        bool done = false;
+        const bool hidden = cur_opts.appear_offline;
+        std::thread t([&] {
+            a->presence(Presence{Presence::Kind::Offline, 0}, hidden);
+            std::lock_guard<std::mutex> lk(dm);
+            done = true;
+            dcv.notify_all();
+        });
+        {
+            std::unique_lock<std::mutex> lk(dm);
+            if (!dcv.wait_for(lk, Ms(kGoodbyeMs), [&] { return done; })) cancel = true;
+        }
+        t.join();
     }
 
     void fix_time_jump(std::uint64_t now) {
@@ -455,19 +541,22 @@ struct Service::Impl {
 
     void run_deferred() {
         std::size_t n = deferred.size();
-        while (n-- > 0 && !stop_flag.load()) {
+        while (n-- > 0 && !stop_flag.load() && !deferred.empty()) {
             Command c = std::move(deferred.front());
             deferred.pop_front();
             if (!run_command(c)) deferred.push_back(std::move(c));
         }
     }
 
-    static bool needs_network(Command::Type t) { return t != Command::Type::AcceptPinChange && t != Command::Type::CancelRegister; }
+    static bool needs_network(Command::Type t) {
+        return t != Command::Type::AcceptPinChange && t != Command::Type::CancelRegister && t != Command::Type::ForgetAccount;
+    }
 
     // false: not now (the gate is closed): keep it for later.
     bool run_command(Command& c) {
         if (!needs_network(c.type)) {
             if (c.type == Command::Type::AcceptPinChange) exec_accept_pin(c);
+            if (c.type == Command::Type::ForgetAccount) drop_account();
             return true;
         }
         if (halted.load()) {
@@ -522,7 +611,7 @@ struct Service::Impl {
                     edit([&](Snapshot& s) {
                         s.invites.erase(std::remove_if(s.invites.begin(), s.invites.end(), [&](const InviteEntry& i) { return i.room == c.text; }), s.invites.end());
                     });
-                } else if (r.error_code != "network" && r.error_code != "cancelled") {
+                } else if (r.error_code != "cancelled" && !is_failure(r.error_code, r.status)) {
                     edit([&](Snapshot& s) {  // it is gone (expired, full, ...): do not keep offering it
                         s.invites.erase(std::remove_if(s.invites.begin(), s.invites.end(), [&](const InviteEntry& i) { return i.room == c.text; }), s.invites.end());
                     });
@@ -541,6 +630,7 @@ struct Service::Impl {
             case T::DeleteAccount: exec_delete(); break;
             case T::Register:
             case T::CancelRegister:
+            case T::ForgetAccount:
             case T::AcceptPinChange: break;  // (handled before)
         }
     }
@@ -550,8 +640,16 @@ struct Service::Impl {
         if (report(r) || (r.error_code != "network" && r.error_code != "cancelled")) friends_dirty = true;
     }
 
+    // (m held) a ticket lives 30 s: older ones are of no use to the relay layer
+    void prune_grants(std::uint64_t now) {
+        grants.erase(std::remove_if(grants.begin(), grants.end(), [&](const RoomGrant& g) { return now >= g.issued_ms && now - g.issued_ms >= kGrantTtlMs; }),
+                     grants.end());
+    }
     void push_grant(RoomGrant g) {
+        const std::uint64_t now = base_clock.now_ms();
+        g.issued_ms = now;
         std::lock_guard<std::mutex> lk(m);
+        prune_grants(now);
         grants.push_back(std::move(g));
         if (grants.size() > kMaxGrants) grants.erase(grants.begin());
     }
@@ -575,6 +673,7 @@ struct Service::Impl {
         ensure_api();
         set_state(ServiceState::Registering);
         auto r = wcall([&](Api& a) { return a.register_account(c.text, cur_opts.region); });
+        if (halted.load()) return;  // a 426 (on the challenge or on the registration) has made the state UpgradeRequired: leave it
         const bool stopping = stop_flag.load();
         if (r.ok) {
             registered = true;
@@ -602,6 +701,13 @@ struct Service::Impl {
     void exec_delete() {
         auto r = wcall([&](Api& a) { return a.delete_me(); });
         if (!report(r)) return;
+        drop_account();
+    }
+
+    // The account is gone (deleted on the server, or forgotten here without the server: forget_account): the events thread ends,
+    // the key and tag files are removed, the snapshot starts again. Pins stay (other people's public keys). No network.
+    void drop_account() {
+        if (!identity) return;
         stop_events();
         api.reset();  // (it refers to the identity)
         std::string err;
@@ -616,17 +722,18 @@ struct Service::Impl {
         {
             std::lock_guard<std::mutex> lk(m);
             Snapshot fresh;
-            fresh.state = ServiceState::NeedsAccount;
+            fresh.state = halted.load() ? ServiceState::UpgradeRequired : ServiceState::NeedsAccount;  // (a 426 stays)
+            if (halted.load()) fresh.message = snap.message;
             fresh.pin_changed = snap.pin_changed;
             fresh.pins_reset = snap.pins_reset;
             fresh.pins_error = snap.pins_error;
             fresh.revision = snap.revision + 1;
-            if (!forgot) fresh.last_error = "The account is deleted, but its key file could not be removed from this computer.";
+            if (!forgot) fresh.last_error = "The account is gone, but its key file could not be removed from this computer.";
             snap = std::move(fresh);
             grants.clear();
         }
         warmup_seen = false;
-        gate.reset();
+        gate.reset(false);
     }
 
     // ---- friends ----
@@ -738,7 +845,7 @@ struct Service::Impl {
                     found = true;
                 }
         }
-        if (!found) return;
+        if (!found || !pins) return;
         bool ok;
         std::string perr;
         bool reset;
@@ -930,10 +1037,14 @@ struct Service::Impl {
 
     void wait_for_work() {
         const std::uint64_t dt = next_due(base_clock.now_ms());
-        std::unique_lock<std::mutex> lk(m);
-        cv.wait_for(lk, Ms(std::max<std::uint64_t>(dt, 5)), [&] {
-            return stop_flag.load() || !queue.empty() || !inbox.empty() || status_dirty || opts_changed || wake_flag;
-        });
+        gate.set_phase(0, 4);  // (not under m: the test hook settle() takes m while it holds the hook's own lock)
+        {
+            std::unique_lock<std::mutex> lk(m);
+            cv.wait_for(lk, Ms(std::max<std::uint64_t>(dt, 5)), [&] {
+                return stop_flag.load() || !queue.empty() || !inbox.empty() || status_dirty || opts_changed || wake_flag;
+            });
+        }
+        gate.set_phase(0, 1);
     }
 
     // ---- the events thread ----
@@ -942,6 +1053,8 @@ struct Service::Impl {
         if (events_thread.joinable()) return;
         events_cancel = false;
         if (stop_flag.load() || halted.load()) events_cancel = true;
+        fast_empties = 0;
+        gate.set_phase(1, 1);
         std::unique_ptr<Api> ev = make_api(*identity, &events_cancel, base_clock, rng);
         ev->set_cancel(&events_cancel);
         ev->set_wait_observer([this](std::uint64_t ms) { api_sleeping(ms); });
@@ -957,26 +1070,51 @@ struct Service::Impl {
     }
 
     void events_loop(Api& a) {
+        std::uint64_t not_before = 0;
         while (!events_cancel.load()) {
-            auto r = call(a, events_cancel, [](Api& x) { return x.events(25); });
+            CallOpts o;
+            o.lane = 1;
+            o.strict = true;  // anything but a success of the poll (a 404 or 400 from a proxy too) backs off, doubling
+            o.not_before = not_before;
+            std::uint64_t t0 = base_clock.now_ms();
+            auto r = call(a, events_cancel, [&](Api& x) {
+                t0 = base_clock.now_ms();  // (after the gate and the pacing wait: only the poll itself counts)
+                return x.events(25);
+            }, o);
             if (r.error_code == "cancelled") break;
+            not_before = 0;
             if (!r.ok) {
-                // A failure has closed the gate already; any other refusal of the poll (a 404, a 400) must not become a tight loop.
-                if (!is_failure(r.error_code, r.status)) gate.hold_for(a.next_delay_ms(gate.begin_failure(), false, 0));
+                fast_empties = 0;
+                continue;  // (note() has closed the gate)
+            }
+            const std::uint64_t took = base_clock.now_ms() - t0;
+            if (r.value.empty()) {
+                // Poll again at once, but a server that answers `[]` at once, again and again, is not holding the poll: after a
+                // few such answers space them out 1 s, 2 s, 4 s ... (up to 30 s).
+                if (took < kFastPollMs) {
+                    if (++fast_empties > kFastEmptiesAllowed) {
+                        const int shift = std::min(fast_empties - kFastEmptiesAllowed - 1, 5);
+                        not_before = base_clock.now_ms() + std::min<std::uint64_t>(std::uint64_t(1000) << shift, 30000);
+                    }
+                } else {
+                    fast_empties = 0;
+                }
                 continue;
             }
-            if (r.value.empty()) continue;  // poll again at once
+            fast_empties = 0;
             {
                 std::lock_guard<std::mutex> lk(m);
                 for (Event& e : r.value) inbox.push_back(std::move(e));
                 cv.notify_all();
             }
         }
+        gate.set_phase(1, 0);
     }
 
     // ---- for the outside ----
 
     void start() {
+        std::lock_guard<std::mutex> life(lifecycle_m);
         if (worker.joinable()) return;
         stop_flag = false;
         worker_cancel = false;
@@ -984,12 +1122,18 @@ struct Service::Impl {
         abort_register = false;
         halted = false;
         warmup_seen = false;
-        gate.reset();
+        gate.reset(true);
+        {
+            std::lock_guard<std::mutex> lk(m);
+            grants.clear();
+            snap.account_rejected = false;
+        }
         set_state(registered ? ServiceState::Connecting : ServiceState::NeedsAccount);
         worker = std::thread([this] { run(); });
     }
 
     void stop() {
+        std::lock_guard<std::mutex> life(lifecycle_m);
         if (!worker.joinable()) return;
         stop_flag = true;
         worker_cancel = true;
@@ -1000,6 +1144,10 @@ struct Service::Impl {
             cv.notify_all();
         }
         worker.join();
+        {
+            std::lock_guard<std::mutex> lk(m);
+            grants.clear();  // (a ticket does not outlive the service)
+        }
         set_state(ServiceState::Off);
     }
 };
@@ -1069,6 +1217,7 @@ void Service::set_options(ServiceOptions options) {
 
 Pins::PinResult Service::note_peer_key(const std::string& tag, const std::array<std::uint8_t, 32>& ed_pub) {
     Impl& s = *impl_;
+    if (!s.pins) return Pins::PinResult::Invalid;
     Pins::PinResult result;
     std::optional<std::array<std::uint8_t, 32>> old;
     std::string perr;
@@ -1107,7 +1256,9 @@ bool Service::pin_blocked(const std::string& tag) const {
 }
 
 std::vector<RoomGrant> Service::take_grants() {
+    const std::uint64_t now = impl_->base_clock.now_ms();
     std::lock_guard<std::mutex> lk(impl_->m);
+    impl_->prune_grants(now);
     std::vector<RoomGrant> out;
     out.swap(impl_->grants);
     return out;
@@ -1123,6 +1274,27 @@ void Service::wake() {
     s.gate.wake();
 }
 
-std::uint64_t Service::activity() const { return impl_->passes.load() + impl_->gate.checks(); }
+bool Service::settle(bool worker_blocked_ok, bool events_parked, std::chrono::milliseconds limit) {
+    Impl& s = *impl_;
+    const std::uint64_t began = s.pass_begin.load(), c0 = s.gate.checks(0), c1 = s.gate.checks(1);
+    wake();
+    return s.gate.settle_wait(
+        [&] {
+            const int p0 = s.gate.phase(0), p1 = s.gate.phase(1);
+            // the worker: not running, blocked in a request the caller expects, idle after a pass that began after the wake, or
+            // parked in the gate after looking at it again
+            const bool worker = p0 == 0 || (p0 == 2 && worker_blocked_ok) || (p0 == 4 && s.pass_end.load() >= began + 1) ||
+                                (p0 == 3 && s.gate.checks(0) > c0);
+            // the events thread: not running, inside its long poll, or parked in the gate after looking at it again
+            bool quiet;
+            {
+                std::lock_guard<std::mutex> lk(s.m);  // nothing is waiting for the worker (an event just handed over, a command)
+                quiet = s.queue.empty() && s.inbox.empty() && !s.status_dirty && !s.opts_changed;
+            }
+            const bool events = p1 == 0 || (p1 == 2 && !events_parked) || (p1 == 3 && s.gate.checks(1) > c1);
+            return worker && events && quiet;
+        },
+        limit);
+}
 
 }  // namespace skyonline

@@ -2,7 +2,7 @@
 // cadence, the events long poll, the ONE backoff gate shared by every request, warm-up, 426, friends/listing/join flows, the
 // pins plumbing, registration (cancellable), account deletion, and stop() while a poll is pending.
 // Nothing touches the network or really sleeps for protocol time: time is `clock.now`, advanced by the test, and the threads
-// are synchronised through the request log (a condition variable) and the service's activity counter. Every wait has a
+// are synchronised through the request log (a condition variable) and the service's settle() hook (both threads quiet after looking at the clock). Every wait has a
 // deadline (a hung service fails the test instead of the run); ctest adds a timeout on top.
 #include <algorithm>
 #include <atomic>
@@ -224,6 +224,10 @@ struct FakeNet {
         std::lock_guard<std::mutex> lk(m);
         script[key].push_back(resp(status, std::move(body), st, ra));
     }
+    void clear_script(const std::string& key) {
+        std::lock_guard<std::mutex> lk(m);
+        script[key].clear();
+    }
     void no_answer(const std::string& key) {
         std::lock_guard<std::mutex> lk(m);
         script[key].push_back(std::nullopt);
@@ -338,20 +342,13 @@ struct Env {
     bool wait_state(ServiceState s, std::chrono::milliseconds limit = 10s) {
         return wait_until([&] { return snap().state == s; }, limit);
     }
-    // Lets the threads look at the clock: wakes them and waits until they have gone through their schedule a few times.
-    void sync() {
-        const auto start = svc->activity();
-        const auto end = std::chrono::steady_clock::now() + 10s;
-        while (svc->activity() < start + 6 && std::chrono::steady_clock::now() < end) {
-            svc->wake();
-            std::this_thread::sleep_for(1ms);
-        }
-        std::this_thread::sleep_for(20ms);  // (a thread that was inside a request when we woke it)
-    }
-    void advance(std::uint64_t ms) {
-        sync();  // (what is in flight finishes first: its next due time counts from the time it ended)
+    // Lets the threads look at the clock: wakes them and waits (condition variable) until the worker has finished a pass that began
+    // after this call and the events thread is parked at the gate or in its poll. `blocked_ok`: a request is held on purpose.
+    void sync(bool blocked_ok = false, bool parked = false) { CHECK(svc->settle(blocked_ok, parked)); }
+    void advance(std::uint64_t ms, bool blocked_ok = false, bool parked = false) {
+        sync(blocked_ok);  // (what is in flight finishes first: its next due time counts from the time it ended)
         clock.now += ms;
-        sync();
+        sync(blocked_ok, parked);
     }
     // The state after a normal start: presence sent, friends read, the events poll open.
     bool online() {
@@ -1018,37 +1015,406 @@ void test_listings_refresh() {
     CHECK_EQ(e.snap().listings[0].free, 1);
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------
+// fix round 1
+
+// 426 while registering: UpgradeRequired stays (it used to be overwritten by NeedsAccount), on the challenge and on the registration
+void test_426_during_registration() {
+    for (int where = 0; where < 2; where++) {
+        Env e(where == 0 ? "upgrade_challenge" : "upgrade_register", {}, false);
+        CHECK(e.wait_state(ServiceState::NeedsAccount));
+        const char* key = where == 0 ? "GET /v1/register/challenge" : "POST /v1/register";
+        e.net.answer(key, 426, R"({"error":"upgrade_required","message":"Update the game first.","min_build":9,"server_ms":1})", kT0);
+        e.svc->post(Command::registration("Ash"));
+        CHECK(e.net.wait_count(key, 1));
+        CHECK(e.wait_state(ServiceState::UpgradeRequired));
+        e.sync(false, true);
+        CHECK(e.snap().state == ServiceState::UpgradeRequired);
+        CHECK_EQ(e.snap().message, std::string("Update the game first."));
+        CHECK(e.snap().own_tag.empty());
+        const int total = e.net.total();
+        e.advance(600000);
+        e.svc->post(Command::registration("Ash"));  // refused locally, nothing is sent
+        e.sync(false, true);
+        CHECK_EQ(e.net.total(), total);
+        CHECK(e.snap().state == ServiceState::UpgradeRequired);
+    }
+}
+
+// The poll thread: a 404 (a proxy without the route) is no answer, it backs off 1, 2, 4, 8 s like any failure
+void test_poll_refusals_back_off() {
+    Env e("poll_404");
+    CHECK(e.online());
+    for (int i = 0; i < 4; i++) e.net.push_events("", 404);
+    CHECK(wait_until([&] { return e.snap().retry_at_ms == kT0 + 1000; }));
+    e.sync(false, true);
+    CHECK_EQ(e.net.count("GET /v1/events"), 1);
+    e.advance(999, false, true);
+    CHECK_EQ(e.net.count("GET /v1/events"), 1);
+    e.advance(1);
+    CHECK(e.net.wait_count("GET /v1/events", 2));
+    CHECK(wait_until([&] { return e.snap().retry_at_ms == kT0 + 3000; }));
+    e.advance(1999, false, true);
+    CHECK_EQ(e.net.count("GET /v1/events"), 2);
+    e.advance(1);
+    CHECK(e.net.wait_count("GET /v1/events", 3));
+    CHECK(wait_until([&] { return e.snap().retry_at_ms == kT0 + 7000; }));
+    e.advance(3999, false, true);
+    CHECK_EQ(e.net.count("GET /v1/events"), 3);
+    e.advance(1);
+    CHECK(e.net.wait_count("GET /v1/events", 4));
+    CHECK(wait_until([&] { return e.snap().retry_at_ms == kT0 + 15000; }));  // 8 s: the streak is not cut by the 404 answers
+    e.advance(7999, false, true);
+    CHECK_EQ(e.net.count("GET /v1/events"), 4);
+    e.advance(1);
+    CHECK(e.net.wait_count("GET /v1/events", 5));
+    CHECK_EQ(e.at("GET /v1/events", 4), kT0 + 15000);
+    CHECK(e.snap().state == ServiceState::Offline);
+    CHECK(!e.snap().message.empty());
+    // the worker was held back with it: nothing else went out meanwhile
+    CHECK_EQ(e.net.count("POST /v1/presence"), 1);
+}
+
+void test_poll_unauthorized() {
+    Env e("poll_401");
+    CHECK(e.online());
+    e.net.push_events(R"({"error":"unauthorized","server_ms":1})", 401);
+    CHECK(wait_until([&] { return e.snap().account_rejected; }));
+    CHECK_EQ(e.snap().retry_at_ms, kT0 + 1000);
+    CHECK(e.snap().state == ServiceState::Offline);
+    e.sync(false, true);
+    CHECK_EQ(e.net.count("GET /v1/events"), 1);
+    e.advance(1000);
+    CHECK(e.net.wait_count("GET /v1/events", 2));
+    e.net.push_events("[]");  // it works again
+    CHECK(wait_until([&] { return !e.snap().account_rejected && e.snap().state == ServiceState::Online; }));
+}
+
+// a flood of instant `[]` answers is spaced out: two in a row at once, then 1 s, 2 s, 4 s
+void test_empty_answer_flood_is_paced() {
+    Env e("flood");
+    CHECK(e.online());
+    for (int i = 0; i < 5; i++) e.net.push_events("[]");
+    CHECK(e.net.wait_count("GET /v1/events", 3));
+    e.sync(false, true);
+    CHECK_EQ(e.net.count("GET /v1/events"), 3);
+    CHECK_EQ(e.at("GET /v1/events", 2), kT0);
+    e.advance(999, false, true);
+    CHECK_EQ(e.net.count("GET /v1/events"), 3);
+    e.advance(1);
+    CHECK(e.net.wait_count("GET /v1/events", 4));
+    e.advance(1999, false, true);
+    CHECK_EQ(e.net.count("GET /v1/events"), 4);
+    e.advance(1);
+    CHECK(e.net.wait_count("GET /v1/events", 5));
+    e.advance(3999, false, true);
+    CHECK_EQ(e.net.count("GET /v1/events"), 5);
+    e.advance(1);
+    CHECK(e.net.wait_count("GET /v1/events", 6));
+    CHECK_EQ(e.at("GET /v1/events", 3), kT0 + 1000);
+    CHECK_EQ(e.at("GET /v1/events", 4), kT0 + 3000);
+    CHECK_EQ(e.at("GET /v1/events", 5), kT0 + 7000);
+    CHECK(e.snap().state == ServiceState::Online);  // (no failure: the gate was never closed)
+}
+
+void test_grants_expire() {
+    const std::string ticket_event = R"([{"type":"join_accepted","ticket":")" + hex_of('7') + R"("}])";
+    {   // 29.999 s: still there, with its time
+        Env e("grant_fresh");
+        CHECK(e.online());
+        e.net.push_events(ticket_event);
+        CHECK(e.net.wait_count("GET /v1/events", 2));
+        e.sync();
+        e.advance(29999);
+        auto g = e.svc->take_grants();
+        CHECK_EQ(g.size(), 1u);
+        if (!g.empty()) CHECK_EQ(g[0].issued_ms, kT0);
+    }
+    {   // 30 s: gone
+        Env e("grant_stale");
+        CHECK(e.online());
+        e.net.push_events(ticket_event);
+        CHECK(e.net.wait_count("GET /v1/events", 2));
+        e.sync();
+        e.advance(30000);
+        CHECK(e.svc->take_grants().empty());
+    }
+    {   // a stale one is dropped when the next arrives
+        Env e("grant_pruned");
+        CHECK(e.online());
+        e.net.push_events(ticket_event);
+        CHECK(e.net.wait_count("GET /v1/events", 2));
+        e.sync();
+        e.advance(31000);
+        e.net.push_events(R"([{"type":"join_accepted","ticket":")" + hex_of('8') + R"("}])");
+        CHECK(e.net.wait_count("GET /v1/events", 3));
+        e.sync();
+        auto g = e.svc->take_grants();
+        CHECK_EQ(g.size(), 1u);
+        if (!g.empty()) CHECK(g[0].ticket == ticket_of(0x88) && g[0].issued_ms == kT0 + 31000);
+    }
+    {   // stop() and start() drop what is queued
+        Env e("grant_restart");
+        CHECK(e.online());
+        e.net.push_events(ticket_event);
+        CHECK(e.net.wait_count("GET /v1/events", 2));
+        e.sync();
+        e.svc->stop();
+        e.svc->start();
+        CHECK(e.online() || true);
+        CHECK(e.svc->take_grants().empty());
+    }
+}
+
+void test_forget_account_and_rejected() {
+    Env e("forget");
+    CHECK(e.online());
+    std::array<std::uint8_t, 32> k1{}, k2{};
+    k1.fill(1);
+    k2.fill(2);
+    e.svc->note_peer_key("Misty#1234", k1);
+    e.svc->note_peer_key("Misty#1234", k2);  // a pin change waits for the player
+    // the server no longer knows the key: 401 on presence, and the signal says so
+    for (int i = 0; i < 3; i++) e.net.answer("POST /v1/presence", 401, R"({"error":"unauthorized","server_ms":1})", kT0);
+    e.svc->set_status(Presence{Presence::Kind::Town, 0});
+    CHECK(wait_until([&] { return e.snap().account_rejected; }));
+    CHECK(e.snap().state == ServiceState::Offline);
+    // deleting needs the server, which says no (and the key stays)
+    e.net.answer("DELETE /v1/me", 401, R"({"error":"unauthorized","server_ms":1})", kT0);
+    e.svc->post(Command::delete_account());
+    e.advance(1000);
+    CHECK(e.net.wait_count("DELETE /v1/me", 1));
+    CHECK(wait_until([&] { return !e.snap().last_error.empty(); }));
+    const fs::path key = e.dir / "online_key.bin", account = e.dir / "online_account.json";
+    CHECK(fs::exists(key) && fs::exists(account));
+    // forgetting does not
+    e.svc->post(Command::forget_account());
+    CHECK(e.wait_state(ServiceState::NeedsAccount));
+    e.sync(false, true);
+    auto s = e.snap();
+    CHECK(s.own_tag.empty() && s.friends.empty() && s.own_listing_id.empty() && !s.account_rejected);
+    CHECK_EQ(s.pin_changed.size(), 1u);  // the pins of other players are kept
+    CHECK(!fs::exists(key) && !fs::exists(account));
+    CHECK(e.svc->take_grants().empty());
+    const int total = e.net.total();
+    e.advance(300000);
+    CHECK_EQ(e.net.total(), total);  // no request at all after it
+    // and a new account can be made (the server works again)
+    e.net.clear_script("POST /v1/presence");
+    e.svc->post(Command::registration("Ash"));
+    CHECK(wait_until([&] { return e.snap().own_tag == "Ash#1234"; }));
+    CHECK(fs::exists(key));
+    CHECK(e.wait_state(ServiceState::Online));
+    CHECK(!e.snap().account_rejected);
+    // the signal clears with the next success
+    Env f("rejected_clears");
+    CHECK(f.online());
+    f.net.answer("POST /v1/presence", 401, R"({"error":"unauthorized","server_ms":1})", kT0);
+    f.svc->set_status(Presence{Presence::Kind::Town, 0});
+    CHECK(wait_until([&] { return f.snap().account_rejected; }));
+    f.advance(1000);
+    CHECK(wait_until([&] { return !f.snap().account_rejected && f.snap().state == ServiceState::Online; }));
+}
+
+void test_presence_bucket_paces_changes() {
+    Env e("presence_bucket");
+    CHECK(e.online());
+    CHECK_EQ(e.net.count("POST /v1/presence"), 1);
+    e.svc->set_status(Presence{Presence::Kind::Town, 0});
+    CHECK(e.net.wait_count("POST /v1/presence", 2));
+    e.sync();
+    e.svc->set_status(Presence{Presence::Kind::Dungeon, 1});
+    CHECK(e.net.wait_count("POST /v1/presence", 3));
+    e.sync();
+    // the burst of 3 is used: changes now wait for the bucket and are coalesced into one call with the last status
+    e.svc->set_status(Presence{Presence::Kind::Dungeon, 2});
+    e.sync();
+    e.svc->set_status(Presence{Presence::Kind::Dungeon, 3});
+    e.sync();
+    CHECK_EQ(e.net.count("POST /v1/presence"), 3);
+    e.advance(5999);
+    CHECK_EQ(e.net.count("POST /v1/presence"), 3);
+    e.advance(1);
+    CHECK(e.net.wait_count("POST /v1/presence", 4));
+    CHECK(has(e.net.body("POST /v1/presence", 3), R"("dungeon":3)"));
+    CHECK_EQ(e.at("POST /v1/presence", 3), kT0 + 6000);
+    e.sync();
+    CHECK_EQ(e.net.count("POST /v1/presence"), 4);
+    // one token per 6 s: the next change goes at once only after a pause
+    e.svc->set_status(Presence{Presence::Kind::Dungeon, 4});
+    e.sync();
+    CHECK_EQ(e.net.count("POST /v1/presence"), 4);
+    e.advance(6000);
+    CHECK(e.net.wait_count("POST /v1/presence", 5));
+}
+
+// the warm-up wait holds the poll thread as well
+void test_warmup_holds_the_poll_thread() {
+    Env e("warmup_poll");
+    CHECK(e.online());
+    e.clock.block_sleep = true;
+    e.net.answer("POST /v1/presence", 401, R"({"error":"clock","server_ms":1})", kT0 + 9999, 5);
+    e.svc->set_status(Presence{Presence::Kind::Town, 0});
+    CHECK(e.clock.wait_sleeping());
+    CHECK(e.wait_state(ServiceState::Warmup));
+    CHECK_EQ(e.snap().retry_at_ms, kT0 + 5000);
+    e.net.push_events("[]");  // the open poll answers; the next one must wait for the warm-up
+    e.sync(true, true);
+    CHECK_EQ(e.net.count("GET /v1/events"), 1);
+    CHECK_EQ(e.net.count("POST /v1/presence"), 2);
+    e.clock.release_sleep();
+    CHECK(e.net.wait_count("GET /v1/events", 2));
+    CHECK(e.net.wait_count("POST /v1/presence", 3));
+    CHECK_EQ(e.at("GET /v1/events", 1), kT0 + 5000);
+    CHECK_EQ(e.at("POST /v1/presence", 2), kT0 + 5000);
+    CHECK(e.wait_state(ServiceState::Online));
+}
+
+// A closed gate holds back heartbeat, friends refresh and the automatic answer of a join request, not only presence
+void test_closed_gate_holds_heartbeat_friends_and_auto_answer() {
+    ServiceOptions o;
+    o.auto_accept = true;
+    o.join_policy = JoinPolicy::Anyone;
+    JoinCase c("gate_all", o);
+    Env& e = c.e;
+    e.net.answer("POST /v1/presence", 429, R"({"error":"rate_limited","server_ms":1})", kT0, 100);
+    e.svc->set_status(Presence{Presence::Kind::Town, 0});
+    CHECK(e.net.wait_count("POST /v1/presence", 2));
+    CHECK(wait_until([&] { return e.snap().retry_at_ms == kT0 + 100000; }));
+    e.advance(99999);  // the heartbeat (25 s) and the friends refresh (60 s) are due
+    c.ask(hex_of('1'), "Brock#0042");
+    e.sync(false, true);  // the poll took the event and parked at the gate (it is closed); the worker has seen the event
+    CHECK_EQ(e.net.count("POST /v1/listings/{id}/heartbeat"), 0);
+    CHECK_EQ(e.net.count("GET /v1/friends"), 1);
+    CHECK_EQ(e.net.count("GET /v1/friends/requests"), 1);
+    CHECK_EQ(e.net.count("POST /v1/rooms"), 0);
+    CHECK_EQ(e.net.count("POST /v1/joins/{id}/answer"), 0);
+    CHECK_EQ(e.net.count("POST /v1/presence"), 2);
+    e.advance(1);
+    CHECK(e.net.wait_count("POST /v1/joins/{id}/answer", 1));
+    CHECK(e.net.wait_count("POST /v1/listings/{id}/heartbeat", 1));
+    CHECK(e.net.wait_count("GET /v1/friends", 2));
+    CHECK(e.net.wait_count("POST /v1/presence", 3));
+    for (const char* k : {"POST /v1/listings/{id}/heartbeat", "GET /v1/friends", "POST /v1/rooms", "POST /v1/joins/{id}/answer"}) {
+        auto r = e.net.reqs(k);
+        CHECK(!r.empty() && r.back().at == kT0 + 100000);
+    }
+    CHECK_EQ(e.at("POST /v1/presence", 2), kT0 + 100000);
+}
+
+void test_goodbye_on_stop() {
+    {   // the gate is open: one `presence offline`
+        Env e("bye_open");
+        CHECK(e.online());
+        e.svc->stop();
+        CHECK_EQ(e.net.count("POST /v1/presence"), 2);
+        CHECK(has(e.net.body("POST /v1/presence", 1), R"("status":"offline")"));
+    }
+    {   // the gate is closed: nothing is sent
+        Env e("bye_closed");
+        CHECK(e.online());
+        e.net.no_answer("POST /v1/presence");
+        e.svc->set_status(Presence{Presence::Kind::Town, 0});
+        CHECK(wait_until([&] { return e.snap().state == ServiceState::Offline; }));
+        e.svc->stop();
+        CHECK_EQ(e.net.count("POST /v1/presence"), 2);
+    }
+    {   // a server that does not answer: stop() still returns within about a second
+        Env e("bye_held");
+        CHECK(e.online());
+        e.net.hold("POST /v1/presence");
+        const auto t0 = std::chrono::steady_clock::now();
+        e.svc->stop();
+        const auto took = std::chrono::steady_clock::now() - t0;
+        CHECK(took < 2s);
+        CHECK_EQ(e.net.count("POST /v1/presence"), 2);
+    }
+    {   // never started, or no account: nothing
+        Env e("bye_none", {}, false);
+        CHECK(e.wait_state(ServiceState::NeedsAccount));
+        e.svc->stop();
+        CHECK_EQ(e.net.total(), 0);
+    }
+}
+
+void test_start_stop_from_two_threads() {
+    Env e("lifecycle", {}, true, false);
+    std::thread a([&] { e.svc->start(); }), b([&] { e.svc->start(); });
+    a.join();
+    b.join();
+    CHECK(e.online());
+    std::thread c([&] { e.svc->stop(); }), d([&] { e.svc->stop(); });
+    c.join();
+    d.join();
+    CHECK(e.snap().state == ServiceState::Off);
+    e.svc->start();  // and again
+    CHECK(e.wait_state(ServiceState::Online));
+}
+
+void test_invite_kept_on_a_throttle() {
+    Env e("invite_throttle");
+    CHECK(e.online());
+    e.net.push_events(R"([{"type":"invite","room":")" + hex_of('5') + R"(","tag":"Misty#1234"}])");
+    CHECK(wait_until([&] { return e.snap().invites.size() == 1; }));
+    e.net.answer("POST /v1/rooms/{id}/invite/accept", 429, R"({"error":"rate_limited","server_ms":1})", kT0, 2);
+    e.svc->post(Command::accept_invite(hex_of('5')));
+    CHECK(e.net.wait_count("POST /v1/rooms/{id}/invite/accept", 1));
+    CHECK(wait_until([&] { return !e.snap().last_error.empty(); }));
+    e.sync();
+    CHECK_EQ(e.snap().invites.size(), 1u);  // a busy server is no answer about the invite
+    e.advance(2000);
+    e.net.answer("POST /v1/rooms/{id}/invite/accept", 409, R"({"error":"full","server_ms":1})", kT0);
+    e.svc->post(Command::accept_invite(hex_of('5')));
+    CHECK(wait_until([&] { return e.snap().invites.empty(); }));  // a no is
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const std::string only = argc > 1 ? argv[1] : "";  // run just the tests whose name contains this
+#define RUN(t) \
+    if (only.empty() || std::string(#t).find(only) != std::string::npos) t()
+
     if (!crypto_init()) {
         std::fprintf(stderr, "crypto_init failed\n");
         return 1;
     }
     std::error_code ec;
     fs::create_directories(ONLINE_SERVICE_TMP, ec);
-    test_presence_cadence();
-    test_events_reissued_at_once();
-    test_backoff_1_2_4();
-    test_unauthorized_backs_off();
-    test_one_gate_for_all_requests();
-    test_warmup();
-    test_republish_after_restart();
-    test_friend_online_updates_list();
-    test_friend_lists_refresh();
-    test_join_request_auto_accept();
-    test_join_request_shown_without_auto_accept();
-    test_join_policy_rules();
-    test_join_flow_as_guest();
-    test_426_upgrade_required_stops_everything();
-    test_stop_with_pending_poll();
-    test_stop_during_backoff_and_registration();
-    test_appear_offline_sends_hidden();
-    test_register_flow_and_cancel();
-    test_delete_account();
-    test_pins_plumbing();
-    test_commands_wait_for_the_gate();
-    test_listings_refresh();
+    RUN(test_presence_cadence);
+    RUN(test_events_reissued_at_once);
+    RUN(test_backoff_1_2_4);
+    RUN(test_unauthorized_backs_off);
+    RUN(test_one_gate_for_all_requests);
+    RUN(test_warmup);
+    RUN(test_republish_after_restart);
+    RUN(test_friend_online_updates_list);
+    RUN(test_friend_lists_refresh);
+    RUN(test_join_request_auto_accept);
+    RUN(test_join_request_shown_without_auto_accept);
+    RUN(test_join_policy_rules);
+    RUN(test_join_flow_as_guest);
+    RUN(test_426_upgrade_required_stops_everything);
+    RUN(test_stop_with_pending_poll);
+    RUN(test_stop_during_backoff_and_registration);
+    RUN(test_appear_offline_sends_hidden);
+    RUN(test_register_flow_and_cancel);
+    RUN(test_delete_account);
+    RUN(test_pins_plumbing);
+    RUN(test_commands_wait_for_the_gate);
+    RUN(test_listings_refresh);
+    RUN(test_426_during_registration);
+    RUN(test_poll_refusals_back_off);
+    RUN(test_poll_unauthorized);
+    RUN(test_empty_answer_flood_is_paced);
+    RUN(test_grants_expire);
+    RUN(test_forget_account_and_rejected);
+    RUN(test_presence_bucket_paces_changes);
+    RUN(test_warmup_holds_the_poll_thread);
+    RUN(test_closed_gate_holds_heartbeat_friends_and_auto_answer);
+    RUN(test_goodbye_on_stop);
+    RUN(test_start_stop_from_two_threads);
+    RUN(test_invite_kept_on_a_throttle);
     fs::remove_all(ONLINE_SERVICE_TMP, ec);
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures.load());

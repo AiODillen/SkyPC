@@ -204,6 +204,7 @@ void test_net_settings() {
     CHECK(set_setting(s, "net.audience", "play.example.org") && net_audience_of(s) == "play.example.org");
     CHECK(!set_setting(s, "net.audience", "a b") && !set_setting(s, "net.audience", "a/b") && !set_setting(s, "net.audience", "host:1") &&
           !set_setting(s, "net.audience", ".a") && s.net_audience == "play.example.org");
+    CHECK(set_setting(s, "net.audience", "Play.Example.org") && net_audience_of(s) == "Play.Example.org");  // an explicit one is kept verbatim
     CHECK(set_setting(s, "net.audience", "") && s.net_audience.empty() && net_audience_of(s) == "online.example.org");
     s.net_server = "https://[2001:db8::1]";
     CHECK(net_audience_of(s).empty());

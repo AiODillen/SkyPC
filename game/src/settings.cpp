@@ -383,14 +383,12 @@ bool valid_net_server(const std::string& url) {
 }
 
 std::string net_audience_of(const Settings& s) {
-    std::string host = s.net_audience;
-    if (host.empty() && !s.net_server.empty() && valid_net_server(s.net_server)) {
-        const size_t from = s.net_server.find("://") + 3;
-        host = s.net_server.substr(from);
-        if (host[0] == '[') return {};  // an IPv6 literal is no name to sign for: the operator sets net.audience
-        host = host.substr(0, host.find(':'));
-    }
-    for (char& c : host) c = char(std::tolower(static_cast<unsigned char>(c)));
+    if (!s.net_audience.empty()) return s.net_audience;  // as the player typed it: the server compares it byte for byte
+    if (s.net_server.empty() || !valid_net_server(s.net_server)) return {};
+    std::string host = s.net_server.substr(s.net_server.find("://") + 3);
+    if (host[0] == '[') return {};  // an IPv6 literal is no name to sign for: the operator sets net.audience
+    host = host.substr(0, host.find(':'));
+    for (char& c : host) c = char(std::tolower(static_cast<unsigned char>(c)));  // (host names are case-insensitive: the derived one is lower case)
     return host;
 }
 

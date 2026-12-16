@@ -56,6 +56,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -133,24 +134,28 @@ struct Snapshot {
     std::optional<std::int64_t> muted_until_ms;    // the player's public listings are muted until then (server clock)
     std::string last_error;                        // readable, "" if the last command worked
     std::vector<PinChange> pin_changed;            // tags whose identity key changed and wait for the player
+    bool account_rejected = false;                 // the server answered `unauthorized` (it forgot the key, or banned it) and nothing worked since:
+                                                   // the player can only forget_account (delete_account needs the server)
     bool pins_reset = false;                       // the pins file was bad and has been started again
     std::string pins_error;                        // Pins::last_error()
     std::uint64_t revision = 0;                    // grows with every change: the UI redraws when it differs
 };
 
 // A ticket for the relay (Task 7/9): the host's own (after the room was made), a guest's (join_accepted) or an invite's.
-// Never put in a Snapshot, never logged.
+// Never put in a Snapshot, never logged. Grants older than 30 s are dropped (when another is queued and in take_grants()), and
+// they are all dropped by stop(), start() and account deletion.
 struct RoomGrant {
     enum class Kind { Host, Guest, Invite };
     Kind kind = Kind::Host;
     std::string room;  // 32 hex; empty for Guest (join_accepted carries only the ticket)
     Id16 ticket{};
     int slot = -1;     // -1: unknown (Guest)
+    std::uint64_t issued_ms = 0;  // Clock time the service got it; a ticket is valid 30 s (wire doc 2.7)
 };
 
 struct Command {
     enum class Type {
-        Register, CancelRegister, DeleteAccount,
+        Register, CancelRegister, DeleteAccount, ForgetAccount,
         FriendRequest, FriendAccept, FriendRemove, FriendBlock, FriendUnblock, FriendHide, ClearRequests, RefreshFriends,
         PublishListing, RemoveListing, RefreshListings, JoinListing, AnswerJoin, AcceptInvite, Invite,
         ReportTag, ReportListing,
@@ -166,6 +171,9 @@ struct Command {
     // Aborts a running registration (its proof of work) at once; ignored when none runs.
     static Command cancel_register() { return make(Type::CancelRegister); }
     static Command delete_account() { return make(Type::DeleteAccount); }
+    // Forgets the account on THIS computer only (key and tag files removed, state NeedsAccount; no request is sent): for a server
+    // that no longer knows the key (Snapshot::account_rejected), where delete_account cannot succeed. Key pins of other players stay.
+    static Command forget_account() { return make(Type::ForgetAccount); }
     static Command friend_request(std::string tag) { return make(Type::FriendRequest, std::move(tag)); }
     static Command friend_accept(std::string tag) { return make(Type::FriendAccept, std::move(tag)); }
     static Command friend_remove(std::string tag) { return make(Type::FriendRemove, std::move(tag)); }
@@ -272,9 +280,14 @@ public:
     // ---- for tests ----
     // Wakes both threads so that a clock driven by hand is looked at now. (A real clock never needs it.)
     void wake();
-    // Grows every time a thread looked at its schedule (worker passes, gate checks): a test waits for it to grow after wake()
-    // to know that nothing that was due remained undone.
-    std::uint64_t activity() const;
+    // Wakes both threads and returns when both are quiet again after looking at the clock: the worker finished a pass that began
+    // after this call and is waiting for work (or sits in the gate after looking at it again, or, with `worker_blocked_ok`, is
+    // inside a request the caller knows is held), and the events thread is parked in the gate after looking at it again or sits
+    // inside its long poll (or does not run). Nothing that was due is left undone, nothing is in flight but a held request.
+    // False after `limit` (a thread that does not settle). A condition variable, no sleeping.
+    // `events_parked`: the events thread must be parked in the gate (not merely inside a request): for the checks that nothing
+    // was sent although it is due.
+    bool settle(bool worker_blocked_ok = false, bool events_parked = false, std::chrono::milliseconds limit = std::chrono::seconds(10));
 
 private:
     struct Impl;
