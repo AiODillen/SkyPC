@@ -404,3 +404,42 @@ modal-actions.vertical button.modal-btn {
         width: 100%;
     }
 }
+
+/* The Online window (online_window.cpp). Tags and names keep their own case. */
+window.online-window content pane {
+    font-size: var(--font-size-xl);
+}
+
+window.online-window select-button.plain key {
+    text-transform: none;
+}
+
+.online-state {
+    font-size: var(--font-size-2xl);
+    color: var(--color-accent);
+}
+
+.online-state.state-off {
+    color: rgba(var(--color-text-rgb), 55%);
+}
+
+.online-state.state-offline,
+.online-state.state-upgrade,
+.online-warning {
+    color: var(--color-warning);
+}
+
+.online-title {
+    font-size: var(--font-size-2xl);
+    color: var(--color-accent);
+}
+
+.online-note {
+    color: rgba(var(--color-text-rgb), 60%);
+    font-size: var(--font-size-lg);
+}
+
+.online-code {
+    color: var(--color-white);
+    word-break: break-word;
+}

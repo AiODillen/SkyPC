@@ -57,6 +57,15 @@ if(TARGET skypc)
   # Settings > Input > Hotkeys: the hotkeys page opens without UI warnings.
   add_test(NAME hotkeys_ui COMMAND ${CMAKE_COMMAND} -DFFCC=$<TARGET_FILE:skypc> -DNAME=hotkeys_ui
                   -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/eos_hotkeys_ui.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/ui_smoke.cmake)
+  # The Online window (src/ui/online_window.cpp): every page against a canned snapshot (--online-fake: no server, nothing
+  # written), and the real service without any server contact. STRICT: a script step that finds no element fails too.
+  foreach(run online_ui:--online-fake online_ui_upgrade:--online-fake=upgrade online_ui_rejected:--online-fake=rejected online_ui_real:)
+    string(REPLACE ":" ";" run "${run}")
+    list(GET run 0 name)
+    list(GET run 1 flag)
+    add_test(NAME ${name} COMMAND ${CMAKE_COMMAND} -DFFCC=$<TARGET_FILE:skypc> -DNAME=${name} -DSTRICT=1 "-DARGS=${flag}"
+                    -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/${name}.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/ui_smoke.cmake)
+  endforeach()
 endif()
 
 # The game's icon: the banner's picture and the .ico written into the exe (made-up banner, no game data).
@@ -73,6 +82,12 @@ add_executable(test_input_script test_input_script.cpp ${PROJECT_SOURCE_DIR}/gam
 target_include_directories(test_input_script PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
 target_link_libraries(test_input_script PRIVATE ntr_runtime ntr_common)
 add_test(NAME input_script COMMAND test_input_script)
+
+# The Online window's plain text: untrusted text is cleaned, the preset tables match server-rs/, the build id.
+add_executable(test_online_ui_text test_online_ui_text.cpp ${PROJECT_SOURCE_DIR}/game/src/ui/online_text.cpp)
+target_include_directories(test_online_ui_text PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+target_compile_definitions(test_online_ui_text PRIVATE SERVER_SRC="${PROJECT_SOURCE_DIR}/server-rs/src")
+add_test(NAME online_ui_text COMMAND test_online_ui_text)
 
 # Co-op netplay core: join, ordered input stream, hash check, over a lossy fake network.
 add_executable(test_netplay test_netplay.cpp ${PROJECT_SOURCE_DIR}/game/src/netplay.cpp)

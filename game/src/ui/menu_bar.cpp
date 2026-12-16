@@ -9,6 +9,7 @@
 #include "app.hpp"
 #include "host.hpp"
 #include "modal.hpp"
+#include "online_window.hpp"
 #include "settings_window.hpp"
 #include "ui.hpp"
 #include "window.hpp"
@@ -133,6 +134,7 @@ std::vector<LocalDump> local_dumps() {
 void MenuBar::build_tabs() {
     mTabBar->add_tab("Settings", [this] { push(std::make_unique<SettingsWindow>()); }).root()->SetId("open-settings");
     mTabBar->add_tab("Achievements", [this] { push(std::make_unique<AchievementsWindow>()); }).root()->SetId("open-achievements");
+    mTabBar->add_tab("Online", [this] { push(make_online_window()); }).root()->SetId("open-online");
 
     // Debug: native rendering vs the game's own, per part (testing the native replacements).
     mTabBar->add_tab("Debug", [this] { push(std::make_unique<DebugWindow>()); }).root()->SetId("open-debug");

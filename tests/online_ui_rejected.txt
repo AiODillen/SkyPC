@@ -1,0 +1,33 @@
+# online_ui_rejected: the server no longer takes the key (--online-fake=rejected): warnings, "forget this account", then
+# the new-account form with its default name.
+timeout:20
+until:sel=menu-list
+sleep:1500
+# (the start screen's fourth button; its menu is placed by transforms, so keys rather than a click)
+key:Down
+wait:10
+key:Down
+wait:10
+key:Down
+wait:10
+until:sel=[id=online-open]:focus-visible
+key:Return
+until:sel=[id=online-forget]
+sleep:400
+shot:rejected
+click:[id=online-forget]
+until:sel=[id=online-forget-yes]
+sleep:300
+shot:forget-confirm
+click:[id=online-forget-yes]
+until:sel=[id=online-create]
+sleep:300
+shot:new-account
+click:[id=online-create]
+until:sel=[id=online-state].state-online
+sleep:300
+shot:created
+key:Escape
+until:nosel=[id=online-account]
+wait:10
+quit

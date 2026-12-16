@@ -8,7 +8,7 @@ file(REMOVE_RECURSE "${work}")
 file(MAKE_DIRECTORY "${work}")
 execute_process(
   COMMAND "${FFCC}" --prelaunch --first-run --no-settings --data-dir "${work}/data"
-          --ui-script "${SCRIPT}" --ui-shots "${work}/shots"
+          --ui-script "${SCRIPT}" --ui-shots "${work}/shots" ${ARGS}
   RESULT_VARIABLE result
   ERROR_VARIABLE err
   OUTPUT_VARIABLE out
@@ -24,4 +24,11 @@ string(REGEX MATCHALL "ui: [^\n]*" warnings "${err}")
 if(warnings)
   string(REPLACE ";" "\n" shown "${warnings}")
   message(FATAL_ERROR "UI warnings:\n${shown}")
+endif()
+if(STRICT)
+  string(REGEX MATCHALL "ui-script: [^\n]*" steps "${err}")
+  if(steps)
+    string(REPLACE ";" "\n" shown "${steps}")
+    message(FATAL_ERROR "UI script problems:\n${shown}")
+  endif()
 endif()

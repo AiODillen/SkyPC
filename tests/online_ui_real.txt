@@ -1,0 +1,52 @@
+# online_ui_real: the real service behind the window, without any server contact: off by default, a server address typed in
+# the window's Settings page, then online play switched on (no account yet, so nothing is sent) and off again.
+timeout:30
+until:sel=menu-list
+sleep:1500
+# (the start screen's fourth button; its menu is placed by transforms, so keys rather than a click)
+key:Down
+wait:10
+key:Down
+wait:10
+key:Down
+wait:10
+until:sel=[id=online-open]:focus-visible
+key:Return
+until:sel=[id=online-state].state-off
+sleep:300
+shot:real-off
+click:[id=online-tab-friends]
+until:sel=[id=online-friends]
+sleep:300
+shot:real-off-friends
+click:[id=online-tab-settings]
+until:sel=[id=online-net-server]
+sleep:300
+click:[id=online-net-server]
+wait:10
+text:https://online.example.test
+wait:5
+key:Return
+wait:10
+until:sel=[id=online-state].state-off
+wait:10
+click:[id=online-net-enabled]
+until:sel=[id=online-state].state-needs-account
+sleep:300
+shot:real-enabled
+click:[id=online-tab-account]
+until:sel=[id=online-create]
+sleep:300
+shot:real-account
+click:[id=online-tab-settings]
+until:sel=[id=online-net-enabled]
+wait:10
+click:[id=online-net-enabled]
+until:sel=[id=online-state].state-off
+# (from a row to the tab bar, then out)
+key:Escape
+wait:10
+key:Escape
+until:nosel=[id=online-settings]
+wait:10
+quit

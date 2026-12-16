@@ -85,6 +85,7 @@ const char kStoryPoints[] =
 #include "ui/overlay.hpp"
 #include "process.hpp"
 #include "ds_compare.hpp"
+#include "ui/online_app.hpp"
 #include "ui/prelaunch.hpp"
 #include "update_check.hpp"
 #include "ui/preset.hpp"
@@ -2421,6 +2422,19 @@ private:
         };
         a.story_jump = [this](const std::string& spec) { confirm_achievement_pause("A story jump", [this, spec] { story_jump(spec); }); };
         a.quit = [this] { quit_requested_ = true; };
+        a.net_allowed = net_allowed;
+        a.hero_name = [this] {
+            std::string name;  // (the game's bytes, read as Latin-1)
+            if (!runtime_ || !title_seen_) return name;
+            constexpr uint32_t kHeroName = 0x022AB9EC + 0x107;  // (as read_achievement_state)
+            for (uint32_t i = 0; i < 10; ++i) {
+                const auto c = static_cast<unsigned char>(runtime_->peek8(kHeroName + i));
+                if (!c) break;
+                if (c < 0x80) name += char(c);
+                else name += char(0xc0 | c >> 6), name += char(0x80 | (c & 0x3f));
+            }
+            return name;
+        };
         a.coop_start = [this](bool hosting) {
             const auto exe = proc::self_exe();
             std::vector<std::string> args = restart_args();
@@ -2636,6 +2650,7 @@ private:
             const auto path = dir / ("settings-" + std::to_string(i) + ".ini");
             Settings shared = checkpoint_settings_[i].value;
             shared.online_enabled = false, shared.online_server.clear();  // (dumps are passed around)
+            shared.net_enabled = false, shared.net_server.clear(), shared.net_audience.clear(), shared.net_relay.clear();
             ok = save_settings(path, shared) && ok;
             files.push_back({path.filename().string(), report::read_file(path)});
             timeline << checkpoint_settings_[i].frame << ' ' << checkpoint_settings_[i].kind << '\n';
@@ -5212,6 +5227,7 @@ public:
     bool mark_down_ = false;          // F12 (marks the recording) was down last frame
     bool read_only_save = false;     // testing: the game may save, but nothing is written to disk
     bool scripted_ui = false;        // testing: --ui-script drives the menus
+    bool net_allowed = false;        // the online service may run (ui/online_app.hpp)
     int online_may_send_ = -1;       // decided at the first frame (-1: not yet)
     bool unpaced = false;            // testing: run as fast as possible
     bool cheap_between_shots = false;  // testing: draw cheaply except around screenshots (update_cheap)
@@ -5770,7 +5786,8 @@ bool load_game(const std::filesystem::path& rom_path, const std::filesystem::pat
         error = "cannot read " + rom_path.string();
         return false;
     }
-    const ntr::KnownRom* known = ntr::find_known_rom(ntr::sha1(rom));
+    const ntr::Sha1Digest digest = ntr::sha1(rom);
+    const ntr::KnownRom* known = ntr::find_known_rom(digest);
     if (!known || !known->supported) {
         error = rom_path.string() + " is not a supported dump (need the USA release, sha1 1df23d5a..., or the European, 18f7004f...)";
         return false;
@@ -5779,6 +5796,7 @@ bool load_game(const std::filesystem::path& rom_path, const std::filesystem::pat
         error = std::string("no hooks for the release ") + known->game_code;
         return false;
     }
+    netapp::set_rom(known->game_code, ntr::to_hex(digest));  // (what the party finder says is being played)
     if (per_release_save && !save_path.empty()) {
         std::string stem = known->game_code;
         for (char& c : stem) c = char(std::tolower(static_cast<unsigned char>(c)));
@@ -5910,7 +5928,7 @@ int main(int argc, char** argv) {
     for (int i = first_option; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--no-settings" || a == "--input-script" || a == "--ui-script" || a == "--unpaced" ||
-            a == "--exit-after-frames" || a == "--follow-input" || a == "--help" || a == "-h")
+            a == "--exit-after-frames" || a == "--follow-input" || a == "--help" || a == "-h" || a.rfind("--online-fake", 0) == 0)
             testing = true;
     }
     report::set_data_dir(data_dir);
@@ -5993,6 +6011,7 @@ int main(int argc, char** argv) {
                      "  --report-at-frame <n>                make a problem report at frame n, as the menu's Bug dump does\n"
                      "  --ui-script <file>                   drive the start screen and the menu (see src/ui/ui_script.hpp)\n"
                      "  --ui-shots <folder>                  where the script's screenshots go (default: here)\n"
+                     "  --online-fake[=upgrade|rejected]     the Online window with made-up data (no server, nothing written)\n"
                      "  --save-file <file>                   use this save file instead of the usual one\n"
                      "  --read-only-save                     never write the save file\n"
                      "  --no-settings                        ignore settings.ini (neither read nor written)\n"
@@ -6020,6 +6039,13 @@ int main(int argc, char** argv) {
         }
         else if (a == "--read-only-save") read_only_save = true;
         else if (a == "--unpaced") unpaced = true;
+        else if (a.rfind("--online-fake", 0) == 0) {
+            // testing: the Online window shows a canned snapshot (ui/online_app.hpp); nothing is sent or written
+            netapp::set_fake(a == "--online-fake=upgrade"    ? netapp::Fake::Upgrade
+                             : a == "--online-fake=rejected" ? netapp::Fake::Rejected
+                                                             : netapp::Fake::Full);
+            settings_path.clear();
+        }
     }
     Settings settings;
     if (!settings_path.empty()) load_settings(settings_path, settings);
@@ -6229,7 +6255,7 @@ int main(int argc, char** argv) {
             ++i;
         else if (a == "--full-quality")
             full_quality = true;
-        else if (a == "--no-settings" || a == "--read-only-save" || a == "--unpaced")
+        else if (a == "--no-settings" || a == "--read-only-save" || a == "--unpaced" || a.rfind("--online-fake", 0) == 0)
             ;
         else if (a == "--log-sounds")
             cfie::log_sounds = true;
@@ -6591,6 +6617,9 @@ int main(int argc, char** argv) {
     }
     host.read_only_save = read_only_save;
     host.scripted_ui = !ui_script_path.empty();
+    // The online service (ui/online_app.hpp) only in the player's own play: not in a replay or an input-script run, not in
+    // a second window of the same game and not when the save is only read.
+    host.net_allowed = bug_state_path.empty() && !follow_input && !read_only_save && host.script.empty();
     host.dump_movie_dir = dump_movie_dir;
     host.unpaced = !bug_state_path.empty() || unpaced;
     if (coop_port || !coop_address.empty()) {

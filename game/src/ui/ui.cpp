@@ -5,6 +5,7 @@
 #include "file_dialog.hpp"
 #include "host.hpp"
 #include "input.hpp"
+#include "online_app.hpp"
 #include "prelaunch.hpp"
 #include "rom_setup.hpp"
 #include "window.hpp"
@@ -62,6 +63,7 @@ bool initialize() noexcept {
 
 void shutdown() noexcept {
     sEventCapture = {};
+    netapp::shutdown();
     rom_setup::shutdown();
     sDocumentStack.clear();
     sPassiveDocuments.clear();
@@ -240,6 +242,7 @@ void update() noexcept {
     }
 
     poll_file_dialog();
+    if (app().settings != nullptr) netapp::tick(*app().settings, app().data_dir, app().net_allowed);
     input::update_input();
     const auto update_documents = [](auto& documents) {
         const size_t count = documents.size();

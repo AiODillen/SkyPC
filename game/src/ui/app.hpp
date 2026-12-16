@@ -43,6 +43,11 @@ struct App {
     // Co-op: starts the program again as host or guest, with the settings coop_relay / coop_join.
     std::function<void(bool host)> coop_start;
 
+    // Online (online_app.hpp): false in runs that are not the player's own play (nothing is then sent), and the hero's
+    // name as UTF-8 ("" with no save loaded), the new account's default name.
+    bool net_allowed = false;
+    std::function<std::string()> hero_name;
+
     // Setup (the start screen builds the game from the player's ROM).
     std::filesystem::path data_dir, toolchain_dir;
     setup::Status status;                           // refreshed by the start screen after a build
