@@ -521,5 +521,15 @@ if(FFCC_BUILD_GAME)
   FetchContent_MakeAvailable(libsodium_cmake)
   if(TARGET sodium)  # third-party code: no warnings
     target_compile_options(sodium PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
+    # clang-cl (the Windows cross build): the wrapper gives -mavx2 to everything that links sodium, which would make the
+    # whole program need AVX2, and leaves out -mavx512f. libsodium picks these code paths at run time, so only its own
+    # files may be built for them.
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      set_property(TARGET sodium PROPERTY INTERFACE_COMPILE_OPTIONS "")
+      target_compile_options(sodium PRIVATE -mavx2)
+      set_property(SOURCE
+        "${libsodium_cmake_SOURCE_DIR}/libsodium/src/libsodium/crypto_pwhash/argon2/argon2-fill-block-avx512f.c"
+        DIRECTORY "${libsodium_cmake_SOURCE_DIR}" APPEND PROPERTY COMPILE_OPTIONS -mavx512f)
+    endif()
   endif()
 endif()
