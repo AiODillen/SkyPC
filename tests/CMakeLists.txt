@@ -520,4 +520,20 @@ if(TARGET sodium)
   endif()
   add_test(NAME online_link COMMAND test_online_link)
   set_tests_properties(online_link PROPERTIES TIMEOUT 240)
+
+  # Interop against the REAL server (server-rs/): tools/online_interop.sh writes a test config, tests/online_interop.cpp starts the
+  # server binary, runs one scenario over real curl/HTTP and real UDP on loopback, restarts it (SIGTERM, resume) and stops it.
+  # Skipped (exit 77) when server-rs/target/release/skypc-server is missing: ./dev server build --release.
+  if(UNIX)
+    add_executable(online_interop online_interop.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/api.cpp
+      ${PROJECT_SOURCE_DIR}/game/src/skyonline/json.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/identity.cpp
+      ${PROJECT_SOURCE_DIR}/game/src/skyonline/relay_link.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/relay_client.cpp
+      ${PROJECT_SOURCE_DIR}/game/src/skyonline/e2e.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/wire.cpp
+      ${PROJECT_SOURCE_DIR}/game/src/skyonline/crypto.cpp ${PROJECT_SOURCE_DIR}/game/src/skyonline/env.cpp
+      ${PROJECT_SOURCE_DIR}/game/src/http.cpp ${PROJECT_SOURCE_DIR}/game/src/process.cpp ${PROJECT_SOURCE_DIR}/game/src/netplay.cpp)
+    target_include_directories(online_interop PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+    target_link_libraries(online_interop PRIVATE sodium Threads::Threads)
+    add_test(NAME online_interop COMMAND bash ${PROJECT_SOURCE_DIR}/tools/online_interop.sh $<TARGET_FILE:online_interop>)
+    set_tests_properties(online_interop PROPERTIES TIMEOUT 150 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+  endif()
 endif()
