@@ -246,7 +246,8 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   it (`join_accepted` carries the host's tag).
 - Playing: "My game" > Open my game lists the game; "Find a game" asks to join; "Friends" invites. The room's ticket
   makes the game's connection (`online_play.{hpp,cpp}` over `skyonline::RelayLink`, end-to-end encrypted; the netplay
-  session runs over it as over UDP). The relay and the other players see the player's IP address.
+  session runs over it as over UDP). The server and relay see the player's IP address; the other players are not given it
+  (the Online window's privacy text still says they can see it: open, USER_CHECKS).
 - Leaving: "My game" > Leave the game (a guest) takes effect between two frames. A shared story ends for the guest (back
   to the start screen) and goes on for the host alone; in seamless play both go on alone. While a guest, nothing else is
   joined or opened, and a request to join waits.
@@ -262,6 +263,9 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   silence the netplay session gives the player up (as by address); they join again. A host silent for 30 s loses the room.
   A restarted game does not take its old place back yet (the link's `online_relay_*` / `online_e2e_*` files in the data
   folder, swept when their credential expires, are what a later reconnect would use).
+- **Required, not built (owner, 2026-12-16):** reconnecting to a *running* dungeon in both modes (co-op and seamless),
+  also after a crash or restart. The others keep playing, the AI holds the character, the returning player takes the
+  controls back. Needs its own design (how the returning game gets the same floor state: snapshot or replay, to be tested).
 - Limits **(call)**: relay names resolve to IPv4 only; the E2E state file is synced to disk on the game thread (at a new
   session and every 1024 messages; a slow disk can show as a hitch).
 - Testing: `EOS_ONLINE_TEST=host|join` (and `EOS_ONLINE_TEST_AT=frame`) makes a run register, open and join by itself;

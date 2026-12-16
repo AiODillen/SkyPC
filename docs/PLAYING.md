@@ -35,6 +35,7 @@ cartridge. Do not ask for ROMs in the issues.
 | The game's save | `saves/cfie.sav` in that folder (the cartridge's own save) |
 | The log | `logs/skypc.log` |
 | Achievements | `achievements.txt` (what you unlocked; RecompLauncher keeps its own copy for its profile) |
+| Online account (once made) | `online_key.bin` (your account: never share it or put it in a bug report), `online_account.json`, `pins.json` |
 
 On the start screen, Settings → Game files → *Open data folder* opens it, and *Set up again* rebuilds the game.
 
@@ -79,6 +80,54 @@ Shift hotkey). The menu works with the mouse, the keyboard (arrows, Enter, Q/E f
 
 With *L + A/B/X/Y use moves* on (Settings → Game → Gameplay options), holding L in a dungeon and pressing A, B, X or Y
 uses move 1-4. This replaces the game's own L + A (set move) and L + B (message log); L + R still throws.
+
+## Online play
+
+Playing together over the internet goes through a `skypc-server`. There is no public server and the addresses are empty
+by default: you need the addresses of one that somebody runs ([operator run-book](../server-rs/docs/RUNBOOK.md)).
+This is new and has not been played over a real network yet. (It is not Settings → Online, which is item histories and
+teams.)
+
+**Set up.** Open the **Online** window: **Online** on the start screen, or F1 → **Online** in the game.
+
+1. *Settings* tab: switch *Online play* on, enter the *Server address* (`https://...`) and the *Relay address*
+   (`host:port`). *Signing name* stays empty unless the server's operator gives you one. *Test connection* checks the
+   server address only, not the relay.
+2. *Account* tab: type a name (1 to 10 letters or digits), *Create account*. No e-mail, no password. You get a tag such
+   as `Riolu#1234`.
+3. Save the recovery key (*Account* → *Show recovery key*). The game does not ask you to. It is the only way to get the
+   account back, or to move it to another computer (*Import from clipboard* / *Import from a file*, which replaces the
+   account there). Whoever has it can be you.
+
+**Playing.** All players need the same SkyPC version and ROM; up to four.
+
+- *Friends*: add by tag, the other accepts. A new account has to wait 30 minutes (the server's default) before it can
+  send friend requests or list a game publicly.
+- *My game* → *Open my game* lists your game; others use *Find a game* → *Ask to join*, or you invite a friend. *My
+  game* also shows who asks and who is in, with *Remove from game* and *Leave the game*.
+- The mode is the host's (Co-op window → *Mode*). **Seamless**: open or join at any time; you meet in town, and into a
+  dungeon the others come only when you set out and they vote to join. **Story together**: open and join on the start
+  screen; the guest plays the host's save.
+- **Nobody joins a dungeon that is already running.** If your connection is gone for more than about 30 seconds, or your
+  game restarts, you are out and join again as new; you do not get your place in a running dungeon back.
+
+**What is shared.**
+
+- The server and its relay see your IP address. The other players are not given it: all game traffic goes through the
+  relay. (The window's privacy text says players can see it too; it is more cautious than what happens.)
+- Game data between players is end-to-end encrypted: the relay forwards it and cannot read it. The first time you meet a
+  tag, your game takes the key the server names for it and remembers it; if it changes later, you are warned and can
+  trust the new one or leave.
+- The server keeps your public key, your tag, friends, blocks and reports. Friends see your status (online, in town, in a
+  dungeon, open game) unless you choose *Appear offline*, for everyone or for one friend.
+- A listed game shows its preset title, tags and free places, and your tag only with *Show my tag* on. **Players you
+  accept see your tag either way.** There is no chat and no free text.
+- Reports only mute (the player's public games are hidden for a while); they never ban by themselves.
+
+**Deleting the account.** *Account* → *Delete account* removes the account and friends on the server and the key on this
+computer. It does not lift a ban, and the server keeps reports about the account for a while (30 days by default).
+*Forget this account* (shown only when the server does not accept the account) removes the key here and tells the server
+nothing.
 
 ## Problems?
 

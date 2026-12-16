@@ -185,11 +185,45 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 ## Co-op (branch `online`, 2026-12-10)
 - Two PCs on one network: start screen > Co-op > Host; on the other, enter `address:47600` and Join. In a dungeon, does
   player 2 walk and attack with the partner? Mouse and pad in the Co-op window; closing either side mid-game.
-- Online play, once a `skypc-server` of yours is deployed (two PCs on different networks, `docs/COOP.md` "Online play"):
-  open a game, find and join it, invite a friend, kick; in seamless mode from the running game, in story mode from the
-  start screen. Are the toasts and the "My game" page clear? Pull the network for 5 s, then for a minute.
 - Online status friends see ("in town", "dungeon") is read from EU addresses only; check it with an EU ROM, and that a
   dungeon's number is meaningful to show.
+
+## Online client (branch `online`, 2026-12-16)
+
+Nothing here has been tried: no real server, no real network, no UI flow by hand, no Windows or macOS build.
+
+- [ ] **Deploy the server of this branch first** (`server-rs/docs/RUNBOOK.md` sections 3-8: `audience` = its public host
+  name, TLS proxy with `trusted_client_header`, UDP 7777 open, `store_path` and `resume.key` persistent;
+  `curl https://HOST/healthz` says `ok`). A client of this branch rejects answers of an older server build.
+- [ ] **Two PCs on different networks**, same SkyPC build of this branch, same EU ROM, saves backed up:
+  1. Both: Online > Settings: Online play On, Server `https://HOST`, Relay `HOST:7777`, Signing name empty, Test
+     connection. Account: Create account, note both tags.
+  2. Wait 30 minutes (new accounts cannot send friend requests before). A: Friends > Add a friend (B's tag); B: Accept.
+     Each sees the other's status change (town, dungeon).
+  3. Seamless (Co-op window > Mode), both in game: A My game > Open my game; B Find a game > Ask to join; A Accept. B
+     appears in town. A sets out into a dungeon, B joins by the vote: **this online dungeon run has never been run**
+     (package and turns over the relay). Play two floors, finish, check B's XP and both saves.
+  4. Story together (Mode), both on the start screen: A opens, B asks to join and is accepted; the game starts; play into a dungeon.
+  5. Invite from Friends; Remove from game; Leave the game; Close my game. Are the toasts and "My game" clear?
+  6. Pull B's network for 5 s (should go on), then for a minute (B is out and can join again, not into the dungeon).
+  7. During play restart the server (`systemctl restart skypc-server`): does the game go on after a short freeze, or
+     end? (The link's resume is tested in `online_interop`; with the game it is not.)
+- [ ] **Recovery key:** there is no first-run backup prompt, only Account > Show recovery key: do you want a prompt after
+  creating an account? Save the key and import it into a second data folder (clipboard and file): same tag?
+- [ ] **Pin-change warning:** close A's game, change one hex digit in B's line of `pins.json` in A's data folder, meet B
+  again: Friends shows "Key changed!" with Trust new key / Leave; joining B's room is refused until you decide.
+- [ ] **Delete account** on a spare account: gone from the friend's list, new account can be made.
+- [ ] **Privacy texts** (Account tab, recovery warnings, delete): wording right? The text says the players you play with
+  see your IP address; online they do not (all traffic goes through the relay). Keep the cautious wording or correct it.
+- [ ] **Windows** (the new Winsock and WinHTTP code has never been compiled): build libsodium and the game with MSVC or the
+  MinGW cross build (`./dev x python tools/package.py windows --accept-ms-license`), then on a real PC against the server:
+  friends and events load (WinHTTP keeps the query string in the request path, else every signed GET with a query is 401);
+  a PC clock wrong by some minutes still works and a just-restarted server is waited out (`X-Server-Time` / `Retry-After`
+  headers are read); events keep arriving (the 25 s long poll does not time out); POST with an empty body is accepted;
+  a join and a game work (relay sockets). `icacls online_key.bin` shows only your user; it also works with a non-ASCII
+  user name or data folder.
+- [ ] **macOS:** build (libsodium, the client sockets), account creation and play. Key creation uses a hard link with no
+  fallback there: with a portable data folder on an exFAT or SMB disk, creating the account may fail.
 
 ## Bugs (collected, parked until the native work is done)
 - 2026-11-27 Chapter card ("Chapter 2" after Beach Cave): the previous screen's "The Pokemon Company / CHUNSOFT / PRESENTS" shows

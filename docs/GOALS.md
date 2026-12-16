@@ -46,6 +46,10 @@ Mark priority as **P0** (must ship), **P1** (should), **P2** (nice), and tick `[
 ## Gameplay changes (the "modified version")
 - <what should be different from vanilla? balance, items, QoL, new content...>
 
+## Online play
+- [ ] P1 Reconnecting to a running dungeon, in co-op and seamless (owner, 2026-12-16): a viable reconnect also after a
+  crash or restart; the AI holds the character meanwhile and the returning player takes the controls back.
+
 ## Non-goals
 - Online/Wi-Fi (Nintendo WFC) unless wanted: <yes/no>
 - Android/mobile: <yes/no>

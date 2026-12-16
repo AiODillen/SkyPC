@@ -1,5 +1,39 @@
 # Explorers of Sky port status
 
+## 2026-12-16 (2): online client: docs, checks, test run (branch `online`)
+
+**Done** (plan `docs/superpowers/plans/2026-12-15-online-client.md`: libsodium, signed API client, end-to-end relay link,
+Online window, play through `server-rs/`, old relay removed, docs)
+- Player docs (PLAYING "Online play", FEATURES), USER_CHECKS "Online client", LICENSING rows checked (libsodium and every
+  direct crate of `skypc-server` have one), plan 3 stub `docs/superpowers/plans/2026-12-15-online-well-menu.md`.
+- Run of 2026-12-16 on the code of 03c8ad4, this Linux box:
+  - `cmake --build build-rel`, then `ctest --test-dir build-rel -E scenario`: 87 tests, **85 passed, 2 failed** (below).
+    Passed among them: all 16 `online_*` (with `online_interop` against the real server), `netplay_online`,
+    `netplay_online_leave`, `netplay_online_kick`, `seamless_online`, `seamless_four`, `background_audio`, `ui_smoke`.
+  - Failed, both on the known baseline: `scene_layout_table` (golden pictures absent); `netplay_town` (also alone: the guest
+    is in team place 1, the test expects place 2; co-op teams have no AI partner since 13a7db9 of 2026-12-11, so the
+    expectation looks stale). The `scenario_*` golden tests were left out by `-E scenario`.
+  - Smoke, 600 frames with the EU ROM on `build-rel`: exit 0, the screenshot shows the opening scene.
+  - `./dev server test`: **408 passed, 0 failed**, 11 ignored (load and soak runs). `./dev server deny`: ok.
+
+**Broken / open**
+- **Not verified:** online dungeon runs, a real network or NAT, a relay host name, three or four players online, the UI
+  flows by hand (start screen, invite accept, remove, leave, pin-change accept, toasts in play), Windows and macOS builds.
+  The new Winsock and WinHTTP code has never been compiled. No server is deployed.
+- Nobody joins a dungeon that is already running (co-op: nobody joins later; seamless: only at the dungeon-start vote).
+- The Online window says other players see your IP address; online they do not (relay only). Wording: USER_CHECKS.
+- No first-run prompt to save the recovery key (only Account > Show recovery key).
+- Two settings are called "Online": Settings > Online (item histories, `server/`) and the Online window (`server-rs/`).
+- Small, known: a story-together guest can still press "Open my game"; ending a session can block up to 2 s; the E2E
+  state file is synced on the game thread; relay names are IPv4 only; `seamless_four` is flaky.
+
+**Next**
+- **Reconnecting to a running dungeon (owner requirement, 2026-12-16), not built.** Both modes (co-op and seamless), also
+  after a crash or restart: the AI holds the character meanwhile and the returning player takes the controls back. Today
+  a drop under 30 s stalls and resumes; a longer drop or a restart means out. Needs its own design: how the returning game
+  gets onto the same floor state (snapshot or replay, to be tested).
+- Owner: deploy the server, then the USER_CHECKS "Online client" list. Plan 3: in-game well menu (spike first).
+
 ## 2026-12-16: online play through the new server (branch `online`)
 
 **Done**

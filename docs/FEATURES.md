@@ -86,9 +86,24 @@ save format are not changed.
   just online features) to take your team back from the server.
 - **No friend rescue.** A defeat never asks to send for a rescue, and the title menu has no "Friend Rescue". (Rescue
   jobs from the job board and Wonder Mail S are as before.)
-- **Online (early).** Settings → Online, off by default. With a server address entered, your team name and item history
+- **Item history online (early).** Settings → Online, off by default. With a server address entered, your team name and item history
   are sent to that server after the game saves; "Delete my online data" removes them there. There is no public server;
   one can be run from `server/`.
+
+## Playing together online
+
+New and not yet tried over a real network. How to set it up, what is shared and how to delete the account:
+[PLAYING.md](PLAYING.md) "Online play". It needs a `skypc-server` that somebody runs; there is no public one.
+
+- **Online window** (start screen → *Online*, or F1 → *Online*): an account with a `Name#1234` tag made by the game (no
+  e-mail or password), a recovery key, friends with status and invitations, a list of open games, preset titles and tags
+  only (no chat), block and report (reports only mute).
+- **Seamless** (default): everyone plays their own save, meets in town and votes to join a dungeon. **Story together**:
+  one game from the host's save. Up to four players with the same SkyPC version and ROM.
+- **End-to-end encrypted** game data through the server's relay; other players are not given your IP address, the server
+  and relay see it.
+- **Limits:** nobody joins a dungeon that is already running, and a player gone for more than about 30 seconds does not
+  get their place in it back.
 
 ## Achievements
 

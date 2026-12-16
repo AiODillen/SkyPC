@@ -125,6 +125,17 @@ runs the tests that cover the change (`./dev port test -R <regex>`).
 - Trap: the server facts that shape reconnecting: the relay drops a member idle for 30 s and closes a room whose host is
   idle; netplay gives a silent peer up after `kLinkTimeoutMs` (30 s).
 - Tests: `netplay_online`, `seamless_online` (`tools/online_server.py`; build the server first).
+- In the worktree `wt/port-online` `./dev port ...` does not apply (it builds `port/`): from the workspace root
+  `./dev x bash -c 'cd wt/port-online && cmake --build build-rel'`, ctest the same way; server `./dev server build
+  --release` and `./dev server test` from inside the worktree.
+- **Open requirement (owner, 2026-12-16): reconnecting to a running dungeon**, co-op and seamless, also after a crash or
+  restart: the AI holds the character meanwhile, the returning player takes the controls back. Not built (today: a drop
+  under 30 s stalls and resumes; longer, or a restart, means out). Design first: how the returning game gets onto the
+  same floor state (snapshot or replay, to be tested); the server drops an idle member and closes an idle host's room
+  after 30 s, netplay takes no seat back after `begin()`, and `resume_host` / `resume_join` are never called.
+- Late joining into a dungeon is not supported (co-op: nobody joins later; seamless: only the vote at dungeon start).
+- Next plans: the reconnect design; plan 3 (in-game well menu, stub
+  `docs/superpowers/plans/2026-12-15-online-well-menu.md`).
 
 ## Co-op online (branch `online`) - 2026-12-11
 - Own characters `coop_character.cpp` (+ main.cpp `bring_home`/`keep_result`), town `coop_ground.cpp`, ready check
@@ -945,7 +956,7 @@ ARM binutils: `PATH=$PWD/../.gcroots/arm-binutils/bin:$PATH` (`arm-none-eabi-obj
 - [ ] Packaging: AppImage built + smoke OK 2026-10-27 (`tools/package.py linux`, Docker; `SKYPC_ENGINE=podman` and `--prepare-only` since 2026-11-19), Windows exe (cross-built on Linux: `./dev x python tools/package.py windows --accept-ms-license`, zip builds, setup + start screen verified under Proton 2026-11-25, not yet on a real Windows PC; CI job `package-windows` 2026-11-24 never run), macOS dmg (see docs/PACKAGING.md); CI check for no game data
 - [ ] Achievements: [x] local list, window, pop-ups, warnings and RecompLauncher channel (2026-11-30, first release 0.6.5), [ ] late-game flags on a real save, [ ] real RecompLauncher check and list submission
 - [ ] Mod support: SkyTemple ROMs; native hook API
-- [ ] Co-op, both players lead (design agreed 2026-12-01, `docs/COOP.md` build order): [x] camera check (position per player is safe, target is not; ctest `coop_camera`), [x] ownership + router, turn by turn (2a, `game.coop`), [x] moves shown together (2b), [x] free roam (2c), [ ] per-player port menus, [x] loopback netplay (2026-12-10, `--coop-host` / `--coop-join`), [ ] own views ([x] online camera per player, [ ] local split screen), [x] netplay UI, [x] 4 players, [x] fights scale, [x] one-page bag per player, [ ] guests bring their own character (docs/COOP.md), online play ([x] `server-rs`, [x] client 2026-12-16, [ ] deployed, [ ] reconnect to a running dungeon)
+- [ ] Co-op, both players lead (design agreed 2026-12-01, `docs/COOP.md` build order): [x] camera check (position per player is safe, target is not; ctest `coop_camera`), [x] ownership + router, turn by turn (2a, `game.coop`), [x] moves shown together (2b), [x] free roam (2c), [ ] per-player port menus, [x] loopback netplay (2026-12-10, `--coop-host` / `--coop-join`), [ ] own views ([x] online camera per player, [ ] local split screen), [x] netplay UI, [x] 4 players, [x] fights scale, [x] one-page bag per player, [ ] guests bring their own character (docs/COOP.md), online play ([x] `server-rs`, [x] client, Online window and docs 2026-12-16, [ ] deployed, [ ] user checks (two PCs, Windows, macOS), [ ] reconnect to a running dungeon, co-op and seamless, also after a restart, [ ] in-game well menu (plan 3))
 - [x] 2026-12-10 Co-op Host / Join screens (COOP.md step 6); [ ] tried by two people over a real network; [ ] relay deployed
 
 ## Working agreements
