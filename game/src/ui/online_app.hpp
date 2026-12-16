@@ -10,6 +10,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -26,6 +27,9 @@ namespace netapp {
 enum class Fake { None, Full, Upgrade, Rejected };
 void set_fake(Fake mode);
 bool fake();
+// --online-fake: how often each kind of command (and "kick") was sent. The window shows it as attributes ("sent-refresh")
+// for the UI tests.
+const std::map<std::string, int>& fake_sent();
 
 // The ROM being played (its game code and SHA-1), told by the program when it loads the game.
 void set_rom(const std::string& game_code, const std::string& sha1);
@@ -46,7 +50,8 @@ const std::filesystem::path& data_dir();
 
 // The service's snapshot; without one, state Off (or Connecting while it starts) with the reason in `message`.
 skyonline::Snapshot snapshot();
-void post(skyonline::Command command);
+// False if it was not sent: the service is restarting (take_notice() then says to try again) or there is none.
+bool post(skyonline::Command command);
 
 // The players in the player's own room. The window can name and kick them once the play wiring installed these.
 struct Member {
@@ -63,14 +68,16 @@ std::vector<Member> members();
 void kick(int slot);
 void leave_room();
 
+bool has_account_key();  // there is a key on this computer (online play on or not)
 // The recovery text of the account on this computer. IT IS THE ACCOUNT: show it only when the player asked, never log it.
 std::optional<std::string> export_recovery(std::string& error);
 // Replaces the account on this computer with the one in `text` (in the background; the service restarts). The outcome
-// shows up as take_notice() or as the snapshot's last_error.
+// shows up as take_notice().
 void import_recovery(std::string text);
-std::string take_notice();  // one message for the player ("" if none)
+std::string take_notice(bool* failed = nullptr);  // one message for the player ("" if none)
 
-// Asks the server of `settings` for a registration challenge (one request, only on the player's request).
+// Asks the server of `settings` for a registration challenge (one request, only on the player's request, and only in a
+// run that may use the service: tick's `allowed`).
 void test_connection(const Settings& settings);
 std::string connection_result();  // "", "Testing..." or the outcome
 

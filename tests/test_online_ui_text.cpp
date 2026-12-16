@@ -3,7 +3,9 @@
 // id has the shape the server's compatibility gate reads.
 #include "ui/online_text.hpp"
 
+#include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -35,6 +37,18 @@ std::vector<std::string> rust_strings(const std::string& src, const std::string&
         const std::size_t e = src.find('"', q + 1);
         out.push_back(src.substr(q + 1, e - q - 1));
         i = e + 1;
+    }
+    return out;
+}
+// The `(code, "name")` pairs of the server's REASONS table.
+std::vector<std::pair<int, std::string>> rust_reasons(const std::string& src) {
+    std::vector<std::pair<int, std::string>> out;
+    const std::size_t at = src.find("pub const REASONS:");
+    if (at == std::string::npos) return out;
+    const std::size_t open = src.find('=', at), end = src.find("];", open);
+    for (std::size_t i = src.find('(', open); i != std::string::npos && i < end; i = src.find('(', i + 1)) {
+        const std::size_t q = src.find('"', i), e = src.find('"', q + 1);
+        out.emplace_back(std::atoi(src.c_str() + i + 1), src.substr(q + 1, e - q - 1));
     }
     return out;
 }
@@ -83,9 +97,14 @@ int main() {
     CHECK(tags.size() <= netui::kTags.size());
     for (std::size_t i = 0; i < presets.size() && i < netui::kPresets.size(); i++) CHECK(presets[i] == netui::kPresets[i]);
     for (std::size_t i = 0; i < tags.size() && i < netui::kTags.size(); i++) CHECK(tags[i] == netui::kTags[i]);
-    const auto reasons = rust_strings(moderation, "REASONS");
+    const auto reasons = rust_reasons(moderation);
     CHECK(reasons.size() == netui::kReasons.size());
-    for (std::size_t i = 0; i < netui::kReasons.size(); i++) CHECK(netui::kReasons[i].code == int(i) + 1);
+    for (std::size_t i = 0; i < reasons.size() && i < netui::kReasons.size(); i++) {
+        CHECK(netui::kReasons[i].code == reasons[i].first);
+        std::string name(netui::kReasons[i].label);  // "Inappropriate name" is the server's inappropriate_name
+        for (char& c : name) c = c == ' ' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));
+        CHECK(name == reasons[i].second);
+    }
     CHECK(netui::preset_title(0) == netui::kPresets[0]);
     CHECK(netui::preset_title(200) == "Unknown title (#200)");
     CHECK(netui::preset_title(-1) == "Unknown title (#-1)");

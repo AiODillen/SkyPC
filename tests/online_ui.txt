@@ -39,10 +39,24 @@ click:[id=online-tab-friends]
 until:sel=[id=online-friends]
 sleep:300
 shot:friends
+# A friend whose name is markup: it shows as written, also in the toast (the first of the queue).
+click:[id=online-friend-1]
+until:sel=[id=online-act-hide]
+wait:10
+click:[id=online-act-hide]
+until:sel=[sent-hide=1]
+until:sel=toast
+sleep:800
+"until:nosel=toast b"
+shot:hostile-friend
 click:[id=online-friend-0]
 until:sel=[id=online-act-invite]
 sleep:300
 shot:friend-detail
+click:[id=online-act-invite]
+until:sel=[sent-invite=1]
+click:[id=online-report-1]
+until:sel=[sent-report=1]
 click:[id=online-request-0]
 until:sel=[id=online-act-accept]
 sleep:300
@@ -62,12 +76,16 @@ until:nosel=[id=online-request-0]
 
 click:[id=online-tab-find]
 until:sel=[id=online-listing-0]
-sleep:300
+# Idle on the tab: asked once, however often the answer reorders the list.
+sleep:1500
+until:sel=[sent-refresh=1]
 shot:find
 click:[id=online-listing-1]
 until:sel=[id=online-report-1]
 sleep:300
 shot:find-detail
+click:[id=online-report-1]
+until:sel=[sent-report=2]
 click:[id=online-listing-0]
 until:sel=[id=online-act-join]
 wait:10
@@ -75,6 +93,12 @@ click:[id=online-act-join]
 until:sel=[id=online-asked]
 sleep:300
 shot:find-asked
+until:sel=[sent-refresh=1]
+click:[id=online-refresh]
+until:sel=[sent-refresh=2]
+sleep:1500
+until:sel=[sent-refresh=2]
+until:sel=[id=online-listing-1][listing=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]
 
 click:[id=online-tab-game]
 until:sel=[id=online-open-game]
@@ -102,10 +126,24 @@ click:[id=online-joinreq-0]
 until:sel=[id=online-act-accept]
 sleep:300
 shot:game-joinrequest
+click:[id=online-act-accept]
+until:sel=[sent-answer=1]
+wait:10
+click:[id=online-joinreq-0]
+until:sel=[id=online-act-decline]
+wait:10
+click:[id=online-act-decline]
+until:sel=[sent-answer=2]
+until:nosel=[id=online-joinreq-0]
+wait:10
 click:[id=online-member-0]
 until:sel=[id=online-act-kick]
 sleep:300
 shot:game-member
+click:[id=online-act-kick]
+until:sel=[sent-kick=1]
+until:nosel=[id=online-member-1]
+wait:10
 
 click:[id=online-tab-settings]
 until:sel=[id=online-settings]

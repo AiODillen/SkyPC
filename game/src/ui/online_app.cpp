@@ -38,6 +38,7 @@ struct Job {
     fs::path dir;   // the data folder
     std::shared_ptr<Service> result;
     std::string error, notice;
+    bool imports = false, failed = false;  // it replaces the key; `notice` reports a failure
     ~Job() {  // (an exit without shutdown() must not end in std::terminate)
         if (thread.joinable()) thread.join();
     }
@@ -58,6 +59,8 @@ struct State {
     Fake fake = Fake::None;
     Snapshot fake_snap;
     std::vector<Member> fake_members;
+    std::map<std::string, int> fake_sent;
+    bool fake_refresh = false;  // a listing answer on its way: it arrives with the next tick, as a real one does later
 
     std::string rom;
     fs::path dir;  // the data folder, as of the last tick
@@ -67,6 +70,8 @@ struct State {
     std::optional<std::string> pending_import;
     std::string off_reason = "Online play is off.";
     std::string error, notice;
+    bool notice_failed = false;
+    bool allowed = false;  // as of the last tick
     skyonline::ServiceOptions options;
     RoomHooks hooks;
     std::unique_ptr<ConnectionTest> test;
@@ -102,7 +107,8 @@ void run_job(Job& job, std::shared_ptr<Service> old, std::optional<std::string> 
     if (import) {
         const skyonline::Bytes text(import->begin(), import->end());
         std::string error;
-        if (!Identity::import_recovery(text, job.dir, error, true)) job.error = "Import failed: " + error;
+        // (a notice, not the page's error line: that one is dropped with online play off)
+        if (!Identity::import_recovery(text, job.dir, error, true)) job.notice = "Import failed: " + error, job.failed = true;
         else job.notice = error.empty() ? "Account imported." : "Account imported, but: " + error;
     }
     if (job.want.server.empty()) return;
@@ -140,9 +146,9 @@ Snapshot fake_snapshot(Fake mode) {
     s.own_tag = "Eevee#4821";
     s.friends = {
         {"Riolu#1111", "joinable", std::nullopt, std::nullopt},
+        {"<b>Zor\xe2\x80\xaeua\xe2\x80\x8b#5005", "online", std::nullopt, std::nullopt},
         {"Chikorita#2002", "in_dungeon", std::nullopt, 3},
         {"Pikachu#3003", "in_town", std::nullopt, std::nullopt},
-        {"<b>Zor\xe2\x80\xaeua\xe2\x80\x8b#5005", "online", std::nullopt, std::nullopt},
         {"Mudkip#4004", "offline", 90000, std::nullopt},
     };
     s.incoming_requests = {"Shinx#7007"};
@@ -179,10 +185,24 @@ Snapshot fake_snapshot(Fake mode) {
     return s;
 }
 
+const char* command_name(Command::Type type) {
+    using T = Command::Type;
+    switch (type) {
+        case T::FriendHide: return "hide";
+        case T::Invite: return "invite";
+        case T::ReportTag:
+        case T::ReportListing: return "report";
+        case T::RefreshListings: return "refresh";
+        case T::AnswerJoin: return "answer";
+        default: return "other";
+    }
+}
+
 void fake_post(const Command& c) {
     using T = Command::Type;
     State& st = state();
     Snapshot& s = st.fake_snap;
+    ++st.fake_sent[command_name(c.type)];
     const auto drop = [](std::vector<std::string>& v, const std::string& tag) { std::erase(v, tag); };
     switch (c.type) {
         case T::Register: s.own_tag = c.text + "#4821", s.state = ServiceState::Online; break;
@@ -210,7 +230,7 @@ void fake_post(const Command& c) {
             s.own_listing_id = std::string(32, 'e');
             s.own_listing_free = std::max(0, c.spec.slots - 1);
             s.muted_until_ms = 4102444800000;
-            s.join_requests = {{std::string(32, '1'), "Totodile#9009", {}}};
+            s.join_requests = {{std::string(32, '1'), "Totodile#9009", {}}, {std::string(32, '3'), "Psyduck#6006", {}}};
             st.fake_members = {{1, "Chikorita#2002"}};
             break;
         case T::RemoveListing:
@@ -225,6 +245,7 @@ void fake_post(const Command& c) {
         case T::JoinListing: s.outgoing_joins.push_back({std::string(32, '2'), skyonline::OutgoingJoin::State::Waiting}); break;
         case T::AcceptInvite: std::erase_if(s.invites, [&](const skyonline::InviteEntry& i) { return i.room == c.text; }); break;
         case T::AcceptPinChange: std::erase_if(s.pin_changed, [&](const skyonline::PinChange& p) { return p.tag == c.text; }); break;
+        case T::RefreshListings: st.fake_refresh = true; break;
         default: break;
     }
     s.revision++;
@@ -239,6 +260,7 @@ void set_fake(Fake mode) {
 }
 
 bool fake() { return state().fake != Fake::None; }
+const std::map<std::string, int>& fake_sent() { return state().fake_sent; }
 
 void set_rom(const std::string& game_code, const std::string& sha1) {
     const char last = game_code.empty() ? 'P' : game_code.back();
@@ -256,15 +278,22 @@ std::string build_id() {
 
 void tick(const Settings& settings, const fs::path& data_dir, bool allowed) {
     State& st = state();
-    if (st.fake != Fake::None) return;
+    if (st.fake != Fake::None) {
+        if (std::exchange(st.fake_refresh, false)) {  // (the server shuffles every answer)
+            std::reverse(st.fake_snap.listings.begin(), st.fake_snap.listings.end());
+            st.fake_snap.revision++;
+        }
+        return;
+    }
     st.dir = data_dir;
+    st.allowed = allowed;
     if (st.job) {
         if (!st.job->done) return;
         st.job->thread.join();
         st.service = std::move(st.job->result);
         st.running = st.job->want;
         st.error = st.job->error;
-        if (!st.job->notice.empty()) st.notice = st.job->notice;
+        if (!st.job->notice.empty()) st.notice = st.job->notice, st.notice_failed = st.job->failed;
         st.job.reset();
     }
     Want want;
@@ -283,6 +312,7 @@ void tick(const Settings& settings, const fs::path& data_dir, bool allowed) {
         st.job = std::make_unique<Job>();
         st.job->want = want;
         st.job->dir = data_dir;
+        st.job->imports = st.pending_import.has_value();
         Job* job = st.job.get();
         job->thread = std::thread([job, old = std::move(st.service), import = std::move(st.pending_import), options = st.options,
                                    build = build_id(), name = agent()]() mutable {
@@ -332,10 +362,18 @@ Snapshot snapshot() {
     return s;
 }
 
-void post(Command command) {
+bool post(Command command) {
     State& st = state();
-    if (st.fake != Fake::None) fake_post(command);
-    else if (st.service) st.service->post(std::move(command));
+    if (st.fake != Fake::None) {
+        fake_post(command);
+        return true;
+    }
+    if (st.service) {
+        st.service->post(std::move(command));
+        return true;
+    }
+    if (st.job && !st.job->want.server.empty()) st.notice = "Online play is restarting. Try again in a moment.", st.notice_failed = true;
+    return false;
 }
 
 void set_room_hooks(RoomHooks hooks) { state().hooks = std::move(hooks); }
@@ -348,21 +386,33 @@ std::vector<Member> members() {
 
 void kick(int slot) {
     State& st = state();
-    if (st.fake != Fake::None) std::erase_if(st.fake_members, [slot](const Member& m) { return m.slot == slot; });
-    else if (st.hooks.kick) st.hooks.kick(slot);
+    if (st.fake != Fake::None) {
+        ++st.fake_sent["kick"];
+        std::erase_if(st.fake_members, [slot](const Member& m) { return m.slot == slot; });
+    } else if (st.hooks.kick) {
+        st.hooks.kick(slot);
+    }
 }
 
 void leave_room() {
     if (state().hooks.leave) state().hooks.leave();
 }
 
+bool has_account_key() {
+    std::error_code ec;
+    return !state().dir.empty() && fs::exists(state().dir / "online_key.bin", ec);
+}
+
 std::optional<std::string> export_recovery(std::string& error) {
     State& st = state();
     if (st.fake != Fake::None)
         return "SKYPC-RECOVERY-1\nFAKEK-EYFAK-EKEYF-AKEKE-YFAKE-KEYFA-KEKEY-FAKEK\nNOTAR-EALKE-YNOTA-REALK-EY234-56723-45672-34567\nEND\n";
-    std::error_code ec;
+    if (st.pending_import || (st.job && st.job->imports)) {
+        error = "An account is being imported. Try again in a moment.";
+        return std::nullopt;
+    }
     // (load_or_create would make a new key where there is none)
-    if (st.dir.empty() || !fs::exists(st.dir / "online_key.bin", ec)) {
+    if (!has_account_key()) {
         error = "There is no account key on this computer.";
         return std::nullopt;
     }
@@ -374,11 +424,14 @@ std::optional<std::string> export_recovery(std::string& error) {
 
 void import_recovery(std::string text) {
     State& st = state();
-    if (st.fake != Fake::None) st.notice = "Account imported (fake: nothing was written).";
+    if (st.fake != Fake::None) st.notice = "Account imported (fake: nothing was written).", st.notice_failed = false;
     else st.pending_import = std::move(text);
 }
 
-std::string take_notice() { return std::exchange(state().notice, {}); }
+std::string take_notice(bool* failed) {
+    if (failed) *failed = state().notice_failed;
+    return std::exchange(state().notice, {});
+}
 
 void test_connection(const Settings& settings) {
     State& st = state();
@@ -388,6 +441,7 @@ void test_connection(const Settings& settings) {
     ConnectionTest* t = st.test.get();
     std::string problem;
     if (st.fake != Fake::None) problem = "The server answers. (fake: nothing was sent)";
+    else if (!st.allowed) problem = "Online play is not available in this run.";
     else if (st.dir.empty() || settings.net_server.empty() || !valid_net_server(settings.net_server)) problem = "Enter a server address first.";
     if (!problem.empty()) {
         t->result = problem;

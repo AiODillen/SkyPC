@@ -15,6 +15,16 @@ key:Return
 until:sel=[id=online-state].state-off
 sleep:300
 shot:real-off
+# A recovery file that is none, with online play off: the player is told.
+click:[id=online-import-file]
+until:sel=[id=online-import-yes]
+wait:10
+click:[id=online-import-yes]
+until:nosel=[id=online-import-yes]
+choose:bad-recovery.txt
+until:sel=toast.warning
+sleep:500
+shot:real-import-failed
 click:[id=online-tab-friends]
 until:sel=[id=online-friends]
 sleep:300
@@ -43,6 +53,22 @@ until:sel=[id=online-net-enabled]
 wait:10
 click:[id=online-net-enabled]
 until:sel=[id=online-state].state-off
+# Online play off again, with a key on this computer now: it can still be saved. (No screenshot of the key.)
+click:[id=online-tab-account]
+until:sel=[id=online-recovery-show]
+sleep:300
+shot:real-off-with-key
+click:[id=online-recovery-show]
+until:sel=[id=online-recovery-reveal]
+wait:10
+click:[id=online-recovery-reveal]
+until:sel=[id=online-recovery-text]
+wait:10
+click:[id=online-modal-close]
+until:nosel=[id=online-recovery-text]
+wait:10
+click:[id=online-tab-settings]
+until:sel=[id=online-settings]
 # (from a row to the tab bar, then out)
 key:Escape
 wait:10

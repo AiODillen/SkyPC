@@ -45,13 +45,25 @@ void save_cfg() {
     if (app().save_settings) app().save_settings();
 }
 
-void note(const std::string& title, const std::string& text) {
-    push_toast({"info", title, text, std::chrono::seconds(5)});
+// A toast reads content that starts with '<' as markup, and tags may start with one: such text is never let through so.
+// Messages still begin with our own words.
+void note(const std::string& title, std::string text, const char* type = "info") {
+    if (!text.empty() && text.front() == '<') text.insert(0, " ");
+    push_toast({type, title, std::move(text), std::chrono::seconds(5)});
 }
 
 std::string trimmed(std::string s) {
     while (!s.empty() && s.front() == ' ') s.erase(s.begin());
     while (!s.empty() && s.back() == ' ') s.pop_back();
+    return s;
+}
+
+// The service's snapshot with the open games in our own order (the server shuffles every answer): friends first, by id.
+Snapshot fetch() {
+    Snapshot s = netapp::snapshot();
+    std::sort(s.listings.begin(), s.listings.end(), [](const skyonline::Listing& a, const skyonline::Listing& b) {
+        return a.friend_ != b.friend_ ? a.friend_ : a.id < b.id;
+    });
     return s;
 }
 
@@ -155,6 +167,7 @@ private:
     bool editing() const;
     Rml::Element* element(const std::string& id) const;
 
+    bool mRebuilding = false;
     Snapshot mSnap;
     std::string mSignature;
     std::vector<Row> mRows;
@@ -175,7 +188,8 @@ OnlineWindow::OnlineWindow() {
     add_tab("Account", [this](Rml::Element* c) { build_account(c); });
     add_tab("Friends", [this](Rml::Element* c) { build_friends(c); });
     add_tab("Find a game", [this](Rml::Element* c) {
-        netapp::post(Command::refresh_listings());
+        // Only when the player chooses the tab: a page built again (the answer arrived, say) must not ask again.
+        if (!mRebuilding) netapp::post(Command::refresh_listings());
         build_find(c);
     });
     add_tab("My game", [this](Rml::Element* c) { build_game(c); });
@@ -195,7 +209,7 @@ void OnlineWindow::hide(bool close) {
 // ---- building ----
 
 OnlineWindow::Panes OnlineWindow::open_page(Rml::Element* content, Page page, const char* id) {
-    mSnap = netapp::snapshot();
+    mSnap = fetch();
     mSignature = signature(mSnap);
     mRows.clear();
     Panes p{add_child<Pane>(content, Pane::Type::Controlled), add_child<Pane>(content, Pane::Type::Uncontrolled)};
@@ -277,6 +291,17 @@ void OnlineWindow::build_account(Rml::Element* content) {
         };
     };
 
+    const auto recovery_row = [&] {
+        button_row(p, "online-recovery-show", "Show recovery key",
+                   with_privacy("The recovery key brings this account to another computer. Whoever has it can be you."),
+                   [this] {
+                       confirm("Recovery key",
+                               "The recovery key IS your account: whoever reads it can use it. Do not show it on a stream, "
+                               "in a screenshot or to anyone.",
+                               "Show key", "online-recovery-reveal", [this] { show_recovery(); });
+                   });
+    };
+
     if (mSnap.state == ServiceState::Registering) {
         button_row(p, "online-cancel-register", "Cancel", with_privacy("Stops creating the account."),
                    [] { netapp::post(Command::cancel_register()); });
@@ -299,14 +324,7 @@ void OnlineWindow::build_account(Rml::Element* content) {
                                    "Forget", "online-forget-yes", [] { netapp::post(Command::forget_account()); }, true);
                        });
         }
-        button_row(p, "online-recovery-show", "Show recovery key",
-                   with_privacy("The recovery key brings this account to another computer. Whoever has it can be you."),
-                   [this] {
-                       confirm("Recovery key",
-                               "The recovery key IS your account: whoever reads it can use it. Do not show it on a stream, "
-                               "in a screenshot or to anyone.",
-                               "Show key", "online-recovery-reveal", [this] { show_recovery(); });
-                   });
+        recovery_row();
         button_row(p, "online-delete", "Delete account",
                    with_privacy("Asks the server to delete your account. Deleting your account does not lift a ban."),
                    [this] {
@@ -334,6 +352,8 @@ void OnlineWindow::build_account(Rml::Element* content) {
                    },
                    [this] { return mName.empty(); });
     }
+    // Online play off or restarting: the account is not shown, but its key can still be saved (before an import, say).
+    if (mSnap.own_tag.empty() && mSnap.state != ServiceState::NeedsAccount && netapp::has_account_key()) recovery_row();
     button_row(p, "online-import-clipboard", "Import from clipboard",
                with_privacy("Brings an account here from its recovery key, copied to the clipboard."),
                [this] { import_from(true); });
@@ -348,8 +368,7 @@ void OnlineWindow::build_friends(Rml::Element* content) {
              [](std::string v) {
                  if (v.empty() || v == "Name#1234") return;
                  if (!netui::valid_tag_input(v)) return note("Add a friend", "Type the whole tag, like Riolu#1234.");
-                 netapp::post(Command::friend_request(v));
-                 note("Friend request", "Asking " + clean_text(v, kTagChars) + ".");
+                 if (netapp::post(Command::friend_request(v))) note("Friend request", "Asking " + clean_text(v, kTagChars) + ".");
              },
              "Type your friend's tag. They have to accept.", 45);
 
@@ -389,8 +408,7 @@ void OnlineWindow::build_friends(Rml::Element* content) {
                 pane.add_text(shown + ": " + status);
                 action(pane, "online-act-invite", "Invite to my game",
                        [tag, shown] {
-                           netapp::post(Command::invite(tag));
-                           note("Invitation", "Inviting " + shown + ".");
+                           if (netapp::post(Command::invite(tag))) note("Invitation", "Inviting " + shown + ".");
                        },
                        [online] { return !online; });
                 std::string room, listing;
@@ -403,12 +421,12 @@ void OnlineWindow::build_friends(Rml::Element* content) {
                         netapp::post(room.empty() ? Command::join_listing(listing) : Command::accept_invite(room));
                     });
                 action(pane, "online-act-hide", "Appear offline to them", [tag, shown] {
-                    netapp::post(Command::hide(tag, true));
-                    note("Appear offline", shown + " now sees you as offline.");
+                    if (netapp::post(Command::hide(tag, true)))
+                        note("Appear offline", "You now appear offline to " + shown + ".");
                 });
                 action(pane, "online-act-show", "Appear online to them again", [tag, shown] {
-                    netapp::post(Command::hide(tag, false));
-                    note("Appear online", shown + " sees your status again.");
+                    if (netapp::post(Command::hide(tag, false)))
+                        note("Appear online", "Your status is shown to " + shown + " again.");
                 });
                 action(pane, "online-act-remove", "Remove friend", [this, tag, shown] {
                     confirm("Remove friend", "Remove " + shown + " from your friends?", "Remove", "online-remove-yes",
@@ -435,8 +453,7 @@ void OnlineWindow::build_friends(Rml::Element* content) {
              [](std::string v) {
                  if (v.empty() || v == "Name#1234") return;
                  if (!netui::valid_tag_input(v)) return note("Unblock", "Type the whole tag, like Riolu#1234.");
-                 netapp::post(Command::friend_unblock(v));
-                 note("Unblock", "Unblocking " + clean_text(v, kTagChars) + ".");
+                 if (netapp::post(Command::friend_unblock(v))) note("Unblock", "Unblocking " + clean_text(v, kTagChars) + ".");
              },
              "Type the tag of a player you blocked.", 45);
     button_row(p, "online-friends-refresh", "Refresh", [](Pane& pane) { pane.add_text("Asks the server again."); },
@@ -463,7 +480,7 @@ void OnlineWindow::build_find(Rml::Element* content) {
     for (const auto& l : mSnap.listings) {
         const bool other_version = l.build != build || (!rom.empty() && l.rom != rom);
         const std::string value = (l.friend_ ? "Friend, " : "") + (other_version ? std::string("other version") : free_text(l.free));
-        row(p, "online-listing-" + std::to_string(n++), "listing:" + l.id, netui::preset_title(l.preset),
+        auto& entry = row(p, "online-listing-" + std::to_string(n++), "listing:" + l.id, netui::preset_title(l.preset),
             [value] { return Rml::String(value); }, [this, l, other_version](Pane& pane) {
                 pane.add_text(netui::preset_title(l.preset))->SetClass("online-title", true);
                 pane.add_text(std::string("Host: ") + (l.tag ? clean_text(*l.tag, kTagChars) : std::string("not shown")) +
@@ -479,6 +496,7 @@ void OnlineWindow::build_find(Rml::Element* content) {
                        [full, other_version] { return full || other_version; });
                 report_buttons(pane, "Report this game", [id](int r) { return Command::report_listing(id, r); });
             });
+        entry.root()->SetAttribute("listing", l.id);
     }
 }
 
@@ -728,8 +746,7 @@ void OnlineWindow::report_buttons(Pane& pane, const std::string& heading, std::f
     for (const auto& reason : netui::kReasons) {
         const int code = reason.code;
         action(pane, "online-report-" + std::to_string(code), std::string(reason.label), [command, code] {
-            netapp::post(command(code));
-            note("Report", "Sending your report. Reports only mute, never ban.");
+            if (netapp::post(command(code))) note("Report", "Sending your report. Reports only mute, never ban.");
         });
     }
 }
@@ -825,7 +842,7 @@ std::string OnlineWindow::signature(const Snapshot& s) const {
     add("|");
     for (const auto& i : s.invites) add(i.room), add(i.tag);
     add("|");
-    for (const auto& l : s.listings) add(l.id), num(l.free), num(l.preset);
+    for (const auto& l : s.listings) add(l.id), num(l.free), num(l.preset), num(l.friend_), num(l.place), add(l.tag.value_or(""));
     add("|");
     for (const auto& j : s.join_requests) add(j.id), add(j.tag);
     add("|");
@@ -857,10 +874,12 @@ void OnlineWindow::rebuild() {
     for (const Row& r : mRows)
         if (r.id == focused_id) focused_key = r.key;
     const std::string selected = mSelected;
+    const bool was = std::exchange(mRebuilding, true);
     bool pinned = false;  // the chosen row stays chosen while the mouse passes over others
     for (const Row& r : mRows)
         if (r.key == selected) pinned = r.component->selected();
     refresh_active_tab();
+    mRebuilding = was;
     if (!inside) return;
     const auto find = [this](const std::string& key) -> Rml::Element* {
         for (const Row& r : mRows)
@@ -880,12 +899,16 @@ void OnlineWindow::rebuild() {
 // Texts that change without the page changing.
 void OnlineWindow::live_text() {
     if (auto* result = element("online-test-result")) set_text_content(result, netapp::connection_result());
+    if (netapp::fake())  // (for the UI tests: what was sent)
+        for (const auto& [name, count] : netapp::fake_sent()) mRoot->SetAttribute("sent-" + name, std::to_string(count));
 }
 
 void OnlineWindow::update() {
-    if (const std::string notice = netapp::take_notice(); !notice.empty()) note("Online", clean_text(notice, kMessageChars));
+    bool failed = false;
+    if (const std::string notice = netapp::take_notice(&failed); !notice.empty())
+        note("Online", clean_text(notice, kMessageChars), failed ? "warning" : "info");
     if (top_document() == this && !editing()) {
-        const Snapshot now = netapp::snapshot();
+        const Snapshot now = fetch();
         if (signature(now) != mSignature) rebuild();
     }
     live_text();

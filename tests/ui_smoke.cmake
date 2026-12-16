@@ -6,9 +6,11 @@ endif()
 set(work "${CMAKE_CURRENT_BINARY_DIR}/${NAME}")  # (-DNAME=: a folder of its own per test)
 file(REMOVE_RECURSE "${work}")
 file(MAKE_DIRECTORY "${work}")
+file(WRITE "${work}/bad-recovery.txt" "not a recovery key\n")  # (online_ui_real chooses it; the run's working folder)
 execute_process(
   COMMAND "${FFCC}" --prelaunch --first-run --no-settings --data-dir "${work}/data"
           --ui-script "${SCRIPT}" --ui-shots "${work}/shots" ${ARGS}
+  WORKING_DIRECTORY "${work}"
   RESULT_VARIABLE result
   ERROR_VARIABLE err
   OUTPUT_VARIABLE out
