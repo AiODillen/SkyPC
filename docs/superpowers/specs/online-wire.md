@@ -201,7 +201,7 @@ Events (`type` field, snake case):
 | `friend_accepted` | `tag` | your request was accepted (or both asked) |
 | `friend_online` | `tag` | a friend came online (at most once per 30 s per friend) |
 | `join_request` | `id`, `tag`, `key_hash` (64 hex) | someone wants to join your listing: answer with `POST /v1/joins/{id}/answer`; `key_hash` is the asker's key hash (see "Guest key hash" in 2.7) |
-| `join_accepted` | `ticket` (32 hex), `host_key_hash` (64 hex) | the host accepted: redeem the ticket at the relay within 30 s; `host_key_hash` is the host's key hash (see "Host key hash" in 2.7) |
+| `join_accepted` | `ticket` (32 hex), `host_key_hash` (64 hex), `tag` | the host accepted: redeem the ticket at the relay within 30 s; `host_key_hash` is the host's key hash (see "Host key hash" in 2.7); `tag` is the host's tag as registered, what the guest pins that key to (sent also when the listing did not show it) |
 | `join_declined` | `id` | refused, lapsed, or the listing went away (one event for every reason) |
 | `invite` | `room`, `tag` | a friend invites you: `POST /v1/rooms/{room}/invite/accept` |
 
@@ -242,7 +242,7 @@ compatibility gate). Below the minimum, or missing: `426 upgrade_required` with 
   A host who deleted its account cannot answer, and its undelivered events are dropped (a queued `join_accepted`
   from it is never delivered); an invitation to its room answers `404 not_found`. The field is never sent for a room that
   no longer has a host; the hash stays valid for the key it names, so it needs no refresh while the guest joins.
-  Examples: `{"type":"join_accepted","ticket":"9f0c…(32 hex)","host_key_hash":"7a1d…(64 hex)"}` and `{"room":"…","ticket":"…","slot":2,"host_key_hash":"7a1d…"}`.
+  Examples: `{"type":"join_accepted","ticket":"9f0c…(32 hex)","host_key_hash":"7a1d…(64 hex)","tag":"Mew#0042"}` and `{"room":"…","ticket":"…","slot":2,"host_key_hash":"7a1d…"}`.
 - **Guest key hash.** The relay's PEER message names a guest by its key hash only; the host learns which tag that is from
   this API. `key_hash` (exactly 64 lowercase hex digits, never all zero) is in the answers by which a host learns who may
   join its room: the `join_request` event (the asker's, to the listing's host alone; so a listing host learns an asker's

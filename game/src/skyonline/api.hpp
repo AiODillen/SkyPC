@@ -112,7 +112,7 @@ struct PresenceState {
 struct Event {
     enum class Type { FriendRequest, FriendAccepted, FriendOnline, JoinRequest, JoinAccepted, JoinDeclined, Invite };
     Type type = Type::FriendRequest;
-    std::string tag;     // FriendRequest, FriendAccepted, FriendOnline, JoinRequest, Invite
+    std::string tag;     // FriendRequest, FriendAccepted, FriendOnline, JoinRequest, JoinAccepted (the host's), Invite
     std::string id;      // JoinRequest, JoinDeclined: the pending join id (32 hex)
     std::string room;    // Invite: 32 hex
     Id16 ticket{};       // JoinAccepted

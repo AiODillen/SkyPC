@@ -337,7 +337,7 @@ async fn one_listing_per_player() {
 #[tokio::test]
 async fn join_creates_no_ticket_until_host_accepts() {
     let mut e = env();
-    let (h, _) = e.user(1, "Host").await;
+    let (h, h_tag) = e.user(1, "Host").await;
     let (j, j_tag) = e.user(2, "Joiner").await;
     let id = e.publish(&h, listing(2, false)).await;
     let (room, _) = e.room_for(&h, &id).await;
@@ -366,7 +366,8 @@ async fn join_creates_no_ticket_until_host_accepts() {
     assert_eq!(hkh, hex(&Sha256::digest(pk(&h))));
     assert!(hkh.len() == 64 && hkh.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
     assert_ne!(hkh, hex(&finder::key_hash(&pk(&j))), "the host's hash, not the joiner's");
-    assert_eq!(accepted[0].as_object().unwrap().len(), 3, "type, ticket, host_key_hash: {:?}", accepted[0]);
+    assert_eq!(accepted[0]["tag"].as_str(), Some(h_tag.as_str()), "the host's own tag, hidden listing or not");
+    assert_eq!(accepted[0].as_object().unwrap().len(), 4, "type, ticket, host_key_hash, tag: {:?}", accepted[0]);
     assert_eq!(e.finder.tickets().len(), tickets_before + 1);
     assert_eq!(e.free_of(&j, &id).await, Some(1));
     let slot = e.redeem(&ticket, &j).unwrap();

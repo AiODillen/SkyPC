@@ -97,6 +97,8 @@ pub enum Event {
         /// not trusted for it: the guest compares it with PEER slot 0.
         #[serde(with = "hexn")]
         host_key_hash: [u8; 32],
+        /// The host's tag as registered: what the guest pins the host's key to.
+        tag: String,
     },
     /// Your join request will not be answered: refused, lapsed or the listing went away. The
     /// same event for every reason ([`crate::finder`]).
@@ -989,11 +991,11 @@ mod tests {
 
     #[test]
     fn event_json_shape() {
-        let e = Event::JoinAccepted { ticket: [0xab; 16], host_key_hash: [0xcd; 32] };
+        let e = Event::JoinAccepted { ticket: [0xab; 16], host_key_hash: [0xcd; 32], tag: "Mew#0042".into() };
         let s = serde_json::to_string(&e).unwrap();
         assert_eq!(
             s,
-            format!("{{\"type\":\"join_accepted\",\"ticket\":\"{}\",\"host_key_hash\":\"{}\"}}", "ab".repeat(16), "cd".repeat(32))
+            format!("{{\"type\":\"join_accepted\",\"ticket\":\"{}\",\"host_key_hash\":\"{}\",\"tag\":\"Mew#0042\"}}", "ab".repeat(16), "cd".repeat(32))
         );
         assert_eq!(serde_json::from_str::<Event>(&s).unwrap(), e);
         let e = Event::JoinRequest { id: "ab".repeat(16), tag: "Ash#1234".into(), key_hash: [0xef; 32] };

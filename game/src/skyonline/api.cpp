@@ -396,6 +396,11 @@ std::optional<std::vector<Event>> events(const json::Value& v, std::string* why)
             if (!t || !h) return std::nullopt;
             ev.ticket = *t;
             ev.host_key_hash = *h;
+            if (e.find("tag")) {  // the host's (absent: the join cannot pin and fails)
+                auto tag = tag_of(e, "tag", why);
+                if (!tag) return std::nullopt;
+                ev.tag = *tag;
+            }
         } else if (*type == "join_declined") {
             ev.type = Event::Type::JoinDeclined;
             auto id = id_of(e, "id", why);

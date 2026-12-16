@@ -7,7 +7,7 @@
 //! | `DELETE /v1/listings/{id}` | `204`, always |
 //! | `POST /v1/listings/{id}/heartbeat` | `200 {"ok", "free"}`; `404` unless the caller's live listing |
 //! | `POST /v1/listings/{id}/join` | `202 {"pending_id"}`; the host gets [`Event::JoinRequest`] (with the asker's `key_hash`) |
-//! | `POST /v1/joins/{pending_id}/answer {accept}` | `200 {"ok"}` (host only); the joiner gets [`Event::JoinAccepted`] (ticket and the host's `host_key_hash`) or [`Event::JoinDeclined`] |
+//! | `POST /v1/joins/{pending_id}/answer {accept}` | `200 {"ok"}` (host only); the joiner gets [`Event::JoinAccepted`] (ticket, the host's `host_key_hash` and `tag`) or [`Event::JoinDeclined`] |
 //! | `POST /v1/rooms {listing_id}` or `{invite_tag}` | `201 {"room", "ticket", "slot": 0}`: the host's own ticket (again for its existing room); with `invite_tag` also the invitee's `"tag"` and `"key_hash"` |
 //! | `POST /v1/rooms/{id}/invite {tag}` | `200 {"ok", "tag", "key_hash"}`: invites one more friend to the caller's room; `tag` (as registered) and `key_hash` are the invitee's |
 //! | `POST /v1/rooms/{id}/invite/accept` | `200 {"room", "ticket", "slot", "host_key_hash"}` for the invited friend |
@@ -2302,11 +2302,19 @@ pub async fn answer(
     let Ok(b) = serde_json::from_slice::<AnswerBody>(&body) else { return invalid(now) };
     let Some(pid) = parse_id(&id) else { return not_found(now) };
     let finder = st.finder();
+    // The host's own tag goes with the acceptance: the guest pins the host's key to it (also for
+    // a listing that does not show it: whoever plays with the host knows who it is).
+    let mut own_tag = String::new();
     if b.accept {
         // The relation may have changed since the request: look again.
         let Some(joiner) = finder.joiner_of(&me, &pid, now) else { return not_found(now) };
-        match st.store().call_async(move |db| db.relation(&me, &joiner)).await {
-            Ok(Ok((_, false))) if !st.store().cache().banned(&joiner) => {}
+        match st
+            .store()
+            .call_async(move |db| Ok::<_, crate::store::FriendError>((db.relation(&me, &joiner)?, db.tag_of(me)?)))
+            .await
+        {
+            Ok(Ok(((_, false), Some(t)))) if !st.store().cache().banned(&joiner) => own_tag = t.to_string(),
+            Ok(Ok(((_, false), None))) => return error_response(AuthError::UnknownKey, now),
             Ok(Ok(_)) => {
                 finder.drop_silently(&pid);
                 return not_found(now);
@@ -2317,7 +2325,7 @@ pub async fn answer(
     match finder.answer(&me, &pid, b.accept, now) {
         Ok(accepted) => {
             if let Some((joiner, ticket)) = accepted {
-                st.hub().push_from(joiner, Some(me), Event::JoinAccepted { ticket, host_key_hash: key_hash(&me) });
+                st.hub().push_from(joiner, Some(me), Event::JoinAccepted { ticket, host_key_hash: key_hash(&me), tag: own_tag });
             }
             Json(serde_json::json!({ "ok": true })).into_response()
         }
