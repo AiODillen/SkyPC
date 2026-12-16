@@ -82,6 +82,10 @@ pub enum Event {
         id: String,
         /// The asker's tag.
         tag: String,
+        /// The asker's key hash, 64 hex digits: SHA-256 of the Ed25519 key that signed the
+        /// request (verified at registration). What the relay announces in PEER for this guest.
+        #[serde(with = "hexn")]
+        key_hash: [u8; 32],
     },
     /// Your join request was accepted ([`crate::finder`]).
     JoinAccepted {
@@ -992,11 +996,13 @@ mod tests {
             format!("{{\"type\":\"join_accepted\",\"ticket\":\"{}\",\"host_key_hash\":\"{}\"}}", "ab".repeat(16), "cd".repeat(32))
         );
         assert_eq!(serde_json::from_str::<Event>(&s).unwrap(), e);
-        let e = Event::JoinRequest { id: "ab".repeat(16), tag: "Ash#1234".into() };
+        let e = Event::JoinRequest { id: "ab".repeat(16), tag: "Ash#1234".into(), key_hash: [0xef; 32] };
+        let s = serde_json::to_string(&e).unwrap();
         assert_eq!(
-            serde_json::to_string(&e).unwrap(),
-            format!(r#"{{"type":"join_request","id":"{}","tag":"Ash#1234"}}"#, "ab".repeat(16))
+            s,
+            format!(r#"{{"type":"join_request","id":"{}","tag":"Ash#1234","key_hash":"{}"}}"#, "ab".repeat(16), "ef".repeat(32))
         );
+        assert_eq!(serde_json::from_str::<Event>(&s).unwrap(), e);
         let e = Event::JoinDeclined { id: "cd".repeat(16) };
         assert_eq!(serde_json::to_string(&e).unwrap(), format!(r#"{{"type":"join_declined","id":"{}"}}"#, "cd".repeat(16)));
     }

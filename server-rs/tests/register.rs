@@ -187,6 +187,86 @@ impl Env {
     }
 }
 
+/// For one skew after a start every signed request is `401 clock` with `Retry-After` (wire doc
+/// 2.2): `POST /v1/register` (which has its own check) like every route behind the middleware.
+/// A wrong client clock gets no `Retry-After`.
+#[tokio::test]
+async fn warm_up_every_signed_route_says_retry_after() {
+    let mut e = env();
+    let k = sk(9);
+    let registered = sk(10);
+    e.register_ok(&registered, "Warm").await;
+    // Back to 5 s after the start: a fresh process over the same store.
+    let clock = Arc::new(TestClock::new(T0));
+    let state = AppState::new(&cfg(), clock.clone() as Arc<dyn Clock>, e.store.clone()).unwrap();
+    clock.advance(5_000);
+    e.app = router(state);
+    e.clock = clock;
+    let id = "ab".repeat(16);
+    let routes: Vec<(&str, String)> = [
+        ("POST", "/v1/me/rename"),
+        ("DELETE", "/v1/me"),
+        ("GET", "/v1/friends"),
+        ("GET", "/v1/friends/requests"),
+        ("POST", "/v1/friends/requests/clear"),
+        ("POST", "/v1/friends/request"),
+        ("POST", "/v1/friends/accept"),
+        ("POST", "/v1/friends/remove"),
+        ("POST", "/v1/friends/block"),
+        ("POST", "/v1/friends/unblock"),
+        ("POST", "/v1/friends/hide"),
+        ("POST", "/v1/reports"),
+        ("POST", "/v1/presence"),
+        ("GET", "/v1/events?wait=1"),
+        ("POST", "/v1/listings"),
+        ("GET", "/v1/listings"),
+        ("POST", "/v1/rooms"),
+    ]
+    .into_iter()
+    .map(|(m, p)| (m, p.to_string()))
+    .chain([
+        ("DELETE", format!("/v1/listings/{id}")),
+        ("POST", format!("/v1/listings/{id}/heartbeat")),
+        ("POST", format!("/v1/listings/{id}/join")),
+        ("POST", format!("/v1/joins/{id}/answer")),
+        ("POST", format!("/v1/rooms/{id}/invite")),
+        ("POST", format!("/v1/rooms/{id}/invite/accept")),
+    ])
+    .collect();
+    let check = |route: String, resp: Response| async move {
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "{route}");
+        assert_eq!(resp.headers().get("retry-after").and_then(|v| v.to_str().ok()), Some("56"), "{route}");
+        assert!(resp.headers().contains_key("x-server-time"), "{route}");
+        assert_eq!(body_json(resp).await["error"], "clock", "{route}");
+    };
+    for (i, (method, pq)) in routes.iter().enumerate() {
+        let r = e.signed(&registered, method, pq, b"", addr(20 + u8::try_from(i).unwrap()));
+        let resp = e.send(r).await;
+        check(format!("{method} {pq}"), resp).await;
+    }
+    let resp = e.register(&k, "Cold", addr(2)).await;
+    check("POST /v1/register".to_string(), resp).await;
+    // A wrong client clock is not the warm-up: no Retry-After, on register too.
+    let ch = e.challenge(addr(3)).await;
+    let pow = solve_pow(&ch, &pk(&k));
+    let now = e.now();
+    let mut r = e.register_req(&k, "Cold", &ch, pow, addr(3));
+    let body = to_bytes(std::mem::replace(r.body_mut(), Body::empty()), 1 << 16).await.unwrap();
+    let (n, ts, kid) = (e.nonce(), now - 10 * SKEW, key_id(&pk(&k)));
+    let sig = k.sign(&canonical(AUD, "POST", "/v1/register", &body, ts, &n, &kid)).to_bytes();
+    for (h, v) in [(auth::HDR_TS, ts.to_string()), (auth::HDR_NONCE, hex(&n)), (auth::HDR_SIG, hex(&sig))] {
+        r.headers_mut().insert(h, v.parse().unwrap());
+    }
+    *r.body_mut() = Body::from(body);
+    let resp = e.send(r).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert!(resp.headers().get("retry-after").is_none());
+    assert_eq!(body_json(resp).await["error"], "clock");
+    // Past the warm-up the same registration works.
+    e.clock.advance(56_000);
+    assert_eq!(e.register(&k, "Cold", addr(2)).await.status(), StatusCode::OK);
+}
+
 #[tokio::test]
 async fn register_requires_valid_pow_covering_challenge_and_pubkey() {
     let mut e = env();

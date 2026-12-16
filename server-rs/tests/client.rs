@@ -136,6 +136,8 @@ async fn game(name: &str) -> Game {
     let (_room, host_ticket) = host.create_room(&lid).await;
     let jr = host.wait_event("join_request", 5).await;
     assert_eq!((jr["id"].clone(), jr["tag"].clone()), (json!(pending), json!(guest.tag)));
+    // The server names the asker's key hash (the one PEER later announces for its slot).
+    assert_eq!(jr["key_hash"], json!(testclient::hex(&testclient::sha256(&guest.key.verifying_key().to_bytes()))), "{jr}");
     assert_eq!(host.answer(&pending, true).await.status, 200);
     let ja = guest.wait_event("join_accepted", 5).await;
     let guest_ticket = testclient::unhex16(ja["ticket"].as_str().unwrap());
@@ -154,6 +156,7 @@ async fn game(name: &str) -> Game {
     assert_eq!(hc.peers[&1], guest.key_hash(), "PEER carries the key hash the host checks");
     assert_eq!(gc.peers[&0], host.key_hash());
     assert_eq!(testclient::hex(&gc.peers[&0]), ja["host_key_hash"].as_str().unwrap(), "relay PEER agrees with the server's answer");
+    assert_eq!(testclient::hex(&hc.peers[&1]), jr["key_hash"].as_str().unwrap(), "relay PEER agrees with the join request");
 
     // End-to-end key exchange through the relay: KEYX up, SESS down.
     let xsk = testclient::sha256(b"guest x25519 secret");
@@ -250,6 +253,35 @@ async fn two_players_exchange_encrypted_packets_through_relay_and_server_cannot_
     sealed[20] ^= 1;
     assert!(g.ge.open(0, &sealed).is_none(), "an altered byte");
     assert!(!g.htap.saw(&pt) && !g.gtap.saw(&pt));
+    let _ = std::fs::remove_dir_all(&g.dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invite_answer_key_hash_is_what_the_relay_announces() {
+    let mut g = game("invitehash").await;
+    let mut pal = Player::new(3, g.host.api, AUD, g.clock.clone());
+    assert_eq!(pal.register("Brock").await.status, 200);
+    g.clock.advance(31 * 60_000);
+    assert_eq!(pal.friend("request", &g.host.tag.clone()).await.status, 200);
+    assert_eq!(g.host.friend("accept", &pal.tag.clone()).await.status, 200);
+    // A second room of the host, for the friend.
+    let r = g.host.signed("POST", "/v1/rooms", Some(json!({ "invite_tag": pal.tag }))).await;
+    assert_eq!(r.status, 201, "{:?}", r.json());
+    let room = r.json()["room"].as_str().unwrap().to_string();
+    let host_ticket = testclient::unhex16(r.json()["ticket"].as_str().unwrap());
+    let r = g.host.signed("POST", &format!("/v1/rooms/{room}/invite"), Some(json!({ "tag": pal.tag }))).await;
+    assert_eq!(r.status, 200, "{:?}", r.json());
+    let named = r.json()["key_hash"].as_str().unwrap().to_string();
+    assert_eq!(named, testclient::hex(&testclient::sha256(&pal.key.verifying_key().to_bytes())));
+    let r = pal.signed("POST", &format!("/v1/rooms/{room}/invite/accept"), None).await;
+    let guest_ticket = testclient::unhex16(r.json()["ticket"].as_str().unwrap());
+    let hs = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let gs = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let relay = g.server.as_ref().unwrap().relay;
+    let mut hc = RelayClient::join(hs, relay, &g.host.key, &host_ticket).await.unwrap();
+    let _gc = RelayClient::join(gs, relay, &pal.key, &guest_ticket).await.unwrap();
+    hc.wait_for(|r| matches!(r, Relayed::Peer { slot: 1, event: peer::JOINED, .. }), WAIT).await.unwrap();
+    assert_eq!(testclient::hex(&hc.peers[&1]), named, "relay PEER agrees with the invite answer");
     let _ = std::fs::remove_dir_all(&g.dir);
 }
 

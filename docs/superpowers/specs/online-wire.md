@@ -93,9 +93,9 @@ Checks, in this order (a client sees only the first failure):
 `401 clock` **without** `Retry-After` the client sets `offset = X-Server-Time - local time`, adds it to every later
 `ts`, and retries once with a new nonce.
 
-**Warm-up after a server start.** For one skew (about 60 s) after every start, every signed request answers
-`401 clock` **with** `Retry-After: <seconds>`. This is deliberate (the old process's nonce memory is gone). The client
-waits `Retry-After` and retries; it does not change its clock offset.
+**Warm-up after a server start.** For one skew (about 60 s) after every start, every signed request (`POST
+/v1/register` included) answers `401 clock` **with** `Retry-After: <seconds>`. This is deliberate (the old process's
+nonce memory is gone). The client waits `Retry-After` and retries; it does not change its clock offset.
 
 ### 2.3 Errors
 
@@ -172,8 +172,8 @@ writes 30/min (burst 10), reads 60/min.
 | --- | --- | --- |
 | `POST /v1/reports` (signed) | `{"tag": "Name#1234", "reason": u8}` or `{"listing_id": hex32, "reason": u8}` | `200 {"ok": true}` |
 
-Exactly one of `tag` and `listing_id`. Report a room member by the tag the relay's PEER message gave; report an
-anonymous host (a listing without a tag) by its `listing_id`. `reason` is a preset: 1 harassment, 2 cheating, 3
+Exactly one of `tag` and `listing_id`. Report a room member by the tag you know for the key hash the relay's PEER
+message gave (2.7, "Guest key hash" and "Host key hash"); report an anonymous host (a listing without a tag) by its `listing_id`. `reason` is a preset: 1 harassment, 2 cheating, 3
 inappropriate name, 4 spam, 5 other. There is no free text, address or chat content in a report: the server keeps the
 reported key, your key, the codes (for a listing, its preset id) and the time for 30 days (also if the reported player
 deletes their account; reports you made go with your own account). Every well-formed report answers the same `200`, and
@@ -200,7 +200,7 @@ Events (`type` field, snake case):
 | `friend_request` | `tag` | someone asked to be your friend |
 | `friend_accepted` | `tag` | your request was accepted (or both asked) |
 | `friend_online` | `tag` | a friend came online (at most once per 30 s per friend) |
-| `join_request` | `id`, `tag` | someone wants to join your listing: answer with `POST /v1/joins/{id}/answer` |
+| `join_request` | `id`, `tag`, `key_hash` (64 hex) | someone wants to join your listing: answer with `POST /v1/joins/{id}/answer`; `key_hash` is the asker's key hash (see "Guest key hash" in 2.7) |
 | `join_accepted` | `ticket` (32 hex), `host_key_hash` (64 hex) | the host accepted: redeem the ticket at the relay within 30 s; `host_key_hash` is the host's key hash (see "Host key hash" in 2.7) |
 | `join_declined` | `id` | refused, lapsed, or the listing went away (one event for every reason) |
 | `invite` | `room`, `tag` | a friend invites you: `POST /v1/rooms/{room}/invite/accept` |
@@ -221,7 +221,7 @@ compatibility gate). Below the minimum, or missing: `426 upgrade_required` with 
 | `POST /v1/listings/{id}/join` | - | `202 {"pending_id"}`; the host gets `join_request` |
 | `POST /v1/joins/{pending_id}/answer` | `{accept}` | `200 {"ok": true}` (host only); the joiner gets `join_accepted` or `join_declined` |
 | `POST /v1/rooms` | `{"listing_id"}` or `{"invite_tag"}` | `201 {"room", "ticket", "slot": 0}`: the host's own ticket (again for its live room) |
-| `POST /v1/rooms/{id}/invite` | `{tag}` | `200 {"ok": true}` |
+| `POST /v1/rooms/{id}/invite` | `{tag}` | `200 {"ok": true, "key_hash"}` (the invitee's) |
 | `POST /v1/rooms/{id}/invite/accept` | - | `200 {"room", "ticket", "slot", "host_key_hash"}` |
 
 - `preset` indexes the server's preset phrase table, `tags` up to 3 distinct indices into its tag table (no free text;
@@ -243,6 +243,15 @@ compatibility gate). Below the minimum, or missing: `426 upgrade_required` with 
   from it is never delivered); an invitation to its room answers `404 not_found`. The field is never sent for a room that
   no longer has a host; the hash stays valid for the key it names, so it needs no refresh while the guest joins.
   Examples: `{"type":"join_accepted","ticket":"9f0c…(32 hex)","host_key_hash":"7a1d…(64 hex)"}` and `{"room":"…","ticket":"…","slot":2,"host_key_hash":"7a1d…"}`.
+- **Guest key hash.** The relay's PEER message names a guest by its key hash only; the host learns which tag that is from
+  this API. `key_hash` (exactly 64 lowercase hex digits, never all zero) is in the two answers by which a host learns who
+  may join its room: the `join_request` event (the asker's, to the listing's host alone) and the answer of `POST
+  /v1/rooms/{id}/invite` (the invitee's, only for a successful invitation: the caller's own live room and an unblocked
+  friend; no error carries it). It is the **key hash** of section 1 over the key the server verified, never a value from a
+  client. The host keeps the pairs `key_hash` -> tag of the requests it accepts and the invitations it sends, and takes the
+  tag of a PEER from them: a PEER whose hash it cannot name gets no SESS. A client treats a missing, malformed or all-zero
+  `key_hash` as a bad response. The `invite` event and the `POST /v1/rooms {invite_tag}` answer carry no key hash: a host
+  that needs the invitee's calls `POST /v1/rooms/{id}/invite` (inviting the same friend again only renews the invitation).
 - Consent: a join request reserves nothing; only the host's accept makes a **ticket**: single use, bound to the joiner's
   key hash, valid 30 s, holding one slot. The host must have made the room (`POST /v1/rooms`) before accepting. An
   "auto-accept" setting is the client's: it answers every request itself.

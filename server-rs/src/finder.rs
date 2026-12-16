@@ -6,10 +6,10 @@
 //! | `GET /v1/listings?build=&place=` | `200 [listing]`: at most 50, friends' first, each group shuffled |
 //! | `DELETE /v1/listings/{id}` | `204`, always |
 //! | `POST /v1/listings/{id}/heartbeat` | `200 {"ok", "free"}`; `404` unless the caller's live listing |
-//! | `POST /v1/listings/{id}/join` | `202 {"pending_id"}`; the host gets [`Event::JoinRequest`] |
+//! | `POST /v1/listings/{id}/join` | `202 {"pending_id"}`; the host gets [`Event::JoinRequest`] (with the asker's `key_hash`) |
 //! | `POST /v1/joins/{pending_id}/answer {accept}` | `200 {"ok"}` (host only); the joiner gets [`Event::JoinAccepted`] (ticket and the host's `host_key_hash`) or [`Event::JoinDeclined`] |
 //! | `POST /v1/rooms {listing_id}` or `{invite_tag}` | `201 {"room", "ticket", "slot": 0}`: the host's own ticket (again for its existing room) |
-//! | `POST /v1/rooms/{id}/invite {tag}` | `200 {"ok"}`: invites one more friend to the caller's room |
+//! | `POST /v1/rooms/{id}/invite {tag}` | `200 {"ok", "key_hash"}`: invites one more friend to the caller's room; `key_hash` is the invitee's |
 //! | `POST /v1/rooms/{id}/invite/accept` | `200 {"room", "ticket", "slot", "host_key_hash"}` for the invited friend |
 //!
 //! A listing in `GET`: `{"id", "preset", "tags", "place", "slots", "free", "build", "rom",
@@ -2266,7 +2266,8 @@ pub async fn join(
         Ok((pid, tell)) => {
             let id = hex(&pid);
             if tell {
-                st.hub().push_from(host, Some(me), Event::JoinRequest { id: id.clone(), tag });
+                // The host alone hears the asker's key hash (to name the PEER that may follow).
+                st.hub().push_from(host, Some(me), Event::JoinRequest { id: id.clone(), tag, key_hash: key_hash(&me) });
                 // Dropped meanwhile (a block, the listing gone): take the notice back.
                 if !finder.pending_live(&pid) {
                     st.hub()
@@ -2403,7 +2404,9 @@ pub async fn create_room(
     }
 }
 
-/// `POST /v1/rooms/{id}/invite {tag}`: invite one more friend to the caller's room.
+/// `POST /v1/rooms/{id}/invite {tag}`: invite one more friend to the caller's room. The answer
+/// names the invitee's key hash; only a successful invitation (the caller's own live room, an
+/// unblocked friend) does, so this tells no one a key they could not already invite.
 pub async fn invite(
     State(st): State<AppState>,
     AuthedKey(me): AuthedKey,
@@ -2429,7 +2432,7 @@ pub async fn invite(
     match finder.invite(&me, &rid, friend, now) {
         Ok(()) => {
             st.hub().push_from(friend, Some(me), Event::Invite { room: hex(&rid), tag: mine });
-            Json(serde_json::json!({ "ok": true })).into_response()
+            Json(serde_json::json!({ "ok": true, "key_hash": hex(&key_hash(&friend)) })).into_response()
         }
         Err(e) => failure(e, now),
     }

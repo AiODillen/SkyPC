@@ -345,9 +345,10 @@ async fn join_creates_no_ticket_until_host_accepts() {
     let pending = e.join_ok(&j, &id).await;
     assert_eq!(pending.len(), 32);
     // The host hears about it at once, with the joiner's tag.
+    let jh = hex(&Sha256::digest(pk(&j)));
     assert_eq!(
         e.events(&h).await,
-        vec![json!({ "type": "join_request", "id": pending, "tag": j_tag })]
+        vec![json!({ "type": "join_request", "id": pending, "tag": j_tag, "key_hash": jh })]
     );
     // Nothing for the joiner, no ticket anywhere, no slot taken.
     assert_eq!(e.hub.queued(&pk(&j)), 0);
@@ -1387,6 +1388,66 @@ async fn host_key_hash_is_the_rooms_host_and_vanishes_with_a_deleted_host() {
     let r = e.req(&k, "POST", &format!("/v1/rooms/{groom}/invite/accept"), None).await;
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
     assert!(body_json(r).await.get("host_key_hash").is_none());
+}
+
+/// The guest's key hash (wire doc 2.7) reaches the host of the room only: in the `join_request`
+/// of somebody who asked to join, and in the answer of a successful invitation of a friend. No
+/// refusal carries it, and nobody else hears it.
+#[tokio::test]
+async fn guest_key_hash_reaches_the_host_only() {
+    let mut e = env();
+    let (h, h_tag) = e.user(1, "Host").await;
+    let (f, f_tag) = e.user(2, "Pal").await;
+    let (j, j_tag) = e.user(3, "Joiner").await;
+    let (v, v_tag) = e.user(4, "Viewer").await;
+    e.befriend(&h, &h_tag, &f, &f_tag).await;
+    e.befriend(&v, &v_tag, &f, &f_tag).await;
+    let jh = hex(&Sha256::digest(pk(&j)));
+    let fh = hex(&Sha256::digest(pk(&f)));
+    assert_eq!(jh, hex(&finder::key_hash(&pk(&j))));
+
+    let id = e.publish(&h, listing(3, false)).await;
+    let (room, _) = e.room_for(&h, &id).await;
+    let p = e.join_ok(&j, &id).await;
+    assert_eq!(e.events(&h).await, vec![json!({ "type": "join_request", "id": p, "tag": j_tag, "key_hash": jh })]);
+    assert!(e.events(&v).await.is_empty() && e.events(&f).await.is_empty() && e.events(&j).await.is_empty());
+    assert_eq!(e.answer(&h, &p, true).await.status(), StatusCode::OK);
+    let ticket = e.ticket_of(&j).await.unwrap();
+    assert_eq!(hex(&e.redeem(&ticket, &j).unwrap().key_hash), jh, "what the relay will announce");
+
+    // Refused invitations carry no hash: not a friend, an unknown tag, somebody else's room.
+    let path = format!("/v1/rooms/{room}/invite");
+    for (who, tag) in [(&h, &v_tag), (&h, &j_tag), (&h, &"Nobody#1234".to_string()), (&v, &f_tag), (&j, &f_tag)] {
+        let r = e.req(who, "POST", &path, Some(json!({ "tag": tag }))).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND, "{tag}");
+        let b = body_json(r).await;
+        assert!(b.get("key_hash").is_none() && b["error"] == "not_found", "{b}");
+    }
+    // Somebody who already holds a place: refused, no hash.
+    e.befriend(&h, &h_tag, &j, &j_tag).await;
+    let r = e.req(&h, "POST", &path, Some(json!({ "tag": j_tag }))).await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert!(body_json(r).await.get("key_hash").is_none());
+    e.events(&h).await;
+    e.events(&j).await;
+
+    // A friend: the answer names the invitee's hash; the invitee's event names nobody's.
+    let r = e.req(&h, "POST", &path, Some(json!({ "tag": f_tag }))).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(body_json(r).await, json!({ "ok": true, "key_hash": fh }));
+    assert_eq!(e.events(&f).await, vec![json!({ "type": "invite", "room": room, "tag": h_tag })]);
+    assert!(e.events(&h).await.is_empty());
+    let r = e.req(&f, "POST", &format!("/v1/rooms/{room}/invite/accept"), None).await;
+    let t = body_json(r).await["ticket"].as_str().unwrap().to_string();
+    assert_eq!(hex(&e.redeem(&t, &f).unwrap().key_hash), fh);
+
+    // A block in either direction: refused, no hash.
+    let (g, g_tag) = e.user(5, "Gal").await;
+    e.befriend(&h, &h_tag, &g, &g_tag).await;
+    e.block(&g, &h_tag).await;
+    let r = e.req(&h, "POST", &path, Some(json!({ "tag": g_tag }))).await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    assert!(body_json(r).await.get("key_hash").is_none());
 }
 
 #[tokio::test]

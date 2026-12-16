@@ -884,6 +884,22 @@ impl Auth {
         self.check_nonce(proven, h.ts, &h.nonce)
     }
 
+    /// The answer to a refused signed request: [`error_response`], plus `Retry-After` when the
+    /// post-start warm-up is the reason, so the client waits instead of correcting its clock.
+    /// Every signed route answers through this ([`require_signed`] and `register`).
+    #[must_use]
+    pub fn refusal(&self, err: AuthError) -> Response {
+        let now = self.now_ms();
+        let mut r = error_response(err, now);
+        if err == AuthError::TooOld
+            && let Some(secs) = self.warm_up_left_s(now)
+        {
+            r.headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(secs));
+        }
+        r
+    }
+
     /// The configured request body limit in bytes.
     #[must_use]
     pub fn body_limit(&self) -> usize {
@@ -1060,17 +1076,7 @@ impl Auth {
 pub async fn require_signed(State(auth): State<Arc<Auth>>, req: Request, next: Next) -> Response {
     match auth.check(req).await {
         Ok(req) => next.run(req).await,
-        Err(e) => {
-            let now = auth.now_ms();
-            let mut r = error_response(e, now);
-            if e == AuthError::TooOld
-                && let Some(secs) = auth.warm_up_left_s(now)
-            {
-                r.headers_mut()
-                    .insert(header::RETRY_AFTER, HeaderValue::from(secs));
-            }
-            r
-        }
+        Err(e) => auth.refusal(e),
     }
 }
 

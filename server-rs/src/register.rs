@@ -361,7 +361,8 @@ pub async fn register(State(st): State<AppState>, req: Request) -> Response {
     };
     let key = match auth.verify_register(gate, &parts.headers, parts.method.as_str(), &pq, &bytes, &public_key) {
         Ok(k) => k,
-        Err(e) => return error_response(e, now),
+        // (with `Retry-After` in the start-up warm-up, as every signed route)
+        Err(e) => return auth.refusal(e),
     };
     let store = st.store();
     if crate::auth::BanCheck::banned(&*store.cache(), &key) {
