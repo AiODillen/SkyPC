@@ -851,6 +851,7 @@ bool Pins::persist() {
 }
 
 Pins::PinResult Pins::check(const std::string& tag, const std::array<std::uint8_t, 32>& ed_pub) {
+    std::lock_guard<std::mutex> lk(m_);
     if (!valid_tag(tag)) {
         error_ = "The server sent a tag that cannot be pinned.";
         return PinResult::Invalid;
@@ -869,6 +870,7 @@ Pins::PinResult Pins::check(const std::string& tag, const std::array<std::uint8_
 }
 
 bool Pins::accept_change(const std::string& tag, const std::array<std::uint8_t, 32>& ed_pub) {
+    std::lock_guard<std::mutex> lk(m_);
     if (!valid_tag(tag)) return false;
     if (!keys_.count(tag) && keys_.size() >= kMaxPins) {
         error_ = "Too many pinned tags: this tag was not pinned.";
@@ -878,14 +880,34 @@ bool Pins::accept_change(const std::string& tag, const std::array<std::uint8_t, 
     return persist();
 }
 
+std::string Pins::tag_by_hash(const std::array<std::uint8_t, 32>& key_hash) const {
+    std::lock_guard<std::mutex> lk(m_);
+    std::string found;
+    for (const auto& [tag, pub] : keys_) {
+        if (key_hash_of(pub) != key_hash) continue;
+        if (!found.empty()) return {};
+        found = tag;
+    }
+    return found;
+}
+
+bool Pins::forget(const std::string& tag) {
+    std::lock_guard<std::mutex> lk(m_);
+    if (!keys_.erase(tag)) return false;
+    order_.erase(std::remove(order_.begin(), order_.end(), tag), order_.end());
+    return persist();
+}
+
 std::optional<std::array<std::uint8_t, 32>> Pins::pinned(const std::string& tag) const {
+    std::lock_guard<std::mutex> lk(m_);
     auto it = keys_.find(tag);
     if (it == keys_.end()) return std::nullopt;
     return it->second;
 }
 
-std::string Pins::fingerprint(const std::array<std::uint8_t, 32>& pub) {
-    Key32 h = key_hash_of(pub);
+std::string Pins::fingerprint(const std::array<std::uint8_t, 32>& pub) { return fingerprint_of_hash(key_hash_of(pub)); }
+
+std::string Pins::fingerprint_of_hash(const std::array<std::uint8_t, 32>& h) {
     std::string hex = hex_of(h.data(), 6);
     return hex.substr(0, 4) + " " + hex.substr(4, 4) + " " + hex.substr(8, 4);
 }

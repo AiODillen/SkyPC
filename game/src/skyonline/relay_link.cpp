@@ -16,6 +16,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <variant>
 
@@ -622,7 +623,9 @@ void RelayLink::on_gone(std::uint8_t reason) {
         emit(ev);
         return;
     }
-    close(left_ ? 2 : reason, LinkEvent::Kind::Closed, true);
+    // Idle (4: we were not heard for a while) and replaced (5): the credential may still resume the place, so the files stay
+    // (sweep_link_files removes them once it has expired).
+    close(left_ ? 2 : reason, LinkEvent::Kind::Closed, left_ || (reason != 4 && reason != 5));
 }
 
 void RelayLink::on_welcome(std::uint8_t slot, bool resumed) {
@@ -748,6 +751,10 @@ void RelayLink::on_peer(std::uint8_t slot, std::uint8_t event, const Key32& hash
         pending_keyx_.erase(slot);
         last_sess_.erase(slot);
         held_sess_.erase(slot);
+        if (host_ && (event == 2 || event == 3)) {  // gone for good (idle and replaced may come back: keep their place)
+            visits_.erase(slot);
+            reset_seat(slot);
+        }
         emit(ev);
     }
     // any other event code (a later protocol revision): nothing to do
@@ -786,6 +793,7 @@ void RelayLink::pin_event(std::uint8_t slot, Member& m, LinkEvent::Kind kind, co
     LinkEvent ev;
     ev.kind = kind;
     ev.slot = slot;
+    ev.key_hash = m.hash;
     ev.tag = m.tag;
     ev.text = why;
     emit(ev);
@@ -881,6 +889,12 @@ void RelayLink::flush_sess() {
     }
 }
 
+void RelayLink::reset_seat(std::uint8_t slot) {
+    if (!d_.seat_reset) return;  // (no seats behind the slots: what was received is still the caller's)
+    inbox_.erase(std::remove_if(inbox_.begin(), inbox_.end(), [&](const auto& p) { return p.first == slot; }), inbox_.end());
+    d_.seat_reset(slot);
+}
+
 void RelayLink::process_pending_keyx() {
     std::map<std::uint8_t, Bytes> todo;
     todo.swap(pending_keyx_);
@@ -928,6 +942,13 @@ void RelayLink::on_keyx(std::uint8_t from, const Bytes& body) {
         hoste_->take_other_sess();  // (discarded: they carry an epoch that includes this guest)
         rekey_pending_ = true;
         return;
+    }
+    Key32 x;
+    std::memcpy(x.data(), &body[33], 32);  // (KEYX: type, identity key 32, X25519 key 32, signature 64)
+    const auto visit = visits_.find(from);
+    if (visit == visits_.end() || visit->second != x) {  // another visit than the one this slot's messages belonged to
+        visits_[from] = x;
+        reset_seat(from);
     }
     const auto others = hoste_->take_other_sess();
     for (auto& [s, mm] : members_) mm.keyed = false;
@@ -1095,6 +1116,12 @@ bool RelayLink::report(std::uint8_t slot) {
     return true;
 }
 
+bool RelayLink::transfer() {
+    if (!host_ || state_ != LinkState::Ready || left_ || !relay_->transfer()) return false;
+    flush_out();
+    return true;
+}
+
 bool RelayLink::leave() {
     if (state_ == LinkState::Failed || state_ == LinkState::Closed || left_ || !relay_) return false;
     left_ = true;
@@ -1211,6 +1238,45 @@ bool RelayLink::load_guest_blob() {
     if (!g) return false;
     guest_.emplace(std::move(*g));
     return true;
+}
+
+void sweep_link_files(const std::filesystem::path& dir, std::uint64_t now_server_ms) {
+    namespace fs = std::filesystem;
+    constexpr auto kOld = std::chrono::minutes(10);  // the life of a resume credential
+    std::error_code ec;
+    std::vector<fs::path> files;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec)) files.push_back(it->path());
+    const auto old = [&](const fs::path& p) {
+        std::error_code e;
+        const auto t = fs::last_write_time(p, e);
+        return !e && fs::file_time_type::clock::now() - t > kOld;
+    };
+    const auto starts = [](const std::string& s, const char* with) { return s.rfind(with, 0) == 0; };
+    for (const fs::path& p : files) {
+        const auto u8 = p.filename().u8string();
+        const std::string name(u8.begin(), u8.end());
+        const bool e2e = starts(name, "online_e2e_"), relay = starts(name, "online_relay_");
+        if ((starts(name, "online_") || starts(name, "pins.json")) && name.find(".tmp") != std::string::npos) {
+            if (old(p)) fs::remove(p, ec);
+            continue;
+        }
+        if (p.extension() != ".bin" || (!e2e && !relay)) continue;
+        if (relay) {
+            Bytes f;
+            Credential c;
+            const bool good = read_file(p, f, 4096) && f.size() == kRelayFileLen &&
+                              std::memcmp(f.data(), kRelayMagic, 4) == 0 && crc32(f.data(), f.size() - 4) == get32(&f[f.size() - 4]) &&
+                              parse_credential(Bytes(f.begin() + 8, f.begin() + 8 + kCredentialLen),
+                                               Bytes(f.begin() + 8 + kCredentialLen, f.begin() + 8 + kCredentialLen + kRosterLen), c);
+            sodium_memzero(f.data(), f.size());
+            if (good ? c.expiry_ms > now_server_ms : !old(p)) continue;
+            fs::remove(p, ec);
+            fs::remove(dir / ("online_e2e_" + name.substr(13)), ec);  // (13: "online_relay_")
+        } else if (!fs::exists(dir / ("online_relay_" + name.substr(11)), ec) && old(p)) {  // (11: "online_e2e_")
+            fs::remove(p, ec);
+        }
+    }
 }
 
 }  // namespace skyonline

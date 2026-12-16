@@ -1,4 +1,5 @@
 #include "skyonline/service.hpp"
+#include "skyonline/wire.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -237,6 +238,7 @@ struct Service::Impl {
     ServiceOptions opts;
     bool opts_changed = false, wake_flag = false;
     std::mutex pins_m, lifecycle_m;
+    std::atomic<std::int64_t> clock_offset{0};  // the worker's Api's (server_now_ms)
 
     std::atomic<bool> stop_flag{false}, worker_cancel{false}, events_cancel{false}, abort_register{false}, halted{false}, warmup_seen{false};
     std::atomic<std::uint64_t> pass_begin{0}, pass_end{0};
@@ -253,6 +255,7 @@ struct Service::Impl {
     std::uint64_t presence_tokens_at = 0;
     bool has_listing = false;
     std::string own_id, room_for;
+    std::string live_room;  // the room the relay layer hosts (from our own room requests): invitations go into it
     ListingSpec own_spec;
     Presence cur_status;
     ServiceOptions cur_opts;
@@ -387,6 +390,7 @@ struct Service::Impl {
         gate.set_phase(o.lane, 2);
         R r = f(a);
         gate.set_phase(o.lane, 1);
+        if (&a == api.get()) clock_offset = a.clock_offset_ms();  // (the worker's: only its thread gets here with it)
         note(a, r, o);
         return r;
     }
@@ -550,7 +554,8 @@ struct Service::Impl {
     }
 
     static bool needs_network(Command::Type t) {
-        return t != Command::Type::AcceptPinChange && t != Command::Type::CancelRegister && t != Command::Type::ForgetAccount;
+        return t != Command::Type::AcceptPinChange && t != Command::Type::CancelRegister && t != Command::Type::ForgetAccount &&
+               t != Command::Type::HostRoomClosed;
     }
 
     // false: not now (the gate is closed): keep it for later.
@@ -558,6 +563,7 @@ struct Service::Impl {
         if (!needs_network(c.type)) {
             if (c.type == Command::Type::AcceptPinChange) exec_accept_pin(c);
             if (c.type == Command::Type::ForgetAccount) drop_account();
+            if (c.type == Command::Type::HostRoomClosed) live_room.clear(), room_for.clear();
             return true;
         }
         if (halted.load()) {
@@ -606,9 +612,15 @@ struct Service::Impl {
             }
             case T::AnswerJoin: exec_answer_join(c); break;
             case T::AcceptInvite: {
+                std::string inviter;
+                {
+                    std::lock_guard<std::mutex> lk(m);
+                    for (const InviteEntry& i : snap.invites)
+                        if (i.room == c.text) inviter = i.tag;
+                }
                 auto r = wcall([&](Api& a) { return a.accept_invite(c.text); });
                 if (report(r)) {
-                    push_grant({RoomGrant::Kind::Invite, r.value.room, r.value.ticket, r.value.slot, r.value.host_key_hash});
+                    push_grant({RoomGrant::Kind::Invite, r.value.room, r.value.ticket, r.value.slot, inviter, r.value.host_key_hash});
                     edit([&](Snapshot& s) {
                         s.invites.erase(std::remove_if(s.invites.begin(), s.invites.end(), [&](const InviteEntry& i) { return i.room == c.text; }), s.invites.end());
                     });
@@ -620,8 +632,18 @@ struct Service::Impl {
                 break;
             }
             case T::Invite: {
+                if (has_listing && !ensure_room()) break;
+                if (!live_room.empty()) {  // into the room the player already hosts
+                    auto invited = wcall([&](Api& a) { return a.invite(live_room, c.text); });
+                    if (invited.ok || invited.status != 404) {
+                        if (report(invited)) name_peer(invited.value.key_hash, invited.value.tag);
+                        break;
+                    }
+                    live_room.clear(), room_for.clear();  // it is gone: a new one
+                }
                 auto room = wcall([&](Api& a) { return a.create_room_for_invite(c.text); });
                 if (!report(room)) break;
+                live_room = room.value.room;
                 // (the create has sent the invitation: its answer names the invitee, before any guest can be there; by the
                 // server's tag, never by what was typed)
                 name_peer(room.value.invitee.key_hash, room.value.invitee.tag);
@@ -633,9 +655,15 @@ struct Service::Impl {
             case T::ReportTag: report(wcall([&](Api& a) { return a.report_tag(c.text, c.number); })); break;
             case T::ReportListing: report(wcall([&](Api& a) { return a.report_listing(c.text, c.number); })); break;
             case T::DeleteAccount: exec_delete(); break;
+            case T::RenewHostTicket:
+                room_for.clear();
+                if (has_listing) ensure_room();
+                else live_room.clear();
+                break;
             case T::Register:
             case T::CancelRegister:
             case T::ForgetAccount:
+            case T::HostRoomClosed:
             case T::AcceptPinChange: break;  // (handled before)
         }
     }
@@ -729,6 +757,7 @@ struct Service::Impl {
         registered = connected = has_listing = republish_pending = false;
         own_id.clear();
         room_for.clear();
+        live_room.clear();
         deferred.clear();
         presence_dirty = true;
         friends_dirty = false;
@@ -810,6 +839,7 @@ struct Service::Impl {
         auto r = wcall([&](Api& a) { return a.create_room_for_listing(id); });
         if (!report(r)) return false;
         room_for = id;
+        live_room = r.value.room;
         push_grant({RoomGrant::Kind::Host, r.value.room, r.value.ticket, r.value.slot});
         return true;
     }
@@ -853,12 +883,13 @@ struct Service::Impl {
 
     void exec_accept_pin(Command& c) {
         std::array<std::uint8_t, 32> key{};
-        bool found = false;
+        bool found = false, key_known = true;
         {
             std::lock_guard<std::mutex> lk(m);
             for (const auto& p : snap.pin_changed)
                 if (p.tag == c.text) {
                     key = p.new_key;
+                    key_known = p.key_known;
                     found = true;
                 }
         }
@@ -868,7 +899,8 @@ struct Service::Impl {
         bool reset;
         {
             std::lock_guard<std::mutex> lk(pins_m);
-            ok = pins->accept_change(c.text, key);
+            if (key_known) ok = pins->accept_change(c.text, key);
+            else ok = pins->forget(c.text);
             perr = pins->last_error();
             reset = pins->was_reset();
         }
@@ -933,7 +965,7 @@ struct Service::Impl {
                 break;
             }
             case T::JoinAccepted:
-                push_grant({RoomGrant::Kind::Guest, std::string(), ev.ticket, -1, ev.host_key_hash});
+                push_grant({RoomGrant::Kind::Guest, std::string(), ev.ticket, -1, ev.tag, ev.host_key_hash});
                 edit([&](Snapshot& s) {
                     auto it = std::find_if(s.outgoing_joins.begin(), s.outgoing_joins.end(), [](const OutgoingJoin& j) { return j.state == OutgoingJoin::State::Waiting; });
                     if (it != s.outgoing_joins.end()) s.outgoing_joins.erase(it);
@@ -1275,6 +1307,30 @@ Pins::PinResult Service::note_peer_key(const std::string& tag, const std::array<
         snap.pin_changed.push_back(std::move(p));
     });
     return result;
+}
+
+void Service::note_peer_hash(const std::string& tag, const Key32& key_hash) {
+    Impl& s = *impl_;
+    if (!s.pins) return;
+    const auto old = s.pins->pinned(tag);
+    if (!old || key_hash_of(*old) == key_hash) return;
+    s.edit([&](Snapshot& snap) {
+        for (const PinChange& p : snap.pin_changed)
+            if (p.tag == tag) return;  // (a change seen with the whole key is worth more than its hash)
+        if (snap.pin_changed.size() >= kMaxPinChanges) return;
+        PinChange p;
+        p.tag = tag;
+        p.old_fingerprint = Pins::fingerprint(*old);
+        p.new_fingerprint = Pins::fingerprint_of_hash(key_hash);
+        p.key_known = false;
+        snap.pin_changed.push_back(std::move(p));
+    });
+}
+
+Pins* Service::pins() { return impl_->pins.get(); }
+
+std::int64_t Service::server_now_ms() const {
+    return std::int64_t(impl_->base_clock.now_ms()) + impl_->clock_offset.load();
 }
 
 bool Service::pin_blocked(const std::string& tag) const {

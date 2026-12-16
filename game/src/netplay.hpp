@@ -4,7 +4,7 @@
 // and then).
 //
 // This file has no sockets and no clock: datagrams go in through receive(), come out of flush(), and the caller passes the
-// time in milliseconds. So the same code runs over direct UDP, through the relay (server/skypc_relay.py) and in the tests.
+// time in milliseconds. So the same code runs over direct UDP, through the online relay (skyonline/relay_link.hpp) and in the tests.
 //
 //   Link    reliable, ordered messages of any size over datagrams that may be lost, doubled or reordered
 //   Host    accepts up to three guests, checks they run the same game, sends them the start data, orders the input
@@ -25,8 +25,8 @@ using Bytes = std::vector<std::uint8_t>;
 constexpr std::uint16_t kProtocol = 3;
 constexpr int kMaxPlayers = 4;
 // The biggest datagram this layer makes. Through the online relay a datagram travels as the plaintext of one E2E APP packet (29 bytes of
-// overhead) inside one relay DATA body (at most 1157 bytes), so it must stay at or below 1157 - 29 = 1128; 1100 leaves a margin. (The old
-// Python relay and direct UDP took 1200; lower is fine for both.)
+// overhead) inside one relay DATA body (at most 1157 bytes), so it must stay at or below 1157 - 29 = 1128; 1100 leaves a margin. (Direct UDP
+// took 1200 in older builds; lower is fine.)
 constexpr std::size_t kMaxDatagram = 1100;
 // The biggest datagram this layer ACCEPTS. Peers of the same protocol revision (3) made datagrams of up to 1200 bytes before the
 // send size was lowered, so a new build still reads those; it only sends kMaxDatagram or less (so protocol 3 is not bumped).
@@ -118,6 +118,9 @@ public:
     void begin() { begun_ = true; }
     // The peer ids 1-3 are the seats to give them (a carried session knows who is who).
     void name_seats() { named_ = true; }
+    // The carrier says `peer` is gone for good: its seat is free at once (no timeout), so that whoever is given the same
+    // peer id next starts afresh and is not taken for them.
+    void forget(std::uint64_t peer);
     // Tells the guests the session is over; idle() is true once they have everything.
     void end();
     bool idle() const;

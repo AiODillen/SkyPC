@@ -39,6 +39,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -116,7 +117,8 @@ private:
 // Key pins: trust on first use of the Ed25519 key per tag (wire doc section 1). A tag whose key changed is `Changed` until the
 // player decides: check() never overwrites a pin, only accept_change() does. A corrupt, oversize or unreadable pins file is
 // renamed pins.json.bad and treated as empty (so every tag is pinned again as New: a warning is lost, never a crash; the UI must
-// tell the player when was_reset() is true).
+// tell the player when was_reset() is true). Thread safe: one instance is shared by the service's threads and the game thread's
+// relay link (two instances on one file would lose each other's writes).
 class Pins {
 public:
     // New: pinned now. Same: matches the pin. Changed: another key is pinned: refuse the tag's room joins until the player
@@ -138,19 +140,33 @@ public:
     bool accept_change(const std::string& tag, const std::array<std::uint8_t, 32>& ed_pub);
 
     std::optional<std::array<std::uint8_t, 32>> pinned(const std::string& tag) const;
-    std::size_t size() const { return order_.size(); }
+    // The tag pinned with the key of this hash (key_hash_of), "" if none or more than one.
+    std::string tag_by_hash(const std::array<std::uint8_t, 32>& key_hash) const;
+    // Removes the pin of `tag` (the player accepted a change to a key that is not known yet: the next one seen is pinned).
+    // False when there was none or the file could not be written (the pin is gone from memory all the same).
+    bool forget(const std::string& tag);
+    std::size_t size() const {
+        std::lock_guard<std::mutex> lk(m_);
+        return order_.size();
+    }
     // True if the file was bad when loaded (it has been renamed to .bad).
     bool was_reset() const { return was_reset_; }
     // The last load/persist problem ("" if none).
-    const std::string& last_error() const { return error_; }
+    std::string last_error() const {
+        std::lock_guard<std::mutex> lk(m_);
+        return error_;
+    }
 
     // First 12 hex digits of SHA-256(pub) in groups of four, e.g. "1a2b 3c4d 5e6f": what the UI shows next to a tag.
     static std::string fingerprint(const std::array<std::uint8_t, 32>& pub);
+    // The same from the key's hash (key_hash_of), for a key known by nothing else.
+    static std::string fingerprint_of_hash(const std::array<std::uint8_t, 32>& key_hash);
 
 private:
     bool persist();
     void put(const std::string& tag, const std::array<std::uint8_t, 32>& pub);
 
+    mutable std::mutex m_;  // guards everything below but was_reset_ (set in the constructor only)
     std::filesystem::path path_;
     std::map<std::string, std::array<std::uint8_t, 32>> keys_;
     std::vector<std::string> order_;  // insertion order, oldest first

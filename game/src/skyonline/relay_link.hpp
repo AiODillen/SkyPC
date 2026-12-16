@@ -40,7 +40,8 @@
 //
 // FILES in `deps.dir`: online_e2e_<room>.bin (the E2E blob of e2e.hpp, written with write_atomic, user only) and
 // online_relay_<room>.bin (the newest resume credential, its roster and the kicked list: what a restarted game needs for
-// resume_host/resume_join). Both are deleted when the visit ends for good (leave(), GONE, kick, NeedRejoin) and are left alone by
+// resume_host/resume_join). Both are deleted when the visit ends for good (leave(), kicked, room closed, NeedRejoin,
+// ResumeFailed; kept on a GONE idle or replaced, which a resume could still take up) and are left alone by
 // the destructor (a crash looks the same). A file that fails its checksum starts a new visit.
 #pragma once
 
@@ -114,6 +115,11 @@ struct LinkDeps {
     std::string room;                      // the room's id: [A-Za-z0-9_-]{1,64}, names the files
     std::function<std::int64_t()> server_ms;  // required: the current time in the SERVER's scale (see TIME above)
     Rng* rng = nullptr;                    // default: system_rng()
+    // Host: what the carrier's user holds for guest slot `slot` (its netplay seat) belongs to somebody else now and must be
+    // dropped: the guest left or was kicked, or another visit (a new X25519 pair) was accepted in the slot. Called from inside
+    // pump(), before anything of the new visit can be received. NOT called when a guest merely idled out or was replaced by
+    // its own resumed connection: a player who comes back keeps their place.
+    std::function<void(std::uint8_t slot)> seat_reset;
 };
 
 enum class LinkState {
@@ -153,6 +159,7 @@ struct LinkEvent {
     std::uint32_t value = 0;
     std::string tag;
     std::string text;
+    Key32 key_hash{};  // PinChanged, PinRefused: the key the relay announced for this member (never logged)
 };
 
 struct MemberInfo {
@@ -239,6 +246,9 @@ public:
     bool kick(std::uint8_t slot);
     // Queues a Report event for the member's tag (the HTTP call is the service's). False for an unknown slot or no tag.
     bool report(std::uint8_t slot);
+    // Host: asks the relay for the room's one-time reserve (512 KiB, once per 30 s) before a big send. False when not the
+    // host or not connected.
+    bool transfer();
     // Ends the visit: LEAVE, files deleted, state Closed (reason 2) once the relay answers or after 2 s of pumping.
     bool leave();
 
@@ -287,6 +297,7 @@ private:
 
     // host
     void rekey_all();
+    void reset_seat(std::uint8_t slot);
     void send_sess(std::uint8_t slot, const Bytes& body);
     void hold_sess(std::map<std::uint8_t, Bytes> sess);  // the epoch is persisted first: then they leave (flush_sess)
     void flush_sess();
@@ -334,6 +345,7 @@ private:
     Key32 own_hash_{};
 
     std::map<std::uint8_t, Member> members_;
+    std::map<std::uint8_t, Key32> visits_;  // host: the X25519 key last accepted per slot (kept over PEER idle/replaced)
     std::map<std::uint8_t, Bytes> pending_keyx_;
     std::map<std::uint8_t, Bytes> last_sess_;
     std::deque<std::pair<std::uint64_t, Bytes>> inbox_;
@@ -361,5 +373,10 @@ private:
     bool pins_reset_reported_ = false;
     std::string pins_error_seen_;
 };
+
+// Removes what old visits left in the data folder `dir`: the files of a room whose resume credential has expired (with
+// `now_server_ms` in the server's scale), and E2E files without a credential and unfinished temporary files that have not
+// been touched for ten minutes. Only the names this library writes. Call before any link of this folder is made.
+void sweep_link_files(const std::filesystem::path& dir, std::uint64_t now_server_ms);
 
 }  // namespace skyonline

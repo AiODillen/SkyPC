@@ -205,6 +205,11 @@ void Host::receive(std::uint64_t peer, const std::uint8_t* data, std::size_t siz
     while (!guest_[slot].gone && guest_[slot].link.take(message)) handle(slot, message);
 }
 
+void Host::forget(std::uint64_t peer) {
+    for (int i = 1; i < kMaxPlayers; i++)
+        if (peer && guest_[i].peer == peer) guest_[i] = Guest{};
+}
+
 void Host::drop(Guest& g) {
     g.gone = true;
     g.joined = g.ready = false;

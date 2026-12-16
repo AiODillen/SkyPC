@@ -753,6 +753,7 @@ void test_invite_names_the_invitee() {
     // the friend is in already (409 on the re-invite): the name is there
     e.net.answer("POST /v1/rooms", 201, invite_room_answer("Brock#0042", hex_of('6', 64)));
     e.net.answer("POST /v1/rooms/{id}/invite", 409, R"({"error":"already_joined","server_ms":1})", kT0);
+    e.svc->post(Command::host_room_closed());
     e.svc->post(Command::invite("brock#0042"));
     CHECK(e.net.wait_count("POST /v1/rooms/{id}/invite", 2));
     CHECK(wait_until([&] { return !e.snap().last_error.empty(); }));
@@ -761,12 +762,36 @@ void test_invite_names_the_invitee() {
     e.advance(120000);
     e.svc->take_grants();
     e.net.answer("POST /v1/rooms", 201, R"({"room":")" + hex_of('b') + R"(","ticket":")" + hex_of('c') + R"(","slot":0})");
+    e.svc->post(Command::host_room_closed());
     e.svc->post(Command::invite("Gary#0666"));
     CHECK(e.net.wait_count("POST /v1/rooms", 3));
     e.sync();
     CHECK(!e.snap().last_error.empty());
     CHECK(e.svc->take_grants().empty());
     CHECK_EQ(e.net.count("POST /v1/rooms/{id}/invite"), 2);
+}
+
+// While a room is hosted an invitation goes into it (a second room would leave the friend away from the others); a room
+// the server no longer knows is replaced by a new one.
+void test_invite_into_the_hosted_room() {
+    Env e("invite_room");
+    CHECK(e.online());
+    e.net.answer("POST /v1/rooms", 201, invite_room_answer("Misty#1234", hex_of('5', 64)));
+    e.net.answer("POST /v1/rooms/{id}/invite", 200, invited_answer("Misty#1234", hex_of('5', 64)));
+    e.svc->post(Command::invite("Misty#1234"));
+    CHECK(e.net.wait_count("POST /v1/rooms/{id}/invite", 1));
+    e.sync();
+    CHECK_EQ(e.svc->take_grants().size(), 1u);
+    e.net.answer("POST /v1/rooms/{id}/invite", 200, invited_answer("Brock#0042", hex_of('6', 64)));
+    e.svc->post(Command::invite("Brock#0042"));
+    CHECK(e.net.wait_count("POST /v1/rooms/{id}/invite", 2));
+    e.sync();
+    CHECK_EQ(e.net.count("POST /v1/rooms"), 1);
+    CHECK_EQ(e.svc->tag_of(hash_of(0x66)), std::string("Brock#0042"));
+    CHECK(e.svc->take_grants().empty());  // the host is there already
+    e.net.answer("POST /v1/rooms/{id}/invite", 404, R"({"error":"not_found","server_ms":1})", kT0);
+    e.svc->post(Command::invite("Gary#0666"));
+    CHECK(e.net.wait_count("POST /v1/rooms", 2));
 }
 
 // The names: a hash that comes with a new tag (a rename) takes the new one, the oldest go past the cap, and they belong to the
@@ -781,6 +806,7 @@ void test_peer_names_rebind_cap_and_account() {
             std::snprintf(kh, sizeof kh, "%064x", n);
             e.net.answer("POST /v1/rooms", 201, invite_room_answer(tag, kh));
             e.net.answer("POST /v1/rooms/{id}/invite", 200, invited_answer(tag, kh));
+            e.svc->post(Command::host_room_closed());
             e.svc->post(Command::invite(tag));
             CHECK(e.net.wait_count("POST /v1/rooms/{id}/invite", ++invites));
             e.sync();
@@ -1535,6 +1561,7 @@ int main(int argc, char** argv) {
     RUN(test_join_request_auto_accept);
     RUN(test_join_request_shown_without_auto_accept);
     RUN(test_invite_names_the_invitee);
+    RUN(test_invite_into_the_hosted_room);
     RUN(test_peer_names_rebind_cap_and_account);
     RUN(test_manual_accept_names_early);
     RUN(test_join_policy_rules);

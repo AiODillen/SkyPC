@@ -8,6 +8,7 @@
 #include <cstring>
 #include <deque>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
@@ -191,6 +192,10 @@ struct FakeServer {
         issued[c48] = {c.slot, c.kh};
         c.cred_sent = true;
         to(c.addr, c.fr->credential(cr));
+    }
+    // Tells the member at `to_slot` something about slot `about` (as the relay's PEER would).
+    void peer(std::uint8_t to_slot, std::uint8_t about, std::uint8_t event, const Key32& kh) {
+        if (Conn* c = at_slot(to_slot)) to(c->addr, c->fr->peer(about, event, kh));
     }
     void peer_to_others(const Conn& who, std::uint8_t event) {
         for (auto& [k, o] : conns)
@@ -2138,6 +2143,82 @@ void test_slot_reuse_and_app_from_an_empty_slot() {
     CHECK(r.h->state() == LinkState::Ready);
 }
 
+// The seat behind a guest slot is reset (LinkDeps::seat_reset) when it becomes somebody else's: a definitive leave, or a
+// new visit in the slot. A guest that only idled out, or was replaced by its own resumed connection, keeps it.
+void test_seat_reset() {
+    World w("seatreset");
+    std::vector<int> resets;
+    LinkDeps hd = w.deps(w.host);
+    hd.seat_reset = [&](std::uint8_t slot) { resets.push_back(slot); };
+    auto h = RelayLink::host(std::move(hd), w.ticket_for(w.host, 0, 0xA0));
+    w.add(h.get());
+    w.settle();
+    auto a = RelayLink::join(w.deps(w.g1), w.ticket_for(w.g1, 1, 0xA1), w.host.tag, w.host.hash);
+    w.add(a.get());
+    w.settle();
+    CHECK(a->state() == LinkState::Ready);
+    CHECK(resets == std::vector<int>{1});  // (the slot's first visit)
+    resets.clear();
+    // What waits for the Session from the old visit goes with it.
+    a->send(0, payload(1, 20));
+    w.settle();
+    CHECK(a->leave());
+    w.settle();
+    w.drop(a.get());
+    CHECK(!resets.empty() && resets.front() == 1);
+    CHECK(drain(*h).empty());
+    resets.clear();
+    auto b = RelayLink::join(w.deps(w.g2), w.ticket_for(w.g2, 1, 0xA2), w.host.tag, w.host.hash);
+    w.add(b.get());
+    w.settle();
+    CHECK(b->state() == LinkState::Ready && resets == std::vector<int>{1});
+    resets.clear();
+    // idle (4) and replaced (5) keep the seat; so does the same visit keying again.
+    for (std::uint8_t event : {std::uint8_t(5), std::uint8_t(4)}) {
+        b->send(0, payload(2, 20));
+        w.settle();
+        w.server.peer(0, 1, event, w.g2.hash);
+        w.settle();
+        CHECK(resets.empty());
+        w.server.peer(0, 1, 1, w.g2.hash);
+        w.settle();
+        w.advance(2000);
+        CHECK(resets.empty());
+    }
+    CHECK(h->transfer() == true);
+    CHECK(b->transfer() == false);
+}
+
+// Old visits' files go from the data folder; live ones and everything else stay.
+void test_sweep_link_files() {
+    Room r("sweep", false);
+    CHECK(r.ready());
+    const fs::path d = r.w.g1.dir;
+    CHECK(fs::exists(d / "online_relay_room1.bin") && fs::exists(d / "online_e2e_room1.bin"));
+    const auto touch = [&](const char* name, bool old) {
+        { std::ofstream(d / name, std::ios::binary) << "x"; }
+        if (old) fs::last_write_time(d / name, fs::file_time_type::clock::now() - std::chrono::hours(1));
+    };
+    touch("online_e2e_orphan.bin", true);
+    touch("online_e2e_fresh.bin", false);
+    touch("online_relay_junk.bin", true);
+    touch("online_e2e_room1.bin.tmp99_1", true);
+    touch("pins.json.tmp99_2", true);
+    touch("online_key.bin.tmp99_3", true);
+    touch("online_relay_new.bin.tmp99_4", false);
+    touch("online_key.bin", true);
+    touch("settings.ini.tmp", true);
+    touch("game.sav", true);
+    sweep_link_files(d, r.w.t);  // the credential of room1 is still good
+    CHECK(fs::exists(d / "online_relay_room1.bin") && fs::exists(d / "online_e2e_room1.bin"));
+    CHECK(!fs::exists(d / "online_e2e_orphan.bin") && !fs::exists(d / "online_relay_junk.bin"));
+    CHECK(!fs::exists(d / "online_e2e_room1.bin.tmp99_1") && !fs::exists(d / "pins.json.tmp99_2") && !fs::exists(d / "online_key.bin.tmp99_3"));
+    for (const char* kept : {"online_e2e_fresh.bin", "online_relay_new.bin.tmp99_4", "online_key.bin", "settings.ini.tmp", "game.sav"})
+        CHECK(fs::exists(d / kept));
+    sweep_link_files(d, r.w.t + 24 * 3600 * 1000);  // long expired: both files of the room go, fresh or not
+    CHECK(!fs::exists(d / "online_relay_room1.bin") && !fs::exists(d / "online_e2e_room1.bin"));
+}
+
 int main() {
     if (!crypto_init()) {
         std::fprintf(stderr, "crypto_init failed\n");
@@ -2185,6 +2266,8 @@ int main() {
     test_failed_sends_are_lost_datagrams();
     test_stranger_cookie_gets_no_join();
     test_slot_reuse_and_app_from_an_empty_slot();
+    test_seat_reset();
+    test_sweep_link_files();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

@@ -116,6 +116,9 @@ struct PinChange {
     std::string tag;
     std::string old_fingerprint, new_fingerprint;  // Pins::fingerprint, for the warning
     std::array<std::uint8_t, 32> new_key{};
+    // False: only the hash of the new key is known (the server named it for a join): accepting removes the pin, and the key
+    // that then arrives with that hash is pinned.
+    bool key_known = true;
 };
 
 // What the UI reads. Copyable; a plain value.
@@ -152,6 +155,8 @@ struct RoomGrant {
     std::string room;  // 32 hex; empty for Guest (join_accepted carries only the ticket)
     Id16 ticket{};
     int slot = -1;     // -1: unknown (Guest)
+    // Guest and Invite: the host's tag, what RelayLink::join pins its key to.
+    std::string host_tag{};
     // Guest and Invite: the host's key hash as the server told it (wire doc 2.7), passed on as RelayLink::join's
     // expected_host_hash (the relay is not trusted for the host's identity). Empty for Host (the host knows its own key). Never
     // logged.
@@ -165,7 +170,7 @@ struct Command {
         FriendRequest, FriendAccept, FriendRemove, FriendBlock, FriendUnblock, FriendHide, ClearRequests, RefreshFriends,
         PublishListing, RemoveListing, RefreshListings, JoinListing, AnswerJoin, AcceptInvite, Invite,
         ReportTag, ReportListing,
-        AcceptPinChange,
+        AcceptPinChange, HostRoomClosed, RenewHostTicket,
     };
     Type type = Type::RefreshFriends;
     std::string text, text2;  // name / tag / id / room (text), build filter (RefreshListings) / asker's tag (AnswerJoin) (text2)
@@ -225,6 +230,10 @@ struct Command {
         return c;
     }
     static Command accept_pin_change(std::string tag) { return make(Type::AcceptPinChange, std::move(tag)); }
+    // From the relay layer: the hosted room is gone (the next join or invitation makes a new one) ...
+    static Command host_room_closed() { return make(Type::HostRoomClosed); }
+    // ... or the room lives but the ticket was spent without a connection: a new one through take_grants().
+    static Command renew_host_ticket() { return make(Type::RenewHostTicket); }
 
 private:
     static Command make(Type t, std::string text = "") {
@@ -278,6 +287,13 @@ public:
     // Callable from any thread; may write the pins file once per new tag (a short fsync). Changed adds the tag to
     // Snapshot::pin_changed. Full/Invalid: refuse that tag (nothing stored).
     Pins::PinResult note_peer_key(const std::string& tag, const std::array<std::uint8_t, 32>& ed_pub);
+    // As note_peer_key for a tag whose new key is known by its hash only (the server's host_key_hash differs from the pin):
+    // puts the tag into Snapshot::pin_changed. Nothing when no key is pinned or the pinned one has that hash.
+    void note_peer_hash(const std::string& tag, const Key32& key_hash);
+    // The pins of this service, for the relay link (LinkDeps::pins; thread safe). Valid as long as the service.
+    Pins* pins();
+    // "Now" in the server's scale: the clock plus the offset the Api learned (LinkDeps::server_ms).
+    std::int64_t server_now_ms() const;
     // True while `tag` has a changed key the player has not accepted: refuse its room joins.
     bool pin_blocked(const std::string& tag) const;
 
