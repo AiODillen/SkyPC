@@ -1,5 +1,12 @@
 # Explorers of Sky port status
 
+## 2026-12-17: 0.6.9-5: gamepad stick clicks no longer toggle the small second screen / swap screens (GitHub issue #4)
+
+**Done**
+- R3 and L3 (stick clicks) are no longer bound by default to "other screen" and "swap screens" (walking with an analog stick hit them
+  by accident: a small second window appeared). F3 and F2 still work, and both now show a message saying what changed.
+  Players who already have the small screen on turn it off once with F3.
+
 ## 2026-12-11: 0.6.9-4: hardware logging, graphics chip setting
 
 **Done**
