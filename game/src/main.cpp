@@ -4162,10 +4162,14 @@ private:
             settings.display_rate = settings.interpolate && !settings.display_rate;
             settings.interpolate = !settings.interpolate || settings.display_rate;
             break;
-        case input::Action::SwapScreens: layout.swap = !layout.swap; break;
+        case input::Action::SwapScreens:
+            layout.swap = !layout.swap;
+            ui::push_toast({"info", layout.swap ? "Showing the bottom screen" : "Showing the top screen", "Press the same key again to switch back.", std::chrono::seconds(3)});
+            break;
         case input::Action::OtherScreen:
             if (layout.layout != video::Layout::Single) return;
             layout.second_screen = !layout.second_screen;
+            ui::push_toast({"info", layout.second_screen ? "Small second screen on" : "Small second screen off", "Press the same key again to switch it back.", std::chrono::seconds(3)});
             break;
         default: return;
         }

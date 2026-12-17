@@ -114,8 +114,10 @@ Bindings Bindings::defaults() {
     bind(Action::Down, SDL_SCANCODE_DOWN, PadInput::button(SDL_GAMEPAD_BUTTON_DPAD_DOWN));
     bind(Action::Left, SDL_SCANCODE_LEFT, PadInput::button(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
     bind(Action::Right, SDL_SCANCODE_RIGHT, PadInput::button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
-    bind(Action::OtherScreen, SDL_SCANCODE_F3, PadInput::button(SDL_GAMEPAD_BUTTON_RIGHT_STICK));
-    bind(Action::SwapScreens, SDL_SCANCODE_F2, PadInput::button(SDL_GAMEPAD_BUTTON_LEFT_STICK));
+    // (no stick clicks by default: walking with an analog stick clicks them by accident, and the inset / swapped screen
+    // that follows looks like a bug, GitHub issue #4. They can still be bound in Settings.)
+    bind(Action::OtherScreen, SDL_SCANCODE_F3, {});
+    bind(Action::SwapScreens, SDL_SCANCODE_F2, {});
     bind(Action::Fullscreen, SDL_SCANCODE_F11, {});
     bind(Action::OpenMenu, SDL_SCANCODE_F1, {});
     bind(Action::ShowControls, SDL_SCANCODE_GRAVE, {});  // (the key left of 1: ` or ^)
