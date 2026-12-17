@@ -86,10 +86,10 @@ uses move 1-4. This replaces the game's own L + A (set move) and L + B (message 
 
 Playing together over the internet goes through a `skypc-server`. There is no public server and the addresses are empty
 by default: you need the addresses of one that somebody runs ([operator run-book](../server-rs/docs/RUNBOOK.md)).
-This is new and has not been played over a real network yet. (It is not Settings → Online, which is item histories and
-teams.)
+This is new and has not been played over a real network yet. (The switches in Settings → Online are for item histories and
+teams, not for playing together.)
 
-**Set up.** Open the **Online** window: **Online** on the start screen, or F1 → **Online** in the game.
+**Set up.** Open the **Online** window: **Settings** → **Online** tab → **Account, friends and games** (Settings is on the start screen too), or F1 → **Online** in the game.
 
 1. *Settings* tab: switch *Online play* on, enter the *Server address* (`https://...`) and the *Relay address*
    (`host:port`). *Signing name* stays empty unless the server's operator gives you one. *Test connection* checks the

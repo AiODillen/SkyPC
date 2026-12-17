@@ -95,7 +95,7 @@ save format are not changed.
 New and not yet tried over a real network. How to set it up, what is shared and how to delete the account:
 [PLAYING.md](PLAYING.md) "Online play". It needs a `skypc-server` that somebody runs; there is no public one.
 
-- **Online window** (start screen → *Online*, or F1 → *Online*): an account with a `Name#1234` tag made by the game (no
+- **Online window** (start screen → *Settings* → *Online* tab → *Account, friends and games*, or F1 → *Online*): an account with a `Name#1234` tag made by the game (no
   e-mail or password), a recovery key, friends with status and invitations, a list of open games, preset titles and tags
   only (no chat), block and report (reports only mute).
 - **Seamless** (default): everyone plays their own save, meets in town and votes to join a dungeon. **Story together**:

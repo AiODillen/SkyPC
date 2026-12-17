@@ -3,15 +3,17 @@
 timeout:20
 until:sel=menu-list
 sleep:1500
-# (the start screen's fourth button; its menu is placed by transforms, so keys rather than a click)
+# (Settings is the start screen's second button; its menu is placed by transforms, so keys rather than a click.
+# The Online tab is the sixth: Game files, Video, Input, Game, Interface, Online.)
 key:Down
-wait:10
-key:Down
-wait:10
-key:Down
-wait:10
-until:sel=[id=online-open]:focus-visible
+sleep:300
 key:Return
+until:sel=window
+sleep:500
+key:6
+until:sel=[id=online-open]
+wait:10
+click:[id=online-open]
 until:sel=[id=online-account]
 click:[id=online-tab-game]
 until:sel=[id=online-member-0]

@@ -41,11 +41,11 @@ shot:sharing
 click:[id=online-share-team]
 sleep:3000
 wait:20
-click:[id=online-delete]
-until:sel=[id=online-delete-yes]
+click:[id=settings-online-delete]
+until:sel=[id=settings-online-delete-yes]
 wait:20
 shot:confirm
-click:[id=online-delete-yes]
+click:[id=settings-online-delete-yes]
 sleep:3000
 wait:20
 shot:deleted

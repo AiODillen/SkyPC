@@ -35,6 +35,7 @@ std::string story_selected_spec() {
 #include "host.hpp"
 #include "modal.hpp"
 #include "number_button.hpp"
+#include "online_window.hpp"
 #include "pane.hpp"
 #include "slider.hpp"
 #include "rom_setup.hpp"
@@ -744,6 +745,17 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                                  "equipment. With \"Let other teams invade\", its numbers without any names are sent to find "
                                  "teams of similar strength, and not kept (\"Bounties\" does the same). No save file or game data is sent.";
 
+        // (the account, friends and games need no running game, so this opens from the start screen's Settings too)
+        auto& open = leftPane.add_button("Account, friends and games");
+        open.root()->SetId("online-open");
+        leftPane.register_control(open.on_pressed([this] {
+            play_sound(kSoundClick);
+            push(make_online_window());
+        }),
+            rightPane, [](Pane& pane) {
+                pane.clear();
+                pane.add_text("Opens your online account, friends and the games you can join or open. Also in the game under F1, Online.");
+            });
         bool_row(leftPane, rightPane, "Online features", SETTING(online_enabled),
             "Off by default. While on, the data described on the left is sent after the game saves; switching it off stops "
             "that at once.")
@@ -804,7 +816,7 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                 pane.add_text(online_status());
             });
         auto& remove = leftPane.add_button("Delete my online data");
-        remove.root()->SetId("online-delete");
+        remove.root()->SetId("settings-online-delete");
         leftPane.register_control(remove.on_pressed([this] {
             play_sound(kSoundClick);
             push(std::make_unique<Modal>(Modal::Props{
@@ -823,7 +835,7 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                                             commit();
                                             online::delete_data();
                                         },
-                                    .id = "online-delete-yes"},
+                                    .id = "settings-online-delete-yes"},
                     },
                 .onDismiss = [](Modal& m) { m.pop(); },
             }));

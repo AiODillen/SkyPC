@@ -6,7 +6,6 @@
 #include "host.hpp"
 #include "coop_window.hpp"
 #include "modal.hpp"
-#include "online_window.hpp"
 #include "rom_setup.hpp"
 #include "settings_window.hpp"
 #include "ui.hpp"
@@ -123,12 +122,6 @@ void Prelaunch::build_menu_buttons() {
         else push(make_coop_window());
     });
     mMenuButtons.back()->root()->SetId("coop-open");
-    apply_intro_animation(mMenuButtons.back()->root(), "delay-3");
-
-    // (the account and friends need no game, so it opens at any time)
-    mMenuButtons.push_back(std::make_unique<Button>(menuList, "Online"));
-    mMenuButtons.back()->on_pressed([this] { push(make_online_window()); });
-    mMenuButtons.back()->root()->SetId("online-open");
     apply_intro_animation(mMenuButtons.back()->root(), "delay-3");
 
     mMenuButtons.push_back(std::make_unique<Button>(menuList, "Quit"));
