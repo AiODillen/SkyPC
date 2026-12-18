@@ -21,3 +21,15 @@ expect ^coop: slot 1 action 50 \(frame 2689\)
 forbid ^coop: slot 1 passes \(frame 2[4-6][0-9][0-9]\)
 shot 2440 player1_hits
 shot 2740 player2_hits
+# The turn pill (coop_turn.hpp, docs/COOP.md "Turn indicator"): free roam until the Shellos is in view, the moves resolving,
+# player 1 choosing (the pad turn: both players on this PC), then player 2, then the moves shown. One pad, so "PLAYER N: NAME".
+expect ^coop: turn bar names [^ ,]+,Piplup \(frame
+expect ^coop: turn bar: free roam \[free,free\] "Free roam: walk freely"
+expect ^coop: turn bar: resolving \[done,done\] "Moves resolving\.\.\."
+expect ^coop: turn bar: pad turn P1 \[choosing,waiting\] "PLAYER 1: [^"]+" .*\(frame 2209\)
+expect ^coop: turn bar: pad turn P2 \[done,choosing\] "PLAYER 2: Piplup" .*\(frame 2458\)
+forbid ^coop: turn bar: free roam .*\(frame (18[7-9][0-9]|19[0-9][0-9]|2[0-9][0-9][0-9])\)
+min_gap 6 ^coop: turn bar: 
+shot 2300 turn_player1
+shot 2600 turn_player2
+shot 2780 turn_resolving

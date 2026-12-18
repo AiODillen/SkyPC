@@ -13,3 +13,7 @@ expect ^coop: slot 1 passes
 expect ^coop: slot 0 acts \(frame 1044\), slot 0 at 10,26, slot 1 at 6,26
 expect ^coop: slot 0 passes
 expect ^coop: slot 1 acts \(frame 1282\), slot 0 at 10,26, slot 1 at 6,22
+# The turn pill says free roam all the time: nobody waits, no enemy is in view, and each step is a round of its own.
+expect ^coop: turn bar names [^ ,]+,Piplup \(frame
+expect ^coop: turn bar: free roam \[free,free\] "Free roam: walk freely"
+forbid ^coop: turn bar: (waiting|your turn|pad turn|resolving|away|answering)

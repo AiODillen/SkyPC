@@ -9,3 +9,5 @@ step 1000 press Right 200
 frames 1301
 expect ^coop: slot 1 acts .*slot 0 at 8,26, slot 1 at 6,26
 expect ^coop: slot 0 acts .*slot 0 at 8,26, slot 1 at 7,26
+expect ^coop: turn bar: free roam \[free,free\]
+forbid ^coop: turn bar: (waiting|your turn|resolving|away|answering)

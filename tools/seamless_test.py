@@ -194,6 +194,19 @@ def run(a, server):
                 fails.append(f"{side}: not every joiner's own character is in the team")
             if "strayed" in t:
                 fails.append(f"{side}: " + re.search(r"seamless: turn \d+: strayed.*", t).group(0))
+        for side, t in text.items():  # (the turn pill, coop_turn.hpp: shown in every game of a run, a chip per player)
+            if not a.stay and "coop: turn bar: " not in t:
+                fails.append(f"{side}: no turn indicator state in the log")
+            elif not a.stay and not a.lost and not re.search(r"^coop: turn bar: free roam \[" + ",".join(["free"] * a.players) + r"\]", t, re.M):
+                fails.append(f"{side}: no free roam state with {a.players} chips")
+        if a.recruit:  # (one player is asked: their game says "You are answering", the others "Player N is answering")
+            for side, t in text.items():
+                m = re.search(r"^seamless: question asked \(player (\d) answers\)", t, re.M)
+                if not m:
+                    continue
+                you = "seamless: answered " in t
+                if not re.search(r"^coop: turn bar: answering " + (r"\(you\) " if you else "") + "P" + m.group(1) + r" \[", t, re.M):
+                    fails.append(f"{side}: the turn indicator does not show player {m.group(1)} answering{' (you)' if you else ''}")
         if a.recruit:
             asked = {side: len(re.findall(r"^seamless: question asked", t, re.M)) for side, t in text.items()}
             here = sum(t.count("seamless: answered ") for t in text.values())

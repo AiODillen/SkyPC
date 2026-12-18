@@ -141,6 +141,19 @@ runs the tests that cover the change (`./dev port test -R <regex>`).
 - Next plans: the reconnect design; plan 3 (in-game well menu, stub
   `docs/superpowers/plans/2026-12-15-online-well-menu.md`).
 
+## Co-op turn indicator (branch `online`) - 2026-12-18
+- Pill at the top centre of a co-op / seamless dungeon: `game/src/coop_turn.{hpp,cpp}` (pure `turn_state`, `TurnTracker` 6-frame hold, words,
+  colours; unit test `turn_state`), `main.cpp turn_update()` (inputs every frame), `TeamPanelView::turn`, `overlay::Layout::turn`, drawn in
+  `Overlay::update_team_panel` (`.turn-pill` in overlay.rcss). Setting `interface.turn_indicator`. Details: docs/COOP.md "Turn indicator".
+- Hooks only *record*: `cfie::coop_input_phase` (`note_leader_frame` sets, `eos_tc_partners` clears), `coop_acts_mask`
+  (`coop::fraction_acts`, taken as the first player's turn begins: the speed table's fraction is already the round's then; taking it
+  at the end of the first turn showed the previous round's mask), `turns::answering_player()`, `turns::gone()`. Nothing reads them back.
+- Trap: `CalcSpeedStageWrapper` (0x02300978) *stores* the stage (monster + 0x110) - an indicator must not call it; `fraction_acts` reads the field.
+- Trap: a menu does not run SetLeaderAction's loop hook, so a frame stamp would read "moves resolving" while a player is in a menu; the
+  phase flag does not. Trap: acting slot stays 0 through the enemies' turns; only `coop_input_phase` says input is awaited.
+- Test by trace: `EOS_COOP_TRACE=1` prints `coop: turn bar: <state> [chips] "<headline>" names ... (frame N)` and `coop: turn bar names ...`;
+  scenarios `coop_fight`, `coop_turn_menu`, `coop_guest_character`, ctest `netplay_rooms` (`--expect-host/--expect-guest`).
+
 ## Co-op online (branch `online`) - 2026-12-11
 - Own characters `coop_character.cpp` (+ main.cpp `bring_home`/`keep_result`), town `coop_ground.cpp`, ready check
   main.cpp `ready_check`. Test switches: `EOS_TEST_CHARACTER=<.coopchar>`, `EOS_TEST_GUEST_ITEM`, `EOS_COOP_NO_READY`.

@@ -188,6 +188,15 @@ Settings for the wide checks: F1 > Debug > Rendering: Native game windows = Supp
 - Online status friends see ("in town", "dungeon") is read from EU addresses only; check it with an EU ROM, and that a
   dungeon's number is meaningful to show.
 
+- Turn indicator (branch `online`, 2026-12-18; only seen headless, in software pictures): in a real co-op or seamless
+  dungeon with two or more players, is the pill at the top centre easy to read at your window size and does it say the
+  right thing in each phase: `YOUR TURN` / `Waiting for Player N (NAME)` (guest-brought characters with their own
+  nicknames), chips done / choosing / waiting, `Free roam: walk freely`, `Moves resolving...`, a recruiting question
+  (`Player N is answering a question`), a player who left (`Player N (AI)`)? Colours: sky blue, orange, green, pink; can you
+  tell them apart, and does the number help? Does it flicker at the hand-over between players? It hides while the
+  dungeon menu is open (top centre): acceptable, or should it move aside? Settings > Interface > Turn indicator (co-op)
+  switches it off. Not covered headless: three or four players, a real remote guest's chips, Windows and macOS.
+
 ## Online client (branch `online`, 2026-12-16)
 
 Nothing here has been tried: no real server, no real network, no UI flow by hand, no Windows or macOS build.

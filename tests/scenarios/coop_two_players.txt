@@ -16,3 +16,5 @@ expect ^coop: slot 0 acts .*slot 0 at 8,26, slot 1 at 6,25
 expect ^coop: slot 1 acts .*slot 0 at 10,26, slot 1 at 6,24
 expect ^coop: slot 0 acts .*slot 0 at 10,26, slot 1 at 6,23
 expect ^coop: slot 0 acts \(frame 1042\), slot 0 at 10,26, slot 1 at 6,23
+expect ^coop: turn bar: free roam \[free,free\]
+forbid ^coop: turn bar: (waiting|your turn|pad turn|resolving|away|answering)

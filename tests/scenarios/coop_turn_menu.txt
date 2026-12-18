@@ -1,0 +1,30 @@
+# The turn pill and a player's menu (docs/COOP.md "Turn indicator"): a menu is part of the player's turn, so the turn stays the
+# same while it is open (no "moves resolving" in between); the dungeon menu opens over the top centre, where the pill is, so the
+# pill is hidden under it and comes back when the menu is closed. Same fight as coop_fight: player 1 chooses 2209-2434, player 2
+# from 2458.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting game.coop=true
+setting interface.achievement_toasts=false
+env EOS_COOP_TRACE=1
+repeat 1000 2200 4 pass 0
+repeat 1002 2200 4 pass 1
+step 2260 press X 2
+step 2400 press Y+Up 12
+step 2406 tap A
+step 2450 press Right 200
+step 2700 p2 press Y+Up+Right 12
+step 2706 p2 tap A
+step 2330 press B 2
+step 2500 p2 press X 2
+step 2580 p2 press B 2
+frames 2801
+shot 2300 before
+shot 2320 menu_player1
+shot 2400 closed_player1
+shot 2570 menu_player2
+shot 2650 closed_player2
+shot 2780 resolving_after
+expect ^coop: turn bar: pad turn P1 \[choosing,waiting\] .*\(frame 2209\)
+expect ^coop: turn bar: pad turn P2 \[done,choosing\] .*\(frame 2458\)
+forbid ^coop: turn bar: resolving .*\(frame (22[1-9][0-9]|23[0-9][0-9]|24[0-3][0-9]|24[5-9][0-9]|25[0-9][0-9]|26[0-9][0-9])\)

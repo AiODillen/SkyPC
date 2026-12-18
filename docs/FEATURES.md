@@ -73,6 +73,7 @@ save format are not changed.
 
 - **Complete team control:** Start on the leader's turn plays every team member yourself.
 - **Two players (co-op, early):** a second gamepad plays your partner in dungeons; turns take turns for now.
+- **Turn indicator:** in a co-op or seamless dungeon with 2+ players, a note at the top centre says whose turn it is (`YOUR TURN`, `Waiting for Player 2 (NAME)`, `Free roam: walk freely`, `Moves resolving...`) with a chip per player (colour, number, done / choosing / waiting). Settings > Interface; on by default; picture only.
 - **Hide partner while others are in town:** with other players on the same town map (co-op or seamless), your partner is not drawn, so you see only the players' Pokémon. On by default; it shows again when you are alone.
 - **Exp. Share:** recruited Pokémon outside the team get 25, 50 or 100 % of the experience.
 - **Push allies:** walking into a team member pushes it aside instead of swapping.

@@ -1,5 +1,42 @@
 # Explorers of Sky port status
 
+## 2026-12-18: co-op turn indicator (branch `online`)
+
+**Done** (owner: "hard to understand what happens move-order wise"; design in `docs/COOP.md` "Turn indicator")
+- A pill at the top centre of co-op / seamless dungeons with 2+ players: headline + a chip per player (colour, number, nickname,
+  state). Never in town or alone. Setting `interface.turn_indicator` (Settings > Interface, default on). Picture only.
+  `YOUR TURN` / `Waiting for Player N (NAME)` / `PLAYER N: NAME` (one PC) / `Free roam: walk freely` / `Moves resolving...` /
+  `Player N is answering a question` (`You are answering...`) / `Player N (AI)`; chips done, choosing, waiting, no turn, AI, free.
+- State: `game/src/coop_turn.{hpp,cpp}` (pure; ctest `turn_state`, 6-frame hold). New records only, nothing reads them into the
+  game: `cfie::coop_input_phase`, `coop_acts_mask` (`coop::fraction_acts`), `turns::answering_player()`, `turns::gone()`.
+- Seen (software pictures, 1280x720 and 512x384, looked at): free roam; P1 choosing (sky-blue frame, `PLAYER 1: aaaaaaaaa`); P2 choosing
+  (orange frame, P1 chip dimmed `done`); moves resolving; the pill hidden under the dungeon menu and back after it (P1's and P2's menu);
+  a guest's own character chip reads `Guest`; classic netplay (`netplay_rooms`): host `YOUR TURN` -> `Waiting for Player 2 (Piplup)`,
+  guest the mirror image, same frames; seamless `--recruit`: the asked player `You are answering a question`, the other `Player 2 is
+  answering a question`; seamless after a player left `[free,AI]`.
+- Tests: `turn_state`, `overlay_layout` (pill, all sizes/aspects), `settings`, scenarios `coop_fight` / `coop_free_roam` / `coop_two_players` /
+  `coop_one_player` (trace expects + pictures), new `coop_turn_menu`, `coop_guest_character`, `netplay_rooms` (`--expect-host/--expect-guest`),
+  `netplay_loopback`, `seamless_test.py --run` (a free-roam state with N chips in every log; `--recruit`: the answering state per side).
+- Run (this Linux box, `build-rel`): `ctest -E "scenario|netplay_town|scene_layout_table|background_audio|seamless_four"`: **86 of 86 passed**
+  (incl. `netplay_rooms` with the pill expects, `seamless_run/leave/recruit/learn/...`); `ctest -R scenario_coop`: 6 of 6 passed (goldens made
+  fresh with `--update`). One earlier full run had `seamless_leave` fail ("turn 25: strayed"): the indicator then still called
+  CalcSpeedStageWrapper (which stores its result); now it only reads the stored `speed_stage` (checked equal to the called value in a
+  fight run, value 1 only), and `seamless_leave` passed twice since. Cause not proven; `seamless_*` are paced and known to be flaky.
+- **Pictures changed:** the dungeon pictures of the co-op scenarios now show the pill: their `scenarios/goldens` (git-ignored) need
+  `--update` on your machine (this worktree had none; mine were written fresh).
+
+**Broken / open**
+- Not verified: three or four players (chips for 3-4 not seen in a picture; `seamless_four` not run), a real remote guest's `(AI)` state in
+  classic (guests do not learn who left; host shows it), real network, Windows/macOS, a real eye on readability. USER_CHECKS "Turn indicator".
+- The pill hides under the dungeon menu (top centre); the game's own windows then say who acts. A seat that left: classic host steers it
+  although the pill says `(AI)`.
+- Not built (owner): turn timeout / "follow me": a thinking player still holds the round.
+- `docs/superpowers/plans/2026-12-15-online-well-menu*.md` in this worktree are another agent's uncommitted work, not part of this.
+
+**Next**
+- Owner: look at the pill in a real two-player dungeon (USER_CHECKS), tell me size / wording / hiding changes.
+- If wanted: move the pill aside instead of hiding it under menus; per-seat online account tags in the chips (needs the seat of other joiners).
+
 ## 2026-12-16 (2): online client: docs, checks, test run (branch `online`)
 
 **Done** (plan `docs/superpowers/plans/2026-12-15-online-client.md`: libsodium, signed API client, end-to-end relay link,

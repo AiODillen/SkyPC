@@ -42,6 +42,8 @@ def main():
     ap.add_argument("--same-end", action="store_true", help="the run ends where both see the same (no own cameras in town)")
     ap.add_argument("--ready", action="store_true", help="with --rooms: keep the ready check and expect it to be passed")
     ap.add_argument("--expect", action="append", default=[], help="a pattern every game's log must have (repeatable)")
+    ap.add_argument("--expect-host", action="append", default=[], help="a pattern the host's log must have (repeatable)")
+    ap.add_argument("--expect-guest", action="append", default=[], help="a pattern the guest's log must have (repeatable)")
     ap.add_argument("--rooms", help="testing by eye: the partner is warped away (KEY=VALUE of an EOS_WARP_* variable, "
                     "pairs split by '|'), then screenshots of both sides")
     a = ap.parse_args()
@@ -201,6 +203,8 @@ def run(a, server):
         elif not re.search(r"^coop: slot . acts .*slot 0 at (?!7,26)", t[done.start():], re.M):
             fails.append(f"{side}: the leader never moved after the ready check")
     fails += [f"{side}: no line like {e!r}" for side, t in text.items() for e in a.expect if not re.search(e, t, re.M)]
+    fails += [f"host: no line like {e!r}" for e in a.expect_host if not re.search(e, text["host"], re.M)]
+    fails += [f"guest: no line like {e!r}" for e in a.expect_guest if not re.search(e, text["guest"], re.M)]
     shots = [os.path.join(out, side, "end.png") for side in scripts]
     if not all(os.path.exists(s_) for s_ in shots):
         fails.append("a screenshot is missing")

@@ -111,7 +111,7 @@ not done (HANDOFF roadmap "Real snapshots step 2"). In a turn-based game 50-100 
 - Tests: `scenario_coop_two_players` (P1 Right, P2 Up: leader 7->10 x, partner 26->23 y; picture), `scenario_coop_one_player`,
   `input_script` (p2 parsing). `EOS_COOP_TRACE=1` logs "coop: slot N acts (frame F), slot 0 at x,y, slot 1 at x,y".
 - Open: slots 2-3 AI not seen (the test save has a team of two); menus opened on player 2's turn (bag, moves) not tested;
-  no "Player 2's turn" sign yet; turns are sequential (2b).
+  turns are sequential (2b); the "Turn indicator" below says whose it is.
 
 ## Step 2b: both players' moves shown together (done 2026-12-01, branch `coop`)
 
@@ -353,6 +353,47 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   Money does not come home. A later dungeon in the same session starts from the progress of the earlier one.
 - A guest with no `.coopchar` (never played alone with this version) controls the host's members. Untested: 3-4 players
   with characters, a real in-game save after coming home (the test forces the write).
+
+## Turn indicator (2026-12-18, `coop_turn.{hpp,cpp}`)
+
+- Owner's request: "it's hard to understand what happens move-order wise". A **pill at the top centre of the picture** says who is
+  at turn, in every dungeon with co-op or a seamless run and 2+ players (never in town or alone). Setting
+  `interface.turn_indicator` (Settings > Interface, default on). Picture only: nothing is sent, no game state changes.
+- Shows a headline and one chip per player (colour + number + nickname + state). Colours (Okabe and Ito, colour-blind safe):
+  1 sky blue, 2 orange, 3 green, 4 pink; the number and the state word are always there, colour is never the only cue.
+
+| Phase (derived) | Headline | Chips |
+|---|---|---|
+| a player's choosing, an enemy in view, this game's own seat | `YOUR TURN` (frame in the player's colour) | done / **choosing** / waiting by order |
+| the same, another player's seat | `Waiting for Player N (NAME)` | same |
+| the same on one PC (`coop_view` -1) | `PLAYER N: NAME` | same |
+| no enemy in view | `Free roam: walk freely` | `free` |
+| all chosen, moves / partners / enemies shown | `Moves resolving...` | done |
+| a question (recruiting, forget a move) | `Player N is answering a question` (`You are answering...` for that player) | answering one `choosing`, others `waiting` |
+| the awaited seat has left | `Player N (AI)` | `AI` |
+| a Pokemon with no turn in this fraction (slower) | - | `no turn` (skipped in the order) |
+
+- **State.** `coop_turn.cpp` `turn_state()` is a pure function of `TurnInput` (unit tests `turn_state`, no ROM). Inputs come
+  from `main.cpp turn_update()` every frame: `cfie::coop_acting_slot`, `coop_enemy_in_view`, and two new records,
+  `coop_input_phase` (set on each pass of SetLeaderAction's input loop, cleared in `eos_tc_partners` when the choosing
+  is handed on or over) and `coop_acts_mask` (`coop::fraction_acts`: which players' members have a turn in this fraction,
+  from the speed table, read as the first player's turn begins; reads the stored `speed_stage`, calls no game function: calling CalcSpeedStageWrapper there, which stores its result, coincided with one `seamless_leave` "strayed" failure). Seamless adds `turns::answering_player()` (set while
+  `ask` waits) and `turns::gone()` (seats not in another game any more). Classic host: `net_left_`.
+- **Honest limits.** "Done" is certain only by order (slots before the acting one); a remote player's menus, thinking or
+  pending intention are not known and never shown. Moves, AI partners and enemies are one "Moves resolving...". A seat that
+  left shows as `(AI)` (classic host: player 1 actually steers it; guests do not learn who left, so they show it as waiting).
+  Seats are team slots (as the input router has them); names are the roster's nicknames per slot, which is where a guest's own
+  character goes, so its nickname shows.
+- **Debounce.** A new state shows once it has held for 6 frames (`TurnTracker`): the hand-over between players and each step of
+  a free-roam round are a frame or two long. Appearing and vanishing are at once. In a free-roam fight the passes scripted
+  every 2 frames never reach the pill.
+- **Layout.** `overlay::Layout::turn`: centred on the picture, within 56 % of its width (so clear of the cards' column), text
+  0.9 of the card size. Hidden while a game window is over it (the dungeon menu opens at the top centre; then the game's own
+  windows say who is acting). Needs neither the cards nor the map: its own fields in `TeamPanelView::turn`.
+- **Not built (owner, 2026-12-18):** a turn timeout / "follow me". A thinking player still holds the round; the pill makes that visible.
+- Tests: `turn_state` (unit), `overlay_layout` (pill box for 27 window shapes and every aspect), `settings`,
+  `scenario_coop_fight` / `coop_free_roam` / `coop_two_players` (trace lines `coop: turn bar: ...` and pictures),
+  `seamless_run` and `netplay_loopback` (each side's log).
 
 ## Ready check (2026-12-11)
 

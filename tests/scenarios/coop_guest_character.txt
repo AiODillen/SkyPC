@@ -1,0 +1,16 @@
+# A guest's own character (docs/COOP.md "Own characters"; EOS_TEST_CHARACTER stands in for the guest's .coopchar: a level 9
+# Squirtle called "Guest") joins the team in place 1. The turn pill's chips show its own nickname, not the host's partner's: the
+# names come from the roster rows the character was written to.
+save eos-drenched-bluff
+repeat 600 870 45 press A 2
+setting game.coop=true
+setting interface.achievement_toasts=false
+env EOS_COOP_TRACE=1
+env EOS_TEST_CHARACTER=tests/coop_guest.card
+step 1000 press Right 100
+step 1200 p2 press Up 100
+frames 1401
+shot 1400 guest_chip
+expect ^coop: team place 1 species 7 level 9 \(a guest's\)
+expect ^coop: turn bar names [^ ,]+,Guest \(frame
+forbid ^coop: turn bar names [^ ,]+,Piplup
