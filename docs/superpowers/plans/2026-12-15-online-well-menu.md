@@ -1,5 +1,8 @@
 # In-game well menu at the Crossroads (plan 3) Implementation Plan
 
+**Dropped (owner, 2026-12-18): no in-game well menu; the game menu (F1 > Online) is enough. Kept for reference only; the
+built version is on the local branch `keep/well-menu`.**
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A player reaches online play from inside the game: interacting with the well at the Crossroads opens a native

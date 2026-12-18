@@ -1,5 +1,10 @@
 # Explorers of Sky port status
 
+## 2026-12-18: no well menu (owner)
+
+The in-game well menu (plan 3) is dropped: the game menu (F1 > Online) and Settings > Online are enough. Wherever the online
+design mentions the well, that part is not built.
+
 ## 2026-12-18: co-op turn indicator (branch `online`)
 
 **Done** (owner: "hard to understand what happens move-order wise"; design in `docs/COOP.md` "Turn indicator")
