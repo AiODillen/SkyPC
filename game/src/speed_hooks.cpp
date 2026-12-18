@@ -286,13 +286,12 @@ extern "C" void eos_tc_action_end(NtrCpu* c) {
 
 // The turn indicator's "who has a turn in this fraction": a bit per team slot of the players' members (the first, which is choosing, is
 // always in), by the same speed table eos_tc_partners hands the turns on by. Called as the first member's turn begins, when the
-// fraction is already the one this round runs. Only reads; the registers are as they were.
+// fraction is already the one this round runs. Only reads (no game function is called); a speed change since the member's last turn is
+// not seen until then.
 namespace coop {
 unsigned fraction_acts(NtrCpu* c) {
     const uint32_t d = ntr_rd32(c, kDungeonPtr), first = d ? ntr_rd32(c, d + 0x12B28) : 0;
     if (!first) return 0;
-    uint32_t saved[16];
-    std::memcpy(saved, c->r, sizeof saved);
     const int32_t fraction = int16_t(ntr_rd16(c, d + 0x780));
     unsigned acts = 1;
     uint32_t e = first;
@@ -302,12 +301,12 @@ unsigned fraction_acts(NtrCpu* c) {
         if (ntr_rd32(c, e) != 1) continue;
         const int slot = owner(c, e);
         if (slot < 0) continue;
-        c->r[0] = e;
-        ntr_call(c, kTurnIndex);
-        const int32_t idx = int32_t(c->r[0]);
+        // (CalcSpeedStageWrapper, which eos_tc_partners calls, also stores its result in the monster: this only reads the stored one,
+        // statuses.speed_stage at monster + 0xA9 + 0x67, so that the indicator changes nothing in the game)
+        const int32_t idx = int32_t(ntr_rd32(c, ntr_rd32(c, e + 0xB4) + 0x110));
+        if (idx < 0 || idx > 4) { acts |= 1u << slot; continue; }  // (not a stage: count it in)
         if (int16_t(ntr_rd16(c, kTurnTable + uint32_t(idx * 0x32 + fraction * 2))) != 0) acts |= 1u << slot;
     }
-    std::memcpy(c->r, saved, sizeof saved);
     return acts;
 }
 }  // namespace coop
