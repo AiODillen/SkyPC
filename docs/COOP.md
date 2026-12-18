@@ -418,7 +418,8 @@ flag (`eos_tc_partners` stops only on player-owned members, AI members keep thei
   actor with role 1 (`coop_ground.cpp hide_ground_actor`, called from the ground sprite cull hook `eos_ground_sprite_cull`,
   which moves its screen x off the screen), so it stays in the game for scripts and following, and it shows again whenever
   the others have stepped out (scenes, talk, menus, or when they leave). In seamless every player's own game hides its own
-  partner. Only the picture changes: not an emulation setting, not sent to the others. Test: `seamless_town` (trace lines
+  partner. Skipping the sprite in the game's draw also holds the partner's animation in emulated memory, so in co-op the
+  setting is one of `emulation_settings` (a lockstep guest takes the host's; a game alone does not list it). Test: `seamless_town` (trace lines
   `coop: partner shown` while alone, then `hidden`).
 - Tests: `netplay_town` (walk, own cameras, guild scene, into a dungeon with the guest's character).
 - **Not done:** guests talking to townspeople or using shops; leaving for another map on their own; story scenes that

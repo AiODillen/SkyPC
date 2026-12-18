@@ -126,7 +126,7 @@ using ScriptStep = input_script::Step;
 // (`# require`) and a replay refuses to run with others, because the run would drift from the recording.
 std::map<std::string, std::string> emulation_settings(const Settings& s) {
     const char* analog[] = {"off", "single-player", "multiplayer"};
-    return {{"cpu_speed", std::to_string(s.cpu_speed)},
+    std::map<std::string, std::string> m = {{"cpu_speed", std::to_string(s.cpu_speed)},
             {"fast_loading", s.fast_loading ? "1" : "0"},
             {"fast_saving", s.fast_saving ? "1" : "0"},
             {"skip_logos", s.skip_logos ? "1" : "0"},
@@ -152,6 +152,11 @@ std::map<std::string, std::string> emulation_settings(const Settings& s) {
             {"move_stats", s.move_stats ? "1" : "0"},
             {"analog_movement", analog[std::clamp(int(s.controls.analog_movement), 0, 2)]},
             {"aspect", std::to_string(int(s.aspect))}};
+    // Hiding the partner in town skips its sprite in the game's own draw (eos_ground_sprite_cull), which also stops its
+    // animation in emulated memory: in co-op every game must do the same (a guest takes the host's). Only co-op places
+    // others in town, so a game alone does not list it.
+    if (s.coop) m["coop_hide_partner"] = s.coop_hide_partner ? "1" : "0";
+    return m;
 }
 
 // The other way round, for a netplay guest: takes the host's "language=N key=value ..." (emulation_settings) over. The
@@ -163,7 +168,8 @@ void apply_emulation_settings(Settings& s, const std::string& text) {
         {"fast_chimecho", &s.fast_chimecho}, {"team_control", &s.team_control}, {"push_allies", &s.push_allies},
         {"move_combo", &s.move_combo}, {"coop", &s.coop}, {"partner_traps", &s.partner_traps},
         {"pitfall_tweak", &s.pitfall_tweak}, {"no_one_room_mh", &s.no_one_room_mh},
-        {"same_type_partner", &s.same_type_partner}, {"appraise_all", &s.appraise_all}, {"move_stats", &s.move_stats}};
+        {"same_type_partner", &s.same_type_partner}, {"appraise_all", &s.appraise_all}, {"move_stats", &s.move_stats},
+        {"coop_hide_partner", &s.coop_hide_partner}};
     std::istringstream in(text);
     for (std::string word; in >> word;) {
         const size_t eq = word.find('=');
@@ -200,7 +206,7 @@ void apply_qol(const Settings& s) {
     cfie::coop = s.coop;
     cfie::coop_players = std::clamp(s.coop_players, 2, 4);
     cfie::coop_scaling = std::clamp(s.coop_scaling, 0, 100);
-    cfie::coop_hide_partner = s.coop_hide_partner;  // (a picture setting: not in emulation_settings)
+    cfie::coop_hide_partner = s.coop_hide_partner;  // (in co-op one of emulation_settings: it changes the partner's animation)
     cfie::partner_traps = s.partner_traps;
     cfie::pitfall_tweak = s.pitfall_tweak;
     cfie::no_one_room_mh = s.no_one_room_mh;
