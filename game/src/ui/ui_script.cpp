@@ -272,6 +272,14 @@ void run_step(const std::string& step, const Hooks& hooks) {
         e.wheel.y = static_cast<float>(std::atoi(arg.c_str()));
         e.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
         SDL_PushEvent(&e);
+    } else if (verb == "scroll") {
+        Rml::Element* element = find(arg);
+        if (element == nullptr) {
+            fail("no element " + arg);
+            return;
+        }
+        element->ScrollIntoView(Rml::ScrollIntoViewOptions{Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest,
+                                                           Rml::ScrollBehavior::Instant, Rml::ScrollParentage::Closest});
     } else if (verb == "text") {
         sStrings.push_back(arg);
         SDL_Event e{};

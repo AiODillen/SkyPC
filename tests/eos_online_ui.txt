@@ -22,7 +22,11 @@ wait:20
 shot:sent
 click:[id=online-share-team]
 wait:10
+scroll:[id=online-invasions]
+wait:10
 click:[id=online-invasions]
+wait:10
+scroll:[id=online-invasion-rate]
 wait:10
 click:[id=online-invasion-rate]
 wait:10
@@ -38,9 +42,14 @@ key:Escape
 sleep:4000
 wait:20
 shot:sharing
+scroll:[id=online-share-team]
+wait:10
 click:[id=online-share-team]
 sleep:3000
 wait:20
+# (the rows from here on are below the pane's visible part: scrolled to first, as a player does)
+scroll:[id=settings-online-delete]
+wait:10
 click:[id=settings-online-delete]
 until:sel=[id=settings-online-delete-yes]
 wait:20
