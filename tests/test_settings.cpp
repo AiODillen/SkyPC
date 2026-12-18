@@ -247,6 +247,18 @@ void test_net_settings() {
     std::filesystem::remove(file);
 }
 
+void test_coop_hide_partner() {
+    Settings s;
+    CHECK(s.coop_hide_partner);  // on by default: town shows the players' own Pokemon, not the host's partner too
+    CHECK(set_setting(s, "coop.hide_partner", "false") && !s.coop_hide_partner);
+    CHECK(!set_setting(s, "coop.hide_partner", "maybe") && !s.coop_hide_partner);
+    const auto file = std::filesystem::temp_directory_path() / "skypc_test_settings_hide_partner.ini";
+    CHECK(save_settings(file, s));
+    Settings back;
+    CHECK(load_settings(file, back) && !back.coop_hide_partner);
+    std::filesystem::remove(file);
+}
+
 void test_assign_key_swaps() {
     using input::Action;
     auto b = input::Bindings::defaults();
@@ -347,6 +359,7 @@ int main(int argc, char** argv) {
     test_set_setting();
     test_alpha_defaults();
     test_net_settings();
+    test_coop_hide_partner();
     test_assign_key_swaps();
     test_assign_pad_swaps();
     if (failures) {

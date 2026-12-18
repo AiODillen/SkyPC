@@ -284,6 +284,12 @@ def run(a, server):
         elif own[other] and (seen[side][-1][0] != own[other][-1][0] or
                              max(abs(int(seen[side][-1][i]) - int(own[other][-1][i])) for i in (1, 2)) > 1):
             fails.append(f"{side}: shows the other at {seen[side][-1]}, which is at {own[other][-1]}")
+    for side in ("one", "two"):  # (the partner is drawn while alone, hidden while the other is on the map; coop_ground.cpp)
+        states = re.findall(r"^coop: partner (hidden|shown)$", text[side], re.M)
+        if "hidden" not in states:
+            fails.append(f"{side}: the partner is still drawn with the other player on the map: {states}")
+    if re.findall(r"^coop: partner (hidden|shown)$", text["one"], re.M)[:2] != ["shown", "hidden"]:
+        fails.append("one: the partner should be drawn while alone, then hidden when the other comes (and shown again when it goes)")
     if own["one"] and own["two"] and own["one"][-1] == own["two"][-1]:
         fails.append("both ended on the same spot: they did not walk as scripted")
     if fails:

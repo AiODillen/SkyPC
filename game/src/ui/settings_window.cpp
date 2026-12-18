@@ -649,6 +649,10 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
             "In a dungeon a second player plays your partner with a second gamepad: the leader's turns take player 1's "
             "input, the partner's turns player 2's. Other team members act on their own. Without a second gamepad you play both. "
             "Turns work as in Complete team control (manual mode).");
+        bool_row(leftPane, rightPane, "Hide partner while others are in town", SETTING(coop_hide_partner),
+            "In co-op and seamless play, your partner is not drawn in town while other players are on the map, so you see "
+            "only the players' own Pokemon. It stays in the game (scripts, scenes and following work as before) and shows "
+            "again when you are alone, in a scene or in a menu. Only the picture changes.");
         bool_row(leftPane, rightPane, "L + A/B/X/Y use moves", SETTING(move_combo),
             "In a dungeon, hold L and press A, B, X or Y to use the leader's move 1, 2, 3 or 4 (as the keys 1-4 do). This replaces the game's own L + A (use the set move) and L + B (message log); L + R still throws.");
         bool_row(leftPane, rightPane, "Partners set off hidden traps", SETTING(partner_traps),

@@ -12,12 +12,13 @@
 namespace cfie {
 std::atomic<uint32_t> coop_ground_pad[4]{};
 bool seamless = false;
+bool coop_hide_partner = true;
 }
 
 namespace {
 constexpr uint32_t kGroundState = 0x02325838;  // ov11 GROUND_STATE_PTRS: +4 = the 24 live actors
 constexpr uint32_t kActorSize = 0x250, kKind = 2, kSpecies = 0xA, kHalfX = 0x14, kHalfY = 0x18, kAttributes = 0x128,
-                   kControl = 0x12C, kRole = 0x150, kBox = 0x15C, kHanger = 6;
+                   kControl = 0x12C, kRole = 0x150, kBox = 0x15C, kHanger = 6, kActorAnimation = 0x18C;
 constexpr uint32_t kFollowId = 0x328, kFollowActor = 0x32C;  // partner follow data: who is followed
 constexpr uint32_t kPlaceActor = 0x022F8818, kDeleteActor = 0x022F8F18;
 constexpr uint32_t kScriptVars = 0x022AB9EC;  // SCRIPT_VARS_VALUES (+0x34: GROUND_MAP)
@@ -38,6 +39,7 @@ uint32_t placing = 0;  // species of the actor being placed (the lookup hook giv
 uint16_t placing_id = 0;
 uint32_t controlling = 0;  // the actor whose control is running
 uint32_t borrowed[2] = {};  // camera targets to give back after the camera update (0: none; else actor + 1)
+bool others_here = false;  // another player's actor stands on this map (the partner is not drawn then: hide_ground_actor)
 int since_free = 1000;     // ground frames since the game let the player walk the hero (not in scenes or talk)
 
 // Seamless: what the main thread knows of the others, and what it may tell them of this player.
@@ -187,9 +189,9 @@ Walker own_walker(uint64_t& frame) {
     return own;
 }
 
-// Once per ground frame.
-void ground_walk(NtrCpu* c) {
-    if (!cfie::coop && !cfie::seamless) return;
+namespace {
+// Once per ground frame, the town part: the guests' actors.
+void walk_town(NtrCpu* c) {
     if (since_free < 1000) ++since_free;
     const uint32_t hero = since_free <= 3 ? walking_hero(c) : 0;
     if (cfie::seamless) return walk_others(c, hero);
@@ -213,6 +215,31 @@ void ground_walk(NtrCpu* c) {
         if (a) centre(c, a, g.x, g.y), g.map = map_now(c);
         if (!a && species) place(c, k, species, hero);
     }
+}
+}  // namespace
+
+// Once per ground frame. The partner is hidden while another player's actor is on the map: they leave it (after a moment)
+// in scenes, talk and menus, which brings the partner back, as the scripts and cutscenes need it.
+void ground_walk(NtrCpu* c) {
+    others_here = false;
+    if (!cfie::coop && !cfie::seamless) return;
+    walk_town(c);
+    for (int k = 1; k < 4; ++k)
+        if (const uint32_t a = guests[k].actor >= 0 ? actor_at(c, guests[k].actor) : 0; a && half(c, a + kKind) == kFirstId + k - 1)
+            others_here = true;
+}
+
+// The ground sprite cull hook: `animation` is the sprite's animation (actor + 0x18C). The partner is the actor with role 1
+// (the hero's is 0, the guests' and the townspeople's -1; read from the running game, EU).
+bool hide_ground_actor(NtrCpu* c, uint32_t animation) {
+    static int last = -1;  // (trace) 1 hidden, 0 shown
+    const uint32_t base = ntr_rd32(c, kGroundState + 4), actor = animation - kActorAnimation;
+    if (base < 0x02000000 || actor < base || (actor - base) % kActorSize || (actor - base) / kActorSize >= 24) return false;
+    if (half(c, actor + kKind) < 0 || half(c, actor + kRole) != 1) return false;
+    const bool hide = others_here && cfie::coop_hide_partner;
+    if (int(hide) != last && std::getenv("EOS_COOP_TRACE")) std::fprintf(stderr, "coop: partner %s\n", hide ? "hidden" : "shown");
+    last = hide;
+    return hide;
 }
 
 // Online, each player's screen follows their own Pokemon in town: for the length of the game's camera update a camera

@@ -18,6 +18,7 @@ extern std::atomic<unsigned> coop_dungeons;  // dungeons begun in co-op (the rea
 extern std::atomic<uint32_t> coop_ground_pad[4];  // in town: each guest's held buttons
 // Seamless play (docs/COOP.md "Seamless design"): every player runs their own game; the others only show in town.
 extern bool seamless;
+extern bool coop_hide_partner;  // setting coop.hide_partner: in town the own partner is not drawn while other players are on the map
 extern int coop_view;
 extern std::atomic<int> coop_acting_slot;  // the team slot whose turn takes input now (SetLeaderAction); -1 none
 // Free roam (COOP.md step 2c): an enemy is in view of a player's member (published each frame of a player's turn); no
@@ -50,6 +51,8 @@ uint32_t character_species(int player);  // of the character a guest brought, or
 void ground_walk(NtrCpu* c);             // guests' actors in town, once per ground frame
 void ground_camera_done(NtrCpu* c);
 void ground_reset();
+// The ground sprite cull hook: whether `actor` is the player's partner and other players walk on this map beside it (not drawn then).
+bool hide_ground_actor(NtrCpu* c, uint32_t actor);
 // Seamless play: where a player is in town. `free`: walking (not in a scene, menu, shop or dungeon).
 struct Walker {
     bool free = false;

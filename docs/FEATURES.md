@@ -73,6 +73,7 @@ save format are not changed.
 
 - **Complete team control:** Start on the leader's turn plays every team member yourself.
 - **Two players (co-op, early):** a second gamepad plays your partner in dungeons; turns take turns for now.
+- **Hide partner while others are in town:** with other players on the same town map (co-op or seamless), your partner is not drawn, so you see only the players' Pokémon. On by default; it shows again when you are alone.
 - **Exp. Share:** recruited Pokémon outside the team get 25, 50 or 100 % of the experience.
 - **Push allies:** walking into a team member pushes it aside instead of swapping.
 - **Choose your starter** and partner, including partners of the same type.

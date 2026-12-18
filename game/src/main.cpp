@@ -199,6 +199,7 @@ void apply_qol(const Settings& s) {
     cfie::coop = s.coop;
     cfie::coop_players = std::clamp(s.coop_players, 2, 4);
     cfie::coop_scaling = std::clamp(s.coop_scaling, 0, 100);
+    cfie::coop_hide_partner = s.coop_hide_partner;  // (a picture setting: not in emulation_settings)
     cfie::partner_traps = s.partner_traps;
     cfie::pitfall_tweak = s.pitfall_tweak;
     cfie::no_one_room_mh = s.no_one_room_mh;

@@ -314,6 +314,7 @@ const Field kFields[] = {
     BOOL_FIELD("net.auto_accept", net_auto_accept),
     BOOL_FIELD("net.appear_offline", net_appear_offline),
     BOOL_FIELD("coop.seamless", coop_seamless),
+    BOOL_FIELD("coop.hide_partner", coop_hide_partner),
     Field{"coop.join", [](const Settings& s) { return s.coop_join; },
           [](Settings& s, const std::string& v) {
               if (v.size() > 200 || v.find_first_of(" \t\r\n") != std::string::npos) return false;

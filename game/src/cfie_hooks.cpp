@@ -715,6 +715,7 @@ extern "C" void eos_actor_placed(NtrCpu* c, const uint32_t*) {
 // it to the nearest passing value for sprites inside the wide picture's margin keeps them drawn (the real x is used for drawing).
 extern "C" void eos_ground_sprite_cull(NtrCpu* c) {
     wide_entrance(c, cfie::wide_entrances ? entrance_reach() : 0);
+    if (coop::hide_ground_actor(c, c->r[5])) c->r[1] = 4000;  // (the partner while others walk beside the hero, coop_ground.cpp)
     const int x = int32_t(c->r[1]), e = side_reach();
     if (std::getenv("EOS_CULL_TRACE")) {  // per entity (r5), only when its x/y/flags change
         static std::unordered_map<uint32_t, std::array<int, 3>> last;
