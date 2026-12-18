@@ -221,6 +221,7 @@ const Field kFields[] = {
     ENUM_FIELD("interface.menu_style", menu_style, kMenuStyles),
     BOOL_FIELD("interface.item_info", item_info),
     BOOL_FIELD("interface.achievement_toasts", achievement_toasts),
+    BOOL_FIELD("interface.turn_indicator", turn_indicator),
     Field{"interface.talk_size", [](const Settings& s) { return std::to_string(s.talk_size); },
           [](Settings& s, const std::string& v) { return parse_int(v, 100, 150, s.talk_size); }},
     BOOL_FIELD("interface.skip_prelaunch", skip_prelaunch),

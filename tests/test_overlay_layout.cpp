@@ -84,6 +84,39 @@ void check(int w, int h, Aspect aspect) {
     }
 }
 
+// The co-op turn pill: inside the picture, centred, at its top, within its share of the width, so it is clear of the cards' column and the
+// floor tab (automatic places) for every size, number of chips and card size.
+void check_turn(int w, int h, Aspect aspect) {
+    const overlay::Box screen{0, 0, float(w), float(h)};
+    const overlay::Box picture = picture_for(w, h, aspect);
+    const int a = int(aspect);
+    for (int chips = 2; chips <= 4; chips++) for (int n : {0, 2, 4}) for (float card_scale : {0.5f, 1.0f, 2.0f}) {
+        overlay::Input in;
+        in.screen = screen;
+        in.picture = picture;
+        in.cards = n;
+        in.card_scale = card_scale;
+        in.floor = in.map = n > 0;
+        in.turn = chips;
+        const overlay::Layout l = overlay::layout(in);
+        CHECK_AT(l.turn.w > 0 && l.turn.h > 0 && l.turn_font > 0, w, h, a, chips);
+        CHECK_AT(inside(l.turn, screen), w, h, a, chips);
+        CHECK_AT(l.turn.x >= picture.x - 0.5f && l.turn.right() <= picture.right() + 0.5f, w, h, a, chips);
+        CHECK_AT(l.turn.y >= std::max(0.0f, picture.y) - 0.5f && l.turn.y < picture.y + picture.h * 0.05f + 1.0f, w, h, a, chips);
+        CHECK_AT(std::abs(l.turn.x + l.turn.w / 2 - (picture.x + picture.w / 2)) < 0.6f, w, h, a, chips);  // (centred)
+        CHECK_AT(l.turn.w <= overlay::kTurnMaxShare * picture.w + 0.5f, w, h, a, chips);
+        CHECK_AT(l.turn.h < picture.h * 0.14f, w, h, a, chips);  // (a note, not a banner)
+        CHECK_AT(std::abs(l.turn.w - overlay::turn_width_em(chips) * l.turn_font) < 0.5f, w, h, a, chips);
+        // Clear of the automatic column's panels.
+        for (const overlay::Box* b : {&l.cards, &l.floor, &l.map}) CHECK_AT(b->w <= 0 || b->right() <= l.turn.x + 0.5f, w, h, a, chips);
+        if (picture.h >= 540 && picture.w >= 700) CHECK_AT(l.turn_font >= 8.0f, w, h, a, chips);  // (readable at ordinary sizes)
+        // Not asked: no pill, and the rest of the layout is the same.
+        in.turn = 0;
+        const overlay::Layout without = overlay::layout(in);
+        CHECK_AT(without.turn.w == 0 && without.cards.x == l.cards.x && without.cards.w == l.cards.w && without.map.y == l.map.y, w, h, a, chips);
+    }
+}
+
 // Panels placed by the player: inside the area at every position (corners included), the map's floor tab with it, the same sizes
 // as the column at 100% (moving never resizes), and position_of gives back the position of a placed box.
 void check_placed(int w, int h, Aspect aspect) {
@@ -154,9 +187,9 @@ int main(int argc, char** argv) {
                             {1080, 1920}, {768, 1024},  {1000, 1000}, {2160, 3840}, {1200, 300},  {3000, 600}};
     const Aspect aspects[] = {Aspect::Auto, Aspect::Original, Aspect::W16x9, Aspect::W16x10, Aspect::W21x9, Aspect::W32x9};
     for (Aspect aspect : aspects) {
-        for (const auto& s : sizes) check(s[0], s[1], aspect), check_placed(s[0], s[1], aspect);
+        for (const auto& s : sizes) check(s[0], s[1], aspect), check_placed(s[0], s[1], aspect), check_turn(s[0], s[1], aspect);
         for (int w = 400; w <= 8000; w += 173)  // and a sweep of odd sizes
-            for (int h = 300; h <= 4400; h += 151) check(w, h, aspect);
+            for (int h = 300; h <= 4400; h += 151) check(w, h, aspect), check_turn(w, h, aspect);
     }
     if (table) {  // a look at the numbers: --table
         for (const auto& s : sizes) {

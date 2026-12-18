@@ -718,6 +718,11 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
         bool_row(leftPane, rightPane, "Achievement pop-ups", SETTING(achievement_toasts),
             "Shows a note at the top of the window when you unlock an achievement. The list is in the menu under "
             "Achievements. Started from RecompLauncher, the launcher shows its own note instead.");
+        bool_row(leftPane, rightPane, "Turn indicator (co-op)", SETTING(turn_indicator),
+            "In a dungeon with two or more players (co-op or seamless), a note at the top centre of the picture says whose "
+            "turn it is: YOUR TURN, or who the game is waiting for, with a chip per player (done, choosing, waiting; each "
+            "player has a colour and a number). It also says when everyone may walk freely or the moves are being shown. "
+            "Only the picture changes; nothing is sent to the other players.");
         number_row(leftPane, rightPane, "Talk box size", SETTING(talk_size),
             "Size of the talk text beside stacked screens. Over one screen the box stays the size of the game's own, so the text barely grows.",
             100, 150, 10, "%").root()->SetId("talk-size");

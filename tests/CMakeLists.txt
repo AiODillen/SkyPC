@@ -124,6 +124,11 @@ target_include_directories(test_team_overlay PRIVATE ${PROJECT_SOURCE_DIR}/game/
 target_link_libraries(test_team_overlay PRIVATE ntr_runtime ntr_common)
 add_test(NAME team_overlay COMMAND test_team_overlay)
 
+# The co-op turn indicator's state, words and hold (game/src/coop_turn.cpp; pure, no ROM).
+add_executable(test_turn_state test_turn_state.cpp ${PROJECT_SOURCE_DIR}/game/src/coop_turn.cpp)
+target_include_directories(test_turn_state PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+add_test(NAME turn_state COMMAND test_turn_state)
+
 # The dungeon overlays' layout (team cards, floor, map) at every window size and aspect setting; geometry only.
 add_executable(test_overlay_layout test_overlay_layout.cpp ${PROJECT_SOURCE_DIR}/game/src/overlay_layout.cpp ${PROJECT_SOURCE_DIR}/game/src/video.cpp)
 target_include_directories(test_overlay_layout PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
@@ -323,6 +328,7 @@ if(TARGET skypc AND FFCC_ROM)
   # Co-op netplay over loopback: a host and a guest process stay in the same state.
   add_test(NAME netplay_loopback COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py
       --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM} --image-diff $<TARGET_FILE:image_diff>
+      "--expect=^coop: turn bar: free roam \\[free,free\\]"
       --out ${CMAKE_BINARY_DIR}/scenario_out/netplay)
   set_tests_properties(netplay_loopback PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   # The same, the two meeting through a local skypc-server (accounts, open game, join request, relay): the online way.
@@ -341,6 +347,10 @@ if(TARGET skypc AND FFCC_ROM)
   # The two in different rooms, enemies attacking the guest: the games stay the same (pictures to look at beside them).
   add_test(NAME netplay_rooms COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/netplay_test.py
       --rooms EOS_WARP_MONSTER=6,2 --skypc $<TARGET_FILE:skypc> --rom ${LEVEL_TEST_ROM}
+      # The turn pill (coop_turn.hpp) of each side: both see the same round, each from their seat.
+      "--expect-host=^coop: turn bar: your turn P1 \\[choosing,waiting\\] \"YOUR TURN\"" "--expect-host=^coop: turn bar: waiting for P2 \\[done,choosing\\] \"Waiting for Player 2 \\([^)]+\\)\""
+      "--expect-guest=^coop: turn bar: waiting for P1 \\[choosing,waiting\\] \"Waiting for Player 1 \\([^)]+\\)\"" "--expect-guest=^coop: turn bar: your turn P2 \\[done,choosing\\] \"YOUR TURN\""
+      "--expect=^coop: turn bar: resolving \\[done,done\\] \"Moves resolving\\.\\.\\.\""
       --image-diff $<TARGET_FILE:image_diff> --out ${CMAKE_BINARY_DIR}/scenario_out/netplay_rooms)
   set_tests_properties(netplay_rooms PROPERTIES LABELS scenario TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
   # The same on a dark floor in a sandstorm; and both down the stairs to the next floor.

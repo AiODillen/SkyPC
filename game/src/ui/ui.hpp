@@ -168,6 +168,17 @@ struct TeamPanelView {
     int leader_x = -1, leader_y = -1;      // the map's blinking leader icon (4 x 4 map image pixels, top left), -1: none
     bool hide_cards = false;  // a game window is where the cards are
     bool hide_map = false;    // a game window is where the map (and the floor) is
+    // The co-op turn pill (coop_turn.hpp): who is at turn. Shown while turn.players >= 2 (it needs no cards or map), at the top centre.
+    struct Turn {
+        int players = 0;                // 0: not shown
+        int kind = 0;                   // coop::TurnKind
+        int seat = -1;                  // whom the headline is about
+        bool mine = false;
+        int chip[4] = {};               // coop::Chip by seat
+        std::string headline;
+        std::string name[4];            // the Pokemon's nickname by seat
+        bool hide = false;              // a game window is where the pill is
+    } turn;
     float x = 0, y = 0, w = 0, h = 0;      // the main picture (window pixels)
     float sx = 0, sy = 0, sw = 0, sh = 0;  // the window
     // The dungeon menu's mission tracker (eos::mission_tracker): shown while tracker_w > 0, at the window px (x, y), tracker_w wide.

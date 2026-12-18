@@ -537,6 +537,7 @@ int test_answer() {  // testing: the next of EOS_TEST_ANSWERS, or -1
     return next < answers.size() ? answers[next++] : -1;
 }
 std::atomic<int> recruiting_who{0};  // (1-based) whose recruiting this game waits for; 0: none
+std::atomic<int> answering_who{0};   // (1-based) who answers the question asked now; 0: none (shown by the turn indicator)
 bool recruiting_here = false;  // this game runs the recruiting (the tail of TryRecruit sends it to the roster)
 bool inside = false;  // (what a question asks in turn, such as its "are you sure?", belongs to who answers it)
 int ask(NtrCpu* c, uint32_t fn, int chooser, uint32_t data, uint32_t size) {
@@ -562,6 +563,10 @@ int ask(NtrCpu* c, uint32_t fn, int chooser, uint32_t data, uint32_t size) {
         std::fprintf(stderr, "seamless: question %s (player %d answers) %s\n", when, chooser + 1, bytes.c_str());
     };
     trace("asked");
+    struct Answering {  // (the turn indicator shows who is asked, for as long as this question lasts)
+        Answering(int who) { answering_who.store(who, std::memory_order_relaxed); }
+        ~Answering() { answering_who.store(0, std::memory_order_relaxed); }
+    } answering(chooser + 1);
     uint32_t saved[16];
     std::memcpy(saved, c->r, sizeof saved);
     uint32_t result = 0;
@@ -624,6 +629,15 @@ void after_chosen(NtrCpu* c) {  // (testing) once the turn is told: the action r
 }
 bool asking() { return question_here.load(std::memory_order_relaxed); }
 int recruiting_player() { return recruiting_who.load(std::memory_order_relaxed); }
+int answering_player() { return answering_who.load(std::memory_order_relaxed); }
+unsigned gone(int players) {
+    if (!active()) return 0;
+    std::lock_guard<std::mutex> hold(lock);
+    unsigned mask = 0;
+    for (int i = 0; i < players && i < 4; ++i)
+        if (i != local && !(others >> i & 1)) mask |= 1u << i;
+    return mask;
+}
 
 void loop_top(NtrCpu* c) {
     if (!active()) return;

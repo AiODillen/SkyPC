@@ -18,6 +18,8 @@ bool coop = false;
 std::atomic<int> coop_acting_slot{-1};
 std::atomic<bool> coop_enemy_in_view{false};
 std::atomic<int> coop_request_pass{0};
+std::atomic<bool> coop_input_phase{false};
+std::atomic<unsigned> coop_acts_mask{0};
 }  // namespace cfie
 
 namespace cfie {
@@ -179,6 +181,9 @@ int owner(NtrCpu* c, uint32_t entity) {
 void note_leader_frame(NtrCpu* c) {
     switch_to(c, ntr_rd32(c, kLeaderPtr));
     if (!cfie::coop) return;
+    // (the turn indicator: a player's turn is open; as the first player's begins, who has a turn in this fraction)
+    if (!cfie::coop_input_phase.exchange(true, std::memory_order_relaxed) && cfie::coop_acting_slot.load(std::memory_order_relaxed) == 0)
+        cfie::coop_acts_mask.store(fraction_acts(c), std::memory_order_relaxed);
     turns::loop_top(c);
     const bool seen = enemy_in_view(c);
     if (cfie::coop_enemy_in_view.exchange(seen, std::memory_order_relaxed) != seen && std::getenv("EOS_COOP_TRACE"))

@@ -259,6 +259,18 @@ void test_coop_hide_partner() {
     std::filesystem::remove(file);
 }
 
+void test_turn_indicator() {
+    Settings s;
+    CHECK(s.turn_indicator);  // on by default (it only shows in co-op dungeons with 2+ players)
+    CHECK(set_setting(s, "interface.turn_indicator", "false") && !s.turn_indicator);
+    CHECK(!set_setting(s, "interface.turn_indicator", "perhaps") && !s.turn_indicator);
+    const auto file = std::filesystem::temp_directory_path() / "skypc_test_settings_turn_indicator.ini";
+    CHECK(save_settings(file, s));
+    Settings back;
+    CHECK(load_settings(file, back) && !back.turn_indicator);
+    std::filesystem::remove(file);
+}
+
 void test_assign_key_swaps() {
     using input::Action;
     auto b = input::Bindings::defaults();
@@ -360,6 +372,7 @@ int main(int argc, char** argv) {
     test_alpha_defaults();
     test_net_settings();
     test_coop_hide_partner();
+    test_turn_indicator();
     test_assign_key_swaps();
     test_assign_pad_swaps();
     if (failures) {

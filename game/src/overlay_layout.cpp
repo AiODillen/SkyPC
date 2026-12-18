@@ -4,6 +4,8 @@
 
 namespace overlay {
 
+float turn_width_em(int chips) { return std::max(23.0f, 8.4f * float(std::clamp(chips, 2, 4)) + 1.2f); }
+
 Layout layout(const Input& in) {
     Layout l;
     const Box& screen = in.screen;
@@ -30,6 +32,13 @@ Layout layout(const Input& in) {
     constexpr float kFont = 0.027f;
     const float base_font = std::min(kFont * picture.h, available / 11.5f);
     const float base_width = std::min(available, 15.0f * kFont * picture.h);
+    if (in.turn >= 2) {  // the turn pill: top centre of the picture, in a share of its width so that it clears the cards' column
+        const float width_em = turn_width_em(in.turn);
+        const float font = std::min(0.9f * kFont * picture.h, kTurnMaxShare * picture.w / width_em);
+        const float w = width_em * font, h = 4.4f * font;
+        l.turn_font = font;
+        l.turn = {picture.x + (picture.w - w) / 2.0f, top, w, h};
+    }
     l.area = {screen.x + margin, top, std::max(screen.w - 2 * margin, 0.0f), std::max(room, 0.0f)};
     const auto at = [&](const float f[2], float w, float h, float& x, float& y) {
         x = l.area.x + std::clamp(f[0], 0.0f, 1.0f) * std::max(l.area.w - w, 0.0f);

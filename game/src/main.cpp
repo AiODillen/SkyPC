@@ -36,6 +36,7 @@
 #include "app_icon.hpp"
 #include "cfie_game.hpp"
 #include "coop.hpp"
+#include "coop_turn.hpp"
 #include "coop_peer.hpp"
 #include "ntr/hash.hpp"
 #include "bounty.hpp"
@@ -637,6 +638,10 @@ public:
         } else if (presenter_.view_count() == 0) {
             view.count = 0;
         }
+        view.turn = turn_view_;
+        if (!dungeon) view.turn = {};
+        if (view.turn.players >= 2 && presenter_.view_count() > 0 && !ui::hud_arranging())
+            view.turn.hide = under_window(view, ui::team_layout(view).turn);
         // L held on the leader's turn (cfie::l_held_frame, set by eos_move_combo in the leader's input loop): the moves L + a button
         // uses, above the leader's head: the leader's moves (DUNGEON leader 0x0235415C, monster +0x124, 8 bytes each: flags +0 bit 0
         // exists, bit 3 set; +2 bit 0 sealed; id +4, PP +6), placed from the leader's pixel position (entity +0xC/+0x10, >> 8) minus
@@ -691,6 +696,57 @@ public:
         }
         ui::set_team_panel(view);
     }
+
+    // The co-op turn pill (coop_turn.hpp): who is at turn, from what the hooks already publish (cfie::coop_acting_slot, coop_input_phase,
+    // coop_acts_mask, coop_enemy_in_view), the seamless run's turn sync and the guests that left. Every frame, so that the 6-frame
+    // hold keeps it from flickering; the picture takes it in team_update. Reads only: no game state, replay or network message
+    // depends on it. EOS_COOP_TRACE: "coop: turn bar: ..." when the shown state changes (the scenarios expect these).
+    void turn_update(bool dungeon) {
+        coop::TurnInput in;
+        in.shown = dungeon && settings.turn_indicator && cfie::coop && cfie::coop_players >= 2 && presenter_.view_count() > 0;
+        if (!in.shown) {
+            turn_tracker_.reset();
+            turn_view_ = {};
+            return;
+        }
+        in.players = std::clamp(cfie::coop_players, 2, 4);
+        in.view = cfie::coop_view;
+        in.acting = cfie::coop_acting_slot.load(std::memory_order_relaxed);
+        in.input_phase = cfie::coop_input_phase.load(std::memory_order_relaxed);
+        in.enemy_in_view = cfie::coop_enemy_in_view.load(std::memory_order_relaxed);
+        in.acts = cfie::coop_acts_mask.load(std::memory_order_relaxed);
+        in.lost = (coop::turns::active() ? coop::turns::gone(in.players) : net_left_) & ((1u << in.players) - 1);
+        in.answering = coop::turns::answering_player();
+        const coop::TurnState before = turn_tracker_.state();
+        const coop::TurnState& now = turn_tracker_.update(frames_, in);
+        if (turn_names_at_ == 0 || frames_ >= turn_names_at_ + 12 || now != before) {  // (the nicknames, now and then)
+            turn_names_at_ = frames_ + 1;
+            eos::TeamMember members[4];
+            const int n = eos::read_team(*runtime_, members);
+            for (int i = 0; i < n; ++i)
+                if (members[i].slot >= 0 && members[i].slot < 4) turn_names_[members[i].slot] = members[i].name;
+            if (std::getenv("EOS_COOP_TRACE")) {  // (when they change)
+                std::string who;
+                for (int i = 0; i < now.players; ++i) who += (i ? "," : "") + turn_names_[i];
+                if (who != turn_names_trace_)
+                    turn_names_trace_ = who, std::fprintf(stderr, "coop: turn bar names %s (frame %llu)\n", who.c_str(), (unsigned long long)frames_);
+            }
+        }
+        const char* names[4] = {turn_names_[0].c_str(), turn_names_[1].c_str(), turn_names_[2].c_str(), turn_names_[3].c_str()};
+        ui::TeamPanelView::Turn& v = turn_view_;
+        v.players = now.players;
+        v.kind = int(now.kind);
+        v.seat = now.seat;
+        v.mine = now.mine;
+        for (int i = 0; i < 4; ++i) v.chip[i] = int(now.chip[i]), v.name[i] = turn_names_[i];
+        v.headline = coop::turn_headline(now, names);
+        if (now != before && std::getenv("EOS_COOP_TRACE")) {
+            std::string who;  // (the chips' nicknames, by seat)
+            for (int i = 0; i < now.players; ++i) who += (i ? "," : "") + turn_names_[i];
+            std::fprintf(stderr, "coop: turn bar: %s \"%s\" names %s (frame %llu)\n", coop::turn_trace(now).c_str(), v.headline.c_str(), who.c_str(), (unsigned long long)frames_);
+        }
+    }
+    ui::TeamPanelView::Turn turn_view_;
 
     // The dungeon map's BG layer (screen 0; the layer table at *0x0235412C + 0x24, a BG map object as EU sub_0200B3FC writes:
     // +0 layout, +1 dirty, +0x14 size, +0x18 RAM buffer). The game writes an entry only when a cell changes (eos_minimap_entry),
@@ -1704,6 +1760,7 @@ public:
             for (int i = 0; i < 36; i++) if (runtime_->overlay_loaded(i)) o += " " + std::to_string(i);
             std::fprintf(stderr, "overlays at frame %llu:%s (map layer calls %d)\n", (unsigned long long)frames_, o.c_str(), cfie::map_layer_calls);
         }
+        turn_update(presenter_.dungeon());
         if (frames_ % 6 == 0) {  // (EoS: overlay 29 is the dungeon)
             const bool dungeon = runtime_->overlay_loaded(29);
             if (dungeon != presenter_.dungeon()) std::fprintf(stderr, "layout: %s (frame %llu)\n", dungeon ? "dungeon" : "ground/menus", (unsigned long long)frames_);
@@ -5352,6 +5409,10 @@ private:
     netplay::End net_end_ = netplay::End::None;  // ... as netplay saw it (the text may be the host's words: never compared)
     std::string net_over_;                   // why a guest's session ended
     uint32_t net_left_ = 0;                  // the guests the host has said left (a bit each)
+    coop::TurnTracker turn_tracker_;         // the co-op turn pill (coop_turn.hpp)
+    std::string turn_names_[4];              // the Pokemon's nicknames by team slot (turn pill)
+    uint64_t turn_names_at_ = 0;
+    std::string turn_names_trace_;
     ntr::VideoSettings sent_video_;
     bool title_dirty_ = false;
     SDL_AudioStream* audio_ = nullptr;

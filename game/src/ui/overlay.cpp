@@ -6,6 +6,7 @@
 #include "ui.hpp"
 #include "game_brightness.hpp"
 
+#include "../coop_turn.hpp"
 #include "../input.hpp"
 
 #include <SDL3/SDL_gamepad.h>
@@ -114,6 +115,7 @@ overlay::Layout team_layout(const TeamPanelView& view) noexcept {
     in.floor = view.floor > 0;
     in.map = view.map;
     in.map_aspect = std::max(view.map_crop[2], 1.0f) / std::max(view.map_crop[3], 1.0f);
+    in.turn = view.turn.players;
     return overlay::layout(in);
 }
 
@@ -147,7 +149,7 @@ void Overlay::show() {
 void Overlay::update_team_panel() {
     const TeamPanelView& view = get_team_panel();
     if (mTeamPanel == nullptr) {
-        if (view.count <= 0) {
+        if (view.count <= 0 && view.turn.players < 2) {
             return;
         }
         mTeamPanel = append(mDocument, "div");
@@ -199,8 +201,10 @@ void Overlay::update_team_panel() {
         mTracker->SetClass("tracker", true);
         mWheel = append(mTeamPanel, "div");
         mWheel->SetClass("move-wheel", true);
+        mTurn = append(mTeamPanel, "div");
+        mTurn->SetClass("turn-pill", true);
     }
-    if (view.count <= 0 || view.h <= 0 || (any_document_visible() && !hud_arranging())) {
+    if ((view.count <= 0 && view.turn.players < 2) || view.h <= 0 || (any_document_visible() && !hud_arranging())) {
         mTeamPanel->SetProperty("display", "none");
         return;
     }
@@ -280,6 +284,35 @@ void Overlay::update_team_panel() {
         c.xp_bar->SetProperty("visibility", m.xp >= 0 ? "visible" : "hidden");
         if (m.xp >= 0) {
             c.xp_fill->SetProperty("width", std::to_string(std::lround(std::clamp(m.xp, 0.0f, 1.0f) * 100)) + "%");
+        }
+    }
+    // The co-op turn pill: a headline (whose turn it is) and a chip per player, in the player's colour, with the number and the state in
+    // words (colour is never the only cue). Nothing here asks the game anything: the state is derived in coop_turn.cpp.
+    {
+        const TeamPanelView::Turn& t = view.turn;
+        const bool show = t.players >= 2 && !t.hide && l.turn.w > 0;
+        place(mTurn, l.turn, show, "block", true);
+        if (show) {
+            using coop::TurnKind;
+            mTurn->SetProperty("font-size", px(l.turn_font));
+            const TurnKind kind = static_cast<TurnKind>(t.kind);
+            if (t.seat >= 0 && kind != TurnKind::Resolving && kind != TurnKind::FreeRoam) mTurn->SetProperty("border-color", coop::seat_colour(t.seat));
+            else mTurn->RemoveProperty("border-color");
+            const size_t keep = t.players >= 4 ? 6 : t.players == 3 ? 8 : 10;  // (nickname letters a chip has room for)
+            const bool quiet = kind == TurnKind::FreeRoam || kind == TurnKind::Resolving;
+            std::string rml = std::string("<div class='turn-head") + (kind == TurnKind::YourTurn ? " yours" : quiet ? " quiet" : "") + "'>" +
+                              escape(t.headline) + "</div><div class='turn-chips'>";
+            static const char* const kChip[] = {"none", "done", "choosing", "waiting", "idle", "free", "away"};
+            for (int i = 0; i < t.players && i < 4; ++i) {
+                const int chip = std::clamp(t.chip[i], 0, 6);
+                const std::string colour = coop::seat_colour(i);
+                rml += std::string("<div class='turn-chip ") + kChip[chip] + (i == view.turn.seat && t.mine && !quiet ? " mine" : "") + "'" +
+                       (chip == int(coop::Chip::Choosing) ? " style='border-color:" + colour + "'" : "") + "><div class='chip-num' style='background-color:" +
+                       colour + "'>" + std::to_string(i + 1) + "</div><div class='chip-name'>" + escape(t.name[i].substr(0, keep)) +
+                       "</div><div class='chip-state'>" + coop::chip_word(static_cast<coop::Chip>(chip)) + "</div></div>";
+            }
+            rml += "</div>";
+            if (rml != mTurnRml) { mTurnRml = rml; mTurn->SetInnerRML(rml); }
         }
     }
     // The mission tracker (dungeon menu only): the dungeon and floor, then each goal with where it is.

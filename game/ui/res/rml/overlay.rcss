@@ -351,6 +351,29 @@ toast icon {
 .wheel-chip.spent .wheel-name, .wheel-chip.empty .wheel-name { color: #8aa898; }
 .wheel-chip.spent .wheel-button, .wheel-chip.empty .wheel-button { background-color: #8aa898; }
 
+/* The co-op turn pill (coop_turn.hpp, Overlay::update_team_panel): at the top centre of the picture, who is at turn. A headline and
+   a chip per player (number badge, nickname, state). The colour is the player's own (a colour-blind safe set, set inline from
+   coop::seat_colour) and the number and words say it too. Size, position and the font-size are set by the code (overlay_layout). */
+.turn-pill { position: absolute; display: none; box-sizing: border-box; padding: 0.3em 0.5em; border: 0.1em #e8f6d2;
+    border-radius: 0.9em; background-color: rgba(13, 42, 32, 94%); box-shadow: #000000a0 0.2em 0.2em 0dp 0dp; color: #ffffff;
+    font-family: Jersey 10; font-weight: normal; overflow: hidden; }
+.turn-head { display: block; white-space: nowrap; overflow: hidden; text-align: center; font-size: 1.2em; line-height: 1.35em; height: 1.35em; }
+.turn-head.yours { font-weight: bold; letter-spacing: 0.05em; }
+.turn-head.quiet { color: #cfe6d6; }
+.turn-chips { display: flex; flex-direction: row; justify-content: center; margin-top: 0.15em; }
+.turn-chip { flex: 1 1 0; min-width: 0; display: flex; flex-direction: row; align-items: center; box-sizing: border-box; height: 1.7em;
+    margin: 0 0.15em; padding: 0 0.3em 0 0.2em; border: 0.1em #4a7a63; border-radius: 99dp; background-color: rgba(0, 0, 0, 28%); }
+.turn-chip .chip-num { flex: none; width: 1.2em; height: 1.2em; line-height: 1.2em; text-align: center; border-radius: 99dp; color: #0d2a20;
+    margin-right: 0.3em; }
+.turn-chip .chip-name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; font-size: 0.95em; }
+.turn-chip .chip-state { flex: none; margin-left: 0.3em; font-size: 0.8em; color: #cfe6d6; white-space: nowrap; }
+.turn-chip.done .chip-name, .turn-chip.idle .chip-name, .turn-chip.away .chip-name { color: #9fb8a8; }
+.turn-chip.done .chip-num { opacity: 0.6; }
+.turn-chip.idle, .turn-chip.away { opacity: 0.7; }
+.turn-chip.choosing { background-color: rgba(255, 255, 255, 18%); }
+.turn-chip.choosing .chip-state { color: #ffffff; font-weight: bold; }
+.smooth .turn-pill { font-family: Alegreya Sans; }
+
 /* Settings > Interface > Game text = Smooth: a smooth font instead of the pixel font. */
 .smooth .team-card, .smooth .team-floor, .smooth .tracker, .smooth .move-wheel { font-family: Alegreya Sans; }
 

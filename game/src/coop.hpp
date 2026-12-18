@@ -26,6 +26,12 @@ extern std::atomic<int> coop_acting_slot;  // the team slot whose turn takes inp
 // passed at its next input frame (main.cpp asks, recorded as the script step `pass N`), 0 none.
 extern std::atomic<bool> coop_enemy_in_view;
 extern std::atomic<int> coop_request_pass;
+// The turn indicator (coop_turn.hpp) reads these; they only record what the hooks pass anyway, nothing reads them back into the game.
+// coop_input_phase: the players' choosing is on (set on each pass of SetLeaderAction's input loop, cleared when team control hands the
+// turn on or ends it: the moves, the partners' and the enemies' turns then follow). coop_acts_mask: a bit per team slot that has a turn
+// in this fraction of the round (set when the first member's turn is over, from the speed table).
+extern std::atomic<bool> coop_input_phase;
+extern std::atomic<unsigned> coop_acts_mask;
 }  // namespace cfie
 
 namespace coop {
@@ -113,6 +119,8 @@ void switch_to(NtrCpu* c, uint32_t entity);
 // Whether a monster not on the team (allied NPCs and shopkeepers aside) can be seen by a player's member (speed_hooks.cpp,
 // with auto-explore's CanSeeTarget).
 bool enemy_in_view(NtrCpu* c);
+// The turn indicator: a bit per team slot of the players' members that have a turn in this fraction of the round (speed_hooks.cpp).
+unsigned fraction_acts(NtrCpu* c);
 }  // namespace coop
 
 namespace coop::turns {  // turn sync between the games of a seamless run (coop_run.cpp)
@@ -143,4 +151,6 @@ int try_recruit(NtrCpu* c);
 int recruit_tail(NtrCpu* c);
 int recruit_message(NtrCpu* c);
 int recruiting_player();  // (1-based) whose recruiting this game waits for; 0: none
+int answering_player();   // (1-based) who answers the question every game is asking now (this game's player or another); 0: none
+unsigned gone(int players);  // seats (a bit each, below `players`) that were played in other games and have left: this game chooses for them
 }  // namespace coop::turns

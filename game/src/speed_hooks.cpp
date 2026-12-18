@@ -284,6 +284,34 @@ extern "C" void eos_tc_action_end(NtrCpu* c) {
     if (now && tc_current) change_leader(c, tc_current, now);
 }
 
+// The turn indicator's "who has a turn in this fraction": a bit per team slot of the players' members (the first, which is choosing, is
+// always in), by the same speed table eos_tc_partners hands the turns on by. Called as the first member's turn begins, when the
+// fraction is already the one this round runs. Only reads; the registers are as they were.
+namespace coop {
+unsigned fraction_acts(NtrCpu* c) {
+    const uint32_t d = ntr_rd32(c, kDungeonPtr), first = d ? ntr_rd32(c, d + 0x12B28) : 0;
+    if (!first) return 0;
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    const int32_t fraction = int16_t(ntr_rd16(c, d + 0x780));
+    unsigned acts = 1;
+    uint32_t e = first;
+    for (int i = 1;; ++i) {
+        e += 0xB8;
+        if (i >= 0x10 || (ntr_rd32(c, e) == 1 && ntr_rd8(c, ntr_rd32(c, e + 0xB4) + 6) != 0)) break;  // (past the team)
+        if (ntr_rd32(c, e) != 1) continue;
+        const int slot = owner(c, e);
+        if (slot < 0) continue;
+        c->r[0] = e;
+        ntr_call(c, kTurnIndex);
+        const int32_t idx = int32_t(c->r[0]);
+        if (int16_t(ntr_rd16(c, kTurnTable + uint32_t(idx * 0x32 + fraction * 2))) != 0) acts |= 1u << slot;
+    }
+    std::memcpy(c->r, saved, sizeof saved);
+    return acts;
+}
+}  // namespace coop
+
 // RunFractionalTurn, `mov r5, #0` where the partners' turns start (EU 0x022EC728, `jump` to the round start 0x022EC6C0) and the
 // instruction after it (0x022EC72C, `jump` to the enemies' turns 0x022ECA44). In manual mode the next team member that may act this
 // fraction becomes the leader and the round runs again for it; after the last one the first member leads again and the partners'
@@ -299,6 +327,7 @@ extern "C" int eos_tc_partners(NtrCpu* c) {
     std::memcpy(saved, c->r, sizeof saved);
     ntr_wr32(c, d + 0x1D8, 0xFFFFFFFFu);  // (touch-screen movement off: the patch's guard against a stray walk)
     const uint32_t first = ntr_rd32(c, d + 0x12B28);
+    if (cfie::coop) cfie::coop_input_phase.store(false, std::memory_order_relaxed);  // (the turn indicator: the players' choosing is over for now)
     change_leader(c, first, old_leader);
     if (!cfie::coop) {  // (co-op: the moves stay pending and are shown together on player 1's next turn, coop_hooks.cpp)
         c->r[0] = 0;

@@ -34,6 +34,8 @@ private:
     Rml::Element* mTeamMapLeader = nullptr;  // the blinking leader icon over it (the game's own is a sprite, not in the image)
     Rml::Element* mWheel = nullptr;         // L held: the moves around the leader (TeamPanelView::wheel)
     std::string mWheelRml;
+    Rml::Element* mTurn = nullptr;          // the co-op turn pill, top centre (TeamPanelView::turn)
+    std::string mTurnRml;
     Rml::Element* mTracker = nullptr;       // the dungeon menu's mission tracker, right column (TeamPanelView::tracker_*)
     std::string mTrackerRml;                // what it shows now
     Rml::Element* mControls = nullptr;  // the controls overlay (see ControlsView), made when first shown

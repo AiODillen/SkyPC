@@ -25,6 +25,7 @@ struct Input {
     // fractions of the HUD area's free room (0 = left/top edge, 1 = right/bottom edge); negative = the automatic column.
     float cards_at[2] = {-1, -1};
     float map_at[2] = {-1, -1};
+    int turn = 0;            // the co-op turn pill is shown: its chips (2-4), 0 = no pill
 };
 
 struct Layout {
@@ -33,8 +34,14 @@ struct Layout {
     Box cards, floor, map;       // map: its frame; the image fills it less `pad` on each side
     Box area;                    // where the HUD may go (inside the margins; vertically within the picture)
     Box map_group;               // the map and its floor tab together (what the player moves)
+    Box turn;                    // the co-op turn pill (turn_state): centred at the top of the picture, clear of the cards column
+    float turn_font = 0;         // its text size (the pill is about 22-35 of these wide)
     bool floor_right = false;    // the floor tab is aligned with the map's right edge (a map placed in the right half)
 };
+
+// The turn pill's width in its own text sizes (2 chips: the headline's, more: the chips'), and the share of the picture's width it may take.
+float turn_width_em(int chips);
+constexpr float kTurnMaxShare = 0.56f;
 
 // The position (cards_at / map_at) that puts a panel of this size with its top left at (x, y), clamped to the area.
 void position_of(const Box& area, float w, float h, float x, float y, float out[2]);
